@@ -160,6 +160,40 @@ def box_refusal(text, transcript):
     return BOX_REASON + cut_list.bulleted(lines, LISTED_MAX) + "\n" + SEARCH_CLAIM_CITE
 
 
+PRIOR_BOX_RULE = "prior-work-at-answer"
+PRIOR_BOX_CITE = "(decision shared-savings-every-surface, slice S4: the question box reads the prior-work run before the owner is asked)"
+PRIOR_BOX_REASON = ("This question box rests on no prior-work run this session over its words, so a pull request, a branch, a "
+                    "commit or a ruling that already settles it was not looked for. Run `bin/item-search --prior-work <the "
+                    "question's own words>`, read the hits, and ask again only if none settles it. The run must share two "
+                    "roots with the box's words (its Goal, Problem, Based on and option text, less the form's labels) and "
+                    "read every source. Missing:")
+
+
+def prior_box_refusal(texts, transcript, session=""):
+    """The refusal text when the session transcript holds no --prior-work run that backs one of the questions of a box, else ''.
+    `texts` is the words of each question (a string is one question): each is checked alone, so a run that backs one question
+    covers no other. The one reader is search_claims.prior_run_gap, the spawn guard's own, with the question's text as `named`,
+    so a run that left a source unknown backs a question that names that source. Cost: one read of the transcript from its end
+    per question, each stopping at the first run that backs (the agents' transcripts only when the session's own leave it
+    unbacked). A missing or unreadable transcript allows, with one stderr line: unknown is not clear."""
+    texts = [texts] if isinstance(texts, str) else list(texts)
+    if not isinstance(transcript, str) or not os.path.isfile(transcript):
+        print("prior-work box check skipped (unknown, not refused): no readable session transcript", file=sys.stderr)
+        return ""
+    try:
+        search_claims = _search_claims()
+        for text in texts:
+            words = search_claims.without_form_labels(text)
+            gap = search_claims.prior_gap_in_transcript(
+                transcript, lambda runs: search_claims.prior_run_gap(runs, [words], text), session)
+            if gap:
+                return "%s %s. %s" % (PRIOR_BOX_REASON, gap, PRIOR_BOX_CITE)
+    except Exception as error:
+        print("prior-work box check failed open (unknown, not refused): %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
+              file=sys.stderr)
+    return ""
+
+
 GRIPE_TOOLS = ("Edit", "MultiEdit", "Write")
 GRIPE_CUE = "open-work"  # the cheap first test of a path: the sheet's file name holds it, so a file without it reads nothing
 GRIPE_CITE = ("(decision check-before-add, a new gripe states its check and rests on an item-search of the sheet that "
@@ -366,11 +400,15 @@ def report_verdict(text):
     return found.group(1).casefold() if found else ""
 
 
-def brief_words(given):
-    """The first BRIEF_WORDS words of a spawn's prompt (its description when it has no prompt), so a refusal shows which
-    subject each refuter run was given."""
+def brief_text(given):
+    """A spawn's whole prompt (its description when it has no prompt), '' when it has neither."""
     text = given.get("prompt") if isinstance(given.get("prompt"), str) and given["prompt"].strip() else given.get("description")
-    words = text.split() if isinstance(text, str) else []
+    return text if isinstance(text, str) else ""
+
+
+def brief_words(text):
+    """The first BRIEF_WORDS words of a brief, so a refusal shows which subject each refuter run was given."""
+    words = text.split()
     return " ".join(words[:BRIEF_WORDS]) + (" ..." if len(words) > BRIEF_WORDS else "")
 
 
@@ -382,7 +420,7 @@ def finished_refuter_runs(records):
     the agent id (the key pace_numbers agent_events uses), or by the spawn's tool-use id; a refuter resumed by a message
     finishes again under the same task id. One notice logged in several records counts once, at its earliest copy.
     (agent_events is not called: it drops a stop's status and report.) The model word is the launch result's resolvedModel
-    family, or `<model>` when the transcript holds none. The brief is the first BRIEF_WORDS words of the spawn's prompt."""
+    family, or `<model>` when the transcript holds none. The brief is the spawn's whole prompt; a refusal cuts it with brief_words."""
     _search_claims()
     import pace_numbers
     import _transcript
@@ -393,7 +431,7 @@ def finished_refuter_runs(records):
               and use["input"]["subagent_type"].casefold() == REFUTER_ROLE.casefold()}
     agent_of = pace_numbers.launches(records)[1]
     agents = {agent_of[use_id] for use_id in spawns if use_id in agent_of}
-    briefs = {agent_of[use_id]: brief_words(given) for use_id, given in spawns.items() if use_id in agent_of}
+    briefs = {agent_of[use_id]: brief_text(given) for use_id, given in spawns.items() if use_id in agent_of}
     runs, notices, models = [], {}, {}
     for rec in records:
         when = pace_numbers.record_time(rec)
@@ -604,8 +642,8 @@ def refuter_remedy(runs):
     lines = {}
     for day, verdict, agent, model, brief in runs:
         if verdict:
-            lines.setdefault("Refuter: refuter %s, %s, %s (run %s)" % (model, day, verdict, agent), brief)
-    silent = {agent: (brief, sorted({d for d, _, who, _, _ in runs if who == agent}))
+            lines.setdefault("Refuter: refuter %s, %s, %s (run %s)" % (model, day, verdict, agent), brief_words(brief))
+    silent = {agent: (brief_words(brief), sorted({d for d, _, who, _, _ in runs if who == agent}))
               for _, verdict, agent, _, brief in runs if not any(v for _, v, who, _, _ in runs if who == agent)}
     if not runs:
         return REFUTER_NO_RUN
@@ -618,6 +656,81 @@ def refuter_remedy(runs):
             ["run %s\n    brief: %s\n    finished: %s" % (agent, brief or "none", ", ".join(days))
              for agent, (brief, days) in silent.items()], LISTED_MAX)
     return text
+
+
+CONSULT_RULE = "consult-before-ask"
+CONSULT_CITE = "(decision plan-refuter, a question with options reaches the owner after a refuter run or a send to the consultant read it)"
+CONSULT_FACT = ("holds no finished refuter run that it cites or whose brief holds every option, and no delivered send to the "
+                "consultant")
+CONSULT_REMEDY = ("Spawn a refuter, or send to the consultant, with the question, its options and your lean, word for word. "
+                  "Read the report, cite the refuter's agent id on a `Refuter: <agent id>` line inside the Based on or Problem "
+                  "line, then ask again. A question that only the owner can answer says so with `Owner-only: meaning` or "
+                  "`Owner-only: test` (a test only he can run); a grant is no reason.")
+# The Stop refusal's facts. CONSULT_REMEDY holds orders, so only the question box refusal (consult_refusal) carries it
+# (decision guard-remedy-not-to-owner: a Stop refusal states facts only).
+CONSULT_STOP_FACTS = ("A run counts when the question cites its agent id on a `Refuter: <agent id>` line, or when the run's "
+                      "brief holds every option label of the question. A question that declares `Owner-only: meaning` or "
+                      "`Owner-only: test` is exempt; a grant is no reason.")
+
+
+def consultant_sent(records, where):
+    """True when `records` hold a delivered send, by the session itself, to the consultant's lease id in the checkout `where`
+    (own_session.lease_send_id, `_transcript.send_targets`, `_transcript.delivered_tool_use_ids`). Cost: one local
+    `git for-each-ref`, no network; the records are held already."""
+    import own_session
+    import _transcript
+    sid = own_session.lease_send_id(where, "consultant")
+    if not sid:
+        return False
+    delivered = _transcript.delivered_tool_use_ids(records)
+    return any(use.get("id") in delivered and sid in _transcript.send_targets(use)
+               for rec in records if not rec.get("isSidechain") for use in _transcript.tool_uses(rec))
+
+
+def consult_gap(records, questions, where=""):
+    """The first line of each question of `questions` that no consult backs: [] when each is backed. A question is (text,
+    option labels). Any one of these backs it: a line `Owner-only: <reason>` with a listed reason
+    (question_form.CONSULT_EXEMPT_REASONS); a `Refuter: <agent id>` in its text that names a finished refuter run of the session
+    (finished_refuter_runs: a background run counts once it finished); a finished refuter run whose whole brief holds every
+    option label, compared folded (a question with no label is never backed this way); a delivered send to the consultant,
+    which backs every question. Cost: `records` are held; the one local git read of the consultant lease starts only when
+    a refuter run leaves a question unbacked, and once for the call."""
+    _search_claims()
+    import question_form
+    unbacked = [(text, labels) for text, labels in questions if not question_form.owner_only_reason(text)]
+    if not unbacked:
+        return []
+    runs = finished_refuter_runs(records)
+    finished = {agent for _, _, agent, _, _ in runs}
+    unbacked = [(text, labels) for text, labels in unbacked
+                if not (question_form.refuter_cites(text) & finished)
+                and not (labels and any(all(question_form.folded_in(brief, label) for label in labels)
+                                        for _, _, _, _, brief in runs))]
+    if unbacked and where and consultant_sent(records, where):
+        return []
+    return [" ".join(text.split())[:100] for text, _ in unbacked]
+
+
+def consult_refusal(questions, transcript, where=""):
+    """The box's refusal text when the session transcript leaves a question of `questions` without a consult, else ''.
+    `questions` is [(text, option labels)] (question_form.consult_units). One read of the whole transcript. A missing or
+    unreadable transcript allows, with one stderr line: unknown is not clear."""
+    if not questions:
+        return ""
+    if not isinstance(transcript, str) or not os.path.isfile(transcript):
+        print("%s check skipped (unknown, not refused): no readable session transcript" % CONSULT_RULE, file=sys.stderr)
+        return ""
+    try:
+        from _transcript import read_transcript
+        gap = consult_gap(read_transcript(transcript), questions, where)
+    except Exception as error:
+        print("%s check failed open (unknown, not refused): %s: %s" % (CONSULT_RULE, type(error).__name__,
+                                                                       " ".join(str(error).split())[:100]), file=sys.stderr)
+        return ""
+    if not gap:
+        return ""
+    return "This question %s. %s Without a consult: %s %s" % (CONSULT_FACT, CONSULT_REMEDY, cut_list.bulleted(gap, LISTED_MAX),
+                                                           CONSULT_CITE)
 
 
 def shell_hit(call):

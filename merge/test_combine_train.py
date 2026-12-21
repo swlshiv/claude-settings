@@ -56,12 +56,14 @@ sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))  # append: no lint 
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import _test_git  # noqa: E402,F401  test-run signing opt-out for the fixture commits (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
+import merge_tool_copy  # noqa: E402  the merge tool's source files: merge.py and each merge/merge_*.py (testing/merge_tool_copy.py)
 import merge  # noqa: E402  merge.CI_JOB is the one home of a ci-job run; these cases point it at a fake
 from batch_history import (RecordedHost, block_pr, checks_run, folding_history, head_of, integration_pr, lane_pr, member, measures,  # noqa: E402
                            served_history, verdict_of)  # the one home of the batch-verdict fakes (testing/batch_history.py)
 
 TOOL = os.path.join(HERE, "combine_train.py")
 MERGE_PY = os.path.join(HERE, "merge.py")
+MERGE_QUEUE_PY = os.path.join(HERE, "merge_queue.py")  # the queue family (decision merge-split-by-family): queue_hint lives here
 READY = ["STE lint", "split guard", "cost pins", "scaffold", "debt retire", "open-PR clash"]
 GIT_WRAPPERS = {"merge_tree", "conflicting_files", "ci_job_run", "ready_job_groups", "integration_branch", "freeze_lines", "reviewed_read", "Host", "ready_batch_numbers", "mutate_load_per_cpu", "parse_freeze", "is_integration_pr", "integration_carriers"}  # the merge.py names the tool may reach; ready_job_groups splits the ready checks by job, no run; integration_branch and freeze_lines are the one home of the integration branch name and the freeze body (coordinator pick, rule building-one-home-per-capability); reviewed_read (merge.py:6230) is the queue's reader, and Host is the host it reads through, as the --reviewed path builds it (merge.py:7746); ready_batch_numbers is the one home of the ready filter, which the hint reads too; mutate_load_per_cpu is the one load reader the verdict's load input takes (the verdict reads no count: decision session-tiers, item 2); parse_freeze is a pure body parser: it reads the text it is given, with no git, no run and no merge act; is_integration_pr and integration_carriers are the one home of an integration PR and of the lanes an open one carries (the open-batch read of read_measures)
 NO_HOME = "unknown (fast-checks-before-ready not landed)"
@@ -605,6 +607,15 @@ def assert_six_in_order(test, block, name):
     test.assertEqual(idx, sorted(idx), "batch %s prints its six numbers out of the order the brief gives" % name)
 
 
+def function_of(parent, node):
+    """The name of the function a node sits in, or <module>. `parent` maps each node to its parent."""
+    while node in parent:
+        node = parent[node]
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return node.name
+    return "<module>"
+
+
 class Controls(unittest.TestCase):
     """Green on the old code too. They prove the fixtures and the boundary, so a red elsewhere is the tool's and not the harness's."""
 
@@ -618,27 +629,21 @@ class Controls(unittest.TestCase):
 
     def test_control_merge_py_imports_the_tool_only_inside_combine_hint(self):
         """merge.py reaches the combine train only inside combine_hint, lazily. A merge decision never depends on the dry tool, so no import of it may
-        sit at module level or in another function. Read with ast: an import in any function but combine_hint, or at module level, is a failure."""
-        tree = ast.parse(read(MERGE_PY))
-        parent = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-
-        def owner(node):
-            while node in parent:
-                node = parent[node]
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    return node.name
-            return "<module>"
-
+        sit at module level or in another function, in merge.py or in a family file. Read with ast: an import in any function but combine_hint, or at module level, is a failure."""
         def names_tool(node):
             if isinstance(node, ast.Import):
                 return any(a.name.split(".")[0] == "combine_train" for a in node.names)
             return isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "combine_train"
 
-        imports = [(node.lineno, owner(node)) for node in ast.walk(tree) if names_tool(node)]
-        self.assertIn("combine_hint", [where for _line, where in imports],
+        imports = []  # (file, line, function) of each import of the tool in a merge tool source
+        for rel, text in merge_tool_copy.source_texts(os.path.dirname(HERE)):
+            tree = ast.parse(text, rel)
+            parent = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+            imports += [(rel, node.lineno, function_of(parent, node)) for node in ast.walk(tree) if names_tool(node)]
+        self.assertIn(("merge/merge.py", "combine_hint"), [(rel, where) for rel, _line, where in imports],
                       "scope: merge.py imports the tool in no function but combine_hint, so this control reads the wrong place: %s" % imports)
-        outside = [(line, where) for line, where in imports if where != "combine_hint"]
-        self.assertEqual(outside, [], "merge.py imports the tool outside combine_hint, at (line, function): %s" % outside)
+        outside = [(rel, line, where) for rel, line, where in imports if (rel, where) != ("merge/merge.py", "combine_hint")]
+        self.assertEqual(outside, [], "a merge tool source imports the tool outside merge.py's combine_hint, at (file, line, function): %s" % outside)
 
 
     def test_control_pass_reader_sees_the_tool_pass_word_ok(self):
@@ -1311,7 +1316,7 @@ class NoBuildThreshold(unittest.TestCase):
     """The count of 10 is ruled out (decision session-tiers, item 2). No code path reads a count: the verdict (combine_train.batch_verdict) decides by
     minutes. Read with the language's own parser, so a comment or a docstring that names the constant is no code path."""
 
-    SCOPE = {MERGE_PY: {"combine_hint", "queue_hint"}, TOOL: {"build", "batch_rows"}}
+    SCOPE = {MERGE_PY: {"combine_hint"}, MERGE_QUEUE_PY: {"queue_hint"}, TOOL: {"build", "batch_rows"}}
 
     @staticmethod
     def parse(path):
@@ -1323,9 +1328,17 @@ class NoBuildThreshold(unittest.TestCase):
             defined = {node.name for node in ast.walk(self.parse(path)) if isinstance(node, ast.FunctionDef)}
             self.assertLessEqual(names, defined, "%s does not define %s, so the scan below reads no count there" % (os.path.basename(path), sorted(names - defined)))
 
+    @classmethod
+    def scanned(cls):
+        """{path: function names} for the count scan: every merge tool source (the hint names SCOPE gives merge.py, in each file) and the build module."""
+        names = cls.SCOPE[MERGE_PY]
+        files = {os.path.join(os.path.dirname(HERE), *rel.split("/")): names for rel, _text in merge_tool_copy.source_texts(os.path.dirname(HERE))}
+        files[TOOL] = cls.SCOPE[TOOL]
+        return files
+
     def test_no_code_path_reads_a_count_of_ten(self):
         hits = []
-        for path, names in self.SCOPE.items():
+        for path, names in self.scanned().items():
             tree = self.parse(path)
             for node in ast.walk(tree):
                 if isinstance(node, ast.Name) and node.id == "BUILD_THRESHOLD" or isinstance(node, ast.Attribute) and node.attr == "BUILD_THRESHOLD":

@@ -2742,10 +2742,10 @@ def _begin_preview_cache():
         _ROOT_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=PREVIEW_ROOT_WORKERS)
     real_git, real_records = git_reads._git, git_reads.session_records
 
-    def run_git(where, *args):
+    def run_git(where, *args, **read):  # a read's own `timeout`, `why`, `env` or `stdin` must reach the real reader
         if args == _WORKTREE_LIST_ARGS:
-            return _memo(("git", where), lambda: real_git(where, *args))
-        return real_git(where, *args)
+            return _memo(("git", where), lambda: real_git(where, *args, **read))
+        return real_git(where, *args, **read)
 
     git_reads._git = run_git
     git_reads.session_records = lambda: _memo("sessions", real_records)

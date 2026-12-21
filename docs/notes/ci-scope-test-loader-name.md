@@ -1,0 +1,1 @@
+- ci-scope-test-loader-name: lint/test_ci_scope.py lines 1284-1285 say hooks/guard_merge.py also loads stale_pages.py. It does not. hooks/guard_pages.py loads it (its loader is at lines 172-180). Seen: 2026-12-20 x1

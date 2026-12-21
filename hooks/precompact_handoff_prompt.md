@@ -64,7 +64,9 @@ a space, such as a run of the owner's words, or when the old handoff held it and
 already held is met only when the new one holds it more times than the old one did. A token may go for three reasons only: the audit lists it DONE or STALE; GitHub shows its pull request merged or
 closed (the guard reads that when you write the handoff); or the owner-feedback inbox marks its `fb-`
 id closed. A token that none of these frees stays, even when the size limit is tight: summarize text
-around it. Name each step as `step:<slug>` and each lane as `lane:<slug>`, each with a description of
+around it. A pull request this session opened is the exception to the audit's list: only GitHub showing it merged or closed
+frees it, and the Stop asks GitHub about each one the handoff does not name. Name one of another
+repository as `owner/repo#N` or by its URL. Name each step as `step:<slug>` and each lane as `lane:<slug>`, each with a description of
 4 or more words or a pointer (a file path, `#N` or `page:N`): the guard refuses a line that holds only
 the id. Each line needs words or a pointer of its own, or a lead-in line directly above it that ends with
 a colon and says what the line lists. For a long list, put the ids on one line with one shared description.
@@ -93,13 +95,19 @@ The handoff holds these sections, in this order:
 - Working premises: the facts the next steps lean on, at most about 15, under the heading
   `## Working premises`. One line each, in this form:
   `- P1 [ruling|measured|read|notes|assumed] <statement>. Source: <where>. Checked <date or never>.`
+  A rule stated as the owner's, here or in a brief that starts a new session on this work, carries his
+  words in double quotes and the date and time he said them. Without both, do not state it as his.
   The kinds and what each means: docs/decisions/premise-format.md. A fact with no source is
   `assumed`. A premise about starting a lane names the helper `bin/lane-start` and holds no recipe: no
   field list and no tag list, which the helper prints.
 - Where things stand: the branch, the head commit, and the GitHub query for its open PRs and their CI state.
 - Work in flight: agents, workflow runs, lanes, steps and servers. Give each server its pid
   and its port. Name each step as `step:<slug>` and each lane as `lane:<slug>`, with a description
-  of 4 or more words or a pointer (a file path, `#N` or `page:N`) on the same line.
+  of 4 or more words or a pointer (a file path, `#N` or `page:N`) on the same line. Name each plan
+  you work from that sits on the record branch as `plan:<slug>`, with a description of 4 or more words,
+  every time you write the handoff (decision `precompact-handoff`, item 20). The slug is the file name
+  under `plans/` on that branch, without `.md` and without a slash. A plan only under `~/.claude/plans`
+  gets no pointer.
 - Next steps.
 - Files and commands: the files and commands that matter.
 
@@ -130,6 +138,8 @@ Quotes: keep the words token of each MISSING owner ask inside double quotes on i
 compaction stores it as a quote. Keep each quote of the owner word for word, inside double quotes. It may go only when a list item
 under DONE says in words that its work landed, names no other PR number, and has as its first token one that
 the old handoff held once, inside that quote. A prose line or a STALE line frees no quote.
+
+Removed lines: a model reads each line your write removes. The guard refuses the write (`handoff-lost-ask`) when a line held an owner ask or ruling that the new text keeps in no wording. Keep what it says, write it as done with its proof, or point to the home that holds it.
 
 Summary lines: a ruling is one line with its home. A PR is `#N`, its head, and its next
 act. A server is its pid and port.

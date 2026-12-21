@@ -16,8 +16,8 @@ import guard_core
 from guard_core import HOOKS_HOME as _HERE
 from guard_mask_script import mask_script
 from shared_names import (
-    CREATE_SESSION_TOOL, LANE_EFFORT, REPO_TAG,
-    grant_line_holds_words, is_lane_create_session, lane_tags, repo_tag_names,
+    CREATE_SESSION_TOOL, LANE_EFFORT, LANE_SOURCE_HOST, REPO_TAG,
+    grant_line_holds_words, is_lane_create_session, lane_source_repo, lane_tags, repo_tag_names,
 )
 
 
@@ -124,10 +124,11 @@ LANE_EFFORT_REASON = (
     "effort field, and put the Grant line first in the prompt (decision agent-model-cap)." % LANE_EFFORT
 )
 # A template: %s is the tag the call must carry, `cs-repo:` plus the checkout's repo, or `cs-repo:<owner>/<name>`
-# when no repo reads.
+# when no repo reads. A start with no tags is judged by its source_url instead (lane_repo_tag_hit).
 LANE_REPO_TAG_REASON = (
     "A lane carries the full `cs-repo` tag of the checkout that starts it. Add `%s` to the lane's "  # glossary-ok: session-tiers is the decision's file name, and Tier tags its heading
-    "tags. A roll-out lane carries this repo's tag beside its target's (decision session-tiers, Tier tags)."
+    "tags. A roll-out lane carries this repo's tag beside its target's (decision session-tiers, Tier tags). "
+    "A lane start with no tags carries that repo in its `source_url` instead: `" + LANE_SOURCE_HOST + "<owner>/<name>` of the checkout that starts it."
 )
 # A lane start names the model and the repo it works in. The reason names both fields and says why.
 LANE_START_SETTINGS_REASON = (
@@ -342,10 +343,11 @@ def held_model(payload):
 
 
 def lane_effort_hit(tool: str, tool_input) -> str:
-    """What breaks the lane start of a create_session call that tags a lane, or "": the effort field when it
+    """What breaks the lane start of a create_session call that is a lane start (is_lane_create_session: it tags a lane,
+    or its prompt's first non-blank line after the Grant line is the Lane brief line), or "": the effort field when it
     is not exactly LANE_EFFORT, else the prompt's first non-blank line when it is not a Grant line
     (LANE_GRANT_MARKER, then the owner's words: grant_line_holds_words). A lane tag is any tag that, stripped and casefolded, is
-    LANE_TAG; `tags` may be one string. A call with no lane tag is not judged. A missing prompt has no
+    LANE_TAG; `tags` may be one string. A call that is no lane start is not judged. A missing prompt has no
     Grant line."""
     if not is_lane_create_session(tool, tool_input):
         return ""
@@ -362,12 +364,20 @@ def lane_effort_hit(tool: str, tool_input) -> str:
 def lane_repo_tag_hit(tool: str, tool_input, cwd: str):
     """(tags, repo) of a lane `create_session` call that carries no repo tag for the calling checkout's GitHub repo, or
     ("", None). The repo is git_reads.github_repo of cwd, the one reading the roadmap build shares: the extras' "github"
-    key first, then the origin's path. A lane tag is judged as in lane_effort_hit. With no readable repo, any full
-    `cs-repo:<owner>/<name>` tag passes. One read of the repo feeds both the verdict and the deny reason."""
+    key first, then the origin's path. A lane start is judged as in lane_effort_hit. With no readable repo, any full
+    `cs-repo:<owner>/<name>` tag passes. A start with no tags (a brief-line start) is judged by the repo its source_url
+    names (lane_source_repo) the same way, and a start with tags is judged by its tags alone, whatever its source_url
+    says. One read of the repo feeds both the verdict and the deny reason."""
     if not is_lane_create_session(tool, tool_input):
         return "", None
     tags = lane_tags(tool_input)
     repo = git_reads.github_repo(cwd) if isinstance(cwd, str) and cwd and os.path.isdir(cwd) else None
+    if not tags:
+        named = lane_source_repo(tool_input)
+        if named and (repo_tag_names(REPO_TAG + named, repo) if repo else FULL_REPO_TAG.fullmatch(named)):
+            return "", None
+        url = tool_input.get("source_url")
+        return "source_url: " + ((url.strip()[:80] if isinstance(url, str) else "") or "(none)"), repo
     # A tag is read as the roadmap reads it (repo_tag_names): exact prefix, no strip, owner/name without case.
     for tag in tags:
         if repo and repo_tag_names(tag, repo):
@@ -379,8 +389,8 @@ def lane_repo_tag_hit(tool: str, tool_input, cwd: str):
 
 def lane_start_settings_hit(tool: str, tool_input) -> str:
     """The settings a lane `create_session` call leaves out, as "model", "source_url" or "model, source_url", or "".
-    A lane tag is judged as in lane_effort_hit. A value counts as missing when it is not text or is empty once
-    stripped. A call with no lane tag is not judged."""
+    A lane start is judged as in lane_effort_hit. A value counts as missing when it is not text or is empty once
+    stripped. A call that is no lane start is not judged."""
     if not is_lane_create_session(tool, tool_input):
         return ""
     missing = [k for k in ("model", "source_url")

@@ -1515,6 +1515,65 @@ class OutcomeReaderTests(unittest.TestCase):
         self.assertEqual(with_claim, plain, "an outcome line must not add a row to the pace read")
 
 
+# ----------------------------------------------------------- --session on --between and --outcomes
+#
+# --session keeps one session's lines on every read. The summary read honours it; the --between print and
+# the --outcomes table must too. Two sessions hold load-brake lines inside the outcome window: SID has two
+# refusals and one claimed false alarm, OTHER_SID has three refusals and two claimed false alarms.
+
+
+def session_window_fixture():
+    return [
+        refusal_line(when_on(21, 0), "deny", "load-brake", SID),
+        refusal_line(when_on(21, 1), "deny", "load-brake", SID),
+        outcome_line(when_on(21, 2), "load-brake", "false-alarm", "mine", SID),
+        refusal_line(when_on(21, 3), "deny", "load-brake", OTHER_SID),
+        refusal_line(when_on(21, 4), "deny", "load-brake", OTHER_SID),
+        refusal_line(when_on(21, 5), "deny", "load-brake", OTHER_SID),
+        outcome_line(when_on(21, 6), "load-brake", "false-alarm", "theirs", OTHER_SID),
+        outcome_line(when_on(21, 7), "load-brake", "false-alarm", "theirs", OTHER_SID),
+    ]
+
+
+class SessionWindowTests(unittest.TestCase):
+    def run_log(self, lines, argv):
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as folder:
+            path = write_log(os.path.join(folder, "guard.log"), lines)
+            rc, out, err = run_cli(["--log", path] + argv)
+        self.assertEqual(rc, 0, "the report refused %s: %s" % (" ".join(argv), err))
+        return out
+
+    def between_rows(self, lines, extra):
+        out = self.run_log(lines, ["--between", OUTCOME_START, OUTCOME_END] + extra)
+        return [line for line in out.splitlines() if not line.startswith("unknown (")]
+
+    def outcome_table(self, lines, window):
+        return outcome_rows(self.run_log(lines, ["--outcomes"] + window))
+
+    def test_between_with_session_prints_only_that_sessions_rows(self):
+        lines = session_window_fixture()
+        self.assertEqual(self.between_rows(lines, []), [line for line in lines if "\toutcome\t" not in line],
+                         "control: with no --session, --between prints every session's refusal rows")
+        self.assertEqual(self.between_rows(lines, ["--session", SID]), lines[:2],
+                         "--between with --session SID printed another session's rows")
+
+    def test_outcomes_between_with_session_counts_only_that_session(self):
+        lines = session_window_fixture()
+        window = ["--between", OUTCOME_START, OUTCOME_END]
+        self.assertEqual(self.outcome_table(lines, window), [("load-brake", 5, 3, 0, "60%")],
+                         "control: with no --session, --outcomes counts every session's lines")
+        self.assertEqual(self.outcome_table(lines, window + ["--session", SID]), [("load-brake", 2, 1, 0, "50%")],
+                         "--outcomes --between with --session SID counted another session's lines")
+
+    def test_outcomes_all_days_with_session_counts_only_that_session(self):
+        lines = session_window_fixture()
+        window = ["--days", "all"]  # the day window reads the clock; "all" keeps every line without it
+        self.assertEqual(self.outcome_table(lines, window), [("load-brake", 5, 3, 0, "60%")],
+                         "control: with no --session, --outcomes --days all counts every session's lines")
+        self.assertEqual(self.outcome_table(lines, window + ["--session", SID]), [("load-brake", 2, 1, 0, "50%")],
+                         "--outcomes --days all with --session SID counted another session's lines")
+
+
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 

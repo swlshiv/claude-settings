@@ -204,15 +204,17 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             json.dump(dict({"kinds": {}}, **keys), handle)
 
     def hook_launch(self, remote=None, fetch_timeout="30", session_cwd=None, source=None, compact=False,
-                    remote_session_id=None, path_dir=None, trace_file=None, ref=None, session_id=SESSION):
+                    remote_session_id=None, path_dir=None, trace_file=None, ref=None, session_id=SESSION, agent_id=None):
         """The hook's argv, environment, stdin payload and cwd, as the harness starts it. The arguments are run_hook's,
         and run_hook and the cut-off runs both start here, so the environment is built in one place.
-        session_id: the payload's session_id, or None to send none."""
+        session_id: the payload's session_id, or None to send none. agent_id: the payload's agent_id, or None to send none."""
         where = self.primary if session_cwd is None else session_cwd
         # Forward slashes: the hook reads "cwd" with sed, and a doubled backslash is not a path.
         body = {"cwd": where.replace("\\", "/")}
         if session_id is not None:
             body["session_id"] = session_id
+        if agent_id is not None:
+            body["agent_id"] = agent_id
         if source is not None:
             body["source"] = source
         payload = json.dumps(body, separators=(",", ":") if compact else None)
@@ -237,9 +239,10 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
         return sh_argv(path_dir, HOOK), env, payload, where
 
     def run_hook(self, remote=None, fetch_timeout="30", session_cwd=None, source=None, compact=False,
-                 remote_session_id=None, path_dir=None, trace_file=None, ref=None, session_id=SESSION):
+                 remote_session_id=None, path_dir=None, trace_file=None, ref=None, session_id=SESSION, agent_id=None):
         """The hook's stdout lines. Its stderr lands in self.last_stderr.
 
+        agent_id: the payload's agent_id, as an agent's own SessionStart carries it, or None to send none.
         remote: the CLAUDE_CODE_REMOTE value, or None to unset it as a non-cloud runner does.
         remote_session_id: the CLAUDE_CODE_REMOTE_SESSION_ID value, "" for an empty one, or None to unset it.
         session_cwd: the session's cwd, in the payload and as the process cwd; None means the primary checkout.
@@ -253,7 +256,8 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
         argv, env, payload, where = self.hook_launch(remote=remote, fetch_timeout=fetch_timeout,
                                                      session_cwd=session_cwd, source=source, compact=compact,
                                                      remote_session_id=remote_session_id, path_dir=path_dir,
-                                                     trace_file=trace_file, ref=ref, session_id=session_id)
+                                                     trace_file=trace_file, ref=ref, session_id=session_id,
+                                                     agent_id=agent_id)
         answer = subprocess.run(argv, input=payload, capture_output=True, text=True, env=env, cwd=where,
                                 timeout=120)
         self.last_stderr = answer.stderr
@@ -488,6 +492,34 @@ class SessionStartSessionHomeTests(SessionStartAgentWorktreeNoticeTests):
 
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
+
+class SessionStartAgentCompactTests(SessionStartAgentWorktreeNoticeTests):
+    """Rule session-start, an agent's compact SessionStart: the hook exits before it prints anything. An agent shares its
+    parent's session, so the checkout line, the orders and the records are the parent's and the agent gets none. The agent
+    is named by a non-empty agent_id. An empty agent_id is no agent, and a startup is not a compaction, so both print."""
+
+    # The 51-worktree case builds 51 worktrees; this class does not repeat it.
+    test_no_notice_at_fifty_and_one_notice_at_fifty_one = None
+    AGENT = "a7c133e7ebe87e487"
+
+    def test_an_agent_compact_start_prints_nothing_in_the_compact_spelling(self):
+        lines = self.run_hook(source="compact", agent_id=self.AGENT, compact=True)
+        self.assertEqual(lines, [], "an agent's compact start printed: %r" % lines)
+
+    def test_an_agent_compact_start_prints_nothing_in_the_spaced_spelling(self):
+        lines = self.run_hook(source="compact", agent_id=self.AGENT, compact=False)
+        self.assertEqual(lines, [], "an agent's compact start printed: %r" % lines)
+
+    def test_a_compact_start_with_an_empty_agent_id_still_prints_the_checkout_line(self):
+        lines = self.run_hook(source="compact", agent_id="")
+        self.assertTrue(any(line.startswith("checkout ") for line in lines),
+                        "a compact start with an empty agent_id printed no checkout line: %r" % lines)
+
+    def test_an_agent_startup_still_prints_the_checkout_line(self):
+        lines = self.run_hook(source="startup", agent_id=self.AGENT)
+        self.assertTrue(any(line.startswith("checkout ") for line in lines),
+                        "an agent's startup printed no checkout line: %r" % lines)
+
 
 class SessionStartMergeRoleTests(unittest.TestCase):
     """The tier line tells a cloud session how to prove its merge role: a lane records it with `merge --role lane`, and a batch
@@ -1503,7 +1535,9 @@ class LeaseFetchTests(LeaseOriginMixin, SessionStartAgentWorktreeNoticeTests):
         self.run_hook()
         self.assertIsNotNone(self.tracking_ref("triage"), "scope: the triage lease ref is not fetched, so the deletion is unproven")
         self.assertIsNone(self.tracking_ref("consultant"), "the consultant tracking ref survives a listing that does not hold it")
-        self.assertIsNotNone(self.tracking_ref("compile-x"), "a compile lease's tracking ref goes with a listing that does not hold it")
+        self.assertIsNotNone(self.tracking_ref("compile-x"),
+                             "a compile lease's tracking ref must stay when a listing does not hold it: it is no hat's, "
+                             "so the stale-ref loop must not delete it")
 
     def test_a_failed_ls_remote_keeps_the_lease_refs_the_checkout_has(self):
         self.put_lease("triage", DEFAULT_LEASES["triage"])
@@ -1517,14 +1551,25 @@ class LeaseFetchTests(LeaseOriginMixin, SessionStartAgentWorktreeNoticeTests):
     def test_the_hook_lists_the_lease_ref_of_every_hat_in_lease_HATS(self):
         with open(HOOK, encoding="utf-8") as handle:
             lines = handle.read().splitlines()
-        # The code line only: the comment above it names the same refs, so a comment is no listing.
-        listing = [line for line in lines if "bounded_git" in line and "ls-remote" in line and "refs/heads/main" in line]
-        self.assertEqual(len(listing), 1, "scope: want one bounded ls-remote line that lists main, got %r" % listing)
-        listed = []
-        for match in re.finditer(r"refs/heads/lease/(\{[a-z,-]+\}|[a-z-]+)", listing[0]):
-            listed += match.group(1).strip("{}").split(",")
-        self.assertEqual(sorted(set(listed)), sorted(lease.HATS),
-                         "the start hook's ls-remote lists the lease refs %r, not the hats %r" % (sorted(set(listed)), sorted(lease.HATS)))
+        # The hat names live once, in the fetch_hats global that bounded_fetch reads for its ls-remote and its stale-ref case.
+        hat_line = re.compile(r'^fetch_hats="([a-z -]+)"$')
+        hat_lines = [line for line in lines if hat_line.match(line)]
+        self.assertEqual(len(hat_lines), 1, "scope: want one fetch_hats=\"...\" line that names the hats, got %r" % hat_lines)
+        names = hat_line.match(hat_lines[0]).group(1).split()
+        self.assertEqual(sorted(names), sorted(lease.HATS),
+                         "the hook's fetch_hats names the hats %r, not lease.HATS %r" % (sorted(names), sorted(lease.HATS)))
+        starts = [i for i, line in enumerate(lines) if line == "bounded_fetch() {"]
+        self.assertEqual(len(starts), 1, "scope: want one bounded_fetch() definition, got %d" % len(starts))
+        ends = [i for i in range(starts[0] + 1, len(lines)) if lines[i] == "}"]
+        self.assertTrue(ends, "scope: bounded_fetch has no closing line")
+        # A comment line may name the hats; only code lines count.
+        body = [line for line in lines[starts[0]:ends[0]] if not line.lstrip().startswith("#")]
+        literal = [(hat, line) for hat in lease.HATS for line in body
+                   if re.search(r"(?<![A-Za-z-])%s(?![A-Za-z-])" % re.escape(hat), line)]
+        self.assertEqual(literal, [], "bounded_fetch names a hat as a literal, not through $fetch_hats (hat, line): %r" % literal)
+        uses = sum(line.count("$fetch_hats") for line in body)
+        self.assertGreaterEqual(uses, 2, "bounded_fetch reads $fetch_hats %d times, want at least two: "
+                                         "the ls-remote refs and the stale-ref case" % uses)
 
 
 class SessionStartLivePinNoticeTests(SessionStartAgentWorktreeNoticeTests):
@@ -2411,10 +2456,10 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         self.assertEqual(got, want, "git %s calls per store are %r, want one each for %r; logged: %r"
                          % (command, got, want, self.where_lines(folder)))
 
-    def assert_one_origin_main_fetch(self, starts, branch=None):
+    def assert_one_origin_main_fetch(self, starts, branch=None, record=None):
         """Exactly one git fetch: quiet and untagged, origin first among its names, and refspecs for origin/main alone,
-        plus one for `branch` when origin/HEAD names another branch. It never prunes and names no wildcard. Flag order
-        is not pinned."""
+        plus one for `branch` when origin/HEAD names another branch, and one for `record` when the repo's record branch
+        is one origin lists. It never prunes and names no wildcard. Flag order is not pinned."""
         fetches = self.fetch_starts(starts)
         self.assertEqual(len(fetches), 1, "want one git fetch at session start, got %r" % starts)
         tokens = fetches[0].split()
@@ -2430,6 +2475,8 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         want = ["+refs/heads/main:refs/remotes/origin/main"]
         if branch is not None:
             want.append("+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch))
+        if record is not None:
+            want.append("+refs/heads/%s:refs/remotes/origin/%s" % (record, record))
         self.assertEqual(sorted(refspecs), sorted(want),
                          "the fetch's refspecs are not the one-ref set: %r" % fetches[0])
 
@@ -2494,6 +2541,63 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
                          "scope: the clone is not on main")
         _, starts = self.run_traced()
         self.assert_one_origin_main_fetch(starts)
+
+    # The two variables that stop a git credential prompt from waiting with no window. The session start's ls-remote and fetch
+    # must both carry them, as the merge tool's git calls do.
+    UNATTENDED_VARS = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    UNATTENDED_LOG = "unattended-env.log"
+
+    def unattended_env_run(self, caller=None):
+        """One session start with a git stub first on PATH. For each ls-remote and fetch the stub logs "<command>
+        <GIT_TERMINAL_PROMPT> <GCM_INTERACTIVE>", "unset" for a variable that is absent. `caller` sets those variables in
+        the test's own environment for the run; None removes them, so only the hook can set them. Returns the stub's
+        folder and the log's lines."""
+        name = "unattended-env-shim"
+        log = os.path.join(self.root, name, self.UNATTENDED_LOG).replace("\\", "/")
+        body = ('case "$1" in ls-remote|fetch) printf "%s %s %s\\n" "$1" "${GIT_TERMINAL_PROMPT-unset}" '
+                '"${GCM_INTERACTIVE-unset}" >> "' + log + '" ;; esac')
+        folder = self.make_git_stub(name, body)
+        with mock.patch.dict(os.environ):
+            for var in self.UNATTENDED_VARS:
+                os.environ.pop(var, None)
+            os.environ.update(caller or {})
+            self.run_checked(path_dir=folder)
+        return folder, log_lines(log)
+
+    def assert_unattended_env(self, lines, command):
+        """Every `command` start the run logged carries both variables at their values."""
+        starts = [line for line in lines if line.split()[0] == command]
+        self.assertTrue(starts, "the run logged no git %s start: %r" % (command, lines))
+        wrong = [line for line in starts if line != "%s 0 never" % command]
+        self.assertEqual(wrong, [], "git %s ran without GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never: %r"
+                         % (command, wrong))
+
+    def test_session_start_ls_remote_carries_both_unattended_git_variables(self):
+        folder, lines = self.unattended_env_run()
+        self.assert_stub_reached(folder, "ls-remote")
+        self.assert_unattended_env(lines, "ls-remote")
+
+    def test_session_start_fetch_carries_both_unattended_git_variables(self):
+        folder, lines = self.unattended_env_run()
+        self.assert_stub_reached(folder, "fetch")
+        self.assert_unattended_env(lines, "fetch")
+
+    def test_control_the_env_stub_logs_the_variables_the_caller_sets(self):
+        # Control, green on the old code: with the caller's variables set, the hook passes them on, so the stub's log shows
+        # the stub reads them. A red above then means the hook did not set them.
+        folder, lines = self.unattended_env_run(caller=self.UNATTENDED_VARS)
+        self.assert_stub_reached(folder, "ls-remote")
+        self.assert_unattended_env(lines, "ls-remote")
+        self.assert_unattended_env(lines, "fetch")
+
+    def test_a_caller_value_does_not_reach_the_hook_git_at_ls_remote_or_fetch(self):
+        # bounded_git's env prefix overrides a caller's values for its git child: a caller that sets GCM_INTERACTIVE=always
+        # (and GIT_TERMINAL_PROMPT=1) still gives ls-remote and fetch the forced values.
+        folder, lines = self.unattended_env_run(caller={"GIT_TERMINAL_PROMPT": "1", "GCM_INTERACTIVE": "always"})
+        self.assert_stub_reached(folder, "ls-remote")
+        self.assert_stub_reached(folder, "fetch")
+        self.assert_unattended_env(lines, "ls-remote")
+        self.assert_unattended_env(lines, "fetch")
 
     def test_a_session_worktree_and_its_pin_share_one_store_and_one_fetch(self):
         # The session is a linked worktree of the pinned clone: both name one store, so the start refreshes it once.
@@ -3151,6 +3255,157 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         self.assertTrue(wired("SessionStart"), "scope: SessionStart runs no session_start hook")
         for event in ("UserPromptSubmit", "PreToolUse"):
             self.assertEqual(wired(event), [], "session_start is wired to %s" % event)
+
+    # The repo's record branch (lint/layout.py record_branch): the extras key "record-branch" names it, else "roadmap". The
+    # start names it in the same ls-remote and fetch as origin/main, and only when origin lists it.
+    RECORD_KEY = "record-branch"
+    RECORD_DEFAULT = "roadmap"
+
+    def put_origin_branch(self, name, message):
+        """A commit on origin's `name`, made inside the bare, so this checkout's tracking refs move only on a fetch. Its tree
+        and its parent are origin's main, so `name` may be main itself, moved on by one commit. Returns its sha."""
+        tree = vcs(self.origin_repo, "rev-parse", "main^{tree}").stdout.strip()
+        parent = vcs(self.origin_repo, "rev-parse", "refs/heads/main").stdout.strip()
+        made = vcs(self.origin_repo, "commit-tree", tree, "-p", parent, "-m", message).stdout.strip()
+        vcs(self.origin_repo, "update-ref", "refs/heads/" + name, made)
+        return made
+
+    def test_the_default_record_branch_rides_the_one_fetch_when_origin_lists_it(self):
+        self.write_extras({})
+        made = self.put_origin_branch(self.RECORD_DEFAULT, "default record")
+        self.assertIsNone(self.resolve("refs/remotes/origin/" + self.RECORD_DEFAULT),
+                          "scope: this checkout already tracks origin/%s" % self.RECORD_DEFAULT)
+        _, starts = self.run_traced()
+        self.assertEqual(self.resolve("refs/remotes/origin/" + self.RECORD_DEFAULT), made,
+                         "the start did not fetch origin/roadmap, the record branch of a repo with no extras key")
+        self.assertEqual(len(self.ls_remote_starts(starts)), 1, "want one ls-remote, got %r" % starts)
+        self.assert_one_origin_main_fetch(starts, record=self.RECORD_DEFAULT)
+
+    def test_the_record_branch_key_names_the_branch_fetched_and_not_roadmap(self):
+        self.write_extras({self.RECORD_KEY: "records-x"})
+        made = self.put_origin_branch("records-x", "record")
+        self.put_origin_branch(self.RECORD_DEFAULT, "default record, which the key does not name")
+        self.assertIsNone(self.resolve("refs/remotes/origin/records-x"),
+                          "scope: this checkout already tracks origin/records-x")
+        _, starts = self.run_traced()
+        self.assertEqual(self.resolve("refs/remotes/origin/records-x"), made,
+                         "the start did not fetch origin/records-x, the branch the record-branch key names")
+        self.assertIsNone(self.resolve("refs/remotes/origin/" + self.RECORD_DEFAULT),
+                          "the start fetched roadmap, though the record-branch key names records-x")
+        self.assertEqual(len(self.ls_remote_starts(starts)), 1, "want one ls-remote, got %r" % starts)
+        self.assert_one_origin_main_fetch(starts, record="records-x")
+
+    def test_a_record_branch_origin_lacks_never_fails_the_fetch_or_falls_back_to_roadmap(self):
+        self.write_extras({self.RECORD_KEY: "records-x"})
+        self.put_origin_branch(self.RECORD_DEFAULT, "default record, which the key does not name")
+        main_tip = self.put_origin_branch("main", "origin main moves on")
+        self.assertNotEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                            "scope: this checkout already tracks origin's new main")
+        lines, starts = self.run_traced()
+        self.assertEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                         "the start did not refresh origin/main, though origin lacks the record branch the key names")
+        self.assertEqual([line for line in lines if "did not run" in line], [],
+                         "the refresh did not run when origin lacks the record branch: %r" % lines)
+        self.assertIsNone(self.resolve("refs/remotes/origin/records-x"),
+                          "the start made a tracking ref for records-x, which origin lacks")
+        self.assertIsNone(self.resolve("refs/remotes/origin/" + self.RECORD_DEFAULT),
+                          "the start fetched roadmap, though the record-branch key names records-x")
+        self.assertEqual(len(self.ls_remote_starts(starts)), 1, "want one ls-remote, got %r" % starts)
+        self.assert_one_origin_main_fetch(starts)
+
+    def test_an_extras_key_that_is_no_branch_name_refreshes_main_and_stable_and_fetches_no_record_branch(self):
+        self.write_extras({self.RECORD_KEY: "roadmap fork"})
+        stable = self.put_origin_branch("stable", "stable")
+        self.put_origin_branch(self.RECORD_DEFAULT, "default record")
+        main_tip = self.put_origin_branch("main", "origin main moves on")
+        self.assertNotEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                            "scope: this checkout already tracks origin's new main")
+        self.assertIsNone(self.resolve("refs/remotes/origin/stable"), "scope: this checkout already tracks origin/stable")
+        lines, starts = self.run_traced()
+        self.assertEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                         "the start did not refresh origin/main when the record-branch key is no branch name")
+        self.assertEqual(self.resolve("refs/remotes/origin/stable"), stable,
+                         "the start did not refresh origin/stable when the record-branch key is no branch name")
+        self.assertIsNone(self.resolve("refs/remotes/origin/" + self.RECORD_DEFAULT),
+                          "the start fetched roadmap for a record-branch key that names no branch")
+        self.assertEqual([line for line in lines if "did not run" in line], [],
+                         "the refresh did not run for a record-branch key that is no branch name: %r" % lines)
+        fetches = self.fetch_starts(starts)
+        self.assertEqual(len(fetches), 1, "want one git fetch, got %r" % starts)
+        names = [token for token in fetches[0].split()[1:] if not token.startswith("-")]
+        self.assertEqual(sorted(names[1:]), sorted(["+refs/heads/main:refs/remotes/origin/main",
+                                                    "+refs/heads/stable:refs/remotes/origin/stable"]),
+                         "the fetch names a refspec the record-branch key does not allow: %r" % fetches[0])
+
+    def test_an_unreadable_extras_file_refreshes_main_and_fetches_no_record_branch(self):
+        self.put(os.path.join(self.primary, ".claude", "layout-extras.json"), "{broken\n")
+        self.put_origin_branch(self.RECORD_DEFAULT, "default record")
+        main_tip = self.put_origin_branch("main", "origin main moves on")
+        self.assertNotEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                            "scope: this checkout already tracks origin's new main")
+        lines, starts = self.run_traced()
+        self.assertEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                         "the start did not refresh origin/main when the extras file is unreadable")
+        self.assertIsNone(self.resolve("refs/remotes/origin/" + self.RECORD_DEFAULT),
+                          "the start fetched roadmap from an extras file it cannot read")
+        self.assertEqual([line for line in lines if "did not run" in line], [],
+                         "the refresh did not run when the extras file is unreadable: %r" % lines)
+        self.assert_one_origin_main_fetch(starts)
+
+    # The record branch never stops the refresh of main and stable. A failed combined fetch is retried once without the
+    # record refspec, and only a retry that also fails is a refresh that did not run. Each case below makes the combined
+    # fetch fail on the record ref alone.
+
+    def test_a_stale_nested_record_ref_does_not_stop_the_main_refresh(self):
+        self.write_extras({self.RECORD_KEY: "records-x"})
+        self.put_origin_branch("records-x", "record")
+        main_tip = self.put_origin_branch("main", "origin main moves on")
+        stable_tip = self.put_origin_branch("stable", "origin stable")
+        vcs(self.primary, "update-ref", "refs/remotes/origin/records-x/x", self.head_sha())
+        self.assertNotEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                            "scope: this checkout already tracks origin's new main")
+        self.assertIsNone(self.resolve("refs/remotes/origin/stable"), "scope: this checkout already tracks origin/stable")
+        self.assertIsNotNone(self.resolve("refs/remotes/origin/records-x/x"), "scope: the stale nested ref is not set")
+        lines = self.run_checked()
+        self.assertEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                         "a stale refs/remotes/origin/records-x/x stopped the refresh of origin/main: %r" % lines)
+        self.assertEqual(self.resolve("refs/remotes/origin/stable"), stable_tip,
+                         "a stale refs/remotes/origin/records-x/x stopped the refresh of origin/stable: %r" % lines)
+        self.assertEqual([line for line in lines if "did not run" in line], [],
+                         "a stale refs/remotes/origin/records-x/x made the refresh print did-not-run: %r" % lines)
+
+    def test_a_record_fetch_killed_by_the_time_bound_still_refreshes_main_and_stable(self):
+        self.write_extras({self.RECORD_KEY: "records-x"})
+        self.put_origin_branch("records-x", "record")
+        main_tip = self.put_origin_branch("main", "origin main moves on")
+        stable_tip = self.put_origin_branch("stable", "origin stable")
+        self.assertNotEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                            "scope: this checkout already tracks origin's new main")
+        self.assertIsNone(self.resolve("refs/remotes/origin/stable"), "scope: this checkout already tracks origin/stable")
+        # Only the fetch that names records-x sleeps past the bound. The ls-remote and the retry name no records-x refspec.
+        folder = self.make_git_stub("record-hung-shim", 'case "$*" in fetch*refs/heads/records-x*) sleep 30 ;; esac')
+        lines = self.run_checked(path_dir=folder, fetch_timeout="5")
+        self.assert_stub_reached(folder, "fetch", "refs/heads/records-x")
+        self.assertEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                         "a record fetch killed by the time bound stopped the refresh of origin/main: %r" % lines)
+        self.assertEqual(self.resolve("refs/remotes/origin/stable"), stable_tip,
+                         "a record fetch killed by the time bound stopped the refresh of origin/stable: %r" % lines)
+        self.assertEqual([line for line in lines if "did not run" in line], [],
+                         "a record fetch killed by the time bound made the refresh print did-not-run: %r" % lines)
+
+    def test_a_local_record_ref_origin_lacks_is_kept_when_the_refresh_runs(self):
+        self.write_extras({self.RECORD_KEY: "records-x"})
+        main_tip = self.put_origin_branch("main", "origin main moves on")
+        kept = self.head_sha()
+        vcs(self.primary, "update-ref", "refs/remotes/origin/records-x", kept)
+        self.assertFalse(self.remote_has_ref("refs/heads/records-x"), "scope: origin has records-x")
+        self.assertNotEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                            "scope: this checkout already tracks origin's new main")
+        lines = self.run_checked()
+        self.assertEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                         "scope: the refresh did not run, so a kept ref proves nothing: %r" % lines)
+        self.assertEqual(self.resolve("refs/remotes/origin/records-x"), kept,
+                         "the refresh dropped the local origin/records-x that origin lacks: %r" % lines)
 
 
 # The platform's Stop-hook script, trimmed to what the stop-push cases need. The anchor line and the two lines around it

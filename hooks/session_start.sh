@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin fetch per git store. It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown.
+# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin refresh per git store. It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown.
 # In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch; it says so when the patch is not applied.
 # Outside a git tree or without git, prints only the tier line. Always exits 0, nothing on stderr.
 
@@ -31,6 +31,12 @@ printf() {
   return "$ss_rc"
 }
 input=$(cat 2>/dev/null)
+# An agent's compact SessionStart carries its agent_id and its parent's session_id. The orders and the records below
+# are the parent's, so an agent gets none: the exit needs a non-empty agent_id and source compact, and an agent's startup still
+# prints. Case tests on the text: no process.
+case $input in *'"agent_id":"'[!\"]* | *'"agent_id": "'[!\"]*)
+  case $input in *'"source":"compact"'* | *'"source": "compact"'*) exit 0 ;; esac ;;
+esac
 cwd=$(printf '%s' "$input" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
 [ -n "$cwd" ] || cwd=$(pwd)
 session_id=$(printf '%s' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
@@ -94,12 +100,15 @@ WD_PS
   return "$fetch_rc"
 }
 
-# bounded_git <dir> <outfile> <git args...>: bounded_run for git.
+# bounded_git <dir> <outfile> <git args...>: bounded_run for git. The two variables stop a credential prompt from
+# waiting with no window: GIT_TERMINAL_PROMPT=0 covers git's own prompt, GCM_INTERACTIVE=never Git Credential Manager's
+# (probe 15:19 CST Dec 17, GCM 2.9.0: the first alone waited until a 25 s kill, both failed in 1 s). `env` sets them for
+# the git child only, so the hook's own environment stays as it was, and a caller's values are overridden.
 bounded_git() {
   git_dir_arg="$1"
   git_out_arg="$2"
   shift 2
-  bounded_run "$git_dir_arg" "$git_out_arg" /dev/null git "$@"
+  bounded_run "$git_dir_arg" "$git_out_arg" /dev/null env GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git "$@"
 }
 
 # bounded_fetch <dir> [<store>]: one quiet, bounded `git fetch` in <dir> that names refs and never prunes or fetches all of
@@ -111,7 +120,7 @@ bounded_git() {
 # empty one, keys the memo by the folder (resolved with pwd -P), so a failed read never matches another checkout. The caller must
 # not run it in $( ), or the memo and fetch_target are lost with the subshell.
 # The refs come from the remote, not from local refs: one `git ls-remote --symref origin HEAD refs/heads/main refs/heads/stable`
-# and the four hat lease refs (refs/heads/lease/<hat>, the hats of hooks/lease.py HATS) names the remote HEAD's target and says
+# and the hat lease refs (refs/heads/lease/<hat> for each hat in fetch_hats) names the remote HEAD's target and says
 # whether main, stable and each hat lease exist. Git fails a whole fetch on a refspec the remote lacks, and a
 # local origin/HEAD goes stale when the remote's default is renamed, so a refspec read locally can fail every start.
 # The one fetch then names main when the remote lists it, the target when that is another branch, and stable when the
@@ -119,12 +128,27 @@ bounded_git() {
 # does not list a hat deletes that hat's tracking ref (a lease ref deleted by hand drops its roster row). A remote that
 # lists none of these is not fetched, since a fetch with no refspec reads the configured wildcard. Only after a good
 # ls-remote and a good (or skipped) fetch, a remote with no main has its stale origin/main deleted, a remote-tracking
-# ref only. An ls-remote or fetch that fails or is killed counts as not run, deletes nothing and is never retried.
+# ref only. An ls-remote or fetch that fails or is killed counts as not run and deletes nothing. The one retry: a fetch
+# that named the record branch beside another refspec and failed or was killed runs once more without it, so the record
+# branch never stops the refresh of main and stable, and only a retry that also fails counts as not run.
+# For the session repo (<dir> is $toplevel, never the pointer clone), the same two calls also carry its record branch,
+# which lint/layout.py beside the hook names (record_branch). The fetch names it only when the ls-remote lists it, and
+# once when it is also main, stable or the HEAD target. No name (no python3, or an extras file that cannot be read or
+# names no branch) means no record branch, with no line printed. A branch origin lacks keeps its local tracking ref.
+# That name costs one python3 start and its one dirname per session start in a git tree with an origin remote, and none
+# elsewhere; it starts no git process and writes no file. The step added about 66 ms (median of 60 runs less an empty
+# sh, Apple silicon Mac at load average 29, Dec 19, 2026). It reads local files only and runs under no watchdog.
+# The retry starts one more git, and only after a failed fetch.
 # Bound: each git call has its own CLAUDE_SETTINGS_FETCH_TIMEOUT watchdog, and a failed ls-remote returns before any
-# fetch starts, so the worst case is two bounds per checkout (four when the pointer clone is another checkout).
+# fetch starts, so the worst case is three bounds for the session checkout (ls-remote, fetch, retry) and two more when
+# the pointer clone is another checkout, whose fetch names no record branch: five in all.
 # fetch_target is the remote HEAD's target from this call's ls-remote, and fetch_remote_read is 1 when that read ran;
 # a memo hit leaves both as the last run set them.
 fetch_memo=""
+# The one typed copy of HATS in hooks/lease.py (the shell cannot import it). The test
+# test_the_hook_lists_the_lease_ref_of_every_hat_in_lease_HATS keeps it equal. A lease/* glob is not used: compile cells
+# hold flat leases (lease/compile-...) that a glob would fetch.
+fetch_hats="coordinator triage consultant batch-runner"
 fetch_reported=""
 fetch_target=""
 fetch_remote_read=""
@@ -146,7 +170,16 @@ EOF
   fetch_remote_read=""
   bf_rc=1
   bf_ls="${ss_tmp:+$ss_tmp/ls}"
-  if [ -n "$bf_ls" ] && bounded_git "$bf_dir" "$bf_ls" ls-remote --symref origin HEAD refs/heads/main refs/heads/stable refs/heads/lease/coordinator refs/heads/lease/triage refs/heads/lease/consultant refs/heads/lease/batch-runner; then
+  bf_record=""
+  if [ -n "$bf_ls" ] && [ "$bf_dir" = "$toplevel" ] && command -v python3 >/dev/null 2>&1; then
+    bf_record=$(python3 "$(dirname "$0")/../lint/layout.py" record-branch "$toplevel" 2>/dev/null) || bf_record=""
+  fi
+  bf_hat_refs=""
+  for bf_h in $fetch_hats; do
+    bf_hat_refs="$bf_hat_refs refs/heads/lease/$bf_h"
+  done
+  # $bf_hat_refs is unquoted on purpose: it must split into one ref argument per hat.
+  if [ -n "$bf_ls" ] && bounded_git "$bf_dir" "$bf_ls" ls-remote --symref origin HEAD refs/heads/main refs/heads/stable $bf_hat_refs ${bf_record:+"refs/heads/$bf_record"}; then
     fetch_remote_read=1
     # Lines read: "ref: refs/heads/<t> HEAD" for the target, "<sha> refs/heads/main" when main exists and
     # "<sha> refs/heads/stable" when stable exists. The pattern HEAD also matches refs that end in /HEAD, so only the
@@ -154,6 +187,7 @@ EOF
     bf_has_main=""
     bf_has_stable=""
     bf_leases=""
+    bf_has_record=""
     while read -r bf_f1 bf_f2 bf_f3; do
       if [ "$bf_f1" = "ref:" ] && [ "$bf_f3" = HEAD ]; then
         case "$bf_f2" in
@@ -168,6 +202,10 @@ EOF
           refs/heads/lease/?*/*) ;;
           refs/heads/lease/?*) bf_leases="$bf_leases ${bf_f2#refs/heads/lease/}" ;;
         esac
+      fi
+      # Its own test: the record branch may also be main, stable or a lease, which the arms above take.
+      if [ -n "$bf_record" ] && [ "$bf_f1" != "ref:" ] && [ "$bf_f2" = "refs/heads/$bf_record" ] && [ -z "$bf_f3" ]; then
+        bf_has_record=1
       fi
     done <"$bf_ls"
     set --
@@ -185,10 +223,24 @@ EOF
     for bf_hat in $bf_leases; do
       set -- "$@" "+refs/heads/lease/$bf_hat:refs/remotes/origin/lease/$bf_hat"
     done
+    # Last, so one test drops a record branch that a refspec above already names. Kept out of "$@", so the retry can
+    # leave it out.
+    bf_spec=""
+    if [ -n "$bf_has_record" ]; then
+      bf_spec="+refs/heads/$bf_record:refs/remotes/origin/$bf_record"
+      case " $* " in
+        *" $bf_spec "*) bf_spec="" ;;
+      esac
+    fi
     bf_rc=0
-    if [ "$#" -gt 0 ]; then
-      bounded_git "$bf_dir" /dev/null fetch --quiet --no-tags origin "$@"
+    if [ "$#" -gt 0 ] || [ -n "$bf_spec" ]; then
+      bounded_git "$bf_dir" /dev/null fetch --quiet --no-tags origin "$@" ${bf_spec:+"$bf_spec"}
       bf_rc=$?
+      # Never retried with no refspec left, since that fetch reads the configured wildcard.
+      if [ "$bf_rc" -ne 0 ] && [ -n "$bf_spec" ] && [ "$#" -gt 0 ]; then
+        bounded_git "$bf_dir" /dev/null fetch --quiet --no-tags origin "$@"
+        bf_rc=$?
+      fi
     fi
     if [ "$bf_rc" -eq 0 ] && [ -z "$bf_has_main" ]; then
       (cd "$bf_dir" 2>/dev/null && git update-ref -d refs/remotes/origin/main >/dev/null 2>&1)
@@ -197,12 +249,13 @@ EOF
     # drops. The listing succeeded, so a hat missing from it is gone; a failed ls-remote never reaches here and keeps the refs.
     bf_tracked=$(cd "$bf_dir" 2>/dev/null && git for-each-ref --format='%(refname)' refs/remotes/origin/lease/ 2>/dev/null)
     for bf_ref in $bf_tracked; do
-      # Only a hat's ref goes (the same four names as the ls-remote above, hooks/lease.py HATS): another lease's tracking ref,
+      # Only a hat's ref goes (the names in fetch_hats, the same as the ls-remote above): another lease's tracking ref,
       # such as a compile cell's, is not this block's to delete.
-      case "${bf_ref#refs/remotes/origin/lease/}" in
-        coordinator|triage|consultant|batch-runner)
+      bf_name="${bf_ref#refs/remotes/origin/lease/}"
+      case " $fetch_hats " in
+        *" $bf_name "*)
           case " $bf_leases " in
-            *" ${bf_ref#refs/remotes/origin/lease/} "*) ;;
+            *" $bf_name "*) ;;
             *) (cd "$bf_dir" 2>/dev/null && git update-ref -d "$bf_ref" >/dev/null 2>&1) ;;
           esac ;;
       esac
@@ -361,7 +414,8 @@ default_branch="${default_branch#origin/}"
 # Cost: once per SessionStart event (start, resume or compaction), never per prompt (the hook is wired to SessionStart only): one git ls-remote and
 # at most one git fetch of this checkout's git store (shared with the later freshness checks and with the pointer clone when
 # both name one store, so at most one each per store), whose own writes are refs, objects and FETCH_HEAD, plus one git update-ref
-# when the remote has no main; one temp file for the ls-remote answer, removed in the same call; one git remote read, one git
+# when the remote has no main; the one python3 start and dirname for the record branch name (above bounded_fetch); one temp
+# file for the ls-remote answer, removed in the same call; one git remote read, one git
 # cat-file --batch-check and one git rev-list, plus, only when local main differs, one git config read, all local. The store
 # key adds no read: `--git-common-dir` rides in the toplevel rev-parse and the pointer branch rev-parse the start already
 # makes, and a cd (no git process) makes each one absolute. It drops the two rev-parse reads the local-main check made. It names
@@ -369,7 +423,7 @@ default_branch="${default_branch#origin/}"
 # are each bounded by a watchdog (bounded_git): a short-lived subshell and
 # a sleep of at most CLAUDE_SETTINGS_FETCH_TIMEOUT seconds; the sleep is killed when git returns first. When the bound
 # hits, the kill reaches only the subshell that runs git, so on bash the git child may finish after the hook
-# exits. It is bounded by git's own run (an ls-remote, or a fetch of up to seven refs) and is never a daemon. No other
+# exits. It is bounded by git's own run (an ls-remote, or a fetch of up to eight refs) and is never a daemon. No other
 # timer. The hook itself keeps no file; that late git writes only its own refs, objects and FETCH_HEAD.
 gm_unref=""
 gm_remote_read=""

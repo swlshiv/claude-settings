@@ -20,6 +20,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
@@ -45,7 +46,7 @@ SLUG = "write-brief-tool"
 TITLE = "Fill the lane brief from a step file"
 WHY = "Hand-written briefs drop the owner's rulings, so lanes rebuild decided work."
 SOURCE = "page item 412, Nov 13"
-GRANT = "Grant: <owner words>, <time>"
+GRANT = 'Grant: "<exact words>" (owner, <time>) covers <act>'
 GRANT_WHY = "Grant: opus for the lane, owner, 10:05 CST."  # a grant line a step's Why holds: a lane's brief prints it
 FILES_MARKER = "<coordinator names the files>"
 CHECK_MARKER = "<coordinator names the check that proves done>"
@@ -94,6 +95,12 @@ Q_RELAYED = "Owner words relayed by the coordinator: keep the drain small."
 AT_RELAYED = "2026-11-12T17:17:00-06:00"
 RELAYED = "relayed by lane bg-tail-loses-verdict, 11:51 CST Nov 13; not a direct owner quote"
 UNREADABLE = "roadmap/rulings/unreadable-one.json"  # a ruling file that is not JSON
+FORK = "roadmap-fork"  # a fork's record branch: the layout extras key names it, and its remote-tracking ref holds the steps
+FORK_TRACKING = "refs/remotes/origin/" + FORK
+DEFAULT_TRACKING = fixture.STORE_REF  # the remote-tracking ref of the default record branch, the store fixture's one home
+STEP_PATH = "roadmap/data/steps/%s.json" % SLUG  # the step file of SLUG on a record branch
+DECOY = "Decoy step on the default record branch"  # the title a brief for a fork never prints
+DECOY_FORK = "Decoy step on the fork record branch"  # the title a brief with --ref never prints
 MODEL_NAME = re.compile(r"sonnet|haiku|opus", re.I)
 # The R9 ruling's own words and time, copied from roadmap/rulings/r9.json on origin/roadmap,
 # so no test reads that branch.
@@ -270,7 +277,9 @@ def spawn_brief(block, marker=None):
 
 
 def guard_reason(config, prompt, model="sonnet", role="reviewer"):
-    """The real guard's answer to one Agent spawn, as Claude Code reads it: "" for an allow, else the deny reason."""
+    """The real guard's answer to one Agent spawn, as Claude Code reads it: "" for an allow, else the deny reason.
+    An allow is empty stdout, or a reply with updatedInput and no permissionDecision: the spawn hook's fill of the
+    call's model and effort (decision agent-model-cap). A deny or an ask carries permissionDecision and reads as its reason."""
     payload = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "cwd": config,
                "tool_input": {"subagent_type": role, "model": model, "prompt": prompt}}
     env = dict(fixture.ENV, CLAUDE_CONFIG_DIR=config)
@@ -284,6 +293,8 @@ def guard_reason(config, prompt, model="sonnet", role="reviewer"):
         body = json.loads(text)["hookSpecificOutput"]
     except (ValueError, KeyError, TypeError):
         return "unreadable guard output: %s" % text[:200]
+    if "updatedInput" in body and "permissionDecision" not in body:
+        return ""
     return body.get("permissionDecisionReason") or body.get("permissionDecision") or "unreadable guard output"
 
 
@@ -353,6 +364,14 @@ class BriefCase(unittest.TestCase):
             files["roadmap/data/steps/%s.json" % SLUG] = json.dumps(step, indent=2)
         files.update(fixture.ruling_files(rulings or {}))
         fixture.point_ref(repo, "refs/heads/" + REF, files, self.root)
+        return repo
+
+    def record_repo(self, record_branch, titles):
+        """A repo whose layout extras name `record_branch` (None writes no key), with a step file titled titles[ref] on each
+        full ref in `titles`: a remote-tracking ref a default read uses, or a local branch that a --ref names."""
+        repo = fixture.RepoCase.make_repo(self, "record", record_branch=record_branch)  # the one writer of the extras key
+        for ref, title in titles.items():
+            fixture.point_ref(repo, ref, {STEP_PATH: json.dumps(step_doc(title=title), indent=2)}, self.root)
         return repo
 
     def transcript(self, name, lines):
@@ -543,6 +562,17 @@ class StepFields(BriefCase):
                          % len(prior))
         self.assertRegex(prior[0], r"^Prior work:\s*<[^>]+>$",
                          "the Prior work line is not a placeholder the coordinator fills: %r" % prior[0])
+
+    def test_the_give_back_line_names_the_step_lease_as_step_lease_name_gives_it(self):
+        """The helper is patched to a name the template cannot spell, so a template that keeps its own step-<slug>
+        copy of the lease name fails here, by the assert, and a template that takes the helper's name passes."""
+        marker = "lease-marker-" + SLUG
+        with mock.patch.object(shared_names, "step_lease_name", lambda slug: "lease-marker-" + slug):
+            out = self.build(self.make_repo(step=step_doc()))
+        give_back = [line for line in out.splitlines() if "lease give back" in line]
+        self.assertEqual(len(give_back), 1, "the lane brief has %d give-back lines, want one" % len(give_back))
+        self.assertIn("lease give back " + marker, give_back[0],
+                      "the give-back line does not name the step lease as step_lease_name gives it: %r" % give_back[0])
 
 
 class StoreStates(BriefCase):
@@ -798,6 +828,48 @@ class Cli(BriefCase):
         self.assertTrue(data.get("effort"), "--json names no effort from the round table")
 
 
+class RecordBranch(BriefCase):
+    """The default record branch: a brief with no --ref reads the branch the record-branch key names (lint/layout.py), and a
+    key that names no branch exits 1 with the reason. --ref still names the ref it is given."""
+
+    def test_default_read_follows_a_fork_record_branch_key(self):
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        repo = self.record_repo(FORK, {DEFAULT_TRACKING: DECOY, FORK_TRACKING: TITLE})
+        self.assertEqual(layout.record_branch(repo), FORK, "scope: the extras file does not name the fork")
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", FORK_TRACKING + ":" + STEP_PATH), "blob",
+                         "scope: the fork's ref holds no step file")
+        done = cli(SLUG, "--repo", repo)
+        self.assertEqual(done.returncode, 0, "a brief with no --ref on a fork record branch did not exit 0: %s"
+                         % done.stderr.strip())
+        self.assertIn(TITLE, done.stdout, "a brief with no --ref read the default record branch, not the fork's")
+
+    def test_default_read_follows_the_fork_key_with_repo_in_a_subfolder(self):
+        repo = self.record_repo(FORK, {DEFAULT_TRACKING: DECOY, FORK_TRACKING: TITLE})
+        sub = os.path.join(repo, "sub")
+        os.makedirs(sub)
+        self.assertFalse(os.path.exists(os.path.join(sub, ".git")), "scope: the subfolder holds a .git entry")
+        done = cli(SLUG, "--repo", sub)
+        self.assertEqual(done.returncode, 0, "a brief with --repo in a subfolder of a fork did not exit 0: %s"
+                         % done.stderr.strip())
+        self.assertIn(TITLE, done.stdout, "a brief with --repo in a subfolder read the default record branch, not the fork's")
+
+    def test_a_record_branch_key_that_is_no_branch_name_exits_1_with_the_reason(self):
+        repo = self.record_repo("roadmap fork", {DEFAULT_TRACKING: TITLE})
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", DEFAULT_TRACKING + ":" + STEP_PATH), "blob",
+                         "control: the default ref holds the step, so a read that ignores the key succeeds")
+        done = cli(SLUG, "--repo", repo)
+        self.assertEqual(done.returncode, 1, "a record-branch key that is no branch name did not exit 1 (exit %d)"
+                         % done.returncode)
+        self.assertIn("the record branch cannot be read", done.stderr,
+                      "the message does not name the unreadable record branch: %s" % done.stderr.strip())
+
+    def test_ref_flag_still_wins_over_a_fork_record_branch_key(self):
+        repo = self.record_repo(FORK, {"refs/heads/" + REF: TITLE, DEFAULT_TRACKING: DECOY, FORK_TRACKING: DECOY_FORK})
+        done = cli(SLUG, "--repo", repo, "--ref", REF)
+        self.assertEqual(done.returncode, 0, "a brief with --ref %s did not exit 0: %s" % (REF, done.stderr.strip()))
+        self.assertIn(TITLE, done.stdout, "--ref %s did not name its own ref" % REF)
+
+
 class FixedLayout(BriefCase):
 
     def test_section_headings_are_the_fixed_list_in_order_for_any_step(self):
@@ -907,6 +979,33 @@ class FixedLayout(BriefCase):
                                  % (role, done.returncode, done.stderr.strip()))
                 self.assertFalse(has_premise_line(done.stdout),
                                  "the %s brief prints the plan's premise-form line" % role)
+
+    def test_explore_brief_says_it_writes_no_file(self):
+        # OFCI row 54: an Explore agent tries a write and reports it late. agents/explore.md says it never writes a
+        # file (control). The explore brief's Task must say so up front; the builder and test-author Tasks must not,
+        # since they write files. Each check reads the ## Task section, where the rule lives, not the whole brief.
+        with open(os.path.join(AGENTS, "explore.md"), encoding="utf-8") as handle:
+            agent_file = handle.read()
+        self.assertTrue(has_sentence(sentences(agent_file), r"\bwrit", r"\bfiles?\b", NEGATION),
+                        "control: agents/explore.md does not say it never writes a file")
+        repo = self.make_repo(step=step_doc())
+        explore = self.role_run(repo, "explore")
+        self.assertEqual(explore.returncode, 0, "control: the explore brief did not exit 0 (exit %d): %s"
+                         % (explore.returncode, explore.stderr.strip()))
+        explore_task = section(explore.stdout, "Task")
+        self.assertIsNotNone(explore_task, "control: the explore brief has no ## Task section")
+        for role in ("builder", "test-author"):
+            with self.subTest(role=role):
+                done = self.role_run(repo, role, "--prior-work", PRIOR)
+                self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
+                                 % (role, done.returncode, done.stderr.strip()))
+                task = section(done.stdout, "Task")
+                self.assertIsNotNone(task, "control: the %s brief has no ## Task section" % role)
+                self.assertFalse(has_sentence(sentences(task), r"\bwrit", r"\bfiles?\b", NEGATION),
+                                 "control: the %s brief's Task says it writes no file, but a %s writes files"
+                                 % (role, role))
+        self.assertTrue(has_sentence(sentences(explore_task), r"\bwrit", r"\bfiles?\b", NEGATION),
+                        "the explore brief's Task does not say it writes no file")
 
 
 class TemplateTail(unittest.TestCase):

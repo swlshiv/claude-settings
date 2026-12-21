@@ -47,6 +47,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 sys.path.insert(0, HERE)
+import shared_names  # noqa: E402  the one home of the shared names, such as WIDENING_DEFINITION (hooks/shared_names.py)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 import decision_watch as DW  # noqa: E402  JUDGE_CALL_RULE, the rule of each judge call's guard.log line (hooks/decision_watch.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
@@ -422,22 +423,25 @@ def case_finding_without_reason_is_still_a_note():
 
 
 # --------------------------------------------------------------------------- case 4
-# Model error, timeout, or non-JSON: fail open. Exit 0, nothing on stdout, one stderr line.
+# Model error, timeout, or non-JSON: fail open. Exit 0, the shared alert on stdout, one stderr line.
 # The non-zero exit fake writes two stderr lines, so a hook that echoes raw stderr fails here.
+# The alert names the judge and its outcome: `timeout` for a timeout, `error` for the other three (decision judge-fail-alert,
+# owner 23:32 CST Dec 16, 2026).
 
 FAIL_OPEN = (
-    ("non-zero exit", "error"),
-    ("timeout", "timeout"),
-    ("non-JSON envelope", "nonjson_envelope"),
-    ("answer with no JSON", "nojson_answer"),
+    ("non-zero exit", "error", "error"),
+    ("timeout", "timeout", "timeout"),
+    ("non-JSON envelope", "nonjson_envelope", "error"),
+    ("answer with no JSON", "nojson_answer", "error"),
 )
 
 
 def case_model_failure_fails_open():
-    for label, scenario in FAIL_OPEN:
+    for label, scenario, outcome in FAIL_OPEN:
         run = run_hook(MARK, scenario=scenario)
         check("fail open, %s: exit 0" % label, run.code == 0, run.code)
-        check("fail open, %s: nothing on stdout" % label, run.out.strip() == "", run.out)
+        check("fail open, %s: the shared alert on stdout, naming reply judge %s" % (label, outcome),
+              "Judge call failed: reply judge %s" % outcome in run.out, run.out)
         lines = [line for line in run.err.splitlines() if line.strip()]
         check("fail open, %s: exactly one stderr line" % label, len(lines) == 1, run.err)
         check("fail open, %s: claude was called once" % label, len(run.calls) == 1, len(run.calls))
@@ -797,7 +801,8 @@ def case_failed_new_rules_call_prints_nothing_and_exits_zero():
         check("failed call, %s: Stop 2 makes its one call, for the new rules" % label, new_rules_only(run),
               run.calls)
         check("failed call, %s: exit 0" % label, run.code == 0, run.code)
-        check("failed call, %s: nothing printed on stdout" % label, run.out.strip() == "", run.out)
+        check("failed call, %s: the shared alert on stdout, naming reply judge %s" % (label, label),
+              "Judge call failed: reply judge %s" % label in run.out, run.out)
 
 
 def case_new_rules_are_judged_rules_and_counted():
@@ -2027,6 +2032,19 @@ def case_prompt_bounds_the_settings_repo_never_flag():
           has_pin(sentences, ("never flag", "not widen"), (SETTINGS_REPO.lower(),), ("unless",), ("other than",)),
           "missing words in the never-flag sentence for the settings repo: %s; rule sentences: %s"
           % (", ".join(repr(w) for w in missing) or "none, the words are in two sentences", sentences))
+
+
+# The three sentences that define widening are one constant, shared_names.WIDENING_DEFINITION, the one home for this
+# prompt and call_judge's. This prompt carries it verbatim, so the two judges cannot drift apart. getattr reads the name,
+# so a build without it fails this case on its own cause, never on an import error.
+def case_prompt_carries_the_shared_widening_definition():
+    run = run_hook(WIDENS_ASK, answer=OK_ANSWER)
+    definition = getattr(shared_names, "WIDENING_DEFINITION", "")
+    defined = isinstance(definition, str) and bool(definition.strip())
+    cause = ("WIDENING_DEFINITION is not defined in shared_names.py" if not defined
+             else "the prompt does not hold WIDENING_DEFINITION verbatim")
+    check("prompt: the prompt holds shared_names.WIDENING_DEFINITION verbatim",
+          defined and definition in run.prompt(), cause)
 
 
 # Roadmap c135, item 31's shape: options that can all be done together, asked as pick-one. The prompt
@@ -3902,6 +3920,7 @@ CASES = (
     case_prompt_never_flags_a_change_that_names_only_the_settings_repo,
     case_prompt_defines_widening_as_other_than_the_settings_repo,
     case_prompt_bounds_the_settings_repo_never_flag,
+    case_prompt_carries_the_shared_widening_definition,
     case_widens_finding_logs_its_rule,
     case_prompt_flags_a_pick_one_question_whose_options_could_combine,
     case_route_cite_carries_cited_same_act_and_alternate_rows,

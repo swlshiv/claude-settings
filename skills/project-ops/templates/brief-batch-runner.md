@@ -1,4 +1,4 @@
-Grant: <the coordinator's standing merge grant, as the owner gave it>, <time>
+Grant: "<exact words>" (owner, <time>) covers <act>
 Batch runner brief: {{repo}}. Checkout roots: {{roots}}.
 
 The coordinator starts the batch runner with triage, as a trio, before any lane. Its tags are `cs-repo:{{repo}}`
@@ -13,9 +13,8 @@ If `lease take` is refused or prompts, post it to the waiting page (skill `waiti
 Run the merge tool (`merge`) for {{repo}}. Each wake, run `merge --reviewed` once, with one `--root` per checkout
 of each repo in its `cs-repo` tags.
 
-Until the cutover, it owns the integration batch (decision `all-repos-switch-together`: all repos switch together).
-After the cutover, it merges each PR by the situation, whatever's faster (the owner's 10:23 CST Nov 20 ruling): the first ready item in CI and lint goes alone, and a backlog combines in parallel pairs, 8>4>2>1, when the batch verdict says so (no fixed count, owner 15:27 CST Nov 25, relayed; the merge tool's batch verdict, `batch_verdict` in `merge/combine_train.py`, decides). Combining after the cutover is not built yet. After the cutover, it also runs the bisect
-that names the blamed lane of a red run, and the revert PR of a breaking merge.
+When a batch forms, it owns the integration batch (decision `session-tiers`: only the batch runner owns a batch).
+It merges each PR by the situation, whatever's faster (the owner's 10:23 CST Nov 20 ruling): the first ready item in CI and lint goes alone, and a backlog combines when the batch verdict says so (no fixed count, owner 15:27 CST Nov 25, relayed; the merge tool's batch verdict, `batch_verdict` in `merge/combine_train.py`, decides). `merge/combine_train.py --build` builds the combined branch locally, merging the members in queue order into one first-parent chain; the runner pushes it and opens the draft PR. A dry fold pairs adjacent tips, 8 to 4 to 2 to 1 (`fold_batch`), which the build does not do. No bisect is built: `merge/` has none. The batch runner also runs the revert PR of a breaking merge.
 
 It owns the CI waits. It runs each `merge <pr> --confirm` in the foreground, never with `run_in_background`
 (decision `merge-confirm-repo`). Where main has a merge queue, that run needs a green run of the live head (a lane-lint PASS does not count) and only puts the PR in the queue: once the PR reads MERGED, it runs `merge <pr> --confirm` again for the after-merge steps. Before it joins a lane, it runs `merge --lane-lint <pr>` and refuses a red lane.

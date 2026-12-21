@@ -35,16 +35,44 @@ LANE_PROMPT = LANE_GRANT + "\nDo the task in the brief file."
 LANE_EFFORT_FIELD = "high"
 # A title is a free label that no rule judges (decision agent-model-cap, The lane title). Every lane start case carries one.
 LANE_TITLE = "do the task in the brief file"
+# The open pull requests of the lane's cs-repo, for lane-step-dup-pr: a stand-in for claude-settings with none open. A start
+# that names a brief step reads them, and with no stand-in that read fails on a machine with no gh (as CI's), so the start is
+# refused. Defined here, ahead of the cases that use it, so one home serves s29666, s30130 and s43500.
+LANE_START_GH = os.path.join(ROOT, "lanestart-gh")
 
 
-def _build_origins(origins):
-    """Real checkouts, each with the origin `origins` names. A case names one by `cwd`."""
+def build_lane_start_gh():
+    """The stand-in pull request tool for claude-settings: it answers only that repo, and holds no open pull request."""
+    make_fake_gh(LANE_START_GH, "main", need=[ARCH_REPO_SETTINGS])
+
+
+lazy_fixture([LANE_START_GH], build_lane_start_gh)
+
+
+def _build_origins(origins, heads=None):
+    """Real checkouts, each with the origin `origins` names. A case names one by `cwd`. `heads` names the branch each
+    checkout is moved to (`git checkout -B`), or DETACHED_HEAD; each one is read back with git, and a checkout on another
+    head stops the run, so a case never passes on a checkout it did not build."""
     for where, url in origins.items():
         make_repo(where, {"README.md": "# r\n"})
         added = run_vcs(where, "remote", "add", "origin", url)
         if added.returncode != 0:
             sys.exit("fixture setup failed in build_fixtures: `remote add origin` failed in %r. stderr: %s"
                      % (where, added.stderr.strip()))
+        head = (heads or {}).get(where)
+        if head is None:
+            continue
+        if head == DETACHED_HEAD:
+            moved = run_vcs(where, "checkout", "-q", "--detach")
+        else:
+            moved = run_vcs(where, "checkout", "-q", "-B", head)
+        if moved.returncode != 0:
+            sys.exit("fixture setup failed in _build_origins: checkout of %r failed in %r. stderr: %s"
+                     % (head, where, moved.stderr.strip()))
+        named = run_vcs(where, "symbolic-ref", "-q", "--short", "HEAD")
+        now = named.stdout.strip() if named.returncode == 0 else DETACHED_HEAD
+        if now != head:
+            sys.exit("fixture setup failed in _build_origins: %r is on %r, want %r" % (where, now, head))
 
 
 def _build_lane_origins():
@@ -118,7 +146,8 @@ add("lane-one-topic: lane tag with cs-topic alpha and a brief for topic colors i
 add("lane-one-topic: lane tag with cs-topic alpha and a brief for topic alpha is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, tags=OWN_LANE_TAGS + ["cs-topic:alpha"],
     prompt=LANE_GRANT + "\nLane brief: icon-a. Topic: alpha.", effort=LANE_EFFORT_FIELD,
-    model="sonnet", source_url=LANE_SOURCE_URL)
+    model="sonnet", source_url=LANE_SOURCE_URL, transcript=role_path("lane-start-listed"),
+    env_path=fake_gh_path(LANE_START_GH))
 # A start's brief marker must sit on the first line after the Grant line. A marker past a preamble line is read by
 # no one, so this start names topic colors on a lane of topic alpha and passes. The marker-first starts above are
 # its controls: topic alpha is allowed and topic colors is denied.

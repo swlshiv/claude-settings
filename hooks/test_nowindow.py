@@ -24,6 +24,7 @@ Pins the contract that lint/check_no_window_spawn.py relies on:
 """
 import ast
 import contextlib
+import functools
 import importlib.util
 import json
 import os
@@ -283,6 +284,50 @@ class HelperContract(unittest.TestCase):
             self.assertEqual(taskkill.call_count, 1,
                              "taskkill_tree ran %d times for a timed-out tree call" % taskkill.call_count)
 
+    def test_a_stand_in_in_place_before_the_helper_loads_gets_the_tree_call(self):
+        """A stand-in on subprocess.run that is in place when hooks/_nowindow.py imports (a sitecustomize stand-in on Windows) gets a
+        tree=True call with a timeout. The helper reads the patch when the call runs: a run captured at import would send the call down
+        the tree path, which starts the real program past the stand-in. Simulated Windows, with the helper loaded fresh."""
+        stand_in = mock.Mock(name="run", return_value="ret-run")
+        popen = self.stand_in_popen(("", ""), returncode=0)  # stood in so a red is an assert, not a missing program
+        saved = sys.modules.pop("_nowindow", None)
+
+        def restore():
+            sys.modules.pop("_nowindow", None)
+            if saved is not None:
+                sys.modules["_nowindow"] = saved
+        self.addCleanup(restore)
+        with mock.patch.object(subprocess, "run", stand_in), mock.patch.object(subprocess, "Popen", popen):
+            fresh = importlib.import_module("_nowindow")  # imported while the stand-in is in place
+            with on_platform(True):
+                fresh.run(["x"], tree=True, timeout=2)
+        self.assertEqual(stand_in.call_count, 1,
+                         "subprocess.run got %d calls: a tree=True call with a timeout did not reach the stand-in in place at import"
+                         % stand_in.call_count)
+        self.assertNotIn("tree", stand_in.call_args.kwargs, "tree= reached the stand-in")
+        self.assertEqual(stand_in.call_args.kwargs.get("timeout"), 2)
+
+    def test_a_wrapper_of_run_installed_after_the_helper_loads_gets_the_tree_call(self):
+        """A functools.wraps wrapper of subprocess.run, installed after hooks/_nowindow.py loads, gets a tree=True call with a timeout.
+        functools.wraps copies the wrapped function's __module__ ("subprocess"), so the helper must tell the patch apart another way:
+        a reading of __module__ takes the wrapper for the real run and starts the real program past it. Simulated Windows."""
+        calls = []
+
+        @functools.wraps(subprocess.run)
+        def wrapper(*args, **kwargs):
+            calls.append(kwargs)
+            return "ret-run"
+
+        popen = self.stand_in_popen(("", ""), returncode=0)  # stood in so a red is an assert, not a missing program
+        with mock.patch.object(subprocess, "run", wrapper), mock.patch.object(subprocess, "Popen", popen):
+            with on_platform(True):
+                self.h.run(["x"], tree=True, timeout=2)
+        self.assertEqual(len(calls), 1,
+                         "the wrapper of subprocess.run got %d calls: a tree=True call with a timeout did not reach it" % len(calls))
+        self.assertNotIn("tree", calls[0], "tree= reached the wrapper of subprocess.run")
+        self.assertEqual(calls[0].get("timeout"), 2)
+        self.assertEqual(popen.call_count, 0, "Popen started a program past the wrapper of subprocess.run")
+
 
 class BashLookupOnWindows(unittest.TestCase):
     """On Windows, resolve_program("bash") with no Git Bash on the PATH it is given never returns the WSL launcher in System32."""
@@ -324,6 +369,11 @@ GH_CALLS = ("run", "Popen", "call", "check_call", "check_output")
 SKIP_DIRS = (".git", ".claude", "__pycache__", "node_modules")  # .claude holds other sessions' worktrees, never repository content
 
 
+def _repo_python(rel):
+    """True for a repo-relative path that is a non-test .py file outside SKIP_DIRS. The one home of that rule."""
+    return rel.endswith(".py") and not any(part in SKIP_DIRS for part in rel.split("/")[:-1]) and not guard_paths.is_test_rel(rel)
+
+
 def repo_python_files(root):
     """-> the non-test .py files under `root`, repo-relative with forward slashes. A filesystem walk, not git ls-files: a red run's copy has no .git."""
     found = []
@@ -331,9 +381,14 @@ def repo_python_files(root):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for f in files:
             rel = os.path.relpath(os.path.join(folder, f), root).replace(os.sep, "/")
-            if f.endswith(".py") and not guard_paths.is_test_rel(rel):
+            if _repo_python(rel):
                 found.append(rel)
     return sorted(found)
+
+
+def repo_python_paths(rels):
+    """-> the same files, picked out of a list of repo-relative paths (a git archive's members, read with no checkout)."""
+    return sorted(rel for rel in rels if _repo_python(rel))
 
 
 def _bare_gh(node):
@@ -735,6 +790,37 @@ class ShellJob(unittest.TestCase):
         self.assertTrue(held_alive(parent), "the python parent died when its keeper was killed")
         self.assertTrue(held_alive(child), "the python child died when its keeper was killed")
         self.assertEqual(os.listdir(self.tmp), [], "the keeper wrote a file under TEMP")
+
+
+class HangStopCall(unittest.TestCase):
+    """run_until_hang is the call a caller that watches its own child makes under the hang stop (decision hang-stop). The child
+    sleeps 60 s, so a stop that never fires reads as a failed assert, not a stall."""
+
+    def setUp(self):
+        self.h = load_helper()
+
+    def test_a_child_silent_and_idle_past_its_hang_stop_is_stopped_as_a_hang(self):
+        code, _out, stopped = self.h.run_until_hang([sys.executable, "-c", "import time; time.sleep(60)"], hang=1)
+        self.assertTrue(stopped, "a child silent and idle for 1 s was not stopped as a hang")
+        self.assertEqual(code, self.h.HANG_EXIT, "a hang stop ends the tree with exit %d, not %r" % (self.h.HANG_EXIT, code))
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX only: Windows forwards no signal")
+    def test_a_signal_sent_to_the_caller_during_the_call_still_ends_the_caller(self):
+        # the call's own child sends the signal, so it cannot arrive before the call has started
+        child = "import os, signal, time; time.sleep(1); os.kill(os.getppid(), signal.SIGTERM); time.sleep(60)"
+        code = ("import sys; sys.path.insert(0, %r); import _nowindow\n"
+                "_nowindow.run_until_hang([sys.executable, '-c', %r], hang=600)\n"
+                "print('the caller went on')\n" % (os.path.dirname(os.path.abspath(__file__)), child))
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(done.returncode, -signal.SIGTERM, "the caller was not ended by its signal: %r" % (done.stdout + done.stderr,))
+
+    def test_hang_seconds_default_reads_the_environment_and_falls_back_to_the_default(self):
+        with mock.patch.dict(os.environ, {"VERDICT_HANG_SECONDS": "7"}):
+            self.assertEqual(self.h.hang_seconds_default(), 7, "VERDICT_HANG_SECONDS=7 does not set the hang stop to 7 s")
+        with mock.patch.dict(os.environ):
+            os.environ.pop("VERDICT_HANG_SECONDS", None)
+            self.assertEqual(self.h.hang_seconds_default(), self.h.HANG_SECONDS_DEFAULT,
+                             "with no VERDICT_HANG_SECONDS the hang stop is not the default %d s" % self.h.HANG_SECONDS_DEFAULT)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ import shlex
 
 import guard_core
 from guard_core import (
-    HEREDOC_HEADER, PS_DOUBLE_QUOTES, PS_SINGLE_QUOTES, PS_STRAIGHT_QUOTES, REDIRECT, SCRIPT_HEADERS,
+    CD_WORDS, HEREDOC_HEADER, POP_WORDS, PS_DOUBLE_QUOTES, PS_SINGLE_QUOTES, PS_STRAIGHT_QUOTES, REDIRECT, SCRIPT_HEADERS,
     PowerShellScript, _expanded, _resolved, _split_heredocs, _strip_heredoc_bodies_unconditionally, basename,
     dir_before_segment, heredoc_delimiter, interpreter_bodies, is_powershell, nested_script, norm, resolve_command,
     segment_tokens, split_segments, strip_heredoc_bodies,
@@ -39,7 +39,7 @@ CONFIG_FROZEN_FILES = (
     os.path.normcase(".cs-current"),
 )
 # This tuple is a literal on purpose, not a read of landed-dirs.txt at the repo root (the
-# manifest install.sh and install.ps1 both read). A frozen-path list read from a file shrinks
+# manifest install.sh reads). A frozen-path list read from a file shrinks
 # to nothing when the file is missing or unreadable, which turns a missing file into a silent
 # weakening of a security control. This list must not be shrinkable, so it stays hardcoded here.
 # lint/check_landed_dirs.py checks by hand that this set and the manifest agree, `state` (below)
@@ -811,6 +811,10 @@ _MESSAGE_FLAGS = {"git": ("-m", "--message", "-F"), "gh": ("--title", "--body", 
 _GH_MESSAGE_CALLS = frozenset((
     ("pr", "create"), ("pr", "edit"), ("issue", "create"), ("issue", "edit"),
     ("pr", "comment"), ("issue", "comment"), ("pr", "review")))
+# This guard's probe prints a verdict on its --command value and never runs it, so that value is text. The probe is a
+# probe.py whose hooks/ folder also holds these files.
+_PROBE_FILES = ("probe.py", "guard.py", "guard_core.py")
+_FOLDER_MOVES = frozenset(CD_WORDS + POP_WORDS + ("sl",))
 _UNSAFE_MARK = re.compile(r"""`|\\["']|\$['"(]|[<>]\(|<#""")
 # PowerShell reads these as quote marks. They end or open a quote that the scanner does not see.
 _SMART_QUOTES = frozenset(PS_DOUBLE_QUOTES + PS_SINGLE_QUOTES)
@@ -873,7 +877,7 @@ def _is_redirect(word: str) -> bool:
 
 
 def _kind(words, plain: str) -> str:
-    """'printer', 'message', 'cd' or '' for one segment."""
+    """'printer', 'message', 'probe', 'cd' or '' for one segment."""
     if not words or _GROUP_MARK.search(_FD_DUP.sub("", plain)):
         return ""
     name = _name(words[0])
@@ -888,6 +892,8 @@ def _kind(words, plain: str) -> str:
         return "message" if words[index:index + 1] == ["commit"] else ""
     if name == "gh" and tuple(words[1:3]) in _GH_MESSAGE_CALLS:
         return "message"
+    if _PY_COMMAND.match(name) and words[1:] and _unquoted(words[1]).replace("\\", "/").endswith("probe.py"):
+        return "probe"   # by its name only: `_data_words` asks whose probe it is
     return ""
 
 
@@ -901,12 +907,35 @@ def _writes_a_file(words) -> bool:
     return False
 
 
-def _data_words(kind: str, words):
-    """The indexes of the words that are data in a printer or message segment."""
+def _own_probe(script: str, cwd: str, earlier) -> bool:
+    """True when the script word, read from `cwd`, is this guard's probe. A relative path after a folder move in
+    the `earlier` segments, or with no `cwd`, names no known file, so it is not."""
+    if any(_unquoted(word).lstrip("({").lower() in _FOLDER_MOVES for words in earlier for word in words):
+        cwd = ""
+    path = _expanded(script, cwd)
+    if not os.path.isabs(path):
+        return False
+    real = os.path.realpath(path)
+    folder = os.path.dirname(real)
+    return (os.path.basename(real) == _PROBE_FILES[0] and os.path.basename(folder) == "hooks"
+            and all(os.path.isfile(os.path.join(folder, name)) for name in _PROBE_FILES))
+
+
+def _data_words(kind: str, words, cwd: str, earlier):
+    """The indexes of the words that are data in a printer, message or probe segment."""
     data = set()
     if kind == "printer":
         for index in range(1, len(words)):
             if ("'" in words[index] or '"' in words[index]) and not _is_redirect(words[index - 1]):
+                data.add(index)
+        return data
+    if kind == "probe":
+        if not _own_probe(_unquoted(words[1]).replace("\\", "/"), cwd, earlier):
+            return data
+        for index, word in enumerate(words):
+            if word == "--command" and index + 1 < len(words) and not _is_redirect(words[index + 1]):
+                data.add(index + 1)
+            elif word.startswith("--command="):
                 data.add(index)
         return data
     name = _name(words[0])
@@ -1148,7 +1177,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
             data.add(found[1])
             # the shell still runs a substitution in a double-quoted script word
             inner += [text for text, _ in _substitutions(raw[found[1]])[0][:-1]]
-        if kinds[number] in ("printer", "message"):
+        if kinds[number] in ("printer", "message", "probe"):
             last = number
             while last + 1 < len(kinds) and ends[last] == "|":
                 last += 1
@@ -1156,7 +1185,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
             runs_nowhere = all(kinds[k] == "printer" for k in chain[1:])
             to_file = any(_writes_a_file(parsed[k]) for k in chain)
             if runs_nowhere and (quiet or not to_file):
-                data = data | _data_words(kinds[number], raw)
+                data = data | _data_words(kinds[number], raw, cwd, parsed[:number])
         words, shown, script = [], [], []
         for index, word in enumerate(raw):
             if index in data:

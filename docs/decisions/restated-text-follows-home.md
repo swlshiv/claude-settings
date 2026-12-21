@@ -127,7 +127,7 @@ PR 2 and PR 3 wait for the branches under Collisions.
 
 ## The mistake and the harm
 
-The mistake: a ruling changed, and the text that restates it to sessions and agents stayed as it was. The harm: sessions and agents act on the old rule. Rule `building-guard-needs-incident` says a guard is built against a mistake that happened. This is that mistake.
+The mistake: a ruling changed, and the text that restates it to sessions and agents stayed as it was. The harm: sessions and agents act on the old rule. Rule `building-guard-needs-mistake-or-grant` says a guard is built against a mistake that happened. This is that mistake.
 
 Two incidents, 2026-11-25:
 

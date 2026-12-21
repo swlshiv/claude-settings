@@ -898,7 +898,7 @@ LB_CPU_FULL_ROW = "load-per-cpu-full-darwin"
 LB_CPU_LIMIT = 4.0
 LB_CPU_FULL_LIMIT = 8.0
 LB_CALLER_ACTIONS = (("agent", "refuse"), ("lint", "wait"), ("ready-checks", "wait"), ("combine", "merge alone"),
-                   ("compile-queue", "wait"), ("sim-lease", "wait"))
+                   ("compile-queue", "wait"), ("sim-lease", "wait"), ("ready-rows", "ci"))
 LB_CPU_OVER = lb_fake("darwin", load5=61.5)            # 4.1 per CPU on 15 CPUs
 LB_CPU_UNDER = lb_fake("darwin", load5=58.5)           # 3.9 per CPU
 LB_CPU_EDGE = lb_fake("darwin", load5=60.0)            # exactly 4.0 per CPU
@@ -978,6 +978,18 @@ def lb_unlisted_wait_check():
     return action == "wait", "an unlisted caller over the CPU limit gets action %r, want 'wait'" % action
 
 
+def lb_ready_rows_documented_check():
+    """The decision's "Who reads the CPU today." line names the ready-rows caller, quoted or in backticks: that line is the one
+    list of who reads the CPU (docs/decisions/machine-load-brake.md)."""
+    with open(os.path.join(REPO, "docs", "decisions", "machine-load-brake.md"), encoding="utf-8") as handle:
+        lines = [line for line in handle if line.startswith("- **" + LB_WHO_READS)]
+    if len(lines) != 1:
+        return False, "the decision has %d 'Who reads the CPU today.' lines, want one" % len(lines)
+    line = lines[0]
+    named = '"ready-rows"' in line or "`ready-rows`" in line
+    return named, "the 'Who reads the CPU today.' line does not name the ready-rows caller"
+
+
 def lb_real_row_check(row_id=LB_CPU_ROW, value=LB_CPU_LIMIT):
     """hooks/limits.json holds the darwin CPU row `row_id` at `value`: the one limit the CPU judge reads for that row."""
     rows = [row for row in lb_limit_rows() if row.get("id") == row_id]
@@ -1053,6 +1065,7 @@ lb_add("actions by caller from one table: over the CPU limit, agent refuses, lin
        "compile-queue and sim-lease wait", lb_table_check)
 lb_add("a caller the table does not list waits when the CPU is over (catch-all: the table lists only the exceptions)",
        lb_unlisted_wait_check)
+lb_add("the decision's 'Who reads the CPU today.' line names the ready-rows caller", lb_ready_rows_documented_check)
 
 
 # THE CALLER NAMES (decision machine-load-brake: the one table CPU_ACTIONS and the one line that says who reads the CPU). A
@@ -1357,6 +1370,8 @@ LB_COMPILE_QUEUE = re.compile(re.escape("compile-queue run"))
 LB_CI_PUSH = re.compile(r"\b[Pp]ush\b.*\bCI\b.*\bweb\b")
 LB_WAIT_LOAD = re.compile(r"[Ww]ait for the load to drop")
 LB_SHELL_RULE = re.compile(r"^load-brake: ")
+LB_CAP_540 = re.compile(r"\b540\b")   # the old cap of a queued run's wait: the refusal names no cap, since that wait has none
+LB_BACKGROUND = re.compile(r"\bbackground\b", re.I)   # the refusal says to start the queued run in the background
 LB_LOAD_SWEEP_CALL = "verdict " + _lb_brake.LOAD_SWEEP.replace("<repo>", "{cwd}")
 
 
@@ -1408,6 +1423,10 @@ lb_add("an agent's 'pytest -q' at 4.1 per CPU: refused by load-brake, names comp
                       lacks=(LB_CI_PUSH,)))
 lb_add("foreground 'verdict pytest -q' at 4.1 per CPU: refused by load-brake, the verdict wrapper does not hide pytest, no CI push",
        lb_shell_check("verdict pytest -q", "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,), lacks=(LB_CI_PUSH,)))
+lb_add("foreground 'pytest -q' at 4.1 per CPU: the refusal names no 540 s cap, as the queued run's wait has none",
+       lb_shell_check("pytest -q", "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,), lacks=(LB_CAP_540,)))
+lb_add("foreground 'pytest -q' at 4.1 per CPU: the refusal says to start the queued run in the background",
+       lb_shell_check("pytest -q", "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_BACKGROUND)))
 for _command in (LB_LOAD_SWEEP_CALL, "compile-queue run -- pytest -q", "merge --help", "bin/ci-job checks --plan",
                  "bin/cheap-lints --diff main", "git status", "gh pr view 1"):
     lb_add("%r at 4.1 per CPU: allowed, a recovery or tool command is never refused here" % _command,

@@ -13,6 +13,10 @@ import shared_names  # the lane tag and the Grant reader: the one home, hooks/sh
 # CLAUDE_CONFIG_DIR. A case first reads the wiring, so a missing audit fails on that named cause, never on a crash.
 
 AUDIT_TOOL = "mcp__ccd_session__start_session"
+AUDIT_LANE_TOOL = "mcp__start-lane__start_lane"  # the start-lane mod's start (mods/start-lane registers this name)
+# The text the start-lane mod answers a refused start with: an error result, { deny }, that holds the app's own words.
+START_LANE_REFUSAL = ("Not started: The user is working over Remote Control, and this turn didn't begin with a message "
+                      "from them.")
 AUDIT_STOP_LINE = ("interrupt_session", "archive_session")
 AUDIT_SETTINGS = os.path.join(REPO, "settings.json")
 
@@ -26,25 +30,25 @@ def post_tool_covers(matcher, tool):
     return re.fullmatch(matcher, tool) is not None or re.search(matcher, tool) is not None
 
 
-def audit_commands():
-    """The command of each PostToolUse command hook whose matcher covers the start tool, read from settings.json."""
+def audit_commands(tool=AUDIT_TOOL):
+    """The command of each PostToolUse command hook whose matcher covers the start `tool`, read from settings.json."""
     with open(AUDIT_SETTINGS, encoding="utf-8") as handle:
         entries = json.load(handle)["hooks"].get("PostToolUse", [])
     commands = []
     for entry in entries:
-        if post_tool_covers(entry.get("matcher"), AUDIT_TOOL):
+        if post_tool_covers(entry.get("matcher"), tool):
             commands += [h.get("command", "") for h in entry.get("hooks", []) if h.get("type") == "command"]
     return commands
 
 
-def audit_hook_file():
-    """(path, "") for the one hook file the PostToolUse command for the start tool runs, else (None, the reason)."""
-    commands = audit_commands()
+def audit_hook_file(tool=AUDIT_TOOL):
+    """(path, "") for the one hook file the PostToolUse command for the start `tool` runs, else (None, the reason)."""
+    commands = audit_commands(tool)
     if len(commands) != 1:
-        return None, "%d PostToolUse command(s) cover %s in settings.json, want one" % (len(commands), AUDIT_TOOL)
+        return None, "%d PostToolUse command(s) cover %s in settings.json, want one" % (len(commands), tool)
     named = re.search(r"hooks/([A-Za-z0-9_.-]+\.py)", commands[0])
     if not named:
-        return None, "the PostToolUse command for %s names no hooks/<file>.py" % AUDIT_TOOL
+        return None, "the PostToolUse command for %s names no hooks/<file>.py" % tool
     return os.path.join(REPO, "hooks", named.group(1)), ""
 
 
@@ -55,10 +59,10 @@ def audit_wrapper_blocking(module):
             "runpy.run_path(sys.argv[0], run_name='__main__')" % module)
 
 
-def audit_text(stdin_text, state, wrapper=None):
+def audit_text(stdin_text, state, wrapper=None, tool=AUDIT_TOOL):
     """(stdout, "") from the audit hook file on one stdin text, with `state` as the config folder, else ("", the reason).
     A nonzero exit is a reason too, so a crash never reads as silence."""
-    path, reason = audit_hook_file()
+    path, reason = audit_hook_file(tool)
     if path is None:
         return "", reason
     env = dict(os.environ)
@@ -73,21 +77,21 @@ def audit_text(stdin_text, state, wrapper=None):
 
 
 def audit_run(payload, state):
-    return audit_text(json.dumps(payload), state)
+    return audit_text(json.dumps(payload), state, tool=payload.get("tool_name", AUDIT_TOOL))
 
 
-def audit_payload(model, response="session started"):
-    """The PostToolUse payload of a start_session call that names `model`, with `response` as its tool_response; a None
-    model leaves the field out."""
+def audit_payload(model, response="session started", tool=AUDIT_TOOL):
+    """The PostToolUse payload of a call to the start `tool` (the desktop start_session by default) that names `model`, with
+    `response` as its tool_response; a None model leaves the field out."""
     tool_input = {"initiation": "user_asked", "prompt": "x"}
     if model is not None:
         tool_input["model"] = model
     return {"hook_event_name": "PostToolUse", "session_id": HU_SID, "cwd": ROOT,
-            "tool_name": AUDIT_TOOL, "tool_input": tool_input, "tool_response": response}
+            "tool_name": tool, "tool_input": tool_input, "tool_response": response}
 
 
-def audit_start(model, state, response="session started"):
-    return audit_run(audit_payload(model, response), state)
+def audit_start(model, state, response="session started", tool=AUDIT_TOOL):
+    return audit_run(audit_payload(model, response, tool), state)
 
 
 def audit_context(stdout):
@@ -111,12 +115,12 @@ def audit_folder(name):
     return folder
 
 
-def audit_expect(model, folder, setup, flagged, fragments=(), response="session started", absent=()):
-    """(ok, note) for one audit run. `setup(folder)` writes the handoff state first. A flagged start must print
-    additionalContext that holds each fragment and none of `absent`; an unflagged start must print nothing."""
+def audit_expect(model, folder, setup, flagged, fragments=(), response="session started", absent=(), tool=AUDIT_TOOL):
+    """(ok, note) for one audit run of the start `tool`. `setup(folder)` writes the handoff state first. A flagged start must
+    print additionalContext that holds each fragment and none of `absent`; an unflagged start must print nothing."""
     if setup is not None:
         setup(folder)
-    stdout, reason = audit_start(model, folder, response)
+    stdout, reason = audit_start(model, folder, response, tool)
     return audit_judged(stdout, reason, flagged, fragments, absent)
 
 
@@ -141,21 +145,26 @@ def audit_judged(stdout, reason, flagged, fragments=(), absent=()):
 
 
 def audit_wired_once():
-    """settings.json has one PostToolUse command for the start tool: the audit is wired, and only once."""
-    count = len(audit_commands())
-    if count == 1:
-        return True, "one PostToolUse command covers %s" % AUDIT_TOOL
-    return False, "%d PostToolUse command(s) cover %s in settings.json, want one" % (count, AUDIT_TOOL)
+    """settings.json has one PostToolUse command for each start tool, and it is the same command for both: the audit is wired
+    once, and a start-lane start reaches the same audit as a desktop start."""
+    for tool in (AUDIT_TOOL, AUDIT_LANE_TOOL):
+        count = len(audit_commands(tool))
+        if count != 1:
+            return False, "%d PostToolUse command(s) cover %s in settings.json, want one" % (count, tool)
+    if audit_commands(AUDIT_TOOL) != audit_commands(AUDIT_LANE_TOOL):
+        return False, "the PostToolUse command for %s differs from the one for %s" % (AUDIT_LANE_TOOL, AUDIT_TOOL)
+    return True, "one PostToolUse command covers %s and %s" % (AUDIT_TOOL, AUDIT_LANE_TOOL)
 
 
-def audit_silent_then_flagged(model, name):
-    """(ok, note) for one model: the same start is flagged with the stop line when the handoff is unread, and silent
-    when it is read. The flag comes first, so a silence cannot pass from a hook that is dead."""
+def audit_silent_then_flagged(model, name, tool=AUDIT_TOOL):
+    """(ok, note) for one model and start `tool`: the same start is flagged with the stop line when the handoff is unread, and
+    silent when it is read. The flag comes first, so a silence cannot pass from a hook that is dead."""
     ok, note = audit_expect(model, audit_folder(name + "-unread"), lambda folder: hu_files(folder, True, True), True,
-                            AUDIT_STOP_LINE)
+                            AUDIT_STOP_LINE, tool=tool)
     if not ok:
         return False, "the unread handoff: " + note
-    ok, note = audit_expect(model, audit_folder(name + "-read"), lambda folder: hu_files(folder, False, True), False)
+    ok, note = audit_expect(model, audit_folder(name + "-read"), lambda folder: hu_files(folder, False, True), False,
+                            tool=tool)
     if not ok:
         return False, "the read handoff: " + note
     return True, "flagged with the stop line on an unread handoff, silent on a read one"
@@ -170,33 +179,42 @@ def audit_full_haiku_id_silent():
 
 
 def audit_sonnet_silent():
-    return audit_expect("sonnet", audit_folder("sonnet"), None, False)
+    # A sonnet start is silent. The start-lane start with sonnet gets the same silence, and the flag first on an unread
+    # handoff, so its silence cannot come from a hook that never runs.
+    ok, note = audit_expect("sonnet", audit_folder("sonnet"), None, False)
+    if not ok:
+        return False, "the desktop start: " + note
+    ok, note = audit_silent_then_flagged("sonnet", "lane-sonnet", AUDIT_LANE_TOOL)
+    if not ok:
+        return False, "the start-lane start: " + note
+    return True, "a sonnet start is silent, and a start-lane sonnet start is silent on a read handoff and flagged on an unread one"
 
 
 def audit_no_model_flagged():
     # A start that names no model is flagged whatever its prompt opens with, on a read handoff and on an unread one. The
     # flag says the started session refuses its first prompt and the coordinator restarts it with a model (owner, 22:27-22:29
     # CST Dec 4). The words are matched in lower case, so the flag's capitals do not matter.
-    for index, prompt in enumerate(("x", AUDIT_LANE_PROMPT)):
-        for unread in (False, True):
-            label = "prompt %d, %s handoff" % (index, "unread" if unread else "read")
-            folder = audit_folder("no-model-%d-%s" % (index, "unread" if unread else "read"))
-            hu_files(folder, unread, True)
-            payload = audit_payload(None)
-            payload["tool_input"]["prompt"] = prompt
-            stdout, reason = audit_run(payload, folder)
-            if reason:
-                return False, "%s: %s" % (label, reason)
-            context, reason = audit_context(stdout)
-            if reason:
-                return False, "%s: %s" % (label, reason)
-            if not context:
-                return False, "%s: the audit printed nothing for a start that names no model" % label
-            lower = context.lower()
-            for word in ("refuse", "restart", "model"):
-                if word not in lower:
-                    return False, "%s: the flag for a start that names no model lacks %r" % (label, word)
-    return True, "a start that names no model is flagged on a read and on an unread handoff, whatever its prompt opens with"
+    for tool, tag in ((AUDIT_TOOL, ""), (AUDIT_LANE_TOOL, "lane-")):
+        for index, prompt in enumerate(("x", AUDIT_LANE_PROMPT)):
+            for unread in (False, True):
+                label = "%s, prompt %d, %s handoff" % (tool, index, "unread" if unread else "read")
+                folder = audit_folder("no-model-%s%d-%s" % (tag, index, "unread" if unread else "read"))
+                hu_files(folder, unread, True)
+                payload = audit_payload(None, tool=tool)
+                payload["tool_input"]["prompt"] = prompt
+                stdout, reason = audit_run(payload, folder)
+                if reason:
+                    return False, "%s: %s" % (label, reason)
+                context, reason = audit_context(stdout)
+                if reason:
+                    return False, "%s: %s" % (label, reason)
+                if not context:
+                    return False, "%s: the audit printed nothing for a start that names no model" % label
+                lower = context.lower()
+                for word in ("refuse", "restart", "model"):
+                    if word not in lower:
+                        return False, "%s: the flag for a start that names no model lacks %r" % (label, word)
+    return True, "a start that names no model is flagged on a read and on an unread handoff, for each start tool, whatever its prompt opens with"
 
 
 def audit_unread_handoff_flagged():
@@ -513,14 +531,14 @@ def audit_json_list_silent_exit0():
     return audit_text_silent("[1, 2]", audit_folder("json-list"))
 
 
-def audit_silent_case(name, response):
-    """(ok, note): a start whose response is not a started session is silent, though its handoff is unread. The same
+def audit_silent_case(name, response, tool=AUDIT_TOOL):
+    """(ok, note): a start of `tool` whose response is not a started session is silent, though its handoff is unread. The same
     handoff flags a started response first, so the silence comes from the response gate and not from a dead hook."""
     ok, note = audit_expect("sonnet", audit_folder(name + "-started"), unread_handoff_setup, True, AUDIT_STOP_LINE,
-                            response=AUDIT_SESSION_ID + " started")
+                            response=AUDIT_SESSION_ID + " started", tool=tool)
     if not ok:
         return False, "the started response: " + note
-    ok, note = audit_expect("sonnet", audit_folder(name), unread_handoff_setup, False, response=response)
+    ok, note = audit_expect("sonnet", audit_folder(name), unread_handoff_setup, False, response=response, tool=tool)
     if not ok:
         return False, "the response that is not a start: " + note
     return True, "silent on an unread handoff when the response is not a started session"
@@ -556,7 +574,14 @@ def audit_isError_silent():
 
 
 def audit_refused_silent():
-    return audit_silent_case("deny", {"deny": "refused"})
+    # A desktop start the guard denied, and a start-lane start the mod answered with its refusal as { deny }: both silent.
+    ok, note = audit_silent_case("deny", {"deny": "refused"})
+    if not ok:
+        return False, "the desktop start: " + note
+    ok, note = audit_silent_case("lane-refuse", {"deny": START_LANE_REFUSAL}, tool=AUDIT_LANE_TOOL)
+    if not ok:
+        return False, "the start-lane refusal: " + note
+    return True, "a denied start and a start-lane refusal on an unread handoff print nothing"
 
 
 # A real start finds at most three reasons (reasons() adds one phrase per flag), so the long-list case sets its list in
@@ -623,14 +648,395 @@ def audit_stop_line_first():
                   "and says showing %d of %d" % (len(context), cap, kept, kept, total))
 
 
+# A desktop proposal: start_session first proposes a session. Its result reads `Proposed "<title>" (task_id: <id>)` while the
+# user sees a card, and a start that carries only proposal_id then runs that card. The card runs the proposal's arguments, so
+# the audit judges such a start on the proposal's model and prompt. The audit finds the proposal in the caller's transcript:
+# the result that names the task id as a whole word gives a tool_use_id, and the start_session call that id answers is the
+# proposal (its input holds no proposal_id). The fixtures write that shape and read it back before each audit run.
+AUDIT_PROPOSAL_ID = "task_abcd1234"
+AUDIT_PROPOSAL_USE = "toolu_proposal_abcd"
+AUDIT_PROPOSAL_TITLE = "Audit the proposal"
+AUDIT_SHORT_ID = "task_ab"    # a task id that is a prefix of AUDIT_LONG_ID: each names only itself, never the other
+AUDIT_LONG_ID = "task_abcd"
+
+
+def proposal_text(task_id):
+    """The result start_session gives for a proposal: its title and the task id the card runs under."""
+    return 'Proposed "%s" (task_id: %s). The user sees a card to start it.' % (AUDIT_PROPOSAL_TITLE, task_id)
+
+
+AUDIT_PROPOSAL_TEXT = proposal_text(AUDIT_PROPOSAL_ID)
+AUDIT_REWORDED_TEXT = "The card for task %s is ready, and the user can start it from there." % AUDIT_PROPOSAL_ID
+AUDIT_OTHER_TEXT = proposal_text("task_zzzz9999")
+
+
+def proposal_input(model, prompt):
+    """The proposal call's input: the arguments it proposed, with `model` left out when it is None."""
+    tool_input = {"initiation": "user_asked", "title": AUDIT_PROPOSAL_TITLE, "prompt": prompt}
+    if model is not None:
+        tool_input["model"] = model
+    return tool_input
+
+
+def proposal_calls_setup(folder, calls):
+    """Write the read handoff and the caller's transcript in `folder`: for each (tool_use_id, tool_input, text) in `calls`, a
+    start_session call with that input, then its result `text`, one JSON record per line. Returns the transcript path."""
+    hu_files(folder, False, True)
+    path = os.path.join(folder, "caller.jsonl")
+    lines = []
+    for tool_use_id, tool_input, text in calls:
+        lines += [role_use(tool_use_id, AUDIT_TOOL, tool_input), role_result(tool_use_id, text)]
+    write(path, "".join(line + "\n" for line in lines))
+    return path
+
+
+def proposal_setup(folder, model, text, prompt="x"):
+    """Write the read handoff and the caller's transcript in `folder`: the proposal call, then its result `text`, one JSON
+    record per line. The handoff is read, so no unread-handoff flag stands in for the model's. Returns the transcript path."""
+    return proposal_calls_setup(folder, [(AUDIT_PROPOSAL_USE, proposal_input(model, prompt), text)])
+
+
+def result_strings(value):
+    """Every string in a JSON value, decoded: a result's text as the model reads it, so a newline or tab is one character."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from result_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from result_strings(item)
+
+
+def proposal_pairing(path, proposal_id=AUDIT_PROPOSAL_ID):
+    """(found, model): whether a result that names `proposal_id` as a whole word answers a start_session call in the transcript
+    at `path` (a tool_use_id match), and the model that call names, None when it names none. A start call that carries
+    proposal_id is no proposal, so it never pairs. The whole word keeps task_ab from naming task_abcd. The word is matched in
+    the decoded text, so a newline or tab right before the id still leaves it a whole word."""
+    with open(path, encoding="utf-8") as handle:
+        records = [json.loads(line) for line in handle if line.strip()]
+    named_id = re.compile(r"\b%s\b" % re.escape(proposal_id))
+    calls, named = {}, set()
+    for record in records:
+        for item in (record.get("message") or {}).get("content") or []:
+            if item.get("type") == "tool_use" and item.get("name") == AUDIT_TOOL and "proposal_id" not in item["input"]:
+                calls[item.get("id")] = item["input"]
+            elif item.get("type") == "tool_result" and any(named_id.search(text) for text in result_strings(item)):
+                named.add(item.get("tool_use_id"))
+    for call_id in named:
+        if call_id in calls:
+            return True, calls[call_id].get("model")
+    return False, None
+
+
+def proposal_start(folder, transcript, response=AUDIT_SESSION_ID + " started", start=None):
+    """(stdout, reason) from the audit on a start whose tool_input is `start` (default: the start that carries only
+    AUDIT_PROPOSAL_ID), with `transcript` as its transcript_path (None leaves the field out)."""
+    if start is None:
+        start = {"proposal_id": AUDIT_PROPOSAL_ID, "wake_when_done": True}
+    payload = {"hook_event_name": "PostToolUse", "session_id": HU_SID, "cwd": ROOT, "tool_name": AUDIT_TOOL,
+               "tool_input": start, "tool_response": response}
+    if transcript is not None:
+        payload["transcript_path"] = transcript
+    return audit_run(payload, folder)
+
+
+def proposal_judged(stdout, reason, flagged, fragments=(), absent=()):
+    """audit_judged, except that a silence that breaks names the reason lines the audit printed, not the head of its context."""
+    ok, note = audit_judged(stdout, reason, flagged, fragments, absent)
+    context = audit_context(stdout)[0] if not reason else ""
+    if ok or flagged or not context:
+        return ok, note
+    lines = [line for line in context.splitlines() if line.startswith("- ")]
+    return False, "the audit flags the start: " + " | ".join(lines)[:200]
+
+
+def proposal_expect(name, model, text, flagged, fragments=(), absent=(), prompt="x"):
+    """(ok, note) for one start that carries only proposal_id, whose caller transcript (in folder `name`) holds the proposal
+    with `model` (None: no model) and the result `text`. The task id must pair with a start call that names `model`, so a
+    bad transcript fails on its own cause, not as a silence."""
+    folder = audit_folder(name)
+    path = proposal_setup(folder, model, text, prompt)
+    found, named = proposal_pairing(path)
+    if not found:
+        return False, "the scope: the task id pairs with no start_session call in the transcript"
+    if named != model:
+        return False, "the scope: the task id pairs with a start_session call naming %r, want %r" % (named, model)
+    stdout, reason = proposal_start(folder, path)
+    return proposal_judged(stdout, reason, flagged, fragments, absent)
+
+
+def audit_proposal_modeled_silent():
+    # A start that carries only proposal_id is silent when its proposal names a model. The twin runs first: the same pairing
+    # with no model on the proposal is flagged, so the silence cannot come from an audit that never reads the transcript.
+    ok, note = proposal_expect("proposal-a-twin", None, AUDIT_PROPOSAL_TEXT, True, ("names no model",))
+    if not ok:
+        return False, "the flagging twin: " + note
+    ok, note = proposal_expect("proposal-a", "claude-sonnet-5-5", AUDIT_PROPOSAL_TEXT, False)
+    if not ok:
+        return False, "the proposal that names a model: " + note
+    return True, "silent for a start that carries only proposal_id when its proposal names a model, and flagged for the same pairing with none"
+
+
+def audit_proposal_unmodeled_flagged():
+    return proposal_expect("proposal-b", None, AUDIT_PROPOSAL_TEXT, True, ("names no model",) + AUDIT_STOP_LINE)
+
+
+def audit_proposal_unread_silent():
+    # A proposal the audit cannot read adds no model flag: a start with no transcript_path, or a transcript with no proposal
+    # for the task id. Each silence has a flagging twin, so it comes from the unread proposal alone: an unread handoff flags
+    # the same start when it has no transcript, and a proposal the transcript holds flags it with no model.
+    folder = audit_folder("proposal-c-nopath-unread")
+    hu_files(folder, True, True)
+    stdout, reason = proposal_start(folder, None)
+    ok, note = proposal_judged(stdout, reason, True, AUDIT_STOP_LINE)
+    if not ok:
+        return False, "the unread-handoff twin, with no transcript_path: " + note
+    folder = audit_folder("proposal-c-nopath")
+    hu_files(folder, False, True)
+    stdout, reason = proposal_start(folder, None)
+    ok, note = proposal_judged(stdout, reason, False)
+    if not ok:
+        return False, "the start with no transcript_path: " + note
+    ok, note = proposal_expect("proposal-c-found", None, AUDIT_PROPOSAL_TEXT, True, ("names no model",))
+    if not ok:
+        return False, "the flagging twin, with the proposal in the transcript: " + note
+    folder = audit_folder("proposal-c-other")
+    path = proposal_setup(folder, None, AUDIT_OTHER_TEXT)
+    if proposal_pairing(path)[0]:
+        return False, "the scope: the transcript pairs the task id with a start_session call, so it holds the proposal"
+    stdout, reason = proposal_start(folder, path)
+    ok, note = proposal_judged(stdout, reason, False)
+    if not ok:
+        return False, "the transcript without the task id's proposal: " + note
+    return True, ("silent when the proposal is unread (no transcript_path, or no proposal for the task id), and flagged on the "
+                  "same start when the transcript holds it with no model")
+
+
+def audit_proposal_opus_lane_flagged():
+    # The proposal is a lane start that names Opus. The lane check reads the proposal's prompt and model, so the flag names
+    # the Opus grant the card would need, not the start's missing model.
+    if not lane_reads(proposal_input("claude-opus-5-5", AUDIT_LANE_PROMPT)):
+        return False, "the scope: the proposal's input does not read as a lane start"
+    return proposal_expect("proposal-d", "claude-opus-5-5", AUDIT_PROPOSAL_TEXT, True,
+                           ("no owner grant for Opus",) + AUDIT_STOP_LINE, prompt=AUDIT_LANE_PROMPT)
+
+
+def audit_proposal_reworded_silent():
+    # The pairing is by the task id and tool_use_id, not by the word "Proposed": a result worded otherwise still pairs. The
+    # twin with no model on the same wording is flagged, which shows the pairing reached the proposal.
+    ok, note = proposal_expect("proposal-f-twin", None, AUDIT_REWORDED_TEXT, True, ("names no model",))
+    if not ok:
+        return False, "the flagging twin, with the reworded result: " + note
+    ok, note = proposal_expect("proposal-f", "claude-sonnet-5-5", AUDIT_REWORDED_TEXT, False)
+    if not ok:
+        return False, "the proposal that names a model, with the reworded result: " + note
+    return True, "a reworded proposal result still pairs by its task id: silent when it names a model, flagged with none"
+
+
+def audit_proposal_prefix_id_flagged():
+    # A task id matches as a whole word, so task_ab is not task_abcd. The transcript holds task_ab (no model, earlier) and
+    # task_abcd (naming sonnet, later). The scope comes first: each id pairs with its own call. The silent twin, the start
+    # of task_abcd, runs first, so its silence is measured even when task_ab's flag fails. Then task_ab's start is flagged
+    # for its own proposal's missing model.
+    folder = audit_folder("proposal-f1-both")
+    path = proposal_calls_setup(folder, [
+        ("toolu_proposal_short", proposal_input(None, "x"), proposal_text(AUDIT_SHORT_ID)),
+        ("toolu_proposal_long", proposal_input("claude-sonnet-5-5", "x"), proposal_text(AUDIT_LONG_ID))])
+    if proposal_pairing(path, AUDIT_SHORT_ID) != (True, None):
+        return False, "the scope: task_ab does not pair with its own start_session call, which names no model"
+    if proposal_pairing(path, AUDIT_LONG_ID) != (True, "claude-sonnet-5-5"):
+        return False, "the scope: task_abcd does not pair with its own start_session call, which names sonnet"
+    stdout, reason = proposal_start(folder, path, start={"proposal_id": AUDIT_LONG_ID})
+    ok, note = proposal_judged(stdout, reason, False)
+    if not ok:
+        return False, "the twin, the start of task_abcd, whose proposal names sonnet: " + note
+    stdout, reason = proposal_start(folder, path, start={"proposal_id": AUDIT_SHORT_ID})
+    ok, note = proposal_judged(stdout, reason, True, ("names no model", AUDIT_SHORT_ID + ",") + AUDIT_STOP_LINE)
+    if not ok:
+        return False, "the start of task_ab, whose proposal names no model: " + note
+    return True, "task_ab's start is flagged for its own proposal's missing model, and task_abcd's start is silent"
+
+
+def audit_proposal_prefix_id_unread_silent():
+    # The transcript holds only task_abcd (no model), so the proposal task_ab is unread and its start is silent. The flagging
+    # twin is the start of task_abcd, the proposal the transcript holds, which names no model.
+    folder = audit_folder("proposal-f1-unread")
+    path = proposal_calls_setup(folder, [("toolu_proposal_long", proposal_input(None, "x"), proposal_text(AUDIT_LONG_ID))])
+    if proposal_pairing(path, AUDIT_LONG_ID) != (True, None):
+        return False, "the scope: task_abcd does not pair with its own start_session call, which names no model"
+    if proposal_pairing(path, AUDIT_SHORT_ID)[0]:
+        return False, "the scope: task_ab pairs with a start_session call, so the transcript holds its proposal"
+    stdout, reason = proposal_start(folder, path, start={"proposal_id": AUDIT_LONG_ID})
+    ok, note = proposal_judged(stdout, reason, True, ("names no model", AUDIT_LONG_ID + ",") + AUDIT_STOP_LINE)
+    if not ok:
+        return False, "the flagging twin, the start of task_abcd: " + note
+    stdout, reason = proposal_start(folder, path, start={"proposal_id": AUDIT_SHORT_ID})
+    ok, note = proposal_judged(stdout, reason, False)
+    if not ok:
+        return False, "the start of task_ab, whose proposal the transcript lacks: " + note
+    return True, ("task_ab's start is silent when its proposal is unread, and task_abcd's start is flagged for its missing "
+                  "model")
+
+
+def audit_proposal_unread_opus_flagged():
+    # With no proposal in the transcript, the start's own keys still judge. A lane start that names Opus with no owner grant
+    # is flagged for Opus. The same lane start that names sonnet is its silent twin, and it runs first so it is measured.
+    folder = audit_folder("proposal-g-opus")
+    path = proposal_calls_setup(folder, [])
+    if proposal_pairing(path, AUDIT_SHORT_ID)[0]:
+        return False, "the scope: the transcript holds a proposal for task_ab"
+    start = {"proposal_id": AUDIT_SHORT_ID, "model": "claude-opus-5-5", "prompt": AUDIT_LANE_PROMPT}
+    if not lane_reads(start):
+        return False, "the scope: the start does not read as a lane start"
+    stdout, reason = proposal_start(folder, path, start=dict(start, model="claude-sonnet-5-5"))
+    ok, note = proposal_judged(stdout, reason, False)
+    if not ok:
+        return False, "the twin, the same lane start naming sonnet: " + note
+    stdout, reason = proposal_start(folder, path, start=start)
+    ok, note = proposal_judged(stdout, reason, True, ("no owner grant for Opus",) + AUDIT_STOP_LINE)
+    if not ok:
+        return False, "the Opus lane start, with no proposal in the transcript: " + note
+    return True, "a lane start whose proposal is unread is flagged for Opus with no owner grant, and silent for sonnet"
+
+
+def audit_proposal_unread_model_key():
+    # With no proposal in the transcript, the start's own keys judge. A model key left blank names no model and is flagged.
+    # A start with no model key is silent: the unread proposal may name the model, so none is named here. The silent twin
+    # runs first, so its silence is measured even when the blank model's flag fails.
+    folder = audit_folder("proposal-g-model")
+    path = proposal_calls_setup(folder, [])
+    if proposal_pairing(path, AUDIT_SHORT_ID)[0]:
+        return False, "the scope: the transcript holds a proposal for task_ab"
+    stdout, reason = proposal_start(folder, path, start={"proposal_id": AUDIT_SHORT_ID, "wake_when_done": True})
+    ok, note = proposal_judged(stdout, reason, False)
+    if not ok:
+        return False, "the twin, with no model key and no proposal in the transcript: " + note
+    stdout, reason = proposal_start(folder, path, start={"proposal_id": AUDIT_SHORT_ID, "model": ""})
+    ok, note = proposal_judged(stdout, reason, True, ("names no model", AUDIT_SHORT_ID + ",") + AUDIT_STOP_LINE)
+    if not ok:
+        return False, "the blank model, with no proposal in the transcript: " + note
+    return True, "a blank model is flagged when the proposal is unread, and a start with no model key is silent"
+
+
+def audit_proposal_newline_before_id():
+    # A newline right before the task id leaves the id a whole word in the text the model reads, so the transcript holds the
+    # proposal. The proposal names no model, so the start is flagged. The twin is the same result with the proposal naming
+    # sonnet, which is silent.
+    text = "Queued.\n" + AUDIT_PROPOSAL_ID
+    ok, note = proposal_expect("proposal-h-newline", None, text, True, ("names no model",) + AUDIT_STOP_LINE)
+    if not ok:
+        return False, "the newline before the id, with the proposal naming no model: " + note
+    ok, note = proposal_expect("proposal-h-newline-sonnet", "claude-sonnet-5-5", text, False)
+    if not ok:
+        return False, "the twin, the newline before the id, with the proposal naming sonnet: " + note
+    return True, "a newline before the task id still pairs the proposal: flagged when it names no model, silent for sonnet"
+
+
+def audit_proposal_tab_before_id():
+    # A tab right before the task id is a whole-word boundary too, so the proposal that names no model is flagged.
+    return proposal_expect("proposal-h-tab", None, "Queued.\t" + AUDIT_PROPOSAL_ID, True, ("names no model",) + AUDIT_STOP_LINE)
+
+
+def audit_proposal_own_model_silent():
+    # A start that carries proposal_id and names a model is judged on that model laid over the proposal's keys. This proposal
+    # names no model, so the start's own model is the one the card runs on, and the start is silent. The flagging twin runs
+    # first: the same start with no model is flagged, which shows the pairing reached the proposal.
+    folder = audit_folder("proposal-i-own-model")
+    path = proposal_setup(folder, None, AUDIT_PROPOSAL_TEXT)
+    if proposal_pairing(path) != (True, None):
+        return False, "the scope: the task id does not pair with a start_session call that names no model"
+    stdout, reason = proposal_start(folder, path)
+    ok, note = proposal_judged(stdout, reason, True, ("names no model",) + AUDIT_STOP_LINE)
+    if not ok:
+        return False, "the flagging twin, the start with no model: " + note
+    start = {"proposal_id": AUDIT_PROPOSAL_ID, "model": "claude-sonnet-5-5"}
+    stdout, reason = proposal_start(folder, path, start=start)
+    ok, note = proposal_judged(stdout, reason, False)
+    if not ok:
+        return False, "the start that names sonnet, over a proposal that names none: " + note
+    return True, ("a start that names a model is judged on it over a proposal that names none: silent for sonnet, flagged "
+                  "for the same start with no model")
+
+
+def audit_proposal_carrier_not_read_flagged():
+    # A start call that carries proposal_id is no proposal, even when its result names the id. The transcript holds the real
+    # proposal (no model), then a later start that carries proposal_id and names sonnet, whose result names the id too. The
+    # reader skips that later start and reads the proposal, so the start is flagged for its missing model. Read as the
+    # proposal, the later start would name sonnet and the start would pass.
+    folder = audit_folder("proposal-j-carrier")
+    carrier_text = "Running task %s as %s." % (AUDIT_PROPOSAL_ID, AUDIT_SESSION_ID)
+    path = proposal_calls_setup(folder, [
+        (AUDIT_PROPOSAL_USE, proposal_input(None, "x"), AUDIT_PROPOSAL_TEXT),
+        ("toolu_carrier_abcd", {"proposal_id": AUDIT_PROPOSAL_ID, "model": "claude-sonnet-5-5"}, carrier_text)])
+    if proposal_pairing(path) != (True, None):
+        return False, "the scope: the task id does not pair with the proposal, which names no model"
+    stdout, reason = proposal_start(folder, path)
+    return proposal_judged(stdout, reason, True, ("names no model",) + AUDIT_STOP_LINE)
+
+
+def proposal_later_calls(count):
+    """`count` later start_session calls, each with no proposal_id and a result that names no task id: the calls that follow
+    a proposal in the caller's transcript and that the reader counts."""
+    return [("toolu_later_%03d" % n, {"initiation": "user_asked", "prompt": "x"}, "session started") for n in range(count)]
+
+
+def audit_proposal_read_bound_silent():
+    # The reader counts start_session calls back from the start and stops at START_CALLS_READ. A proposal with more later start
+    # calls than that bound is unread, so the start that carries only proposal_id is silent, though the proposal names no
+    # model. The twin has a few fewer later calls, so the proposal is read and its start is flagged for that missing model.
+    import start_check
+    bound = start_check.START_CALLS_READ
+    if bound < 4:
+        return False, "the scope: START_CALLS_READ is %d, too small for a twin with fewer later calls" % bound
+    first = (AUDIT_PROPOSAL_USE, proposal_input(None, "x"), AUDIT_PROPOSAL_TEXT)
+    folder = audit_folder("proposal-k-bound-twin")
+    path = proposal_calls_setup(folder, [first] + proposal_later_calls(bound - 3))
+    if proposal_pairing(path) != (True, None):
+        return False, "the scope: the task id does not pair with the proposal, which names no model"
+    stdout, reason = proposal_start(folder, path)
+    ok, note = proposal_judged(stdout, reason, True, ("names no model",) + AUDIT_STOP_LINE)
+    if not ok:
+        return False, "the twin, with fewer later start calls than START_CALLS_READ: " + note
+    folder = audit_folder("proposal-k-bound")
+    path = proposal_calls_setup(folder, [first] + proposal_later_calls(bound + 1))
+    if proposal_pairing(path) != (True, None):
+        return False, "the scope: the task id does not pair with the proposal, which names no model"
+    stdout, reason = proposal_start(folder, path)
+    ok, note = proposal_judged(stdout, reason, False)
+    if not ok:
+        return False, "the proposal with more later start calls than START_CALLS_READ: " + note
+    return True, ("a proposal with more later start calls than START_CALLS_READ is unread, so its start is silent; the same "
+                  "proposal with fewer later calls is read, and its start is flagged")
+
+
+def audit_proposal_unread_prompt_flagged():
+    # With no proposal in the transcript, the start's own keys judge it, and a prompt counts among them: a start that carries a
+    # prompt and no model names no model. The silent twin is the same start with no prompt, and it runs first.
+    folder = audit_folder("proposal-g-prompt")
+    path = proposal_calls_setup(folder, [])
+    if proposal_pairing(path, AUDIT_PROPOSAL_ID)[0]:
+        return False, "the scope: the transcript holds a proposal for task_abcd1234"
+    stdout, reason = proposal_start(folder, path, start={"proposal_id": AUDIT_PROPOSAL_ID})
+    ok, note = proposal_judged(stdout, reason, False)
+    if not ok:
+        return False, "the twin, with no prompt and no model: " + note
+    stdout, reason = proposal_start(folder, path, start={"proposal_id": AUDIT_PROPOSAL_ID, "prompt": "x"})
+    ok, note = proposal_judged(stdout, reason, True, ("names no model", AUDIT_PROPOSAL_ID + ",") + AUDIT_STOP_LINE)
+    if not ok:
+        return False, "the start with a prompt and no model: " + note
+    return True, ("with no proposal in the transcript, a start with a prompt and no model is flagged, and a start with neither "
+                  "is silent")
+
+
 for _label, _check in (
-        ("the one PostToolUse command is wired, once", audit_wired_once),
+        ("the one PostToolUse command is wired, once, for the desktop start and the start-lane start", audit_wired_once),
         ("a haiku start is silent on a read handoff, and flagged with the stop line on an unread one", audit_haiku_silent),
         ("the full haiku model id is silent on a read handoff, and flagged on an unread one",
          audit_full_haiku_id_silent),
-        ("a sonnet start is silent", audit_sonnet_silent),
-        ("a start that names no model is flagged on a read and an unread handoff, whatever its prompt opens with",
-         audit_no_model_flagged),
+        ("a sonnet start is silent, and a start-lane sonnet start is flagged on an unread handoff only", audit_sonnet_silent),
+        ("a start that names no model is flagged on a read and an unread handoff, for the desktop start and the start-lane "
+         "start, whatever its prompt opens with", audit_no_model_flagged),
         ("a start with an unread handoff is flagged, with the stop line", audit_unread_handoff_flagged),
         ("a flag with no handoff file is silent", audit_flag_without_handoff_silent),
         ("a handoff with no flag is silent", audit_handoff_without_flag_silent),
@@ -647,7 +1053,7 @@ for _label, _check in (
         ("fail open: a handoff read that cannot import is silent, exit 0", audit_import_failure_silent_exit0),
         ("an errored start (is_error) on an unread handoff prints nothing", audit_is_error_silent),
         ("an errored start (isError) on an unread handoff prints nothing", audit_isError_silent),
-        ("a denied start on an unread handoff prints nothing", audit_refused_silent),
+        ("a denied start, and a start-lane refusal, on an unread handoff print nothing", audit_refused_silent),
         ("the flag does not name a JSON field as the session, and says the id is unread",
          audit_field_text_no_id_unread),
         ("the flag does not name the word session_start as the session, and says the id is unread",
@@ -671,6 +1077,35 @@ for _label, _check in (
         ("control: a live scoped timed grant for another rule lifts no Opus lane start, and the start is flagged",
          audit_opus_lane_other_rule_flags),
         ("stop_line_first: a long reason list leads with the stop line, keeps the first reasons and says showing K of N",
-         audit_stop_line_first)):
+         audit_stop_line_first),
+        ("proposal start: silent when its proposal names a model, flagged for the same pairing with no model",
+         audit_proposal_modeled_silent),
+        ("proposal start: flagged as naming no model when its proposal names none", audit_proposal_unmodeled_flagged),
+        ("proposal start: silent when its proposal is unread, with no transcript_path or no proposal in the transcript",
+         audit_proposal_unread_silent),
+        ("proposal start: flagged for Opus when its proposal is a lane start with no owner grant",
+         audit_proposal_opus_lane_flagged),
+        ("proposal start: pairs by task id, so a reworded result is silent when it names a model",
+         audit_proposal_reworded_silent),
+        ("proposal start: a task id matches as a whole word, so task_ab's start is flagged for its own missing model",
+         audit_proposal_prefix_id_flagged),
+        ("proposal start: with only task_abcd in the transcript, task_ab's start is silent (unread), task_abcd's is flagged",
+         audit_proposal_prefix_id_unread_silent),
+        ("proposal start: with no proposal in the transcript, a lane start that names Opus with no owner grant is flagged",
+         audit_proposal_unread_opus_flagged),
+        ("proposal start: with no proposal in the transcript, a blank model is flagged, and no model key is silent",
+         audit_proposal_unread_model_key),
+        ("proposal start: a newline before the task id still pairs it, so the start is flagged for naming no model, and silent "
+         "for sonnet", audit_proposal_newline_before_id),
+        ("proposal start: a tab before the task id still pairs it, so the start is flagged for naming no model",
+         audit_proposal_tab_before_id),
+        ("proposal start: a start that names a model is judged on it over a proposal that names none, so it is silent",
+         audit_proposal_own_model_silent),
+        ("proposal start: a start call that carries proposal_id is no proposal, so the earlier proposal is read and flagged",
+         audit_proposal_carrier_not_read_flagged),
+        ("proposal start: more later start calls than START_CALLS_READ leave the proposal unread, so its start is silent",
+         audit_proposal_read_bound_silent),
+        ("proposal start: with no proposal in the transcript, a start with a prompt and no model is flagged",
+         audit_proposal_unread_prompt_flagged)):
     LOG_CHECKS_EXTRA.append(("start-session: " + _label, _check))
     FIXTURELESS_CHECKS.add(_check)

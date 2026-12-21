@@ -437,6 +437,43 @@ def _ah_stop_with_report_runs_rewrite_check():
     return True, "after the report, Stop runs the rewrite check and blocks on the MISSING token"
 
 
+# A background agent that ended before the audit: the audit lists its id as MISSING. Stop still requires that token: the
+# audit's list is the word that counts, and only Stop's list of running agents drops an ended one (decision
+# precompact-handoff, item 4).
+AH_ENDED_AGENT = "b3d7e91f0c4a2e86"                 # a background agent's id; its completed notice is in the transcript
+AH_ENDED_INPUT = {"description": "lane report", "prompt": "Write the report for the lane.", "run_in_background": True}
+AH_ENDED_REPLY = ("MISSING\n- `#40001` open PR with no line in the handoff\n- `%s` agent report not in the handoff\n"
+                  "DONE\n- `#40002` merged\n" % AH_ENDED_AGENT)
+
+
+@ah_timed
+def _ah_stop_requires_ended_agent_token():
+    """RED: a MISSING token that names a background agent which has ended is still required at Stop, listed as MISSING and
+    not as a running agent. The reply's `#40001` token blocks too (the control). A guard that drops an ended agent's
+    token from the MISSING list fails this case."""
+    # scan_jobs counts a background agent only with status async_launched, so the agent's launch carries it.
+    launch = ah_line("user", [{"type": "tool_result", "tool_use_id": "w1", "content": "Async agent launched. agentId: " + AH_ENDED_AGENT}],
+                     AH_RUNNING, toolUseResult={"isAsync": True, "status": "async_launched", "agentId": AH_ENDED_AGENT})
+    lines = [ah_spawn("w1", AH_RUNNING, tool_input=AH_ENDED_INPUT), launch,
+             ah_notice(AH_ENDED_AGENT, AH_RUNNING), ah_spawn("t1", AH_RUNNING)]
+    folder, cfg, where, flag, why = ah_setup("stop-ended", lines)
+    if why:
+        return False, why
+    with hu_config(cfg):
+        write(ph.state_path(CA_SID), json.dumps({"ok": True, "tokens": []}))
+    why = ah_spawn_held(folder, cfg, where, flag)
+    if why:
+        return False, why
+    ah_write_transcript(where, lines + [ah_result("t1", AH_ENDED_REPLY, AH_RUNNING)])
+    blocked, reason = ah_stop_block(ah_stop(folder, cfg, where))
+    if not blocked or "#40001" not in reason:
+        return False, "the control: Stop did not block on the reply's MISSING #40001 token: %r" % reason[:160]
+    missing = "`%s` (%s)" % (AH_ENDED_AGENT, _hu_reread().REWRITE_WHY["missing"])
+    if missing not in reason:
+        return False, "Stop does not require the MISSING token of a background agent that has ended: %r" % reason[:160]
+    return True, "Stop requires the MISSING token of a background agent that has ended, and lists it as MISSING"
+
+
 @ah_timed
 def _ah_gone_no_report_opens():
     """A control: a background agent's own `completed` notice with no reply opens the hold on the next call. The ended
@@ -1199,6 +1236,83 @@ def _ah_checkin_wake_pauses_silent_agent():
     return (False, why) if why else (True, "the check-in wake's Stop pauses a still-silent audit agent")
 
 
+# The rewrite check's live jobs (decision precompact-handoff). A background agent still running at Stop is required in the
+# rewrite unless it counts as later: the handoff was written after this compaction (AH_COMPACT), and the agent launched after
+# that write. The ported pin is
+# hooks/test_handoff_wave2.py's case_live_job_id_is_required, which runs only as a whole file.
+AH_LATE = "a5b0d7c24e9f1386"                 # launched 2 minutes before AH_NOW: after the rewrite (5 minutes before)
+AH_EARLY = "c3e8f1a06b7d2475"                # launched 9 minutes before AH_NOW: before the rewrite
+AH_DONE = "DONE\n- `#40002` merged\n"        # an audit reply with no MISSING token, so only a live job can block the rewrite
+AH_MISSING_LATE = "MISSING\n- `%s` agent report not in the handoff\n" % AH_LATE + AH_DONE   # the audit lists the late agent
+AH_COMPACT = 12                              # the session's compaction, 12 minutes before AH_NOW: before the audit spawn
+
+
+def _ah_rewrite_with_live_agent(name, agent, agent_minutes, reply=AH_DONE, handoff_minutes=5):
+    """The audit reported `reply`, the session rewrote its handoff `handoff_minutes` before AH_NOW, and `agent` was launched
+    `agent_minutes` before AH_NOW with no notice, so it still runs at Stop. The compaction comes before the audit spawn, so
+    the audit reads after it. -> (the Stop process, "") or (None, why) when a step did not hold."""
+    boundary = ah_boundary(AH_COMPACT)
+    spawn = ah_spawn("t1", 10)
+    folder, cfg, where, flag, why = ah_setup(name, [boundary, spawn])
+    if why:
+        return None, why
+    why = ah_spawn_held(folder, cfg, where, flag)
+    if why:
+        return None, why
+    # ah_launch omits status, and scan_jobs counts a background agent only with status async_launched: the launch
+    # here carries it, so the agent is a live job at Stop.
+    launch = ah_line("user", [{"type": "tool_result", "tool_use_id": "t2", "content": "Async agent launched. agentId: " + agent}],
+                     agent_minutes, toolUseResult={"isAsync": True, "status": "async_launched", "agentId": agent})
+    ah_write_transcript(where, [boundary, spawn, ah_result("t1", reply, 8), launch])
+    write(ah_paths(cfg)["state"], json.dumps({"ok": True, "tokens": []}))
+    handoff = ah_paths(cfg)["handoff"]
+    write(handoff, AH_HANDOFF)
+    ah_mtime(handoff, handoff_minutes)
+    return ah_stop(folder, cfg, where), ""
+
+
+@ah_timed
+def _ah_stop_late_agent_not_required():
+    """A background agent launched after the handoff was rewritten after this compaction, still running at Stop, is not one
+    the rewrite must keep: Stop passes with no block at all. Main requires every running job, so main blocks it."""
+    proc, why = _ah_rewrite_with_live_agent("live-late", AH_LATE, 2)
+    if why:
+        return False, why
+    blocked, reason = ah_stop_block(proc)
+    if blocked:
+        return False, "Stop blocked a rewrite that leaves out only an agent launched after it was written: %r" % reason[:160]
+    return True, "a rewrite that does not name an agent launched after it was written passes Stop with no block"
+
+
+@ah_timed
+def _ah_stop_pre_compaction_handoff_agent_required():
+    """A background agent launched after a handoff that was written before this compaction is still required at Stop. No
+    rewrite came after the compaction, so no agent counts as later: the audit lists the agent MISSING and it still runs, so
+    Stop blocks and names its id."""
+    # the handoff, 14 minutes before AH_NOW, is older than the compaction at AH_COMPACT (12 minutes before AH_NOW)
+    proc, why = _ah_rewrite_with_live_agent("live-pre-compact", AH_LATE, 2, reply=AH_MISSING_LATE, handoff_minutes=14)
+    if why:
+        return False, why
+    blocked, reason = ah_stop_block(proc)
+    if not blocked or AH_LATE not in reason:
+        return False, "Stop did not require the agent %s, launched after a handoff written before the compaction: %r" % (
+            AH_LATE, reason[:160])
+    return True, "a background agent launched after a handoff written before the compaction is required at Stop, and named"
+
+
+@ah_timed
+def _ah_stop_early_agent_still_required():
+    """Control for the late case: a background agent launched before the handoff was rewritten, still running at Stop, stays
+    required. A rewrite that does not name its id is refused at Stop, and the reason names the agent."""
+    proc, why = _ah_rewrite_with_live_agent("live-early", AH_EARLY, 9)
+    if why:
+        return False, why
+    blocked, reason = ah_stop_block(proc)
+    if not blocked or AH_EARLY not in reason:
+        return False, "Stop did not require the agent %s, launched before the handoff was written: %r" % (AH_EARLY, reason[:160])
+    return True, "a rewrite that drops an agent launched before it was written is refused at Stop, naming the agent"
+
+
 AH_CHECKS = (
     ("compaction-audit hold: a running Audit: spawn holds the flag, and Bash is refused until its agent ends",
      _ah_held_refuses_bash),
@@ -1212,6 +1326,8 @@ AH_CHECKS = (
      _ah_stop_passes_while_held),
     ("compaction-audit hold: after the report, Stop runs the rewrite check and blocks on a MISSING token",
      _ah_stop_with_report_runs_rewrite_check),
+    ("compaction-audit hold: Stop requires the MISSING token of a background agent that has ended, as the audit lists it",
+     _ah_stop_requires_ended_agent_token),
     ("compaction-audit hold: a background agent's completed notice with no reply opens the hold on the next call",
      _ah_gone_no_report_opens),
     ("compaction-audit hold: a completed audit followed by a later reported spawn opens the hold on the next call",
@@ -1272,6 +1388,12 @@ AH_CHECKS = (
      _ah_flag_cleared_before_open_reads_cleared),
     ("compaction-audit hold: a running audit agent with no parallel clear still reads held, and the flag reads sent",
      _ah_held_flag_holds_without_parallel_clear),
+    ("compaction-audit hold: a background agent launched after the handoff was rewritten is not required at Stop",
+     _ah_stop_late_agent_not_required),
+    ("compaction-audit hold: a background agent launched before the handoff was rewritten is still required at Stop, and named",
+     _ah_stop_early_agent_still_required),
+    ("compaction-audit hold: a background agent launched after a handoff written before the compaction is required at Stop, and named",
+     _ah_stop_pre_compaction_handoff_agent_required),
 )
 # Joined like section 43700's log checks: LOG_CHECKS directly, each label's family set on LOG_FAMILY.
 LOG_CHECKS = LOG_CHECKS + AH_CHECKS

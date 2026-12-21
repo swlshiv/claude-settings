@@ -1,1 +1,0 @@
-- window-ruling-combined-pr-term: PR 4834 (batch-outside-queue-window lane) says "the combined PR is ready" in the window ruling of owner, 2026-12-13 20:47 CST, in decision `session-tiers` (session roles). The glossary term for that thing is `integration PR`, so the record should say "integration PR". Seen: 2026-12-14 x1

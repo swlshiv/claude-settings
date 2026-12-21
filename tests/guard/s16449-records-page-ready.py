@@ -3,7 +3,7 @@ FAMILY = "records-page-ready"
 #
 # `records-page-ready`. Marking a pull request ready is refused while its head holds a stale records page: the merge
 # tool rebuilds the page only on a draft, before the branch goes ready (decision records-index-at-merge). The rule
-# asks ready_page_state (merge/merge.py) about the head. A read that cannot run is refused unknown.
+# asks ready_page_state (merge/merge_ready_pass.py) about the head. A read that cannot run is refused unknown.
 #
 # THE FIXTURE. One bare origin with real branches, a checkout on main (the folder a case runs in), a checkout on
 # feat-stale (the no-selector form reads the folder's branch), and a repo with no stamp file (not a merge-tool repo).
@@ -215,6 +215,8 @@ rpr_bash("records-page-ready: a page the generator refuses is refused unknown", 
 # 30 s and the read gets about 20 s. The 75 s fake outlasts that read; the real budget would wait the fake out instead. A copy
 # with no limits file refuses unread before any read starts.
 import guard_merge  # noqa: E402  the one home of the budget's cause text (hooks/guard_merge.py)
+sys.path.insert(0, os.path.join(REPO, "testing"))
+import merge_tool_copy  # noqa: E402  the merge tool and the family files it loads by path (testing/merge_tool_copy.py)
 RPR_SHORT_ROWS = {"command-hook-timeout": 35, "ready-hook-cleanup": 5}  # a 30 s budget
 RPR_SHORT_BUDGET = os.path.join(RPR, "guard-short-budget")         # a copy of the guard family, with a limits file for RPR_SHORT_ROWS
 RPR_SHORT_GUARD = os.path.join(RPR_SHORT_BUDGET, "hooks", "guard.py")
@@ -260,7 +262,7 @@ def _build_guard_copy(folder, limits_text):
     os.makedirs(hooks, exist_ok=True)
     copy_guard_family(hooks)
     os.makedirs(os.path.join(folder, "merge"), exist_ok=True)
-    shutil.copy(os.path.join(REPO, "merge", "merge.py"), os.path.join(folder, "merge", "merge.py"))
+    merge_tool_copy.copy_merge_tool(REPO, folder)  # merge.py and each family file it loads by path, from its load_family calls
     # merge.py reads actions/ci-alarm/events.json when it loads, and loads clear_rule.py beside it: both come along.
     shutil.copytree(os.path.join(REPO, "actions", "ci-alarm"), os.path.join(folder, "actions", "ci-alarm"),
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "test_*"))

@@ -32,11 +32,11 @@ Decision `<name>` is `docs/decisions/<name>.md` beside this file, in the folder 
 
 **Git, if this repo uses pull requests.**
 
-- Move main only by pull request. You may merge your own PR in any repo of mine, with the merge tool, under every merge check (decision `standing-merge-grant`). Any other merge needs a repo grant, or my words that name the act.<!-- rule:git-main-only-by-pr -->
+- Move main only by pull request. You may merge any PR in any repo of mine, with the merge tool, under every merge check (decision `standing-merge-grant`). Any other merge needs a repo grant, or my words that name the act.<!-- rule:git-main-only-by-pr -->
 - Never merge a PR whose own run is red.<!-- rule:git-never-merge-failing-ci -->
 - In a cloud session, a `gh` pr, issue or `gh api` write is refused (read hooks/guard.py): write through the GitHub MCP tools or the merge tool.<!-- rule:gh-write-cloud -->
 - A PR may merge onto a red main. When a merge first turns main red, rerun its failed jobs. If the rerun is red too, the red becomes the top lane: a revert of the breaking merge, or a fix. A failed read stays UNKNOWN and refuses. `stable` moves only on green (decision `no-merge-onto-red-main`).<!-- rule:git-red-main-reverts -->
-- The watcher wakes a session on red or green. Fallback: one-time check-in at the run's expected end and after each red job, never past 55 minutes. In the desktop app, enable Auto-fix, and set the check-in for green too: there it is required. A run with a red job sends no "all checks done" wake (decision `ci-wait-reads-run-status`).<!-- rule:git-ci-wait-checks-in -->
+- The watcher wakes a session on red or green. It covers the run after `gh pr ready`, a draft create or a push to a draft, except a run whose call starts no watch (a failed call is one), and in a local or desktop session a covered run needs no check-in. Fallback: one-time check-in, never past 55 minutes. Set it at the run's expected end for a run the watcher does not cover, after an unknown verdict, after an app restart and in a cloud session. Set one after each red job too. In the desktop app, enable Auto-fix. A run with a red job sends no "all checks done" wake (decision `ci-wait-reads-run-status`).<!-- rule:git-ci-wait-checks-in -->
 - Keep git write output. Discarded output hides failures from the reader.<!-- rule:git-never-discard-output -->
 - A refusal's printed remedy never names the forbidden target.<!-- rule:git-remedy-never-names-target -->
 - Never allocate a numbered record on a branch. Write a slug of 32 characters or fewer. Claim the number at merge. Name a lane by its branch slug, never by a session number.<!-- rule:git-slug-then-claim-number -->
@@ -80,7 +80,7 @@ Decision `<name>` is `docs/decisions/<name>.md` beside this file, in the folder 
 - Never drop an item without saying so.<!-- rule:building-never-drop-item-silently -->
 - Give each capability, list and fact one home, and point to it from everywhere else. Before you build a second, search once and remold that home (decision `check-before-add`). Where a pointer cannot work, the copy is a named exception: it states its reason, and a check keeps it equal to its home (decision `copied-lists-fail`). Across repos and across kinds of thing (a record, a test, a guard), a lesson learned on one reaches every other it fits (decision `shared-savings-mandate`).<!-- rule:building-one-home-per-capability -->
 - A guard's or check's allow list must point at the constant the code emits, never a copy of it.<!-- rule:building-allow-list-is-the-constant -->
-- Build a guard or check I ask for, with no incident needed: my ask is its record. My words count typed or relayed, whoever relays them and wherever I said them. A paraphrase does not. My yes to one named guard, quoted with its time, is a grant for that guard only. Build any other guard or check only against a mistake Claude has made or is likely to make in normal work. Its record names the mistake and the harm it stops. At each cull, delete only a guard whose false alarms cost more than that harm.<!-- rule:building-guard-needs-incident -->
+- Build a guard or check I ask for, with no incident needed: my ask is its record. My words count typed or relayed, whoever relays them and wherever I said them. A paraphrase does not. My yes to one named guard, quoted with its time, is a grant for that guard only. Build any other guard or check only against a mistake Claude has made or is likely to make in normal work. Its record names the mistake and the harm it stops. At each cull, delete only a guard whose false alarms cost more than that harm.<!-- rule:building-guard-needs-mistake-or-grant -->
 - When you make a mistake, the report names the guard or check that would have stopped it: built (PR or commit), queued as `step:<slug>`, or a debt. Never an apology alone.<!-- rule:building-mistake-names-its-guard -->
 - Fix the cause, not the symptom. Name a bandaid as one when it is the right call.<!-- rule:building-fix-cause-not-symptom -->
 - Scan source code with the language's own parser or tokenizer when the repo has one. Otherwise, match strings and comments in one pass. Test every scanner on comment openers (`/*`, `//`, `#`) inside strings, on a multi-line template literal, and on a lone quote in text, such as JSX `<p>Don't</p>`.<!-- rule:building-scanner-respects-strings -->
@@ -106,7 +106,7 @@ Decision `<name>` is `docs/decisions/<name>.md` beside this file, in the folder 
 
 **Reports.**
 
-- Reports, in order: Done, Deviations, Input Needed, Next.<!-- rule:reports-order-of-labels -->
+- Reports, in order: Done, Deviations, Input Needed, Next. A Deviations line names only a departure from a rule, ruling or brief, or holds a line that another rule or a check puts there. A claim the session did not check is not a departure. The session says `unchecked` in the claim's own line.<!-- rule:reports-order-of-labels -->
 - Done: one line per item, BUILT, RECORDED, or OTHER. BUILT and RECORDED carry a PR or commit. Per label, one item inline, several as bullets.<!-- rule:reports-done-format -->
 - Drop a label that does not apply.<!-- rule:reports-drop-unused-label -->
 - No report when nothing landed.<!-- rule:reports-no-report-when-nothing-landed -->

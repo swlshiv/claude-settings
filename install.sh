@@ -36,7 +36,8 @@ esac
 
 REPO="swlshiv/claude-settings"
 REF="${CLAUDE_SETTINGS_REF:-stable}"   # stable: the branch sessions install from. CLAUDE_SETTINGS_REF=main is the recovery.
-RAW="https://raw.githubusercontent.com/${REPO}/${REF}"
+RAW_BASE="https://raw.githubusercontent.com/${REPO}"
+RAW="${RAW_BASE}/${REF}"
 TARBALL="https://github.com/${REPO}/archive/refs/heads/${REF}.tar.gz"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 
@@ -97,9 +98,13 @@ checkout_at() {
   [ -n "$cand" ] || return 1
   top=$(git -C "$cand" rev-parse --show-toplevel 2>/dev/null) || return 1
   [ -n "$top" ] || return 1
-  # The config value, not `remote get-url`: get-url applies insteadOf, which rewrites the GitHub URL.
+  # The config value first, as written. An alias such as gh:owner/repo names the repo only through insteadOf, which
+  # `remote get-url` applies, so a raw value that does not match is read again that way.
   origin=$(git -C "$top" config --get remote.origin.url 2>/dev/null) || return 1
-  origin_matches_repo "$origin" || return 1
+  if ! origin_matches_repo "$origin"; then
+    origin=$(git -C "$top" remote get-url origin 2>/dev/null) || return 1
+    origin_matches_repo "$origin" || return 1
+  fi
   [ -f "$top/CLAUDE.md" ] || return 1
   [ -f "$top/settings.json" ] || return 1
   printf '%s' "$top"
@@ -107,27 +112,49 @@ checkout_at() {
 
 # True when DIR sits under a temp folder, or has a "scratchpad" component, by its physical path. A clone
 # there is a session's scratch copy: taking it as the source would point ~/.claude at a folder that is
-# swept away. CLAUDE_SETTINGS_TEMP_ROOTS (space-separated) replaces the production list when set; the
+# swept away. $TMPDIR is always tested, as one whole path: it may hold a space, so it stays out of the split
+# list. CLAUDE_SETTINGS_TEMP_ROOTS (space-separated) replaces only the fixed roots when set, never TMPDIR; the
 # scratchpad rule holds either way. Each root is tried as written and by its physical path (macOS /tmp is
 # a link to /private/tmp).
 under_temp() {
+  UT_SCRATCH=0
   ut_p=$(cd "$1" 2>/dev/null && pwd -P) || return 1
-  case "/$ut_p/" in */scratchpad/*) return 0 ;; esac
+  case "/$ut_p/" in */scratchpad/*) UT_SCRATCH=1; return 0 ;; esac
+  under_root_of "$ut_p" "${TMPDIR:-}" && return 0
   if [ -n "${CLAUDE_SETTINGS_TEMP_ROOTS:-}" ]; then
     ut_roots="$CLAUDE_SETTINGS_TEMP_ROOTS"
   else
-    ut_roots="${TMPDIR:-} /tmp /var/tmp /private/tmp /private/var/folders"
+    ut_roots="/tmp /var/tmp /private/tmp /private/var/folders"
   fi
   for ut_r in $ut_roots; do
-    ut_r="${ut_r%/}"
-    [ -n "$ut_r" ] || continue
-    ut_c=$(cd "$ut_r" 2>/dev/null && pwd -P) || ut_c=""
-    case "$ut_p" in "$ut_r"/*) return 0 ;; esac
-    if [ -n "$ut_c" ]; then
-      case "$ut_p" in "$ut_c"/*) return 0 ;; esac
-    fi
+    under_root_of "$ut_p" "$ut_r" && return 0
   done
   return 1
+}
+
+# under_root_of PHYS ROOT: true when the physical path PHYS sits under ROOT, as written or by ROOT's physical path.
+under_root_of() {
+  ur_r="${2%/}"
+  [ -n "$ur_r" ] || return 1
+  case "$1" in "$ur_r"/*) return 0 ;; esac
+  ur_c=$(cd "$ur_r" 2>/dev/null && pwd -P) || return 1
+  case "$1" in "$ur_c"/*) return 0 ;; esac
+  return 1
+}
+
+# skip_temp DIR: under_temp, for the source search. A scratchpad folder that holds a checkout of this repo is
+# skipped without a word otherwise, so the skip logs one line naming it, once per folder. A temp-root skip stays
+# silent: the search passes many folders there that are no checkout.
+SKIP_LOGGED=
+skip_temp() {
+  under_temp "$1" || return 1
+  if [ "$UT_SCRATCH" = 1 ]; then
+    case "$SKIP_LOGGED" in *"|$ut_p|"*) ;; *)
+      SKIP_LOGGED="$SKIP_LOGGED|$ut_p|"
+      checkout_at "$1" >/dev/null && log "skipped the checkout $1: it sits under a scratchpad folder, so it is a session's scratch copy and never the source"
+    ;; esac
+  fi
+  return 0
 }
 
 # The directory an existing ~/.claude/CLAUDE.md already points at, if any: parsed the
@@ -152,11 +179,41 @@ pointer_dir() {
   printf '%s' "$d"
 }
 
-# True when DIR is a linked git worktree: --git-dir and --git-common-dir differ only there. Both
-# print relative to DIR, so a string compare is enough. A folder with no .git is not one.
+# abs_git_path DIR OPT: the git path OPT (--git-dir or --git-common-dir) names for DIR, as one resolved absolute path.
+# Git prints it relative to DIR, and from a subfolder of a clone the two paths come out in different forms (absolute
+# against ../.git), so each is resolved here the same way. It avoids `--path-format=absolute`, which needs git 2.31.
+# Fails when git fails.
+abs_git_path() {
+  agp=$(git -C "$1" rev-parse "$2" 2>/dev/null) || return 1
+  [ -n "$agp" ] || return 1
+  ( cd "$1" 2>/dev/null && cd "$agp" 2>/dev/null && pwd -P )
+}
+
+# under_git_repo DIR: returns 0 when DIR or a folder above it holds a .git (file or folder), the places git looks.
+under_git_repo() {
+  ugr=$(cd "$1" 2>/dev/null && pwd -P) || return 1
+  while :; do
+    [ -e "$ugr/.git" ] && return 0
+    # dirname returns its input at the top (/, C:/, //), so stop on a fixed point, whatever the platform's root looks like.
+    ugr_up=$(dirname "$ugr")
+    [ "$ugr_up" = "$ugr" ] && return 1
+    ugr=$ugr_up
+  done
+}
+
+# is_linked_worktree DIR: returns 0 when DIR is a linked git worktree (--git-dir and --git-common-dir differ only
+# there), 1 when it is not, and 2 when git fails on DIR although a repo sits at or above it. A caller that must
+# refuse a linked worktree treats 2 as a refusal, so a failing git never lets the install pass for an unlinked folder.
+# A folder with no .git is checked through the repo git finds above it, so a plain subfolder of a linked worktree
+# is linked too. Only a folder with no repo at or above it (a plain copy of the files) returns 1 when git fails.
+# On 2, wt_git_err holds the first line git printed, for the refusal to show.
 is_linked_worktree() {
-  gd=$(git -C "$1" rev-parse --git-dir 2>/dev/null) || return 1
-  gc=$(git -C "$1" rev-parse --git-common-dir 2>/dev/null) || return 1
+  wt_git_err=""
+  if ! gd=$(abs_git_path "$1" --git-dir) || ! gc=$(abs_git_path "$1" --git-common-dir); then
+    under_git_repo "$1" || return 1
+    wt_git_err=$(git -C "$1" rev-parse --git-dir --git-common-dir 2>&1 >/dev/null | sed -n 1p)
+    return 2
+  fi
   [ "$gd" != "$gc" ]
 }
 
@@ -172,7 +229,10 @@ clone_of() { git -C "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^wor
 # The pin name has four copies; change all together: this file, hooks/session_start.sh (sh cannot source
 # this file), hooks/guard_frozen.py (LIVE_PIN_SUFFIX) and merge/install_from_main.sh (builds the name).
 live_pin_clone() {
-  is_linked_worktree "$1" || return 1
+  # Returns is_linked_worktree's own code when it is not 0, so a 2 (unreadable) stays distinct from a 1 (not linked).
+  # A caller reads any non-zero as "not the pin"; the install gate below refuses a 2 on the source.
+  is_linked_worktree "$1"; lp_rc=$?
+  [ "$lp_rc" = 0 ] || return "$lp_rc"
   lp_clone=$(clone_of "$1")
   [ -n "$lp_clone" ] || return 1
   lp_dir=$(canon "$1")
@@ -192,7 +252,7 @@ fi
 
 # Cloud: a clone under a temp folder is a scratch copy, so it is not the source; the search below goes on.
 if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/CLAUDE.md" ] && [ -f "$SCRIPT_DIR/settings.json" ] \
-   && { [ "$CLOUD" != 1 ] || ! under_temp "$SCRIPT_DIR"; }; then
+   && { [ "$CLOUD" != 1 ] || ! skip_temp "$SCRIPT_DIR"; }; then
   SRC="$SCRIPT_DIR"
 else
   # No file to locate ourselves by (e.g. piped: curl | bash). Look for an existing git
@@ -210,11 +270,11 @@ else
   PTR_DIR=$(pointer_dir) || PTR_DIR=""
   for cand in "$PTR_DIR" "${CLAUDE_PROJECT_DIR:-}" "$PWD"; do
     [ -n "$cand" ] || continue
-    under_temp "$cand" && continue
+    skip_temp "$cand" && continue
     t=$(checkout_at "$cand") || continue
     # Cloud: the live pin is never the source and never moved; its clone is the source instead.
     if [ "$CLOUD" = 1 ] && pin_clone=$(live_pin_clone "$t"); then
-      under_temp "$pin_clone" && continue
+      skip_temp "$pin_clone" && continue
       t=$(checkout_at "$pin_clone") || continue
     fi
     SRC="$t"; break
@@ -232,21 +292,22 @@ else
       [ -d "$root" ] || continue
       for child in "$root"/*; do
         [ -d "$child/.git" ] || continue
-        under_temp "$child" && continue
+        skip_temp "$child" && continue
         t=$(checkout_at "$child") && { SRC="$t"; break 2; }
       done
     done
   fi
   if [ -z "$SRC" ]; then
-    under_temp "$HOME/claude-settings" || { t=$(checkout_at "$HOME/claude-settings") && SRC="$t"; }
+    skip_temp "$HOME/claude-settings" || { t=$(checkout_at "$HOME/claude-settings") && SRC="$t"; }
   fi
 
   [ -n "$SRC" ] && log "found existing checkout of $REPO at $SRC; using it as source"
 fi
 
 # Cloud, a run of the pin's own install.sh (merge/install_from_main.sh runs it there): the pin stays the source,
-# at the commit the merge set. Only that script moves the pin, so both cloud blocks below skip this source,
-# and the pin_off_main refusal below still checks it.
+# at the commit the merge set. Only that script moves the pin, so both cloud blocks below skip this source.
+# The linked-worktree refusal below still runs on it: under a matching lock token it checks only that the pin is
+# detached, with no commit comparison; with no token it runs pin_off_main.
 FROM_LIVE_PIN=0
 if [ "$CLOUD" = 1 ] && [ -n "$SRC" ] && [ "$SRC" = "$SCRIPT_DIR" ] && live_pin_clone "$SRC" >/dev/null; then
   FROM_LIVE_PIN=1
@@ -277,35 +338,64 @@ pin_off_main() {
     || [ "$(git -C "$1" rev-parse HEAD)" != "$main_commit" ]
 }
 
+# The id of this run: the time plus the process id, unique per run. It names the run in the install log and in the lock
+# file, and it is the stamp the run puts in the guard files (see STAMP_PLACEHOLDER below). It ends in the pid.
+INSTALL_ID_VALUE="$(date +%Y%m%d%H%M%S)$$"
+# The install log and the lock (decision install-hooks-whole). They sit above the refusals so a refusal can write its log line.
+INSTALL_LOG="$CLAUDE_DIR/claude-settings-install.log"
+INSTALL_LOCK="$CLAUDE_DIR/.claude-settings-install.lock"
+OWN_INSTALL_LOCK=1
+# log_stamp: ISO 8601 time with the UTC offset (date +%z gives +HHMM; the colon is added). One form for GNU,
+# BSD/macOS and Git Bash. merge/install_from_main.sh has its own copy: the two scripts share no sourced file.
+log_stamp() { stamp_t=$(date +%Y-%m-%dT%H:%M:%S%z); printf '%s:%s' "${stamp_t%??}" "${stamp_t#"${stamp_t%??}"}"; }
+install_log_line() { mkdir -p "$CLAUDE_DIR"; printf '%s install.sh: %s id=%s pid=%s\n' "$(log_stamp)" "$1" "$INSTALL_ID_VALUE" "$$" >> "$INSTALL_LOG"; }
+# refuse MESSAGE: print the refusal, write the one install-log line that names its cause, and exit 1.
+refuse() { log "ERROR: $1"; install_log_line "refused: $1"; exit 1; }
+# True when merge/install_from_main.sh holds the lock and runs this install under it: it writes its id into the lock
+# file and hands the same id over as CLAUDE_SETTINGS_LOCK_TOKEN.
+under_lock_token() {
+  [ -n "${CLAUDE_SETTINGS_LOCK_TOKEN:-}" ] && [ "$(head -n 1 "$INSTALL_LOCK" 2>/dev/null)" = "$CLAUDE_SETTINGS_LOCK_TOKEN" ]
+}
+
 # An install from a linked worktree would point the global config at a temp
-# checkout. Refuse before any write, whether the source came from the script or from the cwd.
+# checkout. Refuse before any change to the config, whether the source came from the script or from the cwd.
 # Decision merge-reinstalls-from-main: the pinned checkout <clone>-live is the one linked
 # worktree allowed, and only on a detached HEAD at the commit pin_commit names (origin's stable). <clone>-live
 # may be a link to such a worktree (merge/install_from_main.sh moves it), so paths compare resolved.
-if [ -n "$SRC" ] && is_linked_worktree "$SRC"; then
+# Under the lock token the helper has just moved the pin, and origin's stable may have moved again since
+# (a fetch between the two): that run takes the pin as the helper made it and skips the commit comparison only.
+# A pin on a branch is refused under the token too: the helper never leaves one.
+wt_rc=1
+[ -n "$SRC" ] && { is_linked_worktree "$SRC"; wt_rc=$?; }
+if [ "$wt_rc" = 2 ]; then
+  refuse "git cannot read the repo at or above $SRC, so it cannot be told from a linked git worktree${wt_git_err:+ (git said: $wt_git_err)}; fix that, or move the copy out of that repo, and run the installer again."
+fi
+if [ "$wt_rc" = 0 ]; then
   m=$(clone_of "$SRC")
   if [ -z "$m" ] || [ "$(canon "$SRC")" != "$(canon "$m-live")" ]; then
-    log "ERROR: $SRC is a linked git worktree; run the installer from the main clone${m:+ $m}."
-    exit 1
+    refuse "$SRC is a linked git worktree; run the installer from the main clone${m:+ $m}."
   fi
-  if pin_off_main "$SRC"; then
-    log "ERROR: the pinned checkout $SRC is not detached at $(pin_what "$SRC"); run merge/install_from_main.sh from the clone $m to move it."
-    exit 1
+  pin_bad=0
+  if under_lock_token; then
+    git -C "$SRC" symbolic-ref -q HEAD >/dev/null && pin_bad=1
+  elif pin_off_main "$SRC"; then
+    pin_bad=1
+  fi
+  if [ "$pin_bad" = 1 ]; then
+    refuse "the pinned checkout $SRC is not detached at $(pin_what "$SRC"); run merge/install_from_main.sh from the clone $m to move it."
   fi
 fi
 
-# The id of this run, and the stamp it puts in the guard files: stage_file (cloud) replaces the whole placeholder
-# line in guard.py and guard_*.py with it, the same stamp install.ps1 and its post-merge hook write, so
-# hooks/guard.py can tell a half-installed set from a whole one. STAMP_PLACEHOLDER is the same literal as
-# $StampPlaceholder in install.ps1 (sh cannot share that code); an optional CR before the line end is kept.
-INSTALL_ID_VALUE="$(date +%Y%m%d%H%M%S)$$"
+# The stamp this run puts in the guard files: stage_file (cloud) replaces the whole placeholder
+# line in guard.py and guard_*.py with it, so hooks/guard.py can tell a half-installed set from a whole one.
+# An optional CR before the line end is kept.
 STAMP_PLACEHOLDER='# INSTALL_ID = "uninstalled"'
 # The launcher settings.json runs in place of guard.py. It is no guard module (no guard_ name), yet it carries the
-# stamp, so its landing logs the id. install.ps1 holds the same name ($LauncherName).
+# stamp, so its landing logs the id.
 LAUNCHER_NAME='launch_guard.py'
 CR_CHAR="$(printf '\r')"   # one CR: the stage_file stamp line keeps one before its end, list_line_clean removes them
 INSTALL_FAILED=0
-# mv_retry SRC DEST: mv -f, retried 25 times at 0.1 s (the budget of Move-OverFile in install.ps1), because
+# mv_retry SRC DEST: mv -f, retried 25 times at 0.1 s because
 # Windows refuses a rename over a file a running reader holds open. The last try's stderr is printed.
 mv_retry() {
   n=1
@@ -316,57 +406,69 @@ mv_retry() {
 }
 
 # ---- one install at a time, one start line and one end line in the install log --------------------
-# Decision install-hooks-whole. The lock is a file made with noclobber, so only one run makes
-# it. install.ps1 and its post-merge hook take the same file, so the three paths wait on each other.
-# A run waits CLAUDE_SETTINGS_LOCK_WAIT seconds (default 60), then prints one line and exits 1 with
-# nothing written. A lock file older than 10 minutes is a dead run's: it is removed.
+# Decision install-hooks-whole. The lock is a file made with noclobber, so only one run makes it. The file
+# holds the run's id (INSTALL_ID_VALUE: the time plus the pid), so a reader can tell whose lock it is. Two scripts
+# take it: this one and merge/install_from_main.sh. install.ps1 is a thin start that runs this script and takes
+# no lock itself; no post-merge hook takes it. The session-start refresh runs the helper and only reads the file.
+# A run waits CLAUDE_SETTINGS_LOCK_WAIT seconds (default 60): each try, a failed noclobber write or a stale break,
+# counts toward that bound. Then it prints one line, writes one install-log line naming the lock, and exits 1 with
+# nothing else written. A lock file older than 10 minutes is a dead run's: it is broken by renaming it to a name
+# of this run's, then the run tries the noclobber write again. The age check and the rename are not one atomic step:
+# two waiters that both saw the same stale lock can both rename. The second rename can then take the lock the first
+# waiter has just made, and two installs run at once. The window is one find-and-rename wide, and only after a dead run.
 # ponytail: age is the only stale test, because the lock holders live in different pid spaces
-# (Windows pids and MSYS pids); an owner-alive test is the upgrade if a dead run ever needs sooner.
-# The id (INSTALL_ID_VALUE, above) is unique per run: the time plus the process id. The log line
-# names it with the pid.
+# (Windows pids and MSYS pids); an owner-alive test is the upgrade if a dead run ever needs sooner. A live run
+# that outlasts 10 minutes can lose its lock to this break.
+# The exit trap removes the lock only when it holds this run's id: a run whose stale lock another run broke and
+# took must leave that run's lock.
 # merge/install_from_main.sh holds the lock through its install.sh call. It writes its id into the
-# lock file and passes that id as CLAUDE_SETTINGS_LOCK_TOKEN; when the two match, this run works
-# under that lock: it does not wait, and it leaves the lock for its parent to remove.
-INSTALL_LOG="$CLAUDE_DIR/claude-settings-install.log"
-INSTALL_LOCK="$CLAUDE_DIR/.claude-settings-install.lock"
-OWN_INSTALL_LOCK=1
-# log_stamp: ISO 8601 time with the UTC offset (date +%z gives +HHMM; the colon is added). One form for GNU,
-# BSD/macOS and Git Bash. merge/install_from_main.sh has its own copy: the two scripts share no sourced file.
-log_stamp() { stamp_t=$(date +%Y-%m-%dT%H:%M:%S%z); printf '%s:%s' "${stamp_t%??}" "${stamp_t#"${stamp_t%??}"}"; }
-install_log_line() { printf '%s install.sh: %s id=%s pid=%s\n' "$(log_stamp)" "$1" "$INSTALL_ID_VALUE" "$$" >> "$INSTALL_LOG"; }
+# lock file and passes that id as CLAUDE_SETTINGS_LOCK_TOKEN; when the two match (under_lock_token), this run
+# works under that lock: it does not wait, and it leaves the lock for its parent to remove.
 finish_install() {
   rc=$?
   install_log_line "end exit=$rc"
-  if [ "$OWN_INSTALL_LOCK" = 1 ]; then rm -f "$INSTALL_LOCK"; fi
+  if [ "$OWN_INSTALL_LOCK" = 1 ] && [ "$(head -n 1 "$INSTALL_LOCK" 2>/dev/null)" = "$INSTALL_ID_VALUE" ]; then rm -f "$INSTALL_LOCK"; fi
 }
 take_install_lock() {
   mkdir -p "$CLAUDE_DIR"
-  if [ -n "${CLAUDE_SETTINGS_LOCK_TOKEN:-}" ] && [ "$(head -n 1 "$INSTALL_LOCK" 2>/dev/null)" = "$CLAUDE_SETTINGS_LOCK_TOKEN" ]; then
+  if under_lock_token; then
     OWN_INSTALL_LOCK=0
     trap finish_install EXIT
     install_log_line start
     return
   fi
   tries=$(( ${CLAUDE_SETTINGS_LOCK_WAIT:-60} * 5 ))
-  while ! ( set -C; printf '%s\n' "$$" > "$INSTALL_LOCK" ) 2>/dev/null; do
-    if [ -n "$(find "$INSTALL_LOCK" -mmin +10 2>/dev/null)" ]; then rm -f "$INSTALL_LOCK"; continue; fi
+  while ! ( set -C; printf '%s\n' "$INSTALL_ID_VALUE" > "$INSTALL_LOCK" ) 2>/dev/null; do
     tries=$((tries - 1))
+    if [ -n "$(find "$INSTALL_LOCK" -mmin +10 2>/dev/null)" ] && mv "$INSTALL_LOCK" "$INSTALL_LOCK.stale.$$" 2>/dev/null; then
+      rm -f "$INSTALL_LOCK.stale.$$"
+      continue
+    fi
     if [ "$tries" -le 0 ]; then
-      log "ERROR: another install holds the lock $INSTALL_LOCK; nothing was changed. Run the installer again when it ends, or delete that file if no install is running."
-      exit 1
+      refuse "another install holds the lock $INSTALL_LOCK; nothing was changed. Run the installer again when it ends, or delete that file if no install is running."
     fi
     sleep 0.2
   done
   trap finish_install EXIT
   install_log_line start
 }
+
+# Cloud: sweep what a killed run left behind: its temp clone, or its old copy when the kill came between the swap moves of
+# clone_mirror. Older than 5 minutes is past the hook's 60 s cap, so no run still owns it; a newer one may belong to a
+# run in parallel. A rename keeps a folder's mtime, so clone_mirror touches its old copy at the move, and the old copy's
+# age counts from the swap, not from the clone it held. The sweep runs before the lock, because a killed run also leaves
+# its lock, and a run that waits on that lock would otherwise never sweep.
+if [ "$CLOUD" = 1 ]; then
+  find "$HOME" -maxdepth 1 \( -name 'claude-settings.clone.*' -o -name 'claude-settings.old.*' -o -name 'claude-settings-main.old.*' \) \
+    -mmin +5 -exec rm -rf {} + 2>/dev/null
+fi
 take_install_lock
 
 # Local install from a clone that has a branch named main: the links point at the pinned
 # checkout <clone>-live, a worktree on a detached HEAD at origin's stable commit (local main when the clone
 # holds no origin/stable), never at the clone, whose branch changes. Made here when missing; only merge/install_from_main.sh moves it. Cloud
 # mode and a clone with no main branch stay unpinned.
-if [ "$CLOUD" != 1 ] && [ -n "$SRC" ] && [ -e "$SRC/.git" ] && ! is_linked_worktree "$SRC"; then
+if [ "$CLOUD" != 1 ] && [ -n "$SRC" ] && [ -e "$SRC/.git" ] && { is_linked_worktree "$SRC"; [ "$?" = 1 ]; }; then
   if main_commit=$(pin_commit "$SRC") && [ -n "$main_commit" ]; then
     # The one WARN for the fallback: pin_commit runs inside $(...) several times, so it cannot say this itself.
     if [ "$(pin_what "$SRC")" = "local main" ] && [ "$REF" != main ]; then
@@ -375,17 +477,15 @@ if [ "$CLOUD" != 1 ] && [ -n "$SRC" ] && [ -e "$SRC/.git" ] && ! is_linked_workt
     PIN="$SRC-live"
     if [ ! -e "$PIN" ]; then
       err=$(git -C "$SRC" worktree add -q --detach --lock --reason "claude-settings live pin" "$PIN" "$main_commit" 2>&1) \
-        || { log "ERROR: cannot make the pinned checkout $PIN: $err; fix that and run the installer again."; exit 1; }
+        || refuse "cannot make the pinned checkout $PIN: $err; fix that and run the installer again."
       log "made the pinned checkout $PIN at $(pin_what "$SRC")"
     else
       pin_common=$(canon "$(common_dir "$PIN")")
       if [ -z "$pin_common" ] || [ "$pin_common" != "$(canon "$(common_dir "$SRC")")" ]; then
-        log "ERROR: $PIN is not a worktree of $SRC; move it aside and run the installer again."
-        exit 1
+        refuse "$PIN is not a worktree of $SRC; move it aside and run the installer again."
       fi
       if pin_off_main "$PIN"; then
-        log "ERROR: the pinned checkout $PIN is not detached at $(pin_what "$SRC"); run merge/install_from_main.sh from the clone $SRC to move it."
-        exit 1
+        refuse "the pinned checkout $PIN is not detached at $(pin_what "$SRC"); run merge/install_from_main.sh from the clone $SRC to move it."
       fi
       # Lock an unlocked pin, so the janitor sweep never removes it; a locked one stays as it is.
       git -C "$SRC" worktree lock --reason "claude-settings live pin" "$PIN" >/dev/null 2>&1
@@ -402,20 +502,24 @@ fi
 # and a slow one at 40 s, because the hook that runs this script is killed at 60 s. All calls of a run share
 # one budget of 50 s from the script's start: a call gets the time left, up to 40 s, and fails at once when under 5 s
 # are left, so two slow calls in series (a fetch, then a mirror clone) never pass the cap.
+# cloud_left: sets CL_LEFT to the seconds left of the cloud run's 50 s budget (the hook that runs this script is killed at 60 s).
+cloud_left() { CL_LEFT=$((50 - ($(date +%s) - SCRIPT_T0))); }
+
 cloud_git() {
-  cg_left=$((50 - ($(date +%s) - SCRIPT_T0)))
+  cloud_left
+  cg_left=$CL_LEFT
   [ "$cg_left" -ge 5 ] || return 1
   cg_cap=40
   [ "$cg_left" -ge "$cg_cap" ] || cg_cap="$cg_left"
   if command -v timeout >/dev/null 2>&1; then
-    GIT_TERMINAL_PROMPT=0 timeout "$cg_cap" git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 "$@"
+    GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never timeout "$cg_cap" git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 "$@"
   else
-    GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 "$@"
+    GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 "$@"
   fi
 }
 
 # fetch_roadmap DIR [FETCH ARGS]: cloud only. Brings origin's roadmap branch into refs/remotes/origin/roadmap of the checkout DIR,
-# the ref the roadmap record is read from (hooks/override.py STEP_REF); the start hook never fetches it, so this refresh does,
+# the ref the roadmap record is read from (lint/ruled_store.py record_refs); the start hook never fetches it, so this refresh does,
 # beside the stable fetch. The session roster is not read from it: it comes from the hat lease records on origin
 # (refs/remotes/origin/lease/<hat>, fetched by hooks/session_start.sh and read by hooks/own_session.py lease_roster_rows).
 # One bounded fetch through cloud_git. A failed fetch keeps the old ref, logs one WARN and never fails the install.
@@ -428,6 +532,55 @@ fetch_roadmap() {
   fi
 }
 
+# Origin has no $REF branch (stable): the rest of the run installs from main, with one WARN line naming $REF.
+# CLAUDE_SETTINGS_REF=main never reaches this, so the recovery path stays silent. A cloud run reaches it only through
+# read_origin_ref, so a failed fetch or clone of a branch origin never makes it fall back. The tarball path of a local
+# install has no git read to ask, so a missing tarball is its only sign.
+fall_back_to_main() {
+  log "WARN: origin has no $REF branch, so this install takes main"
+  REF=main
+  RAW="${RAW_BASE}/main"
+  TARBALL="https://github.com/${REPO}/archive/refs/heads/main.tar.gz"
+}
+
+# read_origin_ref: cloud only, and only when $REF is not main. One bounded `git ls-remote` of origin's $REF per run (the
+# pattern settings.json's refresh hook uses) tells a branch origin lacks from a read that failed. A fetch or clone that fails
+# says only that it failed. OR_TIP is the branch's tip, kept for the checks below, so none of them needs its own fetch. It
+# asks the origin of the checkout $SRC when that has one, the remote the fetches below would use; with no such checkout it
+# asks the GitHub URL, as clone_mirror does. A checkout with no origin remote counts as missing, as its fetch of $REF failed
+# before.
+# Missing: fall_back_to_main, once, so the rest of the run follows main. Failed: OR_STATE=failed, and each caller keeps what
+# it has and warns that origin could not be reached; no caller falls back on a failure.
+OR_STATE=
+OR_TIP=
+read_origin_ref() {
+  ro_out=
+  if [ -n "$SRC" ] && [ -e "$SRC/.git" ]; then
+    if [ -n "$(git -C "$SRC" config --get remote.origin.url 2>/dev/null)" ]; then
+      ro_out=$(cloud_git -C "$SRC" ls-remote --exit-code -q origin "refs/heads/$REF" 2>/dev/null)
+      ro_rc=$?
+    else
+      ro_rc=2   # a checkout with no origin remote has no $REF to read, as it had none to fetch
+    fi
+  else
+    ro_out=$(cloud_git ls-remote --exit-code -q "https://github.com/$REPO.git" "refs/heads/$REF" 2>/dev/null)
+    ro_rc=$?
+  fi
+  case $ro_rc in
+    0)
+      OR_STATE=present
+      OR_TIP=$(printf '%s\n' "$ro_out" | while read -r ro_sha ro_name; do
+        [ "$ro_name" = "refs/heads/$REF" ] && { printf '%s' "$ro_sha"; break; }
+      done)
+      [ -n "$OR_TIP" ] || OR_STATE=failed ;;
+    2) fall_back_to_main ;;
+    *) OR_STATE=failed ;;
+  esac
+}
+if [ "$CLOUD" = 1 ] && [ "$FROM_LIVE_PIN" != 1 ] && [ "$REF" != main ]; then
+  read_origin_ref
+fi
+
 # Resume: a clone this script made (marker set) follows the ref. A clone without the marker is a
 # person's own: this block never moves it, and the block below moves it only when clean and detached. The clone keeps its
 # main only when main holds a commit the fetched ref lacks, because moving main would drop that commit. Only this script
@@ -437,9 +590,15 @@ fetch_roadmap() {
 # depth-1 fetch after it only shortens the clone; main moves to the tip the check ran on, since origin may have moved
 # since. A clone the check cannot decide is kept with a WARN. The live pin skips it.
 # mirror_refresh DIR does the refresh; use_main_mirror below also calls it. A failed refresh keeps the clone at
-# its older main, with a WARN: older reviewed files are safer than a checkout's branch.
+# its older main, with a WARN: older reviewed files are safer than a checkout's branch. A $REF that origin lacks was
+# replaced by main before this runs (read_origin_ref), so the clone moves to main with that one WARN. A $REF whose read
+# failed keeps the clone without a fetch: a fetch would meet the same failure.
 mirror_refresh() {
   mr_dir="$1"
+  if [ "$OR_STATE" = failed ]; then
+    log "WARN: could not reach origin to read $REF, so the clone $mr_dir is kept as it is"
+    return
+  fi
   if ! cloud_git -C "$mr_dir" fetch -q --depth 1 origin "$REF"; then
     log "WARN: could not refresh the clone $mr_dir to $REF; keeping it as it is"
     return
@@ -485,30 +644,18 @@ if [ "$CLOUD" = 1 ] && [ -n "$SRC" ] && [ "$FROM_LIVE_PIN" != 1 ] && [ "$(git -C
   fetch_roadmap "$SRC" --depth 1   # the clone is shallow already; the roadmap branch shares no history with main
 fi
 
-# Origin has no $REF branch (stable): the rest of the run installs from main, with one WARN line naming $REF.
-# CLAUDE_SETTINGS_REF=main never reaches this, so the recovery path stays silent.
-fall_back_to_main() {
-  log "WARN: origin has no $REF branch, so this install takes main"
-  REF=main
-  RAW="https://raw.githubusercontent.com/${REPO}/main"
-  TARBALL="https://github.com/${REPO}/archive/refs/heads/main.tar.gz"
-}
-
 # clone_mirror DEST: clone $REF depth 1 into a sibling folder, then swap it in at DEST, so a failed clone leaves the old
 # copy. Marks DEST as a mirror this script made. Returns 1 and leaves DEST as it was on any failure, with the reason in
-# CLONE_MIRROR_WHY. The temp name is the same for every DEST, so one find sweeps a killed run's leftovers.
+# CLONE_MIRROR_WHY. The temp name is the same for every DEST, so one find (before the install lock, above) sweeps a
+# killed run's leftovers: the temp clone, and the old copy a run killed between the two swap moves leaves (<DEST>.old.<pid>,
+# for each DEST of this script).
 clone_mirror() {
   cm_dest="$1"
   clone_tmp="$HOME/claude-settings.clone.$$"
-  # A killed run leaves its temp clone behind. Older than 5 minutes is past the hook's 60 s cap, so
-  # no run still owns it; a newer one may belong to a run in parallel.
-  find "$HOME" -maxdepth 1 -name 'claude-settings.clone.*' -mmin +5 -exec rm -rf {} + 2>/dev/null
   rm -rf "$clone_tmp"
-  # An origin with no stable branch is cloned at main, and the rest of the run follows main (fall_back_to_main).
-  if { cloud_git clone -q --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$clone_tmp" \
-       || { [ "$REF" != main ] && rm -rf "$clone_tmp" \
-            && cloud_git clone -q --depth 1 --branch main "https://github.com/$REPO.git" "$clone_tmp" \
-            && fall_back_to_main; }; } \
+  # An origin with no stable branch is cloned at main: read_origin_ref already moved the run to main. A failed clone of a
+  # branch that origin has is only a failed clone, so it never falls back.
+  if cloud_git clone -q --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$clone_tmp" \
      && git -C "$clone_tmp" checkout -q -B main \
      && git -C "$clone_tmp" config claude-settings.cloudMirror true \
      && clone_sha=$(git -C "$clone_tmp" rev-parse main) \
@@ -516,7 +663,7 @@ clone_mirror() {
      && [ -f "$clone_tmp/CLAUDE.md" ] && [ -f "$clone_tmp/settings.json" ]; then
     old_copy="$cm_dest.old.$$"
     rm -rf "$old_copy"
-    if { [ ! -e "$cm_dest" ] || mv "$cm_dest" "$old_copy"; } && mv "$clone_tmp" "$cm_dest"; then
+    if { [ ! -e "$cm_dest" ] || { mv "$cm_dest" "$old_copy" && { touch "$old_copy" 2>/dev/null || :; }; }; } && mv "$clone_tmp" "$cm_dest"; then
       rm -rf "$old_copy"
       return 0
     fi
@@ -553,13 +700,81 @@ use_main_mirror() {
   fi
 }
 
+# Why a checkout is not left alone or moved: the three reads below set CHECKOUT_WHY and return 0 when they find a reason.
+# A read that fails counts as a reason, since a checkout whose state cannot be read is not known to be safe.
+# checkout_dirty DIR: a changed tracked file, an untracked file, or a status that fails. git status hides ignored files;
+# checkout_ignored_clash finds those.
+checkout_dirty() {
+  cd_out=$(git -C "$1" status --porcelain 2>/dev/null) || { CHECKOUT_WHY="its status could not be read"; return 0; }
+  [ -n "$cd_out" ] || return 1
+  CHECKOUT_WHY="it has uncommitted changes"
+}
+# checkout_in_operation DIR: a merge, rebase, bisect, cherry-pick or revert is unfinished. sequencer is the folder a multi-commit
+# cherry-pick or revert keeps between picks; git status reads it as that operation (wt_status_get_state calls
+# sequencer_get_last_command). git notes merge state (NOTES_MERGE_*) is not read by status and moves no checkout file, so it is not listed. A move resets HEAD and drops
+# what the operation holds. Each name is a file or folder under the git dir, read by `git rev-parse --git-path`, so a linked
+# worktree's own git dir is the one checked. The path is relative to DIR, as git prints it for -C.
+checkout_in_operation() {
+  for co_n in MERGE_HEAD rebase-merge rebase-apply BISECT_LOG CHERRY_PICK_HEAD REVERT_HEAD sequencer; do
+    if ! co_p=$(git -C "$1" rev-parse --git-path "$co_n" 2>/dev/null); then
+      CHECKOUT_WHY="its git state could not be read"; return 0
+    fi
+    case $co_p in /* | [A-Za-z]:*) ;; *) co_p="$1/$co_p" ;; esac
+    if [ -e "$co_p" ]; then CHECKOUT_WHY="it is in an unfinished git operation ($co_n)"; return 0; fi
+  done
+  return 1
+}
+# checkout_ignored_clash DIR TARGET: moving DIR from its HEAD to TARGET would overwrite an ignored file. git status hides an
+# ignored file and a checkout overwrites it, so a path TARGET adds (HEAD has none) where a file already sits is a clash. So is
+# a parent folder of such a path that sits there as a file or symlink HEAD does not track: git removes it to make the folder.
+# DIR is known clean before this runs, so such a file is an ignored one. The list is NUL-separated (-z), so a name with a
+# non-ASCII byte, a quote or a newline reads as it is. The list goes through a file, because bash holds no NUL in a variable.
+checkout_ignored_clash() {
+  if ! ic_f=$(mktemp 2>/dev/null) || ! git -C "$1" diff -z --name-only --no-renames --diff-filter=A HEAD "$2" >"$ic_f" 2>/dev/null; then
+    [ -z "${ic_f:-}" ] || rm -f "$ic_f"
+    CHECKOUT_WHY="the files $REF changes could not be listed"; return 0
+  fi
+  ic_n=0; ic_first=
+  while IFS= read -r -d '' ic_p; do
+    ic_hit=
+    # Each parent folder of the path, outermost first, then the path itself.
+    ic_walk=
+    ic_rest=$ic_p
+    while [ -z "$ic_hit" ]; do
+      case $ic_rest in
+        */*) ic_walk="$ic_walk${ic_rest%%/*}"; ic_rest=${ic_rest#*/}
+             if { [ -f "$1/$ic_walk" ] || [ -L "$1/$ic_walk" ]; } && ! git --literal-pathspecs -C "$1" ls-files --error-unmatch -- "$ic_walk" >/dev/null 2>&1; then
+               ic_hit=$ic_walk
+             fi
+             ic_walk="$ic_walk/" ;;
+        *) { [ -e "$1/$ic_p" ] || [ -L "$1/$ic_p" ]; } && ic_hit=$ic_p; break ;;
+      esac
+    done
+    if [ -n "$ic_hit" ]; then
+      ic_n=$((ic_n + 1))
+      [ -n "$ic_first" ] || ic_first=$ic_hit
+    fi
+  done <"$ic_f"
+  rm -f "$ic_f"
+  [ "$ic_n" -gt 0 ] || return 1
+  CHECKOUT_WHY="it holds the ignored file $ic_first"
+  [ "$ic_n" -eq 1 ] || CHECKOUT_WHY="$CHECKOUT_WHY and $((ic_n - 1)) more"
+  CHECKOUT_WHY="$CHECKOUT_WHY on a path $REF changes"
+}
+
 # Cloud, a session's own checkout (no marker): a cloud session starts it detached at its creation commit, so its
 # hooks, lint and merge allow rules would never follow main. A clean, detached checkout whose commit main already
 # holds moves to origin/$REF, so nothing is lost. A clean branch checkout at the tip of origin/$REF stays the source as it is.
 # Another branch, a dirty tree or a commit main lacks stays as it is and is
 # not the source: use_main_mirror takes the install's files from $REF, so no old branch's hooks go live.
-# When $REF cannot be fetched, the checkout stays the source as before, with a WARN.
-# The fetch is launch.py's refspec form, never --depth: a shallow fetch would make the session's full clone shallow.
+# The move waits for a checkout it can show is safe to move: a status that fails, an unfinished git operation and an
+# ignored file on a path the move changes each keep the checkout where it is. Those are WARNs, and the install takes
+# its files from the mirror.
+# When origin cannot be reached (OR_STATE=failed), the checkout stays the source as before, with a WARN.
+# A branch checkout is compared with the tip read_origin_ref kept, so it makes no fetch: a branch ahead of $REF goes
+# to the mirror at once. $REF=main has no such read, so a branch there still fetches, as the older record needs.
+# The detached move's fetch is launch.py's refspec form, never --depth: a shallow fetch would make the session's full
+# clone shallow.
 # The live pin skips it.
 if [ "$CLOUD" = 1 ] && [ -n "$SRC" ] && [ "$FROM_LIVE_PIN" != 1 ] && [ -e "$SRC/.git" ] \
    && [ "$(git -C "$SRC" config --get claude-settings.cloudMirror 2>/dev/null)" != true ]; then
@@ -569,21 +784,21 @@ if [ "$CLOUD" = 1 ] && [ -n "$SRC" ] && [ "$FROM_LIVE_PIN" != 1 ] && [ -e "$SRC/
   fetch_roadmap "$SRC"
   if git -C "$SRC" symbolic-ref -q HEAD >/dev/null 2>&1; then
     # A clean branch checkout at the tip of origin/$REF already holds $REF's files: it stays the source, untouched.
-    # The fetch runs only when the origin/$REF ref the checkout has is HEAD or an ancestor of it (a stale record still
-    # allows a checkout at the tip), so a branch that does not hold that ref pays no fetch before the mirror. A failed
-    # fetch keeps the checkout only when HEAD equals the older ref, with a WARN; no origin remote, no WARN.
     own_how=
     own_head=$(git -C "$SRC" rev-parse -q --verify HEAD 2>/dev/null)
     own_ref=$(git -C "$SRC" rev-parse -q --verify "refs/remotes/origin/$REF" 2>/dev/null)
-    # The checkout holds no origin/$REF and origin cannot give one (no stable branch, or no origin): the run follows main
-    # from here, as it did before stable existed, so a clean checkout at origin/main stays the source.
-    if [ -z "$own_ref" ] && [ "$REF" != main ] \
-       && ! cloud_git -C "$SRC" fetch -q origin "+refs/heads/$REF:refs/remotes/origin/$REF" 2>/dev/null; then
-      fall_back_to_main
-    fi
-    own_ref=$(git -C "$SRC" rev-parse -q --verify "refs/remotes/origin/$REF" 2>/dev/null)
-    if [ -z "$(git -C "$SRC" status --porcelain 2>/dev/null)" ] && [ -n "$own_ref" ] \
-       && git -C "$SRC" merge-base --is-ancestor "$own_ref" "$own_head" 2>/dev/null; then
+    if [ "$REF" != main ]; then
+      if [ -n "$OR_TIP" ]; then
+        if [ "$own_head" = "$OR_TIP" ] && ! checkout_dirty "$SRC"; then own_how="the $REF tip"; fi
+      else
+        log "WARN: could not reach origin to read $REF, so the checkout $SRC is not compared with its tip"
+        if [ -n "$own_ref" ] && [ "$own_head" = "$own_ref" ] && ! checkout_dirty "$SRC"; then own_how="the last fetched $REF"; fi
+      fi
+    # $REF=main: the fetch runs only when the origin/main ref the checkout has is HEAD or an ancestor of it (a stale record
+    # still allows a checkout at the tip). A failed fetch keeps the checkout only when HEAD equals the older ref, with a
+    # WARN; no origin remote, no WARN.
+    elif [ -n "$own_ref" ] && ! checkout_dirty "$SRC" \
+         && git -C "$SRC" merge-base --is-ancestor "$own_ref" "$own_head" 2>/dev/null; then
       if [ -z "$(git -C "$SRC" config --get remote.origin.url 2>/dev/null)" ]; then
         [ "$own_head" != "$own_ref" ] || own_how="the last fetched $REF"
       elif cloud_git -C "$SRC" fetch -q origin "+refs/heads/$REF:refs/remotes/origin/$REF" 2>/dev/null; then
@@ -599,13 +814,21 @@ if [ "$CLOUD" = 1 ] && [ -n "$SRC" ] && [ "$FROM_LIVE_PIN" != 1 ] && [ -e "$SRC/
       log "WARN: the checkout $SRC is on branch $(git -C "$SRC" symbolic-ref --short HEAD); left as is, not moved to $REF"
       own_not_source=1
     fi
-  elif [ -n "$(git -C "$SRC" status --porcelain 2>/dev/null)" ]; then
-    log "WARN: the checkout $SRC has uncommitted changes; left as is at $(git -C "$SRC" rev-parse --short HEAD), not moved to $REF"
+  elif checkout_dirty "$SRC"; then
+    log "WARN: the checkout $SRC is left as is at $(git -C "$SRC" rev-parse --short HEAD), not moved to $REF: $CHECKOUT_WHY"
     own_not_source=1
+  elif checkout_in_operation "$SRC"; then
+    log "WARN: the checkout $SRC is left as is at $(git -C "$SRC" rev-parse --short HEAD), not moved to $REF: $CHECKOUT_WHY"
+    own_not_source=1
+  elif [ "$OR_STATE" = failed ]; then
+    log "WARN: could not reach origin to read $REF; $SRC is left as is at $(git -C "$SRC" rev-parse --short HEAD); the install takes its files from it, which may not be $REF"
   elif ! cloud_git -C "$SRC" fetch -q origin "+refs/heads/$REF:refs/remotes/origin/$REF"; then
     log "WARN: could not fetch $REF into $SRC; left as is at $(git -C "$SRC" rev-parse --short HEAD); the install takes its files from it, which may not be $REF"
   elif ! git -C "$SRC" merge-base --is-ancestor HEAD "refs/remotes/origin/$REF"; then
     log "WARN: the checkout $SRC is at $(git -C "$SRC" rev-parse --short HEAD), a commit $REF does not hold; left as is"
+    own_not_source=1
+  elif checkout_ignored_clash "$SRC" "refs/remotes/origin/$REF"; then
+    log "WARN: the checkout $SRC is left as is at $(git -C "$SRC" rev-parse --short HEAD), not moved to $REF: $CHECKOUT_WHY"
     own_not_source=1
   elif git -C "$SRC" checkout -q --detach "refs/remotes/origin/$REF"; then
     log "moved the checkout $SRC to $REF at $(git -C "$SRC" rev-parse --short HEAD)"
@@ -629,14 +852,34 @@ if [ "$CLOUD" = 1 ] && [ -z "$SRC" ] && [ ! -e "$HOME/claude-settings/.git" ]; t
   fi
 fi
 
+# tarball_get FILE: fetch $TARBALL into FILE. A cloud run gives curl the time left of its budget, so a fetch that never
+# answers ends before the hook's cap; under 5 s left, it fails at once, as cloud_git does. That refusal fails with
+# its own WARN and sets TARBALL_NO_BUDGET: no other ref would fit the budget either, so the caller keeps $REF and does
+# not fall back to main. (A flag, because curl's own exit codes use the small numbers.)
+tarball_get() {
+  if [ "$CLOUD" = 1 ]; then
+    cloud_left
+    [ "$CL_LEFT" -ge 5 ] || { log "WARN: under 5 s of the install budget left, so the tarball is not fetched"; TARBALL_NO_BUDGET=1; return 1; }
+    curl -fsSL --max-time "$CL_LEFT" "$TARBALL" -o "$1"
+  else
+    curl -fsSL "$TARBALL" -o "$1"
+  fi
+}
+
+# TARBALL_LIST: the files (one path per line, first folder stripped) of the tarball this run extracted; empty when the
+# run extracted none. The record of what the last tarball put in $SRC is read and rewritten below.
+TARBALL_LIST=
+TARBALL_NO_BUDGET=
 if [ -z "$SRC" ]; then
   SRC="$HOME/claude-settings"
   mkdir -p "$SRC"
   tmp="$SRC/.tarball.tmp.tar.gz"
-  if { curl -fsSL "$TARBALL" -o "$tmp" \
-       || { [ "$REF" != main ] && fall_back_to_main && curl -fsSL "$TARBALL" -o "$tmp"; }; } \
+  if { tarball_get "$tmp" \
+       || { [ "$CLOUD" != 1 ] && [ -z "$TARBALL_NO_BUDGET" ] && [ "$REF" != main ] && fall_back_to_main && tarball_get "$tmp"; }; } \
+     && tar_names=$(tar -tzf "$tmp") \
      && tar -xzf "$tmp" --strip-components=1 -C "$SRC"; then
     rm -f "$tmp"
+    TARBALL_LIST=$(printf '%s\n' "$tar_names" | sed -n 's|^[^/]*/\(.*[^/]\)$|\1|p')
   else
     rm -f "$tmp"
     log "WARN: could not fetch $TARBALL; keeping existing $SRC if present"
@@ -648,6 +891,34 @@ fi
 
 mkdir -p "$CLAUDE_DIR"
 
+# ---- tarball copy: a file the last tarball install put in $SRC and this tarball no longer ships is removed --------
+# Extracting over $SRC adds and replaces files and never removes one, so a file main dropped would stay in $SRC, count as
+# shipped, and keep its landed copy. $CLAUDE_DIR/backups/tarball-files.txt lists what the last tarball install extracted.
+# Only a file on that list and not on this tarball's list is removed, so a file that was in $SRC before the first tarball
+# install (an old copy's own) is never touched. No list yet (the first run of this version) removes nothing.
+TARBALL_RECORD="$CLAUDE_DIR/backups/tarball-files.txt"
+if [ -n "$TARBALL_LIST" ]; then
+  if mkdir -p "$CLAUDE_DIR/backups" && printf '%s\n' "$TARBALL_LIST" > "$TARBALL_RECORD.cs-new"; then
+    if [ -f "$TARBALL_RECORD" ]; then
+      grep -vxF -f "$TARBALL_RECORD.cs-new" "$TARBALL_RECORD" | while IFS= read -r gone_f; do
+        case "$gone_f" in ""|/*|../*|*/../*|*/..) continue ;; esac
+        if [ -f "$SRC/$gone_f" ] && [ ! -L "$SRC/$gone_f" ]; then
+          if rm -f "$SRC/$gone_f"; then
+            log "removed $SRC/$gone_f (the tarball no longer ships it)"
+          else
+            log "WARN: could not remove $SRC/$gone_f (the tarball no longer ships it); it stays on the record"
+            printf '%s\n' "$gone_f" >> "$TARBALL_RECORD.cs-new"
+          fi
+        fi
+      done
+    fi
+    mv -f "$TARBALL_RECORD.cs-new" "$TARBALL_RECORD" || { rm -f "$TARBALL_RECORD.cs-new"; log "WARN: could not write $TARBALL_RECORD"; }
+  else
+    rm -f "$TARBALL_RECORD.cs-new"
+    log "WARN: could not write $TARBALL_RECORD, so a file the tarball drops later stays in $SRC"
+  fi
+fi
+
 # ---- install manifest: what an install landed, so a later one removes what main stopped shipping ------
 # $CLAUDE_DIR/backups/install-manifest.txt holds one line per landed entry, outside every landed folder
 # so a copy cannot corrupt the record that proves it: <sub>/<name>, a tab, what it was (l for a link, f
@@ -655,7 +926,7 @@ mkdir -p "$CLAUDE_DIR"
 # After landing, a recorded entry that main no longer ships is removed, only when it still matches its
 # record; a mismatch is the person's own, kept and logged. A folder whose landing failed, or a run that
 # failed, removes nothing. With no manifest yet (the first run of this version), only the names in
-# retired-files.txt are acted on. install.ps1 keeps the same format and rules.
+# retired-files.txt are acted on.
 # "Shipped": git lists the path under $SRC (tracked, or untracked and not ignored). A $SRC that is not a
 # git checkout (a tarball) ships what exists. A git read that fails counts as shipped: never remove on doubt.
 # Cost per install: one `git ls-files` process per landed folder, its list kept for every later question
@@ -669,6 +940,7 @@ HAVE_MANIFEST=0; OLD_RECORD=""
 if [ -f "$MANIFEST" ]; then HAVE_MANIFEST=1; OLD_RECORD=$(cat "$MANIFEST"); fi
 NEW_RECORD=""
 FAILED_SUBS=""
+LANDED_DIRS=""   # each landed-dirs.txt folder, one per line, filled by the loop that lands them
 GIT_SRC=0; [ ! -e "$SRC/.git" ] || GIT_SRC=1
 
 # ship_load SUB: one git read of everything git lists under SUB, kept in ship_*_<SUB> variables. Sets
@@ -719,10 +991,58 @@ protected_name() {
   return 1
 }
 
+# landed_root PATH: LROOT is the landed folder that PATH is under. With none, LROOT is PATH's own folder and the
+# status is false.
+landed_root() {
+  LROOT=$1
+  while case "$LROOT" in */*) true ;; *) false ;; esac; do
+    LROOT=${LROOT%/*}
+    case "$NL$LANDED_DIRS" in *"$NL$LROOT$NL"*) return 0 ;; esac
+  done
+  LROOT=${1%/*}; return 1
+}
+
+# blocked_parent PATH ROOT: BLOCKED is the first folder between ROOT and PATH, both under $CLAUDE_DIR, that is a link
+# or a file, else empty. A landing or a removal through it would act in a folder the install did not make.
+blocked_parent() {
+  BLOCKED=""; bp_at=$2; bp_left=${1#"$2"/}
+  while case "$bp_left" in */*) true ;; *) false ;; esac; do
+    bp_at=$bp_at/${bp_left%%/*}; bp_left=${bp_left#*/}
+    if [ -L "$CLAUDE_DIR/$bp_at" ] || { [ -e "$CLAUDE_DIR/$bp_at" ] && [ ! -d "$CLAUDE_DIR/$bp_at" ]; }; then
+      BLOCKED=$bp_at; return 0
+    fi
+  done
+}
+
+# nest_open PATH ROOT: true when a file may land at PATH: no folder on the way is blocked, or the blocker is a link the
+# last install recorded as its own (main turned that file into a folder). The caller removes that link, $BLOCKED.
+nest_open() {
+  blocked_parent "$1" "$2"
+  [ -n "$BLOCKED" ] || return 0
+  [ -L "$CLAUDE_DIR/$BLOCKED" ] || return 1
+  case "$NL$OLD_RECORD$NL" in *"$NL$BLOCKED${TAB}l$TAB$(readlink "$CLAUDE_DIR/$BLOCKED")$NL"*) return 0 ;; esac
+  return 1
+}
+
+# land_files SUB: each file under "$SRC/SUB" at any depth, one path per line, relative to it. A file whose name starts
+# with a dot is not one. A subfolder whose name does is walked like any other; a link to a folder is not followed.
+land_files() {
+  for lf_f in "$SRC/$1"/*; do [ -f "$lf_f" ] && printf '%s\n' "${lf_f##*/}"; done
+  ( cd "$SRC/$1" 2>/dev/null &&
+    find . \( -name __pycache__ -o -name .git \) -prune -o -path './*/*' ! -name '.*' \( -type f -o -type l \) -print |
+      LC_ALL=C sort | sed 's|^\./||' )
+}
+
 # remove_recorded PATH KIND VALUE: remove the destination only when it still is what the record says.
 remove_recorded() {
   rr_d="$CLAUDE_DIR/$1"
   [ -e "$rr_d" ] || [ -L "$rr_d" ] || return 0
+  landed_root "$1" || LROOT=${1%%/*}
+  blocked_parent "$1" "$LROOT"
+  if [ -n "$BLOCKED" ]; then
+    log "kept $rr_d: $CLAUDE_DIR/$BLOCKED is not a folder the install made; main no longer ships $1"
+    return 0
+  fi
   rr_match=0
   case "$2" in
     l) [ -L "$rr_d" ] && [ "$(readlink "$rr_d")" = "$3" ] && rr_match=1 ;;
@@ -762,8 +1082,9 @@ retire_recorded() {
     [ -n "$rp" ] || continue
     case "$NEW_RECORD" in "$rp$TAB"*|*"$NL$rp$TAB"*) continue ;; esac
     protected_name "$rp" && continue
-    if shipped "$rp"; then printf '%s\n' "$rp$TAB$rk$TAB$rv"; continue; fi
-    if retire_blocked "${rp%/*}"; then printf '%s\n' "$rp$TAB$rk$TAB$rv"; continue; fi
+    landed_root "$rp"
+    if shipped "$rp" "$LROOT"; then printf '%s\n' "$rp$TAB$rk$TAB$rv"; continue; fi
+    if retire_blocked "$LROOT"; then printf '%s\n' "$rp$TAB$rk$TAB$rv"; continue; fi
     remove_recorded "$rp" "$rk" "$rv" >&2 || printf '%s\n' "$rp$TAB$rk$TAB$rv"
   done
 }
@@ -791,7 +1112,14 @@ retire_listed() {
     shipped "$lp" && continue
     ld="$CLAUDE_DIR/$lp"
     # A blocked folder holds the first manifest back only for a name that sits on disk now.
-    if retire_blocked "${lp%/*}"; then { [ -e "$ld" ] || [ -L "$ld" ]; } && echo PENDING; continue; fi
+    landed_root "$lp"
+    if retire_blocked "$LROOT"; then { [ -e "$ld" ] || [ -L "$ld" ]; } && echo PENDING; continue; fi
+    landed_root "$lp" || LROOT=${lp%%/*}
+    blocked_parent "$lp" "$LROOT"
+    if [ -n "$BLOCKED" ]; then
+      { [ -e "$ld" ] || [ -L "$ld" ]; } && log "kept $ld: $CLAUDE_DIR/$BLOCKED is not a folder the install made" >&2
+      continue
+    fi
     if [ -L "$ld" ] && case "$(readlink "$ld")" in "$SRC"/*|"${CLONE_DIR:-$SRC}"/*) true ;; *) false ;; esac; then
       rm -f "$ld" && log "removed $ld (main no longer ships $lp)" >&2
     elif [ -e "$ld" ] || [ -L "$ld" ]; then
@@ -864,7 +1192,47 @@ land_tmp_open() {
 }
 land_tmp_close() { rm -rf "$CLAUDE_DIR/.land.cs-new"; }
 
-# land_link SRC DEST SUB BACKUP_FN: make DEST a link to SRC. The link is made under a temp name in
+# probe_links: once per run, on a Windows uname only, tries one link in a scratch folder under $CLAUDE_DIR. A refused link
+# sets LINKS_OK=0, and the whole run lands copies (land_link), when no symlink right exists.
+# CLAUDE_SETTINGS_FORCE_COPY=1 (exactly 1) does the same, with no probe.
+# The probe reads the exit of `ln -s`, which is expected to fail under nativestrict when no link can be made
+# (unmeasured, see decision install-sh-stays-off-windows). A run that passes the probe links every path, and one refused
+# link stays a failure. Never one probe per file. The probe link and its target are absolute paths in the probe folder,
+# so its arguments name no shipped path and a test stub that copies its target finds it.
+LINKS_OK=1
+LINKS_PROBED=0
+probe_links() {
+  [ "$LINKS_PROBED" = 1 ] && return 0
+  LINKS_PROBED=1
+  [ "$IS_WINDOWS" = 1 ] || return 0
+  if [ "${CLAUDE_SETTINGS_FORCE_COPY:-}" = 1 ]; then
+    LINKS_OK=0
+    log "CLAUDE_SETTINGS_FORCE_COPY=1, so this run lands copies"
+    return 0
+  fi
+  pl_dir="$CLAUDE_DIR/.cs-linkprobe.$$"
+  rm -rf "$pl_dir"
+  if mkdir -p "$pl_dir" && : > "$pl_dir/t" && ln -s "$pl_dir/t" "$pl_dir/l" 2>/dev/null; then :
+  else
+    LINKS_OK=0
+    log "no symlink right here (Developer Mode or an administrator is needed), so this run lands copies"
+  fi
+  rm -rf "$pl_dir"
+}
+
+# land_refresh SRC DEST: DEST is a real folder from an earlier copy run. SRC's files are copied over it, then each path
+# under DEST that SRC lacks is removed (deepest first), so the name is never renamed away.
+# A failed copy returns 1 and leaves DEST partly refreshed; the next run finishes it.
+land_refresh() {
+  cp -R "$1/." "$2/" || { log "could not refresh $2; it may be partly refreshed, and the next run finishes it"; return 1; }
+  ( cd "$2" && find . -mindepth 1 -depth ) | while IFS= read -r lr_p; do
+    [ -e "$1/$lr_p" ] || rm -rf "${2:?}/$lr_p"
+  done
+  return 0
+}
+
+# land_link SRC DEST SUB BACKUP_FN: make DEST a link to SRC (a copy of SRC when probe_links found no symlink right; a
+# guard file is copied through stage_file, so it carries this run's stamp). The link is made under a temp name in
 # $CLAUDE_DIR/.land.cs-new/SUB (land_tmp_open made it), then renamed over DEST, so a failed link leaves DEST as it was
 # (a guard file on a machine with no link rights). The temp folder sits on the same disk as DEST and keeps DEST's last
 # two path parts. A temp link a failed step leaves is removed with the folder, by land_tmp_close.
@@ -872,15 +1240,61 @@ land_tmp_close() { rm -rf "$CLAUDE_DIR/.land.cs-new"; }
 # holds open). On a first local run, BACKUP_FN copies a real DEST first, once the link exists. After that, a real
 # file here is this installer's own earlier copy (D: copy-mode-overwrites-no-backup). Returns 1 on any failure.
 # Named exception: a rename cannot replace a folder, so a real folder at DEST is removed after its link exists and
-# its backup is taken; that name has a short gap, once.
+# its backup is taken; that name has a short gap, once. A copy run does the same on its first run (the backup is a
+# copy, so the old folder goes aside and is removed with the temp folder), and a rerun refreshes the folder in place
+# (land_refresh). A link to a folder at DEST that a copy run replaces is removed first: it cannot be renamed over
+# without a link flag. A link to a file is not removed; the rename replaces it in one step, so the file is never absent.
 land_link() {
-  ll_src="$1"; ll_dest="$2"; ll_tmp="$CLAUDE_DIR/.land.cs-new/$3/${2##*/}"
-  ln -sfn "$ll_src" "$ll_tmp" || return 1
+  ll_src="$1"; ll_dest="$2"; ll_tmp="$CLAUDE_DIR/.land.cs-new/$3/${2##*/}"; ll_aside=""
+  if [ "$LINKS_OK" != 1 ] && [ -d "$ll_src" ] && [ -d "$ll_dest" ] && [ ! -L "$ll_dest" ] && [ -z "$4" ]; then
+    land_refresh "$ll_src" "$ll_dest"; return
+  fi
+  if [ "$LINKS_OK" = 1 ]; then ln -sfn "$ll_src" "$ll_tmp" || return 1
+  elif [ -d "$ll_src" ]; then cp -R "$ll_src" "$ll_tmp" || return 1
+  else stage_file "$ll_src" "$ll_tmp" || return 1; fi
   if [ -e "$ll_dest" ] && [ ! -L "$ll_dest" ]; then
     if [ -n "$4" ] && ! "$4" "$ll_dest"; then return 1; fi
-    [ ! -d "$ll_dest" ] || rm -rf "$ll_dest"
+    if [ ! -d "$ll_dest" ]; then :
+    elif [ "$LINKS_OK" = 1 ]; then rm -rf "$ll_dest"
+    else ll_aside="$ll_tmp.old"; mv_retry "$ll_dest" "$ll_aside" || return 1; fi
   fi
-  if [ -L "$ll_dest" ]; then link_over "$ll_tmp" "$ll_dest"; else mv_retry "$ll_tmp" "$ll_dest"; fi
+  if [ "$LINKS_OK" != 1 ]; then
+    [ ! -L "$ll_dest" ] || [ ! -d "$ll_dest" ] || rm -f "$ll_dest"
+    mv_retry "$ll_tmp" "$ll_dest" || { [ -z "$ll_aside" ] || mv_retry "$ll_aside" "$ll_dest"; return 1; }
+  elif [ -L "$ll_dest" ]; then link_over "$ll_tmp" "$ll_dest"
+  else mv_retry "$ll_tmp" "$ll_dest"; fi
+}
+
+# land_guard_set_open: a copy run stages the guard set before it lands any hooks/ file, so a guard run sees the old set or the
+# new one, never a mix (decision install-hooks-whole). stage_guard_set, the home the cloud
+# stage uses, writes every stamped guard file and each file hooks/guard-set.txt names into hooks/guard.d/<id>/. Then
+# guard.py lands first: a stamped guard.py loads the set of its own id, so that one landing switches. GUARD_SET=1 says the
+# stage is made. A failed stage removes the folder, lands no guard file (GUARD_STAGE_FAILED), and fails the run.
+# GUARD_PREV_ID is the id the guard.py there carried: its set stays one more run, for a guard that read it before the switch.
+GUARD_SET=0
+GUARD_STAGE_FAILED=0
+GUARD_PREV_ID=""
+land_guard_set_open() {
+  GUARD_PREV_ID=$(sed -n 's/^INSTALL_ID = "\([^"]*\)".*/\1/p' "$DEST_DIR/guard.py" 2>/dev/null)
+  GUARD_PREV_ID=${GUARD_PREV_ID%%"$NL"*}
+  [ -f "$SRC/hooks/guard.py" ] || [ -f "$SRC/hooks/guard-set.txt" ] || return 0
+  if stage_guard_set "$SRC/hooks" "$DEST_DIR"; then GUARD_SET=1
+  else
+    rm -rf "$DEST_DIR/guard.d/$INSTALL_ID_VALUE"
+    GUARD_STAGE_FAILED=1; land_failed hooks
+    log "could not stage the guard files in $DEST_DIR/guard.d; the guard files there stay as they were"
+  fi
+}
+
+# land_guard_set_close: removes every hooks/guard.d/<id> but this run's and the previous one's.
+land_guard_set_close() {
+  [ "$GUARD_SET" = 1 ] || return 0
+  for gs_d in "$DEST_DIR/guard.d"/*; do
+    [ -d "$gs_d" ] || continue
+    gs_n=${gs_d##*/}
+    [ "$gs_n" != "$INSTALL_ID_VALUE" ] && [ "$gs_n" != "$GUARD_PREV_ID" ] || continue
+    rm -rf "$gs_d" || log "could not remove $gs_d; left behind"
+  done
 }
 
 # ---- ~/.claude/agents and ~/.claude/lint --------------------------------------------------------
@@ -893,29 +1307,49 @@ land_link() {
 # existed. Nothing here prunes by looking at a dangling link: a link or copy is removed only when the
 # manifest recorded it and it still matches its record, so a person's own file or link is never touched.
 # A failed link or copy marks the folder, and nothing under it is removed this run.
+#
+# A file in a subfolder lands too, linked by itself in a real folder under "$DEST_DIR". A link or a file of the
+# person's on the way there is a failed landing. No subfolder is ever removed.
 land_dir() {
   sub="$1"
   DEST_DIR="$CLAUDE_DIR/$sub"
+  probe_links
   mkdir -p "$DEST_DIR" || land_failed "$sub"
   land_tmp_open "$sub" || log "could not make $CLAUDE_DIR/.land.cs-new/$sub; a link into $sub fails"
+  GUARD_SET=0; GUARD_STAGE_FAILED=0
+  [ "$sub" = hooks ] && [ "$LINKS_OK" != 1 ] && land_guard_set_open
   LANDED=""
-  for f in "$SRC/$sub"/*; do
+  # A copy run with a guard set lands guard.py in pass 1 and every other file in pass 2. Every other run has pass 2 only.
+  # Only a file at the top of the folder is a guard file: a file in a subfolder is never guard.py or guard_*.py.
+  for ld_pass in 1 2; do
+  [ "$ld_pass$GUARD_SET" != 10 ] || continue
+  while IFS= read -r rel; do
+    f="$SRC/$sub/$rel"
     [ -f "$f" ] || continue
+    case "$ld_pass$rel" in 1guard.py) ;; 1*) continue ;; 2guard.py) [ "$GUARD_SET" != 1 ] || continue ;; esac
+    if [ "$GUARD_STAGE_FAILED" = 1 ]; then
+      case "$rel" in */*) ;; *) case "$sub/$rel" in hooks/guard.py|hooks/guard_*.py) continue ;; esac ;; esac
+    fi
     # A file git does not list (retired, or ignored) is not landed.
-    fname=${f##*/}
-    shipped "$sub/$fname" || continue
+    shipped "$sub/$rel" "$sub" || continue
     # The rm shim is not landed on Windows (decision rm-path-wrapper): the destructive-delete guard holds the line there.
-    [ "$IS_WINDOWS" = 1 ] && [ "$sub/$fname" = bin/rm ] && continue
-    DEST="$DEST_DIR/$fname"
+    [ "$IS_WINDOWS" = 1 ] && [ "$sub/$rel" = bin/rm ] && continue
+    DEST="$DEST_DIR/$rel"
+    if ! nest_open "$sub/$rel" "$sub"; then
+      log "kept $CLAUDE_DIR/$BLOCKED: a link or a file of yours sits where a folder under $sub lands; nothing under $sub is removed this run"
+      land_failed "$sub"; continue
+    fi
+    [ -z "$BLOCKED" ] || rm -f "$CLAUDE_DIR/$BLOCKED"
+    mkdir -p "${DEST%/*}" || { land_failed "$sub"; continue; }
     # A person's own folder at a file name is never replaced or removed. Nothing under this folder is removed this run,
     # but a kept folder is the person's choice, not a failure: the run does not exit 1 for it.
     # (A first local run backs it up below, as it does any file of the person's.)
     if [ -d "$DEST" ] && [ ! -L "$DEST" ] && [ "$FIRST_LOCAL_RUN" != 1 ]; then
-      log "kept $DEST: a folder of yours sits where the file $sub/$fname lands; nothing under $sub is removed this run"
+      log "kept $DEST: a folder of yours sits where the file $sub/$rel lands; nothing under $sub is removed this run"
       FAILED_SUBS="$FAILED_SUBS $sub "; continue
     fi
     if [ -L "$DEST" ] && [ "$(readlink "$DEST")" = "$f" ]; then
-      LANDED="$LANDED $fname"; note_landed "$sub" "$fname" "$f" linked; continue
+      LANDED="$LANDED $rel"; note_landed "$sub" "$rel" "$f" linked; continue
     fi
     # A real file at DEST (not a symlink): on the first local install ever, it is a
     # person's own file, backed up. After that, a real file here is this same
@@ -924,9 +1358,13 @@ land_dir() {
     ll_bak=""
     [ "$FIRST_LOCAL_RUN" != 1 ] || ll_bak=land_bak_file
     land_link "$f" "$DEST" "$sub" "$ll_bak" || { land_failed "$sub"; continue; }
-    LANDED="$LANDED $fname"
-    note_landed "$sub" "$fname" "$f"
+    LANDED="$LANDED $rel"
+    note_landed "$sub" "$rel" "$f"
+  done <<EOF
+$(land_files "$sub")
+EOF
   done
+  land_guard_set_close
   land_tmp_close
   [ -n "$LANDED" ] && log "$sub in $DEST_DIR:$LANDED"
 }
@@ -993,6 +1431,7 @@ move_old_skill_baks() {
 # candidate, never backed up, never pruned.
 land_skills_dir() {
   DEST_DIR="$CLAUDE_DIR/skills"
+  probe_links
   mkdir -p "$DEST_DIR" || land_failed skills
   land_tmp_open skills || log "could not make $CLAUDE_DIR/.land.cs-new/skills; a link into skills fails"
   move_old_skill_baks
@@ -1043,10 +1482,9 @@ gen_abort() {
 }
 
 # stage_file SRC DEST: DEST is in the stage, which no reader sees yet, so it is written in place. In guard.py and
-# guard_*.py and the launcher only, the whole placeholder line gets this run's id, the same stamp install.ps1 and its post-merge
-# hook write, so hooks/guard.py can tell a half-installed set from a whole one. No other line is touched.
-# STAMP_PLACEHOLDER is the same literal as $StampPlaceholder in install.ps1 (sh cannot share that code); an
-# optional CR before the line end is kept.
+# guard_*.py and the launcher only, the whole placeholder line gets this run's id, so hooks/guard.py can tell a half-installed
+# set from a whole one. No other line is touched.
+# An optional CR before the line end is kept.
 stage_file() {
   case "$1" in
     */guard.py|*/guard_*.py|*/"$LAUNCHER_NAME")
@@ -1082,8 +1520,8 @@ stage_guard_set() {
   done
 }
 
-# stage_dir SUB: copy the files git lists directly under "$SRC/$SUB" into the stage and name each for a link.
-# A person's own folder at a file name is never replaced: the run exits 1, as it did before generations.
+# stage_dir SUB: copy the files git lists under "$SRC/$SUB", at any depth, into the stage and name each for a link.
+# A person's own folder at a file name, or link or file at a subfolder name, is never replaced: the run exits 1.
 stage_dir() {
   sd_sub="$1"
   # The live folder must be makeable too: the links go in it.
@@ -1092,20 +1530,27 @@ stage_dir() {
   if [ "$sd_sub" = hooks ] && ! stage_guard_set "$SRC/hooks" "$GEN_STAGE/hooks"; then
     log "could not stage the guard files; the old install stays as it was"; gen_abort; return 1
   fi
-  for f in "$SRC/$sd_sub"/*; do
+  while IFS= read -r rel; do
+    f="$SRC/$sd_sub/$rel"
     [ -f "$f" ] || continue
     # A file git does not list (retired, or ignored) is not landed.
-    fname=${f##*/}
-    shipped "$sd_sub/$fname" || continue
-    if [ -d "$CLAUDE_DIR/$sd_sub/$fname" ] && [ ! -L "$CLAUDE_DIR/$sd_sub/$fname" ]; then
-      log "kept $CLAUDE_DIR/$sd_sub/$fname: a folder of yours sits where the file $sd_sub/$fname lands; nothing under $sd_sub is removed this run"
+    shipped "$sd_sub/$rel" "$sd_sub" || continue
+    if ! nest_open "$sd_sub/$rel" "$sd_sub"; then
+      log "kept $CLAUDE_DIR/$BLOCKED: a link or a file of yours sits where a folder under $sd_sub lands; nothing under $sd_sub is removed this run"
       land_failed "$sd_sub"; continue
     fi
-    if ! stage_file "$f" "$GEN_STAGE/$sd_sub/$fname"; then
+    if [ -d "$CLAUDE_DIR/$sd_sub/$rel" ] && [ ! -L "$CLAUDE_DIR/$sd_sub/$rel" ]; then
+      log "kept $CLAUDE_DIR/$sd_sub/$rel: a folder of yours sits where the file $sd_sub/$rel lands; nothing under $sd_sub is removed this run"
+      land_failed "$sd_sub"; continue
+    fi
+    sd_to="$GEN_STAGE/$sd_sub/$rel"
+    if ! { mkdir -p "${sd_to%/*}" && stage_file "$f" "$sd_to"; }; then
       log "could not copy $f into $GEN_STAGE; the old install stays as it was"; gen_abort; return 1
     fi
-    GEN_LINKS="$GEN_LINKS$sd_sub/$fname$NL"
-  done
+    GEN_LINKS="$GEN_LINKS$sd_sub/$rel$NL"
+  done <<EOF
+$(land_files "$sd_sub")
+EOF
 }
 
 # stage_skills_dir: each shipped skill is copied whole into the stage.
@@ -1177,6 +1622,11 @@ gen_skill_copy() {
 # in place. A link that already has that target stays as it is.
 gen_link() {
   gl_dest="$CLAUDE_DIR/$1"; gl_to="$GEN_CUR/$1"
+  # An own link on the way goes first: mkdir -p would follow it into the generation.
+  if landed_root "$1"; then
+    nest_open "$1" "$LROOT" || return 1
+    [ -z "$BLOCKED" ] || rm -f "$CLAUDE_DIR/$BLOCKED" || return 1
+  fi
   if [ -L "$gl_dest" ] && [ "$(readlink "$gl_dest")" = "$gl_to" ]; then return 0; fi
   mkdir -p "${gl_dest%/*}" || return 1
   gl_had=0
@@ -1339,7 +1789,11 @@ FIRES_JQ='def fires($s): (.matcher // "") as $m
 # A file that cannot be written fails the stage: a generation with no settings.json never goes live.
 cloud_settings() {
   cs_out="$1"
-  HOOK_CMD='i=$(cat); curl -fsSL '"${RAW}"'/install.sh | CS_HOOK_INPUT="$i" bash -s -- --cloud'
+  # The URL is this run's $REF as the default; CLAUDE_SETTINGS_REF in the hook's environment replaces it when the hook runs,
+  # so the recovery needs no new install. A fetch that fails prints one WARN naming the URL and the recovery, and runs nothing,
+  # where a bare `curl | bash` runs an empty script in silence.
+  # shellcheck disable=SC2016 # the $ are the hook's own, expanded when it runs
+  HOOK_CMD='i=$(cat); u='"${RAW}"'/install.sh; [ -z "${CLAUDE_SETTINGS_REF:-}" ] || u='"${RAW_BASE}"'/$CLAUDE_SETTINGS_REF/install.sh; s=$(curl -fsSL "$u") || { echo "claude-settings: WARN: could not fetch $u, so this session start refreshed nothing; to install main instead, set CLAUDE_SETTINGS_REF=main"; exit 0; }; printf "%s\n" "$s" | CS_HOOK_INPUT="$i" bash -s -- --cloud'
   SRC_SHA=$(git -C "$SRC" rev-parse --short HEAD 2>/dev/null) || SRC_SHA="no git"
   if command -v jq >/dev/null 2>&1; then
     # merge/cloud_allow.json: the `merge --confirm` and `merge --role` allow rules only a cloud session gets (a local settings.json is a copy of the repo's, which holds only read-only merge modes and no --confirm or --role rule).
@@ -1374,7 +1828,7 @@ cloud_settings() {
 }
 
 # The set of directories landed above comes from landed-dirs.txt at the repo root, the single
-# source install.ps1 reads too (see the comment there). hooks/guard.py's CONFIG_FROZEN_DIRS is a
+# source. hooks/guard.py's CONFIG_FROZEN_DIRS is a
 # deliberately separate literal; see the comment beside it in hooks/guard.py for why.
 # lint/check_landed_dirs.py checks the two stay in agreement.
 if [ "$CLOUD" = 1 ] && ! mkdir -p "$GEN_STAGE"; then
@@ -1384,6 +1838,7 @@ fi
 while IFS= read -r sub || [ -n "$sub" ]; do
   list_line_clean "$sub"; sub=$LL_OUT
   [ -n "$sub" ] || continue
+  LANDED_DIRS="$LANDED_DIRS$sub$NL"
   if [ "$CLOUD" = 1 ]; then
     [ "$GEN_ABORTED" = 1 ] && continue
     if [ "$sub" = "skills" ]; then stage_skills_dir; else stage_dir "$sub"; fi
@@ -1432,6 +1887,24 @@ if [ "$CLOUD" != 1 ] && [ -f "$SRC/package-lock.json" ]; then
       log "npm ci ran in $SRC"
       # The browser build that the pinned playwright wants, for bin/shoot. Once per install; playwright skips a build it holds.
       # PLAYWRIGHT_BROWSERS_PATH, when set, passes through to it unchanged. Run from the clone root so npx finds this playwright.
+      # One log line says where the browsers land. Read-only: this install never sets the variable (decision
+      # playwright-browsers-path). The rules are read from playwright-core 1.64.1 (the version package-lock.json pins), its
+      # coreBundle.js computeDefaultCacheDirectory and registryDirectory: "0" means <playwright-core>/.local-browsers; any other
+      # value is the folder; else <cache>/ms-playwright, where <cache> is XDG_CACHE_HOME or ~/.cache on Linux,
+      # ~/Library/Caches on macOS, LOCALAPPDATA (else ~/AppData/Local) on Windows. The XDG branch stays: the source reads it,
+      # though playwright.dev/docs/browsers does not mention it. A newer playwright may differ: unverified for any other version.
+      if [ "${PLAYWRIGHT_BROWSERS_PATH:-}" = 0 ]; then
+        pw_where="$SRC/node_modules/playwright-core/.local-browsers (PLAYWRIGHT_BROWSERS_PATH=0)"
+      elif [ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ]; then
+        pw_where="$PLAYWRIGHT_BROWSERS_PATH (PLAYWRIGHT_BROWSERS_PATH)"
+      elif [ "$IS_WINDOWS" = 1 ]; then
+        pw_where="${LOCALAPPDATA:-$HOME/AppData/Local}/ms-playwright (Playwright default)"
+      elif [ "$(uname -s)" = Darwin ]; then
+        pw_where="$HOME/Library/Caches/ms-playwright (Playwright default)"
+      else
+        pw_where="${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright (Playwright default)"
+      fi
+      log "playwright browsers land in $pw_where"
       if pw_out=$(cd "$SRC" && npx playwright install chromium-headless-shell 2>&1); then
         log "playwright chromium-headless-shell installed for $SRC"
       else
@@ -1521,11 +1994,12 @@ PATH_BLOCK=$(printf '%s\n%s' "$PATH_MARK" 'export PATH="$HOME/.claude/bin:$PATH"
 # a Windows run adds ~/.claude/bin there (decision install-sh-stays-off-windows, pick 1). reg.exe runs with
 # MSYS2_ARG_CONV_EXCL='*': without it Git Bash rewrites /v as a path. The value keeps its kind and its other entries
 # byte for byte. Entries are compared raw, with no %VAR% expansion, so an entry spelled through a variable may leave the
-# folder added twice. CLAUDE_SETTINGS_USER_ENV_KEY (HKCU:\... form, as install.ps1 reads it) moves the key, for tests.
+# folder added twice. CLAUDE_SETTINGS_USER_ENV_KEY (HKCU:\... form) moves the key, for tests.
 # The bin dir is added only when the value was read: a read that failed for any reason but "no such value" writes
 # nothing, so a person's PATH is never replaced by one entry. A --cloud run never calls it: a cloud copy writes no user PATH.
 win_user_path() {
   wu_key=${CLAUDE_SETTINGS_USER_ENV_KEY:-'HKCU:\Environment'}
+  case "$wu_key" in HKCU\\*) wu_key=${wu_key#HKCU} ;; esac   # an override in reg form (HKCU\...) is read as it is
   wu_key=${wu_key#HKCU:}; wu_key="HKCU\\${wu_key#\\}"
   wu_bin=$(cygpath -w "$CLAUDE_DIR/bin") && [ -n "$wu_bin" ] || { log "could not name $CLAUDE_DIR/bin as a Windows path; it is not on your user PATH"; return 0; }
   wu_out=$(MSYS2_ARG_CONV_EXCL='*' reg.exe query "$wu_key" /v Path 2>&1); wu_rc=$?
@@ -1555,7 +2029,7 @@ EOF
   case "$wu_cur" in *\?*) wu_odd="?" ;; esac
   [ -z "$wu_odd" ] || { log "Path under $wu_key has characters reg.exe may have changed on reading; left as it is, so $wu_bin is not on your user PATH"; return 0; }
   # Compared folded to lower case, with / read as \ and trailing backslashes dropped: Windows paths do not differ by
-  # case or slash, and install.ps1's Join-BinPath folds case and drops a trailing \ the same way.
+  # case or slash.
   wu_want=$(printf '%s' "$wu_bin" | tr 'A-Z/' 'a-z\\')
   while :; do case "$wu_want" in *\\) wu_want=${wu_want%\\} ;; *) break ;; esac; done
   wu_rest=$(printf '%s' "$wu_cur" | tr 'A-Z/' 'a-z\\')
@@ -1571,10 +2045,10 @@ EOF
   # Every existing entry stays as it was, empty ones too: one ; joins the bin dir, and a value that already ends in ;
   # takes it as that ;.
   case "$wu_cur" in "") wu_new=$wu_bin ;; *\;) wu_new="$wu_cur$wu_bin" ;; *) wu_new="$wu_cur;$wu_bin" ;; esac
-  if MSYS2_ARG_CONV_EXCL='*' reg.exe add "$wu_key" /v Path /t "$wu_kind" /d "$wu_new" /f >/dev/null 2>&1; then
+  if wu_err=$(MSYS2_ARG_CONV_EXCL='*' reg.exe add "$wu_key" /v Path /t "$wu_kind" /d "$wu_new" /f 2>&1); then
     log "added $wu_bin to your user PATH; a new session picks it up"
   else
-    log "could not write Path under $wu_key; $wu_bin is not on your user PATH"
+    log "could not write Path under $wu_key; $wu_bin is not on your user PATH: $wu_err"
   fi
 }
 

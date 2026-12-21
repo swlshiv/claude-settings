@@ -1,0 +1,69 @@
+name: pr-body-records
+
+# Runs the records step of checks.yml (`Rules and records move together`) on its own, and again when the pull request description is
+# edited. The step reads the description, and an edit starts no `checks` run: `edited` is not a type of checks.yml, because its
+# concurrency group cancels a running draft run on every edit. The step is the same action, so the check has one home.
+# The last step posts the result as the commit status `records-body` on the head, with the SHA-256 of the description this run read.
+# The merge tool takes that status as the records step's result for `merge <pr> --ready` only when the hash equals the hash of the
+# description it holds now (merge.DRAFT_READY_NOT_READ; lint/test_ready_rows_lockstep.py). Any other status leaves the step to the Mac.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions: {}
+
+# Every run step goes through bin/hang-shell, which stops it only on a hang (decision hang-stop). A step with its own
+# shell: names that shell in the same line. No job and no step sets timeout-minutes (decision time-limits-end-hangs-only).
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+
+# One group per pull request. A newer run supersedes the older one, whose description may be out of date. The group names this workflow,
+# so a run here never cancels a `checks` run, and a body edit never cancels a draft run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  records:
+    name: "Linux: records and rules check on the PR description"
+    runs-on: ubuntu-latest
+    # A title edit or a label change changes neither the description nor the diff, so it starts no run.
+    if: ${{ github.event.action != 'edited' || github.event.changes.body != null || github.event.changes.base != null }}
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      # depth 0: the check diffs origin/<base>...HEAD (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Rules and records move together
+        id: records
+        if: ${{ !cancelled() }}
+        uses: $/actions/claude-md-cites
+
+      # A run a newer edit cancelled posts nothing: the newer run posts the status for the newer description.
+      # continue-on-error: on a fork or Dependabot pull request the token is read-only and the write gets 403. A failed write must not turn the job red,
+      # because the merge tool reads any red run of the head as a red check and `merge --ready` would refuse every head. A failed records check
+      # (the step above) still turns it red. With no status posted the row runs on the Mac, the designed fallback.
+      - name: Post the result as the records-body status
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RECORDS_OUTCOME: ${{ steps.records.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          description=$(python3 .github/scripts/pr_body_sha.py)
+          state=failure
+          [ "$RECORDS_OUTCOME" = success ] && state=success
+          gh api "repos/$GH_REPO/statuses/$HEAD_SHA" -f state="$state" -f context=records-body -f description="$description" -f target_url="$RUN_URL"

@@ -532,6 +532,63 @@ class CitationTests(unittest.TestCase):
         self.assertIn("no test", self.problem(rebound + 'send("a wrapped case")\n', "a wrapped case", exists_only=True) or "",
                       "a def that rebinds its label counts as a wrapper, so its call resolves the case")
 
+    # A section file's helpers, as tests/guard/s15303-message-time-matches-clock.py writes them: each builds its label as a
+    # "<prefix>: " + name concatenation, so a call registers the whole prefixed text, not the bare name.
+    PREFIXED_HELPERS_PATH = "tests/guard/s15303-message-time-matches-clock.py"
+    PREFIXED_HELPERS_SRC = ('def mtc_refuse(name, message):\n'
+                            '    add("message-time-matches-clock: " + name, "deny", message)\n'
+                            'def mtc_allow(name, message):\n'
+                            '    add("message-time-matches-clock: " + name, "allow", message)\n'
+                            'mtc_refuse("a stamp 4 minutes ahead is refused", "Coordinator, 13:26 CST")\n'
+                            'mtc_allow("a stamp 4 minutes behind is allowed", "Coordinator, 13:18 CST")\n')
+
+    def test_helper_label_built_with_a_prefix_resolves_by_its_full_text(self):
+        # A Case trailer cites the whole prefixed text of a case that a helper registers, and that cite resolves.
+        # Catches: a `+` label that matches no template, so `citation_problem` finds no registration for a cite of a
+        # case the file registers, and check_red_run fails a correct `Case: extended` trailer as not in the parent tree.
+        self.assertRegex(self.PREFIXED_HELPERS_SRC, r'add\("[^"]+: " \+ name',
+                         "scope: the helper builds its label with a prefix and a + concatenation")
+        for cite in ("message-time-matches-clock: a stamp 4 minutes ahead is refused",
+                     "message-time-matches-clock: a stamp 4 minutes behind is allowed"):
+            with self.subTest(case=cite):
+                problem = self.problem(self.PREFIXED_HELPERS_SRC, cite, filename=self.PREFIXED_HELPERS_PATH, exists_only=True)
+                self.assertIsNone(problem, "exists_only refused a prefixed helper label the file registers: %s" % problem)
+
+    def test_helper_label_built_with_a_prefix_names_no_case_it_does_not_register(self):
+        # The same helpers. A cite of a name the file does not register, or of a registered name cut short, names no case.
+        # Catches: a fix that matches a prefixed label loosely (a prefix match, or any cite that starts with the prefix), so a
+        # Case trailer that names a case which never runs reads as registered.
+        for label, cite in (
+                ("a name the file does not register", "message-time-matches-clock: a stamp 9 minutes ahead is refused"),
+                ("a registered name cut short", "message-time-matches-clock: a stamp 4 minutes ahead"),
+        ):
+            with self.subTest(case=label):
+                problem = self.problem(self.PREFIXED_HELPERS_SRC, cite, filename=self.PREFIXED_HELPERS_PATH, exists_only=True)
+                self.assertIn("no test", problem or "", "exists_only passed %r, which names no case the file registers" % cite)
+
+    def test_helper_label_built_with_a_prefix_resolves_by_its_bare_name(self):
+        # A Case trailer cites the bare name of a case that a helper registers with a prefix, and that cite resolves.
+        # Catches: a fix that matches only the whole prefixed text, so a `Case: extended` trailer that names the case by the
+        # name its helper call passes (`mtc_refuse("a stamp 4 minutes ahead is refused", ...)`) fails as not in the parent tree.
+        self.assertRegex(self.PREFIXED_HELPERS_SRC, r'add\("[^"]+: " \+ name',
+                         "scope: the helper builds its label with a prefix and a + concatenation")
+        for cite in ("a stamp 4 minutes ahead is refused", "a stamp 4 minutes behind is allowed"):
+            with self.subTest(case=cite):
+                problem = self.problem(self.PREFIXED_HELPERS_SRC, cite, filename=self.PREFIXED_HELPERS_PATH, exists_only=True)
+                self.assertIsNone(problem, "exists_only refused the bare name of a case the file registers: %s" % problem)
+
+    def test_helper_label_built_with_a_prefix_bare_name_naming_no_case_it_does_not_register(self):
+        # The same helpers, cited by bare name. A name the file does not register, or a registered name cut short, names no case.
+        # Catches: a fix that matches a bare name loosely (a prefix match, or any cite that starts with the name), so a
+        # Case trailer that names a case which never runs reads as registered.
+        for label, cite in (
+                ("a name the file does not register", "a stamp 9 minutes ahead is refused"),
+                ("a registered name cut short", "a stamp 4 minutes ahead"),
+        ):
+            with self.subTest(case=label):
+                problem = self.problem(self.PREFIXED_HELPERS_SRC, cite, filename=self.PREFIXED_HELPERS_PATH, exists_only=True)
+                self.assertIn("no test", problem or "", "exists_only passed %r, which names no case the file registers" % cite)
+
     def test_mjs_registration_resolves_and_a_comment_is_red(self):
         self.assertIsNone(self.problem(NODE_TEST + 'test("it works", () => {});\n', "it works", "t.mjs"))
         self.assertIn("registers no test", self.problem(NODE_TEST + '// test("it works", () => {});\n',
@@ -884,6 +941,58 @@ class CitationTests(unittest.TestCase):
             problem = self.problem(src, "ROWS", filename="tests/guard/s00002-rows.py", exists_only=True)
             self.assertIsNone(problem, "exists_only refused a section file's table cited by its path: %s" % problem)
 
+    # A log-list label is a case a def or a loop joins to LOG_CHECKS or LOG_CHECKS_EXTRA with no registrar call: a def that
+    # prefixes its label, or a literal table a top-level loop appends. The cite is the label as the list holds it.
+    LOG_PREFIXED = ('def lt(name, x):\n    global LOG_CHECKS\n    label = "p: " + name\n'
+                    '    LOG_CHECKS = LOG_CHECKS + ((label, x),)\nlt("a", 1)\n')
+    LOG_TABLE = 'ROWS = (("row label", f),)\nfor _l, _c in ROWS:\n    LOG_CHECKS_EXTRA.append((_l, _c))\n'
+
+    def test_log_list_label_a_prefixing_def_or_a_loop_table_resolves(self):
+        rows = (
+            ("a def that prefixes its label and joins LOG_CHECKS", self.LOG_PREFIXED, "p: a"),
+            ("a literal table that a loop appends to LOG_CHECKS_EXTRA", self.LOG_TABLE, "row label"),
+        )
+        self.assertIn("LOG_CHECKS = LOG_CHECKS +", self.LOG_PREFIXED, "scope: the def joins LOG_CHECKS")
+        self.assertIn("LOG_CHECKS_EXTRA.append", self.LOG_TABLE, "scope: the loop appends to LOG_CHECKS_EXTRA")
+        for label, src, cite in rows:
+            for exists_only in (True, False):
+                with self.subTest(case=label, exists_only=exists_only):
+                    problem = self.problem(src, cite, exists_only=exists_only)
+                    self.assertIsNone(problem, "citation refused %r, a log-list label the file registers: %s" % (cite, problem))
+
+    def test_log_list_label_a_bare_or_unjoined_cite_is_refused(self):
+        # Each cite names no label the file joins to a log list: a bare label, a commented call, a def that rebinds its
+        # name before it prefixes, a prefix that is no literal, a table with no loop, and a loop that appends to another list.
+        rows = (
+            ("a bare label, with the prefix on the def", self.LOG_PREFIXED, "a"),
+            ("a commented call", self.LOG_PREFIXED.replace('lt("a", 1)', '# lt("a", 1)'), "p: a"),
+            ("a def that rebinds its name before it prefixes",
+             'def lt(name, x):\n    global LOG_CHECKS\n    name = "q" + name\n    label = "p: " + name\n'
+             '    LOG_CHECKS = LOG_CHECKS + ((label, x),)\nlt("a", 1)\n', "p: a"),
+            ("a def whose prefix is no literal",
+             'def lt(name, x):\n    global LOG_CHECKS\n    label = PFX + name\n'
+             '    LOG_CHECKS = LOG_CHECKS + ((label, x),)\nlt("a", 1)\n', "p: a"),
+            ("a literal table that no loop appends from", self.LOG_TABLE.split("for")[0], "row label"),
+            ("a literal table that a loop appends to another list", self.LOG_TABLE.replace("LOG_CHECKS_EXTRA", "OTHER"),
+             "row label"),
+        )
+        self.assertIn("LOG_CHECKS = LOG_CHECKS +", self.LOG_PREFIXED, "scope: the def joins LOG_CHECKS")
+        for label, src, cite in rows:
+            for exists_only in (True, False):
+                with self.subTest(case=label, exists_only=exists_only):
+                    problem = self.problem(src, cite, exists_only=exists_only)
+                    self.assertIn("no test", problem or "", "citation accepted %r, which no log list holds: %s" % (cite, label))
+
+    def test_log_list_label_under_if_false_is_not_registered(self):
+        # A loop appends the label only under `if False:`, so the label never reaches the list. Default mode only:
+        # exists_only accepts a dead registration, as it does for add().
+        src = ('CASES = (("row label", f),)\nfor label, check in CASES:\n    if False:\n'
+               '        LOG_CHECKS.append((label, check))\n')
+        self.assertIn("if False:", src, "scope: the append sits under a dead branch")
+        problem = self.problem(src, "row label")
+        self.assertIsNotNone(problem, "citation accepted 'row label', a label that only a dead branch appends")
+        self.assertIn("no test", problem or "", "citation refused for the wrong reason: %s" % problem)
+
     def test_exists_only_resolves_a_non_py_id_by_its_literal_name(self):
         # The scope: the file is a node:test file that registers the name. Default mode starts node to list it.
         src = NODE_TEST + 'test("it works", () => {});\n'
@@ -1109,7 +1218,6 @@ REFUSAL_UNCITED_EXEMPT = {
     "merge:base_config: on origin/: merge.ignoreChecks must be a list": ("refusal-matches-rule", "the merge ignoreChecks on the base is not a list, and the stop names the field"),
     "merge:base_config: on origin/ has an unknown field": ("refusal-matches-rule", "the merge block on the base holds a field the tool does not read, and the stop names it"),
     "merge:base_job_caps: cannot read to look for .github/workflows": ("refusal-matches-rule", "the workflow folder on the base could not be listed, and the stop prints git's output"),
-    "merge:base_verdict: cannot read origin/ to look for .github/workflows": ("refusal-matches-rule", "the workflow folder on the base could not be listed, and the stop prints git's output"),
     "merge:confirm: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
     "merge:confirm: the push of was refused": ("refusal-matches-rule", "a plain push was refused, so nothing reaches origin, and the stop prints only that", 1),
     "merge:confirm: unexpected after the claim was pushed":("refusal-matches-rule", "an error that is not a Stop hit the run after the claim, and the stop prints its name and text"),
@@ -1117,7 +1225,7 @@ REFUSAL_UNCITED_EXEMPT = {
     "merge:ff_main: git fetch origin failed, so the local main": ("refusal-matches-rule", "git fetch failed, so the local main cannot be moved, and the stop prints git's output"),
     "merge:host_default_branch: network error from `gh api repos`": ("refusal-matches-rule", "gh failed on a network error after its retries, and the stop says to run again"),
     "merge:host_default_branch: the default branch cannot be read from gh": ("refusal-matches-rule", "gh could not give the default branch, and the stop prints the error"),
-    "merge:ignore_checks: merge.ignoreChecks entry needs a name": ("refusal-matches-rule", "a merge.ignoreChecks entry has no name or no reason, and the stop names the config entry"),
+    "merge_main_run:ignore_checks: merge.ignoreChecks entry needs a name": ("refusal-matches-rule", "a merge.ignoreChecks entry has no name or no reason, and the stop names the config entry"),
     "merge:load_config: cannot read the config on origin/": ("refusal-matches-rule", "the config file cannot be read on the base, and the stop prints the read's error"),
     "merge:load_config: cannot read origin/ to look for": ("refusal-matches-rule", "the config folder on the base cannot be listed, and the stop prints git's output"),
     "merge:run_main: not in a git checkout": ("refusal-matches-rule", "the run is not in a git checkout, so no merge can start, and the stop names no decision"),
@@ -1363,6 +1471,11 @@ def _unparse(node):
     return ast.unparse(node)
 
 
+def _is_family_attr(node):
+    """True for `_m.<name>`, how a family file (decision merge-split-by-family) reads merge.py's names."""
+    return isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "_m"
+
+
 def _union(parts):
     """Join the alternatives of several branches. None when a branch is read only at run time, so
     the reason is not read at all. A branch that is [] never yields text, and adds nothing."""
@@ -1387,6 +1500,24 @@ def _join_parts(call):
             and isinstance(call.args[0], (ast.List, ast.Tuple))):
         return None
     return func.value.value, call.args[0].elts
+
+
+def _family_rebinds(tree):
+    """-> {name: (family module, the family's name)} for each module-level `name = <handle>.attr` whose handle is bound at module
+    level to `load_family("merge/<file>.py")` (decision merge-split-by-family). The family module is the file's name without `.py`.
+    Any handle name counts: merge.py binds one per family, and the scan reads each the same way."""
+    handles = {}
+    for node in _own(tree):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
+                and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name) and node.value.func.id == "load_family" \
+                and node.value.args and isinstance(node.value.args[0], ast.Constant) and isinstance(node.value.args[0].value, str):
+            handles[node.targets[0].id] = node.value.args[0].value.rsplit("/", 1)[-1][:-len(".py")]
+    rebinds = {}
+    for node in _own(tree):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
+                and isinstance(node.value, ast.Attribute) and isinstance(node.value.value, ast.Name) and node.value.value.id in handles:
+            rebinds[node.targets[0].id] = (handles[node.value.value.id], node.value.attr)
+    return rebinds
 
 
 class _Module:
@@ -1418,6 +1549,7 @@ class _Module:
             elif isinstance(node, ast.Import):
                 for alias in node.names:
                     self.module_alias[alias.asname or alias.name] = alias.name.split(".")[-1]
+        self.family_rebinds = _family_rebinds(self.tree)  # name -> (family module, its name): merge.py's `name = <handle>.name`
         self.parents, self.name_loads = {}, {}
         for node in ast.walk(self.tree):
             for child in ast.iter_child_nodes(node):
@@ -1501,6 +1633,8 @@ class _Reasons:
             return _union([self.alts(expr.body, mod, locs, d), self.alts(expr.orelse, mod, locs, d)])
         if isinstance(expr, ast.Name):
             return self._name(expr, mod, locs, d, None)
+        if _is_family_attr(expr):
+            return self._family_name(expr.attr, d)  # a family file's `_m.NAME`: merge.py's module-level value of NAME
         if isinstance(expr, ast.Subscript):
             if isinstance(expr.slice, ast.Constant) and isinstance(expr.slice.value, int) and expr.slice.value >= 0:
                 return self._elt(expr.value, expr.slice.value, mod, locs, d)  # `reason[0]` of a tuple-valued name
@@ -1592,7 +1726,7 @@ class _Reasons:
             options = _dict_get_options(expr)
             if options is not None:
                 return _union([self._elt(o, i, mod, locs, d) for o in options])
-            if isinstance(expr.func, ast.Name):
+            if isinstance(expr.func, ast.Name) or _is_family_attr(expr.func):
                 return self._call(expr, mod, locs, d, i)
             return None
         if isinstance(expr, ast.Name):
@@ -1618,8 +1752,19 @@ class _Reasons:
         hmod, values = home
         return _union([self._value(v, None, index, hmod, self._no_locals, depth) for v in values])
 
+    def _family_name(self, name, depth):
+        """The text of merge.py's module-level `name`, read through a family file's `_m` (decision merge-split-by-family)."""
+        home = self._home(self.world["merge"], name) if "merge" in self.world else None
+        if home is None:
+            return None
+        hmod, values = home
+        return _union([self._value(v, None, None, hmod, self._no_locals, depth) for v in values])
+
     def _home(self, mod, name, depth=0):
-        """(module, values) where a module-level name is bound, following `from` imports."""
+        """(module, values) where a module-level name is bound, following `from` imports and merge.py's family rebinds."""
+        if name in mod.family_rebinds and depth < MAX_DEPTH and mod.family_rebinds[name][0] in self.world:
+            src, orig = mod.family_rebinds[name]
+            return self._home(self.world[src], orig, depth + 1)
         if name in mod.values:
             return mod, mod.values[name]
         if name in mod.from_names and depth < MAX_DEPTH and mod.from_names[name][0] in self.world:
@@ -1628,6 +1773,9 @@ class _Reasons:
         return None
 
     def _function(self, name, mod, depth=0):
+        if name in mod.family_rebinds and depth < MAX_DEPTH and mod.family_rebinds[name][0] in self.world:
+            src, orig = mod.family_rebinds[name]
+            return self._function(orig, self.world[src], depth + 1)
         if name in mod.defs:
             return mod, mod.defs[name]
         if name in mod.from_names and depth < MAX_DEPTH and mod.from_names[name][0] in self.world:
@@ -1642,9 +1790,15 @@ class _Reasons:
                                lambda: self._call_of(call, mod, locs, depth, index))
 
     def _call_of(self, call, mod, locs, depth, index):
-        if not isinstance(call.func, ast.Name) or depth > MAX_DEPTH:
+        if depth > MAX_DEPTH:
             return None
-        found = self._function(call.func.id, mod)
+        if _is_family_attr(call.func):
+            # A family file's `_m.func(...)` calls merge.py's def (decision merge-split-by-family), so its returns read here too.
+            found = self._function(call.func.attr, self.world["merge"]) if "merge" in self.world else None
+        elif isinstance(call.func, ast.Name):
+            found = self._function(call.func.id, mod)
+        else:
+            return None
         if found is None:
             return None
         fmod, fdef = found
@@ -1925,11 +2079,12 @@ def _base_name(base):
     return base.attr if isinstance(base, ast.Attribute) else None
 
 
-def _stop_classes(mod):
+def _stop_classes(mod, inherited=frozenset()):
     """The names of the exception classes of a module that stops its run: `Stop` and each class that
-    derives from one, by a plain or an attribute base. Empty when the module defines no `Stop`."""
+    derives from one, by a plain or an attribute base. Empty when the module defines no `Stop`. `inherited` holds the
+    stop classes of merge.py, which a family file reads as `_m.<name>` and so counts here too."""
     classes = [n for n in mod.tree.body if isinstance(n, ast.ClassDef)]
-    names = {"Stop"} if any(c.name == "Stop" for c in classes) else set()
+    names = set(inherited) | ({"Stop"} if any(c.name == "Stop" for c in classes) else set())
     grown = True
     while grown:
         grown = False
@@ -1959,6 +2114,8 @@ def _stop_reason(node, stops, kinds=frozenset()):
     if not (isinstance(call, ast.Call) and call.args):
         return None
     func = call.func
+    if _is_family_attr(func):  # `_m.Stop(...)`: a family file raises a stop class of merge.py through `_m`
+        return call.args[0] if func.attr in stops else None
     named = [n.id for n in ast.walk(func) if isinstance(n, ast.Name)] if isinstance(func, (ast.Name, ast.IfExp)) else []
     return call.args[0] if named and all(n in stops or n in kinds for n in named) else None
 
@@ -2124,10 +2281,19 @@ class _Helpers:
         params, locs = set(_param_names(d)), self.reasons.locals_of(d, self.mod)
         return any(_params_reaching(msg, params, locs) for msg in self.messages(d))
 
-    def _called_only(self, callee, param):
+    def _called_only(self, callee, param, cmod):
         uses = [n for n in ast.walk(callee) if isinstance(n, ast.Name) and n.id == param]
-        return bool(uses) and all(isinstance(self.mod.parents.get(id(n)), ast.Call)
-                                  and self.mod.parents[id(n)].func is n for n in uses)
+        return bool(uses) and all(isinstance(cmod.parents.get(id(n)), ast.Call)
+                                  and cmod.parents[id(n)].func is n for n in uses)
+
+    def _callee(self, call):
+        """(module, def) that a call of a plain name runs: a def of this module, or the family def that merge.py's rebind
+        names (decision merge-split-by-family). A callback passed to a family def is read there, so its calls reach here."""
+        lex = self.lexical(call.func.id, call)
+        if lex is not None or call.func.id not in self.mod.family_rebinds:
+            return self.mod, lex
+        found = self.reasons._function(call.func.id, self.mod)
+        return found if found is not None else (self.mod, None)
 
     def _reference(self, ref):
         """Classify one read of a name that may be a def: a call of it, or an argument that binds it to a
@@ -2140,9 +2306,9 @@ class _Helpers:
         if isinstance(parent, ast.Call) and parent.func is ref:
             ok = True
         elif isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
-            callee = self.lexical(call.func.id, call)
+            cmod, callee = self._callee(call)
             param = next((p for p, arg in _call_args(call, callee) if arg is ref), None) if callee else None
-            ok = param is not None and self._called_only(callee, param)
+            ok = param is not None and self._called_only(callee, param, cmod)
             if ok:
                 self.binds.setdefault((id(callee), param), {})[id(target)] = target
         else:
@@ -2281,6 +2447,10 @@ def refusal_status(sources, homes, scope, guards=None):
     is no guard module (a judge hook) prints its refusal in its own refuse(), so only that print counts there.
     unattributed: the calls whose id the scan cannot read."""
     world = {name: _Module(name, text) for name, text in sources.items()}
+    family = world["merge"].stops if "merge" in world else frozenset()
+    for mod in world.values():
+        if "_m" in mod.name_loads:  # a family file reads merge.py's names through `_m` (decision merge-split-by-family)
+            mod.stops = _stop_classes(mod, family)
     reasons = _Reasons(world)
     statuses, unattributed = {}, []
     guards = scope if guards is None else guards
@@ -2419,11 +2589,11 @@ def settings_scripts(root=rule_audit.ROOT):
 
 
 def _hooks_world():
-    """The text of every hooks module but the tests, the merge tool, and each .py script that settings.json wires
-    (lint/report_guard.py, janitor/*.py). The scan reads all of them, so a judge hook or a new module that prints a
-    refusal is in scope with no list of its own."""
+    """The text of every hooks module but the tests, the merge tool (merge/merge*.py: merge.py and each family file it loads,
+    which holds refusals too), and each .py script that settings.json wires (lint/report_guard.py, janitor/*.py). The scan
+    reads all of them, so a judge hook or a new module that prints a refusal is in scope with no list of its own."""
     root = rule_audit.ROOT
-    paths = glob.glob(os.path.join(root, "hooks", "*.py")) + [os.path.join(root, "merge", "merge.py")]
+    paths = glob.glob(os.path.join(root, "hooks", "*.py")) + glob.glob(os.path.join(root, "merge", "merge*.py"))
     paths += [os.path.join(root, rel) for rel in settings_scripts(root)]
     return {os.path.splitext(os.path.basename(p))[0]: rule_audit.read(p)
             for p in paths if not os.path.basename(p).startswith("test_")}
@@ -2445,7 +2615,9 @@ class RefusalCiteRepoTests(unittest.TestCase):
         self.assertEqual(problems, [], "\n".join(problems))
 
     def test_the_repo_scope_reads_the_judge_hooks_and_the_merge_tool(self):
-        self.assertLessEqual({"blind_brief", "call_judge", "prose_judge", "sendmessage_state", "merge"},
+        # merge_lane_lint is the family file that holds the lane lint refusals (moved out of merge.py): a scope that reads merge.py alone
+        # leaves them out of the cite scan.
+        self.assertLessEqual({"blind_brief", "call_judge", "prose_judge", "sendmessage_state", "merge", "merge_lane_lint"},
                              set(_hooks_world()))
 
     def test_settings_wires_the_scripts_outside_hooks(self):
@@ -3229,6 +3401,76 @@ class RefusalKindParameterTests(unittest.TestCase):
     def test_a_stop_subclass_with_an_attribute_base_is_a_stop(self):
         src = body_src('    raise Lift("no cite")\n', 'class Lift(stops.Stop):\n    """A refusal."""\n')
         self.assertEqual(status_of(src, "merge:go", module="merge"), ["no cite"])
+
+
+FAMILY_MERGE = merge_src("pass", defs='class UnknownStop(Stop):\n    """A lane refusal that stops the run."""\n')  # merge.py's stop classes
+
+
+class FamilyFileStopTests(unittest.TestCase):
+    """A family file (decision merge-split-by-family) reads merge.py's names through `_m`. Its refusals are `raise _m.Stop(...)`
+    and `raise _m.UnknownStop(...)`, the stop classes of merge.py, so each is a refusal site: a cite it drops is no cite, and a
+    cite it keeps through `_m.NAME` passes."""
+
+    def test_a_family_stop_with_no_cite_is_no_cite(self):
+        src = 'def helper(x):\n    raise _m.Stop("cannot do the thing")\n'
+        self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), ["no cite"],
+                         "a family file's `raise _m.Stop(...)` with no cite is a refusal site, read as a Stop")
+
+    def test_a_family_unknown_stop_with_no_cite_is_no_cite(self):
+        src = 'def helper(x):\n    raise _m.UnknownStop("the lint is unknown")\n'
+        self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), ["no cite"],
+                         "a family file's `raise _m.UnknownStop(...)` is a Stop of merge.py's classes, read as a Stop")
+
+    def test_a_family_stop_that_keeps_its_cite_through_m_passes(self):
+        src = 'def helper(x):\n    raise _m.Stop(f"cannot do the thing {_m.LOCK_CITE}")\n'
+        self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), ["cited"],
+                         "a cite the family file reads through `_m.NAME` is a cite, as in merge.py")
+
+    def test_a_family_call_to_a_name_that_is_no_stop_is_no_site(self):
+        src = 'def helper(x):\n    return _m.git(x, "status")\n'
+        self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), [],
+                         "a family file's `return _m.git(...)` is no refusal site: git is no stop class of merge.py")
+
+
+class FamilyRebindTests(unittest.TestCase):
+    """merge.py binds each name a family file defines as `name = <handle>.name` (decision merge-split-by-family). A call of that name,
+    or a read of it, in merge.py runs the family's own def or value, so the scan follows the rebind to the family file, for every
+    handle that load_family returns. The text the family gives is read where merge.py prints it."""
+
+    QUEUE_REBIND = FAIL + '_q = load_family("merge/merge_queue.py")\nqueue_clash = _q.queue_clash\nQUEUED = _q.QUEUED\n'
+    PROSE_REBIND = FAIL + '_pj = load_family("merge/merge_prose_judge.py")\njudge_lines = _pj.judge_lines\n'
+    QUEUE_FAMILY = 'def queue_clash(b):\n    return "the head clashes with an entry ahead"\nQUEUED = "queued, not merged"\n'
+    PROSE_FAMILY = 'def judge_lines(b):\n    return "no readable verdict"\n'
+
+    def test_a_call_of_a_family_def_with_an_uncited_return_is_no_cite(self):
+        src = body_src('    fail(queue_clash(b))\n', self.QUEUE_REBIND)
+        self.assertEqual(status_of(src, "merge:go", extra={"merge_queue": self.QUEUE_FAMILY}, module="merge"), ["no cite"],
+                         "merge.py's call of a family def through its rebind reads the family's return as unknown, so the refusal is not read")
+
+    def test_a_call_of_a_family_def_with_a_cited_return_passes(self):
+        family = self.QUEUE_FAMILY.replace("an entry ahead", "an entry ahead (decision alpha)")
+        src = body_src('    fail(queue_clash(b))\n', self.QUEUE_REBIND)
+        self.assertEqual(status_of(src, "merge:go", extra={"merge_queue": family}, module="merge"), ["cited"],
+                         "a cite in the family's return, read through the rebind, is a cite")
+
+    def test_a_family_handle_with_another_name_is_followed_too(self):
+        src = body_src('    fail(judge_lines(b))\n', self.PROSE_REBIND)
+        self.assertEqual(status_of(src, "merge:go", extra={"merge_prose_judge": self.PROSE_FAMILY}, module="merge"), ["no cite"],
+                         "the rebind follows whichever handle load_family returned, not only _q")
+
+    def test_a_family_value_read_through_its_rebind_is_read(self):
+        src = body_src('    fail(QUEUED)\n', self.QUEUE_REBIND)
+        self.assertEqual(status_of(src, "merge:go", extra={"merge_queue": self.QUEUE_FAMILY}, module="merge"), ["no cite"],
+                         "a value the family gives, read through merge.py's rebind, is read as its text")
+
+    def test_a_nested_def_passed_to_a_family_def_is_read_at_its_own_calls(self):
+        # merge.py's confirm passes its nested fail to enqueue_step, which lives in the family file: the callee is the family def,
+        # so fail is no hidden helper, and its calls in merge.py are read with their text.
+        rebind = '_q = load_family("merge/merge_queue.py")\nenqueue_step = _q.enqueue_step\n'
+        src = body_src('    def fail(why):\n        raise Stop(why)\n    enqueue_step(b, fail)\n    fail("no cite")\n', rebind)
+        self.assertEqual(status_of(src, "merge:go", extra={"merge_queue": 'def enqueue_step(b, fail):\n    fail("see decision alpha")\n'},
+                                   module="merge"), ["no cite"],
+                         "a nested def that merge.py passes to a family def is read at its own calls in merge.py, as a helper of go")
 
 
 class RefusePrintTests(unittest.TestCase):

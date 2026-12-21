@@ -1,1 +1,1 @@
-- train-bullet-three-names: the "Rolling combine train" bullet in decision `session-tiers` says "fold round", "dry round" and "fast checks" for near the same act, and "dry round" reuses the glossary word "round". Pick one name. Decision: session-tiers (session roles).
+- train-bullet-three-names: merge/combine_train.py still says "round" for a dry fold step, though "round" is the glossary word for a review, and "fast checks" for the checks that `merge.readyChecks` names. The code should say "dry round" and "ready checks".

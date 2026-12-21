@@ -25,6 +25,47 @@ _CREATED_ID = re.compile(_SESSION_ID.pattern + "|" + _LOCAL_ID)
 _CREATED_LINE = re.compile(r"Created session (" + _CREATED_ID.pattern + ")")
 
 
+def local_session_id(env):
+    """The `local_<uuid>` the Claude desktop app gives its own session, which a lease's `local:` line and the roster name a
+    local session by, or None. The app sets lease.HOST_ID_ENV on the CLI process at launch, and the hooks and the Bash tool
+    inherit it. The hook payload's session_id is another value (the CLI's own uuid), so it names no roster row. A value of
+    another shape, and an unset one, is None. Cost: one regex."""
+    import lease  # lazy: lease imports this module at load
+    value = env.get(lease.HOST_ID_ENV)
+    return value if isinstance(value, str) and re.fullmatch(_LOCAL_ID, value) else None
+
+
+def own_body_id():
+    """The id a pull request body names this session by: the cloud `session_<x>` (override.remote_session_id), else the
+    desktop host's `local_<uuid>`, else None. A host id of another shape is no id. Cost: two env reads."""
+    from override import remote_session_id  # here, not at the top: the Stop hook imports this module without override
+    cloud = remote_session_id()
+    if cloud:
+        return cloud
+    host = os.environ.get("CLAUDE_CODE_HOST_SESSION_ID", "")
+    return host if re.fullmatch(_LOCAL_ID, host) else None
+
+
+def own_session_line():
+    """The line a pull request body holds to name this session, or None when the session has no id."""
+    own = own_body_id()
+    if not own:
+        return None
+    return "Session: " + ("" if own.startswith("local_") else "https://claude.ai/code/") + own
+
+
+def own_session_link(body):
+    """True when `body` names this session. A cloud session is named by its https://claude.ai/code/session_<x> link,
+    anywhere in the body. A desktop session is named by the line `Session: local_<uuid>`, on a line of its own. No
+    session id, a body that is no string, or a body that names another session only, is False."""
+    own = own_body_id()
+    if not own or not isinstance(body, str):
+        return False
+    if own.startswith("local_"):
+        return own_session_line() in (line.strip() for line in body.splitlines())
+    return own in re.findall(r"https://claude\.ai/code/(session_[A-Za-z0-9_-]+)", body, re.ASCII)
+
+
 def _created_session_id(body, is_error=False):
     """The id a successful create_session result names: the `id` or `session_id` string of a JSON object or of its
     top-level `ccr` object, or a `Created session <id>` line. None for an errored result, and for any other text, so
@@ -134,10 +175,34 @@ def own_session_ccr(transcript, own_id):
         return None
 
 
+def _brief_start_tags(call_input):
+    """The tags a create_session call with a brief line holds as a made session: its own tags, a cs-step tag for the step
+    of its brief line when it has no cs-step tag (a start's tag names the step when both are there), and a cs-repo tag for
+    the repo its source_url names when it has no cs-repo tag. None when the call has no brief line, so a call that never
+    named one is recorded as before. Only created_sessions reads it: the call's own record keeps the call's tags.
+    The import is here, not at the top: hooks/stall_watch.py imports this module with no guard and must run with
+    shared_names.py missing or stale (hooks/test_stall_watch_stop.py N4a, N4b); without it no brief line is read."""
+    try:
+        from shared_names import REPO_TAG, STEP_TAG, lane_brief_step, lane_source_repo, lane_tags
+    except ImportError:
+        return None
+    step =lane_brief_step(call_input) if isinstance(call_input, dict) else ""
+    if not step:
+        return None
+    tags = [str(t) for t in lane_tags(call_input)]
+    if not any(t.startswith(STEP_TAG) for t in tags):
+        tags.append(STEP_TAG + step)
+    repo = lane_source_repo(call_input)
+    if repo and not any(t.startswith(REPO_TAG) for t in tags):
+        tags.append(REPO_TAG + repo)
+    return tags
+
+
 def created_sessions(transcript):
     """{session id: tags} of the sessions the create_session calls of a transcript started, minus each one an
     archive_session call names after its create (an unarchive_session call after that restores it). A create whose
-    result names no session started none. Cost: one read of the transcript; no file written, no process."""
+    result names no session started none. A create with a brief line holds the tags of _brief_start_tags, so a start
+    with no tags is known by its step and repo. Cost: one read of the transcript; no file written, no process."""
     made = {}
     _scan(transcript, None, True, made)
     return made
@@ -149,6 +214,7 @@ def _scan(transcript, own_id, created, made=None):
     uses, newest, parent, tagged_after, newest_ccr = set(), None, None, False, None
     newest_desktop = None
     creates = {}  # tool_use id -> (tags, parent) a create_session call set
+    briefed = {}  # tool_use id -> the made session's tags, for a create_session call with a brief line (_brief_start_tags)
     archived = {}  # session id -> tags of a created session an archive_session call named, for an unarchive
     with open(transcript, encoding="utf-8") as handle:
         for line in handle:
@@ -165,6 +231,9 @@ def _scan(transcript, own_id, created, made=None):
                     uses.add(block.get("id"))
                 elif created and block.get("type") == "tool_use" and str(block.get("name", "")).endswith("create_session"):
                     given = block.get("input", {}).get("tags") if isinstance(block.get("input"), dict) else None
+                    brief_tags = _brief_start_tags(block.get("input"))
+                    if brief_tags is not None:
+                        briefed[block.get("id")] = brief_tags
                     if isinstance(given, list):
                         named = block["input"].get("parent_session_id")
                         creates[block.get("id")] = ([str(t) for t in given], named if isinstance(named, str) and named else None)
@@ -182,15 +251,16 @@ def _scan(transcript, own_id, created, made=None):
                     ids = (block.get("input") or {}).get("session_ids") if isinstance(block.get("input"), dict) else None
                     if not isinstance(ids, list) or own_id in ids:
                         tagged_after = True
-                elif block.get("type") == "tool_result" and (block.get("tool_use_id") in uses or block.get("tool_use_id") in creates):
+                elif block.get("type") == "tool_result" and (block.get("tool_use_id") in uses or block.get("tool_use_id") in creates
+                                                                     or block.get("tool_use_id") in briefed):
                     body = block.get("content")
                     if isinstance(body, list):
                         body = "".join(b.get("text", "") for b in body if isinstance(b, dict))
-                    if block.get("tool_use_id") in creates:
+                    if block.get("tool_use_id") in creates or block.get("tool_use_id") in briefed:
                         made_id = _created_session_id(body, block.get("is_error") is True)
                         if made is not None and made_id:
-                            made[made_id] = creates[block.get("tool_use_id")][0]
-                        if made_id == own_id:
+                            made[made_id] = briefed.get(block.get("tool_use_id")) or creates[block.get("tool_use_id")][0]
+                        if made_id == own_id and block.get("tool_use_id") in creates:
                             (newest, parent), tagged_after, newest_ccr = creates[block.get("tool_use_id")], False, None
                         continue
                     if not isinstance(body, str):

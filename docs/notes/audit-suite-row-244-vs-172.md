@@ -1,0 +1,1 @@
+- audit-suite-row-244-vs-172: the merge-split decision says the audit suite takes about 172 s whole; its suite-seconds row reads 244 s on the Windows leg. The two may be different measures, and no run shows one number. Unmeasured. Seen: 2026-12-20 x1

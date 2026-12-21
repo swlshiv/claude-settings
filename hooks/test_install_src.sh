@@ -120,24 +120,6 @@ landed_dirs() {
   manifest_lines "$REPO_ROOT/landed-dirs.txt"
 }
 
-# The folders whose direct files need not land: NESTED_NEEDS_NO_LANDING in lint/check_landed_dirs.py, the one home of
-# that list, read here so no folder name is copied into this file. CR is stripped, so a Windows python's line ends do
-# not break the match. A failed read returns non-zero, and the caller refuses its case; it never reads as "exempt nothing".
-nested_no_landing() {
-  _nnl=$(python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from check_landed_dirs import NESTED_NEEDS_NO_LANDING as n; print("\n".join(sorted(n)))' "$REPO_ROOT/lint") || return 1
-  printf '%s\n' "$_nnl" | tr -d '\r'
-}
-# True when $1 is one whole line of the list $2 (one entry per line). The match is newline-wrapped, so an entry never matches inside another.
-in_list() {
-  [ -n "$1" ] || return 1
-  _il_nl='
-'
-  case "$_il_nl$2$_il_nl" in *"$_il_nl$1$_il_nl"*) return 0 ;; esac
-  return 1
-}
-# True when repo path $1 is a file directly in a folder that the list $2 names. A deeper file is not, so it still lands.
-nested_exempt_file() { in_list "${1%/*}" "$2"; }
-
 # The entries of manifest file $1, one per line, read as the installers read one: CR, `#` comments, outer blanks and
 # empty lines dropped. landed-dirs.txt and hooks/guard-set.txt are the two manifests.
 manifest_lines() {
@@ -173,6 +155,14 @@ export CLAUDE_SETTINGS_FETCH_TIMEOUT=30
 # runs every case below for real.
 probe_dir=$(mktemp -d "$work/probe.XXXXXX")
 printf 'probe\n' > "$probe_dir/target"
+# Git Bash makes a real link only with MSYS=winsymlinks:nativestrict. The suite sets it as install.sh does: the person's
+# own value stays and the setting is appended after it. Exported, so the probe and every fixture's own ln see it too:
+# a bare ln -s in a fixture copies the target unless MSYS is set, and then the fixture's link check fails.
+case " ${MSYS:-} " in
+  *" winsymlinks:nativestrict "*) ;;
+  *) MSYS="${MSYS:+$MSYS }winsymlinks:nativestrict" ;;
+esac
+export MSYS
 ln -sfn "$probe_dir/target" "$probe_dir/link" 2>/dev/null
 if [ -L "$probe_dir/link" ]; then
   SYMLINK_CAPABLE=1
@@ -270,7 +260,7 @@ case1() {
 
   # Simulate `curl ... | bash -s -- --cloud`: bash reads the script off its own stdin
   # (BASH_SOURCE[0] is then "-", never a real file), exactly like the piped install.
-  # The checkout sits under /tmp, so the temp skip is off for this run (see the tempskip cases).
+  # The checkout sits under $work, under TMPDIR where set; env -i drops TMPDIR, so the temp skip is off (see the tempskip cases).
   out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
@@ -356,17 +346,19 @@ case3() {
 # to the fetch-fallback mirror, curl stubbed so nothing hits the network).
 origin_case() {
   case_name="$1"; origin_url="$2"; should_match="$3"   # should_match: yes|no
+  alias_prefix="${4:-}"   # an alias origin: insteadOf in the checkout's own config maps this prefix onto https://github.com/
 
   h=$(new_home); cfg="$h/.claude-cfg"
   co="$work/origin-$(printf '%s' "$case_name" | tr -c 'a-zA-Z0-9' '-')-checkout"
   make_checkout "$co" "# origin case content" "$origin_url"
+  if [ -n "$alias_prefix" ]; then git -C "$co" config "url.https://github.com/.insteadOf" "$alias_prefix"; fi
 
   stub_bin="$work/origin-$(printf '%s' "$case_name" | tr -c 'a-zA-Z0-9' '-')-bin"
   make_curl_stub "$stub_bin"
 
   # Same reason as case2: keep this container's real /home/user checkout out of the
   # rejection cases, so a wrongly-permissive origin match can't be masked by the search.
-  # The temp skip is off too: the checkout sits under /tmp, and the accepted rows need it to be picked.
+  # The temp skip is off too: env -i drops TMPDIR, and the checkout sits under $work, so the accepted rows need the skip off to be picked.
   out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
@@ -416,6 +408,12 @@ case_origins() {
   origin_case "origin: someoneelse owner does not match"      "https://github.com/someoneelse/claude-settings.git" no
 }
 
+# ---- origin_alias1: an alias origin (gh:) names the repo only through insteadOf: the match must read the rewritten URL ----
+# The raw config value is gh:swlshiv/claude-settings.git. The row runs on its own, so a red run names this case.
+origin_alias1() {
+  origin_case "origin: gh: alias with insteadOf matches" "gh:swlshiv/claude-settings.git" yes gh:
+}
+
 # ---- Case 7: no $CLAUDE_PROJECT_DIR, cwd not the checkout -> bounded root search finds it --
 case7() {
   name="case7: no CLAUDE_PROJECT_DIR, cwd elsewhere, checkout under \$HOME is still found"
@@ -455,8 +453,7 @@ case7() {
 # itself comes from landed-dirs.txt (see landed_dirs() above), not a hand-kept "hooks lint"
 # pair here, so this case cannot go blind to a directory the manifest adds.
 case8() {
-  name="case8: fallback mirror lands every tracked file under every landed directory, but not a direct file of a NESTED_NEEDS_NO_LANDING folder"
-  exempt=$(nested_no_landing) || { bad "$name" "lint/check_landed_dirs.py: NESTED_NEEDS_NO_LANDING could not be read"; return; }
+  name="case8: fallback mirror lands every tracked file under every landed directory, subfolders included"
   h=$(new_home); cfg="$h/.claude-cfg"; scratch="$work/case8-scratch"
   mkdir -p "$scratch"
 
@@ -473,7 +470,7 @@ case8() {
   # shellcheck disable=SC2046
   for path in $(git -C "$REPO_ROOT" ls-files $(landed_dirs)); do
     [ -f "$h/claude-settings/$path" ] || missing="$missing mirror:$path"
-    nested_exempt_file "$path" "$exempt" || [ -f "$cfg/$path" ] || missing="$missing landed:$path"
+    [ -f "$cfg/$path" ] || missing="$missing landed:$path"
   done
 
   if [ $rc -ne 0 ]; then
@@ -484,23 +481,6 @@ case8() {
     ok "$name"
   fi
   rm -rf "$h"
-}
-
-# ---- nested_exempt1: the exemption covers only the direct files of a NESTED_NEEDS_NO_LANDING folder ----
-# case8 and putfile_nogap1 both read the exemption through nested_exempt_file, so this probe checks its shape on the
-# first listed folder: its direct file is exempt; a deeper file, a sibling whose name starts the same, and a file in the
-# folder's parent each still need landing. A copy of the repo (red-run) lists no git files, so case8 cannot run there.
-nested_exempt1() {
-  name="nested_exempt1: only a direct file of a NESTED_NEEDS_NO_LANDING folder is exempt from landing"
-  exempt=$(nested_no_landing) || { bad "$name" "lint/check_landed_dirs.py: NESTED_NEEDS_NO_LANDING could not be read"; return; }
-  folder=$(printf '%s\n' "$exempt" | sed -n 1p)
-  if [ -z "$folder" ]; then bad "$name" "NESTED_NEEDS_NO_LANDING is empty, so there is no folder to probe"; return; fi
-  wrong=""
-  nested_exempt_file "$folder/row.py" "$exempt" || wrong="$wrong direct-file-not-exempt:$folder/row.py;"
-  nested_exempt_file "$folder/sub/row.py" "$exempt" && wrong="$wrong deeper-file-exempt:$folder/sub/row.py;"
-  nested_exempt_file "$folder-x/row.py" "$exempt" && wrong="$wrong sibling-exempt:$folder-x/row.py;"
-  nested_exempt_file "${folder%/*}/row.py" "$exempt" && wrong="$wrong parent-exempt:${folder%/*}/row.py;"
-  if [ -n "$wrong" ]; then bad "$name" "the exemption is not exact:$wrong"; else ok "$name"; fi
 }
 
 # ---- Pointer-as-candidate cases: an existing ~/.claude/CLAUDE.md pointer is tried first --
@@ -683,9 +663,9 @@ pointer_case6() {
 }
 
 # ---- tempskip cases: the source search skips a candidate under a temp folder or a scratchpad ---------
-# CLAUDE_SETTINGS_TEMP_ROOTS (space-separated) replaces the production temp list for one run; unset means the
-# production list. Each case names its own temp folder, since its fixtures sit under $work, and $work is under
-# /tmp. The scratchpad component rule does not depend on the list.
+# CLAUDE_SETTINGS_TEMP_ROOTS (space-separated) replaces only the fixed roots (/tmp and the like) for one run; TMPDIR
+# always counts. Each case names its own temp folder, since its fixtures sit under $work, and $work sits under TMPDIR
+# where set. The scratchpad component rule does not depend on the list.
 
 # under_root DIR ROOT: true when DIR's physical path sits under ROOT's. A case checks its fixture's place first.
 under_root() { ur_d=$(realpwd "$1"); ur_r=$(realpwd "$2"); case "$ur_d" in "$ur_r"/*) return 0 ;; esac; return 1; }
@@ -748,9 +728,9 @@ tempskip_fallback_case() {
   fi
 }
 
-# ---- tempskip_a: a pointer at a clone under a scratchpad folder is ignored ----------------------
+# ---- tempskip_a: a pointer at a clone under a scratchpad folder is ignored, and the skip logs one line ----
 tempskip_a() {
-  name="tempskip_a: a pointer at a clone under a scratchpad folder is ignored"
+  name="tempskip_a: a pointer at a clone under a scratchpad folder is ignored, and the skip logs one line"
   h=$(new_home); cfg="$h/.claude-cfg"
   co="$work/a-clone/scratchpad/claude-settings"   # no listed temp folder holds it: only the scratchpad component can skip it
   make_checkout "$co" "# tempskip_a content"
@@ -759,6 +739,11 @@ tempskip_a() {
   stub_bin="$work/bin-a"; make_curl_stub "$stub_bin"
   case "/$(realpwd "$co")/" in */scratchpad/*) ;; *) bad "$name" "fixture $co has no scratchpad component"; rm -rf "$h"; return ;; esac
   cloud_install "$h" "$cwd" "$stub_bin" "" CLAUDE_SETTINGS_TEMP_ROOTS="$work/tr-a"
+  if [ $rc -eq 0 ]; then
+    # The skip names the clone it skipped: exactly one line of the run's output, under either spelling of its path.
+    named=$(printf '%s\n' "$out" | grep -c -F -e "$co" -e "$(realpwd "$co")")
+    if [ "$named" != 1 ]; then bad "$name" "the scratchpad skip logged $named line(s) naming $co, want one"; rm -rf "$h"; return; fi
+  fi
   tempskip_fallback_case "$name" "$h" "$co"
   rm -rf "$h"
 }
@@ -833,6 +818,243 @@ tempskip_p3c() {
   stub_bin="$work/bin-p3c"; make_curl_stub "$stub_bin" fail-tarball
   cloud_install "$h" "$cwd" "$stub_bin" "" TMPDIR="$tr" CLAUDE_SETTINGS_TEMP_ROOTS="$tr" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root"
   tempskip_fixed_clone "$name" "$h" "$want" "$stub_bin" ""
+  rm -rf "$h"
+}
+
+# ---- tempskip_local1: pin, a local curl-piped install (no --cloud) skips a temp clone at PWD ---------
+# The skip is kept on purpose, so this case pins it: removing the skip fails the case. Its red is a mutant run.
+tempskip_local1() {
+  name="tempskip_local1: pin, a local curl-piped install skips a clone at PWD under a temp folder and takes the fallback"
+  h=$(new_home); tr="$work/tr-local1"; co="$tr/pwd-clone"; mkdir -p "$tr"
+  make_checkout "$co" "# tempskip_local1 content"
+  stub_bin="$work/bin-local1"; make_curl_stub "$stub_bin"
+  if ! under_root "$co" "$tr"; then bad "$name" "fixture $co is not under the temp folder $tr"; rm -rf "$h"; return; fi
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
+        GIT_CEILING_DIRECTORIES="$co" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
+        CLAUDE_SETTINGS_TEMP_ROOTS="$tr" CLAUDE_SETTINGS_REF=main bash -s < "$INSTALL_SH" 2>&1)
+  rc=$?
+  tempskip_fallback_case "$name" "$h" "$co"
+  rm -rf "$h"
+}
+
+# ---- tempskip_space1: TMPDIR with a space: a clone at PWD under that folder is skipped as a temp clone ----
+# The temp-roots override stays at cloud_install's default, so TMPDIR is the only root that can skip the clone. under_temp
+# must read TMPDIR as one path: a space in it may not split it into two roots.
+tempskip_space1() {
+  name="tempskip_space1: TMPDIR with a space: a clone at PWD under that folder is skipped as a temp clone"
+  h=$(new_home); tr="$work/tr space"; co="$tr/pwd-clone"; mkdir -p "$tr"
+  make_checkout "$co" "# tempskip_space1 content"
+  stub_bin="$work/bin-space1"; make_curl_stub "$stub_bin"
+  if ! under_root "$co" "$tr"; then bad "$name" "fixture $co is not under the temp folder $tr"; rm -rf "$h"; return; fi
+  cloud_install "$h" "$co" "$stub_bin" "" TMPDIR="$tr" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root"
+  tempskip_fallback_case "$name" "$h" "$co"
+  rm -rf "$h"
+}
+
+# ---- tempskip_space_ctl1: control, the same clone under a folder with a space and no TMPDIR is picked ----
+# It shows the space alone does not hide a clone at PWD, so tempskip_space1 passes only through the TMPDIR skip.
+tempskip_space_ctl1() {
+  name="tempskip_space_ctl1: control, a clone at PWD under a folder with a space and no TMPDIR is picked"
+  h=$(new_home); ctl="$work/ctl space"; co="$ctl/pwd-clone"; mkdir -p "$ctl"
+  make_checkout "$co" "# tempskip_space_ctl1 content"
+  stub_bin="$work/bin-space-ctl1"; make_curl_stub "$stub_bin"
+  if ! under_root "$co" "$ctl"; then bad "$name" "fixture $co is not under the folder $ctl"; rm -rf "$h"; return; fi
+  cloud_install "$h" "$co" "$stub_bin" "" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root"
+  tempskip_picked_case "$name" "$h" "$co"
+  rm -rf "$h"
+}
+
+# ---- swapkill1: a run killed between the two swap moves leaves an old copy, and the next run sweeps it ----
+# clone_mirror moves the old mirror aside, then the new clone in. The kill lands on that second move, so the
+# old copy is left at claude-settings.old.<pid>, and no later run removes it.
+swapkill1() {
+  name="swapkill1: a run killed between the two swap moves leaves an old copy, and the next run sweeps it"
+  h=$(new_home); fx="$work/swapkill1-fx"; cwd="$work/swapkill1-cwd"; mkdir -p "$cwd"
+  make_github_fixture "$fx"
+  write_redirect "$h" "$fx/bare.git"
+  # An old copy with no .git: the swap is taken only for a folder like this, and moves it aside before the clone goes in.
+  mkdir -p "$h/claude-settings"; printf 'old copy\n' > "$h/claude-settings/OLD-COPY.txt"
+  stub_bin="$work/bin-swapkill1"; make_curl_stub "$stub_bin"
+  real_mv=$(command -v mv)
+  cat > "$stub_bin/mv" <<EOF
+#!/bin/sh
+case "\$1" in
+  *claude-settings.clone.*) : > "$stub_bin/swap-reached"; kill -9 "\$PPID"; exit 1 ;;
+esac
+exec "$real_mv" "\$@"
+EOF
+  chmod +x "$stub_bin/mv"
+  cloud_install "$h" "$cwd" "$stub_bin" ""   # the killed run
+  if [ ! -e "$stub_bin/swap-reached" ]; then
+    bad "$name" "the killed run never reached the swap, so the case cannot test it"; rm -rf "$h"; return
+  fi
+  if ! ls -d "$h"/claude-settings.old.* >/dev/null 2>&1; then
+    bad "$name" "the killed run left no old copy at claude-settings.old.*, so there is nothing to sweep"; rm -rf "$h"; return
+  fi
+  # The killed run also leaves its install lock, and the next run would wait on that lock for 60 s and exit 1 before
+  # it reaches the sweep's result. The lock is removed here, so this case tests the sweep and the swap alone.
+  lock="$h/.claude-cfg/.claude-settings-install.lock"
+  if [ ! -e "$lock" ]; then
+    bad "$name" "the killed run left no install lock at $lock, so the next run would not be the one this case tests"; rm -rf "$h"; return
+  fi
+  touch -t 202001010000 "$h"/claude-settings.old.*   # old enough for any sweep's age cut
+  rm -f "$stub_bin/mv" "$lock"
+  cloud_install "$h" "$cwd" "$stub_bin" ""   # the next run: it must sweep the old copy and exit 0
+  left=$(ls -d "$h"/claude-settings.old.* 2>/dev/null)
+  if [ "$rc" -ne 0 ]; then bad "$name" "the next run exited $rc, want 0: $(install_problems)"
+  elif [ -n "$left" ]; then bad "$name" "a later run left an old copy behind: $left"
+  else ok "$name"; fi
+  rm -rf "$h"
+}
+
+# ---- clock and cap stubs: the cloud budget cases (cloud_tarball_cap1, cloud_tarball_floor1) ----------------
+# make_clock_bin DIR K: a date stub in DIR. Its `+%s` answers are a synthetic clock: the first is the real now, and each
+# later one is K seconds after it, so cloud_left (install.sh) reads exactly K seconds spent. Every other format goes to
+# the real date, by the absolute path taken here.
+make_clock_bin() {
+  mcb_bin="$1"; mcb_k="$2"; mkdir -p "$mcb_bin"
+  mcb_real=$(command -v date)
+  cat > "$mcb_bin/date" <<EOF
+#!/bin/sh
+if [ "\$*" = "+%s" ]; then
+  if [ -e "$mcb_bin/clock" ]; then echo \$((\$(cat "$mcb_bin/clock") + $mcb_k))
+  else "$mcb_real" +%s > "$mcb_bin/clock"; cat "$mcb_bin/clock"; fi
+  exit 0
+fi
+exec "$mcb_real" "\$@"
+EOF
+  chmod +x "$mcb_bin/date"
+}
+# cap_curl_stub DIR: the curl stub of the cap cases, in DIR (its curl moves to curl-base). A tarball fetch sets
+# tarball-reached and writes the value after --max-time or -m to max-time, or none when the fetch has no cap. A fetch
+# with a cap exits 28 (timed out at once); a fetch with no cap exits 1, so no case waits on a hang.
+cap_curl_stub() {
+  ccs_bin="$1"
+  mv "$ccs_bin/curl" "$ccs_bin/curl-base"
+  cat > "$ccs_bin/curl" <<EOF
+#!/bin/sh
+case "\$*" in
+  *.tar.gz*)
+    : > "$ccs_bin/tarball-reached"
+    ccs_cap=none; ccs_prev=""
+    for ccs_a in "\$@"; do
+      if [ "\$ccs_prev" = "--max-time" ] || [ "\$ccs_prev" = "-m" ]; then ccs_cap="\$ccs_a"; fi
+      ccs_prev="\$ccs_a"
+    done
+    echo "\$ccs_cap" > "$ccs_bin/max-time"
+    [ "\$ccs_cap" = none ] && exit 1
+    exit 28 ;;
+esac
+exec "$ccs_bin/curl-base" "\$@"
+EOF
+  chmod +x "$ccs_bin/curl"
+}
+# cap_stub_bin DIR K: the stub folder of a cap case: the curl stubs of make_curl_stub and cap_curl_stub, and a clock
+# with K seconds spent (make_clock_bin).
+cap_stub_bin() {
+  make_curl_stub "$1"
+  cap_curl_stub "$1"
+  make_clock_bin "$1" "$2"
+}
+
+# ---- cloud_tarball_cap1: a tarball fetch gets a cap no larger than the budget left, and the install ends with it ----
+# The clock makes 12 s of the 50 s budget spent, so 38 s are left when the fetch starts: the fetch's cap must be 1 to 38.
+# The install runs under $TMO, the suite's hang guard (150 s; none on a leg with no timeout(1)). Its cap sits well above
+# a run that ends in seconds, and a loop that counts polls would not measure seconds on a slow machine.
+cloud_tarball_cap1() {
+  name="cloud_tarball_cap1: a tarball fetch gets a cap no larger than the budget left, and the install ends with it"
+  h=$(new_home); cwd="$work/cap1-cwd"; mkdir -p "$cwd"
+  stub_bin="$work/bin-cap1"; cap_stub_bin "$stub_bin" 12
+  ( cd "$cwd" && exec $TMO env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
+      CLAUDE_SETTINGS_REF=main GIT_CEILING_DIRECTORIES="$cwd" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
+      CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" bash -s -- --cloud < "$INSTALL_SH" > "$work/cap1.log" 2>&1 ) &
+  ci_pid=$!
+  wait "$ci_pid"; ci_rc=$?
+  c1_cap=$(cat "$stub_bin/max-time" 2>/dev/null)
+  if [ ! -e "$stub_bin/tarball-reached" ]; then
+    bad "$name" "the install never fetched the tarball, so the case cannot test the cap"
+  elif [ -z "$c1_cap" ] || [ "$c1_cap" = none ]; then
+    bad "$name" "the tarball fetch had no --max-time, so it has no cap"
+  elif ! { [ "$c1_cap" -ge 1 ] && [ "$c1_cap" -le 38 ]; } 2>/dev/null; then
+    bad "$name" "the tarball fetch's cap is [$c1_cap], want a number from 1 to 38: the 50 s budget less the 12 s spent"
+  elif [ "$ci_rc" = 124 ]; then
+    bad "$name" "install.sh was still running at the hang guard's cap with the tarball fetch hung: the fetch has no cap"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# ---- cloud_tarball_floor1: a tarball fetch with under 5 s of the cloud budget left is not attempted ----------
+# The control spends 45 s of the budget, so 5 s are left: the fetch is attempted with a cap of 5. The case spends 46 s,
+# so 4 s are left: the fetch is refused before curl runs, and the install logs that it could not fetch.
+cloud_tarball_floor1() {
+  name="cloud_tarball_floor1: a tarball fetch with under 5 s of the cloud budget left is not attempted"
+  cwd="$work/floor1-cwd"; mkdir -p "$cwd"
+  ctl_bin="$work/bin-floor1-ctl"; cap_stub_bin "$ctl_bin" 45
+  h=$(new_home); cloud_install "$h" "$cwd" "$ctl_bin" ""
+  ctl_cap=$(cat "$ctl_bin/max-time" 2>/dev/null)
+  rm -rf "$h"
+  if [ ! -e "$ctl_bin/tarball-reached" ] || [ "$ctl_cap" != 5 ]; then
+    bad "$name" "scope: the control with 5 s left did not fetch the tarball with a cap of 5 (cap [$ctl_cap]), so the case cannot test the floor"
+    return
+  fi
+  bin="$work/bin-floor1"; cap_stub_bin "$bin" 46
+  h=$(new_home); cloud_install "$h" "$cwd" "$bin" ""
+  if [ -e "$bin/tarball-reached" ]; then
+    bad "$name" "the tarball fetch ran with 4 s of the budget left, cap [$(cat "$bin/max-time")]: the 5 s floor is not enforced"
+  elif ! printf '%s\n' "$out" | grep -q 'could not fetch'; then
+    bad "$name" "the install did not log that it could not fetch the tarball: $(install_problems)"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# ---- tarball_prune1: a tarball install after main drops a file removes the landed copy -----------------
+# Run 1 serves a tarball that ships hooks/retired-hook.sh and lands it. Run 2 serves main, which no longer ships it.
+tarball_prune1() {
+  name="tarball_prune1: a tarball install after main drops a file removes the landed copy"
+  h=$(new_home); cwd="$work/prune1-cwd"; mkdir -p "$cwd"
+  stub_bin="$work/bin-prune1"; make_curl_stub "$stub_bin"
+  mv "$stub_bin/curl" "$stub_bin/curl-base"
+  rm -rf "$work/prune1-t1"; mkdir -p "$work/prune1-t1"
+  cp -R "$tarsrc" "$work/prune1-t1/"
+  printf 'retired\n' > "$work/prune1-t1/claude-settings-main/hooks/retired-hook.sh"
+  tar -czf "$stub_bin/serve.tar.gz" -C "$work/prune1-t1" claude-settings-main
+  cat > "$stub_bin/curl" <<EOF
+#!/bin/sh
+case "\$*" in
+  *.tar.gz*)
+    out=""; prev=""
+    for a in "\$@"; do if [ "\$prev" = "-o" ]; then out="\$a"; fi; prev="\$a"; done
+    cp "$stub_bin/serve.tar.gz" "\$out" || exit 1; exit 0 ;;
+esac
+exec "$stub_bin/curl-base" "\$@"
+EOF
+  chmod +x "$stub_bin/curl"
+  cloud_install "$h" "$cwd" "$stub_bin" ""
+  landed="$h/.claude-cfg/hooks/retired-hook.sh"
+  if [ $rc -ne 0 ] || { [ ! -e "$landed" ] && [ ! -L "$landed" ]; }; then
+    bad "$name" "run 1 did not land hooks/retired-hook.sh (rc $rc): $(install_problems)"; rm -rf "$h"; return
+  fi
+  # An own file in the checkout, beside the shipped hooks and outside the tarball record: run 2 must keep it.
+  own="$h/claude-settings/hooks/own-hook.sh"; printf 'mine\n' > "$own"
+  record="$h/.claude-cfg/backups/tarball-files.txt"
+  if [ ! -f "$record" ] || grep -qx 'hooks/own-hook.sh' "$record"; then
+    bad "$name" "scope: run 1 did not write the tarball record without the own file: $record"; rm -rf "$h"; return
+  fi
+  cp "$work/repo.tar.gz" "$stub_bin/serve.tar.gz"
+  cloud_install "$h" "$cwd" "$stub_bin" ""
+  if [ $rc -ne 0 ]; then
+    bad "$name" "run 2 exited $rc: $(install_problems)"
+  elif [ -e "$landed" ] || [ -L "$landed" ]; then
+    bad "$name" "main no longer ships hooks/retired-hook.sh, yet its landed copy is still there after a tarball install"
+  elif [ ! -f "$own" ]; then
+    bad "$name" "run 2 removed an own file the tarball never shipped: $own"
+  else
+    ok "$name"
+  fi
   rm -rf "$h"
 }
 
@@ -1239,13 +1461,12 @@ retired_case3() {
   rm -rf "$h"
 }
 
-# A hand edit of a landed copy is not kept (decision copy-mode-overwrites-no-backup: an installer overwrites its own
-# old copy and keeps no backup). A cloud install lands each file as a link into its generation (decision
-# install-hooks-whole), so the edit goes into that generation. The next run, where main has retired the file, removes
+# retired4 covers the cloud link case only. A cloud install lands each file as a link into its generation (decision
+# install-hooks-whole), so a hand edit goes into that generation. The next run, where main has retired the file, removes
 # the link, the edit goes with it, and nothing under the config dir keeps a copy outside the generation. The run names
-# the file it removed.
+# the file it removed. A copy-mode install keeps the edit: retired18 covers that.
 retired_case4() {
-  name="retired4: a hand edit of a recorded hook that main retires is removed with no backup, and the next run names it"
+  name="retired4: in a cloud install, a hand edit of a recorded hook that main retires is removed with no backup, and the next run names it"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/retired4-checkout"
   retired_checkout "$co" retired4
   printf 'print("v1")\n' > "$co/hooks/edited_hook.py"
@@ -1628,6 +1849,14 @@ git_shim() {
   chmod +x "$1/git"
 }
 
+# stub_npm DIR: an npm and an npx in DIR that do nothing and exit 0. A cloud install runs `npm ci`, then `npx playwright install`,
+# which downloads a browser from the network. A case that puts DIR first on PATH for its install never reaches the network.
+stub_npm() {
+  mkdir -p "$1"
+  printf '#!/bin/sh\nexit 0\n' > "$1/npm"; printf '#!/bin/sh\nexit 0\n' > "$1/npx"
+  chmod +x "$1/npm" "$1/npx"
+}
+
 # retired16: one install starts git ls-files at most once per landed folder. The second run has a
 # manifest, so it also checks every recorded entry: the case that multiplies the calls.
 retired_case16() {
@@ -1703,6 +1932,34 @@ retired_case17() {
     bad "$name" "the run with the folder writable again left the entry in place"
   elif [ "$recorded3" != 0 ]; then
     bad "$name" "the manifest still lists the entry after it was removed"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# retired18: in copy mode, a recorded hook the owner hand-edited is kept when
+# main retires it, and the next run logs that it is the owner's file. The stub ln copies each file, as a PC without
+# symlink rights does. The cloud link case is retired4.
+retired_case18() {
+  name="retired18: in copy mode, a hand-edited recorded hook that main retires is kept, and the next run names it as the owner's"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/retired18-checkout"
+  retired_checkout "$co" retired18
+  printf 'print("v1")\n' > "$co/hooks/edited_hook.py"
+  retired_commit "$co" "ship edited_hook"
+  copy_bin="$work/retired18-copy-bin"; make_fake_ln_bin "$copy_bin"
+  out1=$(run_local_install "$co" "$h" "$cfg" "$copy_bin"); rc1=$?
+  printf 'print("mine")\n' > "$cfg/hooks/edited_hook.py"
+  git -C "$co" rm -q hooks/edited_hook.py && git -C "$co" commit -q -m "retire edited_hook"
+  out2=$(run_local_install "$co" "$h" "$cfg" "$copy_bin"); rc2=$?
+  got=$(cat "$cfg/hooks/edited_hook.py" 2>/dev/null)
+
+  if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+    bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
+  elif [ "$got" != 'print("mine")' ]; then
+    bad "$name" "edited_hook.py holds [$got] after the second run, expected the owner's edit"
+  elif ! printf '%s\n' "$out2" | grep -q 'edited_hook\.py: it is not what the last install put there, so it is yours'; then
+    bad "$name" "the second run does not name edited_hook.py as the owner's file: $out2"
   else
     ok "$name"
   fi
@@ -2135,7 +2392,7 @@ cloud_settings1() {
     bad "$name" "the refresh hook sets timeout ${tail_tmo:-unreadable}: its entry should carry no timeout field, so the app's command-hook limit applies"
   else
     case "$tail_cmd" in
-      'i=$(cat); curl -fsSL '*'/install.sh | CS_HOOK_INPUT="$i" bash -s -- --cloud') ok "$name" ;;
+      'i=$(cat); u='*'/install.sh; '*'s=$(curl -fsSL "$u") || '*'printf "%s\n" "$s" | CS_HOOK_INPUT="$i" bash -s -- --cloud') ok "$name" ;;
       *) bad "$name" "the refresh hook does not pass its stdin to install.sh: $tail_cmd" ;;
     esac
   fi
@@ -2148,8 +2405,9 @@ contains() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 # True when $1 holds the text $2, and then the text $3 after it.
 in_order() { case "$1" in *"$2"*"$3"*) return 0 ;; esac; return 1; }
 # hk_envrun CHECKOUT [NAME=VALUE...]: one piped cloud install of CHECKOUT under `env -i` with the given
-# assignments, as the setup script runs it. The temp skip is off (the checkout sits under /tmp) unless a given
-# assignment sets it. Sets rc, out (stdout only) and err (stderr only).
+# assignments, as the setup script runs it. The temp skip is off (the checkout sits under $work, under TMPDIR where set)
+# unless a given assignment sets it; env -i drops TMPDIR, so the TMPDIR check finds nothing. Sets rc, out (stdout only)
+# and err (stderr only).
 hk_envrun() {
   hk_co=$1; shift
   hk_so=$(mktemp "$work/hk-out.XXXXXX"); hk_se=$(mktemp "$work/hk-err.XXXXXX")
@@ -2473,6 +2731,162 @@ cloud_startup_local1() {
     bad "$name" "a local install ran a startup entry"
   else
     ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# playwright_checkout DIR: a checkout with install.sh and a package-lock.json, so a local install reaches the Playwright install.
+# Not hookfix_checkout: its copy_tracked lists files with git ls-files, which a red run's copy (no .git) cannot do.
+playwright_checkout() {
+  make_checkout "$1" "# playwright content"
+  cp "$INSTALL_SH" "$1/install.sh"
+  ( cd "$1" && printf '{}\n' > package-lock.json && git add -A && git commit -q -m lock )
+}
+# playwright_local CO HOME NAME UNAME [VAR=VALUE]...: a local install of CO under the uname stub UNAME, with npm and npx stubs
+# first on PATH. LOCALAPPDATA is HOME/LocalAppData, not the Windows fallback HOME/AppData/Local, so a line that names the
+# fallback fails. Each VAR=VALUE is set for that install's child process only: the install reads it, and this shell never
+# sets it. env -i strips every other variable. A defaults that fails and writes nothing comes first on PATH, so a macOS
+# install never reads or writes the real Xcode preference.
+# Sets pw_out (stdout and stderr), pw_rc and pw_calls (the npx stub's record).
+playwright_local() {
+  pl_co="$1"; pl_h="$2"; pl_name="$3"; pl_uname="$4"; shift 4
+  pw_bin="$work/$pl_name-uname"; pw_npm="$work/$pl_name-npm"
+  make_uname_stub "$pw_bin" "$pl_uname"
+  printf '#!/bin/sh\nexit 1\n' > "$pw_bin/defaults"
+  chmod +x "$pw_bin/defaults"
+  npm_stub_bin "$pw_npm"
+  mkdir -p "$pl_h/AppData/Local" "$pl_h/LocalAppData"
+  pw_out=$(cd "$pl_co" && env -i "$REG_STUB_ENV" PATH="$pw_bin:$pw_npm:$PATH" HOME="$pl_h" CLAUDE_CONFIG_DIR="$pl_h/.claude-cfg" \
+    LOCALAPPDATA="$pl_h/LocalAppData" "$@" bash ./install.sh 2>&1); pw_rc=$?
+  pw_calls="$pw_npm/npx.calls"
+}
+# pw_land: the lines of pw_out that say where the browsers land. Sets land_n (how many) and land_line (the first one).
+pw_land() {
+  land_n=$(printf '%s\n' "$pw_out" | grep -c 'playwright browsers land in')
+  land_line=$(printf '%s\n' "$pw_out" | grep -m 1 'playwright browsers land in')
+}
+
+# ---- playwright, Windows: the browser install logs one line that says where the browsers land ----
+# With no PLAYWRIGHT_BROWSERS_PATH, a Windows install puts the browsers in %LOCALAPPDATA%\ms-playwright, so the line
+# must name that path, not only the folder name.
+tools_playwright1() {
+  name="tools_playwright1: a Windows install logs one line that names the LOCALAPPDATA folder where the Playwright browsers land"
+  h=$(new_home); co="$work/tools_playwright1-checkout"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright1 MINGW64_NT-10.0-26200
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "$h/LocalAppData/ms-playwright"; then
+      bad "$name" "the line '$land_line' does not name $h/LocalAppData/ms-playwright, the LOCALAPPDATA folder"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+# Green control for tools_playwright1: the same install reaches the browser build, once, through npx.
+tools_playwright2() {
+  name="tools_playwright2 (green control): a Windows install runs playwright install chromium-headless-shell once"
+  h=$(new_home); co="$work/tools_playwright2-checkout"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright2 MINGW64_NT-10.0-26200
+  calls_n=$(grep -c 'playwright install chromium-headless-shell' "$pw_calls" 2>/dev/null)
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc"
+  elif [ "$calls_n" != 1 ]; then
+    bad "$name" "the npx stub recorded the browser install ${calls_n:-no} times, not once"
+  elif ! contains "$pw_out" "playwright chromium-headless-shell installed"; then
+    bad "$name" "the install did not log that the browser build ran"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# PLAYWRIGHT_BROWSERS_PATH=0 is playwright's sentinel for the browsers inside node_modules/playwright-core, so the line
+# must name that folder and not the bare value 0.
+tools_playwright3() {
+  name="tools_playwright3: with PLAYWRIGHT_BROWSERS_PATH=0 a Windows install logs that the browsers land in node_modules/playwright-core/.local-browsers"
+  h=$(new_home); co="$work/tools_playwright3-checkout"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright3 MINGW64_NT-10.0-26200 PLAYWRIGHT_BROWSERS_PATH=0
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "node_modules/playwright-core/.local-browsers"; then
+      bad "$name" "the line '$land_line' does not name node_modules/playwright-core/.local-browsers for PLAYWRIGHT_BROWSERS_PATH=0"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+# With PLAYWRIGHT_BROWSERS_PATH set to a folder, the browsers land in that folder, so the line names it, not the platform default.
+tools_playwright4() {
+  name="tools_playwright4: with PLAYWRIGHT_BROWSERS_PATH set to a folder, a Windows install logs that the browsers land in that folder"
+  h=$(new_home); co="$work/tools_playwright4-checkout"; want="$work/tools_playwright4-browsers"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright4 MINGW64_NT-10.0-26200 "PLAYWRIGHT_BROWSERS_PATH=$want"
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "$want"; then
+      bad "$name" "the line '$land_line' does not name $want, the folder in PLAYWRIGHT_BROWSERS_PATH"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+# ---- playwright, macOS: with no PLAYWRIGHT_BROWSERS_PATH, the browsers line names the macOS default folder under HOME ----
+# Its branch is Darwin, which no other playwright case reaches: each of them runs under a Windows uname.
+tools_playwright5() {
+  name="tools_playwright5: a macOS install logs one line that names HOME/Library/Caches/ms-playwright, the macOS default"
+  h=$(new_home); co="$work/tools_playwright5-checkout"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright5 Darwin
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "$h/Library/Caches/ms-playwright"; then
+      bad "$name" "the line '$land_line' does not name $h/Library/Caches/ms-playwright, the macOS default"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+# ---- playwright, Linux: with XDG_CACHE_HOME set, the browsers line names the folder under it ----
+# The Linux branch: its cache folder is XDG_CACHE_HOME, else HOME/.cache. This case sets the variable, so a line that names HOME/.cache fails.
+tools_playwright6() {
+  name="tools_playwright6: a Linux install with XDG_CACHE_HOME set logs one line that names XDG_CACHE_HOME/ms-playwright"
+  h=$(new_home); co="$work/tools_playwright6-checkout"; want="$work/tools_playwright6-xdg"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright6 Linux "XDG_CACHE_HOME=$want"
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "$want/ms-playwright"; then
+      bad "$name" "the line '$land_line' does not name $want/ms-playwright, the XDG_CACHE_HOME folder"
+    else
+      ok "$name"
+    fi
   fi
   rm -rf "$h"
 }
@@ -3706,12 +4120,14 @@ caseG7() {
 # keep_wt1 and keep_plain1 guard the other side: the main clone of a repo that has a linked worktree
 # still installs, and a plain folder copy with no .git still installs.
 
-# refuse_fixture NAME: a main clone with one detached linked worktree, a copy of
-# install.sh in the worktree, and a config dir seeded with a pointer to the main clone. Sets rw_h
+# refuse_fixture NAME [WT]: a main clone with one detached linked worktree, a copy of
+# install.sh in the worktree, and a config dir seeded with a pointer to the main clone. WT, when
+# given, is the worktree's path (a case with a space in it); the default is $work/NAME-wt. Sets rw_h
 # (the fake HOME), rw_co, rw_wt, rw_cfg, rw_ptr (the seeded pointer) and rw_snap (the config dir
-# listing). Returns 1 when git cannot make the worktree.
+# listing), rw_main (the main clone's path as git prints it, the form install.sh names it in). Returns 1 when git cannot
+# make the worktree.
 refuse_fixture() {
-  rw_co="$work/$1-main"; rw_wt="$work/$1-wt"; rw_cfg="$work/$1-cfg"
+  rw_co="$work/$1-main"; rw_wt="${2:-$work/$1-wt}"; rw_cfg="$work/$1-cfg"
   rw_h=$(new_home)
   make_checkout "$rw_co" "# $1 main"
   git -C "$rw_co" worktree add -q --detach "$rw_wt" >/dev/null 2>&1 || return 1
@@ -3719,23 +4135,50 @@ refuse_fixture() {
   for sub in $(landed_dirs); do mkdir -p "$rw_wt/$sub"; done
   seed_pointer "$rw_cfg" "$rw_co"
   rw_ptr=$(cat "$rw_cfg/CLAUDE.md"); rw_snap=$(find "$rw_cfg" | sort)
+  rw_main=$(git -C "$rw_co" rev-parse --show-toplevel 2>/dev/null)
 }
 
-# refuse_check NAME RC OUT: the run must exit non-zero, name the main clone, and write nothing
-# (pointer unchanged, config dir listing unchanged, fake HOME empty). Every reason found goes into
-# the FAIL line, so a red run shows what the installer wrote.
+# refuse_wording: the text that install.sh's linked-worktree refusal prints after the path ("is a linked git worktree;
+# run the installer from the main clone"). It is read from the source, so a reword there moves the checks with it.
+# Prints nothing when that line is not in install.sh, and the case then fails.
+refuse_wording() {
+  sed -n 's/^ *refuse "\$SRC \(.*\)\${m:+.*$/\1/p' "$INSTALL_SH" | head -n 1
+}
+
+# refuse_untouched: prints each way a refused run wrote anything: a moved pointer, a changed config dir (its install
+# log aside), a written fake HOME. Prints nothing when it wrote none. Reads rw_cfg, rw_ptr, rw_snap and rw_h.
+refuse_untouched() {
+  ru_why=""
+  [ "$(cat "$rw_cfg/CLAUDE.md" 2>/dev/null)" = "$rw_ptr" ] || ru_why="$ru_why pointer changed to [$(cat "$rw_cfg/CLAUDE.md" 2>/dev/null)];"
+  [ "$(find "$rw_cfg" ! -name claude-settings-install.log | sort)" = "$rw_snap" ] || ru_why="$ru_why config dir changed;"
+  [ -z "$(home_entries "$rw_h")" ] || ru_why="$ru_why fake HOME was written;"
+  printf '%s' "$ru_why"
+}
+
+# refuse_check NAME RC OUT: the run must exit non-zero, print the refusal wording (refuse_wording) on a line that also
+# names the main clone's path (rw_main), and write nothing but its install-log line (refuse_untouched). The wording is
+# read from the source, so a reword alone passes; the path pins the remedy's meaning, so a remedy that drops the clone
+# goes red. The install log holds exactly one line, and that line carries the wording too (decision install-hooks-whole:
+# a refusal is logged, so a reader can see why the install did not run). Every reason found goes into the FAIL line,
+# so a red run shows what the installer wrote.
 refuse_check() {
   why=""
+  rw_want=$(refuse_wording)
+  [ -n "$rw_want" ] || why="$why install.sh has no linked-worktree refusal line to read its wording from;"
   [ "$2" -ne 0 ] || why="$why exit 0, want non-zero;"
-  printf '%s\n' "$3" | grep -qi 'main clone' || why="$why no output line names the main clone;"
-  [ "$(cat "$rw_cfg/CLAUDE.md" 2>/dev/null)" = "$rw_ptr" ] || why="$why pointer changed to [$(cat "$rw_cfg/CLAUDE.md" 2>/dev/null)];"
-  [ "$(find "$rw_cfg" | sort)" = "$rw_snap" ] || why="$why config dir changed;"
-  [ -z "$(home_entries "$rw_h")" ] || why="$why fake HOME was written;"
+  [ -z "$rw_want" ] || printf '%s\n' "$3" | grep -qF "$rw_want" || why="$why no output line has the refusal wording [$rw_want];"
+  [ -n "$rw_main" ] || why="$why the fixture gives no main clone path;"
+  [ -z "$rw_want" ] || [ -z "$rw_main" ] || printf '%s\n' "$3" | grep -F "$rw_want" | grep -qF "$rw_main" || why="$why the refusal line does not name the main clone [$rw_main];"
+  why="$why$(refuse_untouched)"
+  rw_log="$rw_cfg/claude-settings-install.log"
+  rw_lines=$(wc -l < "$rw_log" 2>/dev/null | tr -d ' ')
+  [ "$rw_lines" = 1 ] || why="$why install log holds [${rw_lines:-no file}] lines, want one;"
+  [ -z "$rw_want" ] || grep -qF "$rw_want" "$rw_log" 2>/dev/null || why="$why no install-log line has the refusal wording;"
   if [ -z "$why" ]; then ok "$1"; else bad "$1" "$why"; fi
 }
 
 refuse_wt1() {
-  name="refuse_wt1: install.sh run from a linked worktree refuses and writes nothing"
+  name="refuse_wt1: install.sh run from a linked worktree refuses, and writes nothing but one install-log line naming it"
   refuse_fixture refuse_wt1 || { bad "$name" "fixture: git worktree add failed"; return; }
   out=$(cd "$rw_wt" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" bash ./install.sh 2>&1)
   rc=$?
@@ -3750,6 +4193,251 @@ refuse_wt2() {
   rc=$?
   refuse_check "$name" "$rc" "$out"
   rm -rf "$rw_h"
+}
+
+# sub_source_fixture ROOT: a folder ROOT/sub with no .git of its own, holding copies of install.sh, CLAUDE.md,
+# settings.json and landed-dirs.txt, and the landed dirs. install.sh takes the folder it sits in as its source only
+# when CLAUDE.md and settings.json are there, so this makes sub the source. Returns 1 when a copy fails.
+sub_source_fixture() {
+  ss_dir="$1/sub"
+  mkdir -p "$ss_dir" || return 1
+  cp "$INSTALL_SH" "$ss_dir/install.sh" && cp "$1/CLAUDE.md" "$1/settings.json" "$1/landed-dirs.txt" "$ss_dir/" || return 1
+  for ss_sub in $(landed_dirs); do mkdir -p "$ss_dir/$ss_sub"; done
+}
+
+# refuse_wt3: a no-.git folder inside a linked worktree is refused. git walks up from it to the worktree's own git dir,
+# so the folder reads as a linked worktree.
+refuse_wt3() {
+  name="refuse_wt3: a no-.git subfolder of a linked worktree, run as the source folder, refuses"
+  refuse_fixture refuse_wt3 || { bad "$name" "fixture: git worktree add failed"; return; }
+  sub_source_fixture "$rw_wt" || { bad "$name" "fixture: the subfolder could not be made"; rm -rf "$rw_h"; return; }
+  out=$(cd "$rw_wt/sub" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" bash ./install.sh 2>&1)
+  rc=$?
+  refuse_check "$name" "$rc" "$out"
+  rm -rf "$rw_h"
+}
+
+# keep_sub1: a no-.git folder inside the main clone is not a linked worktree, so it is not refused. From a subfolder of
+# the main clone, git prints the git dir absolute and the common dir relative (../.git), so the two strings differ.
+# abs_git_path resolves each to one absolute path, so they compare equal and is_linked_worktree reads the subfolder as not linked.
+keep_sub1() {
+  name="keep_sub1: a no-.git subfolder of the main clone, run as the source folder, is not refused and still installs"
+  co="$work/keep_sub1-main"; cfg="$work/keep_sub1-cfg"
+  h=$(new_home)
+  make_checkout "$co" "# keep_sub1 main"
+  sub_source_fixture "$co" || { bad "$name" "fixture: the subfolder could not be made"; rm -rf "$h"; return; }
+  out=$(cd "$co/sub" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
+  rc=$?
+  keep_check "$name" "$rc" "$out" "$cfg" "$h" "$co/sub"
+  rm -rf "$h"
+}
+
+# walk_git_above DIR: prints the first folder above DIR that holds a .git and returns 0. Returns 1 when none is above it.
+walk_git_above() {
+  wga_d=$(dirname "$1")
+  while :; do
+    [ -e "$wga_d/.git" ] && { printf '%s\n' "$wga_d"; return 0; }
+    [ "$wga_d" = / ] && return 1
+    wga_d=$(dirname "$wga_d")
+  done
+}
+
+# dirname_walk_shim DIR LOG: a dirname for one run, in DIR, that logs each call to LOG as "IN -> OUT". It runs the real
+# dirname, except that a result of / comes out as //, and an input of // gives //. A walk up from a one-level path then
+# reaches //, and the real dirname keeps it there. under_git_repo returns at /, so that walk never ends.
+dirname_walk_shim() {
+  dws_real=$(command -v dirname)
+  mkdir -p "$1"
+  cat > "$1/dirname" <<EOF
+#!/bin/sh
+d=\$("$dws_real" "\$1") || exit \$?
+case "\$1" in //) d=// ;; esac
+case "\$d" in /) d=// ;; esac
+printf '%s -> %s\n' "\$1" "\$d" >> "$2"
+printf '%s\n' "\$d"
+EOF
+  chmod +x "$1/dirname"
+}
+
+# keep_walk1: a plain folder with git failing still installs when its walk up reaches //, a fixed point of dirname that is
+# not /. under_git_repo must stop at the fixed point. A walk that never stops hangs, so the run is bounded by timeout.
+keep_walk1() {
+  name="keep_walk1: a plain folder with git failing installs, and its walk up to a dirname fixed point ends, not spins"
+  if ! command -v timeout >/dev/null 2>&1; then skip "$name" "timeout(1) not found: without a bound, the walk that never ends would hang the run"; return; fi
+  if g=$(walk_git_above "$work/keep_walk1-release"); then skip "$name" "a .git sits above the run folder at $g, so the walk stops there and never reaches the fixed point"; return; fi
+  dir="$work/keep_walk1-release"; cfg="$work/keep_walk1-cfg"; shim="$work/keep_walk1-bin"
+  dlog="$work/keep_walk1-dirname.log"; glog="$work/keep_walk1-git.log"
+  h=$(new_home)
+  make_checkout "$dir" "# keep_walk1 release"
+  rm -rf "$dir/.git"
+  cp "$INSTALL_SH" "$dir/install.sh"
+  git_shim "$shim" "$glog" "$GIT_BLIND_SNIPPET"
+  dirname_walk_shim "$shim" "$dlog"
+  out=$(cd "$dir" && env -i "$REG_STUB_ENV" PATH="$shim:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" timeout -k 5 60 bash ./install.sh 2>&1)
+  rc=$?
+  why=""
+  grep -q 'rev-parse.*--git-dir' "$glog" 2>/dev/null || why="$why the git shim saw no rev-parse --git-dir call, so git did not fail;"
+  grep -q ' -> //$' "$dlog" 2>/dev/null || why="$why the dirname shim never returned //, so no walk reached the fixed point;"
+  if [ "$rc" = 124 ]; then why="$why install.sh did not end within 60 s (rc 124): the walk up from the folder never stopped at the fixed point;"
+  elif [ "$rc" -ne 0 ]; then why="$why install.sh exited $rc, want 0: $out;"; fi
+  if [ -n "$why" ]; then bad "$name" "$why"; else keep_check "$name" "$rc" "$out" "$cfg" "$h" "$dir"; fi
+  rm -rf "$h"
+}
+
+# refuse_wt4: a linked worktree whose path has a space in it refuses. Every path the check builds from SRC must survive
+# the space unsplit.
+refuse_wt4() {
+  name="refuse_wt4: a linked worktree whose path has a space in it refuses, and writes nothing but one install-log line"
+  refuse_fixture refuse_wt4 "$work/refuse_wt4 linked wt" || { bad "$name" "fixture: git worktree add failed"; return; }
+  out=$(cd "$rw_wt" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" bash ./install.sh 2>&1)
+  rc=$?
+  refuse_check "$name" "$rc" "$out"
+  rm -rf "$rw_h"
+}
+
+# refuse_wt5: a linked worktree reached through a symlink refuses. install.sh takes the path it was run through as its
+# source, so the check reads the link, and the refusal must hold through it.
+refuse_wt5() {
+  name="refuse_wt5: a linked worktree reached through a symlink refuses, and writes nothing but one install-log line"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  refuse_fixture refuse_wt5 || { bad "$name" "fixture: git worktree add failed"; return; }
+  ln -sfn "$rw_wt" "$work/refuse_wt5-link"
+  [ -L "$work/refuse_wt5-link" ] || { bad "$name" "fixture: the symlink was not made"; rm -rf "$rw_h"; return; }
+  out=$(cd "$work/refuse_wt5-link" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" bash ./install.sh 2>&1)
+  rc=$?
+  refuse_check "$name" "$rc" "$out"
+  rm -rf "$rw_h"
+}
+
+# GIT_BLIND_SNIPPET: the git_shim snippet that fails the two rev-parse calls for the git dir (is_linked_worktree's) and
+# passes every other git call through. Its stderr is "fatal: simulated". Used by refuse_git_blind_run and keep_walk1.
+GIT_BLIND_SNIPPET='case "$*" in *"rev-parse"*"--git-dir"*|*"rev-parse"*"--git-common-dir"*) echo "fatal: simulated" >&2; exit 128;; esac'
+
+# refuse_git_blind_run NAME DIR: runs install.sh in DIR with a git shim that fails the two rev-parse calls for the git dir
+# (is_linked_worktree's) and passes every other git call through, so the run reaches that failure. Its stderr is
+# "fatal: simulated". Sets rw_out, rw_rc and rw_glog (the shim's call log). Reads rw_h and rw_cfg from refuse_fixture.
+refuse_git_blind_run() {
+  rw_shim="$work/$1-bin"; rw_glog="$work/$1-git.log"
+  git_shim "$rw_shim" "$rw_glog" "$GIT_BLIND_SNIPPET"
+  rw_out=$(cd "$2" && env -i "$REG_STUB_ENV" PATH="$rw_shim:$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" bash ./install.sh 2>&1)
+  rw_rc=$?
+}
+
+# refuse_blind_why RC OUT: prints each way a run from refuse_git_blind_run went wrong. The shim must have been reached, so
+# the git failure was hit and not skipped. The exit must be non-zero, and the run must write nothing (refuse_untouched).
+# Prints nothing when none.
+refuse_blind_why() {
+  rb_why=""
+  grep -q 'rev-parse.*--git-dir' "$rw_glog" 2>/dev/null || rb_why="$rb_why the git shim saw no rev-parse --git-dir call, so the failure was not reached;"
+  [ "$1" -ne 0 ] || rb_why="$rb_why exit 0, want non-zero;"
+  printf '%s' "$rb_why$(refuse_untouched)"
+}
+
+# refuse_wt6: when git cannot read the worktree's git dir, the check must not take the worktree for an unlinked folder.
+# Its refusal line (the line with ERROR:) must name git's failure, so a reader sees why the install stopped.
+refuse_wt6() {
+  name="refuse_wt6: a linked worktree is refused when git cannot read its git dir, the refusal names git's failure, and nothing is written"
+  refuse_fixture refuse_wt6 || { bad "$name" "fixture: git worktree add failed"; return; }
+  refuse_git_blind_run refuse_wt6 "$rw_wt"
+  why=$(refuse_blind_why "$rw_rc")
+  printf '%s\n' "$rw_out" | grep 'ERROR:' | grep -qF 'fatal: simulated' || why="$why no refusal line names git's failure [fatal: simulated];"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "$why"; fi
+  rm -rf "$rw_h"
+}
+
+# refuse_wt7: a no-.git folder inside a linked worktree, with git unable to read the worktree's git dir. The folder has no
+# .git of its own, so is_linked_worktree can tell that it is linked only by asking git. When git fails, the install must
+# refuse and write nothing, not read the folder as unlinked. refuse_wt3 covers the subfolder with git working; refuse_wt6
+# covers git failing at the worktree root.
+refuse_wt7() {
+  name="refuse_wt7: a no-.git subfolder of a linked worktree is refused when git cannot read the worktree's git dir, and nothing is written"
+  refuse_fixture refuse_wt7 || { bad "$name" "fixture: git worktree add failed"; return; }
+  sub_source_fixture "$rw_wt" || { bad "$name" "fixture: the subfolder could not be made"; rm -rf "$rw_h"; return; }
+  refuse_git_blind_run refuse_wt7 "$rw_wt/sub"
+  why=$(refuse_blind_why "$rw_rc")
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "$why"; fi
+  rm -rf "$rw_h"
+}
+
+# pin_refuse_fixture NAME PIN [LOCK_ID]: the pinned checkout $work/NAME-main-live for the pin refusals, set as the globals
+# pr_co, pr_pin, pr_cfg and pr_h (the caller removes pr_h). PIN is branch (the pin is a new branch at main's commit) or
+# behind (the pin is detached, and main has one commit more). With LOCK_ID, the config folder holds an install lock that
+# names it, as a live install run leaves it. pr_msg says which fixture step failed, when one does.
+pin_refuse_fixture() {
+  pr_co="$work/$1-main"; pr_pin="$work/$1-main-live"; pr_cfg="$work/$1-cfg"; pr_h=$(new_home)
+  make_checkout "$pr_co" "# $1 main"
+  force_main_branch "$pr_co"
+  git -C "$pr_co" worktree add -q --detach "$pr_pin" >/dev/null 2>&1 \
+    || { pr_msg="git worktree add failed"; return 1; }
+  case "$2" in
+    branch) git -C "$pr_pin" switch -q -c pin-on-branch >/dev/null 2>&1 \
+      || { pr_msg="the pinned checkout cannot take a branch"; return 1; } ;;
+    behind) git -C "$pr_co" commit -q --allow-empty -m "$1 main, one commit past the pin" >/dev/null 2>&1 \
+      || { pr_msg="main cannot take a commit"; return 1; } ;;
+  esac
+  cp "$INSTALL_SH" "$pr_pin/install.sh"
+  for sub in $(landed_dirs); do mkdir -p "$pr_pin/$sub"; done
+  mkdir -p "$pr_cfg"
+  if [ -n "${3:-}" ]; then printf '%s\n' "$3" > "$pr_cfg/.claude-settings-install.lock"; fi
+}
+
+# pin_refuse_check NAME RC OUT: a run from the pinned checkout must be refused, with a non-zero exit, a line naming the
+# pin, and one install-log line naming it (decision install-hooks-whole). Reads pr_cfg.
+pin_refuse_check() {
+  log="$pr_cfg/claude-settings-install.log"
+  lines=$(wc -l < "$log" 2>/dev/null | tr -d ' ')
+  if [ "$2" -eq 0 ]; then bad "$1" "exit 0 from a pinned checkout the refusal should stop"
+  elif ! printf '%s\n' "$3" | grep -q 'not detached at'; then bad "$1" "no refusal naming the pin: $3"
+  elif [ "$lines" != 1 ]; then bad "$1" "install log holds [${lines:-no file}] lines, want one naming the pin"
+  elif ! grep -q 'not detached' "$log"; then bad "$1" "the install-log line does not name the pin: $(cat "$log")"
+  else ok "$1"
+  fi
+}
+
+# refuse_pin1: the pinned checkout <clone>-live is allowed only detached at the commit origin's stable names
+# (pin_off_main). On a branch it is refused, and the refusal writes one install-log line naming the pin, as the
+# linked-worktree refusal does (decision install-hooks-whole).
+refuse_pin1() {
+  name="refuse_pin1: install.sh run from the pinned checkout on a branch refuses, and writes one install-log line naming the pin"
+  if ! pin_refuse_fixture refuse_pin1 branch; then bad "$name" "FIXTURE $pr_msg"; rm -rf "$pr_h"; return; fi
+  out=$(cd "$pr_pin" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$pr_h" CLAUDE_CONFIG_DIR="$pr_cfg" $TMO bash ./install.sh 2>&1)
+  rc=$?
+  pin_refuse_check "$name" "$rc" "$out"
+  rm -rf "$pr_h"
+}
+
+# refuse_pin2: a CLAUDE_SETTINGS_LOCK_TOKEN that does not match the lock's id is no lock token, so the pin check still
+# runs: a pin detached one commit behind main is refused (pin_off_main). Only a token that names the lock lifts it.
+refuse_pin2() {
+  name="refuse_pin2: a lock token that does not match the lock's id does not lift the pin check: a pin detached behind main is still refused"
+  if ! pin_refuse_fixture refuse_pin2 behind 19990101000000777; then bad "$name" "FIXTURE $pr_msg"; rm -rf "$pr_h"; return; fi
+  if git -C "$pr_pin" symbolic-ref -q HEAD >/dev/null; then bad "$name" "FIXTURE the pin is on a branch, not detached"
+  elif [ "$(git -C "$pr_pin" rev-parse HEAD)" = "$(git -C "$pr_co" rev-parse refs/heads/main)" ]; then bad "$name" "FIXTURE the pin is at main's commit"
+  elif [ "$(head -n 1 "$pr_cfg/.claude-settings-install.lock")" = 19990101000000888 ]; then bad "$name" "FIXTURE the lock's id equals the token passed"
+  else
+    out=$(cd "$pr_pin" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$pr_h" CLAUDE_CONFIG_DIR="$pr_cfg" CLAUDE_SETTINGS_LOCK_TOKEN=19990101000000888 $TMO bash ./install.sh 2>&1)
+    rc=$?
+    pin_refuse_check "$name" "$rc" "$out"
+  fi
+  rm -rf "$pr_h"
+}
+
+# refuse_pin3: under a lock token that matches the lock's id, a pin checked out on a branch is still refused. The token
+# lifts only the commit comparison (pin_off_main); a branch is a pin the helper never leaves (install.sh, under_lock_token).
+refuse_pin3() {
+  name="refuse_pin3: under a matching lock token a pin checked out on a branch is still refused, and writes one install-log line naming the pin"
+  if ! pin_refuse_fixture refuse_pin3 branch 19990101000000777; then bad "$name" "FIXTURE $pr_msg"; rm -rf "$pr_h"; return; fi
+  if ! git -C "$pr_pin" symbolic-ref -q HEAD >/dev/null; then bad "$name" "FIXTURE the pin is not on a branch"
+  elif [ "$(head -n 1 "$pr_cfg/.claude-settings-install.lock")" != 19990101000000777 ]; then bad "$name" "FIXTURE the lock's id is not the token passed below"
+  else
+    out=$(cd "$pr_pin" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$pr_h" CLAUDE_CONFIG_DIR="$pr_cfg" CLAUDE_SETTINGS_LOCK_TOKEN=19990101000000777 $TMO bash ./install.sh 2>&1)
+    rc=$?
+    pin_refuse_check "$name" "$rc" "$out"
+  fi
+  rm -rf "$pr_h"
 }
 
 # keep_check NAME RC OUT CFG HOME TARGET: the run must exit 0 and point CFG/CLAUDE.md at TARGET.
@@ -3951,13 +4639,13 @@ pinoff3() {
 # and one install runs at a time. Copy mode is `install.sh --cloud`: only that path stamps each guard
 # file with its INSTALL_ID through put_file, so only that path can show a mix. install.sh has no
 # seam, so a `mv` shim first on PATH holds an install between two guard landings. That is the stall a
-# held file makes on Windows (install-set.test.ps1 uses a share lock). The shim logs each guard landing
+# held file makes on Windows. The shim logs each guard landing
 # with its build. The stall outlasts guard.py's own load wait (_LOAD_WAIT_SECONDS, read from guard.py),
 # so a guard that still fails after that wait is a crash a user would see.
 TMO=""; command -v timeout >/dev/null 2>&1 && TMO="timeout 150"
 
 # The two files the install-set cases share: the probe that prints the INSTALL_IDs the guard loads, and
-# the guard payload, a plain `ls`. install-set.test.ps1 has the same probe (Get-LoadedId).
+# the guard payload, a plain `ls`.
 install_set_setup() {
   cat > "$work/loaded-ids.py" <<'EOF'
 import runpy, sys
@@ -3971,7 +4659,7 @@ EOF
 
 # A guard fixture at build $2 in clone folder $1: install.sh, the landed-dirs list, the install files, and
 # every hook module from this repo (testing/tracked_tree.sh), with a "# build $2" line appended to guard.py
-# and each guard_*.py. The rest stay unstamped. Mirrors New-Clone in install-set.test.ps1.
+# and each guard_*.py. The rest stay unstamped.
 make_guard_clone() {
   mkdir -p "$1/hooks"
   cp "$INSTALL_SH" "$1/install.sh"
@@ -4005,10 +4693,19 @@ guard_pause() {
     printf 'paused\n' >> "$SWAP_EVENTS"; sleep "$SWAP_PAUSE"; printf 'resumed\n' >> "$SWAP_EVENTS"
   fi
 }
+# steal_lock: with SWAP_STEAL_LOCK set to a lock path, the first shim call while that lock exists replaces the lock's
+# content with a foreign run's id, as a second run that broke a stale lock would. Once per events file.
+steal_lock() {
+  if [ -n "${SWAP_STEAL_LOCK:-}" ] && [ -e "$SWAP_STEAL_LOCK" ] && ! grep -q '^stole' "$SWAP_EVENTS"; then
+    printf '%s\n' "19990101000000777" > "$SWAP_STEAL_LOCK"
+    printf 'stole\n' >> "$SWAP_EVENTS"
+  fi
+}
 EOF
   cat > "$1/mv" <<EOF
 #!/bin/sh
 . "\$(dirname "\$0")/swap_common.sh"
+steal_lock
 dest=""; src=""
 for a in "\$@"; do src="\$dest"; dest="\$a"; done
 case "\$src" in
@@ -4038,6 +4735,7 @@ EOF
   cat > "$1/cp" <<EOF
 #!/bin/sh
 . "\$(dirname "\$0")/swap_common.sh"
+steal_lock
 dest=""
 for a in "\$@"; do dest="\$a"; done
 case "\$dest" in
@@ -4053,9 +4751,10 @@ EOF
 
 # One copy-mode install of clone $1 into config dir $2, logging guard landings to events file $3. $4,
 # when given, is the stall in seconds before the second guard landing. The caller sets $h (home) and
-# $swap_bin (the shim folder). Run it in the background to overlap two installs.
+# $swap_bin (the shim folder). Run it in the background to overlap two installs. TMPDIR is unset for the run: a fixture
+# under the temp folder would be skipped as a temp clone.
 run_cloud() {
-  ( cd "$1" && env HOME="$h" CLAUDE_CONFIG_DIR="$2" SWAP_EVENTS="$3" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" ${4:+SWAP_PAUSE="$4"} ${5:+SWAP_INSTALL_LOG="$5"} \
+  ( cd "$1" && env -u TMPDIR HOME="$h" CLAUDE_CONFIG_DIR="$2" SWAP_EVENTS="$3" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" ${4:+SWAP_PAUSE="$4"} ${5:+SWAP_INSTALL_LOG="$5"} \
       PATH="$swap_bin:$PATH" $TMO bash ./install.sh --cloud )
 }
 
@@ -4268,6 +4967,418 @@ lock1sh() {
   rm -rf "$h"
 }
 
+# ---- nested files: a file in a subfolder of a landed folder lands under the config folder, and a later install
+# removes it when main drops it, and leaves a person's own file or folder in that subfolder alone.
+
+# Local mode: the nested file is a link under the config folder that resolves to its content.
+nest_local1() {
+  name="nest_local1: a local install lands a file in a subfolder of a landed folder under the config folder"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_local1-checkout"
+  retired_checkout "$co" nest_local1
+  mkdir -p "$co/hooks/sub"
+  printf '#!/bin/sh\necho nested\n' > "$co/hooks/sub/nested_hook.sh"
+
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  content=$(cat "$cfg/hooks/sub/nested_hook.sh" 2>/dev/null)
+
+  if [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out"
+  elif [ "$content" != "$(printf '#!/bin/sh\necho nested')" ]; then
+    bad "$name" "hooks/sub/nested_hook.sh did not land under $cfg/hooks/sub, found [$content]"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# ---- installlog2: a run that times out on a live lock writes one install-log line naming the lock ----------
+# installlog1 covers a run that takes the lock. A run that waits out CLAUDE_SETTINGS_LOCK_WAIT on a lock another
+# run holds exits 1 with a stderr line only, so the install log shows no trace of it (decision install-hooks-whole).
+# The one line names the lock, and no start line is written: the run never took the lock.
+installlog2() {
+  name="installlog2: a run that times out on a live lock writes one install-log line naming the lock, and no start line"
+  h=$(new_home); cfg="$h/.claude-cfg"; clone="$work/installlog2-clone"
+  make_guard_clone "$clone" one
+  mkdir -p "$cfg"; printf '19990101000000777\n' > "$cfg/.claude-settings-install.lock"
+  out=$( cd "$clone" && env HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_LOCK_TOKEN= CLAUDE_SETTINGS_LOCK_WAIT=1 \
+      CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" $TMO bash ./install.sh --cloud 2>&1 )
+  rc=$?
+  log="$cfg/claude-settings-install.log"
+  lines=$(wc -l < "$log" 2>/dev/null | tr -d ' ')
+  if [ "$rc" -ne 1 ]; then bad "$name" "exit $rc, want 1: $out"
+  elif [ "$lines" != 1 ]; then bad "$name" "the install log holds [${lines:-no file}] lines, want one line naming the lock"
+  elif ! grep -q 'lock' "$log"; then bad "$name" "the one install-log line does not name the lock: $(cat "$log")"
+  elif grep -q 'install.sh: start' "$log"; then bad "$name" "a start line was written for a run that never took the lock: $(cat "$log")"
+  else ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# Cloud mode: the same file lands through the generation, as the other files of a landed folder do.
+nest_cloud1() {
+  name="nest_cloud1: a cloud install lands a file in a subfolder of a landed folder under the config folder"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_cloud1-checkout"
+  retired_checkout "$co" nest_cloud1
+  mkdir -p "$co/hooks/sub"
+  printf '#!/bin/sh\necho nested cloud\n' > "$co/hooks/sub/nested_hook.sh"
+
+  out=$(retired_run "$co" "$h" "$cfg" cloud); rc=$?
+  content=$(cat "$cfg/hooks/sub/nested_hook.sh" 2>/dev/null)
+
+  if [ $rc -ne 0 ]; then
+    bad "$name" "install.sh --cloud exited $rc: $out"
+  elif [ "$content" != "$(printf '#!/bin/sh\necho nested cloud')" ]; then
+    bad "$name" "hooks/sub/nested_hook.sh did not land under $cfg/hooks/sub, found [$content]"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# ---- lockrm1: a stale install lock that rm and mv both refuse does not hold the wait forever ----------------
+# A lock older than ten minutes is a dead run's and is broken. When the removal fails, the wait must still end: its
+# tries count down, and the run exits 1 with one line naming the lock. The shims refuse every rm or mv whose argument
+# is the lock path, and log each refusal, so no removal or rename can succeed. The fresh-lock run is the control: a
+# live run's lock is refused at once, as it is today.
+# lockrm1_run AGE: one cloud install against a lock aged AGE (fresh or old). Sets lr_ended (yes, or no when the
+# installer was still alive at the cap and was killed), lr_rc. The cap is 20 s: a run that ends takes about a second.
+lockrm1_run() {
+  printf '19990101000000777\n' > "$lockrm1_lock"
+  if [ "$1" = old ]; then touch -t 202001010000 "$lockrm1_lock"; fi
+  : > "$lockrm1_ev"
+  ( cd "$lockrm1_clone" && exec env HOME="$lockrm1_h" CLAUDE_CONFIG_DIR="$lockrm1_cfg" CLAUDE_SETTINGS_LOCK_TOKEN= CLAUDE_SETTINGS_LOCK_WAIT=1 \
+      CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" PATH="$lockrm1_shim:$PATH" bash ./install.sh --cloud ) > "$lockrm1_out" 2>&1 &
+  lr_pid=$!
+  lr_n=0
+  while kill -0 "$lr_pid" 2>/dev/null && [ "$lr_n" -lt 400 ]; do lr_n=$((lr_n + 1)); sleep 0.05; done
+  lr_ended=yes
+  if kill -0 "$lr_pid" 2>/dev/null; then lr_ended=no; kill "$lr_pid" 2>/dev/null; fi
+  wait "$lr_pid" 2>/dev/null; lr_rc=$?
+}
+
+lockrm1() {
+  name="lockrm1: a stale install lock that rm and mv both refuse ends the wait within 20 s, exits 1, and prints one line naming the lock"
+  lockrm1_h=$(new_home); lockrm1_cfg="$lockrm1_h/.claude-cfg"; lockrm1_shim="$work/lockrm1-bin"
+  lockrm1_ev="$work/lockrm1-ev"; lockrm1_out="$work/lockrm1-run"
+  lockrm1_clone="$work/lockrm1-clone"; lockrm1_lock="$lockrm1_cfg/.claude-settings-install.lock"
+  mkdir -p "$lockrm1_shim" "$lockrm1_cfg"; : > "$lockrm1_ev"
+  make_guard_clone "$lockrm1_clone" A
+  real_rm=$(command -v rm); real_mv=$(command -v mv)
+  for tool in rm mv; do
+    case "$tool" in rm) real="$real_rm" ;; *) real="$real_mv" ;; esac
+    cat > "$lockrm1_shim/$tool" <<EOF
+#!/bin/sh
+for a in "\$@"; do
+  if [ "\$a" = "$lockrm1_lock" ]; then printf 'refused $tool\n' >> "$lockrm1_ev"; echo "$tool: refused for the test" >&2; exit 1; fi
+done
+exec "$real" "\$@"
+EOF
+    chmod +x "$lockrm1_shim/$tool"
+  done
+
+  lockrm1_run fresh
+  fresh_ended=$lr_ended; fresh_rc=$lr_rc; fresh_lines=$(grep -c 'lock' "$lockrm1_out"); fresh_out=$(cat "$lockrm1_out")
+  lockrm1_run old
+  refusals=$(grep -c '^refused' "$lockrm1_ev")
+
+  if [ "$fresh_ended" != yes ] || [ "$fresh_rc" -ne 1 ] || [ "$fresh_lines" != 1 ]; then
+    bad "$name" "precondition: a fresh lock held by another run ends the wait with exit 1 and one line naming the lock (ended $fresh_ended, exit $fresh_rc, $fresh_lines lock lines): $fresh_out"
+  elif [ "$lr_ended" = no ]; then
+    bad "$name" "the installer spun past 20 s on a stale lock that rm and mv both refused: the wait does not count its tries when the removal fails"
+  elif [ "$lr_rc" -eq 0 ]; then bad "$name" "exit 0 on a stale lock that could not be removed: $(cat "$lockrm1_out")"
+  elif [ "$refusals" -lt 1 ]; then bad "$name" "precondition: no rm or mv was refused on the lock, so the case proves nothing"
+  elif [ "$(grep -c 'lock' "$lockrm1_out")" != 1 ]; then
+    bad "$name" "want one line naming the lock, got $(grep -c 'lock' "$lockrm1_out"): $(cat "$lockrm1_out")"
+  else ok "$name"
+  fi
+  rm -rf "$lockrm1_h"
+}
+
+# ---- locktrap1: the exit trap of a run leaves a lock that a second run took over -----------------------------
+# The lock file is one run's. When a second run breaks a stale lock and takes it, the first run's exit must not remove
+# the second run's lock. The swap shims take the lock over on the first guard write (SWAP_STEAL_LOCK, steal_lock),
+# with no pause and no second install, so the result does not depend on timing.
+locktrap1() {
+  name="locktrap1: an install whose lock a second run takes over leaves that lock in place at its exit"
+  h=$(new_home); cfg="$h/.claude-cfg"; swap_bin="$work/locktrap1-bin"
+  make_swap_bin "$swap_bin"
+  clone="$work/locktrap1-clone"; make_guard_clone "$clone" one
+  ev="$work/locktrap1-ev"; : > "$ev"
+  lock="$cfg/.claude-settings-install.lock"; log="$cfg/claude-settings-install.log"
+  ( cd "$clone" && env HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_LOCK_TOKEN= SWAP_EVENTS="$ev" SWAP_STEAL_LOCK="$lock" SWAP_INSTALL_LOG="$log" \
+      CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" PATH="$swap_bin:$PATH" $TMO bash ./install.sh --cloud ) > "$work/locktrap1-run" 2>&1
+  rc=$?
+  first=$(head -n 1 "$lock" 2>/dev/null)
+
+  if [ "$rc" -ne 0 ]; then bad "$name" "install exit $rc: $(tail -n 3 "$work/locktrap1-run")"
+  elif ! grep -q '^stole' "$ev"; then bad "$name" "precondition: no second run took the lock over, so the case proves nothing"
+  elif [ ! -e "$lock" ]; then bad "$name" "the exit trap removed the lock a second run holds"
+  elif [ "$first" != "19990101000000777" ]; then bad "$name" "the lock holds [$first] after the exit, want the second run's id 19990101000000777"
+  else ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# Local mode prune. The link in the config folder stands for the one an earlier install made to the file; a build
+# that lands subfolders records it in its own run, so the seed does not decide the verdict. A person's own file and
+# a person's own folder sit beside it, and both must survive the second install.
+nest_prune_local1() {
+  name="nest_prune_local1: a local install removes a dropped file of a subfolder of a landed folder, leaves a person's own file and folder there, and does not prune through a person's folder link"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_prune_local1-checkout"
+  retired_checkout "$co" nest_prune_local1
+  mkdir -p "$co/hooks/sub" "$co/hooks/linked" "$cfg/hooks/sub/mine"
+  printf '#!/bin/sh\necho gone\n' > "$co/hooks/sub/gone_hook.sh"
+  printf '#!/bin/sh\necho linked gone\n' > "$co/hooks/linked/gone2"
+  ln -sfn "$co/hooks/sub/gone_hook.sh" "$cfg/hooks/sub/gone_hook.sh"
+  printf 'a person wrote this\n' > "$cfg/hooks/sub/manual.sh"
+  printf 'a person wrote this too\n' > "$cfg/hooks/sub/mine/notes.txt"
+
+  out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
+  # The person moves the folder the first install made for hooks/linked to their own, and links hooks/linked to it.
+  mv "$cfg/hooks/linked" "$h/linked_elsewhere"; ln -s "$h/linked_elsewhere" "$cfg/hooks/linked"
+  rm -f "$co/hooks/sub/gone_hook.sh" "$co/hooks/linked/gone2"
+  out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
+
+  if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+    bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
+  elif [ -e "$cfg/hooks/sub/gone_hook.sh" ] || [ -L "$cfg/hooks/sub/gone_hook.sh" ]; then
+    bad "$name" "stale entry $cfg/hooks/sub/gone_hook.sh survived the second install"
+  elif [ ! -f "$cfg/hooks/sub/manual.sh" ] || [ -L "$cfg/hooks/sub/manual.sh" ] \
+       || [ "$(cat "$cfg/hooks/sub/manual.sh")" != "a person wrote this" ]; then
+    bad "$name" "a person's own file in hooks/sub was removed or changed"
+  elif [ ! -f "$cfg/hooks/sub/mine/notes.txt" ] || [ "$(cat "$cfg/hooks/sub/mine/notes.txt")" != "a person wrote this too" ]; then
+    bad "$name" "a person's own folder in hooks/sub was removed or changed"
+  elif ! printf '%s\n' "$out2" | grep -q 'hooks/linked is not a folder the install made; main no longer ships hooks/linked/gone2'; then
+    bad "$name" "the prune through a person's folder link printed no refusal line: $out2"
+  elif [ ! -e "$h/linked_elsewhere/gone2" ] && [ ! -L "$h/linked_elsewhere/gone2" ]; then
+    bad "$name" "the file behind a person's folder link was removed by the prune"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# Cloud mode prune: the same claim through the generation. The seed is the same stand-in as in nest_prune_local1.
+nest_prune_cloud1() {
+  name="nest_prune_cloud1: a cloud install removes a dropped file of a subfolder of a landed folder, leaves a person's own file and folder there, and does not prune through a person's folder link"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_prune_cloud1-checkout"
+  retired_checkout "$co" nest_prune_cloud1
+  mkdir -p "$co/hooks/sub" "$co/hooks/linked" "$cfg/hooks/sub/mine"
+  printf '#!/bin/sh\necho gone cloud\n' > "$co/hooks/sub/gone_hook.sh"
+  printf '#!/bin/sh\necho linked gone\n' > "$co/hooks/linked/gone2"
+  ln -sfn "$co/hooks/sub/gone_hook.sh" "$cfg/hooks/sub/gone_hook.sh"
+  printf 'a person wrote this\n' > "$cfg/hooks/sub/manual.sh"
+  printf 'a person wrote this too\n' > "$cfg/hooks/sub/mine/notes.txt"
+
+  out1=$(retired_run "$co" "$h" "$cfg" cloud); rc1=$?
+  # The person moves the folder the first install made for hooks/linked to their own, and links hooks/linked to it.
+  mv "$cfg/hooks/linked" "$h/linked_elsewhere"; ln -s "$h/linked_elsewhere" "$cfg/hooks/linked"
+  rm -f "$co/hooks/sub/gone_hook.sh" "$co/hooks/linked/gone2"
+  out2=$(retired_run "$co" "$h" "$cfg" cloud); rc2=$?
+
+  if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+    bad "$name" "install.sh --cloud exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
+  elif [ -e "$cfg/hooks/sub/gone_hook.sh" ] || [ -L "$cfg/hooks/sub/gone_hook.sh" ]; then
+    bad "$name" "stale entry $cfg/hooks/sub/gone_hook.sh survived the second cloud install"
+  elif [ ! -f "$cfg/hooks/sub/manual.sh" ] || [ -L "$cfg/hooks/sub/manual.sh" ] \
+       || [ "$(cat "$cfg/hooks/sub/manual.sh")" != "a person wrote this" ]; then
+    bad "$name" "a person's own file in hooks/sub was removed or changed"
+  elif [ ! -f "$cfg/hooks/sub/mine/notes.txt" ] || [ "$(cat "$cfg/hooks/sub/mine/notes.txt")" != "a person wrote this too" ]; then
+    bad "$name" "a person's own folder in hooks/sub was removed or changed"
+  elif ! printf '%s\n' "$out2" | grep -q 'hooks/linked is not a folder the install made; main no longer ships hooks/linked/gone2'; then
+    bad "$name" "the prune through a person's folder link printed no refusal line: $out2"
+  elif [ ! -e "$h/linked_elsewhere/gone2" ] && [ ! -L "$h/linked_elsewhere/gone2" ]; then
+    bad "$name" "the file behind a person's folder link was removed by the cloud prune"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# ---- refused landings: a person's blocker on the way to a file main ships under a subfolder of a landed folder ----
+# install.sh refuses such a landing and prints a line that names the blocker. Each case builds one blocker and runs
+# local or cloud ($1 is the mode). The refusal line is asserted with the disk state: a mutant that lands or removes past
+# the blocker can leave the disk looking right, and only the missing line shows the refusal did not run.
+NEST_REFUSED="a link or a file of yours sits where a folder under hooks lands"
+
+# A person's regular file sits where main's subfolder hooks/sub lands. The landing is refused and the file is kept.
+nest_file_way() {
+  name="nest_file_way_$1: a $1 install refuses to land a file of main's under a subfolder that is a file of the person's, and keeps that file"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_file_way_$1-checkout"
+  retired_checkout "$co" "nest_file_way_$1"
+  mkdir -p "$co/hooks/sub"
+  printf '#!/bin/sh\necho nested\n' > "$co/hooks/sub/nested_hook.sh"
+  mkdir -p "$cfg/hooks"
+  printf 'a person wrote this\n' > "$cfg/hooks/sub"
+
+  out=$(retired_run "$co" "$h" "$cfg" "$1"); rc=$?
+  if ! printf '%s\n' "$out" | grep -q "hooks/sub: $NEST_REFUSED"; then
+    bad "$name" "the refusal line for hooks/sub did not print (rc=$rc): $out"
+  elif [ -L "$cfg/hooks/sub" ] || [ ! -f "$cfg/hooks/sub" ] || [ "$(cat "$cfg/hooks/sub")" != "a person wrote this" ]; then
+    bad "$name" "the person's file at hooks/sub was removed or changed"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+nest_file_way_local() { nest_file_way local; }
+nest_file_way_cloud() { nest_file_way cloud; }
+
+# A person's folder link sits where main's subfolder hooks/sub lands, and main still ships hooks/sub/nested_hook.sh. The
+# landing is refused: the link stays as it was, and the folder it points at gets no file.
+nest_link_way() {
+  name="nest_link_way_$1: a $1 install refuses to land through a person's folder link under a landed folder, and leaves the link and its folder as they were"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_link_way_$1-checkout"
+  retired_checkout "$co" "nest_link_way_$1"
+  mkdir -p "$co/hooks/sub"
+  printf '#!/bin/sh\necho nested\n' > "$co/hooks/sub/nested_hook.sh"
+  mkdir -p "$cfg/hooks" "$h/elsewhere"
+  printf 'a person wrote this\n' > "$h/elsewhere/manual.sh"
+  ln -s "$h/elsewhere" "$cfg/hooks/sub"
+
+  out=$(retired_run "$co" "$h" "$cfg" "$1"); rc=$?
+  if ! printf '%s\n' "$out" | grep -q "hooks/sub: $NEST_REFUSED"; then
+    bad "$name" "the refusal line for hooks/sub did not print (rc=$rc): $out"
+  elif [ ! -L "$cfg/hooks/sub" ] || [ "$(readlink "$cfg/hooks/sub")" != "$h/elsewhere" ]; then
+    bad "$name" "the person's link at hooks/sub was removed or re-pointed"
+  elif [ -e "$h/elsewhere/nested_hook.sh" ] || [ -L "$h/elsewhere/nested_hook.sh" ]; then
+    bad "$name" "a file of main's landed in the folder the person's link points at"
+  elif [ "$(cat "$h/elsewhere/manual.sh")" != "a person wrote this" ]; then
+    bad "$name" "the person's file in the folder the link points at was changed"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+nest_link_way_local() { nest_link_way local; }
+nest_link_way_cloud() { nest_link_way cloud; }
+
+# A person's folder link sits two levels under the landed folder, at hooks/sub/mine, and main ships hooks/sub/mine/nested.sh.
+# The walk up the path must stop at that link, not only at the first folder under hooks/.
+nest_link_deep() {
+  name="nest_link_deep_$1: a $1 install refuses to land through a person's link at a nested folder, and writes nothing into the folder it points at"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_link_deep_$1-checkout"
+  retired_checkout "$co" "nest_link_deep_$1"
+  mkdir -p "$co/hooks/sub/mine"
+  printf '#!/bin/sh\necho deep\n' > "$co/hooks/sub/mine/nested.sh"
+  mkdir -p "$cfg/hooks/sub" "$h/elsewhere"
+  printf 'a person wrote this\n' > "$h/elsewhere/manual.sh"
+  ln -s "$h/elsewhere" "$cfg/hooks/sub/mine"
+
+  out=$(retired_run "$co" "$h" "$cfg" "$1"); rc=$?
+  if ! printf '%s\n' "$out" | grep -q "hooks/sub/mine: $NEST_REFUSED"; then
+    bad "$name" "the refusal line for hooks/sub/mine did not print (rc=$rc): $out"
+  elif [ ! -L "$cfg/hooks/sub/mine" ] || [ "$(readlink "$cfg/hooks/sub/mine")" != "$h/elsewhere" ]; then
+    bad "$name" "the person's link at hooks/sub/mine was removed or re-pointed"
+  elif [ -e "$h/elsewhere/nested.sh" ] || [ -L "$h/elsewhere/nested.sh" ]; then
+    bad "$name" "a file of main's landed in the folder the person's link at hooks/sub/mine points at"
+  elif [ "$(cat "$h/elsewhere/manual.sh")" != "a person wrote this" ]; then
+    bad "$name" "the person's file in the folder the link points at was changed"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+nest_link_deep_local() { nest_link_deep local; }
+nest_link_deep_cloud() { nest_link_deep cloud; }
+
+# main turns hooks/sub from a file into a folder. The first install landed hooks/sub as a link the installer made, and the
+# manifest records that link as its own. The next install takes that link out (nest_open accepts a link the manifest
+# records) and lands hooks/sub/nested_hook.sh in a real folder. The refusal of a link the manifest does not record is in
+# nest_link_way_local.
+nest_own_link_local() {
+  name="nest_own_link_local: a local install takes out its own recorded link where main turned a file into a folder, and lands the file in that folder"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_own_link_local-checkout"
+  retired_checkout "$co" nest_own_link_local
+  printf '#!/bin/sh\necho was a file\n' > "$co/hooks/sub"
+  retired_commit "$co" "hooks/sub is a file"
+
+  out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
+  if [ $rc1 -ne 0 ] || [ ! -L "$cfg/hooks/sub" ]; then
+    bad "$name" "run 1 did not land hooks/sub as a link (rc=$rc1): $out1"
+  else
+    rm -f "$co/hooks/sub"; mkdir -p "$co/hooks/sub"
+    printf '#!/bin/sh\necho nested\n' > "$co/hooks/sub/nested_hook.sh"
+    retired_commit "$co" "hooks/sub is a folder"
+    out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
+    content=$(cat "$cfg/hooks/sub/nested_hook.sh" 2>/dev/null)
+    if [ $rc2 -ne 0 ]; then
+      bad "$name" "install.sh exited $rc2 on run 2: $out2"
+    elif printf '%s\n' "$out2" | grep -q "$NEST_REFUSED"; then
+      bad "$name" "run 2 refused the landing at the installer's own link: $out2"
+    elif [ -L "$cfg/hooks/sub" ] || [ ! -d "$cfg/hooks/sub" ]; then
+      bad "$name" "hooks/sub is still a link, or is not a folder, after run 2"
+    elif [ "$content" != "$(printf '#!/bin/sh\necho nested')" ]; then
+      bad "$name" "hooks/sub/nested_hook.sh did not land in the folder, found [$content]"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- stalelock1: a lock older than ten minutes is broken by mv, and the run takes it under its own id ----------
+# lockrm1 and installlog2 refuse the break, and locktrap1 has a second run take the lock. This case has no shim on PATH,
+# so the break succeeds. The lock is sampled while the run is alive: it must hold the run's id (the id the install log's
+# start line names) at some sample, then be gone at exit, with no .stale file left.
+stalelock1() {
+  name="stalelock1: a lock older than 10 minutes is broken and the run takes it: exit 0, the lock holds the run's id while it runs, no .stale file is left, the lock is gone at exit"
+  h=$(new_home); cfg="$h/.claude-cfg"; clone="$work/stalelock1-clone"
+  make_guard_clone "$clone" one
+  mkdir -p "$cfg"; lock="$cfg/.claude-settings-install.lock"; log="$cfg/claude-settings-install.log"
+  samples="$work/stalelock1-samples"; run_out="$work/stalelock1-run"
+  printf '19990101000000777\n' > "$lock"; touch -t 202001010000 "$lock"
+  if [ -z "$(find "$lock" -mmin +10 2>/dev/null)" ]; then bad "$name" "precondition: the lock is not older than 10 minutes, so the run breaks nothing"; rm -rf "$h"; return; fi
+  : > "$samples"
+  ( cd "$clone" && exec env HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_LOCK_TOKEN= CLAUDE_SETTINGS_LOCK_WAIT=1 \
+      CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" $TMO bash ./install.sh --cloud ) > "$run_out" 2>&1 &
+  pid=$!
+  # Samples the lock while the run is alive, one line per change, bounded at 200 s (the run's own cap is 150 s).
+  n=0; last=""
+  while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 4000 ]; do
+    n=$((n + 1))
+    if IFS= read -r held < "$lock" 2>/dev/null && [ "$held" != "$last" ]; then
+      printf '%s\n' "$held" >> "$samples"; last=$held
+    fi
+    sleep 0.05
+  done
+  ended=yes
+  if kill -0 "$pid" 2>/dev/null; then ended=no; kill "$pid" 2>/dev/null; fi
+  wait "$pid" 2>/dev/null; rc=$?
+  run_id=$(sed -n 's/.*install\.sh: start id=\([^ ]*\).*/\1/p' "$log" 2>/dev/null | head -n 1)
+  stale=$(find "$cfg" -name '*.stale.*' 2>/dev/null)
+
+  if [ "$ended" = no ]; then bad "$name" "the install was still running at the sampling cap and was killed: $(tail -n 3 "$run_out")"
+  elif [ "$rc" -ne 0 ]; then bad "$name" "install exit $rc, want 0: $(tail -n 3 "$run_out")"
+  elif [ -z "$run_id" ]; then bad "$name" "no start line names the run's id, so the case proves nothing: $(cat "$log" 2>/dev/null)"
+  elif ! grep -qx "$run_id" "$samples"; then bad "$name" "the lock never held the run's id [$run_id] while the run was alive; samples: $(paste -sd' ' "$samples")"
+  elif [ -n "$stale" ]; then bad "$name" "a .stale file is left behind: $stale"
+  elif [ -e "$lock" ]; then bad "$name" "the lock is still there after the run: $(cat "$lock")"
+  else ok "$name"
+  fi
+  rm -rf "$h"
+}
+
 # ---- putfile_nogap1: a refresh keeps every landed hook name present through a stall, and renames none over its old file ----
 # Decision install-hooks-whole: a refresh links each landed name through .cs-current and never writes a link for a name
 # that already has one, so the only rename over a live name is the switch of .cs-current. Install 2 is stalled while it
@@ -4276,7 +5387,6 @@ lock1sh() {
 # per-file layout logged one per hook.
 putfile_nogap1() {
   name="putfile_nogap1: a refresh keeps every landed hook name present through a stall, and renames no hook over its old file: the switch of .cs-current is the one rename"
-  exempt=$(nested_no_landing) || { bad "$name" "lint/check_landed_dirs.py: NESTED_NEEDS_NO_LANDING could not be read"; return; }
   h=$(new_home); cfg="$h/.claude-cfg"; swap_bin="$work/putfile_nogap1-bin"
   make_swap_bin "$swap_bin"
   one="$work/putfile_nogap1-one"; two="$work/putfile_nogap1-two"
@@ -4286,9 +5396,9 @@ putfile_nogap1() {
   printf '# plain hook two, longer\n' > "$two/hooks/notify.sh"
   ev1="$work/putfile_nogap1-ev1"; ev2="$work/putfile_nogap1-ev2"; : > "$ev1"; : > "$ev2"
   run_cloud "$one" "$cfg" "$ev1" > "$work/putfile_nogap1-run1" 2>&1; rc1=$?
-  # A folder in NESTED_NEEDS_NO_LANDING is not a landed hook name, so it is left out of the names every check reads.
+  # A landed hook name is a file directly in hooks/. A subfolder is not a name, so it is left out of the names every check reads.
   all_names=$(ls "$two/hooks"); names=""
-  for f in $all_names; do in_list "hooks/$f" "$exempt" || names="$names $f"; done
+  for f in $all_names; do [ -f "$two/hooks/$f" ] && names="$names $f"; done
   missing1=""; for f in $names; do [ -e "$cfg/hooks/$f" ] || missing1="$missing1 $f"; done
   run_cloud "$two" "$cfg" "$ev2" 4 > "$work/putfile_nogap1-run2" 2>&1 &
   p2=$!
@@ -4420,19 +5530,23 @@ logoffset1() {
 # pinlive1: a -live worktree on a lane branch is refused. pinlive2: a -live worktree detached at a
 # commit that is not main is refused. pinned_wt1 keeps the other side: detached at main passes.
 
-# pinlive_check NAME RC OUT CFG HOME PTR SNAP: a refusal exits non-zero, leaves the pointer and the
-# config dir listing unchanged, and writes nothing into the fake HOME.
+# pinlive_check NAME RC OUT CFG HOME PTR SNAP: a refusal exits non-zero, leaves the pointer and the config dir listing
+# unchanged apart from the install log, and writes nothing into the fake HOME. The install log holds exactly one line,
+# and that line names the pin (decision install-hooks-whole: a refusal is logged). SNAP is the listing without the log.
 pinlive_check() {
   why=""
   [ "$2" -ne 0 ] || why="$why exit 0, want non-zero;"
   [ "$(cat "$4/CLAUDE.md" 2>/dev/null)" = "$6" ] || why="$why pointer changed to [$(cat "$4/CLAUDE.md" 2>/dev/null)];"
-  [ "$(find "$4" | sort)" = "$7" ] || why="$why config dir changed;"
+  [ "$(find "$4" ! -name claude-settings-install.log | sort)" = "$7" ] || why="$why config dir changed;"
   [ -z "$(home_entries "$5")" ] || why="$why fake HOME was written;"
+  pl_lines=$(wc -l < "$4/claude-settings-install.log" 2>/dev/null | tr -d ' ')
+  [ "$pl_lines" = 1 ] || why="$why install log holds [${pl_lines:-no file}] lines, want one;"
+  grep -q 'not detached' "$4/claude-settings-install.log" 2>/dev/null || why="$why no install-log line names the pin;"
   if [ -z "$why" ]; then ok "$1"; else bad "$1" "$why output: $3"; fi
 }
 
 pinlive1() {
-  name="pinlive1: install.sh run from <clone>-live on a lane branch is refused and writes nothing"
+  name="pinlive1: install.sh run from <clone>-live on a lane branch is refused and writes nothing but one install-log line naming the pin"
   co="$work/pinlive1-main"; pin="$work/pinlive1-main-live"; cfg="$work/pinlive1-cfg"
   h=$(new_home)
   make_checkout "$co" "# pinlive1 main"
@@ -4445,7 +5559,7 @@ pinlive1() {
   cp "$INSTALL_SH" "$pin/install.sh"
   for sub in $(landed_dirs); do mkdir -p "$pin/$sub"; done
   seed_pointer "$cfg" "$co"
-  ptr=$(cat "$cfg/CLAUDE.md"); snap=$(find "$cfg" | sort)
+  ptr=$(cat "$cfg/CLAUDE.md"); snap=$(find "$cfg" ! -name claude-settings-install.log | sort)
   out=$(cd "$pin" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
   rc=$?
   pinlive_check "$name" "$rc" "$out" "$cfg" "$h" "$ptr" "$snap"
@@ -4453,7 +5567,7 @@ pinlive1() {
 }
 
 pinlive2() {
-  name="pinlive2: install.sh run from <clone>-live detached at a commit that is not main is refused and writes nothing"
+  name="pinlive2: install.sh run from <clone>-live detached at a commit that is not main is refused and writes nothing but one install-log line naming the pin"
   co="$work/pinlive2-main"; pin="$work/pinlive2-main-live"; cfg="$work/pinlive2-cfg"
   h=$(new_home)
   make_checkout "$co" "# pinlive2 main"
@@ -4471,7 +5585,7 @@ pinlive2() {
   cp "$INSTALL_SH" "$pin/install.sh"
   for sub in $(landed_dirs); do mkdir -p "$pin/$sub"; done
   seed_pointer "$cfg" "$co"
-  ptr=$(cat "$cfg/CLAUDE.md"); snap=$(find "$cfg" | sort)
+  ptr=$(cat "$cfg/CLAUDE.md"); snap=$(find "$cfg" ! -name claude-settings-install.log | sort)
   out=$(cd "$pin" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
   rc=$?
   pinlive_check "$name" "$rc" "$out" "$cfg" "$h" "$ptr" "$snap"
@@ -4667,7 +5781,7 @@ s12() { printf '%.12s' "$1"; }
 # (the pin's HEAD after) and mr_path_after (the link's resolved path after). Returns 1 with mr_msg when the fixture
 # or SETUP failed.
 merge_run() {
-  mr_msg=""
+  mr_msg=""; mr_extra_bin=""; mr_remote=true
   if ! live_pin_fixture "$1" install; then mr_msg="$lp_msg"; return 1; fi
   mr_co="$lp_co"; mr_link="$lp_link"; mr_origin="$lp_origin"
   case "$2" in
@@ -4684,6 +5798,32 @@ merge_run() {
       mr_lane_head=$(git -C "$mr_co" rev-parse HEAD 2>/dev/null)
       mr_lane_status=$(git -C "$mr_co" status --porcelain 2>/dev/null)
       ;;
+    race)
+      # origin's stable at the pin's commit (the clone's main), so the helper pins that commit. c2 is a commit on top
+      # of it; the git shim below moves the clone's origin/stable to c2 at the install's first git call under the lock
+      # token, which is after the helper's pin move (mergepin6).
+      mr_race_c0=$(git -C "$mr_co" rev-parse --verify -q refs/heads/main)
+      git -C "$lp_bare" update-ref refs/heads/stable "$mr_race_c0" \
+        && mr_race_c2=$(git -C "$mr_co" commit-tree "$mr_race_c0^{tree}" -p "$mr_race_c0" -m "origin's stable moves") \
+        && [ -n "$mr_race_c2" ] \
+        || { mr_msg="cannot set up origin's stable"; return 1; }
+      mr_race_real_git=$(command -v git)
+      mr_race_bin="$work/$1-racebin"; mr_race_flag="$work/$1-race-moved"
+      mkdir -p "$mr_race_bin"
+      cat > "$mr_race_bin/git" <<EOF
+#!/bin/sh
+if [ -n "\${CLAUDE_SETTINGS_LOCK_TOKEN:-}" ] && [ ! -e "$mr_race_flag" ]; then
+  : > "$mr_race_flag"
+  "$mr_race_real_git" -C "$mr_co" update-ref refs/remotes/origin/stable "$mr_race_c2"
+fi
+exec "$mr_race_real_git" "\$@"
+EOF
+      chmod +x "$mr_race_bin/git"
+      mr_extra_bin="$mr_race_bin"
+      # A local install: install.sh takes the pin as its source only when it is not cloud or the clone is outside a temp
+      # folder, and a cloud run under the temp root (this fixture) takes no pin, so the pin check the race needs never runs.
+      mr_remote=
+      ;;
     *) mr_msg="unknown setup $2"; return 1 ;;
   esac
   mr_want=$(git -C "$mr_co" rev-parse --verify -q refs/heads/main)
@@ -4691,7 +5831,7 @@ merge_run() {
   mr_path_before=$(realpwd "$mr_link")
   h=$(new_home); write_redirect "$h" "$lp_bare"
   cfg="$work/$1-cfg"; mr_cfg="$cfg"; stub_bin="$work/$1-bin"; make_curl_stub "$stub_bin"
-  mr_out=$(cd "$mr_co" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_REMOTE=true \
+  mr_out=$(cd "$mr_co" && env -i "$REG_STUB_ENV" PATH="${mr_extra_bin:+$mr_extra_bin:}$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_REMOTE="$mr_remote" \
         GIT_CEILING_DIRECTORIES="$work" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         bash ./merge/install_from_main.sh 2>&1)
   mr_rc=$?
@@ -4778,7 +5918,9 @@ mergepin4() {
     bad "$name" "fixture: main has no probe hook"; return
   fi
   if ! merge_run_check "$name"; then return; fi
-  if ! cmp -s "$mr_cfg/hooks/probe_hook.sh" "$work/mergepin4-main-hook"; then
+  # The clone's working copy holds CRLF under this machine's autocrlf; the blob is LF. The install copies the working copy,
+  # so its CRs are dropped before the compare, as winlink_force1 does.
+  if ! tr -d '\r' < "$mr_cfg/hooks/probe_hook.sh" 2>/dev/null | cmp -s - "$work/mergepin4-main-hook"; then
     bad "$name" "the installed hook is [$(cat "$mr_cfg/hooks/probe_hook.sh" 2>/dev/null)], want main's copy"; return
   fi
   if [ "$(git -C "$mr_co" symbolic-ref -q --short HEAD 2>/dev/null)" != lane ]; then
@@ -4818,6 +5960,22 @@ mergepin5() {
   elif [ -z "$src" ]; then bad "$name" "no found-checkout line, so no candidate became the source: $out"
   elif [ "$(normalize_path "$src")" != "$(normalize_path "$cwd_co")" ]; then
     bad "$name" "the source is [$src], want the cwd checkout [$cwd_co]"
+  else ok "$name"; fi
+}
+
+# mergepin6: origin/stable moves after the helper has pinned it. The helper pins origin's stable, then runs install.sh
+# under the lock token; the install reads origin/stable again at its own pin check. A fetch between the two moves that
+# commit and refuses a good pin (install-stable-move-race). With the token, the install takes the pin the helper passed:
+# it does not refuse, exits 0, and leaves the pin at the commit the helper made. merge_run's race setup moves the stable
+# ref from inside the install (the git shim), once, at the install's first git call under the token.
+mergepin6() {
+  name="mergepin6: origin/stable moves after the helper pins it: the install under the lock token exits 0, does not refuse the pin, and the pin stays put"
+  if ! merge_run mergepin6 race; then bad "$name" "fixture: $mr_msg"; return; fi
+  if [ ! -e "$mr_race_flag" ]; then bad "$name" "precondition: origin/stable was not moved during the install, so the case proves nothing: $mr_out"; return; fi
+  if printf '%s\n' "$mr_out" | grep -q 'is not detached at'; then bad "$name" "install.sh refused the pin after origin/stable moved: $mr_out"; return; fi
+  merge_run_check "$name" || return
+  if [ "$mr_head_after" != "$mr_want" ]; then
+    bad "$name" "the pin is at ${mr_head_after:-nothing} after the run, want the commit the helper pinned, $(s12 "$mr_want")"
   else ok "$name"; fi
 }
 
@@ -4882,7 +6040,7 @@ guardset3() {
 # at load, guard_stream.py imports merge_options.py. The modules come from the imports of guard.py and of each
 # guard_*.py outside a try block, at module level or in a def body (a def body runs on each call), read
 # with the Python parser, so a new import needs no edit here. The try-block imports are guardset5's.
-# The check reads the manifest's entries only, never its comments. install.sh, install.ps1 and ci-scope.sh read the
+# The check reads the manifest's entries only, never its comments. install.sh and ci-scope.sh read the
 # manifest and hold no list of their own (lint/check_guardset_lists.py checks that).
 guard_set_modules() {  # $1 "try" prints each flat module a guard file imports in a try block; "closure" prints each flat module the guard reaches through any import, at any depth, transitively; else outside one. One per line
   python3 -I - "$REPO_ROOT" "${1:-outside}" <<'PY'
@@ -5140,7 +6298,7 @@ guardset12() {
 
 # A manifest with no entry leaves the guard set unwritten and the run failed (decision install-hooks-whole: the set lands whole).
 # The set's files are guard.py's imports, so a set built from no entry would land a guard that cannot import. A manifest that is
-# missing is not pinned here: fixtures that write a guard.py by hand (install-no-gap.test.ps1) carry none.
+# missing is not pinned here: fixtures that write a guard.py by hand carry none.
 guardset_refused() {  # $1 the case id, $2 its name, $3 the prep, $4 what the manifest is
   name=$2
   guardset_install "$1" "$3"
@@ -5234,8 +6392,8 @@ win_msys_keep1() { win_sh_case win_msys_keep1 MINGW64_NT-10.0-26200 foo "foo win
 win_msys_once1() { win_sh_case win_msys_once1 MINGW64_NT-10.0-26200 winsymlinks:nativestrict; }
 
 # ---- win_bin1: under a Windows uname a local install lands no bin/rm, and lands every other bin file ---------------
-# Migration step 2b of decision install-sh-stays-off-windows: install.sh skips bin/rm on Windows, as install.ps1 does
-# today (the rm shim). The fixture is the repo's whole bin/ folder, so "every other bin file" is the real list. The decoy
+# Migration step 2b of decision install-sh-stays-off-windows: install.sh skips bin/rm on Windows (the rm shim).
+# The fixture is the repo's whole bin/ folder, so "every other bin file" is the real list. The decoy
 # rm-old has an rm name, so a skip that matches a prefix goes red.
 
 # win_bin_run ROOT UNAME: a checkout at ROOT with the repo's bin/ folder, and a local install under a stub uname UNAME into
@@ -5297,7 +6455,7 @@ win_bin1() {
 # ---- winpath_*: a local install under a Windows uname puts <CLAUDE_DIR>/bin on the user PATH through reg.exe, and
 # writes no rc-file PATH line. Migration step 3 of decision install-sh-stays-off-windows, pick 1. The check is the
 # stub's own record: the reg.exe argv (tab-separated, one line per call) and the value it holds. The rows are
-# install.test.ps1's PATH cases (Join-BinPath, Set-UserBinPath), run as installs.
+# the old PowerShell PATH cases, run as installs.
 
 # win_fixture NAME: a local checkout with the repo's bin/ folder, a fresh HOME, and a Windows stub dir (uname MINGW64).
 # Sets wr_co, wr_h, wr_cfg, wr_bin, wr_key, wr_envkey (empty: no override), wr_bin_form (the bin dir as cygpath -w
@@ -5826,8 +6984,9 @@ home_entries() { find "$1" -mindepth 1 ! -path "$1/.gitconfig" 2>/dev/null; }
 # stub folder $3, and the ref $4. Not given or empty means main, the recovery ref, so each case that
 # checks clone mechanics names the ref it tests. The default ref (no CLAUDE_SETTINGS_REF) is stable: caseK12.
 # Arguments past the fourth are VAR=VALUE pairs for this run; they come last, so they win over the
-# defaults. The temp-folder skip is off (the fixtures sit under $work, under /tmp) unless a VAR=VALUE
-# argument sets it. Sets rc and out. CI_INSTALL_FILE, when set, runs that file by path (bash FILE --cloud), so the
+# defaults. The temp-folder skip is off (the fixtures sit under $work, under TMPDIR where set) unless a VAR=VALUE
+# argument sets it. env -i drops TMPDIR unless a case passes it, so the TMPDIR check finds nothing here.
+# CLAUDE_SETTINGS_TEMP_ROOTS=$work/no-such-temp-root still turns the skip off: it replaces the fixed roots (/tmp and the like). Sets rc and out. CI_INSTALL_FILE, when set, runs that file by path (bash FILE --cloud), so the
 # install's SCRIPT_DIR is the file's own folder; piped, SCRIPT_DIR is empty. The path is a mktemp folder under $work,
 # with no space in it, so $ci_run is left unquoted.
 cloud_install() {
@@ -6219,11 +7378,20 @@ advance_stable_fixture() {
 
 # local_stable_clone CLONE FX: a plain clone of the stable_fixture origin FX, its origin set to GitHub's URL, so
 # git reaches FX through the redirect in HOME's .gitconfig. Local main is origin's main; origin/stable is stable.
-# It also writes $work/npm-stub/npm, an npm that does nothing: a local install in a case must not reach the registry.
+# It also writes $work/npm-stub (npm_stub_bin): a local install in a case must not reach the registry.
 local_stable_clone() {
   git clone -q "$2/bare.git" "$1"
   git -C "$1" remote set-url origin https://github.com/swlshiv/claude-settings.git
-  mkdir -p "$work/npm-stub"; printf '#!/bin/sh\nexit 0\n' > "$work/npm-stub/npm"; chmod +x "$work/npm-stub/npm"
+  npm_stub_bin "$work/npm-stub"
+}
+
+# npm_stub_bin DIR: an npm that does nothing, and an npx that appends its arguments to DIR/npx.calls; both exit 0. A local
+# install must not reach the registry, or run a real Playwright install (decision playwright-install-once).
+npm_stub_bin() {
+  mkdir -p "$1"
+  printf '#!/bin/sh\nexit 0\n' > "$1/npm"
+  printf '#!/bin/sh\necho "$*" >> "%s/npx.calls"\nexit 0\n' "$1" > "$1/npx"
+  chmod +x "$1/npm" "$1/npx"
 }
 
 # ---- caseK12: with no CLAUDE_SETTINGS_REF, a fresh cloud install clones the stable branch, not main ----
@@ -6477,6 +7645,259 @@ caseK15() {
   else
     ok "$name"
   fi
+
+  # The same claim on a clone that already holds stable: origin deletes stable, and the next install must move the clone to
+  # main with one WARN naming stable. This is the refresh path, which the first clone above never takes.
+  fx2="$work/k15b-fx"; h2="$work/k15b-home"; scratch2="$work/k15b-scratch"; bin2="$work/k15b-bin"; co2="$h2/claude-settings"
+  name2="caseK15 (stable deleted): a clone at stable moves to origin's main on the next install, with one WARN line naming stable"
+  mkdir -p "$h2" "$scratch2"
+  stable_fixture "$fx2" k15b
+  write_redirect "$h2" "$fx2/bare.git"
+  make_curl_stub "$bin2" fail-tarball
+  default_cloud_install "$h2" "$scratch2" "$bin2"
+  if [ $rc -ne 0 ] || [ "$(git -C "$co2" rev-parse HEAD 2>/dev/null)" != "$(git -C "$fx2/bare.git" rev-parse refs/heads/stable)" ]; then
+    bad "$name2" "FIXTURE the install at stable did not clone stable: $(install_problems)"
+    return
+  fi
+  git -C "$fx2/bare.git" update-ref -d refs/heads/stable
+  advance_github_fixture "$fx2" k15b2 claudemd
+  main2=$(fixture_sha "$fx2")
+  default_cloud_install "$h2" "$scratch2" "$bin2"
+  warns2=$(printf '%s\n' "$out" | grep -v 'fetch roadmap' | grep -c 'WARN.*stable')
+  if [ $rc -ne 0 ]; then
+    bad "$name2" "install.sh exited $rc: $(install_problems)"
+  elif [ "$(git -C "$co2" rev-parse HEAD)" != "$main2" ]; then
+    bad "$name2" "clone HEAD is $(git -C "$co2" rev-parse HEAD), want origin's main $main2: the clone kept its old stable"
+  elif [ "$warns2" -ne 1 ]; then
+    bad "$name2" "want one WARN line naming stable, got $warns2 (install exit $rc: $(install_problems))"
+  else
+    ok "$name2"
+  fi
+
+  # A lane checkout, with stable deleted on origin: the install takes main, one WARN names stable, and the lane branch stays where it
+  # is. This is the fallback on the branch arm of the own-checkout block, which the parts above do not run.
+  fx3="$work/k15c-fx"; h3="$work/k15c-home"; co3="$work/k15c-checkout"; bin3="$work/k15c-bin"; scratch3="$work/k15c-scratch"
+  name3="caseK15 (lane checkout): a checkout on a lane branch, with stable deleted on origin, takes main with one WARN naming stable"
+  mkdir -p "$h3" "$scratch3"
+  stable_fixture "$fx3" k15c
+  write_redirect "$h3" "$fx3/bare.git"
+  local_stable_clone "$co3" "$fx3"
+  git -C "$co3" checkout -q -b lane
+  git -C "$co3" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m "lane ahead of main"
+  lane3=$(git -C "$co3" rev-parse HEAD)
+  git -C "$fx3/bare.git" update-ref -d refs/heads/stable
+  main3=$(fixture_sha "$fx3")
+  make_curl_stub "$bin3" fail-tarball
+  stub_npm "$bin3"
+  default_cloud_install "$h3" "$co3" "$bin3"
+  warns3=$(printf '%s\n' "$out" | grep -c 'WARN.*origin has no stable branch')
+  if [ $rc -ne 0 ]; then
+    bad "$name3" "install.sh exited $rc: $(install_problems)"
+  elif [ "$(git -C "$co3" symbolic-ref -q --short HEAD)" != lane ] || [ "$(git -C "$co3" rev-parse HEAD)" != "$lane3" ]; then
+    bad "$name3" "the lane checkout is now at $(git -C "$co3" rev-parse HEAD), want lane at $lane3: the fallback must not move a lane branch"
+  elif [ "$(git -C "$h3/claude-settings-main" rev-parse HEAD 2>/dev/null)" != "$main3" ]; then
+    bad "$name3" "the main mirror is not at origin's main $main3: no fallback to main"
+  elif [ "$warns3" -ne 1 ]; then
+    bad "$name3" "the fallback to main is silent or repeated: want one WARN line naming stable, got $warns3 (install exit $rc: $(install_problems))"
+  else
+    ok "$name3"
+  fi
+}
+
+# caseK21: the cloud hook fetches the stable install.sh it baked in at install time. Once origin deletes stable, that curl
+# fails. The hook must still print one WARN line that says so, not run silently.
+caseK21() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseK21" "jq not found"; return; fi
+  name="caseK21: a cloud hook whose baked stable install.sh is gone prints one WARN line, not silence"
+  fx="$work/k21-fx"; h="$work/k21-home"; scratch="$work/k21-scratch"; bin="$work/k21-bin"
+  mkdir -p "$h" "$scratch"
+  stable_fixture "$fx" k21
+  write_redirect "$h" "$fx/bare.git"
+  make_curl_stub "$bin" fail-tarball
+  stub_npm "$bin"
+  default_cloud_install "$h" "$scratch" "$bin"
+  if [ $rc -ne 0 ]; then bad "$name" "FIXTURE the first install exited $rc: $(install_problems)"; return; fi
+  hook=$(jq -r '.hooks.SessionStart[]?.hooks[]?.command | select(contains("install.sh"))' "$h/.claude-cfg/settings.json" 2>/dev/null)
+  case "$hook" in
+    *'/stable/install.sh'*) ;;
+    *) bad "$name" "FIXTURE the hook does not fetch the stable install.sh: [$hook]; install said: $(install_problems)"; return ;;
+  esac
+  git -C "$fx/bare.git" update-ref -d refs/heads/stable
+  # The curl stub 404s the stable URL, as GitHub does once the branch is gone, and serves this checkout's install.sh for main.
+  hook_bin="$work/k21-hookbin"; mkdir -p "$hook_bin"
+  printf '#!/bin/sh\ncase "$*" in\n  *.tar.gz*) exit 1 ;;\n  *stable*) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;\n  *) cat "%s" ;;\nesac\n' "$INSTALL_SH" > "$hook_bin/curl"
+  chmod +x "$hook_bin/curl"
+  hout=$(cd "$scratch" && env -i "$REG_STUB_ENV" PATH="$hook_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
+         GIT_CEILING_DIRECTORIES="$scratch" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
+         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" sh -c "$hook" < /dev/null 2>&1)
+  n21=$(printf '%s\n' "$hout" | grep -v 'fetch roadmap' | grep -c WARN)
+  if [ "$n21" -ne 1 ]; then
+    bad "$name" "the hook printed $n21 WARN lines, want one: $(printf '%s\n' "$hout" | grep -E 'WARN|curl' | head -n 3)"; return
+  fi
+  ok "$name"
+
+  # The same hook with CLAUDE_SETTINGS_REF=main set: it must fetch main's install.sh, not the stable one it baked in. The stub
+  # answers main's URL with a one-line script, so no install runs here; the call log names every URL the hook fetched.
+  name2="caseK21 (ref set): the hook with CLAUDE_SETTINGS_REF=main fetches main's install.sh, not the baked stable one"
+  calls="$hook_bin/calls"; rm -f "$calls"
+  printf '#!/bin/sh\necho "$*" >> "%s"\ncase "$*" in\n  *.tar.gz*) exit 1 ;;\n  *stable*) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;\n  *main/install.sh*) echo "echo K21-MAIN-SERVED" ;;\n  *) cat "%s" ;;\nesac\n' "$calls" "$INSTALL_SH" > "$hook_bin/curl"
+  chmod +x "$hook_bin/curl"
+  hout2=$(cd "$scratch" && env -i "$REG_STUB_ENV" PATH="$hook_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
+         GIT_CEILING_DIRECTORIES="$scratch" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
+         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" CLAUDE_SETTINGS_REF=main sh -c "$hook" < /dev/null 2>&1)
+  if grep -q '/stable/' "$calls" 2>/dev/null; then
+    bad "$name2" "the hook fetched the baked stable install.sh although CLAUDE_SETTINGS_REF=main is set: $(cat "$calls")"; return
+  fi
+  if ! grep -q '/main/install.sh' "$calls" 2>/dev/null; then
+    bad "$name2" "the hook fetched no main install.sh: [$(cat "$calls" 2>/dev/null)]"; return
+  fi
+  if ! printf '%s\n' "$hout2" | grep -q 'K21-MAIN-SERVED'; then
+    bad "$name2" "the main install.sh the hook fetched did not run: $(printf '%s\n' "$hout2" | head -n 3)"; return
+  fi
+  ok "$name2"
+}
+
+# caseK22: one failed clone of a stable branch that origin has, with no checkout to install from. The failure is not a missing
+# branch, so no WARN may say origin has no stable branch. The tarball fallback then lands the install, so the case also checks
+# that it did: a run that ends with ERROR has landed nothing.
+caseK22() {
+  name="caseK22: one failed clone of a stable branch that origin has: no WARN says origin has no stable branch"
+  fx="$work/k22-fx"; h="$work/k22-home"; scratch="$work/k22-scratch"; bin="$work/k22-bin"
+  k22_flag="$work/k22-flag"; k22_log="$work/k22-git.log"
+  mkdir -p "$h" "$scratch"
+  stable_fixture "$fx" k22
+  write_redirect "$h" "$fx/bare.git"
+  make_curl_stub "$bin"
+  stub_npm "$bin"   # the install's npm ci and npx playwright must not reach the network
+  git_shim "$bin" "$k22_log" "case \"\$*\" in *'--branch stable'*) if [ ! -e '$k22_flag' ]; then : > '$k22_flag'; exit 128; fi ;; esac"
+  default_cloud_install "$h" "$scratch" "$bin"
+  if [ ! -e "$k22_flag" ]; then bad "$name" "FIXTURE the stable clone was never tried, so no failure was injected"; return; fi
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if printf '%s\n' "$out" | grep -q 'ERROR'; then bad "$name" "the run ended with an ERROR, so nothing landed: $(install_problems)"; return; fi
+  if [ ! -f "$h/claude-settings/CLAUDE.md" ] || [ ! -f "$h/.claude-cfg/settings.json" ]; then
+    bad "$name" "the install did not land: no CLAUDE.md in $h/claude-settings or no settings.json in $h/.claude-cfg ($(install_problems))"; return
+  fi
+  if printf '%s\n' "$out" | grep -q 'no stable branch'; then
+    bad "$name" "a WARN says origin has no stable branch after one failed clone: $(printf '%s\n' "$out" | grep 'no stable branch' | head -n 1)"; return
+  fi
+  ok "$name"
+}
+
+# caseK23: a session branch ahead of main, with no origin/stable record in its checkout, makes no fetch of stable before the
+# mirror is cloned. A fetch there is the one the branch's record would need, and the install never reads it.
+caseK23() {
+  name="caseK23: a session branch ahead of main with no origin/stable record makes no fetch of stable before the mirror is cloned"
+  fx="$work/k23-fx"; h="$work/k23-home"; clone="$work/k23-checkout"; bin="$work/k23-bin"; k23_log="$work/k23-git.log"
+  mkdir -p "$h"
+  stable_fixture "$fx" k23
+  write_redirect "$h" "$fx/bare.git"
+  local_stable_clone "$clone" "$fx"
+  git -C "$clone" checkout -q -b lane
+  git -C "$clone" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m "lane ahead of main"
+  git -C "$clone" update-ref -d refs/remotes/origin/stable
+  if git -C "$clone" rev-parse -q --verify refs/remotes/origin/stable >/dev/null; then bad "$name" "FIXTURE the checkout still has origin/stable"; return; fi
+  make_curl_stub "$bin" fail-tarball
+  git_shim "$bin" "$k23_log"
+  default_cloud_install "$h" "$clone" "$bin"
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ ! -s "$k23_log" ]; then bad "$name" "FIXTURE the git shim logged no calls"; return; fi
+  clone_line=$(grep -n ' clone ' "$k23_log" | head -n 1 | cut -d: -f1)
+  fetch_line=$(grep -n 'fetch.*refs/heads/stable' "$k23_log" | head -n 1 | cut -d: -f1)
+  if [ -n "$fetch_line" ] && { [ -z "$clone_line" ] || [ "$fetch_line" -lt "$clone_line" ]; }; then
+    bad "$name" "a fetch of stable ran at git call $fetch_line, before the mirror clone at call ${clone_line:-none}"; return
+  fi
+  ok "$name"
+}
+
+# ---- caseK24-K26: an origin read that fails (ls-remote exits neither 0 nor 2) keeps the checkout it has. The one WARN names the
+# failed read. Only a missing stable branch takes main; a failed read never does. The git shim fails only ls-remote of stable, so
+# the clone, the fetches and the rest of the install run as on a healthy origin.
+
+caseK24() {
+  name="caseK24: a cloud install whose origin read fails keeps its stable clone as it is, with one WARN and no fallback to main"
+  fx="$work/k24-fx"; h="$work/k24-home"; scratch="$work/k24-scratch"; bin="$work/k24-bin"; k24_log="$work/k24-git.log"
+  mkdir -p "$h" "$scratch"
+  stable_fixture "$fx" k24
+  write_redirect "$h" "$fx/bare.git"
+  make_curl_stub "$bin" fail-tarball
+  stub_npm "$bin"
+  default_cloud_install "$h" "$scratch" "$bin"
+  co="$h/claude-settings"
+  if [ $rc -ne 0 ] || [ ! -d "$co/.git" ]; then bad "$name" "FIXTURE the first install left no clone at $co (exit $rc: $(install_problems))"; return; fi
+  old_stable=$(git -C "$fx/bare.git" rev-parse refs/heads/stable)
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$old_stable" ]; then bad "$name" "FIXTURE the first install's clone is at $(git -C "$co" rev-parse HEAD), want stable $old_stable: $(install_problems)"; return; fi
+  advance_stable_fixture "$fx" k24b
+  git_shim "$bin" "$k24_log" 'case "$*" in *ls-remote*refs/heads/stable*) exit 128 ;; esac'
+  default_cloud_install "$h" "$scratch" "$bin"
+  if ! grep -q 'ls-remote.*refs/heads/stable' "$k24_log" 2>/dev/null; then bad "$name" "FIXTURE the origin read of stable never ran through the git shim"; return; fi
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$old_stable" ]; then
+    bad "$name" "clone HEAD is $(git -C "$co" rev-parse HEAD), want its old stable $old_stable: a failed origin read must keep the clone as it is"; return
+  fi
+  if printf '%s\n' "$out" | grep -q 'origin has no\|takes main'; then
+    bad "$name" "a failed origin read took the fallback to main: $(printf '%s\n' "$out" | grep 'origin has no\|takes main' | head -n 1)"; return
+  fi
+  n24=$(printf '%s\n' "$out" | grep -v 'fetch roadmap' | grep -c 'could not reach origin')
+  if [ "$n24" -ne 1 ]; then bad "$name" "want one WARN that says could not reach origin, got $n24 ($(install_problems))"; return; fi
+  ok "$name"
+}
+
+# caseK25: the same failed read on a detached checkout at stable, the own-checkout arm of the cloud install.
+caseK25() {
+  name="caseK25: a cloud install whose origin read fails leaves a detached stable checkout as it is, with one WARN and no fallback to main"
+  fx="$work/k25-fx"; h="$work/k25-home"; co="$work/k25-checkout"; bin="$work/k25-bin"; k25_log="$work/k25-git.log"
+  mkdir -p "$h"
+  stable_fixture "$fx" k25
+  write_redirect "$h" "$fx/bare.git"
+  local_stable_clone "$co" "$fx"
+  git -C "$co" checkout -q --detach refs/remotes/origin/stable
+  old_stable=$(git -C "$co" rev-parse HEAD)
+  advance_stable_fixture "$fx" k25b
+  make_curl_stub "$bin" fail-tarball
+  stub_npm "$bin"
+  git_shim "$bin" "$k25_log" 'case "$*" in *ls-remote*refs/heads/stable*) exit 128 ;; esac'
+  default_cloud_install "$h" "$co" "$bin"
+  if ! grep -q 'ls-remote.*refs/heads/stable' "$k25_log" 2>/dev/null; then bad "$name" "FIXTURE the origin read of stable never ran through the git shim"; return; fi
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if git -C "$co" symbolic-ref -q HEAD >/dev/null; then bad "$name" "the checkout is on a branch now: a failed origin read must leave it detached"; return; fi
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$old_stable" ]; then
+    bad "$name" "checkout HEAD is $(git -C "$co" rev-parse HEAD), want its old stable $old_stable: a failed origin read must keep the checkout as it is"; return
+  fi
+  if printf '%s\n' "$out" | grep -q 'origin has no\|takes main'; then
+    bad "$name" "a failed origin read took the fallback to main: $(printf '%s\n' "$out" | grep 'origin has no\|takes main' | head -n 1)"; return
+  fi
+  n25=$(printf '%s\n' "$out" | grep -v 'fetch roadmap' | grep -c 'could not reach origin')
+  if [ "$n25" -ne 1 ]; then bad "$name" "want one WARN that says could not reach origin, got $n25 ($(install_problems))"; return; fi
+  ok "$name"
+}
+
+# caseK26: the same failed read on a lane branch ahead of main, the branch arm of the own-checkout block.
+caseK26() {
+  name="caseK26: a cloud install whose origin read fails leaves a lane branch at its own head, with one WARN and no fallback to main"
+  fx="$work/k26-fx"; h="$work/k26-home"; co="$work/k26-checkout"; bin="$work/k26-bin"; k26_log="$work/k26-git.log"
+  mkdir -p "$h"
+  stable_fixture "$fx" k26
+  write_redirect "$h" "$fx/bare.git"
+  local_stable_clone "$co" "$fx"
+  git -C "$co" checkout -q -b lane
+  git -C "$co" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m "lane ahead of main"
+  lane_head=$(git -C "$co" rev-parse HEAD)
+  make_curl_stub "$bin" fail-tarball
+  stub_npm "$bin"
+  git_shim "$bin" "$k26_log" 'case "$*" in *ls-remote*refs/heads/stable*) exit 128 ;; esac'
+  default_cloud_install "$h" "$co" "$bin"
+  if ! grep -q 'ls-remote.*refs/heads/stable' "$k26_log" 2>/dev/null; then bad "$name" "FIXTURE the origin read of stable never ran through the git shim"; return; fi
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ "$(git -C "$co" symbolic-ref -q --short HEAD)" != lane ]; then bad "$name" "the checkout left branch lane: it is on [$(git -C "$co" symbolic-ref -q --short HEAD)]"; return; fi
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$lane_head" ]; then
+    bad "$name" "lane moved to $(git -C "$co" rev-parse HEAD), want its own head $lane_head: a failed origin read must not move it"; return
+  fi
+  if printf '%s\n' "$out" | grep -q 'origin has no\|takes main'; then
+    bad "$name" "a failed origin read took the fallback to main: $(printf '%s\n' "$out" | grep 'origin has no\|takes main' | head -n 1)"; return
+  fi
+  n26=$(printf '%s\n' "$out" | grep -v 'fetch roadmap' | grep -c 'could not reach origin')
+  if [ "$n26" -ne 1 ]; then bad "$name" "want one WARN that says could not reach origin, got $n26 ($(install_problems))"; return; fi
+  ok "$name"
 }
 
 # roadmap_fixture DIR TAG: commits one change, named TAG, on a branch off the fixture's main and pushes it as the fixture's
@@ -6978,17 +8399,18 @@ move_fixture() {
 }
 # move_install [file]: one cloud install in $co. With "file", the checkout's own install.sh runs by path, so the install
 # takes the checkout as its folder, as test_action.py runs it. Without it, install.sh is piped, as a cloud setup runs it.
+# MOVE_REF, when set in the caller's environment, is the ref the install is told to follow; it defaults to main.
 move_install() {
   if [ "${1:-}" = file ]; then
     out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
           CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
-          CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" GIT_CEILING_DIRECTORIES="$work" CLAUDE_SETTINGS_REF=main \
+          CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" GIT_CEILING_DIRECTORIES="$work" CLAUDE_SETTINGS_REF=${MOVE_REF:-main} \
           bash "$co/install.sh" --cloud 2>&1)
   else
     out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
           CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
           CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" GIT_CEILING_DIRECTORIES="$work" \
-          CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
+          CLAUDE_SETTINGS_REF=${MOVE_REF:-main} bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   fi
   rc=$?
 }
@@ -7051,6 +8473,73 @@ caseM2() {
   if [ "$(git -C "$co" rev-parse HEAD)" != "$old" ] || [ "$(git -C "$co" status --porcelain)" != "$m2_status" ] \
      || [ "$(git -C "$co" diff HEAD)" != "$m2_diff" ]; then
     bad "$name" "the dirty checkout was moved or its change changed"; return
+  fi
+  ok "$name"
+}
+
+# caseM2s: a clean detached checkout whose status read fails is not moved. A checkout whose status cannot be read is not known
+# to be clean, so the move does not happen. The shim fails only the install's status calls; the fixture's own checks ran before
+# it.
+caseM2s() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseM2s" "jq not found"; return; fi
+  name="caseM2 (status fails): a clean detached checkout whose status read fails is not moved"
+  move_fixture m2s stale
+  if ! msg=$(stale_fixture_ok); then bad "$name" "FIXTURE $msg"; return; fi
+  if [ -n "$(git -C "$co" status --porcelain)" ]; then bad "$name" "FIXTURE the checkout is not clean before the install"; return; fi
+  move_install_shimmed "$work/m2s-shim" "$work/m2s-git.log" 'case "$*" in *status*) exit 128 ;; esac'
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$old" ]; then
+    bad "$name" "the checkout moved from [$old] to [$(git -C "$co" rev-parse HEAD)] although its status read failed"; return
+  fi
+  ok "$name"
+}
+
+# caseM2i: an ignored file on a path main tracks. git status hides an ignored file and checkout overwrites it, so a move would
+# replace its content without a trace. The file keeps its content, and one WARN names it.
+caseM2i() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseM2i" "jq not found"; return; fi
+  name="caseM2 (ignored file): an ignored file on a path main tracks keeps its content, and a WARN names it"
+  move_fixture m2i stale
+  if ! msg=$(stale_fixture_ok); then bad "$name" "FIXTURE $msg"; return; fi
+  mkdir -p "$co/merge"
+  printf 'mine\n' > "$co/merge/cloud_allow.json"
+  printf 'merge/cloud_allow.json\n' >> "$(git -C "$co" rev-parse --absolute-git-dir)/info/exclude"
+  if [ -n "$(git -C "$co" status --porcelain)" ]; then bad "$name" "FIXTURE the ignored file shows in git status"; return; fi
+  move_install
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ "$(cat "$co/merge/cloud_allow.json")" != mine ]; then
+    bad "$name" "the ignored file was overwritten: it now holds [$(cat "$co/merge/cloud_allow.json")]"; return
+  fi
+  if ! printf '%s\n' "$out" | grep -q 'WARN.*merge/cloud_allow.json'; then
+    bad "$name" "no WARN names the ignored file: $(install_problems)"; return
+  fi
+  ok "$name"
+}
+
+# caseM21: an ignored file where a move adds a folder of the same name. git would remove the file to make the folder, so the
+# path is a clash as an exact one is. The move is refused: the file keeps its content, the checkout stays where it was, and one
+# WARN names the file, as caseM2i does for an ignored file on an exact path.
+caseM21() {
+  name="caseM21: an ignored file where a move adds a folder of the same name: the move is refused, the file keeps its content, a WARN names it"
+  move_fixture m21
+  mkdir -p "$fx/src/probe"
+  printf 'added under probe\n' > "$fx/src/probe/x"
+  git -C "$fx/src" add probe/x
+  git -C "$fx/src" -c user.email=t@example.com -c user.name=t commit -q -m "add probe/x"
+  git -C "$fx/src" push -q "$fx/bare.git" HEAD:refs/heads/main
+  printf 'mine\n' > "$co/probe"
+  printf 'probe\n' >> "$co/.git/info/exclude"
+  if [ -n "$(git -C "$co" status --porcelain)" ]; then bad "$name" "FIXTURE the ignored file shows in git status"; return; fi
+  move_install
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ -d "$co/probe" ]; then bad "$name" "removed: probe is now a folder"; return; fi
+  if [ ! -e "$co/probe" ]; then bad "$name" "the ignored file probe is gone"; return; fi
+  if [ "$(cat "$co/probe")" != mine ]; then bad "$name" "overwritten: probe holds [$(cat "$co/probe")]"; return; fi
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$old" ]; then
+    bad "$name" "the checkout moved from [$old] to [$(git -C "$co" rev-parse HEAD)] over an ignored file"; return
+  fi
+  if ! printf '%s\n' "$out" | grep -q 'WARN.*probe\([^/]\|$\)'; then
+    bad "$name" "no WARN names the ignored file probe: $(install_problems)"; return
   fi
   ok "$name"
 }
@@ -7194,23 +8683,36 @@ caseM6() {
 }
 
 # caseM7: control. A clean, detached checkout at a commit main holds moves to origin/main and installs from it.
-caseM7() {
-  name="caseM7: control: a clean, detached checkout at a commit main holds moves to origin/main and installs its files"
-  if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
-  move_fixture m7 stale
-  if ! msg=$(stale_fixture_ok); then bad "$name" "FIXTURE $msg"; return; fi
+# m7_run FORM: a clean, detached checkout at old, the same fixture for both forms. FORM main: the install follows main. FORM
+# nostable: the install takes its default ref, stable, and origin has no stable branch, so the move falls back to main.
+# Prints the first failure and returns 1. Runs in a subshell, so MOVE_REF stays local to it.
+m7_run() {
+  move_fixture "m7$1" stale
+  if ! msg=$(stale_fixture_ok); then printf 'FIXTURE %s' "$msg"; return 1; fi
   if [ "$(git -C "$co" rev-parse HEAD)" != "$old" ] || git -C "$co" symbolic-ref -q HEAD >/dev/null \
      || [ -n "$(git -C "$co" status --porcelain)" ]; then
-    bad "$name" "FIXTURE the checkout is not a clean detached checkout at old"; return
+    printf 'FIXTURE the checkout is not a clean detached checkout at old'; return 1
+  fi
+  if [ "$1" = nostable ]; then
+    if git -C "$fx/bare.git" rev-parse -q --verify refs/heads/stable >/dev/null; then printf 'FIXTURE origin has a stable branch'; return 1; fi
+    MOVE_REF=stable
   fi
   move_install
-  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ $rc -ne 0 ]; then printf 'install.sh exited %s: %s' "$rc" "$(install_problems)"; return 1; fi
   if [ "$(git -C "$co" rev-parse HEAD)" != "$want" ] || git -C "$co" symbolic-ref -q HEAD >/dev/null; then
-    bad "$name" "the checkout is not detached at origin/main [$want]: $(git -C "$co" rev-parse HEAD)"; return
+    printf 'the checkout is not detached at origin/main [%s]: %s' "$want" "$(git -C "$co" rev-parse HEAD)"; return 1
   fi
   mm=$(main_mismatch "$want" "$h/.claude-cfg" "$h")
-  if [ -n "$mm" ]; then bad "$name" "$mm"; return; fi
-  ok "$name"
+  if [ -n "$mm" ]; then printf '%s' "$mm"; return 1; fi
+  return 0
+}
+
+caseM7() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseM7" "jq not found"; return; fi
+  name="caseM7: control: a clean, detached checkout at a commit main holds moves to origin/main and installs its files"
+  if msg=$(m7_run main); then ok "$name"; else bad "$name" "$msg"; fi
+  name="caseM7 (no stable): a clean, detached checkout at a commit main holds moves to origin/main when origin has no stable branch, and installs its files"
+  if msg=$(m7_run nostable); then ok "$name"; else bad "$name" "$msg"; fi
 }
 
 # m8_check LABEL: after the install named LABEL, the mirror is at main ($want), refreshed in place (the sentinel survives),
@@ -7383,6 +8885,39 @@ caseM10() {
   if msg=$(m10_run stalefetch); then ok "$name"; else bad "$name" "$msg"; fi
   name="caseM10 (stalekeep): origin unreachable with HEAD at the origin/main record: one WARN names the failed fetch, the log says last fetched main, no tip is claimed, and the checkout is the source"
   if msg=$(m10_run stalekeep); then ok "$name"; else bad "$name" "$msg"; fi
+}
+
+# ---- caseM20: a checkout in an unfinished git operation is not moved. Each row plants one operation's state under the
+# checkout's git dir. A move resets HEAD and so drops what the operation holds. The rows are the operations git records as a
+# file or a folder under the git dir; the three that name a commit hold the old commit, so git reads them as valid.
+# m20_row OP KIND: prints the first failure and returns 1. Runs in a subshell, so the fixture globals stay local to it.
+m20_row() {
+  move_fixture "m20-$1" stale
+  if ! msg=$(stale_fixture_ok); then printf 'FIXTURE %s' "$msg"; return 1; fi
+  m20_gd=$(git -C "$co" rev-parse --absolute-git-dir)
+  case "$1" in
+    MERGE_HEAD|CHERRY_PICK_HEAD|REVERT_HEAD) printf '%s\n' "$old" > "$m20_gd/$1" ;;
+    *) case "$2" in
+         dir) mkdir -p "$m20_gd/$1" ;;
+         *) printf 'x\n' > "$m20_gd/$1" ;;
+       esac ;;
+  esac
+  if [ -n "$(git -C "$co" status --porcelain)" ]; then printf 'FIXTURE the planted %s made the checkout dirty' "$1"; return 1; fi
+  move_install
+  if [ "$rc" -ne 0 ]; then printf 'install.sh exited %s: %s' "$rc" "$(install_problems)"; return 1; fi
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$old" ]; then
+    printf 'the checkout moved from [%s] to [%s] during an unfinished %s' "$old" "$(git -C "$co" rev-parse HEAD)" "$1"; return 1
+  fi
+  return 0
+}
+
+caseM20() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseM20" "jq not found"; return; fi
+  for row in MERGE_HEAD:file rebase-merge:dir rebase-apply:dir BISECT_LOG:file CHERRY_PICK_HEAD:file REVERT_HEAD:file; do
+    op=${row%%:*}; kind=${row#*:}
+    name="caseM20 ($op): a checkout in an unfinished $op operation is not moved by a cloud install"
+    if msg=$(m20_row "$op" "$kind"); then ok "$name"; else bad "$name" "$msg"; fi
+  done
 }
 
 # ---- caseM11-M14: the mirror refresh (install.sh mirror_refresh). A mirror whose main moved off mirrorSha without a local commit
@@ -7715,6 +9250,67 @@ fixture_clone() {
   git clone -q "$1/bare.git" "$2"
 }
 
+# ---- caseMR1-MR3: pins of mirror_refresh's three decisions: a mirror with no mirrorSha, a mirror with no local main, and an
+# is-ancestor check that errors. A change to any of them goes red here.
+
+# caseMR1: with no mirrorSha, a main that holds a local commit is not reset: the refresh reads the full history, keeps the
+# commit, and one WARN counts it.
+caseMR1() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseMR1" "jq not found"; return; fi
+  name="caseMR1: a mirror with no mirrorSha, whose main holds a local commit, keeps the commit, with one WARN that counts it"
+  if ! mirror_first_install mr1; then bad "$name" "FIXTURE $fix_why"; return; fi
+  git -C "$mirror" config --unset claude-settings.mirrorSha
+  git -C "$mirror" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m "local commit on main"
+  mine=$(git -C "$mirror" rev-parse HEAD)
+  advance_github_fixture "$fx" mr1b claudemd
+  move_install
+  if [ "$(git -C "$mirror" rev-parse HEAD)" != "$mine" ]; then
+    bad "$name" "the mirror main is [$(git -C "$mirror" rev-parse HEAD)], not the local commit [$mine]: the local commit was reset"; return
+  fi
+  if [ "$rc" -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if ! printf '%s\n' "$out" | grep -q 'WARN: the clone .* has 1 local commits on main that main lacks'; then
+    bad "$name" "no WARN counts the local commit: $(install_problems)"; return
+  fi
+  ok "$name"
+}
+
+# caseMR2: a mirror with no local main (detached at its old tip) takes origin's main on the next install, with no WARN that
+# says it could not tell.
+caseMR2() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseMR2" "jq not found"; return; fi
+  name="caseMR2: a mirror with no local main, detached at its old tip, takes origin's main on the next install, with no could-not-tell WARN"
+  if ! mirror_first_install mr2; then bad "$name" "FIXTURE $fix_why"; return; fi
+  git -C "$mirror" checkout -q --detach
+  git -C "$mirror" update-ref -d refs/heads/main
+  if git -C "$mirror" rev-parse -q --verify refs/heads/main >/dev/null; then bad "$name" "FIXTURE the mirror still has a local main"; return; fi
+  advance_github_fixture "$fx" mr2b claudemd; want=$(fixture_sha "$fx")
+  move_install
+  if [ "$rc" -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ "$(git -C "$mirror" rev-parse HEAD)" != "$want" ]; then
+    bad "$name" "the mirror is at [$(git -C "$mirror" rev-parse HEAD)], want origin's main [$want]"; return
+  fi
+  if printf '%s\n' "$out" | grep -q 'could not tell'; then bad "$name" "a WARN says it could not tell: $(install_problems)"; return; fi
+  ok "$name"
+}
+
+# caseMR3: when the is-ancestor check errors, the mirror is kept at its older main, with one WARN that says it could not tell.
+# The shim fails only merge-base calls, so the refresh's check is the one that errors.
+caseMR3() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseMR3" "jq not found"; return; fi
+  name="caseMR3: when the is-ancestor check errors, the mirror is kept at its older main, with one WARN that says it could not tell"
+  if ! mirror_ff_setup mr3; then bad "$name" "FIXTURE $fix_why"; return; fi
+  mr3_older=$(git -C "$mirror" rev-parse HEAD)
+  move_install_shimmed "$work/mr3-shim" "$work/mr3-git.log" 'case "$*" in *merge-base*) exit 128 ;; esac'
+  if [ "$rc" -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ "$(git -C "$mirror" rev-parse HEAD)" != "$mr3_older" ]; then
+    bad "$name" "the mirror moved to [$(git -C "$mirror" rev-parse HEAD)] though its check errored, want it kept at [$mr3_older]"; return
+  fi
+  if ! printf '%s\n' "$out" | grep -q 'WARN: could not tell whether the clone'; then
+    bad "$name" "no WARN says it could not tell: $(install_problems)"; return
+  fi
+  ok "$name"
+}
+
 # cloud_stale1 (green control): the hook input the reinstall passes names a source that no startup entry fires on.
 # Scope first: with no hook input both startup entries run, so a silent run with the input proves the input is the
 # cause, not a broken fixture.
@@ -7773,7 +9369,8 @@ cloud_stale2() {
 
 # cloud_stale3 (green control): a TERM that reaches install.sh while it waits on a fetch releases its install lock.
 # The git shim stands in for a fetch that hangs. On its first fetch or clone it notes whether the lock is held, sends
-# TERM to the pid the lock names (install.sh's own $$), and fails. Bash runs its EXIT trap on an untrapped TERM, so
+# TERM to the pid the lock names (install.sh's own $$), and fails. The lock holds the run's id: 14 digits of time, then
+# the pid (INSTALL_ID_VALUE in install.sh), so the shim cuts the first 14 characters to get the pid. Bash runs its EXIT trap on an untrapped TERM, so
 # finish_install removes the lock. A TERM that did not end the install would give an exit other than 143.
 cloud_stale3() {
   name="cloud_stale3 (green control): a TERM to install.sh while it waits on a fetch releases its install lock"
@@ -7793,7 +9390,7 @@ cloud_stale3() {
 case " $* " in
   *" fetch "*|*" clone "*)
     [ -e "$CLAUDE_CONFIG_DIR/.claude-settings-install.lock" ] && printf 'held\n' >> "$CS3_STATE"
-    kill -TERM "$(head -n 1 "$CLAUDE_CONFIG_DIR/.claude-settings-install.lock" 2>/dev/null)" 2>/dev/null
+    kill -TERM "$(head -n 1 "$CLAUDE_CONFIG_DIR/.claude-settings-install.lock" 2>/dev/null | cut -c15-)" 2>/dev/null
     printf 'termed\n' >> "$CS3_STATE"
     exit 1 ;;
 esac
@@ -8136,7 +9733,451 @@ reg_check1() {
   fi
 }
 
+# ---- mvretry1, mvretry2, mvretry3: a landing rename that fails is retried (mv_retry in install.sh) -----------------------
+# mv_retry retries a rename 25 times at 0.1 s, because Windows refuses a rename over a file a reader holds open. A first
+# local landing renames a new link over a name that does not exist yet, so mv_retry is the only retry on that path.
+# make_mv_flaky_bin DIR DEST_GLOB FAILS: a mv stub. Its first FAILS calls whose destination (the last argument) matches
+# DEST_GLOB are refused, one line each in DIR/refused. Every other call, and every call after the count, runs the real
+# mv, so FAILS 0 is a plain mv that a rerun can use.
+make_mv_flaky_bin() {
+  mkdir -p "$1"
+  cat > "$1/mv" <<EOF
+#!/bin/sh
+for a in "\$@"; do d="\$a"; done
+case "\$d" in
+  $2)
+    n=0; [ -f "$1/refused" ] && n=\$(wc -l < "$1/refused" | tr -d ' ')
+    if [ "\$n" -lt $3 ]; then echo "\$d" >> "$1/refused"; echo "mv: injected transient failure" >&2; exit 1; fi ;;
+esac
+exec "$REAL_MV" "\$@"
+EOF
+  chmod +x "$1/mv"
+}
+
+# mvretry_case NAME SHIPPED_REL DEST_GLOB: a first local run whose landing rename of SHIPPED_REL is refused twice, then
+# allowed, lands the file and exits 0. The refusals are counted, and the content is read back through the landed name.
+mvretry_case() {
+  name="$1: a landing rename of $2 refused twice, then allowed, lands it and exits 0"
+  co="$work/$1-checkout"
+  make_checkout "$co" "# $1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$(dirname "$co/$2")"
+  printf 'v1\n' > "$co/$2"
+  ( cd "$co" && git add -A && git commit -q -m "$1" )
+  h=$(new_home); cfg="$h/.claude-cfg"
+  flaky="$work/$1-bin"; make_mv_flaky_bin "$flaky" "$3" 2
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$flaky:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
+  refused=0; [ -f "$flaky/refused" ] && refused=$(wc -l < "$flaky/refused" | tr -d ' ')
+  got=$(cat "$cfg/$2" 2>/dev/null)
+  if [ "$refused" -lt 1 ]; then
+    bad "$name" "scope: the injected rename failure never happened, so the case proves nothing: $out"
+  elif [ "$rc" -ne 0 ]; then
+    bad "$name" "install.sh exited $rc, want 0: $out"
+  elif [ "$refused" -ne 2 ]; then
+    bad "$name" "the rename was refused $refused time(s), want exactly 2"
+  elif [ "$got" != v1 ]; then
+    bad "$name" "$cfg/$2 reads [$got] after the retry, want [v1]"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h" "$co" "$flaky"
+}
+mvretry1() { mvretry_case mvretry1 agents/sample.md '*/agents/sample.md'; }
+# The skill row: a skill folder is landed by one rename of the folder, so the same retry covers it.
+mvretry2() { mvretry_case mvretry2 skills/sample-skill/SKILL.md '*/skills/sample-skill'; }
+
+# mvretry3: the rerun twin of the retired skill-recover cases. A skill folder whose landing rename is refused on every
+# try fails run 1 with a non-zero exit. A rerun with the rename allowed lands the skill and exits 0.
+mvretry3() {
+  name="mvretry3: a skill folder whose landing rename is refused on every try fails run 1, and a rerun with the rename allowed lands it"
+  co="$work/mvretry3-checkout"
+  make_checkout "$co" "# mvretry3 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$co/skills/sample-skill"
+  printf 'v1\n' > "$co/skills/sample-skill/SKILL.md"
+  ( cd "$co" && git add -A && git commit -q -m skill1 )
+  h=$(new_home); cfg="$h/.claude-cfg"
+  stuck="$work/mvretry3-stuck-bin"; make_mv_flaky_bin "$stuck" '*/skills/sample-skill' 100
+  out1=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$stuck:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc1=$?
+  refused1=0; [ -f "$stuck/refused" ] && refused1=$(wc -l < "$stuck/refused" | tr -d ' ')
+  if [ "$refused1" -lt 1 ]; then
+    bad "$name" "scope: run 1 never refused the skill rename, so the case proves nothing: $out1"
+  elif [ "$rc1" -eq 0 ]; then
+    bad "$name" "run 1 exited 0 although the skill rename was refused on every try: $out1"
+  else
+    free="$work/mvretry3-free-bin"; make_mv_flaky_bin "$free" '*/skills/sample-skill' 0
+    out2=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$free:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc2=$?
+    got=$(cat "$cfg/skills/sample-skill/SKILL.md" 2>/dev/null)
+    if [ "$rc2" -ne 0 ]; then bad "$name" "run 2 exited $rc2 after the rename was allowed: $out2"
+    elif [ "$got" != v1 ]; then bad "$name" "run 2 left the skill reading [$got], want [v1]"
+    else ok "$name"; fi
+  fi
+  rm -rf "$h" "$co" "$work/mvretry3-stuck-bin" "$work/mvretry3-free-bin"
+}
+
+# ---- copyfallback1: under a Windows uname with every symlink refused, a local run lands copies -----------------------
+# install.sh falls back to a copy when a link cannot be made, under a Windows uname (probe_links). A refused link must not
+# fail the run there. The claim is Windows only: a refused link on Linux still fails the run.
+# copy_of REL SRC_DIR CFG: CFG/REL is a regular file, not a link, with the bytes of SRC_DIR/REL.
+copy_of() { [ -f "$3/$1" ] && [ ! -L "$3/$1" ] && cmp -s "$2/$1" "$3/$1"; }
+copyfallback1() {
+  name="copyfallback1: under a Windows uname with every symlink refused, a local run lands each shipped file as a copy with its bytes, exits 0 and probes for a link once; a rerun after a source change updates the copies, drops a file the source dropped, and never renames the skill folder away"
+  co="$work/copyfallback1-checkout"
+  make_checkout "$co" "# copyfallback1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$co/skills/sample-skill"
+  printf 'agent v1\n' > "$co/agents/sample.md"
+  printf 'skill v1\n' > "$co/skills/sample-skill/SKILL.md"
+  printf 'old v1\n' > "$co/skills/sample-skill/old.md"
+  ( cd "$co" && git add -A && git commit -q -m copyfallback1 )
+  h=$(new_home); cfg="$h/.claude-cfg"
+  uname_bin="$work/copyfallback1-uname"; make_uname_stub "$uname_bin" MINGW64_NT-10.0-26200
+  ln_bin="$work/copyfallback1-ln"; make_fake_ln_bin "$ln_bin" '*'
+  mv_bin="$work/copyfallback1-mv"
+
+  # Control: the same checkout under the same faked uname, with a working ln, exits 0. So a red below is the refused link.
+  ctl_h=$(new_home)
+  ctl_out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$uname_bin:$PATH" HOME="$ctl_h" CLAUDE_CONFIG_DIR="$ctl_h/.claude-cfg" bash ./install.sh 2>&1); ctl_rc=$?
+  rm -rf "$ctl_h"
+
+  out1=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc1=$?
+  refused1=0; [ -f "$ln_bin/refused" ] && refused1=$(wc -l < "$ln_bin/refused" | tr -d ' ')
+  probes1=$(grep -c cs-linkprobe "$ln_bin/refused" 2>/dev/null); probes1=${probes1:-0}
+  if [ "$ctl_rc" -ne 0 ]; then
+    bad "$name" "control: with a working ln, the faked Windows uname run exited $ctl_rc, want 0: $ctl_out"
+  elif [ "$refused1" -lt 1 ]; then
+    bad "$name" "scope: ln refused no link in run 1, so the case proves nothing: $out1"
+  elif [ "$probes1" -ne 1 ]; then
+    bad "$name" "run 1 probed for a link $probes1 times, want 1: the probe runs once per run"
+  elif [ "$rc1" -ne 0 ]; then
+    bad "$name" "run 1 exited $rc1, want 0: $out1"
+  elif ! copy_of agents/sample.md "$co" "$cfg"; then
+    bad "$name" "run 1: agents/sample.md is not a regular file with its bytes under $cfg"
+  elif ! copy_of skills/sample-skill/SKILL.md "$co" "$cfg"; then
+    bad "$name" "run 1: skills/sample-skill/SKILL.md is not a regular file with its bytes under $cfg"
+  elif [ -L "$cfg/skills/sample-skill" ]; then
+    bad "$name" "run 1: skills/sample-skill is a link, want a copy of the folder"
+  else
+    printf 'agent v2\n' > "$co/agents/sample.md"
+    printf 'skill v2\n' > "$co/skills/sample-skill/SKILL.md"
+    ( cd "$co" && git rm -q skills/sample-skill/old.md && git add -A && git commit -q -m copyfallback2 )
+    # The rename stub refuses every rename onto the skill name. A refresh in place makes none, so the name never goes absent.
+    make_mv_flaky_bin "$mv_bin" '*/skills/sample-skill' 100
+    out2=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$mv_bin:$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc2=$?
+    if [ -s "$mv_bin/refused" ]; then
+      bad "$name" "run 2 renamed onto skills/sample-skill, which the stub refused: the folder was swapped, not refreshed in place, so its name went absent during the run"
+    elif [ "$rc2" -ne 0 ]; then
+      bad "$name" "run 2 exited $rc2, want 0: $out2"
+    elif ! copy_of agents/sample.md "$co" "$cfg"; then
+      bad "$name" "run 2: agents/sample.md is not a regular file with the v2 bytes under $cfg"
+    elif ! copy_of skills/sample-skill/SKILL.md "$co" "$cfg"; then
+      bad "$name" "run 2: skills/sample-skill/SKILL.md is not a regular file with the v2 bytes under $cfg"
+    elif [ -e "$cfg/skills/sample-skill/old.md" ]; then
+      bad "$name" "run 2 left skills/sample-skill/old.md, which the source dropped"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h" "$co" "$uname_bin" "$ln_bin" "$mv_bin"
+}
+
+# ---- copystall1, linkstall1: a copy-mode rerun under a Windows uname with every link refused keeps each hooks name present through a stalled rename ----
+# Run 1 lands the set as copies. Run 2 refreshes it from changed sources, held before its second guard rename by the make_swap_bin
+# mv stall. Every hooks name is read in a loop while the hold lasts. A landing that removes its destination first (the mutant
+# rm -rf "$ll_dest" in land_link's copy-mode branch) leaves that name absent for the whole hold. The shipped rename never does.
+# linkstall1 first makes guard_core.py at DEST a link to a file, so the rename replaces a file link. The mutant that drops the
+# [ -d ] test removes that link before the rename, so the name goes absent during the hold. copystall1 has no link, so it does
+# not catch that mutant. A machine that cannot make a real link skips linkstall1 (NO_SYMLINK_REASON).
+stall_rerun_case() {
+  sr_name="$1"; sr_link="$2"
+  co="$work/$sr_name-checkout"
+  make_checkout "$co" "# $sr_name content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  printf '# guard one v1\n' > "$co/hooks/guard.py"
+  printf '# guard two v1\n' > "$co/hooks/guard_core.py"
+  printf '# plain hook v1\n' > "$co/hooks/notify.sh"
+  ( cd "$co" && git add -A && git commit -q -m "$sr_name" )
+  h=$(new_home); cfg="$h/.claude-cfg"
+  uname_bin="$work/$sr_name-uname"; make_uname_stub "$uname_bin" MINGW64_NT-10.0-26200
+  ln_bin="$work/$sr_name-ln"; make_fake_ln_bin "$ln_bin" '*'
+  swap_bin="$work/$sr_name-swap"; make_swap_bin "$swap_bin"
+  ev="$work/$sr_name-events"; : > "$ev"
+  target="$work/$sr_name-target"
+  names=""; for f in "$co"/hooks/*; do names="$names ${f##*/}"; done
+
+  out1=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc1=$?
+  refused1=0; [ -f "$ln_bin/refused" ] && refused1=$(wc -l < "$ln_bin/refused" | tr -d ' ')
+  stale1=""; for f in $names; do copy_of "hooks/$f" "$co" "$cfg" || stale1="$stale1 $f"; done
+
+  printf '# guard one v2\n' > "$co/hooks/guard.py"
+  printf '# guard two v2\n' > "$co/hooks/guard_core.py"
+  printf '# plain hook v2, longer\n' > "$co/hooks/notify.sh"
+  ( cd "$co" && git add -A && git commit -q -m "$sr_name-2" )
+  # The suite's probe runs without MSYS, so it reads a copy as no link. MSYS=winsymlinks:nativestrict makes a real link on a
+  # Developer Mode account; install.sh sets the same value before its own first ln.
+  if [ "$sr_link" = 1 ]; then
+    printf '# guard two linked\n' > "$target"
+    rm -f "$cfg/hooks/guard_core.py"
+    MSYS=winsymlinks:nativestrict ln -sfn "$target" "$cfg/hooks/guard_core.py" 2>/dev/null
+    if [ ! -L "$cfg/hooks/guard_core.py" ]; then
+      skip "$name" "$NO_SYMLINK_REASON"
+      rm -rf "$h" "$co" "$uname_bin" "$ln_bin" "$swap_bin" "$ev" "$target"
+      return
+    fi
+  fi
+
+  ( cd "$co" && env -i "$REG_STUB_ENV" PATH="$swap_bin:$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" SWAP_EVENTS="$ev" SWAP_PAUSE=6 bash ./install.sh ) > "$work/$sr_name-run2" 2>&1 &
+  p2=$!
+  # Bounded poll until run 2 is held. Then read every hooks name in a loop until the hold ends: reads counts the passes made
+  # while paused and not yet resumed, and absent collects each name missing in one of them.
+  n=0
+  while ! grep -q '^paused' "$ev" && kill -0 "$p2" 2>/dev/null && [ "$n" -lt 3000 ]; do
+    n=$((n + 1))
+    sleep 0.05
+  done
+  reads=0; absent=""; n=0
+  while grep -q '^paused' "$ev" && ! grep -q '^resumed' "$ev" && kill -0 "$p2" 2>/dev/null && [ "$n" -lt 3000 ]; do
+    n=$((n + 1)); reads=$((reads + 1))
+    for f in $names; do
+      [ -e "$cfg/hooks/$f" ] || case " $absent " in *" $f "*) ;; *) absent="$absent $f" ;; esac
+    done
+    sleep 0.05
+  done
+  wait "$p2"; rc2=$?
+  stale2=""; for f in $names; do copy_of "hooks/$f" "$co" "$cfg" || stale2="$stale2 $f"; done
+
+  if [ "$rc1" -ne 0 ] || [ -n "$stale1" ]; then
+    bad "$name" "setup: run 1 exit $rc1, or a hooks name did not land as a copy of its source:$stale1: $out1"
+  elif [ "$refused1" -lt 1 ]; then
+    bad "$name" "scope: ln refused no link in run 1, so the run took no copy path and the case proves nothing"
+  elif [ "$reads" -lt 1 ]; then
+    bad "$name" "precondition: the stall never held a read, so the case proves nothing; run 2 exit $rc2: $(tail -n 3 "$work/$sr_name-run2")"
+  elif [ -n "$absent" ]; then
+    bad "$name" "hooks name(s) absent while the guard rename was held:$absent"
+  elif [ "$rc2" -ne 0 ]; then
+    bad "$name" "run 2 exit $rc2: $(tail -n 3 "$work/$sr_name-run2")"
+  elif [ -n "$stale2" ]; then
+    bad "$name" "run 2 did not land the new copies of:$stale2"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h" "$co" "$uname_bin" "$ln_bin" "$swap_bin" "$ev" "$target" "$work/$sr_name-run2"
+}
+
+copystall1() {
+  name="copystall1: a copy-mode rerun under a Windows uname with every link refused holds every hooks name present while a guard rename is stalled, and lands the new copies"
+  stall_rerun_case copystall1 0
+}
+
+linkstall1() {
+  name="linkstall1: a copy-mode rerun under a Windows uname with every link refused replaces a file link at a hooks name without that name going absent: the link stays present through the stalled rename"
+  stall_rerun_case linkstall1 1
+}
+
+# ---- winlink_set1..3: a copy-mode run under a Windows uname, with every link refused, lands the guard set whole and stamped ----
+# The stub dir holds the uname (with the reg and cygpath stubs) and a refuse-all ln, so the run reaches no real link. Copy
+# mode stages the guard set (land_guard_set_open, stage_guard_set), and every flat file it lands is a stamped or plain copy.
+# winlink_stubs DIR: the Windows stubs in DIR, and an ln that refuses every call (each one is logged to DIR/refused).
+winlink_stubs() { make_uname_stub "$1" MINGW64_NT-10.0-26200; make_fake_ln_bin "$1" '*'; }
+# winlink_run CO HOME CFG STUBS: one install.sh run in checkout CO, with the stub dir STUBS first on PATH.
+winlink_run() {
+  ( cd "$1" && env -i "$REG_STUB_ENV" PATH="$4:$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" bash ./install.sh 2>&1 )
+}
+# winlink_checkout NAME PREP: a checkout at $work/NAME-checkout whose hooks/ holds guard.py and guard_x.py, each with the
+# placeholder line a stamp replaces, then PREP's edit of hooks/ (the manifest), committed. Sets wlc_co to the checkout.
+winlink_checkout() {
+  wlc_co="$work/$1-checkout"
+  make_checkout "$wlc_co" "# $1 content"
+  cp "$INSTALL_SH" "$wlc_co/install.sh"
+  printf '# INSTALL_ID = "uninstalled"\n# guard one\n' > "$wlc_co/hooks/guard.py"
+  printf '# INSTALL_ID = "uninstalled"\n# guard x\n' > "$wlc_co/hooks/guard_x.py"
+  "$2" "$wlc_co/hooks"
+  ( cd "$wlc_co" && git add -A && git commit -q -m "$1" )
+}
+# winlink_want SRC ID OUT: OUT is SRC with its placeholder line replaced by INSTALL_ID = "ID", the bytes a stamp must give.
+winlink_want() { sed "s/^# INSTALL_ID = \"uninstalled\"\$/INSTALL_ID = \"$2\"/" "$1" > "$3"; }
+# winlink_id CFG: the INSTALL_ID the flat hooks/guard.py of config folder CFG carries, or nothing.
+winlink_id() { sed -n 's/^INSTALL_ID = "\([^"]*\)".*/\1/p' "$1/hooks/guard.py" 2>/dev/null | head -n1; }
+
+# winlink_set1: the flat guard files and the guard.d/<id> set are stamped copies of the source, and the set holds the manifest module.
+winlink_set1() {
+  name="winlink_set1: a copy-mode run under a Windows uname with every link refused lands hooks/guard.py and guard_x.py stamped with its id, and hooks/guard.d/<id> holds the same stamped files and the manifest module"
+  winlink_checkout winlink_set1 guardset_probe_prep
+  h=$(new_home); cfg="$h/.claude-cfg"; stubs="$work/winlink_set1-stubs"; winlink_stubs "$stubs"
+  out=$(winlink_run "$wlc_co" "$h" "$cfg" "$stubs"); rc=$?
+  refused=0; [ -f "$stubs/refused" ] && refused=$(wc -l < "$stubs/refused" | tr -d ' ')
+  id=$(winlink_id "$cfg")
+  want="$work/winlink_set1-want"; bad_file=""
+  if [ "$refused" -lt 1 ]; then
+    bad "$name" "scope: no link was refused, so the copy mode never ran: $out"
+  elif [ "$rc" -ne 0 ]; then
+    bad "$name" "install.sh exited $rc, want 0: $out"
+  elif [ -z "$id" ]; then
+    bad "$name" "hooks/guard.py has no INSTALL_ID line after the run"
+  elif [ -L "$cfg/hooks/guard.py" ]; then
+    bad "$name" "hooks/guard.py is a link, want a stamped copy"
+  elif [ ! -d "$cfg/hooks/guard.d/$id" ]; then
+    bad "$name" "hooks/guard.d/$id is missing: the guard set was not staged under this run's id"
+  else
+    for m in guard.py guard_x.py zz_manifest_probe.py; do
+      winlink_want "$wlc_co/hooks/$m" "$id" "$want"
+      cmp -s "$want" "$cfg/hooks/$m" || { bad_file="hooks/$m"; break; }
+      cmp -s "$want" "$cfg/hooks/guard.d/$id/$m" || { bad_file="hooks/guard.d/$id/$m"; break; }
+    done
+    if [ -n "$bad_file" ]; then
+      bad "$name" "$bad_file is not the source with its placeholder stamped as INSTALL_ID = \"$id\""
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h" "$stubs" "$want"
+}
+
+# winlink_set2: a second run keeps the set of the run before it and removes the older sets in hooks/guard.d.
+winlink_set2() {
+  name="winlink_set2: a second copy-mode run keeps the guard set of the run before it, removes the older sets it finds in hooks/guard.d, and stamps a new id"
+  winlink_checkout winlink_set2 guardset_probe_prep
+  h=$(new_home); cfg="$h/.claude-cfg"; stubs="$work/winlink_set2-stubs"; winlink_stubs "$stubs"
+  out1=$(winlink_run "$wlc_co" "$h" "$cfg" "$stubs"); rc1=$?
+  id1=$(winlink_id "$cfg")
+  if [ "$rc1" -ne 0 ] || [ -z "$id1" ] || [ ! -d "$cfg/hooks/guard.d/$id1" ]; then
+    bad "$name" "scope: run 1 did not land a guard set (exit $rc1): $out1"
+  else
+    mkdir -p "$cfg/hooks/guard.d/20000101000000999" "$cfg/hooks/guard.d/20000101000000998"
+    out2=$(winlink_run "$wlc_co" "$h" "$cfg" "$stubs"); rc2=$?
+    id2=$(winlink_id "$cfg")
+    kept=$(ls -A "$cfg/hooks/guard.d" | sort | tr '\n' ' ')
+    want=$(printf '%s\n%s\n' "$id1" "$id2" | sort | tr '\n' ' ')
+    if [ "$rc2" -ne 0 ]; then
+      bad "$name" "run 2 exited $rc2, want 0: $out2"
+    elif [ -z "$id2" ] || [ "$id2" = "$id1" ]; then
+      bad "$name" "run 2 did not stamp a new id: [$id2] after [$id1]"
+    elif [ "$kept" != "$want" ]; then
+      bad "$name" "hooks/guard.d holds [$kept], want [$want]: the previous set stays one run and the older sets go"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h" "$stubs"
+}
+
+# winlink_set3: a guard set that cannot be staged lands no guard file and fails the run. The control is the same checkout with
+# one manifest entry, which stages and exits 0, so the failure is the empty manifest and nothing else.
+winlink_set3() {
+  name="winlink_set3: a copy-mode run whose guard set cannot be staged lands no hooks/guard.py or guard_*.py, leaves no guard.d set, and exits 1"
+  h_ok=$(new_home); ok_cfg="$h_ok/.claude-cfg"; ok_stubs="$work/winlink_set3-ok-stubs"; winlink_stubs "$ok_stubs"
+  winlink_checkout winlink_set3-ok guardset_probe_prep; ok_co="$wlc_co"
+  ok_out=$(winlink_run "$ok_co" "$h_ok" "$ok_cfg" "$ok_stubs"); ok_rc=$?
+
+  h=$(new_home); cfg="$h/.claude-cfg"; stubs="$work/winlink_set3-stubs"; winlink_stubs "$stubs"
+  winlink_checkout winlink_set3 guardset_empty_prep
+  out=$(winlink_run "$wlc_co" "$h" "$cfg" "$stubs"); rc=$?
+  refused=0; [ -f "$stubs/refused" ] && refused=$(wc -l < "$stubs/refused" | tr -d ' ')
+  landed=""
+  for gf in "$cfg/hooks/guard.py" "$cfg/hooks/guard_"*.py; do
+    if [ -e "$gf" ] || [ -L "$gf" ]; then landed="$landed${gf##*/} "; fi
+  done
+  guardd=$(ls -A "$cfg/hooks/guard.d" 2>/dev/null | tr '\n' ' ')
+  if [ "$ok_rc" -ne 0 ]; then
+    bad "$name" "control: the same checkout with one manifest entry exited $ok_rc, want 0: $ok_out"
+  elif [ "$refused" -lt 1 ]; then
+    bad "$name" "scope: no link was refused in the failing run, so the copy mode never ran: $out"
+  elif [ "$rc" -ne 1 ]; then
+    bad "$name" "the run with an empty guard-set manifest exited $rc, want 1: $out"
+  elif [ -n "$landed" ]; then
+    bad "$name" "guard files landed although the guard set was not staged: $landed"
+  elif [ -n "$guardd" ]; then
+    bad "$name" "hooks/guard.d holds [$guardd] after a failed stage, want none"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h" "$h_ok" "$stubs" "$ok_stubs"
+}
+
+# winlink_force1: CLAUDE_SETTINGS_FORCE_COPY=1 forces copy mode even when links work, as install.sh honours it. The control is
+# the same checkout and stubs with no variable, which links the agents folder on a PC whose symlinks work.
+# winlink_force_prep HOOKS: the agents folder beside HOOKS gets one file, committed with the checkout.
+winlink_force_prep() { mkdir -p "$(dirname "$1")/agents"; printf 'agent v1\n' > "$(dirname "$1")/agents/sample.md"; }
+# lf_text_same A B: A and B hold the same text once every CR is dropped. Its one use is the pin's tie to the LF fixture below.
+lf_text_same() {
+  tr -d '\r' < "$1" > "$work/lf_text_same.a" && tr -d '\r' < "$2" > "$work/lf_text_same.b" && cmp -s "$work/lf_text_same.a" "$work/lf_text_same.b"
+  lt_rc=$?
+  rm -f "$work/lf_text_same.a" "$work/lf_text_same.b"
+  return "$lt_rc"
+}
+# The forced run lands from the pinned checkout $wlc_co-live, which force_main_branch makes possible: git checks that worktree
+# out with the autocrlf of this machine (CRLF here), while the fixture stays LF. So the copy is compared with the pin byte for
+# byte, and the pin is tied to the fixture with CRs dropped.
+winlink_force1() {
+  name="winlink_force1: CLAUDE_SETTINGS_FORCE_COPY=1 makes a run under a Windows uname copy agents/sample.md even when links work"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  winlink_checkout winlink_force1 winlink_force_prep
+  force_main_branch "$wlc_co"
+  wf_pin="$wlc_co-live"
+  h_c=$(new_home); cfg_c="$h_c/.claude-cfg"; stubs_c="$work/winlink_force1-ctl-stubs"
+  make_uname_stub "$stubs_c" MINGW64_NT-10.0-26200
+  out_c=$(winlink_run "$wlc_co" "$h_c" "$cfg_c" "$stubs_c"); rc_c=$?
+  h_f=$(new_home); cfg_f="$h_f/.claude-cfg"; stubs_f="$work/winlink_force1-stubs"
+  make_uname_stub "$stubs_f" MINGW64_NT-10.0-26200
+  out_f=$(cd "$wlc_co" && env -i "$REG_STUB_ENV" CLAUDE_SETTINGS_FORCE_COPY=1 PATH="$stubs_f:$PATH" HOME="$h_f" \
+    CLAUDE_CONFIG_DIR="$cfg_f" bash ./install.sh 2>&1); rc_f=$?
+  if [ "$rc_c" -ne 0 ]; then
+    bad "$name" "scope: the control run exited $rc_c, want 0: $out_c"
+  elif [ ! -L "$cfg_c/agents/sample.md" ]; then
+    bad "$name" "scope: the control run with links working and no force variable did not link agents/sample.md: $out_c"
+  elif [ "$rc_f" -ne 0 ]; then
+    bad "$name" "the forced run exited $rc_f, want 0: $out_f"
+  elif [ -L "$cfg_f/agents/sample.md" ]; then
+    bad "$name" "agents/sample.md is a link after CLAUDE_SETTINGS_FORCE_COPY=1, want a copy: the variable is not honoured"
+  elif [ ! -f "$wf_pin/agents/sample.md" ]; then
+    bad "$name" "scope: the installer did not land from the pinned checkout $wf_pin, which holds no agents/sample.md"
+  elif ! lf_text_same "$wlc_co/agents/sample.md" "$wf_pin/agents/sample.md"; then
+    bad "$name" "scope: the pinned checkout's agents/sample.md has other text than the source, so the pin is not the fixture"
+  elif ! cmp -s "$wf_pin/agents/sample.md" "$cfg_f/agents/sample.md"; then
+    bad "$name" "agents/sample.md in the forced run is not the bytes of the pinned checkout it lands from"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h_c" "$h_f" "$stubs_c" "$stubs_f"
+}
+
 # Optional case filter: `sh hooks/test_install_src.sh caseF4 caseF6` runs only those cases.
+# ---- cloudgcm1: a cloud install's git fetches carry GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never ----
+# install.sh's cloud_git sets both on every fetch it makes. cloud_install runs under env -i, so neither reaches the run from the
+# caller. The checkout keeps the GitHub origin that install.sh accepts (checkout_at reads the raw config value first), and an
+# insteadOf rewrite sends its fetches to a local bare repo holding main and stable: no fetch reaches the network. The checkout
+# is detached, so the install fetches $REF into it (the cloud_git fetch that moves a detached checkout).
+cloudgcm1() {
+  name="cloudgcm1: a cloud install's git fetches carry GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never"
+  h=$(new_home); cfg="$h/.claude-cfg"
+  origin="$work/cloudgcm1-origin.git"; co="$work/cloudgcm1-clone"
+  git init -q --bare "$origin"
+  make_checkout "$co" "# cloudgcm1 content"
+  git -C "$co" config "url.$origin.insteadOf" https://github.com/swlshiv/claude-settings.git
+  git -C "$co" push -q origin HEAD:refs/heads/main HEAD:refs/heads/stable
+  git -C "$co" checkout -q --detach
+  seed_pointer "$cfg" "$co"
+  cwd="$work/cloudgcm1-cwd"; mkdir -p "$cwd"
+  bin="$work/cloudgcm1-bin"; make_curl_stub "$bin"
+  # The snippet logs each fetch's prompt settings to git-env.txt beside the shim, then the git call runs as before.
+  git_shim "$bin" "$work/cloudgcm1-args.txt" 'case " $* " in *" fetch "*) printf "GIT_TERMINAL_PROMPT=%s GCM_INTERACTIVE=%s %s\n" "${GIT_TERMINAL_PROMPT-unset}" "${GCM_INTERACTIVE-unset}" "$*" >> "$(dirname "$0")/git-env.txt" ;; esac'
+  # A proxy that refuses connections: a stray GitHub call then fails at once instead of hanging the run.
+  cloud_install "$h" "$cwd" "$bin" main https_proxy=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9
+  fetches=$(grep ' fetch ' "$bin/git-env.txt" 2>/dev/null)
+  if [ -z "$(printf '%s\n' "$fetches" | grep 'refs/heads/main:')" ]; then
+    bad "$name" "scope: the install made no fetch of main, so the case proves nothing: $(install_problems)"
+  elif [ -n "$(printf '%s\n' "$fetches" | grep -v '^GIT_TERMINAL_PROMPT=0 ')" ]; then
+    bad "$name" "scope: a fetch ran without GIT_TERMINAL_PROMPT=0: $(printf '%s\n' "$fetches" | grep -v '^GIT_TERMINAL_PROMPT=0 ' | head -n 1)"
+  elif [ -n "$(printf '%s\n' "$fetches" | grep -v ' GCM_INTERACTIVE=never ')" ]; then
+    bad "$name" "a fetch ran without GCM_INTERACTIVE=never: $(printf '%s\n' "$fetches" | grep -v ' GCM_INTERACTIVE=never ' | head -n 1)"
+  else ok "$name"
+  fi
+  rm -rf "$h"
+}
+
 # No arguments runs every case. lint/check_unknown_reads_contract.py uses it.
 ONLY=" $* "
 # POS numbers each run call, so a shard holds the same cases whatever the name filter says.
@@ -8151,6 +10192,7 @@ run case1
 run case2
 run case3
 run case_origins
+run origin_alias1
 run case7
 run case8
 run pointer_case1
@@ -8166,6 +10208,13 @@ run tempskip_d1
 run tempskip_d2
 run tempskip_p3
 run tempskip_p3c
+run tempskip_local1
+run tempskip_space1
+run tempskip_space_ctl1
+run swapkill1
+run cloud_tarball_cap1
+run cloud_tarball_floor1
+run tarball_prune1
 run case4
 run case5
 run case6
@@ -8195,6 +10244,7 @@ run retired_case14
 run retired_case15
 run retired_case16
 run retired_case17
+run retired_case18
 run skills_case1
 run skills_case2
 run cloud_settings1
@@ -8209,6 +10259,12 @@ run cloud_startup7
 run cloud_startup8
 run cloud_startup9
 run cloud_startup10
+run tools_playwright1
+run tools_playwright2
+run tools_playwright3
+run tools_playwright4
+run tools_playwright5
+run tools_playwright6
 run skills_bak1
 run skills_bak2
 run skills_bak3
@@ -8258,18 +10314,31 @@ run caseG6
 run caseG7
 run refuse_wt1
 run refuse_wt2
+run refuse_wt3
+run keep_sub1
+run refuse_wt4
+run refuse_wt5
+run refuse_wt6
+run refuse_wt7
+run refuse_pin1
+run refuse_pin2
+run refuse_pin3
 run keep_wt1
 run keep_plain1
+run keep_walk1
 run pinned_wt1
 run pinoff1
 run pinoff2
 run pinoff3
 run swap1sh
 run lock1sh
+run lockrm1
+run locktrap1
 run putfile_nogap1
 run guardsw1
 run putfile_prose1
 run installlog1
+run installlog2
 run logoffset1
 run pinlive1
 run pinlive2
@@ -8307,6 +10376,12 @@ run caseK15
 run caseK16
 run caseK17
 run caseK18
+run caseK21
+run caseK22
+run caseK23
+run caseK24
+run caseK25
+run caseK26
 run caseK19
 run caseP1
 run caseP2
@@ -8324,6 +10399,8 @@ run caseL3
 run caseL4
 run caseM1
 run caseM2
+run caseM2s
+run caseM2i
 run caseM3
 run caseM4
 run caseM5
@@ -8341,6 +10418,11 @@ run caseM16
 run caseM17
 run caseM18
 run caseM19
+run caseM20
+run caseM21
+run caseMR1
+run caseMR2
+run caseMR3
 run pinmove1
 run pinmove2
 run pinmove3
@@ -8351,6 +10433,7 @@ run mergepin2
 run mergepin3
 run mergepin4
 run mergepin5
+run mergepin6
 run cloud_stale1
 run cloud_stale2
 run cloud_stale3
@@ -8366,7 +10449,6 @@ run xcdd_readfail
 run xcdd_nodomain
 run xcdd_exit1_other
 run xcdd_exit2_missing
-run nested_exempt1
 run win_bin1
 run linkfail_exit1
 run linkfail_marker1
@@ -8383,7 +10465,30 @@ run win_cloud_path1
 run winclean1
 run winclean2
 run linkover1
+run mvretry1
+run mvretry2
+run mvretry3
+run copyfallback1
+run copystall1
+run linkstall1
+run winlink_set1
+run winlink_set2
+run winlink_set3
+run winlink_force1
 run reg_check1
+run nest_local1
+run nest_cloud1
+run nest_prune_local1
+run nest_prune_cloud1
+run nest_file_way_local
+run nest_file_way_cloud
+run nest_link_way_local
+run nest_link_way_cloud
+run nest_link_deep_local
+run nest_link_deep_cloud
+run nest_own_link_local
+run stalelock1
+run cloudgcm1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]

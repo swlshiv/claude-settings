@@ -21,9 +21,9 @@ Each exception has one status:
 
 The load brake is not one of the three. Locally, an agent's own write may read the machine load once, inside the guard hook already running for it. So may the own write of a session with an own id, to brake a lane session. On the Mac, a heavy shell command also reads the CPU load before it runs, in every session. On a cloud session, each Agent, Task or Workflow start, and each background lint start, reads the disk and Linux memory once and refuses when the disk is full or memory is over 90% (decision `machine-load-brake`, the machine-load brake). Status: unmeasured. No cost test is confirmed: the record names family `load-brake` in `hooks/test_guard.py` for its counts, and that family's pinning of the reads is not verified.
 
-The doorbell (`mail wait`) is a waiting process beside these three, not one of them. Its record is the doorbell section of decision `session-messages` (ruling 3.15, owner 2026-11-11 13:22 CST). That section names cost test `test_the_decision_states_the_measured_doorbell_cost` in `hooks/test_mail_wait.py`.
+The doorbell (`mail wait`) is a waiting process beside these three, not one of them. Its record is the doorbell section of decision `session-messages` (ruling 3.15, owner 2026-11-11 13:22 CST). That section names cost test `test_the_decision_states_the_measured_doorbell_cost` in `hooks/test_mail_wait.py`. `/intercom` does not use the doorbell or the mailbox: it sends through the session-board store, to local sessions only (decision `intercom`, an exception to `session-messages` "One route").
 
-A model-call hook is not an exception. Each one is a child inside its own hook budget (decision `haiku-prompt-hooks`).
+A model-call hook is not an exception. Each one is a child inside its own hook budget, and each call reads a stored key or token file with no extra process, and a key that fails with a login, billing or limit error starts one more child for the next key inside the same budget (decision `haiku-prompt-hooks`).
 
 ## Adding a guard rule
 

@@ -1,0 +1,1 @@
+- amend-after-refused-commit: lane S3 ran `git commit --amend` after a hook refused a commit; it rewrote main's merge commit on the branch and went out as PR 4676 (closed). No guard stops an amend after a refused commit; none is built. Seen: 2026-12-17 x1
