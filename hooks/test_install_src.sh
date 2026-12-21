@@ -9802,6 +9802,8 @@ mvretry3() {
   refused1=0; [ -f "$stuck/refused" ] && refused1=$(wc -l < "$stuck/refused" | tr -d ' ')
   if [ "$refused1" -lt 1 ]; then
     bad "$name" "scope: run 1 never refused the skill rename, so the case proves nothing: $out1"
+  elif [ "$refused1" -ne 8 ]; then
+    bad "$name" "run 1 tried the refused skill rename $refused1 times, want exactly 8 (mv_retry backoff budget)"
   elif [ "$rc1" -eq 0 ]; then
     bad "$name" "run 1 exited 0 although the skill rename was refused on every try: $out1"
   else
