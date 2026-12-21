@@ -1,11 +1,11 @@
 {
  "title": "The sender guard for a relayed Grant line reads the receiver's pattern, not its own copy",
- "status": "todo",
+ "status": "done",
  "phase": "now",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-20T13:44:10-06:00",
- "why": "Lane relayed-owner-words, 13:43 CST Dec 20, measured on origin/main 51626c4efeb: the sender guard keeps RELAY_FORM and _RELAY_FORM_LINE and does not read the receiver's shared_names pattern. A Grant line led 'grant:' or 'GRANT:', or with a time like '12:19 (CST)', passes the sender, and hooks/override.py grant_relayed ignores it. It fails closed, but breaks the feature for those lines and breaks the one-home rule.",
- "note": "Fix: hooks/guard_relay_grant.py reads shared_names.relay_line_re, so the sender refuses what the receiver cannot read. It tightens a guard and loosens nothing. Waits on draft PR 5155, which changes the same file: whoever lands 5155 takes it, or the relayed-owner-words lane after 5155 merges.",
+ "updatedAt": "2026-12-21T17:57:59-06:00",
+ "why": "Lane relayed-owner-words, 13:43 CST Dec 20, measured on origin/main 51626c4efeb: the sender guard keeps RELAY_FORM and _RELAY_FORM_LINE and does not read the receiver's shared_names pattern. A Grant line led 'grant:' or 'GRANT:', or with a time like '12:19 (CST)', passes the sender, and hooks/override.py grant_relayed ignores it. It fails closed, but breaks the feature for those lines and breaks the one-home rule.\n\nOlder note text (moved Dec 21): Fix: hooks/guard_relay_grant.py reads shared_names.relay_line_re, so the sender refuses what the receiver cannot read. It tightens a guard and loosens nothing. Waits on draft PR 5155, which changes the same file: whoever lands 5155 takes it, or the relayed-owner-words lane after 5155 merges.",
+ "note": "Done: PR 5229 merged 17:47 CST Dec 21 as 39598a999 (read on GitHub).",
  "source": "messages from lane relayed-owner-words, Dec 20 2026 (relayed; PR 5017 read on GitHub by triage)"
 }
