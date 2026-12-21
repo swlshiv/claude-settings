@@ -4555,6 +4555,35 @@ class InstallPrFlag(unittest.TestCase):
                 self.assertEqual(got.get(INSTALL_PR), "false",
                                  f"a ready docs-only pull request on {label}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
 
+    @staticmethod
+    def landed_dirs():
+        """The landed dirs, read from landed-dirs.txt (the one list), never copied here."""
+        with open(os.path.join(HERE, "..", "landed-dirs.txt")) as f:
+            return [ln.split("#")[0].strip().rstrip("/") for ln in f if ln.split("#")[0].strip()]
+
+    # Named failure: a ready run that deletes a .md under a landed dir sets no `code` (ci-scope.sh skips *.md, and the landed-dir rule reads
+    # added files only), so install_pr stays false and the install suite first runs in the merge queue, though test_install_src's
+    # file-presence case flips on a delete. An added file already sets `code` (test_a_new_file_in_a_landed_dir_turns_on_the_install_suite).
+    # Every landed dir, on a queued base (install_pr reads no queue rule, per the class doc).
+    def test_a_ready_pull_request_deleting_a_md_in_a_landed_dir_sets_install_pr_true(self):
+        dirs = self.landed_dirs()
+        self.assertTrue(dirs, "landed-dirs.txt lists no dir, so no landed dir was tried")
+        for d in dirs:
+            with self.subTest(dir=d):
+                got = run([], moves={f"{d}/x/OLD.md": None}, rules=QUEUE_RULES)
+                self.assertEqual(got.get(INSTALL_PR), "true",
+                                 f"a ready pull request that deletes a .md under {d}/: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+    # Control: an edit to a .md under a landed dir cannot change file presence, so it leaves the suite off. The file is in the base
+    # (`existing`), so the run is an edit, not an add. skills/ is the dir where a .md edit sets no other code rule (lint/, hooks/ and
+    # janitor/ set `code` for any .md). Named failure: the fix keys on the path alone and runs the suite on every edit.
+    def test_install_pr_is_false_on_a_ready_pull_request_editing_a_md_in_a_landed_dir(self):
+        d = "skills"
+        self.assertIn(d, self.landed_dirs(), f"{d} is no landed dir in landed-dirs.txt, so the control is not under a landed dir")
+        got = run([f"{d}/x/SKILL.md"], existing=[f"{d}/x/SKILL.md"], rules=QUEUE_RULES)
+        self.assertEqual(got.get("code"), "false", f"a ready edit to a .md under {d}/: code is {got.get('code')!r}")
+        self.assertEqual(got.get(INSTALL_PR), "false", f"a ready edit to a .md under {d}/: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
     # Named failure: a push or a merge group writes the flag on, so install_pr reads as a ready pull request's flag on every run, though the
     # script writes it for a ready pull request only.
     def test_install_pr_is_false_on_a_push_and_on_a_merge_group(self):
