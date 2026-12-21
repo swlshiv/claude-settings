@@ -4,8 +4,8 @@
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-20T13:52:59-06:00",
+ "updatedAt": "2026-12-21T14:46:53-06:00",
  "why": "Prior-work planning session (local_7ff809d5-e45e-4040-b55c-e2f337ec4d66), 13:52 CST Dec 20: the old line-and-run refusal still runs beside the new hits block (PR 5108, merged). Decision spawn-searches-existing-builds line 84 calls retiring it a later PR; removing it drops enforcement, so it is the owner's pick (page card 1206).",
- "note": "The session leans keep it for now, so the new block is measured first. Not started.",
+ "note": "14:42 CST Dec 21 (prior-work planner session, relayed; read of origin/main 40fd188afe6 is its report): retiring the line-and-run refusal now would remove the trigger of the hits block (PR 5108), which is built only for a spawn whose Prior work line a session run backed; the guard re-runs that run's words. 45 refusals since 10:00 CST Dec 20, 28 of them 'none found rests on no search' (its guard.log read). Order taken by triage 14:46 CST (a reversible pick, the session's recommendation): build step prior-work-hits-own-words first, then retire. The session leans keep it for now, so the new block is measured first. Not started.",
  "source": "message from the prior-work planning session, Dec 20 2026 (relayed; line read on origin/main bc2aaf4572d)"
 }

@@ -1,0 +1,12 @@
+{
+  "id": "own-lane-may-mark-ready-and-queue",
+  "at": "2026-12-21T14:44:00-06:00",
+  "title": "A lane may mark its own PRs ready and queue them with the merge tool, under the standing merge grant",
+  "ruling": "Owner, 14:44 CST Dec 21, typed in the relayed-owner-words lane's chat (relayed by that lane, message 14:44 CST; triage did not read the chat). About the lane's limit that marking PRs ready and queueing them is his (his Dec 19 13:50 CST words: \"Do every part for me except marking it and ready and queueing it that's outside of your scope to do\"): \"Revoke this\". And to the hook's suggestion, marking ready and merging under the standing merge grant: \"Yes this is correct\". The lane reads it as: this lane may mark ready and queue its own PRs with the merge tool, under every merge check (standing merge grant). Triage's reading: it covers a PR that loosens no guard; a PR that loosens Claude's own guard or permission entry (such as the relay lane's PR 5230) stays his to merge, as decision standing-merge-grant keeps.",
+  "quote": "Revoke this / Yes this is correct",
+  "source": "Message from the relayed-owner-words lane to triage, 14:44 CST Dec 21, quoting the owner (relayed).",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": true,
+  "step": "relayed-owner-words-count"
+}
