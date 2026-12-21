@@ -50,7 +50,8 @@ OLD_FIRST_PROOF = [
     (MERGE, 'PINNED_STRINGS = ("none", FIRST_PROOF)', 'PINNED_STRINGS = ("none",)'),
     (MERGE, 'rc in PINNED_STRINGS or isinstance(rc, list)', 'rc in ("none", FIRST_PROOF) or isinstance(rc, list)'),
 ]
-OLD_READY_JOB_PREFIX = (MERGE, r're.compile(r"^([a-z][a-z0-9_-]*):(.+)$")', r're.compile(r"^([a-z][a-z0-9_-]*):(\w+)$")')
+READY_PASS = os.path.join("merge", "merge_ready_pass.py")  # the ready pass family: READY_JOB_PREFIX moved here from merge.py (decision merge-split-by-family)
+OLD_READY_JOB_PREFIX = (READY_PASS, r're.compile(r"^([a-z][a-z0-9_-]*):(.+)$")', r're.compile(r"^([a-z][a-z0-9_-]*):(\w+)$")')
 READY = ["STE lint", "checks-rest:Cost line pins"]  # a job:step name the older regex groups under "checks"
 CI_REF_VARS = ("GITHUB_BASE_REF", "GITHUB_REF")  # read by hook_catalog.py --check, so no verdict may depend on the caller's shell
 PAGE = "docs/records.md"  # the records page, in git's forward slashes
