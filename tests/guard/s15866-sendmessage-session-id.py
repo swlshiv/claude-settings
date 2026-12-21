@@ -166,6 +166,11 @@ agent_send_allow("an untagged record on main with no lease: a send to a named sp
                  AN_NAMED_ID, transcript=AN_UNTAGGED, cwd=SL_MAIN_CS)
 agent_send_allow("a batch runner with its batch lease and no step lease: a send to a named spawn's bare id is allowed",
                  AN_NAMED_ID, transcript=AN_UNTAGGED, cwd=SL_BATCH_CS)
+agent_send_allow("a batch runner on lane/<step> in claude-settings with its batch lease: a send to a named spawn's bare id is allowed",
+                 AN_NAMED_ID, transcript=AN_UNTAGGED, cwd=SL_BATCH_LANE_CS)
+add("sendmessage-session-id: an untagged record in a checkout whose origin git cannot name: a send to a named spawn's bare id is refused",
+    "deny", rule=SENDMESSAGE_RULE, tool=SENDMESSAGE_TOOL, cwd=SL_MAIN_CS, env=ROLE_ENV, transcript=AN_UNTAGGED, env_path=ARCHCLOSED,
+    carries=AN_STEER_WORDS, lacks=(AN_NAMED_ID, AN_NEW_ID), to=AN_NAMED_ID, message=SENDMESSAGE_BODY)
 agent_send_allow("an unreadable step lease and a send to an unnamed spawn's bare id: allowed, the lease is read last",
                  AN_UNNAMED_ID, transcript=AN_UNTAGGED, cwd=SL_STEP_BROKEN)
 

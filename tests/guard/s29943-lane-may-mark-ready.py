@@ -108,10 +108,14 @@ SL_ROLE_FILE = lt_config("lane-role", {"merge-role.json": json.dumps({"session":
 SL_READY = MERGE_SHIM + " 12 --ready"
 
 
-def sl_mcp_ready(name, expected, cwd, transcript=SL_TX):
+SL_NOGIT_PATH = ARCHCLOSED  # a folder with no git, so `git remote get-url` cannot start
+SL_GIT_PATH = ARCHCLOSED + os.pathsep + GIT_PATH
+
+
+def sl_mcp_ready(name, expected, cwd, transcript=SL_TX, env_path=None):
     """A draft-false update_pull_request from the checkout `cwd`. A deny names the lane rule."""
     add("merge-role-proof: " + name, expected, rule="merge-role-proof" if expected == "deny" else None, silent=expected == "allow",
-        tool="mcp__github__update_pull_request", cwd=cwd, transcript=transcript, env=LANE_READY_ENV, config=LT_EMPTY,
+        tool="mcp__github__update_pull_request", cwd=cwd, transcript=transcript, env=LANE_READY_ENV, config=LT_EMPTY, env_path=env_path,
         owner="o", repo="a", pullNumber=12, draft=False)
 
 
@@ -121,6 +125,11 @@ sl_mcp_ready("an untagged record whose step lease read fails in claude-settings:
 sl_mcp_ready("an untagged record holding the step lease in another repo: an MCP ready mark is allowed", "allow", SL_STEP_A)
 sl_mcp_ready("an untagged record on lane/<step> in another repo: an MCP ready mark is allowed", "allow", SL_LANE_A)
 sl_mcp_ready("an untagged record holding another session's step lease: an MCP ready mark is allowed", "allow", SL_STEP_OTHER)
+sl_mcp_ready("a batch runner on lane/<step> in claude-settings with its batch lease: an MCP ready mark is allowed", "allow", SL_BATCH_LANE_CS)
+sl_mcp_ready("an untagged record in a checkout whose origin git cannot name: an MCP ready mark is refused", "deny", SL_MAIN_CS,
+             env_path=SL_NOGIT_PATH)
+sl_mcp_ready("an untagged record in a checkout with no origin remote: an MCP ready mark is allowed", "allow", PUSHNOREMOTE,
+             env_path=SL_GIT_PATH)
 sl_mcp_ready("an untagged record on main with no lease: an MCP ready mark is allowed", "allow", SL_MAIN_CS)
 sl_mcp_ready("an untagged record on the bare step slug with no role file: an MCP ready mark is allowed", "allow", SL_SLUG_CS)
 sl_mcp_ready("a batch runner with its batch lease and no step lease: an MCP ready mark is allowed", "allow", SL_BATCH_CS)
@@ -141,4 +150,7 @@ sh("merge-role-proof: an untagged record whose role file step is the checkout's 
 # Controls: a batch runner (its batch lease, no step lease, no role file) marks ready from a claude-settings checkout.
 sh("merge-role-proof: a batch runner holding its batch lease in claude-settings marks a PR ready is allowed",
    SL_READY, "allow", silent=True, cwd=SL_BATCH_CS, env=LANE_READY_ENV, transcript=SL_TX,
+   env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
+sh("merge-role-proof: a batch runner on lane/<step> in claude-settings with its batch lease marks a PR ready is allowed",
+   SL_READY, "allow", silent=True, cwd=SL_BATCH_LANE_CS, env=LANE_READY_ENV, transcript=SL_TX,
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)

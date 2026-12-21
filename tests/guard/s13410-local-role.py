@@ -426,6 +426,8 @@ SL_STEP_OTHER = lt_lease_clone("sl-step-other", holder=ROLE_OTHER, lease=SL_STEP
 SL_STEP_BROKEN = lt_lease_clone("sl-step-broken", holder=LT_CLOUD_HOLDER, lease=SL_STEP, repo=SL_REPO, owner=SL_OWNER,
                                 missing=True)                                                                   # own lease, origin gone
 SL_BATCH_CS = lt_lease_clone("sl-batch-cs", holder=LT_CLOUD_HOLDER, lease=HAT_BATCH, repo=SL_REPO, owner=SL_OWNER)  # a batch runner, no step lease
+SL_BATCH_LANE_CS = lt_lease_clone("sl-batch-lane-cs", holder=LT_CLOUD_HOLDER, lease=HAT_BATCH, repo=SL_REPO, owner=SL_OWNER,
+                                  branch=SL_LANE_BRANCH)                                                        # a batch runner on lane/<step>
 SL_MAIN_CS = lt_lease_clone("sl-main-cs", repo=SL_REPO, owner=SL_OWNER)                                          # on main, no lease
 SL_LANE_CS = lt_lease_clone("sl-lane-cs", repo=SL_REPO, owner=SL_OWNER, branch=SL_LANE_BRANCH)                   # on lane/<step>, no lease
 SL_LANE_A = lt_lease_clone("sl-lane-a", repo="a", branch=SL_LANE_BRANCH)                                         # lane/<step> in repo o/a

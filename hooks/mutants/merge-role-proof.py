@@ -37,4 +37,8 @@ ROWS = [
      '    if _own_record_is_lane(transcript, folder):\n        return "deny", "SendMessage to a bare agent id"\n'  # glossary-ok: "deny" is the hook API's decision value, which the guard emits
      '    if (spawn_kinds(transcript) or {}).get(target) != "named":\n        return None\n',
      "guard", "an unreadable step lease and a send to an unnamed spawn's bare id: allowed, the lease is read last"),
+    ("merge-role-proof: _checkout_is_lane drops the batch runner's exemption, so a batch runner on lane/<step> is judged a lane",
+     "    if branch.startswith(LANE_BRANCH_PREFIX) and not _lease_proves((LEASE_BATCH,), own_id, root):",
+     "    if branch.startswith(LANE_BRANCH_PREFIX):",
+     "guard", "a batch runner on lane/<step> in claude-settings with its batch lease: an MCP ready mark is allowed"),
 ]
