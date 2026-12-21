@@ -1,4 +1,4 @@
-Grant: <owner words, such as "spawn arbiter", given to the coordinator>, <time>
+Grant: "<exact words>" (owner, <time>) covers <act>
 Arbiter brief: {{repo}}. Question: {{question}}.
 
 The coordinator starts the arbiter only on the owner's grant. Its tags are `cs-repo:{{repo}}` and

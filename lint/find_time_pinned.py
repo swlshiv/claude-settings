@@ -78,7 +78,7 @@ Python only: an `.elapsed` attribute in an assert is an elapsed-assert, also ins
 (`to_ms(r.elapsed) < 100`, `assertLess(to_ms(r.elapsed), 100)`). An exact `==` or `assertEqual` on it is a value
 check, so it is not listed. JS and Swift list no `.elapsed` read, only a clock call or a name that holds one.
 A file over 8 MiB is not scanned and is listed unread.
-Fixed numbers (`--check --base REF` only): the non-test `.py` files the branch touches are read through `ast`. A
+Fixed numbers (`--check --base REF` only): the non-test `.py` files and `bin/` Python scripts the branch touches are read through `ast`. A
 fixed-number is an added line that binds a number literal (or a sum, product or the like of literals, both arms of a
 conditional, or a literal default in an `os.environ.get(...)` or `os.getenv(...)` read, cast or not) to a name of any
 case with a time or size word in it (timeout, poll, interval, ttl, age, wait, delay, sleep, limit, cap, max, size, bytes,
@@ -118,7 +118,7 @@ TEXT_MAX = 120
 REMEDY = {
     "sleep": "remedy: wait on the event, or inject a fake clock; a real wait needs `time-pinned-ok: <reason>` in a comment on that line",
     "elapsed-assert": "remedy: inject a synthetic clock and assert on it; time-pinned-ok does not keep an elapsed-assert",
-    FIXED: "remedy: read an outsider's number from hooks/limits.json with limits.limit(\"<id>\"); a number that only changes what a person reads needs `time-pinned-ok: <reason>` in a comment on that line; any other number goes",
+    FIXED: "remedy: a time limit on a subprocess goes, and the run stops on a hang with _nowindow.run_until_hang; read an outsider's number from hooks/limits.json with limits.limit(\"<id>\"); a number that only changes what a person reads needs `time-pinned-ok: <reason>` in a comment on that line; any other number goes",
 }
 
 
@@ -143,10 +143,26 @@ def kind_of(rel):
 
 
 def source_kind(rel):
-    """"python-source" for a non-test .py file, which only the fixed-number category reads, else None."""
-    if rel.endswith(".py") and kind_of(rel) is None:
+    """"python-source" for a non-test .py file or a bin/ file with no extension, which only the fixed-number category reads, else None.
+    A bin/ file is judged only when its first line names Python (is_python_script)."""
+    if (rel.endswith(".py") or is_bin_script(rel)) and kind_of(rel) is None:
         return "python-source"
     return None
+
+
+def is_bin_script(rel):
+    """A file directly in bin/ with no extension: a Python or a shell script, told apart by is_python_script."""
+    return rel.startswith("bin/") and "." not in rel[len("bin/"):] and "/" not in rel[len("bin/"):]
+
+
+def is_python_script(path):
+    """True when the first line is a shebang that names Python. A file that cannot be read is True too, so scan_file reports it unread."""
+    try:
+        with open(path, "rb") as f:
+            first = f.readline(200)
+    except OSError:
+        return True
+    return first.startswith(b"#!") and b"python" in first
 
 
 def list_files(root):
@@ -1581,7 +1597,7 @@ def read_added(root, base):
 def report_new_only(root, added, findings, unread, counts, kept_total):
     """--check --base: print each sleep or elapsed-assert on an added line, then the summary; the exit code. `added` is read_added's map."""
     for rel in sorted(added):  # only a touched source file is read: an old number never fails
-        if source_kind(rel) is None:
+        if source_kind(rel) is None or (is_bin_script(rel) and not is_python_script(os.path.join(root, rel))):
             continue
         found, detail, held = scan_file(root, rel, "python-source")
         if found is None:

@@ -26,7 +26,7 @@ Owner's ruling (18:33 CST Dec 13 2026), on cancelling replaced runs that are sti
 
 - When GitHub replaces a merge queue group, the group's `checks` run keeps moving and nothing reads its result.
 - The merge tool cancels each `checks` run of event `merge_group`, not yet completed, whose queue branch (`gh-readonly-queue/<base>/...`) no longer exists and whose head is not on that base (merge/queue_runs.py `cancel_replaced`). It cancels no run of another event or workflow, no run on the default branch, no run whose branch exists, and no run whose head is on its base. A moving run is cancelled, with no hang stop read.
-- It runs after a successful enqueue (merge/merge.py `enqueue_step`), with the merge lock released, and in a confirm of a pull request the queue merged (merge/merge.py `confirm_merged`).
+- It runs after a successful enqueue (merge/merge_queue.py `enqueue_step`), with the merge lock released, and in a confirm of a pull request the queue merged (merge/merge.py `confirm_merged`).
 - A merged group has no branch either. Its head is on its base and its run proves that tree, so main can skip the suites (decision `push-skip-on-proven-tree`). The base read is the compare `{sha}...{base}`: `ahead` or `identical` means on base (merge/merge.py `on_base`).
 - It reads the unfinished runs first and the live queue branches second. It then reads the base of each run whose branch is gone, and cancels only after all those reads. A failed read of any of them cancels nothing and prints one line that says unknown. A branch list that names no queue branch, while a queue run is unfinished, is a failed read (merge/merge.py `queue_branches`).
 - It never changes the command's verdict or exit code. A refused cancel prints one line. A cloud session makes no call.

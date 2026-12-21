@@ -7,6 +7,7 @@ session; a start_session call cannot be checked before it, the app card, anthrop
 Modes:
 - SessionStart: At a startup, flags the session when the machine is full, and records a started session's model.
 - UserPromptSubmit: Blocks a started session's first prompt when it runs above Sonnet and no one named that model.
+- UserPromptSubmit, quiet reports: Blocks a side-session note whose every quoted report opens with the quiet mark (decision start-checks-after-call, "Quiet child reports").
 
 SessionStart, source `startup` (decision machine-load-brake). It never stops a session: its one line is SessionStart
 additionalContext, with no `continue` and no `stopReason`. The hook cannot tell a lane from an owner session, so it flags
@@ -292,6 +293,45 @@ def first_prompt_block(payload):
     return BLOCK_REASON % (family, family)
 
 
+def quiet_note_reason(prompt) -> str:
+    """The one-line reason to drop `prompt`, or "". It is the app's side-session note, in which every quoted report opens
+    with the quiet mark (a report a blocked turn made, HOOK_BLOCK_PREFIX then the mark, counts). Anything else is left
+    alone: owner text, an unmarked report, a note of another shape (failed, stopped, waiting), a note that does not
+    parse. The app's own Linked-sessions blocks and side-sessions-event frames are not owner text. A string scan: no
+    file read, no process."""
+    import shared_names as names
+    if not isinstance(prompt, str) or names.SIDE_NOTE_TURN_END not in prompt:
+        return ""
+    reminder = re.compile(r"<system-reminder>\n(.*?)\n</system-reminder>", re.S)
+    event = re.compile(r"<%s>.*?</%s>" % (names.SIDE_SESSIONS_EVENT_NAME, names.SIDE_SESSIONS_EVENT_NAME), re.S)
+    rest = event.sub("", reminder.sub("", prompt))
+    if rest.strip():
+        return ""
+    reports = 0
+    for block in reminder.findall(prompt):
+        if block.startswith(names.SIDE_NOTE_LINKED_LEAD):
+            continue
+        head, lead, tail = block.partition(names.SIDE_NOTE_REPORT_LEAD)
+        # The whole block must be the app's own sentence from end to end: an extra sentence (waiting, stopped) before or
+        # after the report, or a second report, makes it a note this hook does not know, and it passes.
+        if not (lead and re.fullmatch(r'The session ".*" you started \([^)]*\)%s(?:branch "[^"]*")?\)\. Its Claude Code session is \S+\. '
+                % re.escape(names.SIDE_NOTE_TURN_END), head)):
+            return ""
+        quoted = tail.lstrip()
+        cut = quoted.rfind('"' + names.SIDE_NOTE_REPORT_TRAIL)
+        if not quoted.startswith('"') or cut < 1 or names.SIDE_NOTE_REPORT_LEAD in quoted:
+            return ""
+        if not re.fullmatch(names.SIDE_NOTE_TRAILER_RE, quoted[cut + 1:]):
+            return ""
+        report = quoted[1:cut].strip()
+        if report.startswith(names.HOOK_BLOCK_PREFIX):
+            report = report[len(names.HOOK_BLOCK_PREFIX):].strip()
+        if not report.startswith(names.QUIET_REPORT_MARK) or "\n" in report:
+            return ""
+        reports += 1
+    return names.QUIET_REPORT_MARK + " quiet child report, dropped (rule output-quiet-report-mark)." if reports else ""
+
+
 def main() -> int:
     try:
         if HERE not in sys.path:
@@ -303,6 +343,10 @@ def main() -> int:
             reason = first_prompt_block(payload)
             if reason:
                 print(json.dumps({"decision": "block", "reason": reason}))
+                return 0
+            quiet = quiet_note_reason(payload.get("prompt"))
+            if quiet:
+                print(json.dumps({"decision": "block", "reason": quiet, "suppressOriginalPrompt": True}))
                 return 0
             text = role_word_text(payload.get("prompt"))
             if text:

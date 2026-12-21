@@ -666,6 +666,11 @@ CONSULT_REMEDY = ("Spawn a refuter, or send to the consultant, with the question
                   "Read the report, cite the refuter's agent id on a `Refuter: <agent id>` line inside the Based on or Problem "
                   "line, then ask again. A question that only the owner can answer says so with `Owner-only: meaning` or "
                   "`Owner-only: test` (a test only he can run); a grant is no reason.")
+# The Stop refusal's facts. CONSULT_REMEDY holds orders, so only the question box refusal (consult_refusal) carries it
+# (decision guard-remedy-not-to-owner: a Stop refusal states facts only).
+CONSULT_STOP_FACTS = ("A run counts when the question cites its agent id on a `Refuter: <agent id>` line, or when the run's "
+                      "brief holds every option label of the question. A question that declares `Owner-only: meaning` or "
+                      "`Owner-only: test` is exempt; a grant is no reason.")
 
 
 def consultant_sent(records, where):

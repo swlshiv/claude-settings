@@ -21,7 +21,7 @@ Older rulings a build would change. Nothing is built, so none changes now. A bui
 
 - Decision `relayed-grant-read-from-page`: "Auto mode trusts only words typed in the session's own chat." Design A has a session read the owner's typed event in another session.
 - Decision `standing-merge-grant`: "It holds no grant of its own." A grant word gives the batch runner a grant of its own.
-- Decision `owner-override`: "An override covers only the session where the owner typed it." A grant word is typed in one session and names another.
+- Decision `owner-override`: a timed override reaches the session where the owner typed it, its agents, and a session that receives a checked relay of his words (section "The owner's words only"). A grant word is typed in one session and names another, with no relay check.
 
 Why: the owner had to type a grant again in each session (plan, section "The problem").
 

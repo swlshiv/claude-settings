@@ -29,6 +29,7 @@ Mechanism words in the Evidence column come from `lint/rule_mechanisms.json` (gu
 | `style-cut-narration` | Cut narration and recaps | keep | Judge rule. Fire rate unmeasured. | Keep. |
 | `style-limits-kept-silently` | Name a limit only when it blocks or changes the plan | keep | Judge rule. Fire rate unmeasured. Root `building-never-drop-item-silently` covers the dropped-item half. | Keep. |
 | `output-tracking-turn-one-line` | Tracking turn gets one line | keep | Check on a turn a relay frame began (rule map: `lint/report_guard.py`); judgment on other turns. Unmeasured. | Keep. |
+| `output-quiet-report-mark` | Started session marks a report its parent can ignore | keep | Check: `lint/report_guard.py` refuses the mark on a landed, broken or asking turn; `hooks/start_check.py` drops a wake of marked reports. Unmeasured. | Keep. |
 | `output-landing-turn-ends-with-report` | Landing turn ends with the report | keep | Check: `lint/report_guard.py`, tests 61, 64, 67 in `lint/test_report_guard.py`. | Keep. |
 | `output-never-echo-agent-report` | Never echo a report or describe a screenshot | keep | Unmechanized (rule map: no check compares reply to report). Unmeasured. | Keep. |
 | `style-simple-answer-short` | Answer in proportion to what was asked | keep | Judgment. Unmeasured. 27 words. | Keep. |

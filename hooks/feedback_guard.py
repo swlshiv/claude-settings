@@ -224,7 +224,8 @@ if LINT not in sys.path:
 import _transcript  # noqa: E402  the one home of the transcript readers and the owner-record test
 import local_time  # noqa: E402  the one home of the inbox paths
 import report_guard  # noqa: E402  the one home of the Stop output and its correction line
-import override  # noqa: E402  the one home of the roadmap record ref and folder
+import override  # noqa: E402  the one home of the lane's session ids and the fired-task note
+import ruled_store  # noqa: E402  lint/ruled_store.py, the one home of a step file's path
 import ruling_home  # noqa: E402  the one home of "a branch's tree holds this file"
 import swlshiv_precompaction  # noqa: E402  the one home of the handoff path
 import reread_check  # noqa: E402  the one home of the compaction-audit hold's reading (audit_held)
@@ -257,7 +258,6 @@ REPO_PAUSED = re.compile(
     % (_PAUSE_DATE, _PAUSE_TIME, _PAUSE_TIME, _PAUSE_ZONE, _PAUSE_DATE))
 REPO_PAUSED_FIELD = re.compile(r"(?<!\S)paused:")
 STEP_HOME = re.compile(r"step:([A-Za-z0-9_-]+)")
-STEP_PATH = override.STEP_DIR + "%s.json"  # where a `step:<slug>` home resolves, as a blob on some ref
 NOT_A_GRANT = "not-a-grant"  # the home of a [note] that says its grant word is no grant
 NOT_PAGE_FORM = "not-page-form"  # the home of a [note] that says its waiting-page comment is not page form (rule page-form-to-template)
 # A chat answer to waiting-page item n: `<n> <letter>` (a to h), an optional parenthetical, one per
@@ -691,7 +691,7 @@ class Homes:
         try:
             step = step_home(rest) if kind == "task" else None
             if step:  # steps hold tasks, so only a task may name one; the step file is the proof
-                err, held = self._held(STEP_PATH % step.group(1))
+                err, held = self._held(ruled_store.step_path(step.group(1)))
                 if held:
                     return None
                 return "%s [task] %s" % (item_id, err) if err else (
@@ -777,7 +777,7 @@ class Homes:
                 if it[1].startswith(("[ruling]", "[task]")):
                     kind = it[1][1:it[1].index("]")]
                     step = step_home(it[1]) if kind == "task" else None
-                    path = STEP_PATH % step.group(1) if step else home_path(it[1])
+                    path = ruled_store.step_path(step.group(1)) if step else home_path(it[1])
                     form = not step
                 elif it[3] and it[1].startswith("[note]"):  # a closed note: the file or step a close names
                     word = home_word(it[1])
@@ -785,7 +785,7 @@ class Homes:
                             or ruling_home._unwrap(word) == ruling_home.PROCESS_ONLY):
                         continue
                     step = step_home(it[1])
-                    path, kind, form = STEP_PATH % step.group(1) if step else home_path(it[1]), None, False
+                    path, kind, form = ruled_store.step_path(step.group(1)) if step else home_path(it[1]), None, False
                 else:
                     continue
                 if os.path.isabs(path):  # an absolute path is read in its own repo
@@ -813,7 +813,7 @@ class Homes:
             return self._closed_reason(item_id)
         step = step_home(rest)
         try:
-            err, held = self._held(STEP_PATH % step.group(1) if step else home_path(rest), True)
+            err, held = self._held(ruled_store.step_path(step.group(1)) if step else home_path(rest), True)
             if err:
                 return "%s [note] %s" % (item_id, err)
             if held:
@@ -834,9 +834,10 @@ class Homes:
         so, as filed_numbers does. One cat-file per step, asked once."""
         key = (branch, slug)
         if key not in self._templated:
-            run = ruling_home._run_git(root, ["cat-file", "-p", "refs/remotes/origin/%s:%s" % (branch, STEP_PATH % slug)])
+            path = ruled_store.step_path(slug)
+            run = ruling_home._run_git(root, ["cat-file", "-p", "refs/remotes/origin/%s:%s" % (branch, path)])
             if run.returncode != 0:
-                self.skip_form = "no step file %s at origin/%s" % (STEP_PATH % slug, branch)
+                self.skip_form = "no step file %s at origin/%s" % (path, branch)
                 self._templated[key] = None
             else:
                 self._templated[key] = TEMPLATE_DIR in run.stdout
@@ -2109,11 +2110,6 @@ def _on_page(layout, root, url):
     return layout.is_waiting_page_url(root, url)  # glossary-ok: layout's function name, a code name the glossary keeps
 
 
-def _page_url(layout, root):
-    """The repo's page URL, read through layout."""
-    return layout.waiting_page(root)  # glossary-ok: layout's function name, a code name the glossary keeps
-
-
 def _last_text(records):
     """The text of the last non-sidechain assistant record that has text, "" when none does."""
     for rec in reversed(records):
@@ -2132,7 +2128,8 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
     "Print the page link"). `reason` is the block text when this session is the page writer, this turn (the
     records after the last owner or peer message) holds a successful ArtifactData write of an exported
     collection to the repo's waiting page, and the last reply names no claude.ai artifact URL (either form) whose
-    id is the page's id, compared whole by layout.artifact_id. The last reply is `last_message`, the hook's own
+    id is the id of the link the newest write went to, compared whole by layout.artifact_id: another account's link
+    of the page does not answer the write, and the refusal names the written link. The last reply is `last_message`, the hook's own
     field, else the last assistant text of the turn. A repo with no waiting page, a session that is not the
     writer and a transcript that cannot be read pass with no note. A write to meta alone owes no link, and a write
     is covered by a reply after it that names the link when a notice (a wake) comes after that reply. `note` is the systemMessage text only after a
@@ -2159,10 +2156,12 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
         writes = [w for w in writes if _on_page(layout, root, w[2])]
         if not writes:
             return None, None
-        page_id = layout.artifact_id(_page_url(layout, root))
+        # the refusal names the link the newest write went to, whichever account's link of the page that is
+        page_id = layout.artifact_id(writes[-1][2])
 
+        # ruling own-page-link-require-written: only the written link answers; another account's link of the page does not
         def names_page(text):
-            return any(_on_page(layout, root, m.group(0)) for m in ARTIFACT_URL.finditer(text))
+            return any(layout.artifact_id(m.group(0)) == page_id for m in ARTIFACT_URL.finditer(text))
 
         # A write is covered when a reply after it names the link and a notice came after that reply: the owner
         # got the link, and a later wake brings no new write.

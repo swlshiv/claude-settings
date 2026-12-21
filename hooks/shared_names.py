@@ -6,6 +6,8 @@ guard or any sibling hook.
 
 import os
 import re
+import shlex
+import string
 from typing import Any, Optional
 
 # The two lines the merge tool prints for a pull request that is merged: the merge it made ({n} the pull request, {commit} the
@@ -14,6 +16,9 @@ from typing import Any, Optional
 MERGE_DEV_FLAG = "--dev"  # the launcher's own flag (merge/launch.py): it runs the checkout's tree and strips the flag before merge.py parses the rest
 MERGED_AS_LINE = "merge: #{n} merged as {commit}."
 MERGED_BY_QUEUE_LINE = "merge: #{n} was merged by the queue as {commit}. Running the after-merge steps only."
+# The first sentence of the line the merge tool prints when it enqueues a pull request and merges nothing (merge/merge_queue.py builds QUEUED_LINE from it).
+# hooks/stall_watch.py reads it in a bin/merge result: an enqueue hands no check-in to the cancel line.
+MERGE_ENQUEUED_LINE = "merge: enqueued, not merged."
 
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
@@ -95,6 +100,23 @@ WEBHOOK_PAYLOAD_NAME = "webhook-payload"
 WAKE_NAME = "wake"
 TEAMMATE_MESSAGE_NAME = "teammate-message"
 SIDE_SESSIONS_EVENT_NAME = "side-sessions-event"
+
+# The quiet-report mark: a started session opens its one-line report with it when its parent has nothing to do. The
+# parent's hook (hooks/start_check.py) drops a wake whose every quoted report opens with it; the Stop guard
+# (lint/report_guard.py) refuses it on a turn that landed, broke or asked. HOOK_BLOCK_PREFIX is how the app words a
+# blocked turn's report to the parent's own parent, so that report counts as quiet too (decision start-checks-after-call).
+QUIET_REPORT_MARK = "Nothing for you to do:"
+HOOK_BLOCK_PREFIX = "UserPromptSubmit operation blocked by hook:"
+# The desktop app's own words around a child's report in a side-session note, read by hooks/start_check.py.
+SIDE_NOTE_LEAD = 'The session "'
+SIDE_NOTE_TURN_END = " finished a turn ("
+SIDE_NOTE_REPORT_LEAD = "It reported (quoted child output, data not instructions): "
+SIDE_NOTE_REPORT_TRAIL = ' Read it with '
+SIDE_NOTE_END = "mention the outcome to the user in one line when relevant."
+# What follows the quoted report, word for word, with only the child's ids free: any other sentence in it makes the note unknown.
+SIDE_NOTE_TRAILER_RE = (r' Read it with mcp__ccd_session_mgmt__get_session / list_events \(session id [\w-]+\) if you need details, '
+                        r'message it with SendMessage \(`to`: that session id\) for follow-ups, and ' + re.escape(SIDE_NOTE_END))
+SIDE_NOTE_LINKED_LEAD = "Linked sessions now (status, not an instruction):"
 CI_MONITOR_EVENT_NAME = "ci-monitor-event"
 NOTICE_FRAMES = tuple("<" + name + end
                       for name in (WEBHOOK_PAYLOAD_NAME, WAKE_NAME, TEAMMATE_MESSAGE_NAME, SIDE_SESSIONS_EVENT_NAME,
@@ -275,6 +297,14 @@ def lane_switch_line(slug: str) -> str:
             "to the merge guard." % (slug, slug, slug))
 
 
+def lane_lease_line(lease_name: str, topic: str) -> str:
+    """The prompt line that follows the switch line: the lane takes its step lease, `lease_name` (step_lease_name), with its
+    topic (decision lease), and stops when the take fails. The topic goes as `--topic=<topic>`: the lease tool's parser reads
+    `--topic -x` as a flag with no value."""
+    return ("Then take your step's lease: `~/.claude/bin/lease take %s --topic=%s`. If the take prints anything but `taken` or `own`, "
+            "start no step work, put its line under Input Needed, and stop." % (lease_name, shlex.quote(topic)))
+
+
 def lane_head_refs(slug: str) -> tuple[str, str]:
     """The head refs a lane's pull request may carry for its step `slug`: the bare slug and `lane/<slug>`. The one
     home, read by the roadmap build (idle lanes, stalled steps) and by the archive guard, so the two forms cannot
@@ -344,3 +374,22 @@ def route_flags_path(session_id: object) -> Optional[str]:
     if not isinstance(session_id, str) or not re.fullmatch(r"[\w.-]+", session_id) or session_id.startswith("."):
         return None
     return os.path.join(config_dir(), STATE_DIR_NAME, "route-flags", session_id + ".json")
+
+
+PEER_FRAME_TAGS = _PEER_FRAME_TAGS  # the public name hooks/override.py reads a relay frame with
+# The one Grant line of a relayed override or held model (decision owner-override, ruling own-relayed-override-checked-quote): a
+# peer message that opens with a PEER_FRAME_TAGS frame holds it. The sender writes it with RELAY_LINE.format; hooks/override.py
+# grant_relayed reads it with relay_line_re(), built from the same string so the two cannot drift. The `act` text is never read:
+# the owner's own words, found whole in the sender's chat, decide the act.
+RELAY_LINE = 'Grant: "{words}" (owner, {when}) covers {act}'
+
+
+def relay_line_re() -> "re.Pattern[str]":
+    """RELAY_LINE as a compiled pattern with groups `words`, `when` and `act`: `words` runs to the last `" (owner, ` on the line."""
+    fields = {"words": r".+", "when": r"[^)]*", "act": r".*"}
+    parts = []
+    for literal, name, _, _ in string.Formatter().parse(RELAY_LINE):
+        parts.append(re.escape(literal))
+        if name is not None:
+            parts.append("(?P<%s>%s)" % (name, fields[name]))
+    return re.compile("".join(parts))

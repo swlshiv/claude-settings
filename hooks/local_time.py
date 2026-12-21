@@ -22,6 +22,9 @@ Sessions speak times in US Central, 24-hour clock (decision local-time-central).
 The pointer follows the time line on the same line. The inbox stamp and `line()` carry no pointer. The helper bin/now-central prints later times from this module's clock.
 Plain stdout is context for UserPromptSubmit. SubagentStart takes context only as JSON, so
 `--agent` prints `hookSpecificOutput` with `additionalContext` (Claude Code hooks reference).
+A prompt turn holds all its output until the run ends (`Printed`). When a judge call failed in this process, the output is
+instead one JSON object: the held text as `additionalContext`, the shared alert as `systemMessage` (decision judge-fail-alert;
+decision_watch.emit_judge_alert). The object is the whole of stdout, so no line follows it.
 The US rule is coded here, not read from zoneinfo: Windows Python often has no tz database.
 Advisory, fail-open: any error prints one stderr line and exits 0.
 
@@ -577,6 +580,7 @@ def grant_override(raw, at):
     settings.json row has "timeout": 600 (limits row `local-time-hook-timeout`): the judge asks (up to 28 s) and then the
     mail check (up to 30 s: bounds 10, 10, 5, 5) run in one hook, and fit under it with room for process starts. 600 s is
     the owner's pick for now.
+    A judge call that times out or fails gives no grant. It adds the alert to the turn's output (`Printed.release`).
     Any failure is one stderr line, no override."""
     try:
         hook = json.loads(raw.decode("utf-8"))
@@ -597,6 +601,9 @@ def grant_override(raw, at):
             result = override.grant_override_ask(hook.get("session_id"), hook.get("prompt"), at,
                                                  transcript=hook.get("transcript_path"),
                                                  source=hook.get("source"))
+        if result is None:  # a relayed grant: only a quote that equals one whole record the owner typed in the sender's chat
+            result = override.grant_relayed(hook.get("session_id"), hook.get("prompt"), at,
+                                            transcript=hook.get("transcript_path"))
         if result:
             print(override_line(result))
     except (ValueError, AttributeError):
@@ -609,22 +616,41 @@ MAIL_POINTER = "run `mail read` to list them all"
 
 
 class Printed:
-    """Wraps stdout and keeps the text written to it, so the mail list can count what the turn already printed."""
+    """Stands in for stdout and holds what the turn prints until main ends. The mail list counts the held text, and main
+    prints it as plain text, or inside one JSON object when a judge call failed (`release`)."""
 
     def __init__(self, out):
         self.out = out
         self.written = []
 
     def write(self, text):
-        count = self.out.write(text)
-        self.written.append(text)  # after the write: text that stdout refused was never printed
-        return count
+        self.written.append(text)
+        return len(text)
 
     def __getattr__(self, name):
         return getattr(self.out, name)
 
     def text(self):
         return "".join(self.written)
+
+    def release(self):
+        """Prints the held text to the real stdout once, after main has put it back. A judge call that failed this process
+        (decision_watch.JUDGE_FAILURES, read from sys.modules only: this hook never imports it) turns the whole of stdout into
+        one JSON object: the held text as `additionalContext`, the shared alert as `systemMessage` (decision judge-fail-alert).
+        Otherwise each chunk goes out in its own try, so a chunk stdout cannot encode becomes one stderr line and the rest still print."""
+        dw = sys.modules.get("decision_watch")
+        try:
+            if dw is not None and dw.judge_alert():
+                dw.emit_judge_alert({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                                                            "additionalContext": self.text().rstrip("\n")}})
+                return
+        except Exception as e:  # the alert is advisory: the plain text still goes out
+            print("local_time: judge alert: %s" % e, file=sys.stderr)
+        for chunk in self.written:
+            try:
+                self.out.write(chunk)
+            except Exception as e:
+                print("local_time: print: %s" % (" ".join(str(e).split())[:120] or type(e).__name__), file=sys.stderr)
 
 
 def mail_lines(raw, printed=""):
@@ -741,6 +767,7 @@ def agent_context(clock=clock):
 
 def main(argv):
     out = sys.stdout
+    seen = None  # the held stdout of a prompt turn; `--agent` and `--page-note` never hold any
     try:
         if "--page-note" in argv:
             page_note(sys.stdin.buffer.read())
@@ -774,6 +801,8 @@ def main(argv):
         print("local_time: %s" % e, file=sys.stderr)
     finally:
         sys.stdout = out
+        if seen is not None:
+            seen.release()
     return 0
 
 

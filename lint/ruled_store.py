@@ -40,7 +40,7 @@ only when an open entry names a `step`, one more cat-file --batch; its listing, 
 rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch and ruling_file_count
 one ls-tree. step_folder reads one env value. folder_step_files starts
 no process: it lists its folder once and reads each `*.json` file in it. has_step starts none: one stat. record_refs and store_ref read the repo's layout extras file and
-start no git, so a call here with no ref reads that file first; record_lines and has_ruling start no process themselves (their caller's run starts the one git grep or git cat-file); step_slug and ruling_path read
+start no git, so a call here with no ref reads that file first; record_lines and has_ruling start no process themselves (their caller's run starts the one git grep or git cat-file); step_path, step_slug and ruling_path read
 nothing. A missing ref, a missing folder or a failed git start
 gives [], never an error. store_commit starts one rev-parse; read_store reads the store at any ref, a commit included. read_store_at_commit adds, only when the recorded
 commit is missing, at most one `git fetch origin <record branch>` per process (timeout GIT_TIMEOUT, output kept on stderr).
@@ -75,7 +75,7 @@ except ImportError:
 ENTRIES_LIFT_GUARDS = True  # an open entry governs the guard rules it names
 MAIN_REF = "origin/main"
 STORE_DIR = "roadmap/rulings/"
-STEP_DIR = "roadmap/data/steps/"  # one JSON file per roadmap step on STORE_REF; its `status` is "done" once landed
+STEP_DIR = "roadmap/data/steps/"  # one JSON file per roadmap step on origin's record branch; its `status` is "done" once landed
 STEP_SLUG = re.compile(r"^[\w.-]+$")
 STEP_FOLDER_ENV = "ROADMAP_STEPS_FOLDER"  # names a checkout's copy of the step folder, for a reader that starts no git
 RULE_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -692,9 +692,14 @@ def step_done(statuses, slug):
     return statuses.get(slug) == "done"
 
 
+def step_path(slug):
+    """The repo path of the file of roadmap step `slug`."""
+    return STEP_DIR + slug + ".json"
+
+
 def _step_spec(ref, slug):
     """The `ref:path` of the file of step `slug` at `ref`."""
-    return "%s:%s%s.json" % (ref, STEP_DIR, slug)
+    return "%s:%s" % (ref, step_path(slug))
 
 
 def step_statuses(repo_dir, slugs):
@@ -812,6 +817,16 @@ def ruling_ref_lines(refs, run):
             return None, "unreadable: odd git grep line"
         rows.append((match.group(1), match.group(2)))
     return rows, None
+
+
+def is_step_file(path):
+    """True when `path` (backslashes read as `/`) ends in STEP_DIR plus one name and `.json`, at the start or after a `/`."""
+    path = path.replace("\\", "/")
+    if not path.endswith(".json"):
+        return False
+    folder, _, name = path.rpartition("/")
+    folder += "/"
+    return len(name) > len(".json") and (folder == STEP_DIR or folder.endswith("/" + STEP_DIR))
 
 
 def step_slug(path):

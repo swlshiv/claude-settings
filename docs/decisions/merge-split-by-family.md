@@ -45,6 +45,7 @@ Departs from: `docs/decisions/guard-split-by-family.md`. It gave "installers cop
 - Built: the third family, in PR 5140 (the lost-work family move): the lost-work rows, the ledger and the review tally, in `merge/merge_lost_work.py`. Its tests stay in their files.
 - Built: the fourth family, in PR 5152 (the audit family move): the audit and status-label code, in `merge/merge_audit_prs.py`, loaded as `_ap`.
 - Built: the fifth family, in PR 5165 (the main-run family move): the main-run verdict readers, in `merge/merge_main_run.py`, loaded as `_mr`. The head-check group (`head_not_green`, `head_check_red` and the rest) stays in `merge/merge.py`: its callers are there.
+- Built: the sixth family, in PR 5184 (the queue family move): the enqueue, the clash read, the take-out and the queue hint, in `merge/merge_queue.py`, loaded as `_q`. `combine_hint` and the ready list stay in `merge.py`, because the lane lint family calls `combine_hint`.
 - The owner asked for the split. The flat layout is the lane's pick, not an owner ruling.
 - Next: the rest of `merge/merge.py` and `merge/test_merge.py`, one PR per family.
 
