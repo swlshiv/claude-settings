@@ -5608,22 +5608,22 @@ class SessionLine(unittest.TestCase):
     def test_4_stale_pages_keeps_no_record_ref_constant(self):  # decision copied-lists-fail: the branch is derived, never a copy
         self.assertFalse(hasattr(load_stale_pages(), "RECORD_REF"), "stale_pages.py still holds a RECORD_REF constant")
 
-    def test_4_the_stamp_is_read_from_the_branch_the_record_branch_key_names(self):
+    def test_4_the_stamp_is_read_from_the_branch_the_record_branch_key_names(self):  # glossary-ok: the page-built stamp of stale_pages.py
         root = self.root(record_branch="plans")
         self.roadmap(root, self.record(self.other_blob))  # origin/roadmap holds another blob: the wrong branch reads as other_blob
         self.roadmap(root, self.record(self.main_blob), branch="plans")
-        self.assertEqual(load_stale_pages().read_record_stamp(root), self.main_blob, "the stamp was not read from origin/plans")
+        self.assertEqual(load_stale_pages().read_record_stamp(root), self.main_blob, "the stamp was not read from origin/plans")  # glossary-ok: the page-built stamp of stale_pages.py
 
-    def test_4_an_unreadable_record_branch_key_reads_as_no_stamp(self):
+    def test_4_an_unreadable_record_branch_key_reads_as_no_stamp(self):  # glossary-ok: the page-built stamp of stale_pages.py
         root = self.root(record_branch="a..b")  # not a branch name
         self.roadmap(root, self.record(self.main_blob))  # a valid stamp on origin/roadmap must not be read as a fallback
-        self.assertIsNone(load_stale_pages().read_record_stamp(root), "an unreadable key still read a stamp")
+        self.assertIsNone(load_stale_pages().read_record_stamp(root), "an unreadable key still read a stamp")  # glossary-ok: the page-built stamp of stale_pages.py
 
-    def test_4_the_stamp_reads_as_none_when_ruled_store_cannot_be_imported(self):
+    def test_4_the_stamp_reads_as_none_when_ruled_store_cannot_be_imported(self):  # glossary-ok: the page-built stamp of stale_pages.py
         root = self.root()
         self.roadmap(root, self.record(self.main_blob))
         with mock.patch.dict(sys.modules, {"ruled_store": None}):  # None in sys.modules makes the import raise ImportError
-            self.assertIsNone(load_stale_pages().read_record_stamp(root), "a stamp was read with no ruled_store")
+            self.assertIsNone(load_stale_pages().read_record_stamp(root), "a stamp was read with no ruled_store")  # glossary-ok: the page-built stamp of stale_pages.py
 
     def test_4_the_turn_watches_the_ref_file_of_the_record_branch_the_key_names(self):
         root = self.root(record_branch="plans")
