@@ -42,7 +42,10 @@
    "label": "No, keep all"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Should CI skip suites for a data file that only named Python modules read?",
- "why": "The picker plan recommends it, with the proof rule and non-Python readers kept on all."
+ "why": "The picker plan recommends it, with the proof rule and non-Python readers kept on all.",
+ "closed": "2026-12-21T15:11:21-06:00",
+ "replied": "2026-12-21T15:11:21-06:00",
+ "reply": "Filed: you said \"granted\" and \"they shd be done in tandem then no?\" in the CI session's chat at 15:08 CST. That is option a: the all fallback lifts for a data file a named Python module alone reads, and Acts 2 and 3 are built together."
 }

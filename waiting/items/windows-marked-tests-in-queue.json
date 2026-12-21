@@ -55,7 +55,10 @@
    "label": "Keep it as is"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Should the merge queue run the Windows-marked tests?",
- "why": "The lane's pick, after a refuter read: marked tests run before merge with no new job."
+ "why": "The lane's pick, after a refuter read: marked tests run before merge with no new job.",
+ "closed": "2026-12-21T15:11:21-06:00",
+ "replied": "2026-12-21T15:11:21-06:00",
+ "reply": "Filed: you said \"Remove this fence\" in the CI session's chat at 15:08 CST, about your Dec 13 line on Windows shards. Your words name no letter. The CI session took option a (marked slices replace the two parts), the refuter's pick, because the fence was the only reason to ask; that pick is the session's, not yours."
 }

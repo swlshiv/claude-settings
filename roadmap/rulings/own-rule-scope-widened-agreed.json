@@ -1,0 +1,12 @@
+{
+  "id": "own-rule-scope-widened-agreed",
+  "at": "2026-12-21T15:08:00-06:00",
+  "title": "The compliance probe rule_scope is widened to cover the skill, not a new check",
+  "ruling": "Owner, 15:08 CST Dec 21, typed in the CI session's chat (relayed by that session; triage did not read the chat): \"agreed\", to the ci-hygiene kit refuter's advice to widen rule_scope in lint/compliance_probes.py to cover the skill instead of building a new check. It covers no other act.",
+  "quote": "agreed",
+  "source": "Message from the Fix how CI and tests run session to triage, 15:10 CST Dec 21, quoting the owner (relayed).",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": true,
+  "step": "push-skip-proven-tree"
+}
