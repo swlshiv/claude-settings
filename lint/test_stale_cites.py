@@ -4161,7 +4161,7 @@ PAGE_TESTS_TEXT = ("const REFUSED_SEND_CASES = [[360, 300, 0], [480, 320, 1]];\n
                    "for (const [width, height, spare] of REFUSED_SEND_CASES) {\n"
                    "  test(`refused send at ${width}x${height}`, () => {});\n"
                    "}\n")
-CASE_CLAIM = "The page cases assert the Send row and ask line in view"  # the claim 76e42b70d2f corrected: it names no case
+CASE_CLAIM = "The page cases assert the Send row and ask line in view"  # a claim that names no case
 CASE_FINDING = re.compile(r"^(?P<path>[^\s:]+):(?P<line>\d+): (?P<code>STALE\d+) (?P<text>.*)$", re.M)  # no space in the path: a "stale-cites: report," line never matches
 
 
