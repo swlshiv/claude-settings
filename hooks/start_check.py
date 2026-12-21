@@ -309,7 +309,7 @@ def quiet_note_reason(prompt) -> str:
         return ""
     reports = 0
     for block in reminder.findall(prompt):
-        if block.startswith(names.SIDE_NOTE_LINKED_LEAD):
+        if block.startswith(names.SIDE_NOTE_APP_LEADS):
             continue
         head, lead, tail = block.partition(names.SIDE_NOTE_REPORT_LEAD)
         # The whole block must be the app's own sentence from end to end: an extra sentence (waiting, stopped) before or

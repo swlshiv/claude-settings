@@ -117,6 +117,8 @@ SIDE_NOTE_END = "mention the outcome to the user in one line when relevant."
 SIDE_NOTE_TRAILER_RE = (r' Read it with mcp__ccd_session_mgmt__get_session / list_events \(session id [\w-]+\) if you need details, '
                         r'message it with SendMessage \(`to`: that session id\) for follow-ups, and ' + re.escape(SIDE_NOTE_END))
 SIDE_NOTE_LINKED_LEAD = "Linked sessions now (status, not an instruction):"
+# The app's standing blocks that ride in the same prompt as a side-session note: no session report, no owner text.
+SIDE_NOTE_APP_LEADS = (SIDE_NOTE_LINKED_LEAD, '"Auto-fix pull requests" is enabled for this session.')
 CI_MONITOR_EVENT_NAME = "ci-monitor-event"
 NOTICE_FRAMES = tuple("<" + name + end
                       for name in (WEBHOOK_PAYLOAD_NAME, WAKE_NAME, TEAMMATE_MESSAGE_NAME, SIDE_SESSIONS_EVENT_NAME,
