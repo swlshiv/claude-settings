@@ -1,0 +1,12 @@
+{
+ "id": "mutant-census-gaps-dec20",
+ "title": "Three small gaps left after the mutant census fix (PR 5192)",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T19:04:34-06:00",
+ "why": "The lane's fix check found three gaps. (1) lint/check_mutant_anchors.py: a guard-table row with four fields (no required case name) still passes the census with no finding; the sweep side fails it and hooks/mutate_guard.py refuses it at run time. (2) No case pins the census's new 'no required case name' FAIL. (3) No case pins 'no readable record gives the unfilled remedy' for a named role in hooks/guard_agent_spawn.py model_spawn_reason. Also the after-merge prose judge listed 10 unbacked lines in docs/debts and docs/notes/page-stale-code.md because it reads only guard.py's docstring as the cited text; informational, no stale line.",
+ "note": "Unclaimed. From the lane spawn-model-pick message to triage, 19:04 CST Dec 20; the gaps are the lane's report, not checked by triage.",
+ "source": "lane spawn-model-pick message to triage, 19:04 CST Dec 20, after PR 5192"
+}

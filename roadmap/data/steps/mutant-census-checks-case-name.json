@@ -1,12 +1,12 @@
 {
  "id": "mutant-census-checks-case-name",
  "title": "The mutant anchor check also fails a row whose named case no longer exists",
- "status": "todo",
+ "status": "done",
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-20T05:04:55-06:00",
+ "updatedAt": "2026-12-20T19:04:34-06:00",
  "why": "A hooks/mutate_guard.py row whose named case was removed is not caught before the merge queue. The mutant then runs the whole guard suite. On PR 5102, shard 2/8 timed out at 60 minutes, and neither that shard nor the lane-brief test ran on the PR's own CI. The fix: lint/check_mutant_anchors.py also checks each row's required-case name.",
- "note": "Unclaimed. Triage read the script on origin/main on Dec 20: its own header says it does not check the required-case name. The PR 5102 incident is the lane's report, not checked.",
+ "note": "Done: PR 5192 merged as 9970de5a1 at 19:02 CST Dec 20 (GitHub REST: merged true). The lane spawn-model-pick reports the census now checks each row's required case name. Three small gaps are filed in step mutant-census-gaps-dec20.",
  "source": "lane spawn-model-pick message to triage, 05:04 CST Dec 20, from PR 5102"
 }
