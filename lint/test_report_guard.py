@@ -4524,10 +4524,37 @@ class PickGuardTests(unittest.TestCase):
 
     def test_pk_green_unknown_page_box_and_write_pass(self):
         # With no waiting page, the box or the writer's items write still passes (spec v2, "No page").
+        # The write passes the consult rule only with a refuter run behind the pick: with no page, a write relays nothing.
         bare = self.no_page_repo()
-        self.assertIsNone(self.verdict(self.PICK + "\n" + self.PAGE, [self.page_set()], repo=bare))
         cited, extra = self.cited_box(self.PICK)
+        self.assertIsNone(self.verdict(cited + "\n" + self.PAGE, [self.page_set()], extra=refuter_run_records(), repo=bare))
         self.assertIsNone(self.verdict(cited, extra=extra, repo=bare))
+
+    def consult_reason(self, out):
+        return (out or {}).get("reason", "")
+
+    def test_cb_red_no_page_items_write_does_not_exempt_the_pick(self):
+        # Catches: in a repo with no waiting page, any items write exempting the Input Needed pick from the consult rule
+        # (waiting_page reads "unknown", and consult_problem took that as a relay). Old report: None.
+        out = self.verdict(self.PICK + "\n" + self.PAGE, [self.page_set()], repo=self.no_page_repo())
+        self.assertIn("consult-before-ask", self.consult_reason(out), "a no-page items write exempted the pick: %r" % out)
+
+    def test_cb_green_write_to_the_waiting_page_exempts_the_pick(self):
+        # Control: the page repo's own items write relays the pick, so the consult rule does not judge it.
+        out = self.verdict(self.PICK + "\n" + self.PAGE, [self.page_set()])
+        self.assertNotIn("consult-before-ask", self.consult_reason(out), out)
+
+    def test_cb_pin_items_write_to_another_artifact_in_a_page_repo(self):
+        # Pins main's reading: a write to an artifact that is not the repo's page is no relay, so the consult rule judges.
+        out = self.verdict(self.PICK, [self.page_set(url=self.OTHER)])
+        self.assertIn("consult-before-ask", self.consult_reason(out), out)
+
+    def test_cb_green_unknown_root_keeps_the_items_exemption(self):
+        # Cannot tell which repo's page the write targets, so the exemption stays. A cwd outside any repo has no root.
+        outside = tempfile.mkdtemp(dir=self.tmp.name)
+        self.assertIsNone(RG.repo_root(outside), "the fixture folder sits inside a repo, so the root is known")
+        out = self.verdict(self.PICK + "\n" + self.PAGE, [self.page_set()], repo=outside)
+        self.assertNotIn("consult-before-ask", self.consult_reason(out), out)
 
     def cited_box(self, pick):
         """The pick, its Based on line citing a finished refuter run, and the turn's records: that run, then the box. A pick
