@@ -300,6 +300,8 @@ def quiet_note_reason(prompt) -> str:
     parse. The app's own Linked-sessions blocks and side-sessions-event frames are not owner text. A string scan: no
     file read, no process."""
     import shared_names as names
+    # Imported by name so the rule audit can read the cite in the block reason.
+    from shared_names import QUIET_REPORT_REASON
     if not isinstance(prompt, str) or names.SIDE_NOTE_TURN_END not in prompt:
         return ""
     reminder = re.compile(r"<system-reminder>\n(.*?)\n</system-reminder>", re.S)
@@ -319,21 +321,26 @@ def quiet_note_reason(prompt) -> str:
             return ""
         quoted = tail.lstrip()
         cut = quoted.rfind('"' + names.SIDE_NOTE_REPORT_TRAIL)
-        if not quoted.startswith('"') or cut < 1 or names.SIDE_NOTE_REPORT_LEAD in quoted:
+        if not quoted.startswith('"') or cut < 1:
             return ""
         if not re.fullmatch(names.SIDE_NOTE_TRAILER_RE, quoted[cut + 1:]):
             return ""
-        report = quoted[1:cut].strip()
+        report = quoted[1:cut].replace(names.SIDE_NOTE_BREAK, "\n").strip()
         blocked = report.startswith(names.HOOK_BLOCK_PREFIX)
         if blocked:
             report = report[len(names.HOOK_BLOCK_PREFIX):].strip()
         if not report.startswith(names.QUIET_REPORT_MARK):
             return ""
         # A note for a child's own blocked prompt quotes the hook's reason line, then the whole prompt over many lines.
-        if "\n" in report and not (blocked and report.split("\n", 1)[0].strip() == names.QUIET_REPORT_REASON):
+        own_prompt = blocked and "\n" in report and report.split("\n", 1)[0].strip() == QUIET_REPORT_REASON
+        if "\n" in report and not own_prompt:
+            return ""
+        # That prompt may itself hold a note, whose quotes the app makes single. Any other further report lead is a second report.
+        nested = quoted.split(names.SIDE_NOTE_REPORT_LEAD)[1:]
+        if nested and not (own_prompt and all(part.startswith("'") for part in nested)):
             return ""
         reports += 1
-    return names.QUIET_REPORT_REASON if reports else ""
+    return QUIET_REPORT_REASON if reports else ""
 
 
 def main() -> int:
