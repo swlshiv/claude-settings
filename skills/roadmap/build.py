@@ -37,7 +37,7 @@ reach either itself, so it only checks the file's shape and bakes it in. A step 
 main (landed_marks) or by a row in the file's optional `landedPulls` list (pull_landed_marks): the closed pull requests
 of the last 14 days with their head ref, head sha and merged flag, which the publisher fills from GitHub.
 With a live file, the build also reads the repo's live `step-<slug>` leases from origin (read_step_leases): each marks its step
-live beside the session tags. Cost: the processes `lease.tips` starts (one `ls-remote`, plus one `fetch` and one `log` for a
+live beside the session tags. Cost: one `git remote get-url` for the origin check, plus the processes `lease.tips` starts (one `ls-remote`, plus one `fetch` and one `log` for a
 record new to the process, inside its READ_BUDGET_S; five on a git without `--porcelain`, unmeasured), once per build run.
 
 After it runs, this script prints an upkeep list for the triage thread (step c55): open-step notes over
@@ -852,12 +852,13 @@ def read_step_leases(repo, slug=None):
     """({step slug: send id}, None) of the live `step-<slug>` leases on the checkout's origin, or (None, why). A released lease or an act
     lease with a dead pid is not live (`lease.tips`), so it adds nothing. The send id is `own_session.record_send_id` of the record, and
     is "" when the holder is a bare local uuid that no send can name: the lease still marks its step live. With `slug` given, an origin
-    that is a different repo reads unknown. Cost: the processes `lease.tips` starts (one `ls-remote`, plus one `fetch` and one `log`
-    for a record new to the process, inside its READ_BUDGET_S; five on a git without `--porcelain`, unmeasured), once per build run."""
+    that is a different repo (compared without case, as repo_tag_names does) reads unknown. Cost: one `git remote get-url` for the origin
+    check, plus the processes `lease.tips` starts (one `ls-remote`, plus one `fetch` and one `log` for a record new to the process,
+    inside its READ_BUDGET_S; five on a git without `--porcelain`, unmeasured), once per build run."""
     import lease, own_session  # lease loads own_session and override: only a build that reads leases pays for them
     from shared_names import step_lease_name
     origin = git_reads.github_repo(repo, {})
-    if slug and origin != slug:
+    if slug and (origin or "").casefold() != slug.casefold():
         return None, "unknown (the step leases could not be read: origin is %s, not %s)" % (origin, slug)
     try:
         got = lease.tips(str(repo), "origin", step_lease_name(""))
@@ -866,7 +867,7 @@ def read_step_leases(repo, slug=None):
     return {name[len(step_lease_name("")):]: own_session.record_send_id(rec.fields) for name, rec in got.items()}, None
 
 
-def live_work(path, steps, slug=None, leases=(None, None)):
+def live_work(path, steps, slug=None, leases=(None, None)):  # leases: the answer, or a no-argument function that gives it
     """window.ROADMAP_BUILD.live: the publisher's threads, pull requests and branches, or why unknown.
 
     Shape: {"readAt": ISO, "threads"?: [{"title", "state", "lastActivity"?, "step"?, "pr"?}],
@@ -880,7 +881,9 @@ def live_work(path, steps, slug=None, leases=(None, None)):
     cs-repo tag) feeds liveness: `sessionSteps` holds their step ids and `laneTags` their topic and build tags, for an
     item's lane; `liveSteps` holds the step ids of those rows not ended (ENDED_BUCKETS), for a step's lane and a
     draft; `liveRows` maps each such row's session id to its step ids, so a reader can leave one lane's own row out.
-    `leases` is `read_step_leases`' answer, ({slug: send id}, why): each live lease adds its step slug to `liveSteps` and
+    `leases` is `read_step_leases`' answer, ({slug: send id}, why), or a function with no argument that gives it: live_work calls it
+    only when the live file's read is not unknown and its sessions list is a list, so a build that cannot use the answer starts no process.
+    Each live lease adds its step slug to `liveSteps` and
     `sessionSteps` only (a local lane's bare-uuid holder never equals a live-file session id, so `liveRows` is left alone), when
     the sessions list is read. A failed read (None, why) adds nothing and `leaseWhy` says why; the tag read stays beside it.
     `staleWhy` says why the live reading is unknown, or None. `pullWhy` says why the todo-with-open-PR line reads
@@ -1021,8 +1024,10 @@ def live_work(path, steps, slug=None, leases=(None, None)):
         why.append("unknown (%d landedPulls rows skipped)" % landed_skipped)
         pull_why = pull_why or why[-1]
     stale_why = why[0] if why else None
-    lease_map, lease_why = leases
-    if lease_map and not read.startswith("unknown") and isinstance(raw.get("sessions"), list):
+    lease_map, lease_why = None, None
+    if not read.startswith("unknown") and isinstance(raw.get("sessions"), list):
+        lease_map, lease_why = leases() if callable(leases) else leases
+    if lease_map:
         session_steps = sorted(set(session_steps) | set(lease_map))
         live_steps = sorted(set(live_steps) | set(lease_map))
     keep, keep_why = keep_sessions(raw)
@@ -1341,7 +1346,7 @@ def main(argv=None):
     info["records"] = records(repo, found, slug, args.main_branch)
     info["health"] = health(repo, extra, where, slug, args.main_branch)
     info["live"] = live_ledger(args.live, live_work(args.live, data["steps"] if data else None, slug,
-                                           read_step_leases(repo, slug) if args.live else (None, None)))
+                                           lambda: read_step_leases(repo, slug)))
     marks = add_marks(marks, pull_landed_marks(repo, ref, data["steps"] if data else None, info["live"]))
     info["landed"] = marks
     info["stalled"] = (stalled(data["steps"], marks, info["live"]) if data else
