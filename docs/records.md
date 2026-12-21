@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 86983ae6cbc2cb89ed427380549fe493239bcc8d
+Built from commit 035c00634d92cd3f628bb45cd2fc08ca338862b5
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -617,6 +617,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `hang-macos-false-hang` | On macOS the hang check cannot read a reaped child's CPU. | [`docs/debts/hang-macos-false-hang.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hang-macos-false-hang.md) |
 | `heredoc-written-run-false-alarm` | The guard keeps a heredoc body in view when the file the body writes shares a pipeline with any runner word, even as a plain argument. | [`docs/debts/heredoc-written-run-false-alarm.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/heredoc-written-run-false-alarm.md) |
 | `high-load-ci-wait-reads-unknown` | Under high load, the ready step's ci-job runs each wait in the load brake. | [`docs/debts/high-load-ci-wait-reads-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/high-load-ci-wait-reads-unknown.md) |
+| `hook-import-needs-shared-names` | `hooks/stall_watch.py` imports `hooks/own_session.py` with no guard, and must run with `shared_names.py` missing or stale (`hooks/test_stall_watch_stop.py`, the two cases on a missing and a stale `shared_names.py`). | [`docs/debts/hook-import-needs-shared-names.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hook-import-needs-shared-names.md) |
 | `hook-key-no-cooldown` | A key at its monthly budget fails every call with a limit error, and the list keeps no state, so each call pays one failed child start before the next key runs. | [`docs/debts/hook-key-no-cooldown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hook-key-no-cooldown.md) |
 | `hook-words-read-as-owners` | At 23:03 CST on 2026-12-16 a hook's message told a session to take a pick itself. | [`docs/debts/hook-words-read-as-owners.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hook-words-read-as-owners.md) |
 | `hooks-to-mods-judges` | Plan step E has four parts. | [`docs/debts/hooks-to-mods-judges.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hooks-to-mods-judges.md) |
