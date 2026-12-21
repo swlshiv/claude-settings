@@ -15,7 +15,7 @@ the hook prints one JSON object on stdout and exits 0:
     {"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": "<text>"}}
 - additionalContext holds the standing rules: a scope line that follows `agent_type` from the hook
   input (builder, test-author, reviewer, Explore, record-writer, designer, design-reviewer, refuter), the general scope
-  line for any other or missing type, fewer than 20 lines in all, and under the enforced additionalContext cap
+  line for any other or missing type, fewer than LINE_LIMIT lines in all, and under the enforced additionalContext cap
   (hooks/limits.json, read by limits.field_cap). Each scope line is pinned in full.
   The two standing git lines are pinned in full, and they are the same for every type. One bans git stash, with no
   worktree condition. The other bans git reset with one of the discard flags in RESET_DISCARD_FLAGS (guard_shared_tree),
@@ -37,6 +37,10 @@ the hook prints one JSON object on stdout and exits 0:
   brief holds exactly one line naming two-worktrees-one-branch, and a read-only type's brief holds none. A read-only
   type's brief holds exactly one line naming readonly-shell-write, and a writing type's brief holds none. The line-set
   cases check them, and leave them out of the exact line sets.
+- Every type's brief holds one principle line: "- Principle (rule:outcomes-decision-is-argument): " and then the
+  sentences lint/rule_audit.py anchor_sentences reads for that anchor, without the list bullet. The hook reads them from
+  the CLAUDE.md beside its own lint/ folder at each start and holds no copy. When that file is missing or has no such
+  anchor, the line ends with PRINCIPLE_GLOSS instead.
 - The code-reading line appears once in the brief of each read-only role that reads code to decide: Plan, Explore and the
   refuter. It holds how code is read (a fetch of origin, `git show`, `git grep`, origin/stable, the head's diff against
   origin/main, the SHA read, and that the cwd may be behind). No other type gets it, and the hook starts no git to print it.
@@ -187,6 +191,10 @@ READER_HABITS = {HABIT_EVERY: True, HABIT_WRITERS: False, HABIT_READERS: True}  
 PUSH_KEY = "Push only with"
 TRAILER_KEY = "End each commit message with"
 RECORD_KEY = "Name no record path"
+LINE_LIMIT = 21  # a brief stays under this many lines
+PRINCIPLE_ID = "outcomes-decision-is-argument"  # the anchor whose sentences every brief reiterates
+PRINCIPLE_LEAD = "- Principle (rule:%s): " % PRINCIPLE_ID
+PRINCIPLE_GLOSS = "a decision is an argument, not law"  # the fallback text when the home cannot be read
 TIME_KEY = "Local time: "  # the start of the time line local_time prints; the line-set and cut cases skip it, its own cases pin it
 INJECT_ERROR = (  # runs the hook with json.loads and json.dumps raising, to force an internal error
     "import json, runpy, sys\n"
@@ -502,6 +510,7 @@ def line_set_check(expected, staged=False, code_read=None, role=None, habit=None
         rules = [line for line in rules if not any(key in line for key in EVIDENCE_KEYS)]  # its own cases: commit evidence
         rules = [line for line in rules if not any(key in line for key in HABIT_KEYS)]  # its own check: habit_problem
         rules = [line for line in rules if TIME_KEY not in line]  # its own cases: the local time line
+        rules = [line for line in rules if PRINCIPLE_ID not in line]  # its own cases: the principle line
         rules = [line for line in rules if CODE_READ_KEY not in line]  # its own check: code_read_problem
         noted = rendered_rules()  # the note rules have their own cases below, so a line that holds one is left out here
         rules = [line for line in rules if not any(rule in line for rule in noted)]
@@ -737,15 +746,15 @@ def length_check():
         if problem:
             return problem
         lines = len(text.split("\n"))
-        if lines >= 20:
-            return "agent type %r context is %d lines, want fewer than 20" % (agent_type, lines)
+        if lines >= LINE_LIMIT:
+            return "agent type %r context is %d lines, want fewer than %d" % (agent_type, lines, LINE_LIMIT)
         size = hook_text._size(text)
         if size > cap:
             return "agent type %r context is %d characters, over the cap of %d" % (agent_type, size, cap)
     return None
 
 
-add("length: the context stays under 20 lines and the additionalContext cap for every agent type", "custom", fn=length_check)
+add("length: the context stays under the line limit and the additionalContext cap for every agent type", "custom", fn=length_check)
 
 # SCOPE: each type gets its own full scope line, and only that one.
 for _t in TYPES:
@@ -1000,8 +1009,8 @@ def cite_form_check():
     forms =["%s‹slug›" % letter for letter in ("D", "F", "Q")]  # spelled as escapes
     if not has_line(text, *forms):
         return "no one brief line carries the form of each kind (D, F, Q) from the repo's stamp.json"
-    if len(text.split("\n")) >= 20:
-        return "the context is %d lines, want fewer than 20" % len(text.split("\n"))
+    if len(text.split("\n")) >= LINE_LIMIT:
+        return "the context is %d lines, want fewer than %d" % (len(text.split("\n")), LINE_LIMIT)
     return None
 
 
@@ -1737,6 +1746,75 @@ def local_time_fails_check():
 
 add("local time error: a local_time that fails on import leaves the brief, its standing lines and exit 0, with no time line",
     "custom", fn=local_time_fails_check)
+
+
+# PRINCIPLES: every brief reiterates one principle, read from its home at each start. The home cases run a copy of hooks/
+# and lint/ with its own CLAUDE.md, so the hook under test resolves a home the case controls.
+def principle_problem(text, want):
+    """None when exactly one line of the brief names PRINCIPLE_ID and it is `want`."""
+    hits = [line for line in text.split("\n") if PRINCIPLE_ID in line]
+    if len(hits) != 1:
+        return "want one line that names rule:%s, got %d" % (PRINCIPLE_ID, len(hits))
+    if hits[0] != want:
+        return "principle line is %r, want %r" % (hits[0][:160], want[:160])
+    return None
+
+
+def principle_real_home_check():
+    """Every type gets the line, with the sentences this checkout's CLAUDE.md holds now."""
+    sys.path.append(LINT_DIR)
+    import rule_audit  # noqa: E402  the one reader of anchored sentences (lint/rule_audit.py)
+    with open(os.path.join(os.path.dirname(LINT_DIR), "CLAUDE.md"), encoding="utf-8") as fh:
+        prose = rule_audit.anchor_sentences(fh.read())[PRINCIPLE_ID]
+    want = PRINCIPLE_LEAD + prose.removeprefix("- ")
+    for agent_type in TYPES + ["Plan", MISSING]:
+        text, problem = context_for(payload(agent_type))
+        if problem:
+            return problem
+        problem = principle_problem(text, want)
+        if problem:
+            return "agent type %r: %s" % (agent_type, problem)
+    return None
+
+
+def brief_with_home(home_text):
+    """(additionalContext, None) for a builder from a copy of the hook whose CLAUDE.md is `home_text` (None: no such
+    file), or (None, problem). CLAUDE_CONFIG_DIR names the copy too, so no installed home can answer for it."""
+    root = repo_tree()
+    skip = shutil.ignore_patterns("__pycache__", "test_*", "mutants")
+    shutil.copytree(HERE, os.path.join(root, "hooks"), ignore=skip)
+    shutil.copytree(LINT_DIR, os.path.join(root, "lint"), ignore=skip)
+    hook = os.path.join(root, "hooks", "agent_brief.py")
+    shutil.copyfile(HOOK, hook)
+    write_under(root, "output-styles/shiv-stylisms.md", "# style\n")  # rule_audit.RULE_FILES names it beside CLAUDE.md
+    if home_text is not None:
+        write_under(root, "CLAUDE.md", home_text)
+    result = subprocess.run([sys.executable, hook], input=payload("builder"), capture_output=True, encoding="utf-8",
+                            timeout=30, env=child_env({"CLAUDE_CONFIG_DIR": root}))
+    if result.returncode != 0:
+        return None, "exit %d from the copied hook: %s" % (result.returncode, last_stderr_line(result))
+    return context_of(result.stdout)
+
+
+def principle_home_check(home_text, ending):
+    """Build a check: with `home_text` as the home, the builder keeps its scope line and the principle line ends `ending`."""
+    def check():
+        text, problem = brief_with_home(home_text)
+        if problem:
+            return problem
+        return scope_check("builder")(text) or principle_problem(text, PRINCIPLE_LEAD + ending)
+    return check
+
+
+OTHER_ANCHOR = "- An earlier rule.<!-- rule:outcomes-judge-by-outcome -->\n"
+CHANGED_PRINCIPLE = "A changed sentence with {braces} in it."  # braces: home text must stay out of format()
+add("principles: every type gets the one principle line, as CLAUDE.md holds it", "custom", fn=principle_real_home_check)
+add("principles: a changed home text changes the printed line", "custom", fn=principle_home_check(
+    "%s- %s<!-- rule:%s -->\n" % (OTHER_ANCHOR, CHANGED_PRINCIPLE, PRINCIPLE_ID), CHANGED_PRINCIPLE))
+add("principles fallback: a home file that is not there gives the rule id and the gloss", "custom",
+    fn=principle_home_check(None, PRINCIPLE_GLOSS))
+add("principles fallback: a home with no such anchor gives the rule id and the gloss", "custom",
+    fn=principle_home_check(OTHER_ANCHOR, PRINCIPLE_GLOSS))
 
 
 def main():
