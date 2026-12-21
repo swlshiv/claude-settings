@@ -34,7 +34,7 @@ Departs from: decision `session-messages`, section "One route", for `/intercom` 
 
 Only the person's typed command can draft, confirm or cancel. The origin check is `isUserOrigin`, the same one `/brake` uses. Confirm also needs an attended session (`CLAUDE_CODE_SESSION_ATTENDED` is "1") and is refused in a cloud session. Any other origin writes nothing. No peer, plugin, schedule, continuation or coordinator can trigger a send.
 
-- Draft: `/intercom [at <time>] [to <filter>] [wind down] <text>` writes the person's draft, the key `intercom-draft:<senderId>`. The time comes first, then the filter. It sends nothing. The preview lists the sessions open now, or the sessions a filter matches, then the exact text with the sender line, the due time, and the line `/intercom confirm`.
+- Draft: `/intercom [at <time>] [to <filter>] [wind down] <text>` writes the person's draft, the key `intercom-draft:<senderId>`. The time comes first, then the filter. It sends nothing. The preview lists the sessions open now, or the sessions a filter matches, then the exact text, the due time, and the line `/intercom confirm`.
 - Time forms: `at 7am`, `at 7:30pm` or `at 19:30` is the next such time on the computer's clock. `in 30m` or `in 2h` is that long from now. With no time, the message is due now. Only the leading words are read. A time word in the middle of the text is text.
 - Text: any words, written into the prompt whole. A leading `wind down` (after the time, if there is one) sets the wind-down action. The prompt then also holds the `/safe-stop` text (decision `safe-stop-queues-one-prompt`). A `wind down` later in the text is text.
 - Confirm: `/intercom confirm` deletes the draft first, then writes the message, the key `intercom:<msgId>` (`intercomf:<msgId>` with a filter). The message holds the sender, the text, the due time, the action, the filter and the list of recipients. The reply says "Intercom saved.", not "queued". If the write throws and the read-back also throws, the reply reads "Could not tell if it was saved.", "The draft is gone." and "If it is not listed, write it again." If the write throws and the read-back finds the message, the reply adds "The write reported an error, but the message was saved." The reply also says how many sessions are open now, or how many a filter matches. With a due time ahead, an unfiltered message adds "Sessions open at the due time also get it." A filtered message adds "Sessions that open later do not get it." Sample replies are in `mods/session-board/README.md`.
@@ -73,7 +73,7 @@ The build for them (lane branch `intercom-groups`, mod 0.1.26):
 
 `/intercom` with no words lists each message and each recipient's state:
 
-- `queued`: the host took the prompt. It waits for the session's next turn. A queued prompt may never start a turn (debt `sb-command-turn-unknown`).
+- `queued`: the host took the prompt. It waits for the session's next turn. A live desktop run on 2026-12-21 showed that a queued intercom prompt starts a turn.
 - `refused`: the host dropped the prompt.
 - `may be queued`: the ack still reads `sending`. The prompt may have been submitted, but its result was not saved.
 - `not due yet`: the due time has not come.
@@ -81,11 +81,14 @@ The build for them (lane branch `intercom-groups`, mod 0.1.26):
 
 "Delivered" is never shown. The mod cannot read whether the session acted on the prompt. "Sent to all" is never shown. Each state is per session.
 
+## The pane
+
+The pane only reads: a press carries no origin, so no Button writes, sends, confirms or cancels. Its design is `docs/design/intercom-pane-notes.md`, Message first. Its prompt box holds the bare text. `mods/session-board/README.md`, "The /intercom pane", says what it draws.
+
 ## What it cannot promise
 
 - A closed app, a sleeping computer or a session without the mod gets nothing until it runs its beat again.
 - A cloud session or a session on another machine is not reached.
-- A queued prompt may never start a turn (debt `sb-command-turn-unknown`, untested in the app).
 - It cannot read whether a session acted on the message.
 - A session loaded another way may use another store file, so it is not reached (`mods/session-board/README.md`, Limits; unmeasured).
 - The origin check does not prove a person typed the command. `/brake` has the same limit.
@@ -104,7 +107,7 @@ The cost, in short: the beat adds no process and no timer. The beat lists the st
 
 - The SendMessage guard hooks (`agent-model-cap`, `hooks/sendmessage_state.py`). The brief asks that the design pass them. Route A calls no `SendMessage`, so those hooks do not read it. Whether that counts as routing around them is open.
 - Route B, the mailbox, is the later pick. Nothing is set for it.
-- Known display rows are left open. Note `intercom-groups-nits` lists them.
+- Note `intercom-groups-nits` lists what is left open.
 
 ## Build (picks, not ruled)
 
@@ -120,7 +123,6 @@ These picks come from the coordinator's design. The owner did not word them:
 ## Unmeasured
 
 - The per-call cost of each store read and write.
-- Whether a queued prompt starts a turn in the app.
 - How often a session with the mod runs its beat.
 
 ## When this record changes
