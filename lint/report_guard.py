@@ -2761,13 +2761,26 @@ def _own_lane_read(path, own_id):
 PAGE_WRITER_ROLE = "triage"  # the session role that always writes the waiting page
 
 
-def _is_page_writer(path):
-    """True when this session's own newest get_session record carries cs-build:triage: the triage session is the
-    repo's page writer, whatever parent id its record names (guard_merge's one triage reader)."""
+def _is_page_writer(path, root=None):
+    """True when this session is the repo's page writer: its own newest get_session record carries cs-build:triage (whatever
+    parent id the record names; guard_merge's one triage reader), or it holds the live lease/triage of the checkout `root`
+    (a departure from the tag alone: tag OR lease, so a lease holder with no tag newly passes). A lease read that fails, and
+    no `root`, leave the tag read alone to decide. Cost: the tag read, then one local git start when the tag is absent."""
     _hooks_on_path()
     from guard_merge import ROLE_TAG_PREFIX, _own_proved_tags
     tags = _own_proved_tags(path)  # the page right still reads the tag: ruling 992a moves the merge and triage proofs to the lease, and the page right is a later step
-    return tags is not None and ROLE_TAG_PREFIX + PAGE_WRITER_ROLE in tags
+    if tags is not None and ROLE_TAG_PREFIX + PAGE_WRITER_ROLE in tags:
+        return True
+    if not root:
+        return False
+    try:
+        import lease
+        import own_session
+        from override import remote_session_id
+        own = remote_session_id()
+        return bool(own) and own_session.lease_held_by(root, PAGE_WRITER_ROLE, (lease.holder_id(os.environ), own)) is True
+    except Exception:
+        return False
 
 
 def _turn_acts(records, turn, acks):
@@ -2936,7 +2949,7 @@ def _question_route(records, turn, hook, text=None):
         held = (queued - confirmed) | (parent_queued - parent_confirmed)
         if any(t & wanted and u.get("id") not in held for u, t in zip(uses, sends)):
             return "", ""
-        if not _is_page_writer(hook.get("transcript_path")):
+        if not _is_page_writer(hook.get("transcript_path"), repo_root(hook.get("cwd"))):
             # A held send to the parent was made, only queued: the lane text must not say it was not sent.
             sent_held = any(t & ({parent} | PARENT_TARGETS) and u.get("id") in held for u, t in zip(uses, sends))
             return (LANE_QUEUED_REFUSAL if sent_held else LANE_REFUSAL), ""
