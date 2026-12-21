@@ -5371,7 +5371,8 @@ WHOLE_TREE_SUITES = (
     "hooks/test_mutate_shared.py", "hooks/test_nowindow.py", "hooks/test_precompact_handoff.py",
     "hooks/test_refresh_whole.py", "hooks/test_session_start.py", "hooks/test_stall_watch_stop.py",
     "hooks/test_start_check.py", "hooks/test_wrappers.py", "lint/test_check_agent_models.py",
-    "lint/test_check_comment_narration.py", "lint/test_check_glossary.py", "lint/test_check_hook_stubs.py",
+    "lint/test_check_comment_narration.py", "lint/test_check_git_arg_lists.py", "lint/test_check_glossary.py",
+    "lint/test_check_hook_stubs.py",
     "lint/test_check_landed_dirs.py", "lint/test_check_mod_versions.py", "lint/test_check_mutant_anchors.py",
     "lint/test_check_project_ops_roles.py",
     "lint/test_check_python_floor.py", "lint/test_check_record_slugs.py", "lint/test_check_red_run.py",
@@ -5747,8 +5748,8 @@ def lint_suites_main(argv) -> int:
     names = suites_for_paths(changed, tracked, union=True, chain=True, cache=cache)
     if any(not (path.startswith("docs/") and path.endswith(".md")) for path in added):
         # An added file changes the scope lists the script holds, so each suite that reads the script is picked (scope_readers).
-        # An added `.md` under docs/ is new, so it is none of the five records the script names (ci-scope.sh:303), and the script's
-        # own docs/*.md arm (ci-scope.sh:304) reads it as mapped: it picks no scope reader.
+        # An added `.md` under docs/ is new, so it is none of the five records that ci-scope.sh's case arm names as unmapped, and that
+        # script's own `*.py|docs/*.md` arm reads it as mapped: it picks no scope reader.
         names |= scope_readers(tracked, os.curdir, cache)
     # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite.
     on_disk = set(tracked)
