@@ -1542,6 +1542,10 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_dir_before_segment.py ')) }}
         run: python3 hooks/test_dir_before_segment.py
 
+      - name: Push closing paren suite
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_push_closing_paren.py ')) }}
+        run: python3 hooks/test_push_closing_paren.py
+
       - name: Ruling home fixture suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_ruling_home.py ')) }}
         run: python3 hooks/test_ruling_home.py

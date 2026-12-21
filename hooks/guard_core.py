@@ -1436,8 +1436,23 @@ def _git_subcommand_index(tokens, index: int) -> int:
     return cursor
 
 
+def without_closers(args):
+    """`args` with a subshell's closing `)` cut off, as GLUED_OPEN cuts the opening one: a lone `)` word
+    is dropped and a `)` glued to a word's end is stripped, but only while the word holds more `)` than
+    `(`, so `a(b)` stays. One misread remains: a quoted ref name that really ends in `)` (`'feat)'`) loses it,
+    because the tokens no longer show the quotes. Git ref names may hold `)`, and no one names one so."""
+    out = []
+    for arg in args:
+        while arg.endswith(")") and arg.count(")") > arg.count("("):
+            arg = arg[:-1]
+        if arg:
+            out.append(arg)
+    return out
+
+
 def git_calls(segment: str):
-    """Return (subcommand, arguments) for every `git` call in one segment."""
+    """Return (subcommand, arguments) for every `git` call in one segment. The arguments end where the
+    command does: the `)` that closes a subshell around it is no argument (`without_closers`)."""
     text = REDIRECTION.sub(" ", segment)
     # shlex unquotes a pathspec (`'*.json'`, `"f.txt"`); a segment it cannot parse falls back to
     # a whitespace split, the old reader.
@@ -1450,7 +1465,9 @@ def git_calls(segment: str):
         if basename(tokens[index]) in ("git", "git.exe"):
             cursor = _git_subcommand_index(tokens, index)
             if cursor < len(tokens):
-                calls.append((tokens[cursor].lower(), tokens[cursor + 1:]))
+                word = without_closers([tokens[cursor]])
+                if word:
+                    calls.append((word[0].lower(), without_closers(tokens[cursor + 1:])))
             index = cursor + 1
             continue
         index += 1
