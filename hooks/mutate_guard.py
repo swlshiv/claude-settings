@@ -3247,7 +3247,7 @@ MUTATIONS = [
     ("call judge: the question judge runs on Sonnet",
      'row="question reviewer", log_as=log_as)',
      'row="agent spawn judge", log_as=log_as)',
-     "calljudge", 'question: one model call, claude-opus-5-5'),
+     "calljudge", 'question: one model call, opus'),
     # THE SPAWN FILTER (hooks/call_judge.py names_page and spawn_judged, and the two guards in main that call them).
     # One mutant per clause: the three skips of names_page (claude-code-guide, resume, non-string), its 60-word floor
     # and the Explore exemption from it, its page guard (the words and the export script's name), the Explore-only,
