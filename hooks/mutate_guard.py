@@ -6113,19 +6113,38 @@ def verdict_digest(sources):
     return digest.hexdigest()
 
 
+USAGE = """usage: python hooks/mutate_guard.py
+           the whole mutation campaign, which takes no argument (CI runs it)
+       python hooks/mutate_guard.py --report | --replay | --changed | --known-defects | --tests-for | --lint-suites ...
+The docstring at the top of this file says what each mode does."""
+
+
+def mode_of(args):
+    """The entry point of the mode that `args` names, else None."""
+    for flag, run in (("--report", report_main), ("--replay", replay_main), ("--changed", changed_main),
+                      ("--known-defects", known_defects_main), ("--tests-for", tests_for_main),
+                      ("--lint-suites", lint_suites_main)):
+        if flag in args:
+            return run
+    return None
+
+
+def cli(args) -> int:
+    """The command line. An argument that names no mode prints the usage and starts nothing: the campaign is long and
+    takes none, so a word such as --help must not start it."""
+    if args and mode_of(args) is None:
+        if "-h" in args or "--help" in args:
+            print(USAGE)
+            return 0
+        print("ERROR unknown argument: %s\n%s" % (" ".join(args), USAGE))
+        return 2
+    return main()
+
+
 def main() -> int:
-    if "--report" in sys.argv[1:]:
-        return report_main(sys.argv[1:])
-    if "--replay" in sys.argv[1:]:
-        return replay_main(sys.argv[1:])
-    if "--changed" in sys.argv[1:]:
-        return changed_main(sys.argv[1:])
-    if "--known-defects" in sys.argv[1:]:
-        return known_defects_main(sys.argv[1:])
-    if "--tests-for" in sys.argv[1:]:
-        return tests_for_main(sys.argv[1:])
-    if "--lint-suites" in sys.argv[1:]:
-        return lint_suites_main(sys.argv[1:])
+    mode = mode_of(sys.argv[1:])
+    if mode:
+        return mode(sys.argv[1:])
     sources = {}
     for name, (path, _suite, _variable, _stem) in TARGETS.items():
         with open(path, encoding="utf-8") as handle:
@@ -6249,4 +6268,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli(sys.argv[1:]))

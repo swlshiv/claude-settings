@@ -1,1 +1,0 @@
-- mutate-guard-help-runs: `python3 hooks/mutate_guard.py --help` prints no usage and starts the full mutation run (1068 mutants, 15 at a time). Only `--report` is parsed by argparse. A session that asks for usage spends a long, heavy run, and a pipe such as `| head` loses its result. Fix: print usage and exit for `-h` and `--help`. Seen: 2026-12-21 x1
