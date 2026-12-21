@@ -44,5 +44,7 @@
  ],
  "status": "open",
  "title": "Should PRs 5229 and 5230 be marked ready and queued now, or should PR 5230 get a fix check first?",
- "why": "PR 5230 loosens a guard, so one more check costs little."
+ "why": "PR 5230 loosens a guard, so one more check costs little.",
+ "reply": "He typed \"Ah understood 5230 is great approved\" in the relayed-owner-words lane's chat (relayed by that lane; ruling own-pr-5230-approved). His words name no option letter and do not say queue, so this card stays open. The lane marks PR 5230 ready and holds the queue step for his word that approval means queue.",
+ "replied": "2026-12-21T14:50:54-06:00"
 }
