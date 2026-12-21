@@ -4740,6 +4740,7 @@ class ShardFamilies(unittest.TestCase):
 
     def test_windows_sharded_family_steps_run_on_the_events_of_their_merge_step_in_every_shard_job(self):
         # Named failure: a prose judge or main-run step in a merge shard job has an `if` other than that job's merge step's, so its cases run on other events.
+        # One difference is allowed: a queue run runs the base job's slice in place of its merge step, and still runs these two.
         jobs = windows_jobs(self.text)
         for name in WINDOWS_MERGE_JOBS:
             with self.subTest(job=name):
@@ -4749,7 +4750,9 @@ class ShardFamilies(unittest.TestCase):
                     with self.subTest(cmd=cmd):
                         steps = [st for st in jobs[name]["steps"] if key(st) == cmd]
                         self.assertEqual(len(steps), 1, f"{name} runs {cmd} {len(steps)} times, want 1")
-                        self.assertEqual(step_if(steps[0]), step_if(merge[0]), f"{name}: the step for {cmd} has an if other than its merge step's")
+                        want = step_if(merge[0]).replace(f"!cancelled() && {QUEUE_EVENT_CLAUSE} && ",
+                                                         "!cancelled() && github.event_name != 'pull_request' && ")
+                        self.assertEqual(step_if(steps[0]), want, f"{name}: the step for {cmd} has an if other than its merge step's")
 
     def test_windows_guard_runs_in_the_counted_shard_jobs(self):
         self.assertEqual(shard_env(self.text, GUARD_CMD, GUARD_VAR), expected_values(WINDOWS_GUARD_JOBS))
