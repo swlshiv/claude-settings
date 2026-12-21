@@ -302,22 +302,24 @@ STEPDUP_RELEASED = lt_lease_clone("stepdup-released", holder=STEPDUP_HOLDER, giv
 STEPDUP_FREE = lt_lease_clone("stepdup-free", lease=STEPDUP_LEASE)
 STEPDUP_UNREACHABLE = lt_lease_clone("stepdup-unreachable", holder=STEPDUP_HOLDER, missing=True, lease=STEPDUP_LEASE)
 STEPDUP_LEASE_REMEDY = ("lease show " + STEPDUP_LEASE,)
+# The lease read runs git, so the lease cases put git's folder on the guard's PATH beside the no-open-pull-request stand-in.
+STEPDUP_LEASE_PATH = STEPDUP_NO_OPEN_PR + os.pathsep + GIT_PATH
 
 # Refused: the step's lease is live on origin. The whole read holds no carrier, so only the lease refuses the start.
 stepdup_create("a create_session tagged cs-step:dup-step-a is refused while the step's lease is live on origin, though the whole read holds no carrier",
                "deny", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, carries=STEPDUP_LEASE_REMEDY, lacks=("lease lift",),
-               cwd=STEPDUP_HELD)
+               cwd=STEPDUP_HELD, env_path=STEPDUP_LEASE_PATH)
 # Refused: the caller holds the step's lease itself. The arm takes no id compare, so the caller's own lease refuses too.
 stepdup_create("a create_session tagged cs-step:dup-step-a is refused when the caller itself holds the step's lease",
                "deny", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, carries=STEPDUP_LEASE_REMEDY, lacks=("lease lift",),
-               cwd=STEPDUP_CALLER)
+               cwd=STEPDUP_CALLER, env_path=STEPDUP_LEASE_PATH)
 # Refused: the lease read cannot finish, so the guard cannot tell whether the step is held. The refusal is unknown, not free.
 stepdup_create("a create_session tagged cs-step:dup-step-a is refused when the step's lease cannot be read from origin",
                "deny", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, carries=("dup-step-a",), lacks=("lease lift",),
-               cwd=STEPDUP_UNREACHABLE)
+               cwd=STEPDUP_UNREACHABLE, env_path=STEPDUP_LEASE_PATH)
 # Allowed, the green control: a given-back lease holds nothing, so the tag read decides, and it finds no carrier.
 stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when the step's lease was given back and the whole read holds no carrier",
-               "allow", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, cwd=STEPDUP_RELEASED)
+               "allow", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, cwd=STEPDUP_RELEASED, env_path=STEPDUP_LEASE_PATH)
 # Allowed, the green control: no lease ref on the step, so the tag read decides as it does on main.
 stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when no lease is taken on the step and the whole read holds no carrier",
-               "allow", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, cwd=STEPDUP_FREE)
+               "allow", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, cwd=STEPDUP_FREE, env_path=STEPDUP_LEASE_PATH)
