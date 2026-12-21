@@ -4449,12 +4449,16 @@ await test('intercom list and sweep: a filtered message under intercomf: gets it
     ['intercomf:done', { v: 2, from: ID, fromName: 'repo-a', at: OLD, due: OLD, action: 'message', text: 'done', filter: 'repo:repo-b', recipients: [OTHER] }],
     ['ackf:done:' + OTHER, { state: 'queued', at: OLD }],
     ['ack:gone:' + OTHER, { state: 'queued', at: OLD }],
+    ['intercomf:late', { v: 2, from: ID, fromName: 'repo-a', at: OLD, due: OLD, action: 'message', text: 'late', filter: 'repo:repo-b', recipients: [OTHER] }],
+    ['ackf:orphan:' + OTHER, { state: 'queued', at: OLD }],
   ])
   const h = await icHost({ store })
   assert.match((await icCmd(h, '')).text, /^ +bbbb queued\s/m, 'no row for the filtered message')
   await boardText(h)
   same([store.has('intercomf:done'), store.has('ackf:done:' + OTHER)], [false, false], 'the day-old filtered message every listed session acked, and its ack')
   same(store.has('ack:gone:' + OTHER), false, 'the ack whose message is gone')
+  same(store.has('ackf:orphan:' + OTHER), false, 'the filtered ack whose message is gone')
+  same(store.has('intercomf:late'), true, 'the day-old filtered message a live listed session has not acked was deleted at the board read')
   same([store.has('intercomf:m1'), store.has('ackf:m1:' + OTHER)], [true, true], 'control: the live filtered message and its ack')
 })
 
