@@ -1,0 +1,12 @@
+{
+  "id": "own-pr-5230-queue",
+  "at": "2026-12-21T17:08:00-06:00",
+  "title": "PR 5230 may be queued, and a limit sent to a session cites its record and line or is marked as a reading",
+  "ruling": "Owner, 17:08 CST Dec 21, typed in the relayed-owner-words lane's chat (relayed by that lane; triage did not read the chat), answering triage's claim that decision standing-merge-grant kept a guard-loosening PR his to merge: \"stop spouting such false safety checks without proper backing before it messages them out like that\". So a limit sent to another session cites the record and line that holds it, or is marked as the sender's own reading. On PR 5230 he typed \"yea you can queue it\"; the lane queues it (page card 1213).",
+  "quote": "yea you can queue it / stop spouting such false safety checks without proper backing before it messages them out like that",
+  "source": "Message from the relayed-owner-words lane to triage, about 17:08 CST Dec 21, quoting the owner (relayed).",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": true,
+  "step": "relay-check-sender-chat-in-two-folders"
+}
