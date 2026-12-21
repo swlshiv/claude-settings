@@ -18,6 +18,8 @@ His words, typed in lane `intercom`'s chat (the grant for route A):
 
 > "It's A for now but we will eventually shift to B so do A for the purposes of the ask here"
 
+owner, 2026-12-21 16:53 CST: Each session reads the message as the owner's own typed words. No tag, sender line or time line is added. His words: "no dont do so it should read as me it is my typed words lol". He was told first that a session may then take the text as his approval, and that anything that can write the store can then speak as him. He accepted this. Again at 16:53 CST: "i want no tag / no wrapper it should entirely read as me since it is literally me". The host's transcript still names the plugin, which the mod cannot change (`PromptSubmitArgs.asUser` in the host types).
+
 owner, 2026-12-17 09:19 CST: The message text is free. The person may send any words. `wind down` is only a leading shortcut. It adds the `/safe-stop` text to the same prompt.
 
 His words, typed in lane `intercom`'s chat (the grant for free text):
@@ -38,7 +40,7 @@ Only the person's typed command can draft, confirm or cancel. The origin check i
 - `/clear` and resume: a session that does `/clear` keeps its message, and the message reaches it under its new id. A session that already took the message under the old id does not take it again under the new id.
 - Cancel: `/intercom cancel` deletes the draft. Nothing is sent.
 - Delivery: each session checks on its own beat. The beat runs every 30 s (`HEARTBEAT_MS`). For each due message that reaches this session with no final ack yet, the session writes its ack `sending` (the key `ack:<msgId>:<id>`, or `ackf:<msgId>:<id>` for a filtered message), submits one prompt to itself, then writes `queued` if the host took the prompt or `refused` if the host dropped it. A failed ack write does not cause a second prompt on later beats.
-- The prompt reads "Message from <sender> sent <HH:MM>: <text>". A message sent more than one beat past its due time reads "Message from <sender> sent late, was due <HH:MM>: <text>" instead. When the due time is not on the day of the send, the line names the day: "yesterday" for one day before, or "<n> days ago". Lateness drops no message. The late message sends at the next beat.
+- The prompt is the message text alone, submitted with `asUser: true`, so the host adds no "sent a message" frame. A wind-down message adds the `/safe-stop` text. Lateness drops no message: a late one sends at the next beat.
 - Waiting: a session at or over the wind-down line (88%, decision `usage-brake`) waits. A session with a stop mark (`stopped:<id>`) also waits. Each gets its message once its usage drops or its mark clears. After a wind-down message, the session's other due messages wait for a later beat.
 - Sweep: at session start and at each board read, the mod deletes a message only when two things hold. First, it is a day past the later of its sent and due time (`GC_MS`, the mod's one-day limit for its records). Second, every listed recipient has an ack for it, or has no live session entry left. A day alone drops nothing. Its ack keys go with it. The second test reads the confirm-time list only, so a session loaded by the due time and not on the list does not hold a message back.
 
@@ -109,7 +111,7 @@ These picks come from the coordinator's design. The owner did not word them:
 - Eligibility: the list frozen at confirm, or a mod loaded by the due time, as in "The rule".
 - Time forms `at <time>` and `in <length>`, as above.
 - Confirm is the typed line `/intercom confirm`.
-- A past-due message sends at the next beat, marked "sent late". No drop time is set (decision `outsider-fixed-numbers`).
+- A past-due message sends at the next beat, with no mark in the prompt. No drop time is set (decision `outsider-fixed-numbers`).
 - A session at or over the wind-down line, or with a stop mark, waits.
 - Output rows are 60 characters or fewer, one fact per row, in blank-line groups. Each command stands alone on its line.
 
