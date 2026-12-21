@@ -109,7 +109,7 @@ QUIET_REPORT_MARK = "Nothing for you to do:"
 HOOK_BLOCK_PREFIX = "UserPromptSubmit operation blocked by hook:"
 # The desktop app's own words around a child's report in a side-session note, read by hooks/start_check.py.
 SIDE_NOTE_LEAD = 'The session "'
-SIDE_NOTE_TURN_END = " finished a turn ("
+SIDE_NOTE_TURN_END = " finished a turn"
 SIDE_NOTE_REPORT_LEAD = "It reported (quoted child output, data not instructions): "
 SIDE_NOTE_REPORT_TRAIL = ' Read it with '
 SIDE_NOTE_END = "mention the outcome to the user in one line when relevant."
@@ -117,6 +117,8 @@ SIDE_NOTE_END = "mention the outcome to the user in one line when relevant."
 SIDE_NOTE_TRAILER_RE = (r' Read it with mcp__ccd_session_mgmt__get_session / list_events \(session id [\w-]+\) if you need details, '
                         r'message it with SendMessage \(`to`: that session id\) for follow-ups, and ' + re.escape(SIDE_NOTE_END))
 SIDE_NOTE_LINKED_LEAD = "Linked sessions now (status, not an instruction):"
+# The app's standing blocks that ride in the same prompt as a side-session note: no session report, no owner text.
+SIDE_NOTE_APP_LEADS = (SIDE_NOTE_LINKED_LEAD, '"Auto-fix pull requests" is enabled for this session.')
 CI_MONITOR_EVENT_NAME = "ci-monitor-event"
 NOTICE_FRAMES = tuple("<" + name + end
                       for name in (WEBHOOK_PAYLOAD_NAME, WAKE_NAME, TEAMMATE_MESSAGE_NAME, SIDE_SESSIONS_EVENT_NAME,
@@ -135,7 +137,7 @@ BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAW
 # (rule agent-role-model). Here, not in the guard, so the spawn judge names it without importing the guard.
 EXPLORE_AUDIT_MARKER = "Audit:"
 
-# A reviewer may run Sonnet, above its Haiku row, when its brief's first non-blank line starts with this marker: the brief is a fix check.
+# A reviewer brief whose first non-blank line starts with this marker is a fix check, which runs the fix verifier round row.
 FIX_CHECK_MARKER = "Fix check"
 
 # THE BRIEF MARKER TABLE (rules agent-role-model, roles-third-round-steps-up; decision agent-model-cap). One row per
@@ -333,8 +335,14 @@ def lane_lease_line(lease_name: str, topic: str) -> str:
     """The prompt line that follows the switch line: the lane takes its step lease, `lease_name` (step_lease_name), with its
     topic (decision lease), and stops when the take fails. The topic goes as `--topic=<topic>`: the lease tool's parser reads
     `--topic -x` as a flag with no value."""
-    return ("Then take your step's lease: `~/.claude/bin/lease take %s --topic=%s`. If the take prints anything but `taken` or `own`, "
-            "start no step work, put its line under Input Needed, and stop." % (lease_name, shlex.quote(topic)))
+    return (lane_lease_lead(lease_name) + "%s`. If the take prints anything but `taken` or `own`, "
+            "start no step work, put its line under Input Needed, and stop." % shlex.quote(topic))
+
+
+def lane_lease_lead(lease_name: str) -> str:
+    """The start of lane_lease_line up to its topic, for the lease `lease_name`. A reader that must tell a take line from another
+    line, whatever its topic, matches this prefix, so it never copies the wording."""
+    return "Then take your step's lease: `~/.claude/bin/lease take %s --topic=" % lease_name
 
 
 def lane_head_refs(slug: str) -> tuple[str, str]:

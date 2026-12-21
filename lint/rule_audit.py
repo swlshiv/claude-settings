@@ -484,28 +484,54 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
 def _label_wrappers(tree):
     """{name: prefixes} of module-level defs that pass their own first parameter to a registrar as its label: a section file's
     `def tgt_send(name, ...): add(name, ...)`, prefix `""`. A def that builds the label as `"<prefix>: " + name` has that
-    prefix. A call to one with a literal label registers a case of the prefix and the label, joined.
-    A def that registers a fixed label, takes the label and registers nothing, or binds its first parameter anywhere (a normalizing wrapper reads as none: the safe side), is no wrapper."""
+    prefix. A def that passes it to another such def, at any depth, has that def's prefixes too. A call to one with a
+    literal label registers a case of the prefix and the label, joined.
+    A def that registers a fixed label, takes the label and registers nothing, or binds its first parameter anywhere (a normalizing wrapper reads as none: the safe side), is no wrapper.
+    A call to the def's own name that prefixes the label adds that prefix once, on top of the def's other prefixes: the
+    run it starts registers the label under any number of copies of it, and the walk names one. The loop stops after one
+    pass per def: a chain of k defs settles in k passes, while a cycle that prefixes its label (`f` calls `g` calls `f`)
+    would grow its prefixes without end."""
     found = {}
-    for fn in tree.body:
-        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or not fn.args.args:
-            continue
-        first = fn.args.args[0].arg
-        if any(isinstance(n, ast.Name) and n.id == first and isinstance(n.ctx, ast.Store) for n in ast.walk(fn)):
-            continue
-        for n in ast.walk(fn):
-            if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in CASE_REGISTRARS and n.args):
+    defs = [fn for fn in tree.body if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    grew = True
+    passes = 0
+    while grew and passes <= len(defs):
+        grew = False
+        passes += 1
+        for fn in tree.body:
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or not fn.args.args:
                 continue
-            label = n.args[0]
-            if isinstance(label, ast.Name) and label.id == first:
-                prefix = ""
-            elif (isinstance(label, ast.BinOp) and isinstance(label.op, ast.Add)
-                    and isinstance(label.left, ast.Constant) and isinstance(label.left.value, str)
-                    and isinstance(label.right, ast.Name) and label.right.id == first):
-                prefix = label.left.value
-            else:
+            first = fn.args.args[0].arg
+            if any(isinstance(n, ast.Name) and n.id == first and isinstance(n.ctx, ast.Store) for n in ast.walk(fn)):
                 continue
-            found.setdefault(fn.name, set()).add(prefix)
+            for n in ast.walk(fn):
+                if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.args and n.func.id != fn.name
+                        and (n.func.id in CASE_REGISTRARS or n.func.id in found)):
+                    continue
+                inner = ("",) if n.func.id in CASE_REGISTRARS else tuple(found[n.func.id])
+                label = n.args[0]
+                if isinstance(label, ast.Name) and label.id == first:
+                    prefix = ""
+                elif (isinstance(label, ast.BinOp) and isinstance(label.op, ast.Add)
+                        and isinstance(label.left, ast.Constant) and isinstance(label.left.value, str)
+                        and isinstance(label.right, ast.Name) and label.right.id == first):
+                    prefix = label.left.value
+                else:
+                    continue
+                prefixes = found.get(fn.name, set())
+                joined = {outer + prefix for outer in inner}
+                if not joined <= prefixes:
+                    found[fn.name] = prefixes | joined
+                    grew = True
+    for fn in defs:
+        if fn.name in found and fn.args.args:
+            first = fn.args.args[0].arg
+            for n in ast.walk(fn):
+                if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == fn.name and n.args
+                        and isinstance(n.args[0], ast.BinOp) and isinstance(n.args[0].op, ast.Add)
+                        and isinstance(n.args[0].left, ast.Constant) and isinstance(n.args[0].left.value, str)
+                        and isinstance(n.args[0].right, ast.Name) and n.args[0].right.id == first):
+                    found[fn.name] = found[fn.name] | {p + n.args[0].left.value for p in found[fn.name]}
     return {name: tuple(sorted(prefixes)) for name, prefixes in found.items()}
 
 

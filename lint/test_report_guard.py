@@ -193,6 +193,22 @@ def keyed_spawn(spawn, n=0):
     return [use, tool_result_msg("toolu_fg%d" % n)]
 
 
+def file_pin(role, folder=os.path.join(HERE, "..", "agents")):
+    """The model: key of <folder>/<role>.md's frontmatter, read from the file the way the guard reads it."""
+    with open(os.path.join(folder, role + ".md"), encoding="utf-8") as f:
+        front = f.read().split("---")[1].splitlines()
+    for line in front:
+        key, _, value = line.partition(":")
+        if key.strip() == "model":
+            return value.strip()
+    return ""
+
+
+def other_family(pin):
+    """A model family other than `pin`, from the one list the guard reads (report_guard.MODEL_FAMILIES)."""
+    return next(f for f in RG.MODEL_FAMILIES if f != pin)
+
+
 def compact_boundary():
     """The system record Claude Code writes when a compaction finishes. Its token fields are as the
     hook-inputs-carry-token-counts decision measured them, top level; their nesting is unmeasured."""
@@ -1201,34 +1217,40 @@ class DoneNamesModelsTests(unittest.TestCase):
                            [self.BUILDER])
         self.assertIn("'builder opus' matches no builder spawn, which ran sonnet", out["reason"])
 
-    def test_dm_red_reviewer_named_sonnet_ran_file_pin_blocks(self):
-        # No model field: the reviewer runs its agents/reviewer.md pin, haiku.
-        out = self.verdict("> **Done** BUILT the guard, PR #5 (reviewer sonnet)\n> **Next** Unstarted: none",
+    def test_dm_red_reviewer_named_other_than_file_pin_blocks(self):
+        # No model field: the reviewer runs its agents/reviewer.md pin. Done names the other family, which no spawn ran.
+        pin = file_pin("reviewer")
+        wrong = other_family(pin)
+        out = self.verdict("> **Done** BUILT the guard, PR #5 (reviewer %s)\n> **Next** Unstarted: none" % wrong,
                            [{"subagent_type": "reviewer", "prompt": "Round 1 of 3"}])
-        self.assertIn("ran haiku", out["reason"])
+        self.assertIsNotNone(out, "a reviewer named %s, which no spawn ran, passed" % wrong)
+        self.assertIn("'reviewer %s' matches no reviewer spawn, which ran %s" % (wrong, pin), out["reason"])
 
     def filled_reviewer_turn(self, served):
         """A reviewer call with no model field, which the spawn hook fills from its row, and its finished launch: the
-        launch result names the model that served it (toolUseResult.resolvedModel), and the agent file pins haiku."""
+        launch result names the model that served it (toolUseResult.resolvedModel), not the agent file's pin."""
         launch = background_agent_launch({"subagent_type": "reviewer", "prompt": "Round 2 of 3"}, 0)
         launch[1]["toolUseResult"]["resolvedModel"] = served
         return [human("do the task")] + launch + [background_agent_done(0)]
 
     def test_dm_red_filled_reviewer_takes_its_resolved_model_passes(self):
-        # The launch result says the reviewer ran sonnet, so Done naming sonnet is the model that served it. Today the
-        # reader takes the file pin, haiku, and refuses the name.
-        out = self.stop(self.filled_reviewer_turn("claude-sonnet-5-5"),
-                        "> **Done** BUILT the guard, PR #5 (reviewer sonnet)\n> **Next** Unstarted: none")
-        self.assertIsNone(out, "a reviewer that the launch result says ran sonnet, named sonnet in Done, was refused: %s"
-                          % (out and out["reason"]))
+        # The launch result says the reviewer ran the other family, so Done naming it is the model that served it. A
+        # reader that takes the file pin refuses the name.
+        wrong = other_family(file_pin("reviewer"))
+        out = self.stop(self.filled_reviewer_turn("claude-%s-5-5" % wrong),
+                        "> **Done** BUILT the guard, PR #5 (reviewer %s)\n> **Next** Unstarted: none" % wrong)
+        self.assertIsNone(out, "a reviewer that the launch result says ran %s, named %s in Done, was refused: %s"
+                          % (wrong, wrong, out and out["reason"]))
 
-    def test_dm_green_filled_reviewer_resolved_haiku_refuses_sonnet(self):
-        # Control for the case above: the same filled reviewer, with the launch result saying haiku. Done naming sonnet
-        # is refused, as the served model is haiku.
-        out = self.stop(self.filled_reviewer_turn("claude-haiku-5-5"),
-                        "> **Done** BUILT the guard, PR #5 (reviewer sonnet)\n> **Next** Unstarted: none")
-        self.assertIsNotNone(out, "a reviewer that the launch result says ran haiku, named sonnet in Done, passed")
-        self.assertIn("'reviewer sonnet' matches no reviewer spawn, which ran haiku", out["reason"])
+    def test_dm_green_filled_reviewer_resolved_other_refuses_file_pin(self):
+        # Control for the case above: the same filled reviewer, with the launch result saying the other family. Done
+        # naming the file pin is refused, as the served model is the other family.
+        pin = file_pin("reviewer")
+        wrong = other_family(pin)
+        out = self.stop(self.filled_reviewer_turn("claude-%s-5-5" % wrong),
+                        "> **Done** BUILT the guard, PR #5 (reviewer %s)\n> **Next** Unstarted: none" % pin)
+        self.assertIsNotNone(out, "a reviewer that the launch result says ran %s, named %s, passed" % (wrong, pin))
+        self.assertIn("'reviewer %s' matches no reviewer spawn, which ran %s" % (pin, wrong), out["reason"])
 
     def test_dm_green_names_match_spawns(self):
         self.assertIsNone(self.verdict(
@@ -1272,20 +1294,9 @@ class DoneNamesModelsTests(unittest.TestCase):
     TEST_AUTHOR = {"subagent_type": "test-author", "model": "haiku", "prompt": "write the cases"}
     RUNNING_NEXT = "> **Next** reviewer round 1 running; Unstarted: none"
 
-    @staticmethod
-    def file_pin(role, folder=os.path.join(HERE, "..", "agents")):
-        """The model: key of <folder>/<role>.md's frontmatter, read from the file the way the guard reads it."""
-        with open(os.path.join(folder, role + ".md"), encoding="utf-8") as f:
-            front = f.read().split("---")[1].splitlines()
-        for line in front:
-            key, _, value = line.partition(":")
-            if key.strip() == "model":
-                return value.strip()
-        return ""
-
     def check_unset_spawn_takes_file_pin(self, role):
         import report_guard  # noqa: E402  MODEL_FAMILIES, the names a Done item may give (one home)
-        pin = self.file_pin(role)
+        pin = file_pin(role)
         self.assertIn(pin, report_guard.MODEL_FAMILIES, "agents/%s.md pins %r, which is no model family" % (role, pin))
         wrong = next(f for f in report_guard.MODEL_FAMILIES if f != pin)
         spawn = {"subagent_type": role, "prompt": "Round 1 of 3"}
@@ -1301,8 +1312,8 @@ class DoneNamesModelsTests(unittest.TestCase):
         self.assertIn("'%s %s' matches no %s spawn, which ran %s" % (role, wrong, role, pin), out["reason"])
 
     def test_dm_green_unset_spawn_takes_file_pin_for_every_named_role(self):
-        # Every role in NAMED_ROLES, read from the constant: an unset spawn runs its agent file's pin, which is
-        # sonnet for the builder and haiku for the other three.
+        # Every role in NAMED_ROLES, read from the constant: an unset spawn runs its agent file's pin, read from
+        # each file, never a model word written here.
         import report_guard  # noqa: E402  NAMED_ROLES, the roles the check reads (one home)
         for role in sorted(report_guard.NAMED_ROLES):
             with self.subTest(role=role):
@@ -1316,7 +1327,8 @@ class DoneNamesModelsTests(unittest.TestCase):
 
     def test_dm_green_running_reviewer_named_at_pin_passes(self):
         # Control for the case above: the same running fixture, with Done naming the reviewer at its pin.
-        reply = ("> **Done** BUILT the cases, PR #5 (test-author haiku, builder sonnet, reviewer haiku)\n"
+        pin = file_pin("reviewer")
+        reply = ("> **Done** BUILT the cases, PR #5 (test-author haiku, builder sonnet, reviewer %s)\n" % pin
                  + self.RUNNING_NEXT)
         out = self.verdict(reply, [self.TEST_AUTHOR, self.BUILDER], running=[self.REVIEWER])
         self.assertIsNone(out, out and out["reason"])
@@ -1374,14 +1386,17 @@ class DoneNamesModelsTests(unittest.TestCase):
         self.assertIn("no model named for reviewer", out["reason"])
 
     def test_dm_red_running_reviewer_named_wrong_model_blocks(self):
-        out = self.verdict("> **Done** BUILT the guard, PR #5 (builder sonnet, reviewer sonnet)\n"
-                           "> **Next** reviewer round 1 running; Unstarted: none",
+        # The running reviewer runs its file pin. Done names the other family.
+        pin = file_pin("reviewer")
+        wrong = other_family(pin)
+        out = self.verdict("> **Done** BUILT the guard, PR #5 (builder sonnet, reviewer %s)\n"
+                           "> **Next** reviewer round 1 running; Unstarted: none" % wrong,
                            [self.BUILDER], running=[self.REVIEWER])
         self.assertIsNotNone(out, "a running reviewer named with a wrong model passed")
-        self.assertIn("'reviewer sonnet' matches no reviewer spawn, which ran haiku", out["reason"])
+        self.assertIn("'reviewer %s' matches no reviewer spawn, which ran %s" % (wrong, pin), out["reason"])
 
     REVIEWER_R3 = {"subagent_type": "reviewer", "model": "sonnet", "prompt": "Round 3 of 3"}
-    ROUND1_NO_MODEL = {"subagent_type": "reviewer", "prompt": "Round 1 of 3"}  # runs its file pin, haiku
+    ROUND1_NO_MODEL = {"subagent_type": "reviewer", "prompt": "Round 1 of 3"}  # runs its file pin
 
     def turn_records(self, earlier=(), window=(), report=None, owner_after_report=False):
         """The turn's records: `earlier` spawns from before the owner's second message, then `window` spawns
@@ -1405,15 +1420,17 @@ class DoneNamesModelsTests(unittest.TestCase):
             n += 1
         return records
 
-    ROUNDS_DONE = ("> **Done** BUILT the guard, PR #5 (builder sonnet, reviewer haiku round 1, "
-                   "reviewer sonnet rounds 2 and 3)\n> **Next** Unstarted: none")
-
     def test_dm_false_alarm_earlier_round_pin_named_passes(self):
-        # The earlier reviewer runs before the owner's second message, on its file pin, haiku. The later
-        # reviewers run after it, on sonnet, and each is named at its own model.
-        records = self.turn_records(earlier=[self.ROUND1_NO_MODEL],
-                                    window=[self.BUILDER, self.REVIEWER_R2, self.REVIEWER_R3])
-        out = self.stop(records, self.ROUNDS_DONE)
+        # The earlier reviewer runs before the owner's second message, on its file pin. The later reviewers run
+        # after it, on the other family, and each is named at its own model.
+        pin = file_pin("reviewer")
+        wrong = other_family(pin)
+        later = {"subagent_type": "reviewer", "model": wrong, "prompt": "Round 2 of 3"}
+        last = {"subagent_type": "reviewer", "model": wrong, "prompt": "Round 3 of 3"}
+        records = self.turn_records(earlier=[self.ROUND1_NO_MODEL], window=[self.BUILDER, later, last])
+        reply = ("> **Done** BUILT the guard, PR #5 (builder sonnet, reviewer %s round 1, reviewer %s rounds 2 and 3)\n"
+                 "> **Next** Unstarted: none" % (pin, wrong))
+        out = self.stop(records, reply)
         self.assertIsNone(out, out and out["reason"])
 
     def test_dm_red_earlier_round_named_with_unspawned_model_blocks(self):
@@ -1450,7 +1467,7 @@ class DoneNamesModelsTests(unittest.TestCase):
         # Re-pointed, the coordinator's ruling of 20:38 CST Nov 9 (step builder-model-pin): a builder with no pin is
         # ruled out in the repository, so this case reads an unpinned fixture folder through REPORT_GUARD_AGENTS_DIR.
         folder = self.unpinned_agents()
-        self.assertEqual(self.file_pin("builder", folder), "", "fixture error: the builder fixture pins a model")
+        self.assertEqual(file_pin("builder", folder), "", "fixture error: the builder fixture pins a model")
         records = self.turn_records(earlier=[self.BUILDER_NO_MODEL], window=[self.BUILDER_OPUS])
         out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder sonnet)\n> **Next** Unstarted: none",
                         agent_model=None, agents_dir=folder)
@@ -1463,7 +1480,7 @@ class DoneNamesModelsTests(unittest.TestCase):
         # Re-pointed, the coordinator's ruling of 20:38 CST Nov 9 (step builder-model-pin): a builder with no pin is
         # ruled out in the repository, so this case reads an unpinned fixture folder through REPORT_GUARD_AGENTS_DIR.
         folder = self.unpinned_agents()
-        self.assertEqual(self.file_pin("builder", folder), "", "fixture error: the builder fixture pins a model")
+        self.assertEqual(file_pin("builder", folder), "", "fixture error: the builder fixture pins a model")
         records = self.turn_records(earlier=[self.BUILDER_NO_MODEL], window=[self.BUILDER_SONNET])
         out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder opus)\n> **Next** Unstarted: none",
                         agent_model=None, agents_dir=folder)
@@ -1555,7 +1572,7 @@ class DoneNamesModelsTests(unittest.TestCase):
         # An unresolved window spawn ('') never refuses a named model, since it may have run the named model. Done's
         # "builder sonnet", beside a resolved haiku builder in the window, passes.
         folder = self.unpinned_agents()
-        self.assertEqual(self.file_pin("builder", folder), "", "fixture error: the builder fixture pins a model")
+        self.assertEqual(file_pin("builder", folder), "", "fixture error: the builder fixture pins a model")
         records = self.turn_records(window=[self.BUILDER_NO_MODEL, self.BUILDER_HAIKU])
         out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder sonnet)\n> **Next** Unstarted: none",
                         agent_model=None, agents_dir=folder)
@@ -3505,10 +3522,10 @@ class RewriteAfterMissingReportTests(unittest.TestCase):
                 self.assertIn(rule, out["reason"])
 
     def earlier_round_records(self, reply):
-        """A turn whose reviewer ran before the owner's second message, on its file pin (haiku), and whose
-        second reviewer ran after it, on sonnet. `reply` is the turn's last text."""
-        round1 = {"subagent_type": "reviewer", "prompt": "Round 1 of 3"}  # no model field: its file pin, haiku
-        round2 = {"subagent_type": "reviewer", "model": "sonnet", "prompt": "Round 2 of 3"}
+        """A turn whose reviewer ran before the owner's second message, on its file pin, and whose second reviewer
+        ran after it, on the other family. `reply` is the turn's last text."""
+        round1 = {"subagent_type": "reviewer", "prompt": "Round 1 of 3"}  # no model field: its file pin
+        round2 = {"subagent_type": "reviewer", "model": other_family(file_pin("reviewer")), "prompt": "Round 2 of 3"}
         records = [human("do the task")] + keyed_spawn(round1, 0) + [human("the owner's next message")]
         records += keyed_spawn(round2, 1)
         records += [tool_use_msg("Bash", {"command": "git commit -m x"}), tool_result_msg(), assistant_text(reply)]
@@ -3516,11 +3533,12 @@ class RewriteAfterMissingReportTests(unittest.TestCase):
 
     def test_rw_earlier_round_pin_named_passes(self):
         # The rewrite is judged against every spawn in the transcript, as the stop path is: Done names the earlier
-        # reviewer at its pin, haiku, which ran before the window, and the later one at sonnet, which ran in it.
+        # reviewer at its pin, which ran before the window, and the later one at the other family, which ran in it.
+        pin = file_pin("reviewer")
         block = self.run_hook(self.earlier_round_records("All done."), False)
         self.assertIn("does not end with the report", block["reason"])
-        reply = ("> **Done** BUILT the guard, PR #5 (reviewer haiku round 1, reviewer sonnet round 2)\n"
-                 "> **Next** Unstarted: none")
+        reply = ("> **Done** BUILT the guard, PR #5 (reviewer %s round 1, reviewer %s round 2)\n"
+                 "> **Next** Unstarted: none" % (pin, other_family(pin)))
         out = self.run_hook(self.earlier_round_records(reply), True)
         self.assertIsNone(out, out and out["reason"])
 

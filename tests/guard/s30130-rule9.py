@@ -135,7 +135,7 @@ add("lane-start-settings: lane tag among several tags with a model and a source_
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     tags=["cs-repo:" + ARCH_REPO_SETTINGS, "cs-step:lane-start-settings", "cs-build:lane"],
     model="sonnet", source_url=LANE_SOURCE_URL,
-    transcript=role_path("lane-start-listed"), env_path=fake_gh_path(LANE_START_GH))
+    transcript=role_path("lane-start-listed"), env_path=LANE_START_PATH)
 add("lane-start-settings: coordinator call with no model and no source_url is allowed", "allow",
     tool=LANE_TOOL, tags=["cs-build:coordinator"], prompt="do the task")
 add("lane-start-settings: triage call with no model and no source_url is allowed", "allow",

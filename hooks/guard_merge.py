@@ -22,11 +22,12 @@ from guard_core import (
 )
 import cut_list  # the one home of a cut list's total line
 import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
-from git_reads import github_repo  # the one home of a checkout's GitHub repo; guard_core imports git_reads at the top, so this adds no load
+import git_reads  # the one home of the git reads a guard makes
+from git_reads import github_repo, origin_slug  # the one home of a checkout's GitHub repo; guard_core imports git_reads at the top, so this adds no load
 import lease  # hooks/lease.py: the one home of a lease and its hat names
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import opens_fence, BUILD_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo  # the one home of the lane tags and head refs, shared with the roadmap build
+from shared_names import opens_fence, BUILD_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, step_lease_name  # the one home of the lane tags and head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -3991,6 +3992,33 @@ ARCHIVE_BRANCH_READ_REASON = (
 )
 
 
+ARCHIVE_LEASE_READ_REASON = (
+    "the step leases of this checkout's origin could not be read, or one that names the target holds no repo, so the guard cannot tell "  # glossary-ok: session-tiers is the decision's file name
+    "whether the target is a lane with records still to land. Run `lease show` on the lane's step lease (step-<slug>) to read it, "
+    "and retry once origin answers. (decision session-tiers, a lane closes only after its records pull request has landed)"  # glossary-ok: session-tiers is the decision's file name
+)
+
+
+def _lease_checkout(cwd):
+    """(root, repo): the checkout `cwd` and the lower-case `owner/name` of its origin (git_reads.github_repo), the repo whose
+    step leases the checkout's origin holds. (None, None), so the tags decide, when `cwd` is no directory, no checkout (the
+    .git files above it answer none, git_reads._common_dir_from_files), or its origin names no GitHub repo (no origin remote,
+    or one whose URL gives no owner/name). Raises lease.Unknown when `cwd` is a checkout and git gave no answer about its
+    origin: a read that cannot finish is never read as "no origin". Cost: one file read, and at most two git starts (local)."""
+    if not isinstance(cwd, str) or not cwd or not os.path.isdir(cwd) or git_reads._common_dir_from_files(cwd) is None:
+        return None, None
+    repo = github_repo(cwd)
+    if isinstance(repo, str) and repo:
+        return cwd, repo.lower()
+    origin = git_reads._git(cwd, "remote", "get-url", "origin")
+    if origin is None or origin.returncode not in (0, _NO_SUCH_REMOTE):
+        raise lease.Unknown("git did not name the origin of the checkout")
+    return None, None
+
+
+_NO_SUCH_REMOTE = 2  # `git remote get-url` exits 2 for a remote the checkout does not have
+
+
 _ATTACH_STATUSES = (403, 404)  # the answers of a repo this session cannot read: 403 for an unattached repo (measured), 404 for one gh cannot find
 
 
@@ -4310,17 +4338,41 @@ def _desktop_archive_hit(records):
     return None
 
 
-def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
+def _archive_lease_lanes(target, cwd):
+    """([(slug, repo)], unread) for the live step leases of this checkout's origin whose send id (own_session.record_send_id) is
+    `target`: the lanes that the target's own tags may not name. `unread` is True when the leases cannot be read, or one that names
+    the target holds no usable repo. No checkout or origin (_lease_checkout) gives ([], False): the tags decide. Cost: one `ls-remote`, and for a lease record new to this process one fetch and one log, all inside lease.READ_BUDGET_S."""
+    prefix = step_lease_name("")
+    try:
+        root, _repo = _lease_checkout(cwd)
+        if root is None or not isinstance(target, str) or not target:
+            return [], False
+        found = lease.tips(root, LEASE_REMOTE, prefix)
+        lanes = []
+        for name, record in found.items():
+            if own_session.record_send_id(record.fields) != target:
+                continue
+            repo = origin_slug(record.fields.get("repo", ""))
+            if not repo or not _REPO_NAME.fullmatch(repo):
+                raise ValueError("the lease names no repo")
+            lanes.append((name[len(prefix):], repo))
+    except (Exception, SystemExit):
+        return [], True
+    return lanes, False
+
+
+def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str = ""):
     """Return (matched, reason) when this archive call must be refused, else None. A target whose newest
     get_session record in this session's transcript, or for an agent's call (`agent_id`, checked by the caller
-    against guard.AGENT_ID) in the agent's own transcript too, has no cs-build:lane tag passes. A lane in either
-    record is a lane. A lane is refused while any open pull request of its cs-repo has a head ref in
+    against guard.AGENT_ID) in the agent's own transcript too, has no cs-build:lane tag passes, unless a live step lease
+    of `cwd`'s origin names it (_archive_lease_lanes): then it is a lane on that lease's step and repo, beside any tags. A
+    lane in either record is a lane. A lane is refused while any open pull request of its cs-repo has a head ref in
     lane_head_refs of its cs-step slug, except an open draft whose head commit is already in its base (compare:
     behind or identical). A lane is also refused while a branch of it (the records' current_branches, and the
     repos' branches under its slug forms) is ahead of the repo's default branch with no covering pull request
     (_stranded_branch). Fails closed: any error in the reads is a refusal, because the guard-wide crash path fails
-    open. A failed open-list read (the list and the draft compares) and a failed branch read each refuse with their
-    own reason. All the gh reads share one MERGE_READ_TIMEOUT.
+    open. A failed open-list read (the list and the draft compares), a failed branch read and a failed lease read each refuse
+    with their own reason. All the gh reads share one MERGE_READ_TIMEOUT.
     On the desktop tool, a target with no tagged record is judged by its desktop record alone
     (_desktop_archive_hit), with no gh read."""
     if tool not in ARCHIVE_TOOLS:
@@ -4348,11 +4400,14 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
             return _desktop_archive_hit(records)
     if tags is None:
         return "archive with no record of the target", ARCHIVE_NO_RECORD_REASON
-    if ARCHIVE_LANE_TAG not in tags:
+    leased, unread = _archive_lease_lanes(target, cwd)  # a live step lease names the target a lane, whatever its tags say
+    if unread:
+        return "archive with an unreadable step lease", ARCHIVE_LEASE_READ_REASON
+    if ARCHIVE_LANE_TAG not in tags and not leased:
         return None
     slugs = [str(t)[len(ARCHIVE_STEP_PREFIX):].strip() for t in tags if str(t).startswith(ARCHIVE_STEP_PREFIX)]
     repos = [str(t)[len(ARCHIVE_REPO_PREFIX):].strip() for t in tags if str(t).startswith(ARCHIVE_REPO_PREFIX)]
-    slugs, repos = list(dict.fromkeys(x for x in slugs if x)), list(dict.fromkeys(x for x in repos if x))
+    slugs, repos = list(dict.fromkeys(x for x in slugs + [s for s, _ in leased] if x)), list(dict.fromkeys(x for x in repos + [r for _, r in leased] if x))
     if not slugs or not repos or not all(_REPO_NAME.fullmatch(r) for r in repos):
         return "archive of a lane with no step or repo tag", ARCHIVE_TAGS_REASON
     lanes = [c for c in ccrs if isinstance(c, dict) and isinstance(c.get("tags"), list) and ARCHIVE_LANE_TAG in c["tags"]]
@@ -4423,6 +4478,17 @@ BRIEF_STEP_REASON = (
     "Work on another step goes to a new lane: start one with create_session. "
     "(decision session-tiers, a lane holds one topic)"
 )
+BRIEF_LEASE_TOPIC_REASON = (
+    "this brief names a topic the lane's step lease does not hold. The lease on the brief's step is live, it is this lane's, and it holds "  # glossary-ok: the message cites decision session-tiers by its slug
+    "one other topic. A lane holds one topic: put that topic on the brief's first line, `Lane brief: <step>. Topic: <topic>.` "
+    "(`lease show step-<step>` prints it). Work on another topic goes to a new lane: start one with create_session. "
+    "Also tell the refused lane that its work moved. (decision session-tiers, a lane holds one topic)"
+)
+BRIEF_LEASE_READ_REASON = (
+    "the lease on the brief's step could not be read from this checkout's origin, so the guard cannot tell which topic the lane "  # glossary-ok: the message cites decision session-tiers by its slug
+    "holds it for. Run `lease show step-<step>` to see why, and retry once origin answers. "
+    "(decision session-tiers, a lane holds one topic)"
+)
 BRIEF_START_TOPIC_REASON = (
     "this start's brief names a topic that the start's cs-topic tag does not hold. A lane holds one topic. Set the "  # glossary-ok: session-tiers is the decision's file name
     "cs-topic tag to the brief's Topic, or put the lane's own topic on the brief's first line: "
@@ -4467,13 +4533,41 @@ def topic_hit(first: str, tags, start: bool = False):
     return None
 
 
-def brief_hit(tool: str, tool_input, transcript: str):
+def _brief_lease_hit(first: str, target, tags, cwd):
+    """(matched, reason) when the live lease on the brief's step is the target's own (own_session.record_send_id is `target`) and holds
+    a topic that the brief's Topic is not, else None. Judged only when this checkout's origin is the repo of the target's cs-repo tags
+    (any one of them; a target with none is judged by its lease alone), and a lease whose send id names no one, or another session, is no
+    verdict: the tags decide. A lease that cannot be read refuses. Cost: at most 4 git starts for the lease read (lease.READ_BUDGET_S),
+    one more local start to name the checkout's repo (_lease_checkout, which raises when git gives no answer)."""
+    found = _BRIEF_LINE.match(first)
+    if found is None or not isinstance(target, str) or not target:
+        return None
+    name = step_lease_name(found.group("step").lower())
+    try:
+        root, here = _lease_checkout(cwd)
+        repos = _tag_values(tags, ARCHIVE_REPO_PREFIX)
+        if root is None or (repos and here not in repos):
+            return None
+        record = lease.read(root, LEASE_REMOTE, name)
+        if record is None or not lease.live(record, name):
+            return None
+    except (Exception, SystemExit):
+        return "lane brief with an unreadable step lease", BRIEF_LEASE_READ_REASON
+    held = record.fields.get("topic", "")
+    if own_session.record_send_id(record.fields) != target or not held or (found.group("topic") or "").lower() == held.lower():
+        return None
+    return "lane brief for topic " + str(found.group("topic")) + " to a lane whose step lease holds " + held, BRIEF_LEASE_TOPIC_REASON
+
+
+def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     """Return (matched, reason) when this send_message is a lane brief for a topic the target lane does not
     hold, else None. Only a message whose first non-blank line (after its Grant line, if any) starts with
     LANE_BRIEF_MARKER is read; the transcript is read for that message alone. A Grant line before such a brief
     must hold the owner's words (grant_line_holds_words). A target whose newest record (get_session, or the
-    create_session that made it) has no cs-build:lane tag passes. A lane with a cs-topic tag is judged by the
-    brief's Topic, an older lane without one by the brief's step against its cs-step tags (topic_hit). A
+    create_session that made it) has no cs-build:lane tag is judged by its step lease alone. A lane with a cs-topic tag is judged by the
+    brief's Topic, an older lane without one by the brief's step against its cs-step tags (topic_hit). A target the tags pass is
+    judged by the lease on the brief's step too, read from `cwd`'s origin (_brief_lease_hit): the brief's Topic must be the lease's
+    topic. A
     create_session call that is a lane start (is_lane_create_session: a lane tag, or a Lane brief line) is judged the
     same way, by its prompt against its own tags, with no transcript read. Fails closed: any error in the reads is a refusal, because the guard-wide crash path fails open."""
     if not isinstance(tool_input, dict):
@@ -4505,11 +4599,13 @@ def brief_hit(tool: str, tool_input, transcript: str):
         tags, tagged_after = None, False
     if tags is None:
         return "lane brief to a target with no record", BRIEF_NO_RECORD_REASON
-    if ARCHIVE_LANE_TAG not in tags:
-        return None
-    if tagged_after:  # a set_session_tags call on the target followed its record, so the topic or steps may have changed
-        return "lane brief to a target whose record is stale", BRIEF_STALE_REASON
-    return topic_hit(first, tags)
+    if ARCHIVE_LANE_TAG in tags:
+        if tagged_after:  # a set_session_tags call on the target followed its record, so the topic or steps may have changed
+            return "lane brief to a target whose record is stale", BRIEF_STALE_REASON
+        hit = topic_hit(first, tags)
+        if hit:
+            return hit
+    return _brief_lease_hit(first, target, tags, cwd)  # beside the tags, never in place of them: a live step lease makes a lane too
 
 
 # ---- one lane per step (rule lane-step-dup)
@@ -4527,6 +4623,16 @@ STEP_DUP_UNKNOWN_REASON = (
 )
 
 
+STEP_DUP_LEASE_REASON = (
+    "the lease on step %(step)s is live, so a lane already holds the step and this would start a second lane on it. Send the work to "
+    "that lane (`lease show %(lease)s` prints its holder and topic). When that lane is dead, the owner frees its lease "
+    "(debt lane-lease-never-given-back: only the lane gives a step lease back, so a lane that ended without it keeps the step held). "
+    "Retry once the lease is free." + STEP_DUP_TAIL
+)
+STEP_DUP_LEASE_UNKNOWN_REASON = (
+    "the lease on step %(step)s could not be read from this checkout's origin, so the guard cannot tell whether a lane holds the "
+    "step. Run `lease show %(lease)s` to see why, and retry once origin answers." + STEP_DUP_TAIL
+)
 STEP_PR_REASON = (
     "open pull request #%(pr)s of this repo has the head of step %(step)s, so a lane already holds the step. Send the work to "
     "that lane, or say in the brief that it `continues #%(pr)s` or `replaces #%(pr)s`, then retry." + STEP_DUP_TAIL
@@ -4577,7 +4683,30 @@ def _step_subject(tool_input, transcript: str, target):
     return tags, _tag_values(tags, ARCHIVE_STEP_PREFIX)
 
 
-def step_dup_hit(tool: str, tool_input, transcript: str):
+def _step_lease_hit(steps, repos, cwd):
+    """(matched, reason) when a live step lease of this checkout's origin holds one of `steps`, else None. Judged only when that origin
+    is a repo of the subject (`repos`, lower case); with no checkout, no origin or another repo, the tags decide. No id compare: the
+    lease of the caller itself refuses too. A lease that cannot be read (lease.Unknown or any error) refuses. Cost: one lease read per
+    step, at most 4 git starts each, and one local start to name the checkout's repo."""
+    try:
+        root, here = _lease_checkout(cwd)
+    except (Exception, SystemExit):
+        return "lane step with an unreadable lease", STEP_DUP_LEASE_UNKNOWN_REASON % {"step": steps[0], "lease": step_lease_name(steps[0])}
+    if root is None or here not in repos:
+        return None
+    for step in steps:
+        name = step_lease_name(step)
+        try:
+            record = lease.read(root, LEASE_REMOTE, name)
+            held = record is not None and lease.live(record, name)
+        except (Exception, SystemExit):
+            return "lane step with an unreadable lease", STEP_DUP_LEASE_UNKNOWN_REASON % {"step": step, "lease": name}
+        if held:
+            return "lane step " + step + " held by a live lease", STEP_DUP_LEASE_REASON % {"step": step, "lease": name}
+    return None
+
+
+def step_dup_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     """Return (matched, reason) when this call would put a second live session on a step, else None. The call is a lane
     brief or a create_session tagged cs-step:<step> (_step_call). It is refused when another live session, not the
     brief's target, carries that step and shares a cs-repo tag with the subject (_step_subject); the reason names that
@@ -4587,9 +4716,11 @@ def step_dup_hit(tool: str, tool_input, transcript: str):
     archive_session names is live too, when no list row shows it (own_session.created_sessions). A carrier on any page, whole read or not, is refused. With no
     carrier found, no whole list read, a brief whose target has no current record, or a subject with no cs-repo tag is
     refused too: unknown is never an allow, and the guard-wide crash path fails open, so any error here is a refusal.
+    A create the tags pass is refused too while the lease on its step is live on `cwd`'s origin (_step_lease_hit); a brief
+    is judged by the tags alone here.
     Known limit: only this transcript is read, so a session another transcript started after its newest list read is not seen.
-    Cost: one transcript read per brief or create with a step, plus one for the target's record; no file written, no
-    process, no extra tool call."""
+    Cost: one transcript read per brief or create with a step, plus one for the target's record; no file written. A create in a
+    checkout with a GitHub origin adds one local start to name its repo and one lease read per step, at most 4 git starts each."""
     call = _step_call(tool, tool_input)
     if call is None:
         return None
@@ -4617,7 +4748,7 @@ def step_dup_hit(tool: str, tool_input, transcript: str):
             raise ValueError("no whole list read")
     except (Exception, SystemExit):
         return "lane step with no proof", STEP_DUP_UNKNOWN_REASON % steps[0]
-    return None
+    return _step_lease_hit(steps, repos, cwd) if target is None else None  # a start's own lease read; a brief's target is judged by the tags
 
 
 def step_pr_hit(tool: str, tool_input, transcript: str):

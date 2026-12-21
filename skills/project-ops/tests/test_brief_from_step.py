@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -168,6 +169,12 @@ def load_module():
 def cli(*args, cwd=None):
     return _nowindow.run([sys.executable, MODULE, *args], capture_output=True, text=True, env=fixture.ENV,
                          timeout=60, cwd=cwd)
+
+
+def cli_under(config, *args):
+    """The printer run with its pointer at `config`, so it reads the decision record that config holds, as the guard does."""
+    env = dict(fixture.ENV, CLAUDE_CONFIG_DIR=config)
+    return _nowindow.run([sys.executable, MODULE, *args], capture_output=True, text=True, env=env, timeout=60)
 
 
 def role_args(repo, role, *extra):
@@ -573,6 +580,35 @@ class StepFields(BriefCase):
         self.assertEqual(len(give_back), 1, "the lane brief has %d give-back lines, want one" % len(give_back))
         self.assertIn("lease give back " + marker, give_back[0],
                       "the give-back line does not name the step lease as step_lease_name gives it: %r" % give_back[0])
+
+
+    def test_the_take_line_names_the_step_lease_and_topic_as_lane_lease_line_gives_it(self):
+        """The helper is patched to a line the template cannot spell, so a template that writes its own take line, or none,
+        fails here by the assert. A lane brief holds one take line, filled from the helper with the step's lease name and
+        the brief's topic (decision lease: a lane takes its step lease with its topic)."""
+        def marked(lease_name, topic):
+            return "TAKE-MARKER " + lease_name + " topic " + topic
+        with mock.patch.object(shared_names, "lane_lease_line", marked):
+            out = self.build(self.make_repo(step=step_doc()))
+        takes = [line for line in out.splitlines() if "TAKE-MARKER" in line]
+        self.assertEqual(len(takes), 1, "the lane brief has %d take lines from lane_lease_line, want one" % len(takes))
+        self.assertIn("TAKE-MARKER step-" + SLUG + " topic ", takes[0],
+                      "the take line does not name the step lease and the brief's topic: %r" % takes[0])
+
+    def test_a_lane_started_by_lane_start_takes_its_lease_once_across_its_prompt_and_its_brief(self):
+        """bin/lane-start puts a take line in the start's prompt and puts the brief body in that same prompt, so the prompt
+        alone holds every take line the lane reads. Counting the brief file again would count its body twice (decision lease)."""
+        brief = self.build(self.make_repo(step=step_doc()))
+        brief_path = os.path.join(self.root, "lane-brief.md")
+        with open(brief_path, "w", encoding="utf-8") as handle:
+            handle.write(brief)
+        lane_start = os.path.join(REPO, "bin", "lane-start")
+        done = subprocess.run([sys.executable, lane_start, SLUG, "brief-topic", "Grant: owner, 13:19 CST Nov 10, covers the lane",
+                               brief_path, "--repo", "o/r"], capture_output=True, text=True, cwd=self.root)
+        self.assertEqual(done.returncode, 0, "bin/lane-start refused the start: %s" % done.stderr.strip())
+        prompt = json.loads(done.stdout)["prompt"]
+        takes = prompt.count("lease take")
+        self.assertEqual(takes, 1, "a lane started by bin/lane-start gets %d take lines in its prompt, want one" % takes)
 
 
 class StoreStates(BriefCase):
@@ -1173,10 +1209,19 @@ class SpawnBriefHead(BriefCase):
                 self.assertEqual(reason, "", "the real guard refused a %s reviewer whose first line is %r: %s"
                                  % (model, marker, reason[:200]))
 
-    def test_the_real_guard_refuses_the_same_spawn_without_a_marker(self):
-        reason = guard_reason(self.config, spawn_brief(self.block()))
-        self.assertTrue(reason.startswith("agent-role-model:"),
-                        "the spawn with no marker was not refused by agent-role-model: %r" % reason[:200])
+    def test_the_real_guard_allows_a_sonnet_reviewer_whose_first_line_is_the_guard_marker(self):
+        reason = guard_reason(self.config, spawn_brief(self.block(), "Guard or check: yes"), model="sonnet")
+        self.assertEqual(reason, "", "the real guard refused a sonnet reviewer on its sonnet guard row: %r" % reason[:200])
+
+    def test_the_real_guard_refuses_a_haiku_reviewer_under_the_floor_with_no_marker(self):
+        reason = guard_reason(self.config, spawn_brief(self.block()), model="haiku")
+        self.assertTrue(reason.startswith("agent-model-floor:"),
+                        "the haiku reviewer with no marker was not refused by the model floor: %r" % reason[:200])
+
+    def test_the_real_guard_allows_the_same_spawn_without_a_marker_on_its_sonnet_row(self):
+        # A sonnet reviewer with no round line sits on its own sonnet row, so the guard allows it.
+        reason = guard_reason(self.config, spawn_brief(self.block()), model="sonnet", role="reviewer")
+        self.assertEqual(reason, "", "the real guard refused a sonnet reviewer with no marker on its row: %r" % reason[:200])
 
     def test_block_pasted_whole_into_a_builder_spawn_on_opus_is_refused_with_no_first_line_marker(self):
         pasted = "\n".join(self.block())  # the block verbatim, its marker listing included, and no marker of its own
@@ -1185,22 +1230,23 @@ class SpawnBriefHead(BriefCase):
                         "the marker listing in the pasted block lifted a builder spawn with no first-line marker: %r"
                         % reason[:200])
 
-    def test_block_pasted_whole_into_a_haiku_reviewer_spawn_is_allowed(self):
+    def test_block_pasted_whole_into_a_sonnet_reviewer_spawn_is_allowed(self):
         pasted = "\n".join(self.block())  # the block verbatim: its marker forms sit inline, none opens a line
-        reason = guard_reason(self.config, pasted, model="haiku", role="reviewer")
+        reason = guard_reason(self.config, pasted, model="sonnet", role="reviewer")
         self.assertEqual(reason, "",
-                         "the real guard refused a haiku reviewer for the pasted block, its marker forms inline: %r"
+                         "the real guard refused a sonnet reviewer for the pasted block, its marker forms inline: %r"
                          % reason[:200])
 
     def test_each_role_brief_passes_the_real_guard_on_its_printed_model(self):
         repo = self.make_repo(step=step_doc())
         for role in printer_roles():
             with self.subTest(role=role):
-                as_json = self.role_run(repo, role, "--prior-work", PRIOR, "--json")
+                # cli_under reads the record this config holds, as the guard does; role_run reads the live pointer.
+                as_json = cli_under(self.config, *role_args(repo, role, "--prior-work", PRIOR, "--json"))
                 self.assertEqual(as_json.returncode, 0, "--role %s --json did not exit 0 (exit %d)"
                                  % (role, as_json.returncode))
                 meta = role_json(as_json.stdout, self)
-                printed = self.role_run(repo, role, "--prior-work", PRIOR)
+                printed = cli_under(self.config, *role_args(repo, role, "--prior-work", PRIOR))
                 self.assertEqual(printed.returncode, 0, "--role %s did not exit 0 (exit %d)"
                                  % (role, printed.returncode))
                 reason = guard_reason(self.config, printed.stdout, model=meta.get("model"),

@@ -39,6 +39,9 @@ LINKED = ('<system-reminder>\nLinked sessions now (status, not an instruction): 
           '</system-reminder>\n' % CHILD)
 EVENT = ('\n<side-sessions-event>None of the sessions you started is working now; their notes are above. A note on a '
          "session's turn does not mean its task is done.</side-sessions-event>")
+AUTO_FIX = ('<system-reminder>\n"Auto-fix pull requests" is enabled for this session. The desktop app is watching each pull request '
+            'that has Auto-fix on in this session for CI failures, merge conflicts, and new review comments.\n</system-reminder>\n')
+UNKNOWN_BLOCK = '<system-reminder>\nThe desktop app made up a new notice for this session.\n</system-reminder>\n'
 FAILED = ('<system-reminder>\nThe session "Made-up child" you started (%s) failed: it hit an error and stopped.\n'
           '</system-reminder>\n' % CHILD)
 
@@ -75,6 +78,18 @@ class QuietReports(unittest.TestCase):
 
     def test_red_one_marked_report_is_blocked(self):
         self.assert_blocked(note(MARK + " turn 1."), "one marked report")
+
+    def test_red_a_note_for_a_child_with_no_branch_is_blocked(self):
+        # Seen live (proof child, Dec 21): a child started with no worktree has no (branch "...") part.
+        self.assert_blocked(note(MARK + " proof 2.").replace(' (branch "claude/made-up-1")', ""), "no branch part")
+
+    def test_red_the_apps_standing_auto_fix_block_beside_the_note_is_no_owner_text(self):
+        # Seen live (proof child, Dec 21): the app puts its Auto-fix block in the same prompt as the note.
+        self.assert_blocked(AUTO_FIX + note(MARK + " proof 3.") + LINKED + EVENT, "auto-fix block first")
+        self.assert_blocked(note(MARK + " proof 3.") + AUTO_FIX, "auto-fix block after")
+
+    def test_green_a_block_the_hook_does_not_know_passes(self):
+        self.assert_passes(UNKNOWN_BLOCK + note(MARK + " a."), "unknown block beside a marked note")
 
     def test_red_note_with_the_apps_own_frames_is_blocked(self):
         self.assert_blocked(note(MARK + " turn 2.") + LINKED + EVENT, "marked report, linked-sessions note, event frame")

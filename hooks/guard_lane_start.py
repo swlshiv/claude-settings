@@ -71,7 +71,7 @@ def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge
     if not is_lane_create_session(tool, tool_input):
         return []
     hits = []
-    briefed = brief_hit(tool, tool_input, transcript)
+    briefed = brief_hit(tool, tool_input, transcript, cwd=cwd)
     if briefed:
         hits.append(("lane-one-topic", briefed[1], briefed[0]))
     # lane-step-dup part two sits where main judged it, right after lane-one-topic and ahead of the rest, so a start that
@@ -95,7 +95,7 @@ def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge
     lane_missing = lane_start_settings_hit(tool, tool_input)
     if lane_missing:
         hits.append(("lane-start-settings", LANE_START_SETTINGS_REASON, lane_missing))
-    doubled = step_dup_hit(tool, tool_input, transcript) if judge_step else None
+    doubled = step_dup_hit(tool, tool_input, transcript, cwd=cwd) if judge_step else None
     if doubled:
         hits.append(("lane-step-dup", doubled[1], doubled[0]))
     return hits

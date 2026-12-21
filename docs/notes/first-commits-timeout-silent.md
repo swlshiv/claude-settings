@@ -1,0 +1,1 @@
+- first-commits-timeout-silent: when the 30-second git limit in `lint/ruled_store.py` ends the `step_first_commits` log, the roadmap build's `added_at` returns an empty answer with no message. The read took 1.05 s on origin/roadmap on 2026-12-20. See decision `copied-lists-fail` (copied lists fail the check). Seen: 2026-12-20 x1
