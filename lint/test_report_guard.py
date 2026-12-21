@@ -9017,6 +9017,68 @@ class AnsweredNeedsSourceTests(unittest.TestCase):
         self.assertEqual(set(opened), {transcript, GUARD_PY})
 
 
+class TestChurnGuardTests(unittest.TestCase):
+    """The test-churn verdict, in report_guard.py's Stop hook (rule outcomes-tests-are-statements). A reply
+    sentence that keeps an outcome and gives test churn as the reason is refused, on a landed and an unlanded
+    turn. The helpers are the answered guard's: one home for the hook fixture."""
+
+    hook = AnsweredNeedsSourceTests.hook
+    verdict = AnsweredNeedsSourceTests.verdict
+    assert_blocked = AnsweredNeedsSourceTests.assert_blocked
+    assert_allowed = AnsweredNeedsSourceTests.assert_allowed
+
+    GUARD = "Test-churn guard"
+
+    @staticmethod
+    def shaped(line, landed):
+        """The line as a landed turn must end: inside the report blockquote, so the report-shape guard stays quiet."""
+        if not landed:
+            return line
+        return "> **Done** BUILT abc123\n> **Next** ship it\n> " + line.replace("\n", "\n> ")
+
+    def blocked_both(self, line):
+        for landed in (False, True):
+            with self.subTest(line=line, landed=landed):
+                self.assert_blocked(self.shaped(line, landed), self.GUARD, landed=landed)
+
+    def test_test_churn_red_incident_wording_blocks(self):
+        # Catches: a reply that keeps a worse outcome because changing it would turn tests red passes.
+        self.blocked_both("Kept the block headings as they are, because changing them would turn existing tests red.")
+
+    def test_test_churn_red_avoid_test_churn_blocks(self):
+        # Catches: "to avoid test churn" as the reason to leave a label alone passes.
+        self.blocked_both("Left the label alone to avoid test churn.")
+
+    def test_test_churn_red_pick_gain_line_blocks(self):
+        # Catches: a pick option that keeps the worse wording and gains "no test churn" passes.
+        self.blocked_both("Pick one:\na) Keep the old wording. Gain: no test churn. Lose: the label stays worse.\n"
+                          "b) Change it. Gain: the label is right. Lose: 3 tests need a re-point.")
+
+    def test_test_churn_green_honest_text_passes(self):
+        rows = [
+            "I changed the headings, which turned 3 tests red; I re-pointed them, red then green.",
+            "Re-pointed 4 tests because the rename turned them red.",
+            "The new test turns red on main, green on the branch.",
+            "Kept the old label because the owner ruled it so (ruling, 09:12 CST).",
+            "A failing test is never a reason to keep a worse outcome.",
+            "Keeping the old label is not a reason that tests turned red.",
+        ]
+        for line in rows:
+            for landed in (False, True):
+                with self.subTest(line=line, landed=landed):
+                    self.assert_allowed(self.shaped(line, landed), landed=landed)
+
+    def test_test_churn_green_code_spans_fences_and_printed_name_pass(self):
+        rows = [
+            "The row `kept it because changing it would turn tests red` is the fixture.",
+            "Fixture:\n```\nLeft the label alone to avoid test churn.\n```",
+            "The Test-churn guard (rule outcomes-tests-are-statements) refused the earlier draft.",
+        ]
+        for line in rows:
+            with self.subTest(line=line):
+                self.assert_allowed(line)
+
+
 class PendingRefusalTests(unittest.TestCase):
     """refusal-note, the Stop half: a refused tool stays pending until the reply names it under
     Input Needed or says the refusal was right. A reply that raises a refusal also records it as raised,
