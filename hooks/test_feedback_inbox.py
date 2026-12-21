@@ -554,8 +554,15 @@ def append_file(path, text):
 
 
 def ran_central(p):
-    """The hook ran: exit 0 and one Central line on stdout. Every negative case needs this."""
+    """The hook ran: exit 0 and one Central line on stdout. Every negative case needs this. On a turn where a judge call
+    failed (a prompt that names a model, on a machine with no `claude`), the hook prints one JSON object and the line
+    is its additionalContext (decision judge-fail-alert)."""
     line = p.out.strip()
+    if line.startswith("{"):
+        try:
+            line = json.loads(line)["hookSpecificOutput"]["additionalContext"].strip()
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return False
     return p.code == 0 and "\n" not in line and CENTRAL_PRINTED.fullmatch(line) is not None
 
 
