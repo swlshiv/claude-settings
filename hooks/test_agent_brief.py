@@ -38,9 +38,11 @@ the hook prints one JSON object on stdout and exits 0:
   type's brief holds exactly one line naming readonly-shell-write, and a writing type's brief holds none. The line-set
   cases check them, and leave them out of the exact line sets.
 - Every type's brief holds one principle line: "- Principle (rule:outcomes-decision-is-argument): " and then the
-  sentences lint/rule_audit.py anchor_sentences reads for that anchor, without the list bullet. The hook reads them from
-  the CLAUDE.md beside its own lint/ folder at each start and holds no copy. When that file is missing or has no such
-  anchor, the line ends with PRINCIPLE_GLOSS instead.
+  sentences lint/rule_audit.py anchor_sentences reads for that anchor, whole (no word limit), without the list bullet.
+  The hook reads them at each start and holds no copy. The home is the CLAUDE.md beside its own lint/ folder, or, when
+  that file is only an `@<repo>/CLAUDE.md` pointer (a copy install) or is not there (a cloud generation,
+  installs/<id>/), the repo CLAUDE.md that the config dir's pointer names. When no home has the anchor, the line ends
+  with PRINCIPLE_GLOSS instead.
 - The code-reading line appears once in the brief of each read-only role that reads code to decide: Plan, Explore and the
   refuter. It holds how code is read (a fetch of origin, `git show`, `git grep`, origin/stable, the head's diff against
   origin/main, the SHA read, and that the cwd may be behind). No other type gets it, and the hook starts no git to print it.
@@ -1756,7 +1758,7 @@ def principle_problem(text, want):
     if len(hits) != 1:
         return "want one line that names rule:%s, got %d" % (PRINCIPLE_ID, len(hits))
     if hits[0] != want:
-        return "principle line is %r, want %r" % (hits[0][:160], want[:160])
+        return "principle line is %r (%d characters), want %r (%d)" % (hits[0][:160], len(hits[0]), want[:160], len(want))
     return None
 
 
@@ -1765,10 +1767,11 @@ def principle_real_home_check():
     sys.path.append(LINT_DIR)
     import rule_audit  # noqa: E402  the one reader of anchored sentences (lint/rule_audit.py)
     with open(os.path.join(os.path.dirname(LINT_DIR), "CLAUDE.md"), encoding="utf-8") as fh:
-        prose = rule_audit.anchor_sentences(fh.read())[PRINCIPLE_ID]
+        prose = rule_audit.anchor_sentences(fh.read(), None)[PRINCIPLE_ID]
     want = PRINCIPLE_LEAD + prose.removeprefix("- ")
+    no_pointer = {"CLAUDE_CONFIG_DIR": repo_tree()}  # this machine's installed pointer must not answer for the checkout
     for agent_type in TYPES + ["Plan", MISSING]:
-        text, problem = context_for(payload(agent_type))
+        text, problem = context_for(payload(agent_type), no_pointer)
         if problem:
             return problem
         problem = principle_problem(text, want)
@@ -1777,10 +1780,13 @@ def principle_real_home_check():
     return None
 
 
-def brief_with_home(home_text):
-    """(additionalContext, None) for a builder from a copy of the hook whose CLAUDE.md is `home_text` (None: no such
-    file), or (None, problem). CLAUDE_CONFIG_DIR names the copy too, so no installed home can answer for it."""
-    root = repo_tree()
+def brief_with_home(home_text, stage=""):
+    """(additionalContext, None) for a builder from a copy of the hook whose config dir holds `home_text` as CLAUDE.md
+    (None: no such file), or (None, problem). CLAUDE_CONFIG_DIR names the copy, so no installed home can answer for it.
+    With no `stage`, hooks/ and lint/ sit in the config dir, beside that CLAUDE.md. With one, they sit in that folder
+    under it, which holds no CLAUDE.md, as a cloud generation does (install.sh GEN_ROOT)."""
+    config = repo_tree()
+    root = os.path.join(config, *stage.split("/")) if stage else config
     skip = shutil.ignore_patterns("__pycache__", "test_*", "mutants")
     shutil.copytree(HERE, os.path.join(root, "hooks"), ignore=skip)
     shutil.copytree(LINT_DIR, os.path.join(root, "lint"), ignore=skip)
@@ -1788,18 +1794,35 @@ def brief_with_home(home_text):
     shutil.copyfile(HOOK, hook)
     write_under(root, "output-styles/shiv-stylisms.md", "# style\n")  # rule_audit.RULE_FILES names it beside CLAUDE.md
     if home_text is not None:
-        write_under(root, "CLAUDE.md", home_text)
+        write_under(config, "CLAUDE.md", home_text)
     result = subprocess.run([sys.executable, hook], input=payload("builder"), capture_output=True, encoding="utf-8",
-                            timeout=30, env=child_env({"CLAUDE_CONFIG_DIR": root}))
+                            timeout=30, env=child_env({"CLAUDE_CONFIG_DIR": config}))
     if result.returncode != 0:
         return None, "exit %d from the copied hook: %s" % (result.returncode, last_stderr_line(result))
     return context_of(result.stdout)
 
 
-def principle_home_check(home_text, ending):
-    """Build a check: with `home_text` as the home, the builder keeps its scope line and the principle line ends `ending`."""
+def principle_home(sentence):
+    """A CLAUDE.md text whose principle anchor closes `sentence`, after one other anchored rule."""
+    return "%s- %s<!-- rule:%s -->\n" % (OTHER_ANCHOR, sentence, PRINCIPLE_ID)
+
+
+def pointer_home_check(stage=""):
+    """Build a check: the config dir's CLAUDE.md is only the installer's `@<repo>/CLAUDE.md` line, and the brief carries
+    that repo's sentence."""
     def check():
-        text, problem = brief_with_home(home_text)
+        repo = repo_tree()
+        write_under(repo, "CLAUDE.md", principle_home(CHANGED_PRINCIPLE))
+        pointer = "@%s/CLAUDE.md\n" % repo.replace(os.sep, "/")
+        return principle_home_check(pointer, CHANGED_PRINCIPLE, stage)()
+    return check
+
+
+def principle_home_check(home_text, ending, stage=""):
+    """Build a check: with `home_text` as the config dir's CLAUDE.md, the builder keeps its scope line and the principle
+    line ends `ending`."""
+    def check():
+        text, problem = brief_with_home(home_text, stage)
         if problem:
             return problem
         return scope_check("builder")(text) or principle_problem(text, PRINCIPLE_LEAD + ending)
@@ -1809,8 +1832,13 @@ def principle_home_check(home_text, ending):
 OTHER_ANCHOR = "- An earlier rule.<!-- rule:outcomes-judge-by-outcome -->\n"
 CHANGED_PRINCIPLE = "A changed sentence with {braces} in it."  # braces: home text must stay out of format()
 add("principles: every type gets the one principle line, as CLAUDE.md holds it", "custom", fn=principle_real_home_check)
-add("principles: a changed home text changes the printed line", "custom", fn=principle_home_check(
-    "%s- %s<!-- rule:%s -->\n" % (OTHER_ANCHOR, CHANGED_PRINCIPLE, PRINCIPLE_ID), CHANGED_PRINCIPLE))
+LONG_PRINCIPLE = CHANGED_PRINCIPLE + " word" * 60  # past anchor_sentences' default word limit
+add("principles: a changed home text changes the printed line, however long", "custom", fn=principle_home_check(
+    principle_home(LONG_PRINCIPLE), LONG_PRINCIPLE))
+add("principles: a CLAUDE.md beside lint/ that is only an @ pointer gives the repo's sentences", "custom",
+    fn=pointer_home_check())
+add("principles: a cloud generation, no CLAUDE.md beside lint/, follows the config dir's pointer", "custom",
+    fn=pointer_home_check("installs/g1"))
 add("principles fallback: a home file that is not there gives the rule id and the gloss", "custom",
     fn=principle_home_check(None, PRINCIPLE_GLOSS))
 add("principles fallback: a home with no such anchor gives the rule id and the gloss", "custom",
