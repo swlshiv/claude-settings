@@ -196,5 +196,60 @@ class ConfirmPhases(tm.Env):
                          "a successful run must print 10 phase lines: 5 phases, a start and a done each")
 
 
+class QueueConfirmPhases(tm.Env):
+    """A queue `merge N --confirm` (the base has a merge_queue rule), run through merge.main on the fixture's FakeHost. The FakeHost makes no gh call, so
+    each fake the run reaches files the calls the real Host makes for it (the route and how many) through a real Host's count_call: the line route_cost_line
+    prints then shows the phase each call ran in. A call counted under none ran outside every timed_phase."""
+    LINE = re.compile(r"merge: gh calls \d+ \(owner \d+, App \d+; owner by phase: ([^()]*)\)")
+
+    def run_queue_confirm(self):
+        """-> (rc, the run's output, {phase: owner calls}, the cost line's none count)."""
+        put = tm.put_base_config
+        put(self, tm.json.dumps(dict(tm.CONFIG, kinds=[], merge=dict(tm.CONFIG["merge"], requiredChecks=["checks"]))))
+        self.host.queue = tm.QUEUE_RULE
+        self.leave_no_pending_record()
+        head = self.head()
+        counter = merge.Host(repo="o/r", pause=lambda s: None)
+        # the real Host's calls of each method: required_names and queue_rule read the base's rules, queue_entries is one GraphQL read, enqueue reads
+        # pulls/{n} for the node id and then sends one GraphQL mutation (Host.queue_write)
+        routes = {"required_names": [["repos/o/r/rules/branches/main"]], "queue_rule": [["repos/o/r/rules/branches/main"]],
+                  "queue_entries": [["graphql"]], "enqueue": [["repos/o/r/pulls/7"], ["graphql"]]}
+        for name, calls in routes.items():
+            real = getattr(self.host, name)
+
+            def counted(*a, _real=real, _calls=calls, **k):
+                for route in _calls:
+                    counter.count_call(["api", *route], 1)
+                return _real(*a, **k)
+            setattr(self.host, name, counted)
+        rc, out = self.run_merge_once("7", "--confirm", "--head", head)
+        line = merge.route_cost_line([counter])
+        m = self.LINE.match(line) if line else None
+        self.assertIsNotNone(m, "the run's cost line is not the owner-by-phase form: %r" % line)
+        by = {n: int(k) for n, k in (p.rsplit(" ", 1) for p in m.group(1).split(", "))}
+        none = by.pop("none")
+        return rc, out, by, none
+
+    def test_the_queue_read_and_the_enqueue_calls_are_filed_under_enqueue_lock(self):
+        rc, out, by, none = self.run_queue_confirm()
+        self.assertEqual(rc, 0, out)  # scope first: the run enqueued, so every queue step ran
+        self.assertEqual(self.host.enqueued and len(self.host.enqueued), 1, out)
+        self.assertEqual(by.get("enqueue-lock"), 3,
+                         "the queue read (1 GraphQL) and the enqueue (the node id read and 1 GraphQL) are not all counted under enqueue-lock: %r, none %d" % (by, none))
+
+    def test_the_rules_reads_before_the_main_run_check_are_filed_under_main_run(self):
+        rc, out, by, none = self.run_queue_confirm()
+        self.assertEqual(rc, 0, out)  # scope first: the run reached the enqueue
+        self.assertEqual(by.get("main-run"), 2,
+                         "the required-names read and the queue-rule read are not both counted under main-run: %r, none %d" % (by, none))
+        self.assertEqual(none, 0, "an owner call of the queue run is counted under none: %r, none %d" % (by, none))
+
+    def test_a_queue_run_prints_the_same_phase_lines_in_the_same_order(self):
+        rc, out, _by, _none = self.run_queue_confirm()
+        self.assertEqual(rc, 0, out)  # scope first: the run enqueued
+        self.assertEqual(phase_pairs(out), [(p, k) for p in ("main-run", "head-checks", "prove", "enqueue-lock") for k in ("start", "done")],
+                         "a queue run's phase lines are not main-run, head-checks, prove, enqueue-lock, each a start then a done, and no others")
+
+
 if __name__ == "__main__":
     unittest.main()
