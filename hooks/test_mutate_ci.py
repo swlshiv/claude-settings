@@ -3348,10 +3348,10 @@ class UsageTests(unittest.TestCase):
 
     def test_the_script_itself_answers_help_without_a_campaign(self):
         self.assertTrue(hasattr(mutate_guard, "cli"), "mutate_guard has no cli: a word it does not know starts the whole campaign")
-        done = subprocess.run([sys.executable, os.path.join(HERE, "mutate_guard.py"), "--help"], capture_output=True,
-                              text=True, timeout=CLI_LIMIT)
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertNotIn("mutations,", done.stdout, "a campaign started")
+        code, out, err = run_child(["--help"], HERE)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("usage: python hooks/mutate_guard.py", out)
+        self.assertNotIn("mutations,", out, "a campaign started")
 
 
 if __name__ == "__main__":

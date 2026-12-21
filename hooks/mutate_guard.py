@@ -6116,7 +6116,7 @@ def verdict_digest(sources):
 USAGE = """usage: python hooks/mutate_guard.py
            the whole mutation campaign, which takes no argument (CI runs it)
        python hooks/mutate_guard.py --report | --replay | --changed | --known-defects | --tests-for | --lint-suites ...
-The docstring at the top of this file says what each mode does."""
+The docstring at the top of this file describes the modes; --lint-suites BASE lists the suites a change since BASE reaches."""
 
 
 def mode_of(args):
