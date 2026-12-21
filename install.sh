@@ -1178,8 +1178,15 @@ if [ -f "$TARGET_MD" ] && [ "$(cat "$TARGET_MD"; printf x)" = "$POINTER
 x" ]; then
   log "$TARGET_MD already holds $POINTER"
 else
-  # temp file then mv: no reader sees the file empty
-  printf '%s\n' "$POINTER" > "$TARGET_MD.new" && mv -f "$TARGET_MD.new" "$TARGET_MD" || refuse "could not write $TARGET_MD"
+  if [ -L "$TARGET_MD" ]; then
+    # A link keeps its place: the write goes through it to its target, as it always did. A rename would replace the link.
+    printf '%s\n' "$POINTER" > "$TARGET_MD" || refuse "could not write $TARGET_MD"
+  else
+    # temp file then rename: no reader sees the file empty. mv_retry: a session holds CLAUDE.md open, and Windows
+    # refuses a rename over an open file.
+    printf '%s\n' "$POINTER" > "$TARGET_MD.new" && mv_retry "$TARGET_MD.new" "$TARGET_MD" \
+      || { rm -f "$TARGET_MD.new"; refuse "could not write $TARGET_MD"; }
+  fi
   log "wrote $TARGET_MD -> $POINTER"
 fi
 
