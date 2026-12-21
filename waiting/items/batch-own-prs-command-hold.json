@@ -42,7 +42,10 @@
    "label": "Build it now"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Should the command that batches only a session's own PRs be built now, or held?",
- "why": "The lane's pick, backed by a refuter read; the measured batches ran slower than single PRs."
+ "why": "The lane's pick, backed by a refuter read; the measured batches ran slower than single PRs.",
+ "closed": "2026-12-21T17:02:34-06:00",
+ "replied": "2026-12-21T17:02:34-06:00",
+ "reply": "Filed: you said \"build\" in the batching walk-through session's chat at 14:58 CST. That is option b. A build session is on it."
 }

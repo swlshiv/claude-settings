@@ -1,0 +1,12 @@
+{
+  "id": "own-build-own-pr-batch-command",
+  "at": "2026-12-21T14:58:00-06:00",
+  "title": "The command that batches only a session's own PRs is to be built",
+  "ruling": "Owner, 14:58 CST Dec 21, typed in the batching walk-through session's chat (relayed by that session, message 17:01 CST; triage did not read the chat), on page card 1210, which offered hold or build: \"build\". So card 1210 is option b, although triage recommended hold. A build session (lane own-pr-batch-cmd) is on it.",
+  "quote": "build",
+  "source": "Message from the batching walk-through session to triage, 17:01 CST Dec 21, quoting the owner (relayed).",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": true,
+  "step": "express-batch-no-tool"
+}

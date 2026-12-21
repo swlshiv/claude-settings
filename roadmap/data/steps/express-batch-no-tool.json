@@ -5,8 +5,8 @@
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-20T12:45:10-06:00",
+ "updatedAt": "2026-12-21T17:02:34-06:00",
  "why": "Decision express-batch and skill ci-hygiene (line 134) say ready express lanes share one express batch. Nothing in merge/combine_train.py or merge/merge.py builds one (--express is one prose PR), so it happens by hand or not at all; which is unmeasured.",
- "note": "Unclaimed. Batching work (walk-through: batching PRs, session local_46588057). The lane's read, not checked by triage. Kin: step express-combined-pr (done, one hand-built combined PR).",
+ "note": "14:58 CST Dec 21 (batching walk-through session, relayed): he typed \"build\" for the own-PR batch command (ruling own-build-own-pr-batch-command, card 1210 option b); lane own-pr-batch-cmd builds it. Plan in debt batch-own-prs-command. Unclaimed. Batching work (walk-through: batching PRs, session local_46588057). The lane's read, not checked by triage. Kin: step express-combined-pr (done, one hand-built combined PR).",
  "source": "cutover-and-brake lane message to triage, 12:44 CST Dec 20"
 }

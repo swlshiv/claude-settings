@@ -1,0 +1,12 @@
+{
+  "id": "own-test-map-covers-all-tests",
+  "at": "2026-12-21T17:00:00-06:00",
+  "title": "The derived test map covers every test in this repo and child repos, through ci-hygiene",
+  "ruling": "Owner, typed 17:00 CST Dec 21 in the Windows-sharding session's chat (relayed by that session; triage did not read the chat): \"isn't the test map supposed to be derived and for all tests across this repo and ideally somehow part of the ci hygiene skill and thereby mechanized for my child repos ++ going fwd every test is automatically deerived into that test map?\" and \"i'd imagine that saves a lot of time and if not itm eans our tests arent well split out no?\" The session reads this as: the design covers every test here and in child repos, through ci-hygiene (draft PR 5250).",
+  "quote": "isn't the test map supposed to be derived and for all tests across this repo and ideally somehow part of the ci hygiene skill",
+  "source": "Message from the Windows-sharding session to triage, 17:01 CST Dec 21, quoting the owner (relayed).",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": true,
+  "step": "test-map-design"
+}
