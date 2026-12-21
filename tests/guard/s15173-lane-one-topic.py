@@ -157,6 +157,8 @@ LEASE_BRIEF_UNTAGGED = "session_1BRIEFUNTAG01"  # a lane whose record holds no l
 # The lease read runs git, so every lease case puts git's folder on the guard's PATH beside the stand-in that holds no open
 # pull request (as the create cases in section 42900 do). The default PATH of a case has no git.
 LEASE_BRIEF_PATH = fake_gh_path(ARCHCLOSED) + os.pathsep + GIT_PATH
+# The gh stand-in alone, so `git remote get-url` cannot start here. The interpreter's folder is left out: on some hosts it holds git.
+LEASE_BRIEF_NOGIT_PATH = ARCHCLOSED
 LEASE_BRIEF_LINES = {
     "lease-old-lane": role_target_call("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_LANE, wrapped=True),
     "lease-desk-lane": role_target_call("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_DESK, wrapped=True),
@@ -225,6 +227,11 @@ step_allow("a brief for topic icons to a lane with no lane tag, whose live step 
 step_refuse("a brief for topic colors to a lane whose step lease cannot be read from a missing origin is refused",
             role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_UNREACHABLE,
             carries=("could not be read from this checkout's origin",), lacks=("lease lift",), env_path=LEASE_BRIEF_PATH)
+# Refused: git gives no answer about the checkout's origin, so the guard cannot name the repo whose step leases to read. The
+# guard never reads that as "no origin": the brief is refused.
+step_refuse("a brief for topic colors to a lane, judged from a checkout that git gives no origin for, is refused",
+            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_HELD,
+            carries=("could not be read from this checkout's origin",), lacks=("lease lift",), env_path=LEASE_BRIEF_NOGIT_PATH)
 
 
 # =========================================================================== a header stamp matches the clock
