@@ -343,15 +343,20 @@ add("floor step-up: reviewer with Round 2 of 3 and the guard marker, no model, k
 # only names opus is refused).
 CEILING = "agent-model-cap"
 add("ceiling: Agent with model opus and no role is denied", "deny", CEILING, tool="Agent", prompt="x",
-    model="opus", carries=(("opus", "Opus"),))
+    model="opus", carries=(("opus", "Opus"),), lacks=("spawn hook fills",), config=MERGECFG)  # no subagent_type: the hook fills nothing
 add("ceiling: Task with model opus is denied", "deny", CEILING, tool="Task", prompt="x", model="opus")
 for _spelling in ("claude-opus-5-5", "Claude-OPUS-5-5", ["opus"]):
     add("ceiling: Agent with the model spelled %r is denied" % (_spelling,), "deny", CEILING,
         tool="Agent", prompt="x", model=_spelling)
-for _role in ("claude", "general-purpose", "builder", "reviewer", "test-author", "record-writer",
-              "Planner"):
+from override import OPUS_ROLES  # noqa: E402  the roles an Opus spawn can ask for (hooks/override.py)
+for _role in OPUS_ROLES:  # each has a row in the role table, so the spawn hook fills its model
     add("ceiling: Agent %s with model opus and no standing grant is denied" % _role, "deny", CEILING,
-        tool="Agent", prompt="do it", model="opus", subagent_type=_role)
+        tool="Agent", prompt="do it", model="opus", subagent_type=_role, config=MERGECFG,
+        carries=("spawn hook fills",))  # a role's spawn is filled: MERGECFG points the row lookup at this checkout
+# Planner has no row in the agent-model-cap role table, so the hook fills no model for its spawn and the reason does not say it does.
+# MERGECFG points the row lookup at this checkout, so only the missing row decides it.
+add("ceiling: Agent Planner with model opus and no standing grant is denied", "deny", CEILING,
+    tool="Agent", prompt="do it", model="opus", subagent_type="Planner", config=MERGECFG, lacks=("spawn hook fills",))
 # Fable needs the owner's grant like Opus (rule roles-sonnet-is-the-ceiling, decision agent-model-cap). The
 # ceiling reads only the word opus, so a fable spawn with no grant passes it today (note fable-passes-opus-ceiling).
 # Each red names the spawn the Opus ceiling refuses under agent-model-cap. Each control is green on the old code too.

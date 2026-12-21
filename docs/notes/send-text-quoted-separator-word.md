@@ -1,0 +1,1 @@
+- send-text-quoted-separator-word: a quoted `';'`, `'&'` or `'()'` word is read as a command separator (`hooks/send_text.py`, the segment split), so a send such as `mail send --subject ';' <<EOF` drops its body. Found in the fix check of the reader port (decision relayed-grant-read-from-page). Seen: 2026-12-20 x1

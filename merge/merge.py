@@ -341,7 +341,7 @@ except Exception as e:  # a missing or broken module: one line, no traceback whe
     raise ImportError(_why) from e  # an importer, such as the merge guard, must see a failed load, not a process exit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))  # required_check, pin_note and git_reads, loaded below
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO  # noqa: E402  the owner's login and the two merged lines (hooks/shared_names.py)
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO  # noqa: E402,F401  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py); the enqueue line is read by merge/merge_queue.py as _m.MERGE_ENQUEUED_LINE
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 from own_session import own_session_link  # noqa: E402  the one reader of a body's session line (hooks/own_session.py)
@@ -566,13 +566,13 @@ def branch_refspec(branch):
 def ancestry(cwd, tip, base):
     """(answer, cause): `ancestor`'s answer with the cause of a None, for a text that names it. The one home is hooks/git_reads.branch_ancestry."""
     import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
-    return git_reads.branch_ancestry(cwd, base, tip)
+    return git_reads.branch_ancestry(cwd, base, tip, hang=_nowindow.hang_seconds_default())
 
 def ancestor(cwd, tip, base):
     """True when `tip` is reachable from `base`, False when it is not, None when git could not tell. A shallow clone
     that cut the history reads None, never False. The one home is hooks/git_reads.branch_is_ancestor."""
     import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
-    return git_reads.branch_is_ancestor(cwd, base, tip)
+    return git_reads.branch_is_ancestor(cwd, base, tip, hang=_nowindow.hang_seconds_default())
 
 RULE_FILES = ("claude.md", ".claude/claude.md")  # lower case: the match ignores case. Plus each file under RULE_PREFIX (decision claude-md-change-is-flagged)
 RULE_PREFIX = "output-styles/"

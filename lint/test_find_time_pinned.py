@@ -3064,6 +3064,28 @@ class BaseModeCase(FinderCase):
                          % proc.stderr[-300:])
 
 
+class HangRemedyAndBinTest(BaseModeCase):
+    """A new total-time limit on a subprocess is sent to the shared hang stop, in a bin/ Python script too (decision hang-stop)."""
+
+    CALL = src("import subprocess", "", "def read():", '    return subprocess.run(["git", "log"], timeout=30)')
+    SCRIPT = "#!/usr/bin/env python3\n" + CALL
+
+    def test_the_fixed_number_remedy_names_the_hang_helper(self):
+        self.base({"hooks/a.py": "x = 1\n"})
+        self.change({"hooks/a.py": self.CALL})
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, out)
+        self.assertIn("_nowindow.run_until_hang", out, "the remedy does not name the shared hang stop")
+
+    def test_a_new_limit_in_a_bin_python_script_fails_and_a_bin_shell_script_is_not_read(self):
+        self.base({"bin/tool": "#!/usr/bin/env python3\nx = 1\n", "bin/shell": "#!/bin/sh\n:\n", "bin/bare": "a list\n"})
+        self.change({"bin/tool": self.SCRIPT, "bin/shell": "#!/bin/sh\nTIMEOUT=30\n", "bin/bare": "com.apple bar baz\n"})
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.rows(out), {("bin/tool", lineno(self.SCRIPT, "timeout=30"), "fixed-number")}, out)
+        self.assertIn("0 unread", out, "a bin/ file with no shebang line was read as Python: " + out)
+
+
 if __name__ == "__main__":
     try:
         unittest.main()

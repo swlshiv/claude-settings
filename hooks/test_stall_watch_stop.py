@@ -3362,12 +3362,14 @@ RET_A = "5c1e0a11"  # the id a CronCreate check-in returns in these cases
 FIRED_AHEAD, UNFIRED_AHEAD = -60, 600  # seconds from NOW: a check-in's fire time, before or after the Stop
 
 
-def checkin_answered(name, is_error, returned=None, fires_in=UNFIRED_AHEAD, pr=CI_PR):
+def checkin_answered(name, is_error, returned=None, fires_in=UNFIRED_AHEAD, pr=CI_PR, text=None):
     """A check-in call and its result, in file order. An error result carries its text as toolUseResult, as a
     failed call does in a transcript. A CronCreate with returned takes the measured form: its input, and a result
-    text with no CI_KEYS word, so only toolUseResult carries the id and nextFireAt (epoch ms, fires_in s from NOW)."""
+    text with no CI_KEYS word, so only toolUseResult carries the id and nextFireAt (epoch ms, fires_in s from NOW).
+    text, when given, is the check-in's prompt in place of "CI check on PR <pr>" (CI126)."""
     if name == "CronCreate" and returned is not None:
-        call_rec = tool_call(name, {"cron": "14 22 24 11 *", "recurring": False, "prompt": "CI check on PR %s" % pr})
+        call_rec = tool_call(name, {"cron": "14 22 24 11 *", "recurring": False,
+                                    "prompt": text or "CI check on PR %s" % pr})
         call_id = call_rec["message"]["content"][0]["id"]
         text = ("Scheduled one-shot task %s (14 22 24 11 *). Session-only (not written to disk, dies when Claude "
                 "exits). It will fire once then auto-delete." % returned)
@@ -4982,9 +4984,9 @@ def answered(call_rec, text):
     return [call_rec, bash_result(call_rec["message"]["content"][0]["id"], text)]
 
 
-def cron_set(returned, fires_in=UNFIRED_AHEAD, pr=CI_PR):
+def cron_set(returned, fires_in=UNFIRED_AHEAD, pr=CI_PR, text=None):
     """A CronCreate check-in with its result (checkin_answered), and the call's own tool_use id."""
-    recs = checkin_answered("CronCreate", False, returned=returned, fires_in=fires_in, pr=pr)
+    recs = checkin_answered("CronCreate", False, returned=returned, fires_in=fires_in, pr=pr, text=text)
     return recs, recs[0]["message"]["content"][0]["id"]
 
 
@@ -5066,6 +5068,99 @@ def CI122_merge_tool_names_the_pr_and_the_id_the_tool_returned():
     problems = cancel_line(base + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_A],
                            tool="CronCreate", not_named=[call_id], says=["delete"])
     return problems + ["control: " + p for p in expect_silent(base, path_first=gh_open_path())]
+
+
+RET_OTHER = "5c1e0a33"  # the id of a CronCreate check-in whose text names CI_OTHER_PR (CI123 to CI125)
+
+
+@case
+def CI123_merge_lists_no_checkin_whose_text_names_another_pr():
+    """CI123. a merge of CI_PR by bin/merge lists no CronCreate check-in set while CI_PR's ready wait was open whose text
+    names CI_OTHER_PR: the owed rows of a wait that names a number skip the text test, so that check-in was listed under
+    CI_PR. Control: a check-in that names CI_PR, set in the same wait, is listed, and the line names no other id"""
+    other, _ = cron_set(RET_OTHER, pr=CI_OTHER_PR)
+    problems = expect_silent([ready()] + other + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA),
+                             path_first=gh_open_path())
+    own, own_call = cron_set(RET_A)
+    return problems + ["control: " + p for p in cancel_line(
+        [ready()] + other + own + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_A],
+        tool="CronCreate", not_named=[RET_OTHER, own_call], says=["delete"])]
+
+
+@case
+def CI124_merged_by_hand_lists_no_checkin_whose_text_names_another_pr():
+    """CI124. a wait on CI_PR that the transcript leaves open, with pr_state reading CI_PR merged and no merge call in the
+    transcript, lists a CronCreate check-in set for CI_OTHER_PR: the live wait's check-ins are read whole, with no text
+    test. Control: a check-in that names CI_PR, in the same live wait, prints the cancel line"""
+    other, _ = cron_set(RET_OTHER, pr=CI_OTHER_PR)
+    _, out, _, _ = stop_in_process(transcript([ready()] + other), patch={"pr_state": state_reader("merged", [])},
+                                   remote=True)
+    problems = expect(out.strip() == "",
+                      f"a PR merged by hand listed a check-in whose text names another PR: {out[:200]!r}")
+    own, own_call = cron_set(RET_A)
+    _, out, _, _ = stop_in_process(transcript([ready()] + other + own), patch={"pr_state": state_reader("merged", [])},
+                                   remote=True)
+    return problems + ["control: " + p for p in cancel_problems(out, CI_PR, ids=[RET_A], tool="CronCreate",
+                                                                 not_named=[RET_OTHER, own_call], says=["delete"])]
+
+
+@case
+def CI125_enqueued_merge_lists_no_checkin_and_prints_no_cancel_line():
+    """CI125. a bin/merge whose result is the merge tool's enqueue line ("merge: enqueued, not merged. ...", the first
+    sentence of merge/merge.py QUEUED_LINE) merged nothing, so the Stop lists no check-in and prints no cancel line. The
+    scan reads the call, and a bin/merge call counts as a merge whatever its result says. Control: the same call with
+    "merged as <sha>" prints the cancel line (CI122's shape)"""
+    recs, call_id = cron_set(RET_A)
+    queued = "merge: enqueued, not merged. The merge queue merges the pull request when its group run is green."
+    problems = expect_silent([ready()] + recs + answered(merge_bin(CI_PR), queued), path_first=gh_open_path())
+    return problems + ["control, merged: " + p for p in cancel_line(
+        [ready()] + recs + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_A],
+        tool="CronCreate", not_named=[call_id], says=["delete"])]
+
+
+RET_GLUED, RET_GLUED_LOWER = "5c1e0a26", "5c1e0a27"  # the ids of check-ins whose text names CI_PR glued to its letters (CI126)
+RET_BARE, RET_SHORT, RET_LONG = "5c1e0a28", "5c1e0a29", "5c1e0a2a"  # CI126's controls: a check-in with no PR number, one naming the short number, one naming the longer number that starts with it
+RET_DASH_CI, RET_DASH_PR, RET_UNDERSCORE = "5c1e0a2b", "5c1e0a2c", "5c1e0a2d"  # the ids of check-ins that name CI_PR with a hyphen or an underscore before its number, and CI_OTHER_PR in spaced form (CI126)
+PR_SHORT, PR_LONG = "45", "4525"  # PR_SHORT is a token of no text that names PR_LONG, so only the number boundary tells them apart
+
+
+@case
+def CI126_checkin_naming_the_merged_pr_glued_to_its_letters_is_listed():
+    """CI126. a check-in whose text names the merged PR glued to its letters ("CI check on PR<n>", "pr<n>", with <n> the
+    merged number) waits on that PR, so a merge of that PR lists it as it lists a spaced "PR <n>" check-in. names_pr needs
+    a non-word character before the digits, so the glued form reads as a PR the check-in waits on instead, and it is not
+    listed. The controls also hold: the spaced form is listed; a check-in that names no PR is listed; and on a
+    merge of the short number, the check-in that names the longer number is not listed while the one that names the short
+    number is. A hyphen or an underscore before the number is a mention too: "CI-<n> and PR <other>", "PR-<n> and PR <other>"
+    and "PR_<n> and PR <other>" are listed on a merge of <n>. A check-in that names only <other>, in spaced form, is not listed"""
+    problems = []
+    glued, glued_call = cron_set(RET_GLUED, text="CI check on PR%s" % CI_PR)
+    lower, lower_call = cron_set(RET_GLUED_LOWER, text="pr%s" % CI_PR)
+    merged = answered(merge_bin(CI_PR), "merged as %s" % CI_SHA)
+    problems += cancel_line([ready()] + glued + lower + merged, CI_PR, ids=[RET_GLUED, RET_GLUED_LOWER],
+                            tool="CronCreate", not_named=[glued_call, lower_call], says=["delete"])
+    other = " and PR %s" % CI_OTHER_PR
+    dash_ci, dash_ci_call = cron_set(RET_DASH_CI, text="CI-%s%s" % (CI_PR, other))
+    dash_pr, dash_pr_call = cron_set(RET_DASH_PR, text="PR-%s%s" % (CI_PR, other))
+    under, under_call = cron_set(RET_UNDERSCORE, text="PR_%s%s" % (CI_PR, other))
+    only_other, only_other_call = cron_set(RET_OTHER, pr=CI_OTHER_PR)
+    problems += ["hyphen or underscore before the number: " + p for p in cancel_line(
+        [ready()] + dash_ci + dash_pr + under + only_other + merged, CI_PR,
+        ids=[RET_DASH_CI, RET_DASH_PR, RET_UNDERSCORE], tool="CronCreate",
+        not_named=[RET_OTHER, dash_ci_call, dash_pr_call, under_call, only_other_call], says=["delete"])]
+    spaced, spaced_call = cron_set(RET_A, text="CI check on PR %s" % CI_PR)
+    problems += ["control, spaced: " + p for p in cancel_line(
+        [ready()] + spaced + merged, CI_PR, ids=[RET_A], tool="CronCreate", not_named=[spaced_call], says=["delete"])]
+    bare, bare_call = cron_set(RET_BARE, text="CI check")
+    problems += ["control, no PR number: " + p for p in cancel_line(
+        [ready()] + bare + merged, CI_PR, ids=[RET_BARE], tool="CronCreate", not_named=[bare_call], says=["delete"])]
+    short, short_call = cron_set(RET_SHORT, text="CI check on PR %s" % PR_SHORT)
+    long_, long_call = cron_set(RET_LONG, text="CI check on PR %s" % PR_LONG)
+    merged_short = answered(merge_bin(PR_SHORT), "merged as %s" % CI_SHA)
+    problems += ["control, PR 45 with PR 4525 open: " + p for p in cancel_line(
+        [ready(PR_SHORT)] + long_ + short + merged_short, PR_SHORT, ids=[RET_SHORT], tool="CronCreate",
+        not_named=[RET_LONG, short_call, long_call], says=["delete"])]
+    return problems
 
 
 @case

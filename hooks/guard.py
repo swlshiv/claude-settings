@@ -2454,7 +2454,7 @@ def judge(payload) -> None:
     opus_model, opus_role, opus_unread = opus_spawn_hit(tool, tool_input)
     if opus_model:
         refuse(tool, "deny", "agent-model-cap",
-               model_spawn_reason(opus_model)
+               model_spawn_reason(opus_model, opus_role, tool_input.get("prompt"))
                + loop_where(tool_input, opus_role)
                + (" The scan could not read this brief, so it read no marker: " + BRIEF_LITERAL_REMEDY + "."
                   if opus_unread and role_key(opus_role) != "builder" and "fable" not in opus_model.lower() else ""),
