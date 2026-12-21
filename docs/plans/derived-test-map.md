@@ -1,48 +1,46 @@
-# Plan: a derived test map, so a change to product code picks the tests that reach it
+# Plan: a derived test map for every test, in this repo and each child repo
 
 Roadmap step `test-map-design`. Design only: nothing here is built, and nothing changes what a test run picks until the owner rules on it.
 
-Refuter: refuter opus, 2026-12-21, revise (run a4fa250ba79b97e2f)
+Refuter: refuter opus, 2026-12-21, revise (run a7e41792e00723a7b)
 
-Owner, 2026-12-20 12:40 CST, typed: "i think more valuable would just be that like derived mapping table that lets tests be determined / identified specific to the changes of the PR so less jobs overall need to run".
+Owner, typed in chat. 2026-12-20 12:40 CST: "i think more valuable would just be that like derived mapping table that lets tests be determined / identified specific to the changes of the PR so less jobs overall need to run". 2026-12-21 17:00 CST: "isn't the test map supposed to be derived and for all tests across this repo and ideally somehow part of the ci hygiene skill and thereby mechanized for my child repos ++ going fwd every test is automatically deerived into that test map?" and "i'd imagine that saves a lot of time and if not itm eans our tests arent well split out no?"
 
-## What exists
+## Goal
 
-- Suites are picked per changed file from what each tracked test imports or loads: `hooks/mutate_guard.py` `suites_for_paths`. No map is stored. The queue pick also follows imports to any depth.
-- The pick is unioned with `WHOLE_TREE_SUITES`, so those run on every change that picks.
-- The merge queue runs the pick (`.github/scripts/ci-scope.sh`, `suites=`). A change to a non-`.py` path or to the picker runs every suite.
-- A draft on Linux and Windows runs edited tests, plus `REACHED_SUITES` on Linux (`.github/scripts/touched-tests.py`; owner ruling of about 15:20 CST Dec 13, 2026).
-- Classes of `merge/test_merge.py` come only from that file's own changed lines (debt `merge-only-no-class-units`).
-- Debt `whole-tree-census-coarse` already covers narrowing the whole-tree list and the run-everything fallback.
+A change runs the tests that can fail because of it, and no others. Every test is in the map without anyone adding it. A job with nothing picked does not start.
 
-## Numbers (listed seconds, not timed runs)
+## Most of the map already exists
 
-Listed seconds are the per-file times in `.github/scripts/suite-seconds.json`. It lists only files over about a minute, so most suites have no time and every share below is rough.
+- Each of the seven child repos has a `tests-for` tool that names the tests of a changed file, and `REPLAY_PROFILES` in `hooks/mutate_guard.py` reads them through one `select` contract.
+- This repo derives its pick on each run (`suites_for_paths`), so a new test is in it at once. The merge queue runs that narrowed pick already (owner, 01:18 CST Dec 14 2026; decision `push-skip-on-proven-tree`).
+- What is missing is CI use in most child repos, splitting, and the fallbacks below.
 
-- A typical picking merge lists 5107 s, of which the timed whole-tree suites are 3624 s.
-- Dropping the import chain from the queue pick takes the other suites, over 17 recent merges, from 23,917 to 6,854 listed seconds: about 20 percent of the whole pick. The draft picker already omits the chain.
-- At least 20 of 47 recent non-docs merges run every suite, and no option below narrows those.
-- A name-based class map for `merge.py` would pick all 218 classes on 12 of 26 recent merges that touched it (matched against today's test file, so rough).
-- Missed failures, and the cost of recording coverage: unmeasured.
+## Why a pick saves little today
 
-## Options
+1. **Unsplit tests.** Here, `WHOLE_TREE_SUITES` run on every change that picks: 3624 listed seconds, against 5945 for every row of `.github/scripts/suite-seconds.json`. `merge/test_merge.py` and `hooks/test_guard.py` have no row, so the share is too low.
+2. **Hub files.** In q_max, about 370 of 530 test files reach two shared files (its decision `lane-runs-the-tests-for-names`). Splitting tests does not fix that; splitting the shared files can.
+3. **Run-everything fallbacks.** Here, a change to a file that is neither `.py` nor a docs record runs every suite (`ci-scope.sh`; debt `whole-tree-census-coarse`, with work on branch `picker-data-hop`).
+4. **Jobs start anyway.** A pick skips steps inside a job. Dropping an empty job is a separate act.
 
-| Option | What it does | Gain | Lose and drift risk | Guard |
-|---|---|---|---|---|
-| A. Narrow the whole-tree list | Split whole-tree suites into the cases that read the whole tree and the rest, which pick by import. | Reaches the largest share of a typical pick. | One audit per suite; the list drifts as suites change. | `WholeTreeCensus` keeps the list exact. |
-| B. No import chain in the queue pick | The queue picks as the draft picker does. No map, no stored file. | About 20 percent of the listed pick. | A suite reached only through another module is missed; also narrows `bin/ci-job`. | A test seeds a change reached through one module and shows what is dropped. |
-| C. Static class map for `merge.py` | Parse `merge.py` and the test classes with `ast`; map a changed symbol to the classes that name it. | A product-only change shows red on the draft. Closes `merge-only-no-class-units`. | Cuts no jobs: draft runs more. Blind to names built at run time. | An unmatched symbol picks every class; a seeded break shows red then green. |
-| D. Coverage-recorded map | A daily run records the lines each test runs; the map is read from that. | Sees run-time calls. | A stored map goes stale between daily runs; new code has no record; recording cost unmeasured. | A file with no record picks as today. |
+## Measured already
 
-## What the daily full run does not cover
+q_max replayed 20 batch merges: the median pick ran 100 percent of the full run, and 92 percent with its shared-file rule off, so its tool is not used as CI selection for batches. A single lane's change is narrower and is unmeasured there.
 
-The daily run runs every suite, so it shows a map miss later. It does not stop one: `stable` moves on each green push run (`.github/workflows/stable.yml`), and push runs use the same pick. A miss can reach every session first.
+## Design
 
-## Recommendation
+- **Picker:** call each repo's `select` command from one shared action, pinned by SHA like `actions/push-skip`. No new picker and no stored map. This gives up one identical reader for every language.
+- **Skill:** `ci-hygiene` gains a step that wires the action into a repo's CI where a replay shows it pays.
+- **New tests:** extend `WholeTreeCensus` (`lint/test_ci_scope.py`) so each run-on-every-change suite carries a reason and its seconds, and a new one goes red.
+- **Misses:** a static reader does not know what it missed (`CENSUS_BLIND_SUITES`; debt `selector-misses-script-tests`). The daily full run is the backstop. It shows a miss later and does not stop one: `stable` moves on each green push run.
 
-Measure before asking: time the untimed suites, then replay recent red queue runs against options A and B. B is the cheap baseline any finer map must beat. Do not build D. C is a separate question about draft coverage, not about running fewer jobs.
+## Order
 
-## Questions for the owner, after that measure
+1. Replay recent per-lane changes through each repo's existing `select`: seconds skipped and, where a later run went red, whether the pick would have run that test.
+2. Here: split the largest run-always suites, then narrow the run-everything fallback and drop empty jobs.
+3. Add the shared action and the `ci-hygiene` step, and wire it only into repos where step 1 shows it pays.
 
-1. May the queue pick be narrowed (A or B)? Gain: fewer runner-seconds per queue run. Lose: a miss can reach `stable` and every session before the daily run shows it.
-2. May a draft add the classes a product change reaches (C, changes the Dec 13 ruling)? Gain: an earlier red. Lose: draft runs run more tests.
+## Choices for the owner
+
+1. After step 1: may a draft run here add the tests a product change reaches? This changes the Dec 13 ruling that a draft runs edited tests only. Gain: an earlier red. Lose: draft runs run more tests.
+2. Per child repo, after step 1: may its merge queue run the narrowed pick? Gain: fewer runner-seconds. Lose: a miss reaches main before the daily run shows it.
