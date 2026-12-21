@@ -37,7 +37,7 @@ red, then green. (b) The failure found a real defect, now fixed. (c) The rule ma
 flag it to the owner instead of waving the test through or forcing a bypass. (d) The owner
 already ruled this behaviour out: the change cites the ruling and its time, and re-points every
 test that expects the old behaviour. Check that each re-pointed test expects exactly the
-ruled-out behaviour. A test that pins a behaviour next to it goes back to class (c).
+ruled-out behaviour. A test that pins a behaviour next to it goes back to class (c). Flag a builder report that gives test churn as the reason to keep an outcome.
 
 Check for:
 

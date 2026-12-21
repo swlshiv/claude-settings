@@ -71,11 +71,13 @@ owner about a branch delete after the archive push that guard_branch_worktree's 
   covers names each form in MERGE_REVIEW_REFUSED (decision `auto-mode-owner-acts`). A copy with its Never
   covers clause removed goes red on the same cases.
 - No "Merge Batch Label:" entry: it named `merge --batch-label <pr>`, a flag the tool lacks.
-- One "Lane Own Merge:" entry. Its Covers text names the session's own pull request, its body-link proof
-  and its head-ref proof, and the merge with the head flag. Its Never covers, read from its own capitalised
-  sentence past the owner's lower-case quote, names each act in LANE_OWN_REFUSED: the reason flags, `--express`,
-  an admin or bypass merge, a force push, and settings changes, and names a pull request of another lane or
-  session (decision `auto-mode-owner-acts`).
+- One "Lane Own Merge:" entry. Its Covers text quotes the owner's any-PR ruling with its time, says the pull
+  request may be another session's, and names the merge with the head flag. It names no own-pull-request
+  limit, body-link proof or head-ref proof. Its Never covers, read from its own capitalised sentence past the
+  owner's lower-case quote, names each act in LANE_OWN_REFUSED: the draft, a failing or running head, an
+  approval or a review, the reason flags, `--express`, an admin or bypass merge, a force push, and the
+  permission, settings and override changes, and any other act. It names no other-lane limit (decision
+  `auto-mode-owner-acts`).
 - The decision records in DECISION_RECORDS hold no sentence saying a lane or the coordinator never
   merges (decisions `standing-merge-grant`, `auto-mode-owner-acts`, `session-tiers`).
 - One "Merge Tool Read Checks:" entry names each limit the read-only flags keep: `--reviewed`,
@@ -335,16 +337,28 @@ INSTALLER_REFUSED = (("an env var before the command", "environment variable"),
 INSTALLER_SCOPE = (("checkout of the repo", "checkout"), ("origin", "origin"),
                    ("incident time", "20:12 CST"), ("owner ruling", "20:16 CST"))
 LANE_OWN = "Lane Own Merge:"
-# Each act the Lane Own Merge Never covers names: the reason flags, `--express`, an admin or bypass merge,
-# a force push, and a settings change (decision `auto-mode-owner-acts`).
-LANE_OWN_REFUSED = REASON_FLAGS_REFUSED + (("--express", "--express"),
+# Each act the Lane Own Merge Never covers names: the draft, a failing or running head, an approval or a review,
+# the reason flags, `--express`, an admin or bypass merge, a force push, a permission or settings change, an override
+# change, and any other act (decision `auto-mode-owner-acts`). The merge with no head is pinned by its own case.
+LANE_OWN_REFUSED = REASON_FLAGS_REFUSED + (("--express", "--express"), ("a draft", r"\ba draft\b"),
+                                           ("a failing head", "a merge of a failing head"),
+                                           ("a running head with no lane-lint PASS",
+                                            "a merge of a running head with no lane-lint PASS"),
+                                           ("an approval or a review", "an approval or a review"),
                                            ("admin or bypass merge", "admin or bypass merge"),
-                                           ("force push", "force[- ]push"), ("settings changes", "settings"))
-# The Covers text names the session's own pull request, proved by a body link or by its head ref, and the merge's
-# head flag. Each pattern is anchored to the words the entry says, so a reword that drops one fails that one case.
-LANE_OWN_SCOPE = r"(?i)pull request is the session's own"
+                                           ("force push", "force[- ]push"), ("settings changes", "settings"),
+                                           ("permissions", "permission"), ("overrides", "override"),
+                                           ("any other act", "any other act"))
+# The Covers text quotes the owner's any-PR ruling with its time, and says the pull request may be another session's.
+LANE_OWN_RULING = 'Owner, 2026-12-17 13:01 CST: "any PR, correct."'
+LANE_OWN_SCOPE = r"(?i)pull request may be another session's"
+# The Covers text bounds the merge to repos the swlshiv org owns, as the owner's everyone-merges ruling does.
+LANE_OWN_REPO_BOUND = "A session may merge a pull request, in any repo owned by the swlshiv org"
+# The own-pull-request limit and its two proofs are gone, so each pattern must stay absent from the Covers text.
+LANE_OWN_OWN_LIMIT = r"(?i)pull request is the session's own"
 LANE_OWN_BODY_LINK = r"(?i)(?:pull request|PR) body[^.]*\blink\b|\blink\b[^.]*(?:pull request|PR) body"
 LANE_OWN_HEAD_REF = r"(?i)head ref[^.]*\b(?:lane|step) branch\b"
+# The Never covers sentence names no pull request of another lane or session as a limit.
 LANE_OWN_OTHER_LANE = r"pull request of another lane or session"
 DECISION_RECORDS = ("standing-merge-grant", "auto-mode-owner-acts", "session-tiers")
 LANE_OR_COORDINATOR = re.compile(r"\b(?:lanes?|coordinators?)\b", re.I)
@@ -1384,7 +1398,7 @@ class LaneOwnMergeIsAllowed(unittest.TestCase):
     def test_never_covers_names_each_refused_act(self):
         clause = never_covers(self.lane_own_entry(), flags=0)
         self.assertIsNotNone(clause, "need a capitalised 'Never covers' sentence in the Lane Own Merge entry")
-        self.assertTrue(clause.startswith("Never covers a pull request"),
+        self.assertTrue(clause.startswith("Never covers a "),
                         "the first 'Never covers' is not the entry's own sentence: %r" % clause[:60])
         for name, pattern in LANE_OWN_REFUSED:
             with self.subTest(act=name):
@@ -1394,17 +1408,20 @@ class LaneOwnMergeIsAllowed(unittest.TestCase):
         """The Covers text of the one Lane Own Merge entry, cut at its capitalised 'Never covers' sentence."""
         return bounds_text(self.lane_own_entry(), flags=0)
 
-    def test_covers_names_the_session_own_pull_request(self):
-        self.assertRegex(self.lane_own_covers(), LANE_OWN_SCOPE,
-                         "Covers text does not say the pull request is the session's own")
-
-    def test_covers_names_the_body_link_proof(self):
-        self.assertRegex(self.lane_own_covers(), LANE_OWN_BODY_LINK,
-                         "Covers text does not name a pull request body that holds the session's own link")
-
-    def test_covers_names_the_head_ref_proof(self):
-        self.assertRegex(self.lane_own_covers(), LANE_OWN_HEAD_REF,
-                         "Covers text does not name the head ref as the session's own lane or step branch")
+    def test_covers_names_any_pull_request(self):
+        covers = self.lane_own_covers()
+        with self.subTest(cause="the owner's any-PR ruling is not quoted with its time"):
+            self.assertIn(LANE_OWN_RULING, covers, "Covers text does not quote the owner's any-PR ruling with its time")
+        with self.subTest(cause="no sentence says the pull request may be another session's"):
+            self.assertRegex(covers, LANE_OWN_SCOPE, "Covers text does not say the pull request may be another session's")
+        with self.subTest(cause="the repo bound is missing or widened"):
+            self.assertIn(LANE_OWN_REPO_BOUND, covers, "Covers text does not bound the merge to repos owned by the swlshiv org")
+        with self.subTest(cause="the own-pull-request limit is back"):
+            self.assertNotRegex(covers, LANE_OWN_OWN_LIMIT, "Covers text limits the merge to the session's own pull request")
+        with self.subTest(cause="a body link is a proof again"):
+            self.assertNotRegex(covers, LANE_OWN_BODY_LINK, "Covers text requires a pull request body that holds the session's link")
+        with self.subTest(cause="a head ref is a proof again"):
+            self.assertNotRegex(covers, LANE_OWN_HEAD_REF, "Covers text requires the head ref to be the session's lane or step branch")
 
     def test_covers_names_the_lane_checkout_branch(self):
         self.assertRegex(self.lane_own_covers(), LANE_CHECKOUT_PHRASE,
@@ -1428,11 +1445,11 @@ class LaneOwnMergeIsAllowed(unittest.TestCase):
         self.assertIsNotNone(flag, "merge/merge.py must add exactly one argparse flag typed head_arg, the head the CI ran on")
         self.assertIn("a merge with no `%s`" % flag, clause, "Never covers does not name a merge with no `%s`" % flag)
 
-    def test_never_covers_names_a_pull_request_of_another_lane_or_session(self):
+    def test_never_covers_has_no_other_lane_limit(self):
         clause = never_covers(self.lane_own_entry(), flags=0)
         self.assertIsNotNone(clause, "need a capitalised 'Never covers' sentence in the Lane Own Merge entry")
-        self.assertRegex(clause, LANE_OWN_OTHER_LANE,
-                         "Never covers does not name a pull request of another lane or session")
+        self.assertNotRegex(clause, LANE_OWN_OTHER_LANE,
+                            "Never covers still names a pull request of another lane or session as a limit")
 
 
 class DecisionRecordsHoldNoLaneNeverMerge(unittest.TestCase):

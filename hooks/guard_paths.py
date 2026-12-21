@@ -1123,7 +1123,7 @@ def own_changes(root: str, top: str = ""):
     lost = set()
     if kinds:
         # `kinds --not HEAD` lists what HEAD does not reach: a commit in it was reset or amended away.
-        answer = guard_core._git(root, "rev-list", *kinds, "--not", "HEAD")
+        answer = guard_core._git(root, "rev-list", "--stdin", stdin=guard_core.rev_input(kinds, ["HEAD"]))  # one id per own reflog commit: unbounded
         if answer is None or answer.returncode != 0:
             return None
         lost = set(answer.stdout.split())

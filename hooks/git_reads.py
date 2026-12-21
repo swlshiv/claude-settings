@@ -62,6 +62,14 @@ def _git(where: str, *args, stdin=None, timeout=10, env=None, why=None, hang=Non
         return None
 
 
+def rev_input(revs, excluded=()):
+    """The input of a `--stdin` revision read (`git log --stdin`, `git rev-list --stdin`): each of `revs` on a line, then each of
+    `excluded` as `^rev`. The one home for a list of revisions of unbounded length: naming them as arguments passes the
+    32,767-character Windows command line once a clone holds some 800 of them, and git never starts. Any git call whose
+    revision count grows with the repo takes this input and `--stdin`, never the list as arguments."""
+    return "".join(["%s\n" % rev for rev in revs] + ["^%s\n" % rev for rev in excluded])
+
+
 # Flags that keep the fetch to tracking refs only: no tags, no FETCH_HEAD, no background gc. All three need git 2.29.
 _FETCH_QUIET_FLAGS = ("--no-tags", "--no-write-fetch-head", "--no-auto-maintenance")
 _GIT_USAGE_EXIT = 129
