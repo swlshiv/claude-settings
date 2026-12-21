@@ -1,0 +1,12 @@
+{
+  "id": "own-build-both-model-checks-now",
+  "at": "2026-12-21T14:28:00-06:00",
+  "title": "Two new checks are approved to build now: glossary Not-name read of test cases, and model names outside the cap table",
+  "ruling": "Owner, 14:28 CST Dec 21, typed in the PR 4851 lane's chat (relayed by lane spawn-model-pick, messages 14:29 and 14:34 CST; triage did not read the chat), answering \"Build both now\": \"approved\". Both checks are a glossary Not-name read of test case names and comments, and a read of model names outside the agent-model-cap table. The lane runs two check lanes (glossary-case-names, model-names-home-check). It covers no other act.",
+  "quote": "approved",
+  "source": "Messages from lane spawn-model-pick to triage, 14:29 and 14:34 CST Dec 21, quoting the owner (relayed).",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": true,
+  "step": "role-models-nits-dec21"
+}
