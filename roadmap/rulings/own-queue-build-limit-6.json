@@ -1,0 +1,12 @@
+{
+  "id": "own-queue-build-limit-6",
+  "at": "2026-12-21T14:55:00-06:00",
+  "title": "The merge queue's build limit is 6",
+  "ruling": "Owner, 14:55 CST Dec 21, typed in the ready-stage lane's chat (relayed by that lane, message 14:56 CST; triage did not read the chat), answering page card 1211, which offered 8, keep 5 or 10: \"do 6\". His number was not an offered option, so the card's option letters do not apply. Triage read GitHub REST at 14:56 CST: ruleset 29362865 (main-merge-queue-trial) shows a maximum of 6 builds. The record change is draft PR 5232 (the lane's report). He also asked the lane to explore more sharding for Windows, Mac and Linux on draft and ready runs, not only at merge time (see step merge-queue-for-claude-settings).",
+  "quote": "do 6",
+  "source": "Message from the ready-stage lane to triage, 14:56 CST Dec 21, quoting the owner (relayed).",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": true,
+  "step": "merge-queue-for-claude-settings"
+}

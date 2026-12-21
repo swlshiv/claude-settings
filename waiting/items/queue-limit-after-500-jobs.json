@@ -55,7 +55,10 @@
    "label": "10"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Which build limit should the merge queue use now that 500 jobs run at once?",
- "why": "The lane's pick: the worst mix stays under 500 and the capacity is used."
+ "why": "The lane's pick: the worst mix stays under 500 and the capacity is used.",
+ "closed": "2026-12-21T14:57:17-06:00",
+ "replied": "2026-12-21T14:57:17-06:00",
+ "reply": "Filed: you said \"do 6\" in the ready-stage lane's chat. The build limit is 6 (ruleset 29362865 reads 6). Your number was not one of the three offered."
 }
