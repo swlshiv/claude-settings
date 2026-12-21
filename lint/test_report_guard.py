@@ -9062,6 +9062,12 @@ class TestChurnGuardTests(unittest.TestCase):
             "I kept it because the existing tests would fail.",
             "I did not rename it because renaming makes the tests fail.",
             "Keeping it as is avoids churn in the tests.",
+            # An exempt word in one sentence must not hide a churn reason in another.
+            "The builder flagged the name. I kept it because renaming would break the tests.",
+            "Ruling noted. I left the wording so the suite stays green.",
+            "Refused the second option. I kept the old label to avoid test churn.",
+            "I kept the name. Flagged: renaming would break the tests.",
+            "Kept the name because the tests would fail; a mutant proves the rest.",
             "Pick one:\na) Keep the worse wording. Gain: existing tests stay green. Lose: the label stays worse.\n"
             "b) Change it. Gain: the label is right. Lose: 3 tests need a re-point.",
         ):
