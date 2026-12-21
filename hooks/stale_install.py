@@ -36,7 +36,7 @@ merge/install_from_main.sh, which moves the pin and reinstalls (install.sh on ev
 session never runs `install.sh --cloud`, and never reinstalls a source that is not a pin. A record that exists in a
 local session is read as a cloud one is.
 Once per head: the file <config dir>/.claude-settings-refresh-seen holds the last 20 heads a reinstall, a pin refresh
-or a clone flag acted on, a head whose failed run left a cause carries it after a tab.
+or a clone flag acted on; a head whose failed run left a cause carries it after a tab.
 The ref comes only from the record: the installer gets it as CLAUDE_SETTINGS_REF, replacing any value in the hook's
 environment. The hook names no branch of its own, bar the pin's fallback (PIN_FALLBACK_BRANCH). The installer also gets a CS_HOOK_INPUT whose source no SessionStart
 entry fires on, so install.sh runs no startup entry for a reinstall in a running session.
@@ -206,9 +206,10 @@ def load_seen():
     old file holds keys only, which read as no cause."""
     seen = {}
     try:
-        with open(os.path.join(config_dir(), SEEN_NAME), encoding="utf-8") as handle:
+        with open(os.path.join(config_dir(), SEEN_NAME), encoding="utf-8", newline="\n") as handle:
+            # Only \n ends an entry: a lone \r inside a cause is part of it.
             for line in handle:
-                key, _, cause = line.strip().partition("\t")
+                key, _, cause = line.rstrip("\n").partition("\t")
                 if key:
                     seen[key] = cause
     except OSError:
@@ -219,8 +220,14 @@ def load_seen():
 def add_seen(seen, key, cause=""):
     """Writes the seen file with `key` added, and its `cause` when the run left one. A failed write is not fatal: the act
     would then repeat on a later prompt."""
-    seen.pop(key, None)
-    seen[key] = cause.replace("\t", " ")
+    # Another session may have written keys since this one loaded: merge the file as it is now, then this key last.
+    merged = load_seen()
+    for k, v in seen.items():
+        merged.setdefault(k, v)
+    merged.pop(key, None)
+    merged[key] = cause.replace("\t", " ")
+    seen.clear()
+    seen.update(merged)
     path = os.path.join(config_dir(), SEEN_NAME)
     tmp = "%s.%d" % (path, os.getpid())
     try:

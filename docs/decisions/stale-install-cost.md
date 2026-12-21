@@ -35,7 +35,7 @@ Cost, as the hook's module docstring states it:
 - Git reads per local prompt with a record: the same counts as a cloud prompt.
 - Git reads per local prompt with no record, in a pin: 2 when the pin is current (its HEAD and `origin/stable`). 4 when it is behind a head already seen, where no refresh runs (adds the ancestry check and the detached-HEAD check). Pinned by `LocalSession::test_local_symlinked_hook_current_pin_is_silent_and_makes_two_git_calls` and `LocalSession::test_local_symlinked_hook_seen_head_stays_stale_and_makes_four_git_calls`. Neither adds a shared-clone read. Counted from the code, not pinned: a second clone named in the config's `CLAUDE.md` adds up to 2 reads, and a trigger prompt makes at most 9, that clone's 2 included.
 - Git reads per local prompt with no record, in no pin: 0. Pinned for a hook linked from a folder in no pin (`LocalSession::test_local_symlinked_hook_outside_every_pin_is_silent_and_makes_no_git_call`), not for a direct run.
-- Files written by the hook: the seen file, `.claude-settings-refresh-seen` in the config dir, only when a reinstall, a pin refresh or a clone flag acts on a new head. It keeps the last 20 heads, a head whose failed run left a cause carries it after a tab. The installer writes the install record.
+- Files written by the hook: the seen file, `.claude-settings-refresh-seen` in the config dir, only when a reinstall, a pin refresh or a clone flag acts on a new head. It keeps the last 20 heads; a head whose failed run left a cause carries it after a tab. The installer writes the install record.
 - Timer: none. Long-lived process: none.
 - Frequency: every prompt.
 
