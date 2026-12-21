@@ -515,6 +515,17 @@ add("owner-model-word: control, the refuter on opus is allowed under the owner's
 add("owner-model-word: a round 2 reviewer on sonnet is allowed under the owner's haiku hold that names no role", "allow",
     tool="Agent", config=omw_word_hold("haiku-round2", "haiku"), session="omw-haiku-round2", transcript=OMW_PLAIN,
     env=OMW_WORD_NOW, **role_input("reviewer", "sonnet", "Round 2 of 3. Re-check the diff."))
+# A reviewer spawn with no round line is read as the first pass, and the record's first-pass row (sonnet) steps it up.
+add("owner-model-word: a first-pass reviewer on haiku is denied under the owner's haiku hold that names no role, and the record's first-pass row steps it up", "deny", STEP_UP,
+    tool="Agent", config=omw_word_hold("haiku-round1-step", "haiku"), session="omw-haiku-round1-step", transcript=OMW_PLAIN,
+    env=OMW_WORD_NOW, carries=(GUARD_STEP_UP_SONNET,), **role_input("reviewer", "haiku", "Check the diff for typos."))
+# The first-pass line is an exempt row too: a sonnet spawn carrying it is read through that row under the haiku hold.
+add("owner-model-word: a first-pass reviewer on sonnet is allowed under the owner's haiku hold that names no role", "allow",
+    tool="Agent", config=omw_word_hold("haiku-round1", "haiku"), session="omw-haiku-round1", transcript=OMW_PLAIN,
+    env=OMW_WORD_NOW, **role_input("reviewer", "sonnet", "Round 1 of 3. Check the diff for typos."))
+# With no decision record there is no first-pass row, so the fallback names none for the first pass and the step-up does not fire.
+add("owner-model-word: no decision record, a first-pass reviewer on haiku is allowed when the owner's latest turn names haiku", "allow",
+    tool="Agent", config=ROLE_MISSING_CFG, transcript=OMW_OWNER_HAIKU, **role_input("reviewer", "haiku", "Check the diff for typos."))
 
 # 5. A haiku hold that names reviewer: a reviewer on sonnet is refused on a later pass, because a role he names is followed.
 add("owner-model-word: a round-2 reviewer spawn on sonnet is refused under agent-role-model when the owner's haiku hold names "

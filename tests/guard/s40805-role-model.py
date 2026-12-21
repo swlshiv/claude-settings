@@ -2838,6 +2838,10 @@ ROUND_SONNET_ONE_HAIKU_THREE_POINTER = role_table("roundsonethreehaiku", ROLE_TA
 
 ROUND_SONNET_ONE_HAIKU_THREE_CFG = role_config("roundsonethreehaiku", ROUND_SONNET_ONE_HAIKU_THREE_POINTER)
 
+ROUND_OPUS_ONE_POINTER = role_table("roundopusone", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD + "| reviewer | 1 | opus | xhigh |\n")
+
+ROUND_OPUS_ONE_CFG = role_config("roundopusone", ROUND_OPUS_ONE_POINTER)
+
 
 
 role_model_allow("role-model: general-purpose with no model is allowed when the default is unset, its row fills sonnet",
@@ -2895,6 +2899,9 @@ role_model_allow("role-model: round 1 row: a record whose reviewer round 1 row n
 
 role_model_allow("role-model: round 1 free: reviewer on sonnet on Round 3 of 3, with a sonnet round 1 row, is allowed",
                  "reviewer", "sonnet", "Round 3 of 3. Re-check the diff.", config=ROUND_SONNET_ONE_HAIKU_THREE_CFG)
+# A first-pass row above the reviewer's role row makes that pass a free round, so the refusal names the test-author's note.
+role_model_refuse("role-model: round 1 free: reviewer on an unranked model with a first-pass brief, and an opus round 1 row, is denied with the test-author note",
+                  "reviewer", "claude-mystery-9", "Check the diff for typos.", config=ROUND_OPUS_ONE_CFG, carries=(TEST_AUTHOR_SENTENCE,))
 
 
 
