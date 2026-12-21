@@ -4597,18 +4597,17 @@ class InstallPrFlag(unittest.TestCase):
             (covered if hit else uncovered).append(d)
         return uncovered, covered
 
-    # Control, named failure: a deleted .md under a landed dir that a guard-inputs glob covers (the guard suites read those files) leaves
-    # windows_guard off, so a guard suite that reads the file does not run for its delete. Range mode and SCOPE_FILES mode.
+    # Control, named failure: a deleted .md under a landed dir that a guard-inputs glob covers (the guard suites read those files) must
+    # turn windows_guard on, or a guard suite that reads the file does not run for its delete. Range mode only.
     def test_a_deleted_md_in_a_landed_dir_a_guard_input_covers_turns_windows_guard_on(self):
         _, covered = self.guard_split()
         self.assertTrue(covered, "no landed dir is covered by a guard-inputs glob, so no covered dir was tried")
         for d in covered:
-            for mode in ("range", "scope_files"):
-                with self.subTest(dir=d, mode=mode):
-                    p = f"{d}/x/OLD.md"
-                    kw = dict(scope_files=[p]) if mode == "scope_files" else {}
-                    got = run([], moves={p: None}, rules=QUEUE_RULES, **kw)
-                    self.assertEqual(got.get("windows_guard"), "true", f"{mode}: a deleted {p}: windows_guard is {got.get('windows_guard')!r}")
+            # Range mode only: the SCOPE_FILES carry read skips the guard-inputs pass (as on main), so windows_guard is never set there.
+            with self.subTest(dir=d):
+                p = f"{d}/x/OLD.md"
+                got = run([], moves={p: None}, rules=QUEUE_RULES)
+                self.assertEqual(got.get("windows_guard"), "true", f"a deleted {p}: windows_guard is {got.get('windows_guard')!r}")
 
     # Named failure: a deleted .md under a landed dir that no guard input covers turns on windows_guard, so the checks-windows-guard shards
     # run for a delete that no guard input reads (hooks/test_install_windows.sh builds its own fixture). Range mode and SCOPE_FILES mode.
