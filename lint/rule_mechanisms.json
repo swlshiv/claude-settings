@@ -71,7 +71,7 @@
     "roles-model-per-role-table": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "No check reads whether a workflow agent takes its role through agentType or runs its model from the model-per-role table."
+        "reason": "No check reads whether a workflow agent takes its role through agentType or runs its model from the model-per-role table. The restated-row check (lint/check_agent_models.py --base) reads only a line a pull request adds that restates a model beside a role or round word; it cannot see an agentType."
       }
     },
     "roles-sonnet-is-the-ceiling": {
