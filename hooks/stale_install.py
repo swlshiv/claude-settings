@@ -36,7 +36,7 @@ merge/install_from_main.sh, which moves the pin and reinstalls (install.sh on ev
 session never runs `install.sh --cloud`, and never reinstalls a source that is not a pin. A record that exists in a
 local session is read as a cloud one is.
 Once per head: the file <config dir>/.claude-settings-refresh-seen holds the last 20 heads a reinstall, a pin refresh
-or a clone flag acted on, each with the cause of a failed run after a tab.
+or a clone flag acted on, a head whose failed run left a cause carries it after a tab.
 The ref comes only from the record: the installer gets it as CLAUDE_SETTINGS_REF, replacing any value in the hook's
 environment. The hook names no branch of its own, bar the pin's fallback (PIN_FALLBACK_BRANCH). The installer also gets a CS_HOOK_INPUT whose source no SessionStart
 entry fires on, so install.sh runs no startup entry for a reinstall in a running session.
