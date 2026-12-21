@@ -1,6 +1,6 @@
 # Hook, judge, mod and skill catalog
 
-Built from commit 4afaf1501288328d02e3e3a5cdd24764c24f8650
+Built from commit c405233375a7eaefc99d8c658c100eb029040ea9
 
 This page says what each hook, judge, mod and skill in this repo does. A script writes it. Do not edit it by hand.
 
@@ -34,6 +34,7 @@ Model and effort come from the model table (decision `agent-model-cap`, the mode
 | `hooks/session_start.sh` | hook | SessionStart | startup\|resume\|compact\|clear\|fork | - | no model | n/a | Prints "checkout `<toplevel>` on `<branch>`, `<n>` dirty files" on start, resume, compact, clear and fork, after one origin refresh per git store. It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown. In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch; it says so when the patch is not applied. Outside a git tree or without git, prints only the tier line. Always exits 0, nothing on stderr. |
 | `hooks/daily_note.py` | hook | SessionStart | startup | - | no model | n/a | At the first session start of each US Central day, prints one line for each failed check in the recent guard.log. Prints nothing when every check passes. |
 | `hooks/start_check.py` | hook | SessionStart | startup | - | no model | n/a | At a startup, flags the session when the machine is full, and records a started session's model. |
+| `hooks/session_gh_login.py` | hook | SessionStart | startup\|resume\|compact\|clear\|fork | - | no model | n/a | Writes one marked line to the file Claude Code names in CLAUDE_ENV_FILE. Bash runs it before each Bash call. It reads the token of the owner's default gh login (or the fallback login when CLAUDE_GH_LOGIN names it) into GH_TOKEN, and sets CLAUDE_GH_SESSION_LOGIN to that login when the read gave a token. The line holds the read command, never a token. |
 | `janitor/session_end_sweep.py` | hook | SessionEnd | - | - | no model | n/a | At SessionEnd, runs janitor/sweep.py on the ending session's repository, to remove finished branches and worktrees. Always exits 0, so it never delays the end of the session. |
 | `hooks/swlshiv_precompaction.py` | hook | SessionEnd | clear | - | no model | n/a | At SessionEnd with reason clear, writes a pointer file that holds the old session id and the project folder, so the next session can find the old handoff. |
 | `janitor/agent_end_reap.py` | hook | SubagentStop | - | - | no model | n/a | At SubagentStop, stops processes the finished agent left running in its worktree, and removes other idle agent worktrees. When a check cannot tell, it keeps. |

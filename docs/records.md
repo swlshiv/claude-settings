@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 4afaf1501288328d02e3e3a5cdd24764c24f8650
+Built from commit c405233375a7eaefc99d8c658c100eb029040ea9
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -492,6 +492,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `agents-stall-on-cheap-lints` | Agents of roles builder, test-author and record-writer started `cheap-lints --diff origin/main` in the background, then stopped with "waiting on its own background work". | [`docs/debts/agents-stall-on-cheap-lints.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agents-stall-on-cheap-lints.md) |
 | `agents-wait-on-whole-cheap-lints` | On Dec 15-16 a test-author or record-writer waited on a whole `cheap-lints` run before its push four times, though its brief said not to wait. | [`docs/debts/agents-wait-on-whole-cheap-lints.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agents-wait-on-whole-cheap-lints.md) |
 | `aligned-skips-agents-skills` | Round 1 review found `agents/reviewer.md` lines 75-77 copy text of `hold-unsafe-after-round-3` and cite it. | [`docs/debts/aligned-skips-agents-skills.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/aligned-skips-agents-skills.md) |
+| `amend-rewrites-pushed-commit` | No guard refuses `git commit --amend` when HEAD is already on its upstream. | [`docs/debts/amend-rewrites-pushed-commit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/amend-rewrites-pushed-commit.md) |
 | `answered-brief-paths` | The answered-claim check judges only the text fields of SendMessage, the remote send, and create_session. | [`docs/debts/answered-brief-paths.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/answered-brief-paths.md) |
 | `answered-mixed-sentence` | The answered-claim check judges every item number in a sentence against any claim word in that sentence. | [`docs/debts/answered-mixed-sentence.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/answered-mixed-sentence.md) |
 | `arbiter-merge-tag-unknown` | Owner pick c (waiting-page item 867, 2026-11-15 11:37 CST) lets the arbiter merge under the standing merge role. | [`docs/debts/arbiter-merge-tag-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/arbiter-merge-tag-unknown.md) |
@@ -595,6 +596,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `frozen-dup-in-subshell` | From a frozen working folder (the live pin `<clone>-live`, or `~/.claude/hooks`), the frozen-path rule still refuses `x=$(ls 2>&1)`, `(ls 2>&1)`, a backtick form, and `ls 2>&1&`. | [`docs/debts/frozen-dup-in-subshell.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/frozen-dup-in-subshell.md) |
 | `gh-login-shared-by-sessions` | All Claude sessions on this PC share gh's one active login. | [`docs/debts/gh-login-shared-by-sessions.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-login-shared-by-sessions.md) |
 | `gh-scan-misses-forms` | `bare_gh_starts` in the GhStartsResolve test does not see a `gh` start when the argv is held in a variable. | [`docs/debts/gh-scan-misses-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-scan-misses-forms.md) |
+| `gh-token-print-misses-forms` | Rule `gh-token-print` refuses session Bash and PowerShell calls that print the token or the environment. | [`docs/debts/gh-token-print-misses-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-token-print-misses-forms.md) |
 | `gh-version-unpinned` | Nothing pins or checks the gh version the merge tool reads. | [`docs/debts/gh-version-unpinned.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-version-unpinned.md) |
 | `green-head-base-not-compared` | `green-head.sh` names the newest earlier green run of the pull request, with no base check. | [`docs/debts/green-head-base-not-compared.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/green-head-base-not-compared.md) |
 | `gripe-reword-counts-as-add` | The check-before-add guard takes a gripe's id as the words before the first colon of its bullet (`gripe_id` in `lint/search_claims.py`). | [`docs/debts/gripe-reword-counts-as-add.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gripe-reword-counts-as-add.md) |
