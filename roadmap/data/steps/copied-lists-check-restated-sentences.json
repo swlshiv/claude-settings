@@ -1,0 +1,12 @@
+{
+ "id": "copied-lists-check-restated-sentences",
+ "title": "The copied-lists check also covers a restated sentence, not only lists of strings",
+ "status": "todo",
+ "phase": "later",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-21T14:29:36-06:00",
+ "why": "Owner, 14:28 CST Dec 21, relayed by lane spawn-model-pick (ruling own-copied-lists-expand-eventually): \"it could/would be expanded to cover this mark that expansion with triage as something to be done eventually\". Decision copied-lists-fail's check, lint/check_copied_lists.py, reads lists of strings only (the lane's report, not read by triage). A restated sentence, such as a plan line saying 'haiku round 1' after the model table changed (docs/plans/debate-model-tiers.md:26, nit 5 of step role-models-nits-dec21), is outside it. Eventual: not queued now, no lane to start.",
+ "note": "Parked by his word 'eventually'. Start only when he or the Coordinator says.",
+ "source": "lane spawn-model-pick message to triage, 14:29 CST Dec 21"
+}

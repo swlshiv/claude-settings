@@ -1,0 +1,12 @@
+{
+  "id": "own-copied-lists-expand-eventually",
+  "at": "2026-12-21T14:28:00-06:00",
+  "title": "Expanding the copied-lists check to restated sentences is marked as eventual work, not queued now",
+  "ruling": "Owner, 14:28 CST Dec 21, typed in the PR 4851 lane's chat (relayed by lane spawn-model-pick, message 14:29 CST; triage did not read the chat), about decision copied-lists-fail and its check lint/check_copied_lists.py, which reads lists of strings only, so a restated sentence (a plan line saying 'haiku round 1' after the table changed) is outside it: \"it could/would be expanded to cover this mark that expansion with triage as something to be done eventually\". So the expansion to restated sentences is filed with triage as something to do eventually; it is not queued now. It covers no other act.",
+  "quote": "it could/would be expanded to cover this mark that expansion with triage as something to be done eventually",
+  "source": "Message from lane spawn-model-pick to triage, 14:29 CST Dec 21, quoting the owner (relayed).",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": true,
+  "step": "copied-lists-check-restated-sentences"
+}
