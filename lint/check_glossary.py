@@ -18,7 +18,12 @@ GLOSSARY.md holds two tables. This check reads the one under the `## Terms` head
   - an identifier: a Python name, a bare word of a JS, shell, PowerShell or YAML file, or a JSON key;
   - a rule anchor: `rule:<id>`, in a comment too;
   - a record slug: a backticked id of three hyphen words or more in a Markdown file;
-  - a hook message: a string with a space in a `.py` file under `hooks/`, a test file apart.
+  - a hook message: a string with a space in a `.py` file under `hooks/`, a test file apart;
+  - a guard case name: the literal pieces of the label that a case registrar or a label wrapper call registers in a
+    `tests/guard/*.py` file (a slot is no literal);
+  - a comment of a code file (a `.py` comment token, a line or block comment of a script, a batch `rem` or `::` line, a
+    full-line `#` comment of YAML). A kept name, a platform name and the `Fix check` and `(fix check)` marker forms are cut
+    from the comment first, as whole tokens, and a "not" name tagged (this sense) is left to the reviewer.
 
 The change is the tree as it will be pushed, in both its states: the diff from the merge base with
 origin/main to HEAD, read from the HEAD blobs, since the push carries the commits; the diff from the merge
@@ -26,8 +31,8 @@ base to the work tree (committed, staged and unstaged changes); and each untrack
 top-level folder that already holds tracked files, added whole. A root file and a new top-level folder are
 not part of the change. A problem that both states hold is reported once.
 
-Comments, docstrings and every other string are prose, and a reviewer reads prose. A sentence that
-names a "not" word passes. A "not" word inside its own term, plural too (`hole` in `safety_holes`),
+Docstrings, every other string and Markdown are prose, and a reviewer reads prose. A sentence that
+names a "not" word passes. A comment and a guard case name are not prose: they are read as named above. A "not" word inside its own term, plural too (`hole` in `safety_holes`),
 is the term. A line that holds `glossary-ok` is skipped, with its reason beside it. A name that holds a `/` and is the path of a file in the repo is no finding: that
 file's own path is judged where the file is added.
 A row keeps a name when its meaning holds the backticked name, then ` stays` (the review log row keeps its
@@ -49,14 +54,16 @@ byte-order mark is binary and skipped; any other untracked file that will not de
         # files given: check those paths and read each whole, skip git
 """
 import ast
+import io
 import os
 import re
 import sys
+import tokenize
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 sys.path.insert(0, HERE)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
-from rule_audit import ANCHOR_RE, RULE_FILES  # noqa: E402  the one home of the rule marker list
+from rule_audit import ANCHOR_RE, RULE_FILES, case_labels  # noqa: E402  the one home of the rule marker list and of a guard case label
 import diff_moves  # noqa: E402  the one home of a moved line (lint/diff_moves.py)
 from hook_catalog import ConceptError, concept_block_span, is_concept_page  # noqa: E402  the one home of a concept page's markers and block
 
@@ -73,6 +80,8 @@ SKIP_CODE = ("GLOSSARY.md", "docs/records.md", "lint/test_check_glossary.py", "s
 # GLOSSARY.md and this check's own cases name the old words on purpose; records.md is generated; impeccable is vendored.
 PLATFORM_NAMES = {"deny", "block", "SubagentStop", "SubagentStart", "subagent_type", "subagents"}  # Claude Code's own
 PLATFORM_PREFIXES = ("CLAUDE_CODE_",)  # Claude Code's own settings keys
+COMMENT_KEPT = ("Fix check", "(fix check)")  # marker forms of the fix verifier row that a comment may spell
+CASE_DIR = "tests/guard"  # the folder whose guard case labels are read
 YAML_ONLY = {"issues"}  # GitHub's own permission key
 OPT_OUT = "glossary-ok"
 ANCHOR_REF = re.compile(r"rule:([a-z0-9][a-z0-9-]*)")
@@ -405,29 +414,39 @@ def template_end(text, i):
     return n
 
 
-def scan_script(text, lang):
+def scan_script(text, lang, comments=None):
     """(identifiers, strings) of a JS, shell, PowerShell, batch, TOML or JSON file, comments left out.
 
     One pass, so a comment opener inside a string is text, and a lone quote inside a comment opens
     nothing. A ' or " string ends at its line end, so a lone quote in plain text swallows no later
     line. A template literal (`) spans lines, nested ones too, a regex literal is skipped whole, and
     the body of a here-document or a PowerShell here-string is prose. A shell `<<<` here-string and
-    a `<<` shift inside `((...))` open no here-document."""
+    a `<<` shift inside `((...))` open no here-document.
+
+    `comments`: a list that gets (line, text) for each comment, a block comment once per line it spans."""
     idents, strings = [], []
     i, line, n, doc, arith = 0, 1, len(text), None, 0
     line_c, open_c, esc, lead = lang.get("line"), lang.get("open"), lang["esc"], lang.get("lead")
     while i < n:
         ch = text[i]
         if lead and (i == 0 or text[i - 1] == "\n") and lead.match(text, i):
+            start = i
             while i < n and text[i] != "\n":
                 i += 1
+            if comments is not None:
+                comments.append((line, text[start:i]))
         elif line_c and text.startswith(line_c, i) and (
                 not lang.get("wordstart") or i == 0 or text[i - 1] in " \t\n;|&("):
+            start = i
             while i < n and text[i] != "\n":
                 i += 1
+            if comments is not None:
+                comments.append((line, text[start:i]))
         elif open_c and text.startswith(open_c, i):
             end = text.find(lang["close"], i + len(open_c))
             end = n if end < 0 else end + len(lang["close"])
+            if comments is not None:
+                comments.extend((line + k, part) for k, part in enumerate(text[i:end].split("\n")))
             line += text.count("\n", i, end)
             i = end
         elif ch == "@" and lang.get("herestring") and text[i + 1:i + 2] in ("'", '"') \
@@ -489,11 +508,11 @@ def scan_script(text, lang):
     return idents, strings
 
 
-def scan_yaml(text):
+def scan_yaml(text, comments=None):
     """(identifiers, strings) of a YAML file: each key, and each value that is one bare name.
 
     A value with a space is prose or a command and is left to a reviewer, as are the lines under a
-    `|` or `>` block."""
+    `|` or `>` block. `comments`: a list that gets (line, text) for each full-line `#` comment."""
     idents, strings, block = [], [], None
     for number, row in enumerate(text.split("\n"), 1):
         indent = len(row) - len(row.lstrip())
@@ -501,6 +520,8 @@ def scan_yaml(text):
             continue
         block = None
         if not row.strip() or row.lstrip().startswith("#"):
+            if comments is not None and row.strip():
+                comments.append((number, row.strip()))
             continue
         key, item = YAML_KEY.match(row), YAML_ITEM.match(row)
         value = None
@@ -537,6 +558,29 @@ def generated_lines(rel, text):
     return set(range(text.count("\n", 0, begin) + 1, text.count("\n", 0, end) + 2))
 
 
+def python_comments(text):
+    """(line, text) of each comment token of a Python file. Raises SyntaxError when the tokenizer fails."""
+    try:
+        return [(t.start[0], t.string) for t in tokenize.generate_tokens(io.StringIO(text).readline)
+                if t.type == tokenize.COMMENT]
+    except tokenize.TokenError as e:
+        raise SyntaxError(str(e))
+
+
+_CUT = []
+
+
+def comment_cut(table):
+    """The pattern that cuts each name a comment may spell from its text, built once per table: every spelling a row keeps,
+    PLATFORM_NAMES and COMMENT_KEPT, each a whole token (no word character or hyphen either side)."""
+    if _CUT and _CUT[0] is table and _CUT[1] == len(table):
+        return _CUT[2]
+    names = {k for _t, _h, ns in table for k in getattr(ns, "kept", ())} | PLATFORM_NAMES | set(COMMENT_KEPT)
+    rx = re.compile("(?<![\\w-])(?:%s)(?![\\w-])" % "|".join(re.escape(k) for k in sorted(names, key=len, reverse=True)))
+    _CUT[:] = [table, len(table), rx]
+    return rx
+
+
 def code_problems(rel, text, table, lines=None, spans=()):
     """Problems in the names of code, on the lines in `lines` only (None: every line).
 
@@ -554,12 +598,21 @@ def code_problems(rel, text, table, lines=None, spans=()):
             out.extend("%s:%d: %s" % (rel, line, p) for p in message)
 
     if ext == ".py" or ext in SCRIPT:
+        comments = []
         if ext == ".py":
             idents, strings = scan_python(text)
+            comments = python_comments(text)
         elif SCRIPT[ext] is None:
-            idents, strings = scan_yaml(text)
+            idents, strings = scan_yaml(text, comments)
         else:
-            idents, strings = scan_script(text, SCRIPT[ext])
+            idents, strings = scan_script(text, SCRIPT[ext], comments)
+        cut = comment_cut(table)
+        if ext == ".py" and os.path.dirname(rel) == CASE_DIR:
+            for line, pieces in case_labels(ast.parse(text)):
+                for piece in pieces:
+                    hit(line, name_problems("case name", cut.sub(" ", piece), table, plain=True, spans=spans))
+        for line, comment in comments:
+            hit(line, name_problems("comment", cut.sub(" ", comment), table, plain=True, spans=spans))
         base = os.path.basename(rel)
         # A test's and a mutation test's strings are cases and code text, not product text.
         fixture = base.startswith(("test_", "mutate_")) or ".test." in base
