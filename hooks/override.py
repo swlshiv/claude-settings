@@ -940,6 +940,9 @@ def grant_model_ask(session_id, prompt, at, judge=None, transcript=None, source=
         print("override: model ask clears the held model: %s" % " ".join(str(exc).split()), file=sys.stderr)
         family = None
     if family is not False and family not in _names_models(text):  # an error, an odd answer, or a model the words do not name
+        if family is not None:  # a valid family the words do not name; an error or timeout (None) was recorded by the call
+            from call_judge import note_odd_answer
+            note_odd_answer("the answer names a model the owner's words do not")
         return _end_hold(session_id, path, why="the judge could not read the owner's words")
     if family is False or not model_mentions(text, family)[0]:
         hold = _read_hold(path)  # a no, or a yes the words negate, keeps the held model unless this turn negates it
