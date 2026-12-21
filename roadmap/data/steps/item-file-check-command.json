@@ -1,0 +1,12 @@
+{
+ "id": "item-file-check-command",
+ "title": "A command checks a waiting item file the way the page guard does",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-21T16:48:37-06:00",
+ "why": "Triage, Dec 21: its local form checks passed question_form.item_hit a bare item dict. item_hit reads the entry's file_path or data, so it judged nothing and returned no hit for cards 1210 to 1214, and only the page's own guard judged them. The harm: a false pass before a page write, and repeated refused writes to find the failing line. The fix: one command that takes an item file path, builds the entry the way page_item_hit does, and prints the refusal text; a bare dict must be an error, never a pass.",
+ "note": "Unclaimed. Mistake seen Dec 21 16:42 CST on card 1215.",
+ "source": "triage, after the refused write of card 1215"
+}
