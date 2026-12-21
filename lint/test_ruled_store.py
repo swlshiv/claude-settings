@@ -3191,6 +3191,38 @@ class StepPathTests(unittest.TestCase):
         self.assertEqual(self.reader()("alpha"), "roadmap/data/steps/alpha.json")
 
 
+class StepFileTests(unittest.TestCase):
+    """is_step_file in lint/ruled_store.py: True when a path, slash-normalised, ends in the step folder and one name with
+    `.json`, at the string start or after a `/`. The expected answers are written out row by row. No git, no file."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "is_step_file", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no is_step_file, the one test of a path as a step file")
+        return fn
+
+    def test_a_step_file_path_is_judged_a_step_file(self):
+        fn = self.reader()
+        for path in ("roadmap/data/steps/alpha.json",
+                     "/home/user/repo/roadmap/data/steps/alpha.json",  # absolute
+                     "roadmap/data/steps/a.b.json",                     # a name with a dot
+                     "roadmap\\data\\steps\\alpha.json"):               # a Windows path, slash-normalised first
+            with self.subTest(path=path):
+                self.assertIs(fn(path), True, "%r is a step file, but is_step_file says no" % path)
+
+    def test_a_path_outside_the_step_file_shape_is_not_judged_one(self):
+        fn = self.reader()
+        for path in ("roadmap/data/steps/sub/alpha.json",  # a folder under the step folder
+                     "roadmap/data/topics/alpha.json",     # another folder
+                     "roadmap/data/steps/alpha.txt",       # another extension
+                     "roadmap/data/steps/alpha.json.bak",  # .json is not the end of the name
+                     "xroadmap/data/steps/alpha.json",     # the folder name begins inside a word
+                     "roadmap/data/steps/.json",           # no name before .json
+                     ""):                                  # the empty path
+            with self.subTest(path=path):
+                self.assertIs(fn(path), False, "%r is not a step file, but is_step_file says yes" % path)
+
+
 class StepNamesGoneTests(unittest.TestCase):
     """The step names the hooks held before step_path: hooks/override.py's STEP_REF and STEP_DIR, and hooks/feedback_guard.py's
     STEP_PATH. Each spells a path that lint/ruled_store.py now makes, so none may stay as a module name. The hooks load as
