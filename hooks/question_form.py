@@ -1019,27 +1019,12 @@ def _token_refusal(segment, statement, shell) -> str:
 
 
 def _prints_environment(guard_core, tokens) -> str:
-    """The command in one segment's tokens that dumps the environment or traces commands, or "". Beside a
-    GH_TOKEN set each one can print the token: `set -x`, a bare `set`, `printenv`, a bare `env` or `export`, `export -p`,
-    `declare -x`, and PowerShell's `Get-ChildItem Env:`."""
-    if [t for t in tokens if t not in ("(", ")")] == ["env"]:   # command_indexes names no command for a bare env
-        return "env"
-    for i in guard_core.command_indexes(tokens):
-        word, args = guard_core.basename(tokens[i]), [a for a in tokens[i + 1:] if a != ")"]
-        if word == "printenv":
-            return word
-        if word == "set" and (not args or any(a == "xtrace" or (a.startswith("-") and "x" in a) for a in args)):
-            return "set -x" if args else "set"
-        if word == "export" and not args:
-            return "export"
-        if word in ("export", "declare", "typeset") and any(a in ("-p", "-x") for a in args):
-            return word + " " + args[0]
-        if word in ("gci", "dir", "ls", "get-childitem", "get-item", "gi") and any(a.lower().startswith("env:") for a in args):
-            return word + " Env:"
-    return ""
+    """The command in one segment's tokens that dumps the environment or traces commands, or "" (the reader is
+    guard_core.prints_environment, shared with rule gh-token-print)."""
+    return guard_core.prints_environment(tokens)
 
 
-def _gh_auth_hit(call) -> str:
+def _gh_auth_hit(guard_core, call) -> str:
     """The reason when a `gh auth ...` command, as its tokens from gh on, can print the token or switch the login, else ""."""
     args = list(call[2:])
     sub = next((a for a in args if not a.startswith("-")), "")
@@ -1047,8 +1032,7 @@ def _gh_auth_hit(call) -> str:
         return "gh auth switch changes the login for every session"
     if sub and sub not in GH_AUTH_QUIET:
         return "gh auth %s can print the token" % sub
-    if sub == "status" and any(a == "--show-token" or (a.startswith("-") and not a.startswith("--") and "t" in a[1:])
-                               for a in args):
+    if sub == "status" and guard_core.gh_auth_shows_token(args):
         return "gh auth status with -t prints the token"
     return ""
 
@@ -1179,7 +1163,7 @@ def _gh_script_hit(guard_core, reading, command, shell="") -> str:
                     stack[-1]["throws"] = True
             for call in _segment_gh_calls(guard_core, segment, tokens):
                 if call is not None and list(call[1:2]) == ["auth"]:
-                    hit = _gh_auth_hit(call)
+                    hit = _gh_auth_hit(guard_core, call)
                     if hit:
                         return hit
                     continue
