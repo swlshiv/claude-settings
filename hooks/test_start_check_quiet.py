@@ -76,6 +76,10 @@ class QuietReports(unittest.TestCase):
     def test_red_one_marked_report_is_blocked(self):
         self.assert_blocked(note(MARK + " turn 1."), "one marked report")
 
+    def test_red_a_note_for_a_child_with_no_branch_is_blocked(self):
+        # Seen live (proof child, Dec 21): a child started with no worktree has no (branch "...") part.
+        self.assert_blocked(note(MARK + " proof 2.").replace(' (branch "claude/made-up-1")', ""), "no branch part")
+
     def test_red_note_with_the_apps_own_frames_is_blocked(self):
         self.assert_blocked(note(MARK + " turn 2.") + LINKED + EVENT, "marked report, linked-sessions note, event frame")
 
