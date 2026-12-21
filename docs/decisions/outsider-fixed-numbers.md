@@ -122,7 +122,7 @@ number set in code outside the home. The lint flags a fixed number. The glossary
 - The table: `docs/catalog.md` gets an "Outsider fixed numbers" section, rendered by `lint/hook_catalog.py`
   from the rows.
 - The lint: `lint/find_time_pinned.py` gets the category `fixed-number`. Under `--check --base REF` it reads
-  added lines of non-test `.py` files. It flags a number bound to a name of any case that a time or size word
+  added lines of non-test `.py` files and `bin/` Python scripts. It flags a number bound to a name of any case that a time or size word
   matches (plain, `self.x`, local, or a function default), including a literal default in an env read and both
   arms of a conditional. It also flags a call with `timeout=<number>` and a bare number given to `.wait(`,
   `.settimeout(` or `sleep(`. It passes a line that calls `limits.limit("<id>")` or holds the
@@ -214,7 +214,7 @@ Each of these waits for its own record or for the owner:
 - What "the changes to numbers" in the 11:15 CST words dates from. The citation test needs that date, and the owner has not named it.
 - Whether the count ban reaches an owner-picked count, such as the `review-rounds` row (3 rounds, 2026-12-02 12:59 CST).
   This record reads the ban as reaching only a count we set. The owner has not confirmed that reading.
-- Safety margins under an outsider number, such as 540 s under the 600 s Bash call limit. The guard's ready budget is one. It derives from the `command-hook-timeout` row less the `ready-hook-cleanup` row (ruling 59a, "approved", owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists). The judges' margins are generous under the owner's grant of 2026-12-05 00:28 CST (question 109). The numbers are the Sim Manager's under that grant, and ruling 92 does not set them (section Judge limits). Other margins still wait.
+- Safety margins under an outsider number, such as the guard's ready budget under the 600 s Bash call limit (the compile queue's old 540 s default is gone, decision `machine-load-brake`). The guard's ready budget is one. It derives from the `command-hook-timeout` row less the `ready-hook-cleanup` row (ruling 59a, "approved", owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists). The judges' margins are generous under the owner's grant of 2026-12-05 00:28 CST (question 109). The numbers are the Sim Manager's under that grant, and ruling 92 does not set them (section Judge limits). Other margins still wait.
 - Measured floors and ratchets, such as `RULE_FLOOR`. Other floors still wait.
 - The handoff's 10,000 tokens. Owner, 2026-12-02 13:25 CST: "wait on changing this for now".
 - CI job caps are gone (decision `hang-stop`, the CI and lint hang stop; PR 5121, merge fe5e75508). Hook timeouts other than the guard's and the judge hooks' wait on decision `hang-stop` too, whose owner ruling reads "no arbitrary

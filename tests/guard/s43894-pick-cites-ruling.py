@@ -83,8 +83,8 @@ HERE_STRING = 'bin/mail send --to ' + PICK_PEER + ' <<< "%s"'
 # A Bash command reads a backslash as an escape (the reader lexes the command as Git Bash does), so a Windows path goes in with
 # forward slashes: `C:/...` is absolute on Windows and reads whole, where `C:\...` reads as a relative path that is not there.
 BODY_FILE = "bin/mail send --to " + PICK_PEER + " --body-file " + slash(PICK_BODY_FILE)
-UNREADABLE_BODY = ('echo "' + PICK_MESSAGE + '" > pick-written.txt && bin/mail send --to ' + PICK_PEER
-                   + " --body-file pick-written.txt")  # the command writes its own body file, so the reader cannot read it
+WRITTEN_BODY = ('echo "' + PICK_MESSAGE + '" > pick-written.txt && bin/mail send --to ' + PICK_PEER
+                + " --body-file pick-written.txt")  # the command writes the body file; the reader reads the text the echo writes
 
 # ---- Refused: a pick with no cite and no `no ruling found:` line. No model call is made.
 pick_send("pick-cites-ruling: a send_message pick with no cite is refused", "deny", PICK_MESSAGE)
@@ -100,6 +100,10 @@ pick_mail("pick-cites-ruling: a heredoc mail send with a bare hold and no cite i
 pick_mail("pick-cites-ruling: a piped mail send with a pick and no cite is refused", "deny", PIPED % PICK_MESSAGE)
 pick_mail("pick-cites-ruling: a here-string mail send with a pick and no cite is refused", "deny", HERE_STRING % PICK_MESSAGE)
 pick_mail("pick-cites-ruling: a mail send --body-file with a pick and no cite is refused", "deny", BODY_FILE)
+# The body file is written by an echo earlier in the same command, so the reader reads the text the echo writes
+# (hooks/send_text.py _written_text): its uncited pick is judged and refused.
+pick_mail("pick-cites-ruling: a mail send whose body file the same command writes is refused on its uncited pick",
+          "deny", WRITTEN_BODY)
 pick_send("pick-cites-ruling: a no ruling found: line with no words after its colon is no cite", "deny",
           PICK_MESSAGE + "\nno ruling found:")
 pick_send("pick-cites-ruling: a bare item number is no cite", "deny", "Pick: route B, per item 644.")
@@ -128,10 +132,6 @@ pick_send("pick-cites-ruling: a SendMessage pick that cites a plan R-number pass
           "Pick: route B, per R51.", tool=PICK_AGENT)
 pick_mail("pick-cites-ruling: a heredoc mail send that cites a plan R-number passes", "allow",
           HEREDOC % "Pick: route B, per R51.")
-# A body file the same command writes is no body the reader can give (hooks/send_text.py body_unreadable). The send passes, and
-# the one stderr line says the body was not read; the uncited pick in the file is never judged.
-pick_mail("pick-cites-ruling: a mail send whose body file the same command writes passes with one stderr line", "allow",
-          UNREADABLE_BODY, stderr_carries=("pick-cites-ruling check failed open", "body could not be read"))
 pick_send("pick-cites-ruling: a pick that cites a ruling by its own-slug passes", "allow",
           "Pick: B, per ruling own-everyone-merges.")
 pick_send("pick-cites-ruling: a plan cite after a hyphenated word, per restart-plan R51, passes", "allow",

@@ -1,0 +1,1 @@
+- send-text-later-write-wins: the last write in the command text wins even when the shell would not run it, so `printf 'Grant: ...' > f || printf 'clean' > f` reads `clean` (`hooks/send_text.py`, decision relayed-grant-read-from-page). Seen: 2026-12-20 x1
