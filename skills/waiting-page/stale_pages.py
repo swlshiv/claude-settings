@@ -578,7 +578,7 @@ def record_ref(root):
         refs, why = ruled_store.record_refs(root)
     except (ImportError, AttributeError, OSError, ValueError):
         return None
-    return None if why or not refs else refs[0][0]
+    return None if why or not refs else refs[0]
 
 
 def read_record_stamp(root):
