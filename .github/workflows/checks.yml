@@ -468,7 +468,7 @@ jobs:
           python3 lint/check_stable_readers.py --stable-tree "$scratch" --head-tree "$PWD" --base-ref "origin/$BASE_REF"
 
       - name: Git argument lists fixture suite
-        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_git_arg_lists.py ')) }}
         run: python3 lint/test_check_git_arg_lists.py
 
       - name: Git argument lists check
@@ -1515,7 +1515,7 @@ jobs:
         run: python3 hooks/test_git_reads.py
 
       - name: Push-delete many-heads suite
-        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_push_delete_many_heads.py ')) }}
         run: python3 hooks/test_push_delete_many_heads.py
 
       - name: Kill guard unknown suite
