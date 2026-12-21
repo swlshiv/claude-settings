@@ -5,8 +5,8 @@
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-19T19:43:54-06:00",
+ "updatedAt": "2026-12-20T23:08:21-06:00",
  "why": "A sibling merge makes a green change read red.",
- "note": "Note kept-growth-base-moves (on main). CI job checks runs lint/test_ruled_store.py --base against the live origin/main but tests a merge commit built earlier, so a sibling merge between them reads a removed KEPT pair as added (run 50538785520, 15:00 CST Dec 19, lane report). Likely fix: compare with the merge commit's first parent. Also reported Dec 19 19:43 CST (planner, not run by it or triage): a test agent saw the Kept growth suite, part of cheap-lints, fail on a local run at main 1967dcb608. CI on that commit skipped the checks job, so CI is unread. It may be the same cause or a different one.",
+ "note": "Note kept-growth-base-moves (on main). CI job checks runs lint/test_ruled_store.py --base against the live origin/main but tests a merge commit built earlier, so a sibling merge between them reads a removed KEPT pair as added (run 50538785520, 15:00 CST Dec 19, lane report). Likely fix: compare with the merge commit's first parent. Also reported Dec 19 19:43 CST (planner, not run by it or triage): a test agent saw the Kept growth suite, part of cheap-lints, fail on a local run at main 1967dcb608. CI on that commit skipped the checks job, so CI is unread. It may be the same cause or a different one. Third sighting, 23:08 CST Dec 20 (lane spawn-model-pick, relayed; not run by triage): python3 lint/test_ruled_store.py --base origin/main fails on main itself since 9970de5a1, reporting an added pair in hooks/guard_merge.py with no reader-added line in origin/main..HEAD. It is not PR 4851's change and not a CI-required step, so each lane's local cheap-lints shows one red it must explain. The lane is not fixing it.",
  "source": "Lane derive-not-hand-kept, Dec 19."
 }
