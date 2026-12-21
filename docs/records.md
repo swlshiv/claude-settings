@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 76e5c6ea80b5dbbbee8689513d178cfde66b4256
+Built from commit 769934fd388ab0be8520dc292d1a5627f0738ec2
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -485,7 +485,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | Slug | Gist | Link |
 |---|---|---|
 | `agent-bash-handoff-write` | An agent that writes the handoff with a Bash call, such as `cp`, inside the post-compaction window sets no re-read flag, so the main session is not told to read the rewrite. | [`docs/debts/agent-bash-handoff-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-bash-handoff-write.md) |
-| `agent-model-report-check-missing` | Lane reports name "Sonnet" for test-author runs, but the test-author row of decision `agent-model-cap` names "haiku". | [`docs/debts/agent-model-report-check-missing.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-model-report-check-missing.md) |
+| `agent-model-report-check-missing` | Lane reports named "Sonnet" for test-author runs while the test-author row of decision `agent-model-cap` named "haiku"; the owner moved that row to Sonnet on Dec 13, 2026, so the two now agree, and the gap that stays is that no check reads the served model. | [`docs/debts/agent-model-report-check-missing.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-model-report-check-missing.md) |
 | `agent-reports-with-live-watcher` | No check stops an agent that sends its final report while a Monitor or background task it started is still running. | [`docs/debts/agent-reports-with-live-watcher.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-reports-with-live-watcher.md) |
 | `agent-resume-fails-after-removal` | A resume of a finished agent fails once its worktree is gone, after the idle limit. | [`docs/debts/agent-resume-fails-after-removal.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-resume-fails-after-removal.md) |
 | `agent-session-tools` | On 2026-11-07 an agent called session tools by mistake. | [`docs/debts/agent-session-tools.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-session-tools.md) |
@@ -745,7 +745,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `probe-misses-sibling-imports` | Case (h), "local_time's prompt path loads no guard-family module", misses the modules that `local_time` loads. | [`docs/debts/probe-misses-sibling-imports.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/probe-misses-sibling-imports.md) |
 | `probe-runner-cannot-force-model` | The 2026-12-12 probe of whether agent types load the global CLAUDE.md cannot force a model, and it ran with hooks off. | [`docs/debts/probe-runner-cannot-force-model.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/probe-runner-cannot-force-model.md) |
 | `prog-imports-guard-frozen` | Every python or node queued run also imports `hooks/guard_frozen.py`, to read the flags of python and node that take a value. | [`docs/debts/prog-imports-guard-frozen.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/prog-imports-guard-frozen.md) |
-| `prose-round-spawn-passes` | A reviewer brief whose first line reads `Review round 2 of 3.`, spawned with no model, passes the spawn guard and runs on the reviewer's haiku row. | [`docs/debts/prose-round-spawn-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/prose-round-spawn-passes.md) |
+| `prose-round-spawn-passes` | A reviewer brief whose first line reads `Review round 2 of 3.`, spawned with no model, passes the spawn guard and is read as round 1. | [`docs/debts/prose-round-spawn-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/prose-round-spawn-passes.md) |
 | `ps-assign-in-braces` | A PowerShell assignment inside braces is not read, so a write to a frozen path `T` through that variable is allowed. | [`docs/debts/ps-assign-in-braces.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ps-assign-in-braces.md) |
 | `ps-read-with-bash-quotes` | In PowerShell text the resolver pairs double quotes by bash rules: a `\` before `"` or a newline escapes it. | [`docs/debts/ps-read-with-bash-quotes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ps-read-with-bash-quotes.md) |
 | `ps-typed-var-assign` | `[string]$D = 'T'; Set-Content $D x`, `[string]$D='T'` and `[System.IO.FileInfo]$D = 'T'` set `$D` in PowerShell, but the resolver reads only a bare `$D` word, so the write to the frozen path `T` is allowed. | [`docs/debts/ps-typed-var-assign.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ps-typed-var-assign.md) |
