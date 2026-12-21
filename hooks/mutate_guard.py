@@ -5720,7 +5720,8 @@ def lint_suites_main(argv) -> int:
     """`--lint-suites BASE`: print the suites that test any file of `git diff BASE...HEAD`, a line each, sorted. It is the
     one selector `bin/ci-job --lint` asks for the CI steps with a suite it runs. Unlike `--tests-for`, a listed file also gets
     the suites its scan finds, and a suite also gets a `.py` file that a module it loads imports (`chain`). A file the diff
-    adds (status A) also picks each suite that reads the scope script (`scope_readers`). Exit 2 with one
+    adds (status A) also picks each suite that reads the scope script (`scope_readers`), except an added `.md` under `docs/`,
+    which is new and so is none of the five records the script names. Exit 2 with one
     `ERROR` line when the diff or the file list cannot be read. Cost: one `git diff`, then, when the diff holds a file, one
     `git ls-files` and one parse of each tracked `test_*.py` and of each module they reach, once for the whole diff."""
     import argparse
@@ -5744,8 +5745,10 @@ def lint_suites_main(argv) -> int:
             return 2
     cache = {}  # one profile of each tracked file for both selectors
     names = suites_for_paths(changed, tracked, union=True, chain=True, cache=cache)
-    if added:
+    if any(not (path.startswith("docs/") and path.endswith(".md")) for path in added):
         # An added file changes the scope lists the script holds, so each suite that reads the script is picked (scope_readers).
+        # An added `.md` under docs/ is new, so it is none of the five records the script names (ci-scope.sh:303), and the script's
+        # own docs/*.md arm (ci-scope.sh:304) reads it as mapped: it picks no scope reader.
         names |= scope_readers(tracked, os.curdir, cache)
     # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite.
     on_disk = set(tracked)
