@@ -894,6 +894,16 @@ export function intercomState(msg, ack, now) {
   return now < msg.due ? 'not due yet' : 'not reached'
 }
 
+// The pane's mark for each state, worst first: a shape of its own and a ThemeKey, so colour is never the only sign. Queued is
+// not success: the mod cannot see that the prompt started a turn.
+export const INTERCOM_STATES = [
+  { state: 'refused', glyph: '×', color: 'error' },
+  { state: 'not reached', glyph: '○', color: 'warning' },
+  { state: 'may be queued', glyph: '◐', color: 'warning' },
+  { state: 'queued', glyph: '●', color: 'suggestion' },
+  { state: 'not due yet', glyph: '◌', color: 'subtle' },
+]
+
 // Read back from the store: another writer on the machine may have put anything there.
 export function readIntercom(raw) {
   if (!raw || typeof raw !== 'object' || (raw.v !== 1 && raw.v !== 2)) return null
