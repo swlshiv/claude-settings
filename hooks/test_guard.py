@@ -188,6 +188,7 @@ FAMILIES = {
     "force-push-main": "the default-branch forms: a non-forced push that writes the default branch is refused under force-push, its reason names the default branch and the lane-branch remedy and carries no lease retry; the forced pushes to other branches, a delete of the default branch, the agent and all-branch refusals, and the passes keep their own rules",
     "linked-node-modules": "a dependency install or a recursive delete through a node_modules that is a link",
     "env": "environment files",
+    "gh-token-print": "a session tool call that prints GH_TOKEN or lists the environment is refused",
     "argv": "process arguments: a ps, pgrep or /proc form that prints other processes' full arguments is refused; pid-and-name forms, quoted or heredoc text and the guard's own readers pass",
     "git-env": "a command that sets GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE",
     "hook-bypass": "a git commit, merge or push that skips the git hooks: core.hooksPath on the command or in the environment, --no-verify, and -n on commit; the mutation tool's own exemption",
