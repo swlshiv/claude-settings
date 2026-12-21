@@ -1,6 +1,6 @@
 {
  "added": "2026-12-21T16:52:35-06:00",
- "context": "Goal: every grant and fence matches what you mean today.\nProblem (rule): the rule text and the live merge queue disagree about a required check on main, and only you can say which wins.\nBased on (ruling): decisions/main-branch-protection (2026-11-15 19:08), your earlier ruling that main requires no status check, may be stale: the merge queue ruleset made on Dec 12 requires all-jobs-passed, the CI check that every job passed.\nBased on (notes): the grants-list session reports that the ruleset is active and requires all-jobs-passed, which I did not re-check.\nDeparts from: main's rule text says main requires no status check while the live ruleset requires all-jobs-passed — option a rewrites the text and option b removes the check.\nWaiting on: nothing stopped; the grants-list session acts next.",
+ "context": "Goal: every grant and fence matches what you mean today.\nProblem (rule): the rule text and the live merge queue disagree about a required check on main, and only you can say which wins.\nBased on (ruling): decisions/main-branch-protection (2026-11-15 19:08), your earlier ruling that main requires no status check, may be stale: the merge queue ruleset made on Dec 12 requires all-jobs-passed, the CI check that every job passed.\nBased on (notes): the grants-list session reports that the ruleset is active and requires all-jobs-passed, which I did not re-check.\nDeparts from: main's rule text says main requires no status check while the live ruleset requires all-jobs-passed \u2014 option a deletes that text and option b removes the check.\nWaiting on: nothing stopped; the grants-list session acts next.",
  "home": "step grants-list-rulings-dec21",
  "id": "grant-required-check-on-main",
  "kind": "decision",
@@ -10,7 +10,7 @@
    "key": "a",
    "id": "keep-required",
    "label": "Keep it required and fix the text",
-   "how": "The check stays required on GitHub and the rule text is rewritten to say so.",
+   "how": "The check stays required on GitHub and the rule text about it is deleted.",
    "gain": "The merge queue keeps its gate.",
    "lose": "The merge of a pull request still waits on that check, and only the written wording you approved on Nov 15 changes."
   },

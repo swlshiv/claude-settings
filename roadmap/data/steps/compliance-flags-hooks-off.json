@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-21T17:40:00-06:00",
+ "id": "compliance-flags-hooks-off",
+ "title": "compliance-check flags a child repo that switches all hooks off",
+ "why": "The compliance-check session found advisor/.claude/settings.json sets disableAllHooks true, and a planted copy in a throwaway banchi clone raised no probe flag (its report, not checked by triage). Whether the setting also disables the global hooks is unmeasured.",
+ "note": "Waits on the owner's answer to card 1225; no builder.",
+ "source": "compliance-check session message to triage, 17:26 CST Dec 21"
+}
