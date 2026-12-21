@@ -22,6 +22,7 @@ from guard_core import (
 )
 import cut_list  # the one home of a cut list's total line
 import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
+import git_reads  # the one home of the git reads a guard makes
 from git_reads import github_repo, origin_slug  # the one home of a checkout's GitHub repo; guard_core imports git_reads at the top, so this adds no load
 import lease  # hooks/lease.py: the one home of a lease and its hat names
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
@@ -4000,15 +4001,22 @@ ARCHIVE_LEASE_READ_REASON = (
 
 def _lease_checkout(cwd):
     """(root, repo): the checkout `cwd` and the lower-case `owner/name` of its origin (git_reads.github_repo), the repo whose
-    step leases the checkout's origin holds; (None, None) when `cwd` is no directory, or its checkout has no origin to name a repo
-    by. Such a call has no lease to read, so the tags decide it. Cost: one file read and at most one git start (local)."""
-    if not isinstance(cwd, str) or not cwd or not os.path.isdir(cwd):
+    step leases the checkout's origin holds. (None, None), so the tags decide, when `cwd` is no directory, no checkout (the
+    .git files above it answer none, git_reads._common_dir_from_files), or its origin names no GitHub repo (no origin remote,
+    or one whose URL gives no owner/name). Raises lease.Unknown when `cwd` is a checkout and git gave no answer about its
+    origin: a read that cannot finish is never read as "no origin". Cost: one file read, and at most two git starts (local)."""
+    if not isinstance(cwd, str) or not cwd or not os.path.isdir(cwd) or git_reads._common_dir_from_files(cwd) is None:
         return None, None
-    try:
-        repo = github_repo(cwd)
-    except Exception:
-        return None, None
-    return (cwd, repo.lower()) if isinstance(repo, str) and repo else (None, None)
+    repo = github_repo(cwd)
+    if isinstance(repo, str) and repo:
+        return cwd, repo.lower()
+    origin = git_reads._git(cwd, "remote", "get-url", "origin")
+    if origin is None or origin.returncode not in (0, _NO_SUCH_REMOTE):
+        raise lease.Unknown("git did not name the origin of the checkout")
+    return None, None
+
+
+_NO_SUCH_REMOTE = 2  # `git remote get-url` exits 2 for a remote the checkout does not have
 
 
 _ATTACH_STATUSES = (403, 404)  # the answers of a repo this session cannot read: 403 for an unattached repo (measured), 404 for one gh cannot find
@@ -4334,11 +4342,11 @@ def _archive_lease_lanes(target, cwd):
     """([(slug, repo)], unread) for the live step leases of this checkout's origin whose send id (own_session.record_send_id) is
     `target`: the lanes that the target's own tags may not name. `unread` is True when the leases cannot be read, or one that names
     the target holds no usable repo. No checkout or origin (_lease_checkout) gives ([], False): the tags decide. Cost: one `ls-remote`, and for a lease record new to this process one fetch and one log, all inside lease.READ_BUDGET_S."""
-    root, _repo = _lease_checkout(cwd)
-    if root is None or not isinstance(target, str) or not target:
-        return [], False
     prefix = step_lease_name("")
     try:
+        root, _repo = _lease_checkout(cwd)
+        if root is None or not isinstance(target, str) or not target:
+            return [], False
         found = lease.tips(root, LEASE_REMOTE, prefix)
         lanes = []
         for name, record in found.items():
@@ -4530,16 +4538,16 @@ def _brief_lease_hit(first: str, target, tags, cwd):
     a topic that the brief's Topic is not, else None. Judged only when this checkout's origin is the repo of the target's cs-repo tags
     (any one of them; a target with none is judged by its lease alone), and a lease whose send id names no one, or another session, is no
     verdict: the tags decide. A lease that cannot be read refuses. Cost: at most 4 git starts for the lease read (lease.READ_BUDGET_S),
-    one more local start to name the checkout's repo."""
+    one more local start to name the checkout's repo (_lease_checkout, which raises when git gives no answer)."""
     found = _BRIEF_LINE.match(first)
-    root, here = _lease_checkout(cwd)
-    if found is None or root is None or not isinstance(target, str) or not target:
-        return None
-    repos = _tag_values(tags, ARCHIVE_REPO_PREFIX)
-    if repos and here not in repos:
+    if found is None or not isinstance(target, str) or not target:
         return None
     name = step_lease_name(found.group("step").lower())
     try:
+        root, here = _lease_checkout(cwd)
+        repos = _tag_values(tags, ARCHIVE_REPO_PREFIX)
+        if root is None or (repos and here not in repos):
+            return None
         record = lease.read(root, LEASE_REMOTE, name)
         if record is None or not lease.live(record, name):
             return None
@@ -4680,7 +4688,10 @@ def _step_lease_hit(steps, repos, cwd):
     is a repo of the subject (`repos`, lower case); with no checkout, no origin or another repo, the tags decide. No id compare: the
     lease of the caller itself refuses too. A lease that cannot be read (lease.Unknown or any error) refuses. Cost: one lease read per
     step, at most 4 git starts each, and one local start to name the checkout's repo."""
-    root, here = _lease_checkout(cwd)
+    try:
+        root, here = _lease_checkout(cwd)
+    except (Exception, SystemExit):
+        return "lane step with an unreadable lease", STEP_DUP_LEASE_UNKNOWN_REASON % {"step": steps[0], "lease": step_lease_name(steps[0])}
     if root is None or here not in repos:
         return None
     for step in steps:
