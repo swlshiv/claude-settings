@@ -1,1 +1,1 @@
-- carry-mode-skips-guard-inputs: In SCOPE_FILES (carry) mode ci-scope.sh skips the guard-inputs pass (the `[ -z "${SCOPE_FILES:-}" ]` guard, ~:313-314), so a carried run never sets windows_guard for a deleted guard input. Found in PR 5216 round 3; no incident yet.
+- carry-mode-skips-guard-inputs: In SCOPE_FILES (carry) mode ci-scope.sh skips the guard-inputs pass (the `[ -z "${SCOPE_FILES:-}" ]` guard, ~:313-314), so a carried run never sets windows_guard for a deleted guard input. Found in PR 5216 round 3; no incident yet. Seen: 2026-12-21 x1
