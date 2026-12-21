@@ -2382,6 +2382,28 @@ class NoChecksReadyLines(unittest.TestCase):
         self.assertEqual(self.kept([self.DRAFT]), [], "verdict keeps a draft line that the merge guard does not read")
 
 
+class EnqueueLine(unittest.TestCase):
+    """A bin/merge run that enqueues its pull request prints the merge tool's enqueue line (merge/merge.py QUEUED_LINE, which opens with
+    MERGE_ENQUEUED_LINE, the one home in hooks/shared_names.py). verdict keeps that line after its PASS line, word for word. The Stop check
+    reads it in the transcript to know the merge only enqueued the pull request (hooks/stall_watch.py scan_ci_wait). Without it, a
+    `verdict bin/merge N --confirm` result is a bare PASS line, and the Stop check takes the call for a merge."""
+    LINE = merge.QUEUED_LINE  # the one line the merge tool prints after `merge: #N enqueued at <sha>.`
+
+    def test_enqueue_line_is_kept_after_the_pass_line(self):
+        r = run(fifty_lines_with(self.LINE))
+        lines = r.stdout.splitlines()
+        self.assertEqual(r.returncode, 0)
+        self.assertTrue(lines and lines[0].startswith("PASS "), "the run did not print its PASS line first: %r" % r.stdout)
+        self.assertEqual(lines[1:], [self.LINE], "verdict drops the merge tool's enqueue line, which the Stop check reads to know a merge "
+                         "only enqueued its pull request (hooks/stall_watch.py scan_ci_wait): %r" % r.stdout)
+
+    def test_a_line_that_quotes_the_enqueue_line_mid_line_is_not_kept(self):  # control: the line is kept at a line start only
+        r = run(fifty_lines_with("note: " + self.LINE))
+        lines = r.stdout.splitlines()
+        self.assertTrue(lines and lines[0].startswith("PASS "), "the run did not print its PASS line first: %r" % r.stdout)
+        self.assertEqual(lines[1:], [], "verdict keeps a line that only quotes the enqueue line mid-line: %r" % r.stdout)
+
+
 # A run whose own summary names a failing test: unittest's `FAILED (...)` after `Ran N tests`, pytest's `N failed` summary, node's `# fail N` and `ℹ fail N`.
 UT_FAILED_ONE = "Ran 1 test in 0.001s\n\nFAILED (failures=1)\n"  # the tail of `python3 -m unittest` for one failing test
 UT_FAILED_ERRORS = "Ran 2 tests in 0.002s\n\nFAILED (errors=2)\n"

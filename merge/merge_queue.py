@@ -7,7 +7,7 @@ This file never imports merge: under the guard the merge module is named merge_t
 """
 _m = globals()["_m"]  # set by merge.py's load_family before this file runs; read as a global so that a static check sees it bound
 
-QUEUED_LINE = ("merge: enqueued, not merged. The merge queue merges the pull request when its group run is green. Run `merge N --confirm` again once it reads MERGED: "
+QUEUED_LINE = (_m.MERGE_ENQUEUED_LINE + " The merge queue merges the pull request when its group run is green. Run `merge N --confirm` again once it reads MERGED: "
                "that run does the after-merge steps. Nothing waits for the group run.")
 AUTO_MERGE_LINE = ("merge: the checks are done and this cloud session has no GraphQL. Arm the queue with the MCP call {call} for pull request {n} of {repo} at head {sha}. "
                    "Once it reads MERGED, run `merge {n} --confirm` again for the after-merge steps.")
