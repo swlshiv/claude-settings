@@ -1889,9 +1889,6 @@ KEPT = {
     ("skills/project-ops/scripts/check_runner_state.py", "handoff_problems"): "names the runner-state file on origin/roadmap in a message that asks for a pointer line; the callers item moves it",
     ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
     ("skills/project-ops/scripts/scaffold.py", "plan"): "lists the folders a new record branch gets; it makes folders and reads none; stays",
-    ("skills/roadmap/build.py", "Ref.jsons"): "lists the json files of a roadmap data folder on a git ref, the steps among them; the callers item moves it",
-    ("skills/roadmap/build.py", "Tree.jsons"): "lists the json files of a roadmap data folder in the checkout, the steps among them; the callers item moves it",
-    ("skills/roadmap/build.py", "added_at"): "reads each step's first-commit time from the git log of roadmap/data/steps; the callers item moves it",
     ("skills/waiting-page/stale_pages.py", "<module>"): "RECORD_REF, the ref a page stamp is read from; the callers item moves it",
     ("skills/waiting-page/stale_pages.py", "read_record_stamp"): "reads the page stamp from RECORD_REF; the callers item moves it",
     ("skills/waiting-page/stale_pages.py", "turn_line"): "stats the ref file RECORD_REF names, among the files it watches, to know whether the page-version check must rerun; the callers item moves it",
@@ -2188,7 +2185,7 @@ class StepReadersOneHome(unittest.TestCase):
     def test_no_read_of_a_step_or_ruled_store_folder_outside_kept(self):
         hits, unread = scan(live_sources())
         self.assertEqual(unread, [], "scope: these files do not parse, so the scan cannot read them: " + ", ".join(unread))
-        self.assertIn(("skills/roadmap/build.py", "added_at"), hits, "scope: the scan did not reach skills/roadmap/build.py, which reads the step folder in added_at")
+        self.assertIn(("skills/waiting-page/stale_pages.py", "read_record_stamp"), hits, "scope: the scan did not reach skills/waiting-page/stale_pages.py, which reads the page stamp in read_record_stamp")
         stray = ["%s::%s line %d" % (rel, function, min(line for line, _ in lines))
                  for (rel, function), lines in sorted(hits.items()) if (rel, function) not in KEPT]
         self.assertEqual(stray, [], "a read of a step or ruled-store folder in code, outside KEPT: " + ", ".join(stray))
