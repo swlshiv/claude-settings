@@ -1,0 +1,12 @@
+{
+ "id": "quiet-child-reports-gaps-dec21",
+ "title": "Four open gaps and one fail-open note from the quiet child reports build",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-21T14:19:07-06:00",
+ "why": "Lane quiet-child-reports (local_f96f116c), 14:18 CST Dec 21, relayed; PRs 5183, 5209 and 5210 are merged (GitHub REST read by triage earlier today). The gaps are the lane's report, not checked by triage. (1) lint/report_guard.py RELAY_BROKEN_RE matches negated words, so 'Nothing for you to do: no failures.' is refused as broken (false alarm, fails safe). (2) quiet_mark_problem lets a marked reply that asks without a '?' pass ('tell me which cap to use'), so the parent's hook drops a request for a decision. (3) hooks/start_check.py quiet_note_reason: its reminder and event regexes are quadratic on thousands of unclosed '<system-reminder>' openers (0.75 s at 2,000, 12 s at 8,000), only on a crafted prompt. (4) lint/report_guard.py mark_turn_landed reads the closing reply from records[:-1]; a transcript that ends with a non-reply record could hide a commit before a plain peer reply (a reviewer probe, unmeasured in real transcripts). Also: a new app block that rides in a side-session note prompt (like the Auto-fix block, fixed in 5210) lets the note through until it is added to SIDE_NOTE_APP_LEADS in hooks/shared_names.py; the hook fails open, so no report is lost. Records: docs/decisions/start-checks-after-call.md, section 'Quiet child reports'.",
+ "note": "Unclaimed. Gap 2 can lose a request for a decision, so it ranks first.",
+ "source": "lane quiet-child-reports message to triage, 14:18 CST Dec 21"
+}
