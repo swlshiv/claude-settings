@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 8853d08a8d33a6b7b3876e75a337f7acfa33290a
+Built from commit a74c61b8cf7d72de95fbbb90b8a08eadcbddb5c4
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -634,7 +634,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `install-sh-retries-every-error` | mv_retry retries any mv error. | [`docs/debts/install-sh-retries-every-error.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-sh-retries-every-error.md) |
 | `install-src-fixed-tmp-names` | `hooks/test_install_src.sh` sends the stderr of ten cases to fixed files under /tmp, then reads each file's size and removes the file. | [`docs/debts/install-src-fixed-tmp-names.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-src-fixed-tmp-names.md) |
 | `install-waits-for-merge` | `merge/install_from_main.sh` read main at 20:48:11Z. | [`docs/debts/install-waits-for-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-waits-for-merge.md) |
-| `install-worktree-check-gaps` | Two refusal shapes have no test. | [`docs/debts/install-worktree-check-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-worktree-check-gaps.md) |
 | `install-writes-in-place` | CLAUDE.md pointer, settings.json, skills folder, log and marker are written in place; non-guard hooks import guard modules with no reload. | [`docs/debts/install-writes-in-place.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-writes-in-place.md) |
 | `intercom-resume-gets-message` | An unfiltered `/intercom` message reaches a conversation that was resumed in a process that loaded at or before the due time. | [`docs/debts/intercom-resume-gets-message.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/intercom-resume-gets-message.md) |
 | `ios-template-timeout-minutes` | Decision `hang-stop` removed every time cap from CI. | [`docs/debts/ios-template-timeout-minutes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ios-template-timeout-minutes.md) |
