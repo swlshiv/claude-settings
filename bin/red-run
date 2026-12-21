@@ -119,6 +119,12 @@ def main(argv, state):
         if op[0] == "add" and not os.path.exists(os.path.join(top, rel)):
             raise BadCall("--add: %s is not in this checkout" % op[1])
         prepared.append((op[0], rel) + op[2:])
+    links = [os.path.normpath(op[1]) for op in prepared if op[0] == "link"]
+    for op in prepared:  # in either argument order: a write under a link would reach the caller's real folder
+        if op[0] in ("add", "replace"):
+            for link in links:
+                if os.path.normpath(op[1]) == link or os.path.normpath(op[1]).startswith(link + os.sep):
+                    raise BadCall("--%s: %s is at or under the --link %s, so it would write through the link" % (op[0], op[1].replace(os.sep, "/"), link.replace(os.sep, "/")))
     state["folder"] = folder = _test_temp.run_folder()
     error = export_tree(top, sha, folder)
     if error:
@@ -133,9 +139,9 @@ def main(argv, state):
             if os.path.lexists(dest):
                 raise BadCall("--link: %s is already in the copy" % op[1])
             os.makedirs(os.path.dirname(dest), exist_ok=True)
+            state.setdefault("links", []).append(dest)  # recorded before the link is made: a TERM between the two still ends in unlink_dir, which passes on a path that is not there
             try:
                 link_dir(op[2], dest)
-                state.setdefault("links", []).append(dest)  # recorded at once: the end of the run removes each link before the copy
             except OSError as exc:
                 raise BadCall("--link: cannot link %s: %s" % (op[1], exc))
         elif op[0] == "add":
