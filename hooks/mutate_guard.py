@@ -5360,6 +5360,18 @@ def _profile_of(item: str, root: str, cache: dict):
 
 
 SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the scope lists that name every file; the suites that read it see each added file but an added docs/*.md
+# The data hop (`_data_readers`): a changed path that is not .py, not under docs/, also picks the suites of each module that names it.
+# `--report-unmapped` may call a data file of these types mapped, so ci-scope.sh narrows the run. Every other non-.py path stays
+# unmapped: a shell, JavaScript, PowerShell or workflow file is code that no Python scan follows (decision push-skip-on-proven-tree).
+DATA_SUFFIXES = (".json", ".jsonl", ".toml", ".csv", ".txt")
+# The files in other languages that can read a data file. Any one that names its basename leaves the path unmapped.
+NAMER_SUFFIXES = (".sh", ".mjs", ".js", ".cjs", ".ts", ".ps1", ".yml", ".yaml")
+# README.md and the records ci-scope.sh's unmapped arm names. The script's own arm is the authority: it runs every suite for them
+# before the selector runs.
+UNMAPPED_ALWAYS = ("README.md", "docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md",
+                   "docs/decisions/standing-merge-grant.md", "docs/decisions/auto-mode-owner-acts.md",
+                   "docs/debts/windows-merge-dead-pid-trees.md")
+UNMAPPED_EXIT = 4  # `--lint-suites BASE --report-unmapped`: some changed path cannot be proven, after the picks print
 # The suites that read every path, whatever the diff picks: a queue run adds them to the list. ci-scope.sh reads this literal by ast
 # (its wrapper unions it into the padded list), so it stays one plain tuple of strings. lint/test_ci_scope.py WholeTreeCensus keeps it
 # equal to the suites that list the repository's own files, so a suite that reads a folder no import reaches is named here.
@@ -5389,6 +5401,64 @@ WHOLE_TREE_SUITES = (
     "skills/ios-apps/tests/test_new_app.py", "skills/project-ops/tests/test_brief_from_step.py",
     "skills/project-ops/tests/test_scaffold.py",
 )
+
+
+def _literal_names(item: str, root: str, cache: dict) -> frozenset:
+    """The basenames of every string constant in the tracked `.py` file `item`, parsed once into `cache`. A file that cannot be
+    read or parsed names nothing."""
+    key = ("literals", item)
+    if key not in cache:
+        try:
+            with open(os.path.join(root, item), encoding="utf-8") as handle:
+                tree = ast.parse(handle.read())
+        except (OSError, SyntaxError, ValueError):
+            tree = ast.parse("")
+        cache[key] = frozenset(posixpath.basename(node.value) for node in ast.walk(tree)
+                               if isinstance(node, ast.Constant) and isinstance(node.value, str))
+    return cache[key]
+
+
+def _data_readers(data, tracked, root: str, cache: dict) -> list:
+    """The tracked non-test `.py` modules that name the basename of one of `data` in a string literal, sorted: the one hop from a
+    data file to the module that reads it. A name built at run time has no literal and matches nothing."""
+    names = {posixpath.basename(path) for path in data}
+    return sorted(item for item in tracked if item.endswith(".py") and not os.path.basename(item).startswith("test_")
+                  and names & _literal_names(item, root, cache))
+
+
+def _named_in_another_language(path: str, tracked, root: str, cache: dict) -> bool:
+    """Whether a tracked file in another language (NAMER_SUFFIXES or under bin/) holds the basename of `path`. A file that cannot
+    be read counts as naming it: it proves nothing."""
+    needle = posixpath.basename(path)
+    for item in tracked:
+        if item == path or not (item.endswith(NAMER_SUFFIXES) or item.startswith("bin/") or "/bin/" in item):
+            continue
+        key = ("text", item)
+        if key not in cache:
+            try:
+                with open(os.path.join(root, item), encoding="utf-8", errors="replace") as handle:
+                    cache[key] = handle.read()
+            except OSError:
+                cache[key] = None
+        if cache[key] is None or needle in cache[key]:
+            return True
+    return False
+
+
+def unmapped_paths(changed, tracked, root: str, cache: dict) -> list:
+    """The paths of `changed` that only every suite covers. A `.py` path and a `.md` under docs/ are mapped. A data file
+    (DATA_SUFFIXES) is mapped when a module names it (`_data_readers`) and no file of another language does. Every other path,
+    and each path of UNMAPPED_ALWAYS, is unmapped."""
+    out = []
+    for path in changed:
+        if path not in UNMAPPED_ALWAYS:
+            if path.endswith(".py") or (path.startswith("docs/") and path.endswith(".md")):
+                continue
+            if path.endswith(DATA_SUFFIXES) and _data_readers([path], tracked, root, cache) \
+                    and not _named_in_another_language(path, tracked, root, cache):
+                continue
+        out.append(path)
+    return out
 
 
 def scope_readers(tracked, root: str, cache: dict) -> set:
@@ -5469,7 +5539,7 @@ def _family_suite(item: str, path: str, by_stem: dict, profile_of) -> bool:
     return False
 
 
-def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
+def reading_suites(paths, tracked, chain: bool, root: str, cache: dict, hop: bool = False) -> set:
     """The tracked `test_*.py` suites that test any of `paths`. Per path: each one beside it (`test_<stem>.py`,
     `test_<stem>_*.py`), whether or not it parses, and each one whose profile (`_load_profile`) reads it. A suite loads a
     `.py` path when it imports or loads the path's module. It reads a path when a read basename is the path's basename, or
@@ -5562,6 +5632,13 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
                     or (extension == ".py" and stem in reached_stems.get(item, ())) \
                     or (extension == ".py" and _family_suite(item, path, by_stem, profile_of)):
                 names.add(item)
+    if hop:
+        # The data hop: each module that names a changed data file is scanned as if it changed. A suite that reads the file
+        # itself is picked above.
+        readers = _data_readers([path for path in paths if not path.endswith(".py") and not path.startswith("docs/")],
+                                tracked, root, cache)
+        if readers:
+            names |= reading_suites(readers, tracked, chain, root, cache)
     return names
 
 
@@ -5631,10 +5708,10 @@ def reached_test_classes(src: str, changed_lines: set) -> set:
             if name in classes and derives_testcase(name) and has_test_method(name)}
 
 
-def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=None) -> set:
+def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=None, hop: bool = False) -> set:
     """The suites that test any of `paths`. A listed file (REPORT_TARGETS) adds its listed suites; with `union` False it gets
     those only and no scan. Each other path gets the scan of `reading_suites`, with `chain` as that function takes it. `cache`
-    (optional) is the profile cache a caller shares with `scope_readers`."""
+    (optional) is the profile cache a caller shares with `scope_readers`, and `hop` is as `reading_suites` takes it."""
     listed = dict(REPORT_TARGETS)
     names = set()
     scan = [path for path in paths if union or path not in listed]
@@ -5642,7 +5719,7 @@ def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=Non
         if path in listed:
             names.update(listed[path])
     if scan:
-        names |= reading_suites(scan, tracked, chain, os.curdir, {} if cache is None else cache)
+        names |= reading_suites(scan, tracked, chain, os.curdir, {} if cache is None else cache, hop)
     return names
 
 
@@ -5673,6 +5750,19 @@ def _guard_section_sources(tracked) -> list:
         except (OSError, ValueError):
             continue
     return sources
+
+
+def _guard_family_names(module: str, found: set) -> set:
+    """`found`, the suites a change to `module` picks, with the guard families of GUARD_MODULE_FAMILIES applied. The whole
+    `hooks/test_guard.py` loads every guard module and takes minutes per mutant, so only the module's families run, and each suite
+    of GUARD_MODULE_DROPPED_SUITES for it is dropped. A module with no row keeps `found`."""
+    if module not in GUARD_MODULE_FAMILIES:
+        return found
+    found = set(found)
+    found.discard("hooks/test_guard.py")
+    found.update("hooks/test_guard.py::%s" % family for family in GUARD_MODULE_FAMILIES[module])
+    found.difference_update(GUARD_MODULE_DROPPED_SUITES.get(module, ()))
+    return found
 
 
 def tests_for_main(argv) -> int:
@@ -5707,11 +5797,11 @@ def tests_for_main(argv) -> int:
         if extension == ".py" and path not in GUARD_MODULE_FAMILIES \
                 and any(_loads_module(source, name) for source in _guard_section_sources(tracked) for name in stems):
             names.add("hooks/test_guard.py")
-        if path in GUARD_MODULE_FAMILIES:
-            # The whole `hooks/test_guard.py` loads every guard module and takes minutes per mutant, so only its families run.
-            names.discard("hooks/test_guard.py")
-            names.update("hooks/test_guard.py::%s" % family for family in GUARD_MODULE_FAMILIES[path])
-            names.difference_update(GUARD_MODULE_DROPPED_SUITES.get(path, ()))
+        names = _guard_family_names(path, names)
+        if extension != ".py" and not path.startswith("docs/"):
+            # The data hop: what a change to each module that names the file picks, with that module's guard families.
+            for module in _data_readers([path], tracked, os.curdir, cache):
+                names |= _guard_family_names(module, reading_suites([module], tracked, False, os.curdir, cache))
     for name in sorted(names):
         print(name)
     return 0
@@ -5722,12 +5812,16 @@ def lint_suites_main(argv) -> int:
     one selector `bin/ci-job --lint` asks for the CI steps with a suite it runs. Unlike `--tests-for`, a listed file also gets
     the suites its scan finds, and a suite also gets a `.py` file that a module it loads imports (`chain`). A file the diff
     adds (status A) also picks each suite that reads the scope script (`scope_readers`), except an added `.md` under `docs/`,
-    which is new and so is none of the five records the script names. Exit 2 with one
+    which is new and so is none of the five records the script names. A changed data file also picks the suites of each
+    module that names it (the data hop). With `--report-unmapped` it exits UNMAPPED_EXIT, after the picks, when a changed path is
+    unmapped (`unmapped_paths`). Exit 2 with one
     `ERROR` line when the diff or the file list cannot be read. Cost: one `git diff`, then, when the diff holds a file, one
     `git ls-files` and one parse of each tracked `test_*.py` and of each module they reach, once for the whole diff."""
     import argparse
     parser = argparse.ArgumentParser(prog="mutate_guard.py --lint-suites")
     parser.add_argument("--lint-suites", required=True, metavar="BASE", help="a ref the diff BASE...HEAD starts from")
+    parser.add_argument("--report-unmapped", action="store_true",
+                        help="exit %d, after the picks print, when a changed path is unmapped" % UNMAPPED_EXIT)
     args = parser.parse_args(argv)
     done = _nowindow.run(["git", "diff", "--name-status", "--no-renames", "-z", args.lint_suites + "...HEAD"],
                          capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL)
@@ -5745,7 +5839,7 @@ def lint_suites_main(argv) -> int:
             print("ERROR %s" % reason)
             return 2
     cache = {}  # one profile of each tracked file for both selectors
-    names = suites_for_paths(changed, tracked, union=True, chain=True, cache=cache)
+    names = suites_for_paths(changed, tracked, union=True, chain=True, cache=cache, hop=True)
     if any(not (path.startswith("docs/") and path.endswith(".md")) for path in added):
         # An added file changes the scope lists the script holds, so each suite that reads the script is picked (scope_readers).
         # An added `.md` under docs/ is new, so it is none of the five records that ci-scope.sh's case arm names as unmapped, and that
@@ -5757,6 +5851,8 @@ def lint_suites_main(argv) -> int:
                  and os.path.basename(item).startswith("test_") and item.endswith(".py"))
     for name in sorted(names):
         print(name)
+    if args.report_unmapped and unmapped_paths(changed, tracked, os.curdir, cache):
+        return UNMAPPED_EXIT
     return 0
 
 
