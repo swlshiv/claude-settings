@@ -2275,7 +2275,8 @@ class RestatedModelRow(unittest.TestCase):
         self.assertNotIn(path + ":", out, "%s is named though it is exempt: %r" % (path, out))
 
     def test_a_range_with_no_hit_exits_0(self):
-        root, sha = self.repo({}, {"docs/a.md": "- the reviewer reads the diff\n"}, ())
+        # Four words between the role and the model word are one past the window.
+        root, sha = self.repo({}, {"docs/a.md": "- the reviewer reads the diff\n- the reviewer is never run on sonnet\n"}, ())
         os.remove(os.path.join(root, self.CANARY))
         self.git(root, "add", "-A")
         self.git(root, "commit", "-q", "-m", "drop the canary")
@@ -2295,16 +2296,28 @@ class RestatedModelRow(unittest.TestCase):
 
     def test_the_home_agents_tests_notes_and_debts_are_exempt(self):
         for path in ("docs/decisions/agent-model-cap.md", "agents/x.md", "lint/test_y.py", "docs/notes/y.md", "docs/debts/y.md",
-                     "docs/debts/notes.md"):
+                     "docs/debts/notes.md", "skills/x/SKILL.md", "settings.json"):
             with self.subTest(path):
                 self.assert_green({path: "intro\n" + self.HIT}, path)
+        # A phrase on the exception list excuses its own file only.
+        line = "on the owner's own login with model Haiku round 1\n"
+        self.assert_green({".claude/CLAUDE.md": line}, ".claude/CLAUDE.md")
+        self.assert_red({"docs/a.md": "intro\n" + line}, "docs/a.md", 2)
 
     def test_a_marker_with_a_reason_excuses_the_line(self):
-        self.assert_green({"docs/a.md": "- reviewer on sonnet model-row-ok: a snapshot of the row\n"}, "docs/a.md")
+        self.assert_green({"docs/a.md": "- reviewer on sonnet model-row-ok: a snapshot of the row\n"
+                                        "- reviewer on sonnet <!-- model-row-ok: a snapshot -->\n"}, "docs/a.md")
 
     def test_a_marker_with_no_reason_does_not(self):
         self.assert_red({"docs/a.md": "intro\n- reviewer on sonnet model-row-ok:\n"}, "docs/a.md", 2)
         self.assert_red({"docs/b.md": "intro\n- reviewer on sonnet model-row-ok:   \n"}, "docs/b.md", 2)
+        # A comment closer or a table pipe after the marker is no reason.
+        for label, text in (("html closer", "- reviewer on sonnet <!-- model-row-ok: -->\n"),
+                            ("last table cell", "| reviewer | sonnet | model-row-ok: |\n"),
+                            ("middle table cell", "| reviewer | sonnet | model-row-ok: | medium |\n"),
+                            ("block comment closer", "/* reviewer sonnet model-row-ok: */\n")):
+            with self.subTest(label):
+                self.assert_red({"docs/c.md": "intro\n" + text}, "docs/c.md", 2)
 
     def test_a_moved_line_is_not_added(self):
         base = {"docs/a.md": "x\n" + self.HIT + "y\n"}
@@ -2348,6 +2361,19 @@ class RestatedModelRow(unittest.TestCase):
         code, out = self.run_check(root, "--base", "no-such-ref")
         self.assertEqual(code, 2, "an unreadable base exits %r, not 2: %r" % (code, out))
         self.assertIn("unknown", out)
+        # An added file with no readable lines is unknown too. No canary here: a red line would win over exit 2.
+        for label, data, tracked in (("not utf-8", b"reviewer on sonnet \xff\n", True), ("binary", b"reviewer on sonnet\0\n", True),
+                                     ("untracked", b"reviewer on sonnet\n", False)):
+            with self.subTest(label):
+                root, sha = self.repo({}, {})
+                os.remove(os.path.join(root, self.CANARY))
+                with open(os.path.join(root, "docs", "u.md"), "wb") as handle:
+                    handle.write(data)
+                self.git(root, "add", "-A", *([] if tracked else [":!docs/u.md"]))
+                self.git(root, "commit", "-q", "-m", "unreadable")
+                code, out = self.run_check(root, "--base", sha)
+                self.assertEqual(code, 2, "a file that cannot be read exits %r, not 2: %r" % (code, out))
+                self.assertIn("unknown: docs/u.md: ", out)
 
 
 def tearDownModule():
