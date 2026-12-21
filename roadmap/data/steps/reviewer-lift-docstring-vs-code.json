@@ -1,0 +1,12 @@
+{
+ "id": "reviewer-lift-docstring-vs-code",
+ "title": "The reviewer_lift_models docstring and its code disagree on a first-round brief under an owner model hold",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-21T00:49:06-06:00",
+ "why": "Triage read origin/main at 00:5x CST Dec 21: the docstring of reviewer_lift_models in hooks/guard_agent_spawn.py (line 652) says a model hold exempts a later round or a fix verifier, 'never a first-round brief'. Lane spawn-model-pick reports the code lets a reviewer on sonnet with a 'Round 1 of 3.' line through a role-less haiku hold via reviewer_round_models; that behaviour is its report, not checked. PR 4851 pins the current behaviour with mutant row 311 and a case in tests/guard/s43720-owner-model-word.py and does not change it. Open question: should a first-round brief be exempt from an owner hold? If yes, change the code; if no, change the docstring. It is a guard-behaviour question for the owner or a later lane.",
+ "note": "Unclaimed. Not asked of the owner yet; the Coordinator may assign a lane or ask for a pick. Lane relay 00:48 CST Dec 21.",
+ "source": "lane spawn-model-pick message to triage, 00:48 CST Dec 21"
+}
