@@ -27,8 +27,9 @@ Interface the hook must match:
 - A model answer {"ok": false, "reason": R} refuses through guard_core.refuse(): a PreToolUse deny
   that holds R and the override line, and one guard.log deny line. An override lifts it: one stdout line
   that names the lifted rule (tests/lift_line.py names_lift), and no deny.
-- Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus.
-  Every other refusal is liftable.
+- Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus. Every other refusal is
+  liftable: an Explore whose brief's first non-blank line carries the Audit: marker on opus is refused, and his override or
+  his words that hold opus for it lift that refusal (decision agent-model-cap, the owner's model word).
 - The Explore remedy: the spawn prompt's fix clause and the Agent fallback reason name the audit marker,
   EXPLORE_AUDIT_MARKER in hooks/guard.py, read at test time and never copied here.
 - Any model error, or malformed input, fails open: no deny, exit 0, one stderr line.
@@ -421,7 +422,16 @@ def write_pass(cfg, session, grant):
     override._write_override(session, path, kind, datetime.fromisoformat(until), *rule)
 
 
-def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None, hook=None):
+def write_held_model(cfg, session, model, role=None):
+    """A held model his typed words name (decision agent-model-cap, The owner's model word): the file override._write_opus
+    writes, in the Opus folder. Its typed time is FUTURE, so the hold is live for every run; no log line is written."""
+    folder = os.path.join(cfg, "state", "override", "opus")
+    os.makedirs(folder, exist_ok=True)
+    override._write_opus(session, os.path.join(folder, session + ".json"), datetime.fromisoformat(FUTURE), (1, "h"), role,
+                         "use %s for the audit" % model, model, log=False)
+
+
+def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None, hook=None, held=None):
     RUNS[0] += 1
     base = os.path.join(ROOT, "run-%03d" % RUNS[0])
     cfg = os.path.join(base, "config")
@@ -431,6 +441,8 @@ def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None, hook=None):
         f.write(STUB_SITE)
     if pass_ is not None:  # (session id, override file body): what the owner's prompt would write
         write_pass(cfg, *pass_)
+    if held is not None:  # (session id, model, role): a held model his typed words name, as write_held_model writes it
+        write_held_model(cfg, *held)
     env = {k: v for k, v in os.environ.items() if not k.startswith("CJ_")}
     env.update({"CLAUDE_CONFIG_DIR": cfg, "PYTHONPATH": STUB_DIR, "CJ_LOADED_DIR": base,
                 "CJ_RECORD": os.path.join(base, "calls.jsonl"), "CJ_ANSWER": answer,
@@ -808,10 +820,33 @@ def case_explore_row_is_vetoed():
               r.reason()[-160:])
         check("explore: an audit Explore on %s gets one model call, the one the veto then refuses" % label,
               len(r.calls) == 1, detail(r))
-    # Not vetoed: the model's deny of an order on an Explore spawn on sonnet or opus, and on a builder with no model field.
-    # A spawn on any of these with no order makes no call, so the model's deny of an order is the only thing to lift.
+    # An Explore whose brief's first non-blank line carries the Audit: marker is Sonnet only, so its Opus spawn is refused
+    # (decision agent-model-cap, owner typed 22:29 CST Dec 13, 2026: "just keep it to sonnet, i can always raise it just by
+    # asking anyways rihgt"). His override, or his typed words that hold opus for it, lift that refusal: it is no veto.
+    audit = "Audit: " + PAGE_ORDER
+    r = run_hook(spawn_input("Explore", model="opus", brief=audit), answer=FLAG)
+    d = r.deny() or {}
+    check("explore: an Audit: Explore on opus with no words of his and no override stays denied",
+          r.code == 0 and d.get("permissionDecision") == "deny" and "\toverride\t" not in r.log, detail(r))
+    check("explore: that refusal does not carry the no-override line, since his words or an override lift it",
+          bool(constant) and constant.strip() not in r.reason(), r.reason()[-160:])
+    check("explore: an Audit: Explore on opus with no words of his gets one model call, the one the judge then refuses",
+          len(r.calls) == 1, detail(r))
+    r = run_hook(spawn_input("Explore", model="opus", brief=audit), answer=FLAG, pass_=(SID_A, TIMED))
+    check("explore: an Audit: Explore on opus under his timed override is lifted, with no deny",
+          r.code == 0 and lift_line.names_lift(r.out.strip(), "spawn-judge") and lifted_log(r, "spawn-judge"), detail(r))
+    # A held model lifts no judge refusal: the page-order refusal of an Audit: Explore on opus stays, and the spawn judge names it.
+    r = run_hook(spawn_input("Explore", model="opus", brief=audit), answer=FLAG, held=(SID_A, "opus", "explore"))
+    d = r.deny() or {}
+    check("explore: an Audit: Explore on opus that his words hold on opus for Explore stays denied by the page-order refusal",
+          r.code == 0 and d.get("permissionDecision") == "deny" and r.reason().startswith("spawn-judge")
+          and "\toverride\t" not in r.log, detail(r))
+    # Not vetoed: the model's deny of an order on an Explore spawn on sonnet or opus (with no Audit: marker), an Audit:
+    # Explore on sonnet, and a builder with no model field. A spawn on any of these with no order makes no call, so the
+    # model's deny of an order is the only thing to lift.
     for label, inp in (("an Explore spawn on sonnet", spawn_input("Explore", model="sonnet", brief=PAGE_ORDER)),
                        ("an Explore spawn on opus", spawn_input("Explore", model="opus", brief=PAGE_ORDER)),
+                       ("an Audit: Explore spawn on sonnet", spawn_input("Explore", model="sonnet", brief=audit)),
                        ("a builder spawn with no model field", spawn_input("builder", model=None, brief=PAGE_ORDER))):
         r = run_hook(inp, answer=FLAG, pass_=(SID_A, TIMED))
         check("explore: %s is not vetoed, a timed override lifts it" % label,

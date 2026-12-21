@@ -215,14 +215,13 @@ HOLD_END_REPORT = "report"  # a hold's `end` value: it ends at the session's nex
 SCOPE_CONTEXT_PROMPTS, SCOPE_CONTEXT_CHARS = 10, 2000  # the newest earlier prompts the scope read sees, and the cut of each
 OPUS_RULE = "agent-model-cap"  # the one rule a held model lifts, and only its spawn refusal
 # The roles an Opus spawn can ask for: the agents/ roles and the built-in ones, less Plan, which runs Opus by standing
-# grant (OPUS_STANDING_ROLES in hooks/guard_agent_spawn.py). Explore is not in it: an Explore on Opus with no Audit: marker is
+# grant (OPUS_STANDING_ROLES in hooks/guard_agent_spawn.py). Explore is not in it: an Explore on Opus is
 # refused, and a model ask for explorers (MODEL_ROLES) or `override` lifts it (decision agent-model-cap).
 OPUS_ROLES = ("builder", "reviewer", "test-author", "record-writer", "claude-code-guide",
               "general-purpose", "claude", "design-reviewer")
 # The roles a plain ask or its scope read can name: OPUS_ROLES less `claude`, which in prose addresses the assistant.
 ASK_ROLES = tuple(role for role in OPUS_ROLES if role != "claude")
-# The roles a model ask can name: ASK_ROLES and Explore, which has no Opus form of its own (an Explore on Opus is the
-# audit marker's business). A word names a role by its own name, its plural, or `explorer(s)`.
+# The roles a model ask can name: ASK_ROLES and Explore. A word names a role by its own name, its plural, or `explorer(s)`.
 MODEL_ROLES = ASK_ROLES + ("Explore",)
 ABOVE_SONNET = tuple(family for family in MODEL_FAMILIES if family not in ("haiku", "sonnet"))  # the models that need his typed grant
 MODEL_ROLE_WORDS = {word: role for role in MODEL_ROLES for word in (role.lower(), role.lower() + "s")}
@@ -1587,7 +1586,7 @@ def _read_hold(path):
         roles = role if isinstance(role, list) else [role]  # null, one role, or a list of roles
         if (data["kind"] != "opus" or until.tzinfo is None or (isinstance(role, list) and not role)
                 or (model != "opus" and model not in MODEL_FAMILIES) or data.get("end") not in (None, HOLD_END_REPORT)
-                or any(r is not None and (not isinstance(r, str) or (model == "opus" and opus_role(r) != r and r != "Explore"))
+                or any(r is not None and (not isinstance(r, str) or (model == "opus" and opus_role(r) != r and r.lower() != "explore"))
                        for r in roles)):
             return OPUS_UNREAD
     except FileNotFoundError:

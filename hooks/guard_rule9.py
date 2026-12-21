@@ -147,7 +147,7 @@ LANE_TITLE_REASON = (
 # A repo tag with no origin to compare to: the full form, one owner and one name.
 FULL_REPO_TAG = re.compile(r"[^/\s]+/[^/\s]+")
 # The one list of roles that may run Haiku. lint/check_agent_models.py reads it from here.
-HAIKU_ROLES = ("Explore", "claude-code-guide", "test-author", "reviewer", "record-writer")
+HAIKU_ROLES = ("Explore", "record-writer")
 MODEL_FLOOR_REASON = (
     "Sonnet is the floor for this role. Start the agent or session with model sonnet, "
     "or name no model and let the default apply."

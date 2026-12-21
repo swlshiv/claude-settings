@@ -65,7 +65,7 @@ def brief_markers(brief) -> list:
 def step_up_hit(tool: str, tool_input) -> str:
     """The step-up reason for a spawn whose marker and model disagree, or "". Only a line
     that starts with the marker, or the brief's first line, counts. An Agent or Task call with no model comes here filled (spawn_fill); a call
-    left with none runs the reviewer's frontmatter haiku, so it is refused on a later-round or fix-verifier brief. A reviewer on either that names Opus
+    left with none is refused on a later-round or fix-verifier brief, and on a first-round brief is left to the role model check (role_model_one). A reviewer on either that names Opus
     passes here and is refused by the Opus ceiling (opus_spawn_hit), so the reason names Sonnet only (decision agent-model-cap)."""
     if tool in SPAWN_TOOLS and isinstance(tool_input.get("prompt"), str):
         return step_up_reason(tool_input["prompt"], tool_input.get("subagent_type"), tool_input.get("model"),
@@ -132,9 +132,8 @@ def step_up_reason(prompt: str, role, model, rounds=None, agent_call=False) -> s
                     + step_up_remedy(agent_call, spelled, prompt, want))
     if role == "reviewer" and not fix_verifier_or_later_round(prompt):
         want = role_round_model(rounds, role, "1")
-        # A blank model runs the reviewer's role row (its agent file pins haiku), so it is below only a row above haiku.
-        if want and ((not model and ROLE_MODEL_RANK.index(want) > 0)
-                     or (named is not None and named < ROLE_MODEL_RANK.index(want))):
+        # A blank model runs the reviewer's role row, which the role model check judges (agent-role-model), so only a named model can be below.
+        if want and named is not None and named < ROLE_MODEL_RANK.index(want):
             return "Reviewer round 1 runs on %s." % want.capitalize() + step_up_remedy(agent_call, spelled, prompt, want)
     return ""
 
@@ -167,8 +166,10 @@ NO_EFFORT_CELL = re.compile(r"\W*(?:model default|session default|none set|defau
 # A reviewer brief whose round has a round row above the reviewer's row (a `Round N of 3` marker, a
 # fix verifier brief) may run on that row's model: role_round_table reads the rows, and ROLE_ROUND_FALLBACK stands in for any row the
 # record does not hold. A reviewer whose brief's first non-blank line starts with FIX_CHECK_MARKER (a fix verifier) runs its fix verifier row.
-# An Explore may run Sonnet, above its Haiku row, or Opus (opus_spawn_hit), only when its brief's first non-blank line carries
-# EXPLORE_AUDIT_MARKER (decision agent-model-cap). Case-sensitive, so lowercase prose does not count. It counts on the first line, with anything ahead of it, as BRIEF_MARKERS says; marker_hits reads it.
+# Today every reviewer round row is Sonnet, so none sits above the reviewer's row and no marker lifts a reviewer.
+# An Explore may run Sonnet, above its Haiku row, only when its brief's first non-blank line carries
+# EXPLORE_AUDIT_MARKER (decision agent-model-cap). An Explore on Opus is refused with or without it (opus_spawn_hit) and lifted by his held model or `override`.
+# Case-sensitive, so lowercase prose does not count. It counts on the first line, with anything ahead of it, as BRIEF_MARKERS says; marker_hits reads it.
 from shared_names import EXPLORE_AUDIT_MARKER, FIX_CHECK_MARKER  # noqa: E402  the one home, shared with the spawn judge (hooks/call_judge.py)
 EXPLORE_ROLE = "Explore"
 ROLE_REVIEWER_FREE_ROUNDS = ("2", "3")  # the rounds of ROLE_ROUND_FALLBACK's reviewer rows, one home for the default
@@ -553,8 +554,8 @@ def role_name(table, subagent_type) -> str:
 
 
 # A Workflow spawn whose brief the scan could not read carries BRIEF_UNREAD. The role-model refusal (role_model_one) and the
-# Opus-ceiling refusal for a role other than builder add BRIEF_LITERAL_REMEDY: no builder marker grants Opus, so a readable
-# brief would not lift a builder's Opus refusal. The remedy stays lowercase mid-sentence, so both refusals carry the same words.
+# Opus-ceiling refusal for a role other than builder or Explore add BRIEF_LITERAL_REMEDY: no marker grants a builder or an
+# Explore Opus (an Audit: marker lifts an Explore only to Sonnet), so a readable brief would not lift their Opus refusal. The remedy stays lowercase mid-sentence, so both refusals carry the same words.
 BRIEF_UNREAD = "brief_unread"
 WORKFLOW_NO_MODEL = "workflow_no_model"   # set on a spawn_inputs yield for a Workflow call with a literal agentType and no model key
 WORKFLOW_ROLELESS = "workflow_roleless"   # also set on a yield with no agentType at all (only for a call judged under a model hold)
@@ -568,7 +569,7 @@ def spawn_inputs(tool: str, tool_input, roleless=False, loop_roles=False):
     (decision agent-model-cap). A call with a literal agentType, no `model` key and no spread yields too, with
     WORKFLOW_NO_MODEL set and an empty model: role_model_one refuses it when the role has a row and the Workflow default (ROLE_WORKFLOW_MODEL_ENV) is unset or not that row's model. A brief the scan cannot read (a variable, or a prompt key beside a spread) carries no
     marker and grants nothing, so the spawn is judged with an empty brief and BRIEF_UNREAD set, and its refusal names
-    BRIEF_LITERAL_REMEDY (but not a builder's Opus refusal), so the author can make the marker readable. A
+    BRIEF_LITERAL_REMEDY (but not a builder's or an Explore's Opus refusal), so the author can make the marker readable. A
     call whose model or agentType the scan cannot read is skipped, and so is one with no model and no literal
     agentType, or with a spread that may hold the model: a static read never guesses a role or a model. A shorthand or a spread with no literal agentType may set the role, so it is unread;
     a literal agentType beside a spread is read. With `loop_roles` (the Opus ceiling only), an agentType that is a bare name which a
@@ -778,8 +779,9 @@ def role_model_one(tool_input, hold=None, agent_call=False, granted=None):
                 extra = ROLE_EXPLORE_AUDIT_REMEDY % EXPLORE_AUDIT_MARKER
             if role == "reviewer":
                 free = reviewer_free_rounds(rounds, row)
-                extra = ROLE_REVIEWER_ROUND_REMEDY % (" or ".join(free), ", ".join("`Round %s of 3`" % n for n in free))
-                extra += ROLE_REVIEWER_FIX_CHECK_REMEDY % (FIX_CHECK_MARKER, " or ".join(free))  # glossary-ok: the line keeps its names; only the rounds came from the rows
+                if free:  # with no round row above the reviewer's row no marker lifts anything, so the refusal names none
+                    extra = ROLE_REVIEWER_ROUND_REMEDY % (" or ".join(free), ", ".join("`Round %s of 3`" % n for n in free))
+                    extra += ROLE_REVIEWER_FIX_CHECK_REMEDY % (FIX_CHECK_MARKER, " or ".join(free))  # glossary-ok: the line keeps its names; only the rounds came from the rows
             if tool_input.get(BRIEF_UNREAD):
                 extra += ", or " + BRIEF_LITERAL_REMEDY
             if role == "reviewer":
@@ -812,11 +814,8 @@ MODEL_SPAWN_HEAD = (
     "Rule (configuration): this spawn sets model %s, above its role's model. That model runs only on the owner's own "
     "typed words that name it for this spawn, or his `override`"
 )
-# Opus only: Plan, the designer, the refuter and the Audit: Explore are Opus grants, and none covers Fable.
-MODEL_SPAWN_STANDING = (
-    ", except Plan, the designer, the refuter and an Explore whose brief's first line carries the "
-    "`%s` marker"
-)
+# Opus only: Plan, the designer and the refuter are Opus grants, and none covers Fable. An audit Explore is Sonnet only.
+MODEL_SPAWN_STANDING = ", except Plan, the designer and the refuter"
 # The remedy ends the tail. The hook fills a model only for a role with a row in a readable record (hook_fill_model).
 MODEL_SPAWN_FILLED = "drop the model field and the spawn hook fills it (a Workflow agent() names it)"
 MODEL_SPAWN_UNFILLED = ("name a role with a row in the role table and drop the model field, since the hook sets a model only "
@@ -830,10 +829,10 @@ MODEL_SPAWN_TAIL = (
 
 def model_spawn_reason(model: str, role="", prompt=None) -> str:
     """The agent-model-cap refusal for a spawn on `model` (Opus or Fable), built from the parts above so the two share one
-    text. Only an Opus spawn names the standing grants and the Audit: marker; no standing grant lifts Fable. `role` is the
+    text. Only an Opus spawn names the standing grants; no standing grant lifts Fable. `role` is the
     spawn's subagent_type and `prompt` its brief: the remedy says the hook fills the model only when hook_fill_model returns
     one for them, so a role with no row (Planner), no role, or no readable record gets the unfilled remedy."""
-    standing = "" if "fable" in model.lower() else MODEL_SPAWN_STANDING % EXPLORE_AUDIT_MARKER
+    standing = "" if "fable" in model.lower() else MODEL_SPAWN_STANDING
     pointer = pointer_checkout()
     filled = hook_fill_model(pointer, role_model_table(pointer), role, prompt)
     remedy = MODEL_SPAWN_FILLED if filled else MODEL_SPAWN_UNFILLED
@@ -853,7 +852,7 @@ def opus_spawn_hit(tool: str, tool_input) -> tuple:
     """(model, role, brief_unread) of the first spawn in an Agent, Task or Workflow call that sets Opus with no standing grant,
     or sets Fable, else ("", "", False). `role` is the role the spawn names, "" for none. `brief_unread` is the spawn's BRIEF_UNREAD.
     A standing grant
-    is the role Plan, designer or refuter, or an Explore whose brief's first non-blank line carries EXPLORE_AUDIT_MARKER (decision agent-model-cap).
+    is the role Plan, designer or refuter (decision agent-model-cap).
     It is an Opus grant: a spawn on Fable has none (opus_without_grant). Any other spawn above its role's model is
     refused (decision agent-model-cap), a reviewer on Opus too. The one rule is the same for both models: the refusal is
     lifted by a held model on the spawn's own model, by a step grant whose words name it, or by an override
@@ -872,11 +871,7 @@ def opus_without_grant(tool_input) -> bool:
         return True
     if "opus" not in str(tool_input.get("model") or "").lower():
         return False
-    role, brief = tool_input.get("subagent_type"), tool_input.get("prompt")
+    role = tool_input.get("subagent_type")
     if role in OPUS_STANDING_ROLES:
-        return False
-    # Only the Explore grant reads the role through role_key, as role_model_check does; the other standing roles
-    # stay exact-case, as they were.
-    if role_key(role) == role_key(EXPLORE_ROLE) and ("audit", None) in marker_hits(brief):
         return False
     return True

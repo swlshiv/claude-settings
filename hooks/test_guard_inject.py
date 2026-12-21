@@ -150,10 +150,11 @@ def agent_pair(tool_id, prompt):
                 {"type": "tool_result", "tool_use_id": tool_id, "content": "done"}]})]
 
 
-# A role table with one row per role the cases spawn: the builder's sonnet and high, the reviewer's haiku and xhigh.
+# A role table with one row per role the cases spawn: the builder's sonnet and high, the reviewer's sonnet and medium, as the model
+# record's reviewer row names them. Haiku is below the reviewer's floor, so a haiku row would not fill.
 ROLE_TABLE = ("# Agent model cap\n\n| Point | Model | Effort |\n|---|---|---|\n"
               "| builder | sonnet | high |\n"
-              "| reviewer | haiku | xhigh |\n")
+              "| reviewer | sonnet | medium |\n")
 # The default model the owner's settings name for a spawn that names none. The role row must fill the model, not this.
 NO_DEFAULT_MODEL = "import os\nos.environ.pop('CLAUDE_CODE_SUBAGENT_MODEL', None)"
 BACKING = run_pair("toolu_run1", RUN_CMD, RUN_OUT)
@@ -788,7 +789,7 @@ def exempt_role_spawn_gets_no_rewrite_and_no_search():
         out, _ = c.run(payload, pre=NO_DEFAULT_MODEL)
         hook = hook_of(out)
         return expect(not denied(hook), "the exempt reviewer spawn is denied") \
-            + fill_only(hook, payload["tool_input"], {"model": "haiku", "effort": "xhigh"}) \
+            + fill_only(hook, payload["tool_input"], {"model": "sonnet", "effort": "medium"}) \
             + expect(c.starts() == [], "the exempt reviewer spawn started a search: %r" % c.starts())
 
 
