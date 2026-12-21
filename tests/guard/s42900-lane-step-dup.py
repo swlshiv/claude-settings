@@ -330,3 +330,7 @@ stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when no le
 stepdup_create("a create_session tagged cs-step:dup-step-a is refused when git names no origin for its checkout",
                "deny", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, carries=("could not be read from this checkout's origin",),
                lacks=("lease lift",), cwd=STEPDUP_FREE, env_path=STEPDUP_NOGIT_PATH)
+# Allowed, the green control beside that refusal: a checkout with no origin remote at all is no lease's repo, so the tag read
+# decides. git answers "no such remote" here, which is no unknown.
+stepdup_create("a create_session tagged cs-step:dup-step-a is allowed in a checkout with no origin remote, the whole read holds no carrier",
+               "allow", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, cwd=PUSHNOREMOTE, env_path=STEPDUP_LEASE_PATH)
