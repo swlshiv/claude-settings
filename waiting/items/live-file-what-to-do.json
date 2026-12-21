@@ -55,7 +55,10 @@
    "label": "Rebuild on read"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "What should happen to the live file that the merge report can no longer read?",
- "why": "The session's pick, checked by its refuter: the smallest change that ends the nag and keeps your tests."
+ "why": "The session's pick, checked by its refuter: the smallest change that ends the nag and keeps your tests.",
+ "closed": "2026-12-21T17:20:02-06:00",
+ "replied": "2026-12-21T17:20:02-06:00",
+ "reply": "Filed: you said \"Stop the line too\" in the live-file session's chat, after asking to pause it and fix it with the move off the Claude platform. The steps are paused and the after-merge read is being removed. Your words named no letter."
 }

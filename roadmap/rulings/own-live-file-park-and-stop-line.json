@@ -1,0 +1,12 @@
+{
+  "id": "own-live-file-park-and-stop-line",
+  "at": "2026-12-21T17:15:00-06:00",
+  "title": "The live file is parked until the page and messaging move off the Claude platform, and its merge-report line stops",
+  "ruling": "Owner, typed in the live-file session's chat (relayed by that session; triage did not read the chat). About 17:09 CST Dec 21: \"Is there a way to pause it for now and fix it later? I imagine it's best to fix as part of the plan of moving pages and messaging off claude platform\". At 17:15 CST, to \"park it, or park it and stop the line too?\": \"Stop the line too\". So the steps on the live file are paused, to be fixed with step page-moves-off-artifacts, and the after-merge automatic read is removed (the session opens that PR). His words name no letter of page card 1215.",
+  "quote": "Stop the line too",
+  "source": "Message from the live-file session to triage, 17:19 CST Dec 21, quoting the owner (relayed).",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": true,
+  "step": "idle-lane-live-file-stale"
+}
