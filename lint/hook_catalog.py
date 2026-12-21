@@ -1217,22 +1217,6 @@ def render_concept(page_text, repo_root, entries=None, steps=None, commit=None, 
     return page_text[:begin + len(CONCEPT_BEGIN)] + "\n" + built + "".join(line + "\n" for line in lines) + page_text[end:]
 
 
-def _without_built_from_lines(text):
-    """`text` with each `Built from store commit` and `Built from records commit` line, and the blank line after it, removed."""
-    return re.sub(r"^Built from (?:store|records) commit [0-9a-f]{40}\n\n", "", text, flags=re.M)
-
-
-def concept_write_needed(on_disk, rendered):
-    """True when write mode must write a concept page: its generated lines differ from the file's other than in the two
-    `Built from` lines, or the file lacks the `Built from store commit` line that `rendered` carries (--check needs it).
-    A page whose rulings lines are unchanged keeps its bytes, old `Built from` lines included (a page with no `Built
-    from records commit` line stays without one), so a store-tip move alone makes no diff."""
-    if on_disk == rendered:
-        return False
-    lacks_store_line = recorded_commit(on_disk) is None and recorded_commit(rendered) is not None
-    return lacks_store_line or _without_built_from_lines(on_disk) != _without_built_from_lines(rendered)
-
-
 def is_concept_page(rel):
     """True for a concept page: a .md file directly under CONCEPTS_DIR, but not its README.md. `rel` is a repo-relative path."""
     folder, _, name = rel.replace("\\", "/").rpartition("/")
