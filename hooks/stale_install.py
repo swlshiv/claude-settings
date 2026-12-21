@@ -369,6 +369,7 @@ def last_cause(log_file):
                     cause = line[len(prefix):]
                     break
         if cause:
+            cause = cause.replace("\r", " ")  # a progress line's lone CR would split a seen entry and a printed line
             return cause.encode("ascii", "backslashreplace").decode("ascii")[:CAUSE_MAX]
     return ""
 
