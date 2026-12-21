@@ -1,0 +1,28 @@
+{
+ "added": "2026-12-20T18:17:20-06:00",
+ "checked_with": "0c24f383-9422-41fc-b16f-87489b22c99d",
+ "context": "Why yours: the app refuses to start a session from an automated turn, so only you can start the one throwaway child that proves an unmarked report still wakes the parent. Pull request 5183 (quiet child reports, from your \"Yes, if it tests OK\") merged at 18:04 CST Dec 20 and is on stable. If the proof fails, the messaging lane reverts it.",
+ "home": "step messaging-via-git-goes-to-the-ro",
+ "id": "quiet-report-proof-child",
+ "kind": "task",
+ "minutes": 1,
+ "n": 1210,
+ "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+ "port": false,
+ "rank": 30,
+ "rankWhy": "One live proof of a merged change waits on it.",
+ "ref": "item 1200 (quiet child reports); pull request 5183",
+ "repo": "swlshiv/claude-settings",
+ "short": "Start the quiet report proof",
+ "status": "open",
+ "steps": [
+  "In the Claude app, open the session \"Messaging lane: map landed vs remaining, plan final\" or session local_f96f116c-59a2-4602-9e11-620e3879c538.",
+  "Click the card \"Throwaway: quiet report proof (child)\", or type \"start it\" there.",
+  "Press Done. Add \"started\" in the note."
+ ],
+ "title": "Start one throwaway child session to prove quiet reports still wake the parent",
+ "holds": "The live proof of PR 5183 (quiet child reports) waits until a throwaway child session is started.",
+ "stops": [
+  "PR #5183"
+ ]
+}
