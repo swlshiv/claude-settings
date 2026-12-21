@@ -3224,9 +3224,9 @@ class StepFileTests(unittest.TestCase):
 
 
 class StepNamesGoneTests(unittest.TestCase):
-    """The step names the hooks held before step_path: hooks/override.py's STEP_REF and STEP_DIR, and hooks/feedback_guard.py's
-    STEP_PATH. Each spells a path that lint/ruled_store.py now makes, so none may stay as a module name. The hooks load as
-    modules from hooks/ on the path this file sets. No git, no file."""
+    """The step names the hooks held before step_path: hooks/override.py's STEP_REF and STEP_DIR, hooks/feedback_guard.py's
+    STEP_PATH, and hooks/guard_merge.py's _STEP_FILE. Each spells a path that lint/ruled_store.py now makes or judges, so none
+    may stay as a module name. The hooks load as modules from hooks/ on the path this file sets. No git, no file."""
 
     def test_override_holds_no_step_ref(self):
         override = importlib.import_module("override")
@@ -3239,6 +3239,11 @@ class StepNamesGoneTests(unittest.TestCase):
     def test_feedback_guard_holds_no_step_path(self):
         guard = importlib.import_module("feedback_guard")
         self.assertFalse(hasattr(guard, "STEP_PATH"), "hooks/feedback_guard.py still holds STEP_PATH, a second spelling of the step file path")
+
+    def test_guard_merge_holds_no_step_file(self):
+        guard = importlib.import_module("guard_merge")
+        self.assertFalse(hasattr(guard, "_STEP_FILE"),
+                         "hooks/guard_merge.py still holds _STEP_FILE, a second spelling of the step file pattern")
 
 
 class StepFolderHomeTests(RepoCase):
