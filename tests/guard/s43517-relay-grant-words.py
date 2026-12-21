@@ -160,6 +160,10 @@ relay_refuse("a time with a parenthesised zone, 12:19 (CST), is refused even wit
 for _label, _lead in (("plus", "+ "), ("numbered-paren", "1) "), ("pipe", "| ")):
     relay_refuse("a %s lead before a grant with logged words is refused: the receiver reads no lead" % _label,
                  _lead + 'Grant: ' + _LOGGED)
+# Main judged a `_`, `__` or `*_` lead (the old lead class held `_`), and the receiver refuses each as RELAY_MISPLACED.
+for _label, _lead in (("underscore", "_"), ("double-underscore", "__"), ("star-underscore", "*_")):
+    relay_refuse("a %s lead before a grant with logged words is refused: the receiver reads no lead" % _label,
+                 _lead + 'Grant: ' + _LOGGED)
 # Control beside the refusals above: the receiver's own form, with logged words, is allowed.
 relay_allow("the receiver's own form with logged words is allowed", 'Grant: ' + _LOGGED)
 # Passes, unread: a Grant: mid-line is no relay, so no log is read. The sender's log here cannot be read.
