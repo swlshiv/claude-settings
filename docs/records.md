@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit b84376899424b71570f642ad74c32a70efd96a07
+Built from commit 6fc6f9fe602de6c4e38c7de9c23d9e2cc7ac75f3
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -558,6 +558,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `confirm-preview-reads-carried` | The `--confirm` preview's records line reads only the carried head. | [`docs/debts/confirm-preview-reads-carried.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/confirm-preview-reads-carried.md) |
 | `confirm-proof-reads-per-merge` | A confirm under merge.requiredChecks "first-proof" reads the head's check runs, commit statuses and workflow runs: 3 GitHub reads per head read (one page each), or 6 when the proof is carried from a page or clean-merge commit (4 measured in the fake, 6 by code). | [`docs/debts/confirm-proof-reads-per-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/confirm-proof-reads-per-merge.md) |
 | `confirm-red-between-read-and-put` | `confirm` reads the head's checks, then sends `PUT pulls/<n>/merge` with the head sha as its guard. | [`docs/debts/confirm-red-between-read-and-put.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/confirm-red-between-read-and-put.md) |
+| `consult-cite-any-line` | The refuter cite (`Refuter: <agent id>`) counts on any line of a question. | [`docs/debts/consult-cite-any-line.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/consult-cite-any-line.md) |
 | `consult-cite-line-forms` | The consult check reads an `Owner-only:` line and a `Refuter:` cite only when the words stand bare. | [`docs/debts/consult-cite-line-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/consult-cite-line-forms.md) |
 | `consult-text-two-homes-left` | Two homes tell a session to take its own pick and say it in the reply, with no consult step first. | [`docs/debts/consult-text-two-homes-left.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/consult-text-two-homes-left.md) |
 | `copy-skill-prune-no-backup` | In copy mode, install.sh's land_refresh removes paths under a copied folder that the shipped copy lacks, and a repeat copy run takes no backup. | [`docs/debts/copy-skill-prune-no-backup.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/copy-skill-prune-no-backup.md) |
