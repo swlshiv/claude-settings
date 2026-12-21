@@ -156,7 +156,7 @@ jobs:
           python -c 'import json, os; m = json.loads(os.environ["MATRIX"]); inc = [e for e in m["include"] if e["os"] in ("macos-latest", "ubuntu-latest", "windows-latest")]; open(os.environ["GITHUB_OUTPUT"], "a", newline="\n").write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")'
 
   run:
-    # A Linux or Windows shard's entry has a name (`windows-latest, shard 1 of 3`), and so has a guard section entry (`windows-latest, guard sections`), so each entry's check run has its own name; the merge tool reads each by its system token.
+    # A shard's entry has a name (`windows-latest, shard 1 of 3`), and so has a guard section entry (`windows-latest, guard sections`), so each entry's check run has its own name; the merge tool reads each by its system token.
     name: run (${{ matrix.name || matrix.os }})
     needs: touched
     if: ${{ github.event.pull_request.draft && needs.touched.outputs.any == 'true' }}
@@ -165,7 +165,7 @@ jobs:
     # not the guard, since a fork's own copy can name the Mac's label. The guard is the repository's Actions setting that holds every
     # outside contributor's run for a maintainer (decision mac-runner-try). The Windows leg never reads the variable.
     runs-on: ${{ (matrix.os == 'macos-latest' && github.event.pull_request.head.repo.full_name == github.repository && vars.MAC_RUNS_ON) || matrix.os }}
-    # One entry for macOS and one per Linux or Windows shard that has tests to run: the selector writes no empty shard and leaves a
+    # One entry for macOS, or one per macOS shard of a long pick, and one per Linux or Windows shard that has tests to run: the selector writes no empty shard and leaves a
     # system out when its list is empty.
     strategy:
       fail-fast: false
