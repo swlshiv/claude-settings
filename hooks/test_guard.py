@@ -637,7 +637,7 @@ def _registration_site():
 def add(name, expected, rule=None, raw=None, tool="Bash", cwd=None, env_path=None,
         session=None, carries=(), lacks=(), stderr_carries=(), config=None, agent_id=None, no_root=False, silent=False,
         agent_type=None, event=None, stop_active=False, windows=False, transcript=None,
-        max_seconds=None, env=None, guard=None, crash=False, **tool_input):
+        max_seconds=None, env=None, guard=None, crash=False, scratchpad_dir=None, **tool_input):
     """Register one case.
 
     `crash` declares that this case's guard run may log a `crash` row (a fail-open or fail-closed crash, see decide).
@@ -689,6 +689,9 @@ def add(name, expected, rule=None, raw=None, tool="Bash", cwd=None, env_path=Non
         "transcript": transcript,
         "agent_id": agent_id,
         "agent_type": agent_type,
+        # The payload's `scratchpad_dir`: the harness sends the session's real scratchpad folder, which in the
+        # `s\<number>\scratchpad` layout holds no session id.
+        "scratchpad_dir": scratchpad_dir,
         "event": event,
         "stop_active": stop_active,
         "no_root": no_root,
@@ -715,10 +718,11 @@ def add(name, expected, rule=None, raw=None, tool="Bash", cwd=None, env_path=Non
 
 def sh(name, command, expected, rule=None, tool="Bash", cwd=None, env_path=None, session=None,
        carries=(), lacks=(), config=None, agent_id=None, no_root=False, silent=False,
-       agent_type=None, transcript=None, env=None):
+       agent_type=None, transcript=None, env=None, scratchpad_dir=None):
     add(name, expected, rule=rule, tool=tool, cwd=cwd, env_path=env_path, session=session,
         agent_id=agent_id, agent_type=agent_type, no_root=no_root, silent=silent,
-        carries=carries, lacks=lacks, config=config, transcript=transcript, env=env, command=command)
+        carries=carries, lacks=lacks, config=config, transcript=transcript, env=env, command=command,
+        scratchpad_dir=scratchpad_dir)
 
 
 # ASK ALONE. A shell call that holds a command

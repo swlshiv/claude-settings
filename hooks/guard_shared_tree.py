@@ -544,6 +544,13 @@ def subject_state(subcommand: str, args, where: str):
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9._-]{8,200}$")
 
 
+# The app's newer layout, `<temp>/claude/s/<number>/scratchpad`, holds no session id, so a session's own scratchpad
+# cannot be read from its path. The tool-call hook payload carries it as `scratchpad_dir` (probe, 2026-12-21).
+# `session_id_of` is the one place a payload is read for the session, so it also notes that folder, keyed by the
+# session id it returns. The guard is one process per call, so the note never outlives the payload.
+_PAYLOAD_SCRATCHPADS = {}
+
+
 def session_id_of(payload) -> str:
     """Return this session's id, from the hook payload, else from the environment."""
     value = ""
@@ -551,7 +558,11 @@ def session_id_of(payload) -> str:
         value = payload.get("session_id", "") or ""
     if not isinstance(value, str) or not value:
         value = os.environ.get("CLAUDE_CODE_SESSION_ID", "") or ""
-    return value if SESSION_ID_RE.match(value or "") else ""
+    value = value if SESSION_ID_RE.match(value or "") else ""
+    pad = payload.get("scratchpad_dir") if isinstance(payload, dict) else None
+    if value and isinstance(pad, str) and pad:
+        _PAYLOAD_SCRATCHPADS[value] = pad
+    return value
 
 
 # Names the harness base for a test run, the one place the real default can be replaced (the guard's own environment
@@ -608,7 +619,15 @@ def session_scratchpad_root(where: str, session_id: str) -> str:
         real = os.path.realpath(where)
     except Exception:
         return ""
-    return next((root for root, sid in _scratchpad_shapes(real) if sid == session_id), "")
+    pad = _PAYLOAD_SCRATCHPADS.get(session_id)
+    try:
+        own = os.path.normcase(os.path.realpath(pad)) if pad else ""
+    except Exception:
+        own = ""
+    # The payload's folder counts only when it is itself a scratchpad folder of the shape above, so a payload
+    # naming some other folder grants nothing.
+    return next((root for root, sid in _scratchpad_shapes(real)
+                 if sid == session_id or (own and os.path.normcase(root) == own)), "")
 
 
 def under_session_scratchpad(where: str, session_id: str) -> bool:
