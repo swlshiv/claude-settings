@@ -4362,6 +4362,33 @@ refuse_wt7() {
   rm -rf "$rw_h"
 }
 
+# refuse_wt8: a piped install (bash -s, no script file) run from inside a linked worktree takes the worktree as its source
+# from the cwd, and must refuse like a file run. No .git ceiling is set, so git sees the worktree's real git dir.
+# The temp-roots override names a folder that holds no fixture, so the worktree is not skipped as a temp clone.
+refuse_wt8() {
+  name="refuse_wt8: a piped install run from a linked worktree refuses, and writes nothing but one install-log line naming it"
+  refuse_fixture refuse_wt8 || { bad "$name" "fixture: git worktree add failed"; return; }
+  # The seeded pointer is read before PWD and names the main clone, so drop it: the cwd must be the only source candidate.
+  rm -f "$rw_cfg/CLAUDE.md"; rw_ptr=""; rw_snap=$(find "$rw_cfg" | sort)
+  out=$(cd "$rw_wt" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" \
+        CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-root" bash -s < "$INSTALL_SH" 2>&1)
+  rc=$?
+  refuse_check "$name" "$rc" "$out"
+  rm -rf "$rw_h"
+}
+
+# refuse_wt9: a caller's GIT_DIR and GIT_WORK_TREE point git at the main clone while the cwd is the linked worktree.
+# The check must still read the worktree as linked and refuse, not take the env's main clone for the folder it runs from.
+refuse_wt9() {
+  name="refuse_wt9: a run from a linked worktree refuses when GIT_DIR and GIT_WORK_TREE name the main clone and the worktree"
+  refuse_fixture refuse_wt9 || { bad "$name" "fixture: git worktree add failed"; return; }
+  out=$(cd "$rw_wt" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" \
+        GIT_DIR="$rw_co/.git" GIT_WORK_TREE="$rw_wt" bash ./install.sh 2>&1)
+  rc=$?
+  refuse_check "$name" "$rc" "$out"
+  rm -rf "$rw_h"
+}
+
 # pin_refuse_fixture NAME PIN [LOCK_ID]: the pinned checkout $work/NAME-main-live for the pin refusals, set as the globals
 # pr_co, pr_pin, pr_cfg and pr_h (the caller removes pr_h). PIN is branch (the pin is a new branch at main's commit) or
 # behind (the pin is detached, and main has one commit more). With LOCK_ID, the config folder holds an install lock that
@@ -10148,6 +10175,161 @@ winlink_force1() {
   rm -rf "$h_c" "$h_f" "$stubs_c" "$stubs_f"
 }
 
+# ---- Pointer write cases: a local run rewrites ~/.claude/CLAUDE.md only when its content must change ----
+ptr_case_keep() {
+  name="ptr_keep: a second local install leaves an unchanged pointer file untouched"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-keep-checkout"
+  make_checkout "$co" "# ptr_keep content"
+  cp "$INSTALL_SH" "$co/install.sh"
+
+  out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
+  before=$(cat "$cfg/CLAUDE.md" 2>/dev/null)
+  touch -d '2001-01-01 00:00:00' "$cfg/CLAUDE.md"
+  old=$(ls -l --time-style=+%s "$cfg/CLAUDE.md" 2>/dev/null | awk '{print $6}')
+  out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
+  after=$(cat "$cfg/CLAUDE.md" 2>/dev/null)
+  new=$(ls -l --time-style=+%s "$cfg/CLAUDE.md" 2>/dev/null | awk '{print $6}')
+
+  if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+    bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
+  elif [ -z "$before" ] || [ "$before" != "$after" ]; then
+    bad "$name" "pointer content changed between runs: [$before] -> [$after]"
+  elif [ -z "$old" ] || [ "$old" != "$new" ]; then
+    bad "$name" "unchanged pointer file was rewritten: mtime $old -> $new"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+ptr_case_differs() {
+  name="ptr_differs: a CLAUDE.md holding another line is rewritten to the pointer"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-differs-checkout"
+  make_checkout "$co" "# ptr_differs content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$cfg"
+  printf 'something else\n' > "$cfg/CLAUDE.md"
+
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  got=$(cat "$cfg/CLAUDE.md" 2>/dev/null)
+
+  if [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out"
+  elif [ "$got" = "something else" ] || [ -z "$got" ]; then
+    bad "$name" "file was not rewritten to the pointer: [$got]"
+  else
+    case "$got" in
+      @*/CLAUDE.md) ok "$name" ;;
+      *) bad "$name" "file does not hold a pointer line: [$got]" ;;
+    esac
+  fi
+  rm -rf "$h"
+}
+
+# ptr_line_of: the pointer line a local install writes, read back from a first run in a scratch config.
+ptr_line_of() {
+  # $1 = checkout, $2 = scratch home: runs a first install and prints the pointer line it wrote
+  run_local_install "$1" "$2" "$2/.claude-cfg" >/dev/null; head -n 1 "$2/.claude-cfg/CLAUDE.md"
+}
+
+ptr_case_nonl() {
+  name="ptr_nonl: a CLAUDE.md holding the pointer with no trailing newline is rewritten to pointer plus newline"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-nonl-checkout"
+  make_checkout "$co" "# ptr_nonl content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  ptr=$(ptr_line_of "$co" "$h")
+  printf '%s' "$ptr" > "$cfg/CLAUDE.md"
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  want=$(printf '%s\nx' "$ptr")
+  got=$(cat "$cfg/CLAUDE.md"; printf x)
+  if [ -z "$ptr" ]; then
+    bad "$name" "scope: the first install wrote no pointer line: $out"
+  elif [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out"
+  elif [ "$got" != "$want" ]; then
+    bad "$name" "file is not the pointer line plus one newline: [$got]"
+  elif [ -e "$cfg/CLAUDE.md.new" ]; then
+    bad "$name" "CLAUDE.md.new was left behind"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+ptr_case_crlf() {
+  name="ptr_crlf: a CLAUDE.md holding the pointer with a CRLF ending is rewritten to the LF pointer"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-crlf-checkout"
+  make_checkout "$co" "# ptr_crlf content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  ptr=$(ptr_line_of "$co" "$h")
+  printf '%s\r\n' "$ptr" > "$cfg/CLAUDE.md"
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  want=$(printf '%s\nx' "$ptr")
+  got=$(cat "$cfg/CLAUDE.md"; printf x)
+  if [ -z "$ptr" ]; then
+    bad "$name" "scope: the first install wrote no pointer line: $out"
+  elif [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out"
+  elif [ "$got" != "$want" ]; then
+    bad "$name" "CRLF file was not rewritten to the LF pointer: [$got]"
+  elif [ -e "$cfg/CLAUDE.md.new" ]; then
+    bad "$name" "CLAUDE.md.new was left behind"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+ptr_case_busy() {
+  name="ptr_busy: a pointer rename refused twice, then allowed, lands the pointer and exits 0"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-busy-checkout"
+  make_checkout "$co" "# ptr_busy content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$cfg"
+  printf 'something else\n' > "$cfg/CLAUDE.md"
+  flaky="$work/ptr-busy-bin"; make_mv_flaky_bin "$flaky" '*/CLAUDE.md' 2
+  out=$(run_local_install "$co" "$h" "$cfg" "$flaky"); rc=$?
+  refused=0; [ -f "$flaky/refused" ] && refused=$(wc -l < "$flaky/refused" | tr -d ' ')
+  got=$(cat "$cfg/CLAUDE.md" 2>/dev/null)
+  if [ "$refused" -lt 1 ]; then
+    bad "$name" "scope: the injected rename failure never happened, so the case proves nothing: $out"
+  elif [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc, want 0 (rename refused $refused time(s)): $out"
+  else
+    case "$got" in
+      @*/CLAUDE.md) ok "$name" ;;
+      *) bad "$name" "file does not hold the pointer after the retry: [$got]" ;;
+    esac
+  fi
+  rm -rf "$h" "$flaky"
+}
+
+ptr_case_link() {
+  name="ptr_link: a CLAUDE.md symlink gets the pointer through the link and stays a link"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"; return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-link-checkout"
+  make_checkout "$co" "# ptr_link content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$cfg" "$h/elsewhere"
+  printf 'something else\n' > "$h/elsewhere/real.md"
+  ln -s "$h/elsewhere/real.md" "$cfg/CLAUDE.md"
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  got=$(cat "$h/elsewhere/real.md" 2>/dev/null)
+  if [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out"
+  elif [ ! -L "$cfg/CLAUDE.md" ]; then
+    bad "$name" "CLAUDE.md is no longer a symlink"
+  else
+    case "$got" in
+      @*/CLAUDE.md) ok "$name" ;;
+      *) bad "$name" "the link target does not hold the pointer: [$got]" ;;
+    esac
+  fi
+  rm -rf "$h"
+}
+
 # Optional case filter: `sh hooks/test_install_src.sh caseF4 caseF6` runs only those cases.
 # ---- cloudgcm1: a cloud install's git fetches carry GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never ----
 # install.sh's cloud_git sets both on every fetch it makes. cloud_install runs under env -i, so neither reaches the run from the
@@ -10225,6 +10407,12 @@ run case6
 run case9
 run case10
 run prune_case1
+run ptr_case_keep
+run ptr_case_differs
+run ptr_case_nonl
+run ptr_case_crlf
+run ptr_case_busy
+run ptr_case_link
 run prune_case2
 run prune_case3
 run prune_case4
@@ -10324,6 +10512,8 @@ run refuse_wt4
 run refuse_wt5
 run refuse_wt6
 run refuse_wt7
+run refuse_wt8
+run refuse_wt9
 run refuse_pin1
 run refuse_pin2
 run refuse_pin3

@@ -34,6 +34,11 @@ case "$(uname -s)" in
   *) IS_WINDOWS=0 ;;
 esac
 
+# Every git call below reads the source checkout, a mirror or a fresh clone, never the caller's repo. A caller's
+# GIT_DIR or GIT_WORK_TREE would override `git -C`, so --git-dir and --git-common-dir would both name the caller's
+# repo and a linked worktree would read as unlinked (decision install-refuses-linked-tree).
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+
 REPO="swlshiv/claude-settings"
 REF="${CLAUDE_SETTINGS_REF:-stable}"   # stable: the branch sessions install from. CLAUDE_SETTINGS_REF=main is the recovery.
 RAW_BASE="https://raw.githubusercontent.com/${REPO}"
@@ -1175,8 +1180,23 @@ if [ -f "$TARGET_MD" ] && ! grep -qx -- "$POINTER" "$TARGET_MD"; then
   cp "$TARGET_MD" "$BAK"
   log "existing $TARGET_MD backed up to $BAK; fold anything you want to keep into ${OWN_CHECKOUT:-$SRC}/CLAUDE.md"
 fi
-printf '%s\n' "$POINTER" > "$TARGET_MD"
-log "wrote $TARGET_MD -> $POINTER"
+# Exact match, trailing newline included (the appended x keeps $(...) from trimming it). A match is left
+# alone: a rewrite truncates the file, and a session that starts in that window reads it empty.
+if [ -f "$TARGET_MD" ] && [ "$(cat "$TARGET_MD"; printf x)" = "$POINTER
+x" ]; then
+  log "$TARGET_MD already holds $POINTER"
+else
+  if [ -L "$TARGET_MD" ]; then
+    # A link keeps its place: the write goes through it to its target, as it always did. A rename would replace the link.
+    printf '%s\n' "$POINTER" > "$TARGET_MD" || refuse "could not write $TARGET_MD"
+  else
+    # temp file then rename: no reader sees the file empty. mv_retry: a session holds CLAUDE.md open, and Windows
+    # refuses a rename over an open file.
+    printf '%s\n' "$POINTER" > "$TARGET_MD.new" && mv_retry "$TARGET_MD.new" "$TARGET_MD" \
+      || { rm -f "$TARGET_MD.new"; refuse "could not write $TARGET_MD"; }
+  fi
+  log "wrote $TARGET_MD -> $POINTER"
+fi
 
 # land_bak_file PATH: a copy of a person's own file or folder, beside it, as PATH.bak.<time>. A copy, never a move:
 # the name keeps its content until land_link renames the new link over it.

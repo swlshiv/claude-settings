@@ -66,6 +66,7 @@ AN_COORD_TAGS = ["cs-build:coordinator", CS_REPO_TAG]
 AN_DIR = os.path.join(ROOT, "agentname")                     # the transcripts of the agent-id cases, under this run's root
 AN_LANE = os.path.join(AN_DIR, "lane.jsonl")                 # a lane whose spawns are the four below
 AN_COORD = os.path.join(AN_DIR, "coordinator.jsonl")         # a coordinator with the same spawns: never judged
+AN_UNTAGGED = os.path.join(AN_DIR, "untagged.jsonl")         # a record with no tag, and the same spawns: only the checkout can show a lane
 AN_MISSING = os.path.join(AN_DIR, "never-written.jsonl")     # a transcript path that is never written
 AN_NAMED_ID = "agnamed0001"    # the spawn given the name overlap-a
 AN_UNNAMED_ID = "agunnamed01"  # the spawn given no name
@@ -93,25 +94,25 @@ def write_an_transcripts():
     spawns = (an_spawn("s1", AN_NAMED_ID, "overlap-a") + an_spawn("s2", AN_UNNAMED_ID)
               + an_spawn("s3", AN_OLD_ID, "reviewer-x") + an_spawn("s4", AN_NEW_ID, "reviewer-x")
               + an_spawn("s5", AN_BLANK_ID, "   "))
-    for path, tags in ((AN_LANE, AN_LANE_TAGS), (AN_COORD, AN_COORD_TAGS)):
+    for path, tags in ((AN_LANE, AN_LANE_TAGS), (AN_COORD, AN_COORD_TAGS), (AN_UNTAGGED, [])):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(role_call("g1", tags) + spawns) + "\n")
 
 
-lazy_fixture([AN_LANE, AN_COORD], write_an_transcripts)
+lazy_fixture([AN_LANE, AN_COORD, AN_UNTAGGED], write_an_transcripts)
 
 
-def agent_send_refuse(name, to, transcript=AN_LANE):
+def agent_send_refuse(name, to, transcript=AN_LANE, cwd=NOGIT):
     """A lane's SendMessage to a bare agent id that a named spawn holds. The rule denies it, and the reason never names
     the agent id."""
-    add("sendmessage-session-id: " + name, "deny", rule=SENDMESSAGE_RULE, tool=SENDMESSAGE_TOOL, cwd=NOGIT,
+    add("sendmessage-session-id: " + name, "deny", rule=SENDMESSAGE_RULE, tool=SENDMESSAGE_TOOL, cwd=cwd,
         env=ROLE_ENV, transcript=transcript, carries=AN_STEER_WORDS, lacks=(AN_NAMED_ID, AN_NEW_ID),
         to=to, message=SENDMESSAGE_BODY)
 
 
-def agent_send_allow(name, to, transcript=AN_LANE, agent_id=None):
+def agent_send_allow(name, to, transcript=AN_LANE, agent_id=None, cwd=NOGIT):
     """A SendMessage the guard lets through silently, on the lane's transcript unless the case names another."""
-    add("sendmessage-session-id: " + name, "allow", tool=SENDMESSAGE_TOOL, cwd=NOGIT, silent=True,
+    add("sendmessage-session-id: " + name, "allow", tool=SENDMESSAGE_TOOL, cwd=cwd, silent=True,
         env=ROLE_ENV, transcript=transcript, agent_id=agent_id, to=to, message=SENDMESSAGE_BODY)
 
 
@@ -144,6 +145,34 @@ agent_send_allow("a send to a named spawn's bare id with no transcript path is a
 # Allowed: a coordinator is no lane, so its send to a named spawn's bare id is not judged by this rule.
 agent_send_allow("a coordinator's send to a named spawn's bare id is allowed: only a lane is judged", AN_NAMED_ID,
                  transcript=AN_COORD)
+
+# A lane with no tag: its record carries none (AN_UNTAGGED), so only the call's checkout shows a lane (slice 4, decision session-tiers):
+# lane/<step> in claude-settings, or its own step lease on a claude-settings origin. The fixtures are built in s13410 (the SL_ names).
+# A guard that reads the tags only allows each refusal below. The lease is read last: a send to an unnamed spawn from a checkout whose
+# lease read fails is allowed, so a read that came first would refuse it.
+agent_send_refuse("an untagged record on lane/<step> in claude-settings: a send to a named spawn's bare id is refused", AN_NAMED_ID,
+                  transcript=AN_UNTAGGED, cwd=SL_LANE_CS)
+agent_send_refuse("an untagged record holding its own step lease in claude-settings: a send to a named spawn's bare id is refused",
+                  AN_NAMED_ID, transcript=AN_UNTAGGED, cwd=SL_STEP_CS)
+agent_send_refuse("an untagged record whose step lease read fails in claude-settings: a send to a named spawn's bare id is refused",
+                  AN_NAMED_ID, transcript=AN_UNTAGGED, cwd=SL_STEP_BROKEN)
+agent_send_allow("an untagged record holding the step lease in another repo: a send to a named spawn's bare id is allowed",
+                 AN_NAMED_ID, transcript=AN_UNTAGGED, cwd=SL_STEP_A)
+agent_send_allow("an untagged record on lane/<step> in another repo: a send to a named spawn's bare id is allowed",
+                 AN_NAMED_ID, transcript=AN_UNTAGGED, cwd=SL_LANE_A)
+agent_send_allow("an untagged record holding another session's step lease: a send to a named spawn's bare id is allowed",
+                 AN_NAMED_ID, transcript=AN_UNTAGGED, cwd=SL_STEP_OTHER)
+agent_send_allow("an untagged record on main with no lease: a send to a named spawn's bare id is allowed",
+                 AN_NAMED_ID, transcript=AN_UNTAGGED, cwd=SL_MAIN_CS)
+agent_send_allow("a batch runner with its batch lease and no step lease: a send to a named spawn's bare id is allowed",
+                 AN_NAMED_ID, transcript=AN_UNTAGGED, cwd=SL_BATCH_CS)
+agent_send_allow("a batch runner on lane/<step> in claude-settings with its batch lease: a send to a named spawn's bare id is allowed",
+                 AN_NAMED_ID, transcript=AN_UNTAGGED, cwd=SL_BATCH_LANE_CS)
+add("sendmessage-session-id: an untagged record in a checkout whose origin git cannot name: a send to a named spawn's bare id is refused",
+    "deny", rule=SENDMESSAGE_RULE, tool=SENDMESSAGE_TOOL, cwd=SL_MAIN_CS, env=ROLE_ENV, transcript=AN_UNTAGGED, env_path=ARCHCLOSED,
+    carries=AN_STEER_WORDS, lacks=(AN_NAMED_ID, AN_NEW_ID), to=AN_NAMED_ID, message=SENDMESSAGE_BODY)
+agent_send_allow("an unreadable step lease and a send to an unnamed spawn's bare id: allowed, the lease is read last",
+                 AN_UNNAMED_ID, transcript=AN_UNTAGGED, cwd=SL_STEP_BROKEN)
 
 
 # =========================================================================== 5d. cite by id
