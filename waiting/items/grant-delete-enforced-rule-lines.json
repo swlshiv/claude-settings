@@ -1,5 +1,5 @@
 {
- "added": "2026-12-21T17:40:58-06:00",
+ "added": "2026-12-21T17:42:34-06:00",
  "context": "Goal: every grant and fence matches what you mean today.\nProblem (rule): you said there is no reason to repeat in prose what is required mechanically, and only you can say whether that covers every rule line or only the required check.\nBased on (notes): the grants-list session relays your words of 17:15 CST Dec 21 about the required check on main.\nDeparts from: main's rule files state rules that a guard or GitHub setting already enforces \u2014 option a deletes those lines.\nWaiting on: nothing stopped; the grants-list session acts next.",
  "home": "step grants-list-rulings-dec21",
  "id": "grant-delete-enforced-rule-lines",
