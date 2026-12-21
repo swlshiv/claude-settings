@@ -12,6 +12,7 @@
 # classify_run). The copy goes at the end of the run, whichever way it ends, and on TERM, HUP or INT, which stop the test command and the
 # processes below it first. A run folder that a live process holds is kept by the sweep (lint/_test_temp.py), so a long run keeps its copy.
 # Exit: 0 for a pass; 1 for any other end of the test command; 2 for a bad call, an unknown commit, a stale --replace or a test command that cannot start.
+import atexit
 import os
 import shutil
 import signal
@@ -188,5 +189,9 @@ if __name__ == "__main__":
         if state.get("proc"):
             stop_child(state["proc"])
         # Each link goes first, as a link. The copy is then removed only when every link is gone: a recursive delete that met one would empty the caller's folder.
-        if state.get("folder") and all([unlink_dir(link) for link in state.get("links", [])]):
-            shutil.rmtree(os.path.abspath(state["folder"]), ignore_errors=True)
+        if state.get("folder"):
+            if all([unlink_dir(link) for link in state.get("links", [])]):
+                shutil.rmtree(os.path.abspath(state["folder"]), ignore_errors=True)
+            else:  # run_folder's exit step would delete the copy through the link that stays, so this run drops it: the copy stays, its path printed
+                atexit.unregister(_test_temp.remove_at_exit)
+                print("red-run: a link in the copy would not go, so the copy stays at %s (the caller's folder is untouched)" % os.path.abspath(state["folder"]), file=sys.stderr)
