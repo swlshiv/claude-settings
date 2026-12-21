@@ -1,0 +1,12 @@
+{
+ "id": "ready-refuses-far-behind-branch",
+ "title": "The ready step says merge main first when a pull request is far behind main",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T20:16:09-06:00",
+ "why": "A branch 119 commits behind main failed a lint job (lint/test_ruled_store.py KEPT check) in CI on PR 5200 until main was merged in. Idea from the Coordinator: a ready-step refusal that says 'merge main first' when a pull request is far behind. The threshold would be a new fixed number, so it is the owner's to pick unless measured.",
+ "note": "Unclaimed. From the Coordinator's message to triage, 20:15 CST Dec 20; the 119-commit figure and the failure are its report, not checked by triage.",
+ "source": "Coordinator message to triage, 20:15 CST Dec 20"
+}
