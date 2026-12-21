@@ -100,6 +100,10 @@ LINK_PROBE = (
     "if mode == 'fail':\n"
     "    print('FAIL: probe')\n"
     "    sys.exit(1)\n"
+    "if mode == 'swap':\n"
+    "    os.unlink(rel) if os.path.islink(rel) else os.rmdir(rel)\n"
+    "    os.makedirs(rel)\n"
+    "    open(os.path.join(rel, 'kept.txt'), 'w').write('a real folder where the link was')\n"
 )
 FORCE_JUNCTION = (  # a sitecustomize: this process cannot make a symlink, as a Windows user without the right
     "import os\n"
@@ -433,6 +437,18 @@ class RedRunLinkCases(RedRunFixture):
 
     def test_a_failing_run_leaves_the_linked_folder_whole(self):
         self.run_to_end("fail")
+
+    def test_the_copy_is_kept_and_its_path_printed_when_a_link_will_not_go(self):
+        dep = self.make_dep()
+        before = self.snapshot(dep)
+        rc, out = self.link_run("swap.json", "swap")  # the test command swaps the link for a real folder: unlink_dir cannot remove it
+        self.assertNotEqual(rc, 2, "--link was refused, so no test command ran: %s" % out)
+        report = self.scoped_report("swap.json")
+        self.assertTrue(os.path.isdir(report["cwd"]), "the copy was removed although a link in it did not go: %s" % out)
+        self.assertTrue(os.path.isfile(os.path.join(report["cwd"], "node_modules", "kept.txt")),
+                        "the kept copy lacks the probe's swap, so the case did not reach its subject")
+        self.assertIn(os.path.basename(report["cwd"]), out, "the run printed no path of the kept copy: %s" % out)
+        self.assertEqual(self.snapshot(dep), before, "the caller's folder changed")
 
     @unittest.skipUnless(os.name == "nt", "a junction is the Windows fallback of a symlink; off Windows a failed symlink is a failed --link")
     def test_a_junction_stands_in_when_the_symlink_is_refused(self):
