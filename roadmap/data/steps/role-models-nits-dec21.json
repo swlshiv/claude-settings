@@ -1,12 +1,12 @@
 {
  "id": "role-models-nits-dec21",
  "title": "Seven review nits from PR 4851 round 3 and two owed items from the old sizing session",
- "status": "todo",
+ "status": "done",
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-21T14:29:36-06:00",
+ "updatedAt": "2026-12-21T17:47:32-06:00",
  "why": "Lane spawn-model-pick, 04:05 CST Dec 21 (relayed; the nits are its report, not checked by triage). PR 4851 merged as 769934fd3 (GitHub REST). Seven nits: (1) lint/rule_audit.py _label_wrappers cap (passes <= len(defs)) and self-call exclusion are uncovered: add a two-def cycle case (f calls g(\"a: \"+name), g calls f(\"b: \"+name)) and assert prefixes (\"\", \"p: \"); (2) hooks/mutate_guard.py row 311 label copies its case name and says nothing about the mutant; (3) glossary Not names: 'fix check' in hooks/shared_names.py:135 and tests/guard/s40805-role-model.py:1316, 'first-pass' and 'first review' in s40805:1431, :2902 and s43720-owner-model-word.py:518-526; (4) docs/debts/prose-round-spawn-passes.md Retire line does not parse; (5) docs/plans/debate-model-tiers.md:26 still says 'haiku round 1'; (6) docs/decisions/owner-override.md:116 cites item 137 pick a for the Opus Explore refusal, which now rests on the owner's 22:29 CST Dec 13 ruling; (7) no mutate_guard row covers the Explore arm at hooks/guard.py:2455. Two items owed from the old sizing session, unread by the lane and by triage (transcript ~/.claude/projects/-Users-shivinate-Developer-claude-settings--claude-worktrees-sad-haslett-2c3b31/056f06b9-7aeb-4273-9ecd-2e094452767b.jsonl): an after-merge report for PR 4843 (675k window, merged) and a note for two review nits on PR 4853.\n\nAlso (lane spawn-model-pick, 14:29 CST Dec 21, relayed): docs/debts/notes.md around line 897 still cites 'Owner waiting-page item 137, pick a' for an Explore-model note; the owner narrowed that pick at 22:29 CST Dec 13 (audit Explore Sonnet only). The notes file takes deletes only, so the list keeper decides: delete or leave. Same stale cite as nit 6 (docs/decisions/owner-override.md:116). Also relayed: the owner approved 'Build both now' at 14:28 CST Dec 21 for two new checks (a glossary Not-name read of test case names and comments, and a model-name-outside-the-agent-model-cap-table read); the lane starts them as two sessions and files their steps.",
- "note": "Unclaimed. The two owed items need a read of that transcript by a read-only agent before they can be filed; not started.",
+ "note": "Done: PR 5228 merged 17:18 CST Dec 21 as 6a9f0c549 (read on GitHub). What it left out is in step role-models-nits-rest.",
  "source": "lane spawn-model-pick message to triage, 04:05 CST Dec 21"
 }
