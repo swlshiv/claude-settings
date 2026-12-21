@@ -395,13 +395,16 @@ STAMP_PLACEHOLDER='# INSTALL_ID = "uninstalled"'
 LAUNCHER_NAME='launch_guard.py'
 CR_CHAR="$(printf '\r')"   # one CR: the stage_file stamp line keeps one before its end, list_line_clean removes them
 INSTALL_FAILED=0
-# mv_retry SRC DEST: mv -f, retried 25 times at 0.1 s because
-# Windows refuses a rename over a file a running reader holds open. The last try's stderr is printed.
+# mv_retry SRC DEST: mv -f, retried because Windows refuses a rename over a file a running reader holds open.
+# It backs off: a quick blocker clears in a fraction of a second, a slow one gets real time. Eight tries, with
+# waits of 0.1, 0.2, 0.4, 0.8, 1.6, 3.2 and 3.2 s between them (about 9.5 s), and none after the last.
+# The last try's stderr is printed.
 mv_retry() {
-  n=1
+  n=1; wait_s=0.1
   until mv_err=$(mv -f "$1" "$2" 2>&1); do
-    if [ "$n" -ge 25 ]; then printf '%s\n' "$mv_err" >&2; return 1; fi
-    n=$((n + 1)); sleep 0.1
+    if [ "$n" -ge 8 ]; then printf '%s\n' "$mv_err" >&2; return 1; fi
+    n=$((n + 1)); sleep "$wait_s"
+    case "$wait_s" in 0.1) wait_s=0.2 ;; 0.2) wait_s=0.4 ;; 0.4) wait_s=0.8 ;; 0.8) wait_s=1.6 ;; *) wait_s=3.2 ;; esac
   done
 }
 
