@@ -8,7 +8,7 @@ import {
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
   BRAKE_PY, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
   accountReading, readSaved, resumeMessage, isPersonPrompt,
-  INTERCOM_CHECK_ROW, LATER_FILTERED, intercomDue, filterRows, intercomLine, intercomList, intercomMatch, intercomNoMatch, intercomPreview, intercomText, isFresh, parseFilter, parseIntercom, readIntercom, readIntercomDraft, skipClash,
+  INTERCOM_CHECK_ROW, LATER_FILTERED, intercomDue, filterRows, intercomList, intercomMatch, intercomNoMatch, intercomPreview, intercomText, isFresh, parseFilter, parseIntercom, readIntercom, readIntercomDraft, skipClash,
   BRAKE_KEEPS_LINE, BRAKE_MODES, brakeSummary, cpuLimits, cpuLines, hasReset, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
 } from './lib.mjs'
@@ -537,10 +537,12 @@ async function intercomCommand($, e) {
     }
     return intercomText([
       'Intercom saved.',
+      '',
       to.length ? (draft.filter ? `${to.length} session${to.length === 1 ? ' matches' : 's match'}.` : `${to.length} session${to.length === 1 ? ' is' : 's are'} open now.`) : 'No other session is open now.',
       ...(draft.filter ? (draft.due > now ? [LATER_FILTERED] : []) : draft.due > now ? ['Sessions open at the due time also get it.'] : to.length ? [] : ['Nobody will get it.']),
       `Due ${intercomDue(draft.due, now, offset)}.`,
       ...(warn ? [warn] : []),
+      '',
       ...(to.length || (draft.due > now && !draft.filter) ? [INTERCOM_CHECK_ROW] : []),
       'It reaches local sessions only.',
       '',
@@ -555,7 +557,7 @@ async function intercomCommand($, e) {
   const { to, rows, dropped, noAct, missing, refuse } = await intercomTargets($, id, now, parsed.filter)
   if (refuse) return intercomText(refuse)
   await bounded($, $.store.set(draftKey, draft))
-  return intercomPreview(draft, { from: ownName(now, id), to, rows, dropped, noAct, missing }, offset)
+  return intercomPreview(draft, { to, rows, dropped, noAct, missing }, offset)
 }
 
 // Each message with the state of each listed session, newest first.
@@ -621,13 +623,12 @@ async function deliverIntercom($) {
     for (const { ack, msg } of due) {
       if (ended) return
       try { await bounded($, $.store.set(ack, { state: 'sending', at: now })) } catch (err) { note($, 'intercom not claimed: ' + (err && err.message)); continue }
-      const line = intercomLine(msg, now, clockOffset(now))
       let state = 'queued'
       try {
         if (msg.action === 'wind down') {
-          if (!(await safeStop($, '', false, line)).startsWith(SAFE_STOP_SENT)) state = 'refused'
+          if (!(await safeStop($, '', false, msg.text)).startsWith(SAFE_STOP_SENT)) state = 'refused'
         } else {
-          const sent = await $.prompt.submit({ text: line })
+          const sent = await $.prompt.submit({ text: msg.text, asUser: true }) // the person's own words, with no frame
           if (sent && sent.drop) state = 'refused'
         }
       } catch { state = 'refused' }
@@ -1332,7 +1333,8 @@ async function safeStop($, args, strict = true, lead = '') {
   const text = (lead ? lead + '\n\n' : '') + safeStopMessage(cleanPath(paths.prompt), handoff)
   if (plan) return safeStopPlan(text, [])
   try {
-    const sent = await $.prompt.submit({ text })
+    // A lead is the person's intercom words, so the prompt goes in as theirs; a typed /safe-stop stays framed.
+    const sent = await $.prompt.submit({ text, ...(lead ? { asUser: true } : {}) })
     if (sent && sent.drop) throw new Error('dropped: ' + clean(sent.drop, 80))
   } catch (err) {
     return 'Safe stop: could not send (' + clean(err && err.message, 100) + '). Nothing was sent.'

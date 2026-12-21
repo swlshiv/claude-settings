@@ -751,7 +751,7 @@ const INTERCOM_IN = /^in\s+(\d{1,4})\s*(minutes?|mins?|m|hours?|hrs?|h)(?=\s|$)/
 // `why` is the rows a refusal shows after its Nothing was saved. row.
 const INTERCOM_BAD_TIME = ['Time not understood.', '', 'Use one of:', '/intercom at 7am <text>', '/intercom at 19:30 <text>', '/intercom in 30m <text>']
 // The filter words, one per row, for a refusal.
-const FILTER_ROWS = ['working', 'waiting', 'repo:<name>', 'active:<N>m or active:<N>h', 'skip:<4-character id>']
+const FILTER_ROWS = ['working', 'waiting', 'repo:<name>', 'active:<N>m or active:<N>h', 'skip:<4 hex digits>']
 const FILTER_MAX = 200
 const FILTER_USE = ['Use these, joined by commas:', ...FILTER_ROWS, '', 'Example:', '/intercom to repo:a,waiting <text>', '', 'A message cannot start with the word to.']
 const filterBad = (word, head = 'Filter word not understood: ' + (clean(word, 30) || '(empty)')) => ({ ok: false, why: [head, '', ...FILTER_USE] })
@@ -885,14 +885,6 @@ export const intercomDue = (due, from, offsetMin) =>
 // The row that says how often an open session looks for a message.
 export const INTERCOM_CHECK_ROW = `Each open session checks every ${HEARTBEAT_MS / 1000} s.`
 
-// What the receiving session is told. "Late" is a send more than one beat past its due time.
-export function intercomLine(msg, sentAt, offsetMin) {
-  const from = clean(msg.fromName, 40) || 'a session'
-  const day = dayWord(dayNumber(msg.due, offsetMin) - dayNumber(sentAt, offsetMin))
-  const when = sentAt - msg.due > HEARTBEAT_MS ? `sent late, was due ${day ? day + ' ' : ''}${clockText(msg.due, offsetMin)}` : `sent ${clockText(sentAt, offsetMin)}`
-  return `Message from ${from} ${when}: ${msg.text}`
-}
-
 // 'queued' and 'refused' are the receiving mod's own word on its submit. An ack still at 'sending' means the mod claimed the
 // message and the submit may have run, but its result was not saved. No ack after the due time is not reached.
 // The mod cannot see whether the session acted, so no state here says so.
@@ -954,7 +946,7 @@ function wrapRows(text, width, indent = '') {
 export const intercomText = rows => rows.flatMap(r => (Array.from(r).length > ROW_MAX ? wrapRows(r, ROW_MAX) : [r])).join('\n')
 
 // How long ago a session's last turn start or end was, in the first unit that fits. No time is unknown, never guessed.
-function activeText(act, now) {
+export function activeText(act, now) {
   if (typeof act !== 'number') return 'active unknown'
   const min = Math.floor(Math.max(0, now - act) / 60_000)
   if (min < 1) return 'active now'
@@ -965,29 +957,36 @@ function activeText(act, now) {
 
 // One session row: short id, state, activity, then the branch. The branch goes last and takes what room is left, so the row
 // never passes ROW_MAX and the state and activity always show. `msgState` is the list's message state, which takes the place of the
-// session's own state in a column of 14, so the activity lines up down the list.
+// session's own state in a column of 15, so the activity lines up down the list.
 function sessionRow(indent, s, now, msgState) {
-  const id = s.id.slice(0, 4)
-  if (s.gone) return `${indent}${id} no longer open`
-  const state = msgState === undefined ? (s.state === 'working' || s.state === 'waiting' ? s.state + ' ' : 'unknown ') : msgState.padEnd(14)
-  const head = `${indent}${id} ${state}${activeText(s.act, now)} `
+  const state = msgState === undefined ? (s.state === 'working' || s.state === 'waiting' ? s.state + ' ' : 'unknown ') : msgState.padEnd(15)
+  const head = `${indent}${s.id.slice(0, 4)} ${state}${activeText(s.act, now)} `
   const room = Math.max(1, ROW_MAX - Array.from(head).length)
   const branch = Array.from(s.branch || '-')
   return head + (branch.length > room ? branch.slice(0, room - 1).join('') + '…' : branch.join(''))
 }
 
-// A header row per repo with its count, repos in name order, rows within a repo most recent activity first. rowOf(indent, s) is
-// the row of one session.
-function groupRows(sessions, now, indent, rowOf) {
+// [repo, sessions] pairs: repos in name order, sessions within a repo most recent activity first.
+export function byRepo(sessions) {
   const repos = new Map()
   for (const s of sessions) repos.set(s.repo, [...(repos.get(s.repo) ?? []), s])
-  const rows = []
-  for (const name of [...repos.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
-    const list = repos.get(name).sort((a, b) => (b.act ?? -1) - (a.act ?? -1) || (a.id < b.id ? -1 : 1))
-    rows.push(`${indent}${clean(name, 40)} (${list.length})`, ...list.map(s => rowOf(indent + '  ', s)))
-  }
-  return rows
+  return [...repos.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(name => [name, repos.get(name).sort((a, b) => (b.act ?? -1) - (a.act ?? -1) || (a.id < b.id ? -1 : 1))])
 }
+
+// A header row per repo with its count. rowOf(indent, s) is the row of one session.
+function groupRows(sessions, now, indent, rowOf) {
+  return byRepo(sessions).flatMap(([name, list]) => [`${indent}${clean(name, 40)} (${list.length})`, ...list.map(s => rowOf(indent + '  ', s))])
+}
+
+// A clock time, with its day when that is not the day of `now`.
+export const intercomClock = (t, now, offsetMin) => {
+  const day = dayWord(dayNumber(t, offsetMin) - dayNumber(now, offsetMin))
+  return clockText(t, offsetMin) + (day ? ' ' + day : '')
+}
+
+// Late: some session took the message more than one beat past its due time.
+export const intercomLate = (msg, acks) => [...acks.values()].some(a => a && typeof a.at === 'number' && a.at - msg.due > HEARTBEAT_MS)
 
 // The rows a filter that matches no open session refuses with.
 export function intercomNoMatch(rows, dropped, noAct, stays, missing = []) {
@@ -995,7 +994,7 @@ export function intercomNoMatch(rows, dropped, noAct, stays, missing = []) {
   return intercomText(['Nothing was saved.', 'No session matches.', '', ...rows, ...(counts.length ? ['', ...counts] : []), ...(stays ? ['', 'The draft stays.'] : [])])
 }
 
-// The preview of a draft: who gets it, when, and the exact words. who: { from, to: [{ id, repo, branch, state, act }] }; a
+// The preview of a draft: who gets it, when, and the exact words. who: { to: [{ id, repo, branch, state, act }] }; a
 // filtered draft also has who.rows (filterRows), who.dropped, who.noAct and who.missing.
 export function intercomPreview(draft, who, offsetMin) {
   const to = who.to ?? []
@@ -1009,29 +1008,27 @@ export function intercomPreview(draft, who, offsetMin) {
   if (draft.due > draft.at) rows.push('', filtered ? LATER_FILTERED : to.length ? 'Sessions open at the due time will get it too.' : 'Sessions open at the due time will get it.')
   rows.push('', `Due ${intercomDue(draft.due, draft.at, offsetMin)}.`)
   if (draft.action === 'wind down') rows.push('Each session then runs a safe stop.')
-  rows.push('', `Message from ${clean(who.from, 40) || 'a session'}, sent at the due time:`, ...wrapRows(draft.text, ROW_MAX, '  '))
+  rows.push('', draft.due > draft.at ? 'Each session gets this prompt at the due time:' : 'Each session gets this prompt:', ...wrapRows(draft.text, ROW_MAX, '  '))
   rows.push('', 'To send it, type:', '/intercom confirm', '', 'To drop it, type:', '/intercom cancel')
   return intercomText(rows)
 }
 
 // The list: one block per message, its sessions grouped by repo. items: [{ msg, acks: Map(id -> ack) }]; infoOf(id) is the
-// session's entry as { repo, branch, state, act }, or null when it has none left (its row says so, with no message state).
+// session's entry as { repo, branch, state, act }, or null when it has none left (it is listed under Closed, with no message state).
 export function intercomList(items, infoOf, now, offsetMin) {
   const rows = ['Intercom reaches local sessions only.', INTERCOM_CHECK_ROW, 'Queued means the session took the prompt.', 'A closed or sleeping session checks again when it wakes.']
   if (!items.length) rows.push('', 'No messages yet. To write one, type:', '/intercom <text>')
   for (const { msg, acks } of items) {
-    // Late: some session took it more than one beat past its due time.
-    const late = [...acks.values()].some(a => a && typeof a.at === 'number' && a.at - msg.due > HEARTBEAT_MS)
-    const day = dayWord(dayNumber(msg.due, offsetMin) - dayNumber(now, offsetMin))
     rows.push('', `From ${clean(msg.fromName, 55) || 'a session'}`)
     if (msg.action === 'wind down') rows.push('  Wind down.')
-    rows.push(`  Due ${clockText(msg.due, offsetMin)}${day ? ' ' + day : ''}${late ? ', late' : ''}.`, `  Says: ${clean(msg.text, 52)}`)
+    rows.push(`  Due ${intercomClock(msg.due, now, offsetMin)}${intercomLate(msg, acks) ? ', late' : ''}.`, `  Says: ${clean(msg.text, 52)}`)
     if (!msg.recipients.length) rows.push('  No session was open when you wrote it.')
     else rows.push('  Sessions:')
     const open = []
     const closed = []
-    for (const id of msg.recipients) { const i = infoOf(id); if (i) open.push({ ...i, id }); else closed.push({ id, gone: true }) }
-    rows.push(...groupRows(open, now, '    ', (i, s) => sessionRow(i, s, now, intercomState(msg, acks.get(s.id), now))), ...closed.map(s => sessionRow('    ', s, now)))
+    for (const id of msg.recipients) { const i = infoOf(id); if (i) open.push({ ...i, id }); else closed.push(id) }
+    rows.push(...groupRows(open, now, '    ', (i, s) => sessionRow(i, s, now, intercomState(msg, acks.get(s.id), now))))
+    if (closed.length) rows.push(`    Closed (${closed.length})`, ...closed.map(id => `      ${id.slice(0, 4)}`))
     if (msg.due > msg.at) rows.push(msg.filter ? `  ${LATER_FILTERED}` : `  Sessions open at ${clockText(msg.due, offsetMin)} get it.`)
   }
   return intercomText(rows)
