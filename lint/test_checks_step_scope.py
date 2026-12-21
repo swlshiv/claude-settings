@@ -489,6 +489,7 @@ MAIN_STEPS = [
     'Hook text helper fixture suite',
     'Cut list helper fixture suite',
     'Red-run refusal reason fixture suite',
+    'Guard merge-checks summary fixture suite',
     'Cut list check fixture suite',
     'Outline helper fixture suite',
     'Now-central helper fixture suite',
