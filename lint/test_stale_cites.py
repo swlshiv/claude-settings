@@ -4176,20 +4176,20 @@ class NotesCaseCiteTests(StaleCase):
     STALE009 finding, a cite of a constant the file does not hold is a STALE010 finding. Old lines and sentences with no
     assert verb are never judged."""
 
-    def design_range(self, rows, base_text="# Notes\n"):
-        """A range that rewrites DESIGN as `rows` ((text, flagged) pairs) over `base_text`, with the page test file at
-        base. Returns (range, flagged line numbers)."""
+    def design_range(self, rows, base_text="# Notes\n", page_tests=PAGE_TESTS_TEXT):
+        """A range that rewrites DESIGN as `rows` ((text, flagged) pairs) over `base_text`, with the page test file
+        (`page_tests` text) at base. Returns (range, flagged line numbers)."""
         text, flagged = rows_text(rows)
 
         def change(repo):
             write(repo, DESIGN, text)
             commit(repo)
-        return self.make_range(base_files(extra={DESIGN: base_text, PAGE_TESTS: PAGE_TESTS_TEXT}), change), flagged
+        return self.make_range(base_files(extra={DESIGN: base_text, PAGE_TESTS: page_tests}), change), flagged
 
-    def assert_design_findings(self, rng, expected):
+    def assert_design_findings(self, rng, expected, holds="REFUSED_SEND_CASES"):
         """Exit 1 for a non-empty `expected`, else exit 0 and PASS; the (path, line, code) findings are exactly `expected`."""
         self.assertIn(DESIGN, touched(rng))  # scope: the range adds lines to the design notes file
-        self.assertIn("REFUSED_SEND_CASES", git(rng.repo, "show", "%s:%s" % (rng.head, PAGE_TESTS)))  # scope: the file holds the constant
+        self.assertIn(holds, git(rng.repo, "show", "%s:%s" % (rng.head, PAGE_TESTS)))  # scope: the file holds the constant
         rc, out = self.run_check(rng)
         self.assertEqual(sorted(design_findings(out)), sorted(expected), out)
         self.assertEqual(rc, 1 if expected else 0, out)
@@ -4213,13 +4213,30 @@ class NotesCaseCiteTests(StaleCase):
 
     def test_an_old_design_line_with_the_same_words_and_no_cite_passes_beside_an_added_line(self):
         old = "- " + CASE_CLAIM + "."
-        rng, _ = self.design_range([(old, False), ("- A later line about the cap.", False)], base_text=old + "\n")
+        rng, _ = self.design_range([(old, False), ("- A later line about the cap assertion.", False)], base_text=old + "\n")
         self.assertEqual(git(rng.repo, "show", "%s:%s" % (rng.base, DESIGN)).split("\n")[0], old)  # scope: line 1 at base
         self.assert_design_findings(rng, [])
 
     def test_a_design_sentence_that_says_case_with_no_assert_verb_and_no_cite_passes(self):
         rng, _ = self.design_range([("- The page cases cover the Send row and ask line in view.", False)])
         self.assert_design_findings(rng, [])
+
+
+    def test_a_constant_named_only_in_a_js_comment_or_string_is_flagged_and_one_declared_after_them_is_bound(self):
+        tricky = ("// const COMMENT_ONLY = 1; it's a lone quote\n"
+                  "const A = \"// const STRING_LINE = 2\"; const B = '/* const STRING_BLOCK = 3';\n"
+                  "const T = `one\n// const TEMPLATE_ONLY = 4\n/* const TEMPLATE_BLOCK = 5\nthree`;\n"
+                  "/* don't count const BLOCK_ONLY = 6 */\n"
+                  "const AFTER_STRINGS = [1];\n"
+                  "const AFTER_TEMPLATE = [2];\n")
+        names = ["COMMENT_ONLY", "STRING_LINE", "STRING_BLOCK", "TEMPLATE_ONLY", "TEMPLATE_BLOCK", "BLOCK_ONLY"]
+        rows = [("- %s, as `%s` `%s` shows." % (CASE_CLAIM, PAGE_TESTS, n), True) for n in names]
+        rows += [("- %s, as `%s` `%s` shows." % (CASE_CLAIM, PAGE_TESTS, n), False)
+                 for n in ("AFTER_STRINGS", "AFTER_TEMPLATE")]
+        rng, flagged = self.design_range(rows, page_tests=tricky)
+        self.assertEqual(flagged, [1, 2, 3, 4, 5, 6])  # scope: the six names are the flagged rows
+        self.assertEqual(git(rng.repo, "diff", "--name-only", rng.base, rng.head), DESIGN)  # scope: the test file is untouched
+        self.assert_design_findings(rng, [(DESIGN, n, "STALE010") for n in flagged], holds="AFTER_TEMPLATE")
 
 
 class NameCiteTests(StaleCase):
