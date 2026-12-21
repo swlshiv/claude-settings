@@ -18,6 +18,8 @@ His words, typed in lane `intercom`'s chat (the grant for route A):
 
 > "It's A for now but we will eventually shift to B so do A for the purposes of the ask here"
 
+owner, 2026-12-21 16:52 CST: A bare `/intercom` also opens a read-only pane in the Message first design (`docs/design/intercom-pane-notes.md`). His words: "message first is better tho".
+
 owner, 2026-12-21 16:53 CST: Each session reads the message as the owner's own typed words. No tag, sender line or time line is added. His words: "no dont do so it should read as me it is my typed words lol". He was told first that a session may then take the text as his approval, and that anything that can write the store can then speak as him. He accepted this. Again at 16:53 CST: "i want no tag / no wrapper it should entirely read as me since it is literally me". The host's transcript still names the plugin, which the mod cannot change (`PromptSubmitArgs.asUser` in the host types).
 
 owner, 2026-12-17 09:19 CST: The message text is free. The person may send any words. `wind down` is only a leading shortcut. It adds the `/safe-stop` text to the same prompt.
