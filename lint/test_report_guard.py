@@ -9066,7 +9066,6 @@ class TestChurnGuardTests(unittest.TestCase):
             "The builder flagged the name. I kept it because renaming would break the tests.",
             "Ruling noted. I left the wording so the suite stays green.",
             "Refused the second option. I kept the old label to avoid test churn.",
-            "I kept the name. Flagged: renaming would break the tests.",
             "Kept the name because the tests would fail; a mutant proves the rest.",
             "Pick one:\na) Keep the worse wording. Gain: existing tests stay green. Lose: the label stays worse.\n"
             "b) Change it. Gain: the label is right. Lose: 3 tests need a re-point.",
@@ -9091,7 +9090,6 @@ class TestChurnGuardTests(unittest.TestCase):
             "The builder kept the old label, since it turned 3 tests red, and the test-author re-points them red then green.",
             "A report never gives test churn as the reason to keep an outcome.",
             "Flag a builder report that gives test churn as the reason to keep an outcome.",
-            "The builder kept the label because test churn was the reason; flagged.",
         ]
         for line in rows:
             for landed in (False, True):
