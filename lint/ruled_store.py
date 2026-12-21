@@ -819,6 +819,16 @@ def ruling_ref_lines(refs, run):
     return rows, None
 
 
+def is_step_file(path):
+    """True when `path` (backslashes read as `/`) ends in STEP_DIR plus one name and `.json`, at the start or after a `/`."""
+    path = path.replace("\\", "/")
+    if not path.endswith(".json"):
+        return False
+    folder, _, name = path.rpartition("/")
+    folder += "/"
+    return len(name) > len(".json") and (folder == STEP_DIR or folder.endswith("/" + STEP_DIR))
+
+
 def step_slug(path):
     """The step id of `path`, its file name without the extension, when it is under STEP_DIR, else None."""
     if not path.startswith(STEP_DIR):

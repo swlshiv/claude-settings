@@ -5210,7 +5210,6 @@ _ISO_FULL = re.compile(_ISO_INSTANT)
 _UPDATED_AT = re.compile(r"""updatedAt\\?["']?\]?\s*(?:\|=|:|=(?!=))\s*\\?(["'])""" + _ISO_INSTANT + r"\\?\1")
 # A str_replace of `added` may carry only the time part of the value, such as `T20:24:00Z`.
 _TIME_FRAGMENT = re.compile(r"T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})")
-_STEP_FILE = re.compile(r"(?:^|/)roadmap/data/steps/[^/]+\.json$")
 WRITTEN_ITEMS = "items"  # the ArtifactData collection whose `added` is judged
 WRITTEN_REASON = (
     "this written time ({what}) is {off} minutes ahead of the clock, and the limit is " + str(STAMP_LIMIT_MINUTES) + ". "
@@ -5272,6 +5271,18 @@ def _document_added(entry, cwd):
     return added.strip() if isinstance(added, str) else None
 
 
+def _any_step_file(paths):
+    """True when a path is a roadmap step file (lint/ruled_store.py is_step_file, the one home). A failed import reads as no."""
+    try:
+        from guard_core import lint_dir  # lazy: only a write to a `.json` path pays for the import
+        if lint_dir() not in sys.path:
+            sys.path.append(lint_dir())
+        import ruled_store
+        return any(ruled_store.is_step_file(p) for p in paths)
+    except ImportError:
+        return False
+
+
 def _written_texts(tool: str, tool_input: dict, cwd: str = ""):
     """The text of each written value this call carries that holds an ISO instant or time fragment to judge: an
     `added` alone, each offset instant in a step edit's new text, or each literal `updatedAt` in a step's content
@@ -5293,7 +5304,7 @@ def _written_texts(tool: str, tool_input: dict, cwd: str = ""):
         return
     if tool in WRITE_TOOLS:
         paths = [v.replace("\\", "/") for k in ("file_path", "path") if isinstance(v := tool_input.get(k), str)]
-        if any(_STEP_FILE.search(p) for p in paths):
+        if any(p.endswith(".json") for p in paths) and _any_step_file(paths):
             content = tool_input.get("content")
             if isinstance(content, str) and "updatedAt" in content:
                 for found in _UPDATED_AT.finditer(content):
