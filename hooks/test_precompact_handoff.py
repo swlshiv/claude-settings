@@ -3380,7 +3380,7 @@ AUDIT_WRAPPER = "\n".join([
     "def audit(event, args):",
     "    if event.startswith(('subprocess.', 'os.exec', 'os.spawn', 'os.posix_spawn', 'os.fork', 'os.system')):",
     "        with open(log, 'a', encoding='utf-8') as f:",
-    "            f.write(event + '\\n')",
+    "            f.write(event + (' ' + repr(list(args[1])) if event == 'subprocess.Popen' else '') + '\\n')",
     "sys.addaudithook(audit)",
     "sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[1])))",
     "sys.argv = sys.argv[1:]",
@@ -3715,6 +3715,42 @@ def case_owner_waits_lease_holder_is_coordinator():
               stop_reason(proc) is None and proc.returncode == 0, "stdout: %r" % (proc.stdout or "")[:200])
     finally:
         c.cleanup()
+
+
+def case_owner_waits_lease_read_cost_of_a_plain_stop():
+    """A Stop with a handoff and a payload `cwd` reads the coordinator lease even when the transcript is no coordinator's: that
+    read is one local `git for-each-ref` of the lease refs, no network, no file. A payload with no `cwd` starts none."""
+    coordinator_scope(coord_refusal)
+    for name, label, cwd_given in (("ow_lease_cost_cwd", "with a cwd", True), ("ow_lease_cost_nocwd", "with no cwd", False)):
+        c = Case(name)
+        try:
+            put_lease(c, "coordinator", lease_fixture.lease_text("coordinator", "sess-other-holder"))
+            put(c.handoff_path(), owner_handoff(None))
+            put(c.nudge_path(), json.dumps({"bucket": -1}))
+            before = config_state(c.cfg)
+            extra = {"cwd": c.repo} if cwd_given else None
+            proc = nudge(c, 0, lines=refused_act("tu-r", REFUSED_CMD), extra=extra,
+                         via=lambda args, payload: run_audited(c, args, payload))
+            check("owner waits lease cost (%s): scope: the plain Stop exits 0 and stays quiet" % label,
+                  proc.returncode == 0 and stop_reason(proc) is None, "stdout: %r" % (proc.stdout or "")[:200])
+            after = config_state(c.cfg)
+            # The session's `.dir` record of the payload cwd is the nudge's own write, not the lease read's.
+            changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k) and not k.endswith(".dir"))
+            check("owner waits lease cost (%s): the lease read writes no file in the config dir" % label, not changed,
+                  "changed: %r" % changed)
+            started = audit_events(c)
+            if cwd_given:
+                check("owner waits lease cost (%s): the run starts exactly one process" % label,
+                      len(started) == 1, "started: %r" % started)
+                check("owner waits lease cost (%s): each process is a local git for-each-ref, no network read" % label,
+                      bool(started) and all("'git'" in e and "'for-each-ref'" in e
+                                            and not any(w in e for w in ("'ls-remote'", "'fetch'")) for e in started),
+                      "started: %r" % started)
+            else:
+                check("owner waits lease cost (%s): the run starts no process" % label, not started,
+                      "started: %r" % started)
+        finally:
+            c.cleanup()
 
 
 def case_owner_waits_no_handoff_stays_quiet():
@@ -5653,6 +5689,7 @@ def main() -> int:
     case_owner_waits_agent_payload_stays_quiet()
     case_owner_waits_non_coordinator_stays_quiet()
     case_owner_waits_lease_holder_is_coordinator()
+    case_owner_waits_lease_read_cost_of_a_plain_stop()
     case_owner_waits_no_handoff_stays_quiet()
     case_owner_waits_fails_open()
     case_owner_waits_writes_no_file_and_starts_no_process()
