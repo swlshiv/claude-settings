@@ -7,6 +7,7 @@ Other files reach these names through `guard`. The rule index stays in guard.py'
 """
 # INSTALL_ID = "uninstalled"
 
+import importlib
 import os
 import collections
 import json
@@ -21,7 +22,7 @@ from guard_checkout import AGENT_ID
 from guard_core import SHELL_TOOLS, WRITE_TOOLS, is_cloud, split_segments, strip_heredoc_bodies
 from guard_handoff import AUDIT_SPAWN_PASSED
 from guard_rule9 import SESSION_TOOL, SPAWN_TOOLS
-from guard_stream import CHECK_COMMANDS, cpu_heavy_hits, lint_start_hit
+from guard_stream import CHECK_COMMANDS, cpu_heavy_hits, lint_start_hit, queue_required_hits
 from override import BRAKE_MODES, WAIT_RULE, brake_mode_path
 from shared_names import LANE_TAG
 
@@ -714,14 +715,52 @@ LOAD_CPU_CI_JOB_REASON = ("the CPU is busy (%s) and this command is heavy (%s). 
                           "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
 
 
+# THE REQUIRED COMPILE QUEUE (decision machine-load-brake, "The compile queue is required, and its wait has no cap"). Where the queue
+# is on, a build or test shell is refused at any load, and no load is read for it.
+LOAD_QUEUE_REQUIRED_REASON = ("this command builds or runs tests (%s), and on this machine such a run goes through the compile queue. Run it as "
+                              "`compile-queue run -- <command>`, which waits for its turn with no time limit and then runs it; start it in the "
+                              "background (run_in_background), as a foreground call ends at the tool's own limit. A simulator test runs "
+                              "through `sim-test`. (decision machine-load-brake, the compile queue is required)")
+
+
+def queue_required_here() -> bool:
+    """True when the compile queue is on for this host (compile_queue.queue_on_here, no process) and its launcher is in this checkout."""
+    # Loaded by name, and only for a build or test shell, as background_work_running loads stall_watch: queue_on_here reads
+    # sys.platform and starts nothing, so this call reaches none of compile_queue's macOS arms, which the darwin-arm scan of
+    # test_guard reads from import statements.
+    compile_queue = importlib.import_module("compile_queue")
+    launcher = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "compile-queue")
+    return compile_queue.queue_on_here() and os.path.isfile(launcher)
+
+
+def _shell_segments(tool, tool_input):
+    """The segments of a local shell call, else [] (a cloud host is Linux: no CPU row and no queue)."""
+    if tool not in SHELL_TOOLS or not isinstance(tool_input, dict) or is_cloud():
+        return []
+    return split_segments(strip_heredoc_bodies(tool_input.get("command") or ""))
+
+
+def queue_required_hit(tool: str, tool_input) -> tuple:
+    """(rule reason, matched) when this shell call runs a build or a test where the compile queue is required, else ("", ""). A cloud
+    session, CI, a missing launcher and a host with no queue require none. It reads no load. Never raises."""
+    try:
+        required = queue_required_hits(_shell_segments(tool, tool_input))
+        if required and queue_required_here():
+            return LOAD_QUEUE_REQUIRED_REASON % required[0], required[0]
+    except Exception:
+        pass
+    return "", ""
+
+
 def cpu_shell_hit(tool: str, tool_input) -> tuple:
     """(rule reason, matched) when this shell call runs a heavy command while the CPU is at or over the Busy limit, else ("", "").
-    A platform with no CPU row, an unread load and a call that cannot be read are never refused. Never raises."""
-    if tool not in SHELL_TOOLS or not isinstance(tool_input, dict) or is_cloud():   # a cloud host is Linux: no CPU row
-        return "", ""
+    A build or a test the queue requires is left to queue_required_hit, which guard.py asks after the other shell rules, so a
+    narrower refusal wins. A platform with no CPU row, an unread load and a call that cannot be read are never refused.
+    Never raises."""
     try:
-        hits = cpu_heavy_hits(split_segments(strip_heredoc_bodies(tool_input.get("command") or "")))
-        if not hits:
+        segments = _shell_segments(tool, tool_input)
+        hits = cpu_heavy_hits(segments)
+        if not hits or queue_required_hit(tool, tool_input)[0]:
             return "", ""
         heavy = next((hit for hit in hits if hit not in CHECK_COMMANDS), hits[0])   # name a local suite part first
         ci_only = all(hit in CHECK_COMMANDS for hit in hits)

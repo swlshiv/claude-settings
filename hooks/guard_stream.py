@@ -1783,35 +1783,58 @@ BACKGROUND_END_REASON = (
 # `git status` stay quick. Wrappers (`verdict`, `timeout`, `sudo`, `uv run`) and `bash -c` text are read through.
 # A call that runs nothing stays quick: a version or help flag, a dry run (`make -n`) and a `command -v` lookup.
 FG_LIMIT_MS = 60000
-FG_PROGRAMS = frozenset((
-    "pytest", "py.test", "tox", "nox", "jest", "vitest", "mocha", "playwright", "eslint", "pylint", "flake8", "mypy",
-    "pyright", "shellcheck", "markdownlint", "make", "gmake", "cmake", "ninja", "xcodebuild", "gradle", "gradlew",
-    "mvn", "bazel", "ci-job", "sim-test", "ruff", "black", "rspec", "invoke-pester",
+# Each long list is split into a build or test part and a lint or install part, and its name is their union. The required compile queue
+# (queue_required_hits) reads the build or test parts only: lint and installs are never required. FG_QUEUE_EXEMPT names the programs
+# that are never required: a ci-job run has its own remedy (push, CI runs it), and sim-test and ios-ship queue themselves.
+FG_BUILD_TEST_PROGRAMS = frozenset((
+    "pytest", "py.test", "tox", "nox", "jest", "vitest", "mocha", "playwright", "make", "gmake", "cmake", "ninja", "xcodebuild",
+    "gradle", "gradlew", "mvn", "bazel", "ci-job", "sim-test", "rspec", "invoke-pester",
 ))
-FG_PYTHON_MODULES = frozenset((
-    "pytest", "unittest", "tox", "nox", "mypy", "pylint", "flake8", "ruff", "black", "build", "pip", "playwright",
+FG_LINT_PROGRAMS = frozenset((
+    "eslint", "pylint", "flake8", "mypy", "pyright", "shellcheck", "markdownlint", "ruff", "black",
 ))
-FG_INSTALLERS = {  # the install verbs of each installer
+FG_PROGRAMS = FG_BUILD_TEST_PROGRAMS | FG_LINT_PROGRAMS
+FG_QUEUE_EXEMPT = frozenset(("ci-job", "sim-test", "ios-ship"))
+FG_BUILD_TEST_MODULES = frozenset(("pytest", "unittest", "tox", "nox", "build"))
+FG_LINT_MODULES = frozenset(("mypy", "pylint", "flake8", "ruff", "black", "pip", "playwright"))  # python's playwright runs no test
+FG_PYTHON_MODULES = FG_BUILD_TEST_MODULES | FG_LINT_MODULES
+FG_BUILD_TEST_INSTALLERS = {  # the build and test verbs of the tools that install too
+    "dotnet": ("build", "test"), "swift": ("build", "test"), "cargo": ("build", "test"), "go": ("build", "test"),
+}
+FG_LINT_INSTALLERS = {  # the install and lint verbs of each installer
     "pip": ("install",), "pip3": ("install",), "pipx": ("install", "upgrade"), "poetry": ("install", "add", "update"),
     "uv": ("sync", "add", "install", "pip", "tool"), "brew": ("install", "upgrade", "reinstall"),
     "apt": ("install", "upgrade"), "apt-get": ("install", "upgrade"), "gem": ("install",), "bundle": ("install",),
-    "composer": ("install", "update"), "conda": ("install", "create"), "dotnet": ("build", "test", "restore"),
-    "swift": ("build", "test"), "cargo": ("build", "test", "check", "clippy", "install"),
-    "go": ("build", "test", "install", "vet"),
+    "composer": ("install", "update"), "conda": ("install", "create"), "dotnet": ("restore",),
+    "cargo": ("check", "clippy", "install"), "go": ("install", "vet"),
+}
+FG_INSTALLERS = {  # the install verbs of each installer
+    word: FG_BUILD_TEST_INSTALLERS.get(word, ()) + FG_LINT_INSTALLERS.get(word, ())
+    for word in {**FG_LINT_INSTALLERS, **FG_BUILD_TEST_INSTALLERS}
+}
+FG_BUILD_TEST_VERBS = {"deno": ("test", "bench", "compile"), "docker": ("build", "buildx", "compose")}
+FG_LINT_VERBS = {
+    "pre-commit": ("run", "run-hooks", "autoupdate", "install-hooks"),
+    "deno": ("lint", "check", "install"),
+    "git": ("clone",),
 }
 FG_VERBS = {  # a program that runs long only for some verbs: the verbs, read after the program's own flags
-    "pre-commit": ("run", "run-hooks", "autoupdate", "install-hooks"),
-    "deno": ("test", "lint", "check", "bench", "compile", "install"),
-    "docker": ("build", "buildx", "compose"),
-    "git": ("clone",),
+    word: FG_BUILD_TEST_VERBS.get(word, ()) + FG_LINT_VERBS.get(word, ())
+    for word in {**FG_LINT_VERBS, **FG_BUILD_TEST_VERBS}
 }
 FG_VERB_FLAGS = {  # the flags of a FG_VERBS program that take a value
     "git": ("-C", "-c", "--git-dir", "--work-tree", "--namespace"),
     "docker": ("-H", "--host", "-c", "--context"),
 }
 FG_PACKAGE_MANAGERS = ("npm", "pnpm", "yarn", "bun")
-FG_PACKAGE_VERBS = frozenset(("test", "t", "tst", "install", "i", "ci", "add", "build", "lint"))
-FG_SCRIPT_NAME = re.compile(r"test|lint|build|check|install|verify|compile|e2e|ci$")
+FG_BUILD_TEST_PACKAGE_VERBS = frozenset(("test", "t", "tst", "build"))
+FG_PACKAGE_VERBS = FG_BUILD_TEST_PACKAGE_VERBS | frozenset(("install", "i", "ci", "add", "lint"))
+FG_BUILD_TEST_SCRIPT = "test|build|compile|e2e"
+FG_BUILD_TEST_SCRIPT_NAME = re.compile(FG_BUILD_TEST_SCRIPT)
+FG_SCRIPT_NAME = re.compile(FG_BUILD_TEST_SCRIPT + "|lint|check|install|verify|ci$")
+# A make target that lints or installs, and no build or test: `make lint` is not required. `make check` often runs tests, so it is.
+FG_MAKE_LINT_TARGET = re.compile(r"lint|format|fmt|install")
+FG_MAKE_VALUE_FLAGS = ("-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--makefile")
 FG_INTERPRETERS = frozenset(("node", "bash", "sh", "zsh", "ruby", "deno", "pwsh", "powershell"))
 FG_TEST_FILE = re.compile(r"(?:^tests?\.\w+$|^test[_-]|[_-]tests?\.\w+$|\.(?:test|spec)\.\w+$|^run[_-]?tests?\.\w+$)")
 FG_TEST_DIR = re.compile(r"(?:^|/)tests?/")  # a script kept in a test folder, such as tests/run.sh
@@ -1831,14 +1854,14 @@ FG_QUICK_FLAGS = {  # per program, the flags that run nothing: an info read or a
 FG_PACKAGE_BOOL_FLAGS = {"pnpm": ("-w",), "npm": ("-p",)}
 
 
-def _fg_verb_hit(word: str, args) -> str:
-    """The matched text when `word` (a FG_VERBS program) runs one of its long verbs, else ''. `docker buildx` and
+def _fg_verb_hit(word: str, args, verbs=FG_VERBS) -> str:
+    """The matched text when `word` (a `verbs` program, FG_VERBS by default) runs one of its long verbs, else ''. `docker buildx` and
     `docker compose` count for their `build` verb only. A flag that takes a value is skipped with it."""
     at = 0
     while at < len(args) and args[at].startswith("-"):
         at += 2 if args[at] in FG_VERB_FLAGS.get(word, ()) else 1
     verb = args[at] if at < len(args) else ""
-    if verb not in FG_VERBS[word]:
+    if verb not in verbs[word]:
         return ""
     if verb in ("buildx", "compose") and args[at + 1:at + 2] != ["build"]:
         return ""
@@ -1916,7 +1939,7 @@ def _fg_test_file(path: str) -> bool:
     return bool(FG_TEST_FILE.search(basename(path)) or FG_TEST_DIR.search(path))
 
 
-def _fg_script_long(word: str, args) -> str:
+def _fg_script_long(word: str, args, modules=FG_PYTHON_MODULES) -> str:
     """The script an interpreter runs when it is a test file, else ''. `-m <module>` names the module instead.
     `node --test` runs node's own test runner."""
     at = 0
@@ -1926,7 +1949,7 @@ def _fg_script_long(word: str, args) -> str:
             return flag
         if flag == "-m":
             module = args[at + 1] if at + 1 < len(args) else ""
-            return "-m " + module if module in FG_PYTHON_MODULES and (
+            return "-m " + module if module in modules and (
                 module != "pip" or "install" in args[at + 2:]) else ""
         if flag == "-c":
             return ""
@@ -1935,13 +1958,13 @@ def _fg_script_long(word: str, args) -> str:
     return script if script and _fg_test_file(script) else ""
 
 
-def _fg_package_hit(word: str, positional) -> str:
+def _fg_package_hit(word: str, positional, verbs=FG_PACKAGE_VERBS, names=FG_SCRIPT_NAME) -> str:
     """The matched text when an npm, pnpm, yarn or bun call installs, tests, lints or builds, else ''.
     `run <script>` reads the script's name. The other managers also run a script by its bare name."""
     verb = positional[0] if positional else ""
     runs = verb in ("run", "run-script")
     script = positional[1] if runs and len(positional) > 1 else verb
-    if verb in FG_PACKAGE_VERBS or (runs or word != "npm") and FG_SCRIPT_NAME.search(script):
+    if verb in verbs or (runs or word != "npm") and names.search(script):
         return word + " " + script
     return ""
 
@@ -2007,8 +2030,24 @@ def _recovery_segment(segment: str, depth: int) -> bool:
     return any(_recovery_segment(part, depth + 1) for part in split_segments(script)) if script else False
 
 
-def _fg_word_hit(tokens, at: int, cpu: bool = False) -> str:
-    """The matched text when the command at `tokens[at]` can run long, else ''. `cpu`: see FG_CPU_RECOVERY_WORDS."""
+def _fg_make_lints_only(args) -> bool:
+    """True when a make call names targets and each one lints or installs. A redirect ends the words make reads."""
+    targets, skip = [], False
+    for arg in args:
+        if "<" in arg or ">" in arg:
+            break
+        if skip:
+            skip = False
+        elif arg in FG_MAKE_VALUE_FLAGS:
+            skip = True
+        elif not arg.startswith("-") and "=" not in arg and not arg.isdigit():
+            targets.append(arg)
+    return bool(targets) and all(FG_MAKE_LINT_TARGET.search(t) and not FG_BUILD_TEST_SCRIPT_NAME.search(t) for t in targets)
+
+
+def _fg_word_hit(tokens, at: int, cpu: bool = False, required: bool = False) -> str:
+    """The matched text when the command at `tokens[at]` can run long, else ''. `cpu`: see FG_CPU_RECOVERY_WORDS. `required` (with
+    `cpu`): a build or test run only, the read of the required compile queue."""
     word, args = program_name(tokens[at]), tokens[at + 1:]
     if cpu:
         word = _fg_cpu_word(tokens, at)
@@ -2019,19 +2058,30 @@ def _fg_word_hit(tokens, at: int, cpu: bool = False) -> str:
         return ""
     if not cpu and any(basename(token) in VERDICT_WORDS for token in tokens[:at]):
         return "verdict " + word
-    if word in FG_PROGRAMS:
+    if required:
+        if word in FG_QUEUE_EXEMPT or word == "playwright" and positional[:1] != ["test"] or (
+                word in ("make", "gmake") and _fg_make_lints_only(args)):
+            return ""
+        programs, modules, installers, verbs = (
+            FG_BUILD_TEST_PROGRAMS, FG_BUILD_TEST_MODULES, FG_BUILD_TEST_INSTALLERS, FG_BUILD_TEST_VERBS)
+        package_verbs, names = FG_BUILD_TEST_PACKAGE_VERBS, FG_BUILD_TEST_SCRIPT_NAME
+    else:
+        programs, modules, installers, verbs = FG_PROGRAMS, FG_PYTHON_MODULES, FG_INSTALLERS, FG_VERBS
+        package_verbs, names = FG_PACKAGE_VERBS, FG_SCRIPT_NAME
+    if word in programs:
         return word
     if word in FG_VERBS:
-        return _fg_verb_hit(word, args)
+        return _fg_verb_hit(word, args, verbs) if word in verbs else ""
     if _roster_word(tokens, at, interpreter_only=True):
         return "" if cpu else "merge"
     if word in FG_PACKAGE_MANAGERS:
-        return _fg_package_hit(word, _fg_package_positional(word, args))
-    if word == "npx" and positional[:1] and (positional[0] in FG_PROGRAMS or positional[0] == "tsc"):
-        return word + " " + positional[0]
+        return _fg_package_hit(word, _fg_package_positional(word, args), package_verbs, names)
+    if word == "npx" and positional[:1] and (positional[0] in programs or positional[0] == "tsc"):
+        return "" if required and (positional[0] in FG_QUEUE_EXEMPT or positional[0] == "playwright" and positional[1:2] != ["test"]
+                                   ) else word + " " + positional[0]
     if word in FG_INSTALLERS:
         verb = positional[0] if positional else ""
-        if verb in FG_INSTALLERS[word] and (word != "uv" or verb != "tool" and (
+        if verb in installers.get(word, ()) and (word != "uv" or verb != "tool" and (
                 verb != "pip" or positional[1:2] == ["install"])):
             return word + " " + verb
         return ""
@@ -2040,12 +2090,12 @@ def _fg_word_hit(tokens, at: int, cpu: bool = False) -> str:
     if _fg_test_file(tokens[at]):  # a test file run directly
         return word
     if SCRIPT_INTERPRETER.match(word) or word in FG_INTERPRETERS:
-        script = _fg_script_long(word, args)
+        script = _fg_script_long(word, args, modules)
         return word + " " + script if script else ""
     return ""
 
 
-def _fg_tokens_hit(tokens, depth: int, cpu: bool = False) -> str:
+def _fg_tokens_hit(tokens, depth: int, cpu: bool = False, required: bool = False) -> str:
     """The matched text when the one segment `tokens` runs a command that can run long, else ''. A shell's
     `-c` text, `cmd /c` and `pwsh -Command` are read as segments of their own."""
     tokens = _fg_clean(tokens)
@@ -2053,11 +2103,18 @@ def _fg_tokens_hit(tokens, depth: int, cpu: bool = False) -> str:
         at = _fg_skip_ionice(tokens, _skip_uv_run(tokens, start))
         if at >= len(tokens):   # a redirect-only segment (`> out.txt`) leaves no command word, like check_stage reads it
             continue
-        hit = _fg_word_hit(tokens, at, cpu)
+        # `compile-queue run -- <cmd>` is as long as <cmd>: the foreground read judges <cmd>. The CPU reads do not, since a queued
+        # run waits for the CPU itself and is the remedy they print.
+        if not cpu and depth < 3 and program_name(tokens[at]) == "compile-queue":
+            inner, start_at = _unwrap_runner(tokens, at)
+            hit = _fg_tokens_hit(inner[start_at:], depth + 1) if start_at < len(inner) and inner is not tokens else ""
+        else:
+            hit = _fg_word_hit(tokens, at, cpu, required)
         if hit:
             return hit
     script = _inner_scripts(tokens, resolve_command(tokens)) if depth < 3 and resolve_command(tokens) is not None else ""
-    return next((hit for seg in split_segments(script) if (hit := fg_long_segment(seg, depth + 1, cpu=cpu))), "") if script else ""
+    return next((hit for seg in split_segments(script)
+                 if (hit := fg_long_segment(seg, depth + 1, cpu=cpu, required=required))), "") if script else ""
 
 
 # The short merge tool options, named from MERGE_OPTIONS (hooks/merge_options.py, the one home of the tool's option
@@ -2110,7 +2167,7 @@ def _fg_merge_inner_hit(segment: str, depth: int) -> str:
                  if (hit := fg_long_segment(part, depth + 1))), "")
 
 
-def fg_long_segment(segment: str, depth: int = 0, merge_exempt: bool = True, cpu: bool = False) -> str:
+def fg_long_segment(segment: str, depth: int = 0, merge_exempt: bool = True, cpu: bool = False, required: bool = False) -> str:
     """The matched text when one segment can run long, else ''. A short merge tool call is exempt, but a long
     command inside it is not; the other segments of the same call are still judged. merge_exempt=False judges a
     command that already runs in the background, where a merge run is as long as its checks take. `cpu`: the CPU brake's
@@ -2120,7 +2177,7 @@ def fg_long_segment(segment: str, depth: int = 0, merge_exempt: bool = True, cpu
     if merge_exempt and _fg_merge_exempt(segment):
         return _fg_merge_inner_hit(segment, depth)
     tokens = segment_tokens(segment)
-    return _fg_tokens_hit(tokens, depth, cpu) if tokens else ""
+    return _fg_tokens_hit(tokens, depth, cpu, required) if tokens else ""
 
 
 def guard_merge_runs(segment: str) -> bool:
@@ -2139,6 +2196,12 @@ def cpu_heavy_hit(segments) -> str:
 def cpu_heavy_hits(segments) -> list:
     """The matched text of each segment that runs a heavy command (cpu_heavy_hit's read), in order; [] when none."""
     return [hit for hit in (fg_long_segment(segment, cpu=True) for segment in segments) if hit]
+
+
+def queue_required_hits(segments) -> list:
+    """The matched text of each segment that runs a build or a test, which the compile queue requires (hooks/guard_load_brake.py
+    cpu_shell_hit), in order; [] when none. The heavy read (cpu_heavy_hits) over the build or test parts of the lists alone."""
+    return [hit for hit in (fg_long_segment(segment, cpu=True, required=True) for segment in segments) if hit]
 
 
 def fg_long_hit(segments, timeout_ms=None) -> str:

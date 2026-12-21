@@ -38,4 +38,4 @@ A PKCS#1 key (`BEGIN RSA PRIVATE KEY`) is refused with a 500. Convert it first:
 
 ## Test
 
-    node --test skills/waiting-page/host/message.test.mjs skills/waiting-page/host/core.test.mjs
+    compile-queue run -- node --test skills/waiting-page/host/message.test.mjs skills/waiting-page/host/core.test.mjs

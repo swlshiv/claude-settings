@@ -777,6 +777,19 @@ def hang_seconds_default():
     return HANG_SECONDS_DEFAULT
 
 
+def pump(src, log, dst=1):
+    """Copy the pipe `src` to our descriptor `dst` as bytes arrive, and into `log`, whose size a hang check reads as output
+    (bin/hang-shell, hooks/compile_queue.py). Returns at the pipe's end; an OSError on `dst` reaches the caller."""
+    while True:
+        b = os.read(src, 65536)
+        if not b:
+            return
+        log.write(b)
+        view = memoryview(b)
+        while view:
+            view = view[os.write(dst, view):]
+
+
 def run_until_hang(args, hang=None, cwd=None, env=None, stdin=None, stderr=None):
     """Run `args` with no time limit, stopped only on a hang: no new stdout and no CPU in its tree for `hang` seconds (bin/verdict hang_wait, the
     one home of the check). `hang` None reads hang_seconds_default; 0 is no stop. stdout is read back from a temp file; `stderr` is a file, None
