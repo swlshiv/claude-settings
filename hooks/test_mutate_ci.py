@@ -1812,6 +1812,16 @@ class TestsForTests(unittest.TestCase):
             "lint/test_report_guard_stamped.py", "lint/test_rule_audit.py"],
                          "guard_rm_var's walk suites are the rm-var family line of %s, plus each suite that reads it" % runner)
 
+    def test_the_gh_token_print_guard_prints_its_family_line(self):
+        # hooks/guard_gh_token_print.py has a GUARD_MODULE_FAMILIES row, so --tests-for prints its family line.
+        target = "hooks/guard_gh_token_print.py"
+        self.assertEqual(mutate_guard.GUARD_MODULE_FAMILIES.get(target), ["gh-token-print"],
+                         "%s has no row naming its family" % target)
+        code, out, err = run_cli(["--tests-for", target])
+        self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
+        self.assertIn("hooks/test_guard.py::gh-token-print", out.splitlines(),
+                      "%s has a row, so its gh-token-print family line is printed" % target)
+
     def test_a_module_only_a_guard_section_file_loads_prints_the_whole_runner(self):
         """hooks/reread_check.py is loaded by a tests/guard section file alone. The runner that runs that section file is
         printed in its place, and the section file is not. The module has no GUARD_MODULE_FAMILIES row, so no family line."""

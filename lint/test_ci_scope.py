@@ -31,7 +31,6 @@ import json
 import os
 import re
 from collections import defaultdict
-from itertools import combinations
 import shutil
 import subprocess
 import tempfile
@@ -49,7 +48,10 @@ import tracked_tree  # noqa: E402  copies the script under test into a scratch t
 import test_nowindow  # noqa: E402  the one home of the whole-repo walk's skip list (SKIP_DIRS)
 import mutate_guard  # noqa: E402  the one home of the path-call names the selector reads (_PATH_NAMES, hooks/mutate_guard.py)
 import merge_tool_copy  # noqa: E402  the merge tool's source files: merge.py and each merge/merge_*.py (testing/merge_tool_copy.py)
-from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_key  # noqa: E402  the one home of the step parser
+from workflow_steps import (  # noqa: E402  the one home of the step parser and of the if: reader
+    SUITE_CMD, if_env, job_block, job_if, job_runs, job_workflow, starting_flags, step_blocks, step_commands, step_key,
+    step_runs, suite_paths, picked_flags, _IfParser)
+from workflow_steps import _IF_FUNCTIONS, _IF_TOKEN, _as_text, _truthy  # noqa: E402,F401  private helpers of the if: reader, kept importable here
 import test_green_head as green_reader  # noqa: E402  the one home of a checks run as the runs read lists it (checks_run)
 import test_windows_split as split  # noqa: E402  the one home of the checks.yml reader and the `if:` evaluator (eval_with)
 SCRIPT = os.environ.get("CI_SCOPE") or os.path.join(HERE, "..", ".github", "scripts", "ci-scope.sh")
@@ -1413,18 +1415,6 @@ def whole_tree_steps(text):
             for job in job_names(text) for step in step_blocks(job_block(text, job)) for suite in suite_paths(step) if suite in whole]
 
 
-def starting_flags(job_expr, step_if, flags, names):
-    """-> the smallest tuple of the off flags in `names` that starts the step on a pull request, or None when no set of them does. A
-    step that no flag starts on a pull request (a schedule or dispatch job) has no flag to set, so it is no miss."""
-    off = [n for n in sorted(names) if flags.get(n) == "false"]
-    for size in range(1, len(off) + 1):
-        for combo in combinations(off, size):
-            trial = dict(flags, **{n: "true" for n in combo})
-            if job_runs(job_expr, trial, "pull_request") and step_runs(step_if, trial, "pull_request"):
-                return combo
-    return None
-
-
 def step_misses(rel, flags, steps):
     """-> one line for `rel` naming each whole-tree step that a flag would start on a pull request but that does not start on `flags`,
     with the flags that start it (`a+b` when both are needed). [] when no such step is missed."""
@@ -2293,147 +2283,9 @@ class RecordsFolderDelta(unittest.TestCase):
                     self.assertEqual(differing(got, whole), [], f"a record file beside {other} moved a flag off the whole PR diff: {got}")
 
 
-# The job-level half of the wider skip. A job that holds its steps back with a step-level if still starts a runner, so the skip
-# is read where a job starts: its job-level if, evaluated on the outputs the scope job wrote for the run. _IfParser reads the
-# forms checks.yml's job-level ifs use (names, string literals, ==, !=, !, &&, ||, parentheses, always(), cancelled(),
-# success()). Any other text fails the case; it never reads as true.
-_IF_TOKEN = re.compile(r"==|!=|&&|\|\||\(|\)|!|,|'[^']*'|[A-Za-z_][\w.\-]*(?:\(\))?")
-_IF_FUNCTIONS = {"always()": True, "cancelled()": False, "success()": True}
-
-
-def _as_text(value):
-    if value is None:
-        return ""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    return str(value)
-
-
-def _truthy(value):
-    return value if isinstance(value, bool) else _as_text(value) != ""
-
-
-class _IfParser:
-    """Recursive descent over one if: expression, without its ${{ }} wrapper. Precedence as GitHub's: ! binds first, then
-    == and !=, then &&, then ||. A name the env does not hold reads as empty, as a missing scope output does."""
-
-    def __init__(self, src, env):
-        self.toks = _IF_TOKEN.findall(src)
-        # Whitespace outside a quoted string is no token; a quoted string keeps its spaces (the suites term pads its suite with them).
-        bare = re.sub(r"'[^']*'|\s+", lambda m: m.group(0) if m.group(0).startswith("'") else "", src)
-        if bare != "".join(self.toks):
-            raise ValueError(f"an if: form this reader does not know: {src!r}")
-        self.env = env
-        self.i = 0
-
-    def peek(self):
-        return self.toks[self.i] if self.i < len(self.toks) else None
-
-    def take(self):
-        tok = self.peek()
-        if tok is None:
-            raise ValueError("an if: ends early")
-        self.i += 1
-        return tok
-
-    def parse(self):
-        value = self.disjunction()
-        if self.peek() is not None:
-            raise ValueError(f"an if: has text after its end: {self.peek()!r}")
-        return _truthy(value)
-
-    # Both operands are parsed before they combine: a short-circuit would leave the right side's tokens unread.
-    def disjunction(self):
-        value = self.conjunction()
-        while self.peek() == "||":
-            self.take()
-            right = self.conjunction()
-            value = _truthy(value) or _truthy(right)
-        return value
-
-    def conjunction(self):
-        value = self.comparison()
-        while self.peek() == "&&":
-            self.take()
-            right = self.comparison()
-            value = _truthy(value) and _truthy(right)
-        return value
-
-    def comparison(self):
-        value = self.unary()
-        if self.peek() in ("==", "!="):
-            op = self.take()
-            same = _as_text(value).lower() == _as_text(self.unary()).lower()
-            return same if op == "==" else not same
-        return value
-
-    def unary(self):
-        if self.peek() == "!":
-            self.take()
-            return not _truthy(self.unary())
-        return self.primary()
-
-    def primary(self):
-        tok = self.take()
-        if tok == "(":
-            value = self.disjunction()
-            if self.take() != ")":
-                raise ValueError("an if: has an open parenthesis")
-            return value
-        if tok.startswith("'"):
-            return tok[1:-1]
-        if tok in _IF_FUNCTIONS:
-            return _IF_FUNCTIONS[tok]
-        if tok == "contains":  # contains(haystack, needle): GitHub's case-insensitive substring test, on two values
-            if self.take() != "(":
-                raise ValueError("an if: has contains without its arguments")
-            haystack = self.primary()
-            if self.take() != ",":
-                raise ValueError("an if: has contains with one argument")
-            needle = self.primary()
-            if self.take() != ")":
-                raise ValueError("an if: has contains with more than two arguments")
-            return _as_text(needle).lower() in _as_text(haystack).lower()
-        if tok.endswith("()"):
-            raise ValueError(f"an if: calls {tok}, which this reader does not know")
-        return self.env.get(tok, "")
-
-
-def if_env(outs, event, results=None):
-    """The names an if: reads: the event, the pull request's draft flag, each scope output of the run, and each job's result.
-    The scope job succeeded unless `results` says otherwise. A name the env does not hold reads as empty."""
-    env = {"github.event_name": event, "github.event.pull_request.draft": False if event == "pull_request" else None}
-    env.update({f"needs.scope.outputs.{name}": value for name, value in outs.items()})
-    env.update({f"needs.{job}.result": result for job, result in {"scope": "success", **(results or {})}.items()})
-    return env
-
-
 def job_names(text):
     """The job keys of checks.yml, in file order: the lines under `jobs:` that open a job."""
     return re.findall(r"^  ([A-Za-z0-9_-]+):\s*$", text.split("\njobs:\n", 1)[-1], re.M)
-
-
-def job_if(text, job):
-    """A job's job-level if: expression, without its ${{ }} wrapper. None when the job has no job-level if."""
-    m = re.search(r"^    if: (.*)$", job_block(text, job) or "", re.M)
-    if m is None:
-        return None
-    raw = m.group(1).strip()
-    wrapped = re.fullmatch(r"\$\{\{(.*)\}\}", raw)
-    return (wrapped.group(1) if wrapped else raw).strip()
-
-
-def job_runs(expr, outs, event, results=None):
-    """True when the job starts on this run: it has no job-level if, or its if: is true on the run's outputs and job results."""
-    return True if expr is None else _IfParser(expr, if_env(outs, event, results)).parse()
-
-
-def step_runs(raw, outs, event):
-    """True when a step whose if: is `raw` (with its ${{ }}) runs on this run. A step with no if: runs, as success() is its default."""
-    if raw is None:
-        return True
-    wrapped = re.fullmatch(r"\$\{\{(.*)\}\}", raw.strip())
-    return _IfParser((wrapped.group(1) if wrapped else raw).strip(), if_env(outs, event)).parse()
 
 
 def running_jobs(text, outs, event):
@@ -2447,27 +2299,10 @@ def rollup_needs(text):
     return re.findall(r"^      - ([\w-]+)$", m.group(1), re.M) if m else []
 
 
-# A suite step runs a test file with python, node or bash: `python3 <path>/test_<name>.py`, `node <path>/test_<name>.mjs`,
-# `node --test <path>/<name>.test.mjs` or `bash <path>/test_<name>.sh`. A lint (check_*.py, map-check.sh), a mod runner
-# (mod-tests.sh) and a mutation script (mutate_sweep.py) are no suite, so they may run on any delta.
-SUITE_CMD = re.compile(r"\b(?:python3?|node|bash)\s+(?:--test\s+)?((?:\S*/)?(?:test_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh))\b")  # group 1: the suite's path
-
-
-def step_commands(step):
-    """The command lines of a step's run: a comment line is no command. A block scalar's body is read through run_body, so each
-    line of a multi-line run is a command. The one home of that reading."""
-    return [line.strip() for line in (run_body(step) or "").split("\n") if line.strip() and not line.lstrip().startswith("#")]
-
-
 def runs_suite(step):
     """True when a step runs a test suite: one of its command lines matches SUITE_CMD, so a suite named in a multi-line run still
     counts."""
     return any(SUITE_CMD.search(line) for line in step_commands(step))
-
-
-def suite_paths(step):
-    """The repo path of each test suite a step runs (SUITE_CMD's group 1), in run order, one per command line that names one."""
-    return [m.group(1) for m in (SUITE_CMD.search(line) for line in step_commands(step)) if m]
 
 
 SELECTOR = os.path.join("hooks", "mutate_guard.py")
@@ -2870,23 +2705,43 @@ class WholeTreeCensus(unittest.TestCase):
                          "a listing under a root named ROOT that a run folder binds reads no repository file")
 
 
-def successor_tree(name, selector_text=None):
+def successor_tree(name, selector_text=None, deriver_text=None):
     """A scratch tree with the scope script as the successor of this one, and a selector stub: the script finds its selector by its own
     location (`$(dirname ...)/../../hooks/mutate_guard.py`), so the stub sits at that path in the tree. Returns the script's path there.
     `selector_text` is the stub's source; None runs the real selector. lint/layout.json is copied too, as the script reads it. The
-    selector runs under the hang stop, so hooks/_nowindow.py and bin/verdict are copied too: _nowindow loads bin/verdict beside its folder."""
+    selector runs under the hang stop, so hooks/_nowindow.py and bin/verdict are copied too: _nowindow loads bin/verdict beside its folder,
+    and verdict imports hooks/shared_names.py (the enqueue line's one home), so that is copied as well.
+    The deriver is lint/workflow_steps.py and reads the tree's checks.yml, so both are copied; `deriver_text` is a stub in place of the
+    deriver, to make it fail or hang."""
     tree = os.path.join(RUN_DIR, name)
     tracked_tree.copy_tracked(tree, ".github/scripts")
     os.makedirs(os.path.join(tree, "hooks"), exist_ok=True)
     os.makedirs(os.path.join(tree, "lint"), exist_ok=True)
     os.makedirs(os.path.join(tree, "bin"), exist_ok=True)
+    os.makedirs(os.path.join(tree, ".github", "workflows"), exist_ok=True)
     shutil.copy(os.path.join(REPO, "lint", "layout.json"), os.path.join(tree, "lint", "layout.json"))
     shutil.copy(os.path.join(REPO, "hooks", "_nowindow.py"), os.path.join(tree, "hooks", "_nowindow.py"))
     shutil.copy(os.path.join(REPO, "bin", "verdict"), os.path.join(tree, "bin", "verdict"))
+    shutil.copy(os.path.join(REPO, "hooks", "shared_names.py"), os.path.join(tree, "hooks", "shared_names.py"))
+    shutil.copy(os.path.join(REPO, "lint", "workflow_steps.py"), os.path.join(tree, "lint", "workflow_steps.py"))
+    shutil.copy(os.path.join(REPO, ".github", "workflows", "checks.yml"), os.path.join(tree, ".github", "workflows", "checks.yml"))
     if selector_text is not None:
         with open(os.path.join(tree, SELECTOR), "w", encoding="utf-8") as f:
             f.write(selector_text)
+    if deriver_text is not None:
+        with open(os.path.join(tree, "lint", "workflow_steps.py"), "w", encoding="utf-8") as f:
+            f.write(deriver_text)
     return os.path.join(tree, ".github", "scripts", "ci-scope.sh")
+
+
+def readme_pick_run(stubs, scope_files=None):
+    """A queue run with a proven base whose diff is README.md alone, beside the test stubs `stubs` ({path: source}; a stub that names
+    README.md is picked for it). The real checks.yml is in the base, so the step that runs each suite is there for the script to read.
+    `scope_files` is SCOPE_FILES."""
+    with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
+        workflow = f.read()
+    return run(["README.md"], event="merge_group", base="auto", existing=["README.md", *stubs, ".github/workflows/checks.yml"],
+               base_texts={**stubs, ".github/workflows/checks.yml": workflow}, scope_files=scope_files)
 
 
 @unittest.skipUnless(BASH, "bash not on PATH")
@@ -2950,14 +2805,15 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
 
     def test_an_unreadable_selector_exit_gives_all(self):
         # Named failure: the selector exits 2 (its git diff or tracked-file read failed), and the script writes no picks: the run must
-        # then run every suite, on a queue run and on a draft pull request alike. The control stub exits 0 with no picks, so the run is
-        # not `all` for that reason alone.
+        # then run every suite and turn every flag on, on a queue run and on a draft pull request alike, so no step is skipped for the
+        # lost picks. The control stub exits 0 with no picks, so the run is not `all` for that reason alone.
         script = successor_tree("exit2", "import sys\nsys.exit(2)\n")
         quiet = successor_tree("exit0", "import sys\nsys.exit(0)\n")
         for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
             with self.subTest(event=event):
                 got = run(["decisions/some-record.md"], event=event, base="auto", script=script, **mode)
                 self.assertSuitesAll(got)
+                self.assertFlags(got, want_true=TEST_FLAGS)
                 got = run(["decisions/some-record.md"], event=event, base="auto", script=quiet, **mode)
                 self.assertNotEqual(self.suites_of(got), "all", "control: a selector that exits 0 with no picks gives no `all` by itself")
 
@@ -2973,6 +2829,7 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=silent, hang_seconds=2, timeout=120)
         self.assertEqual(self.suites_of(got), "all", "a silent selector must be stopped by the hang stop at 2 s and give all; this one ran "
                          "its 20 s to the end and its pick was used, so no hang stop ended it")
+        self.assertFlags(got, want_true=TEST_FLAGS)  # a stopped selector loses its picks, so every flag is on as well
 
     def test_a_selector_past_the_old_one_second_limit_keeps_its_pick(self):
         # Named failure: a time cap on the selector gives every suite once the selector runs past it. CI_SCOPE_SELECTOR_LIMIT is the cap
@@ -3020,6 +2877,105 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
                     self.assertEqual(self.suites_of(got), "all", f"a changed path that product code may read and no suite names makes a code run run every suite on {event}: {self.suites_of(got)!r}")
             got = run(["hooks/limits.py"], event=event, base="auto", existing=["hooks/limits.py"], **mode)
             self.assertNotEqual(self.suites_of(got), "all", f"control on {event}: a .py change alone narrows the run, so the `all` above is the data path's doing")
+
+    def test_a_picked_suite_whose_step_is_gated_on_code_turns_code_on(self):
+        # Named failure: a queue run on a README.md change picks lint/test_all_jobs_passed.py, because the suite reads README.md. Its step
+        # in checks-3 runs when the suite is picked and `code` is on, and the README row leaves `code` off, so the picked suite is skipped.
+        # Control: the same run with a suite that reads no path picks no suite by name, and `code` stays off.
+        got = readme_pick_run({"lint/test_all_jobs_passed.py": 'open("README.md")\n'})
+        self.assertIn(" lint/test_all_jobs_passed.py ", self.suites_of(got), f"precondition: the suite that reads README.md is picked: {got}")
+        self.assertEqual(got.get("code"), "true", f"a picked suite whose step is gated on code turns code on for its run: {got}")
+        self.assertFlags(got, want_false=["shell_macos", "pointer_windows"])  # no suite step is gated on either flag, so a pick never sets them
+        got = readme_pick_run({"lint/test_all_jobs_passed.py": "import os\n"})
+        self.assertEqual(got.get("code"), "false", f"control: no suite is picked by name, so the README row's code stays off: {got}")
+
+    def test_a_picked_suite_whose_step_is_gated_on_shoot_alone_turns_shoot_on(self):
+        # Named failure: a queue run on a README.md change picks skills/waiting-page/test_export_page.py, whose checks-shoot step is gated on
+        # `shoot` alone, with no suite term in its `if:`. The README row leaves `shoot` off, so the picked suite is skipped. A deriver that
+        # reads only the suite terms of the `if:` lines turns on the flag of the step above and misses this one. A deriver that turns on
+        # `code` for every pick passes the case above and fails this one. Control: no suite is picked by name, and `shoot` stays off.
+        got = readme_pick_run({"skills/waiting-page/test_export_page.py": 'open("README.md")\n'})
+        self.assertIn(" skills/waiting-page/test_export_page.py ", self.suites_of(got), f"precondition: the suite that reads README.md is picked: {got}")
+        self.assertEqual(got.get("shoot"), "true", f"a picked suite whose step is gated on shoot turns shoot on for its run: {got}")
+        self.assertFlags(got, want_false=["shell_macos", "pointer_windows"])  # no suite step is gated on either flag, so a pick never sets them
+        got = readme_pick_run({"skills/waiting-page/test_export_page.py": "import os\n"})
+        self.assertEqual(got.get("shoot"), "false", f"control: no suite is picked by name, so the README row's shoot stays off: {got}")
+
+    def test_scope_files_mode_keeps_the_hand_row_flags_for_the_path_a_pick_reads(self):
+        # Named failure: SCOPE_FILES mode (bin/ci-job, lint/test_scope_differential.py) makes no picks, so a suite a path would pick must not
+        # turn its step's flag on there. The README.md path, with both picked suites of the two cases above beside it, gives `all`, and
+        # every test flag stays as the README row sets it, off. A deriver that runs in SCOPE_FILES mode turns a pick's flag on and fails.
+        got = readme_pick_run({"lint/test_all_jobs_passed.py": 'open("README.md")\n',
+                               "skills/waiting-page/test_export_page.py": 'open("README.md")\n'}, scope_files=["README.md"])
+        self.assertSuitesAll(got)
+        self.assertFlags(got, want_false=TEST_FLAGS)
+
+    def test_a_picked_suite_that_a_step_already_runs_adds_no_flag(self):
+        # Named failure: a picked suite that a step already runs on the run's own flags still gets the flags of another step that runs it,
+        # so a flag is on that no step needs. merge/merge.py sets code, which starts the Linux step of hooks/test_lease.py. The Windows step
+        # of that suite needs checks_windows_rest, which merge/merge.py leaves off. The flags must equal those of the same run with no pick.
+        none = successor_tree("pick_none", "print('')\n")
+        pick = successor_tree("pick_lease", "print('hooks/test_lease.py')\n")
+        base = run(["merge/merge.py"], event="merge_group", base="auto", existing=["merge/merge.py"], script=none)
+        got = run(["merge/merge.py"], event="merge_group", base="auto", existing=["merge/merge.py"], script=pick)
+        self.assertIn(" hooks/test_lease.py ", self.suites_of(got), f"precondition: the stub picks the suite: {got}")
+        self.assertEqual(got.get("code"), "true", f"precondition: code is on from the run's own row, so the Linux step starts: {got}")
+        added = differing(got, base, ALL)
+        self.assertEqual(added, [], f"a picked suite that a step already runs adds these flags: {added}")
+
+    def test_a_picked_suite_takes_its_linux_step_over_its_windows_one(self):
+        # Named failure: a picked suite gets the flag of its Windows step where its Linux step would start it. README.md sets neither flag.
+        # The Linux step of hooks/test_lease.py needs code and its Windows step needs checks_windows_rest, so the Linux step is the one chosen.
+        script = successor_tree("pick_lease_readme", "print('hooks/test_lease.py')\n")
+        got = run(["README.md"], event="merge_group", base="auto", existing=["README.md"], script=script)
+        self.assertIn(" hooks/test_lease.py ", self.suites_of(got), f"precondition: the stub picks the suite: {got}")
+        self.assertEqual(got.get("code"), "true", f"the Linux step is chosen over the Windows one, so code is on: {got}")
+        self.assertEqual(got.get("checks_windows_rest"), "false", f"the Windows step's flag is not added once the Linux step is chosen: {got}")
+
+    def test_a_draft_pick_derives_no_flag_because_no_job_runs_the_suite_on_a_draft(self):
+        # Named failure: the deriver reads `pr_full` as a flag it can turn on. The script writes pr_full false on a draft, and every job
+        # that holds hooks/test_agent_brief.py skips a draft (checks-hooks and checks-windows-rest need pr_full, the macOS job never runs
+        # on a pull request), so no flag starts that suite there. The deriver answered `code pr_full`: the wrapper added code, which starts
+        # no step, and pr_full, which the script never reads as a flag. Control: the same pick on a merge queue run, whose job runs, derives code.
+        script = successor_tree("pick_brief_draft", "print('hooks/test_agent_brief.py')\n")
+        draft = run(["README.md"], event="pull_request", draft=True, existing=["README.md"], script=script)
+        self.assertIn(" hooks/test_agent_brief.py ", self.suites_of(draft), f"precondition: the stub picks the suite on a draft: {draft}")
+        self.assertEqual(draft.get("code"), "false", f"a draft pick adds no code: no step of the suite runs on a draft: {draft}")
+        with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
+            workflow = f.read()
+        off = {name: "false" for name in ALL + DERIVED_FLAGS + list(LINT_FLAGS) + list(DOC_FLAGS) + ["windows_guard"]}
+        found = picked_flags(workflow, {"hooks/test_agent_brief.py"}, off, "pull_request")
+        self.assertEqual(found, set(), f"the deriver adds no flag for a draft pick, pr_full included: {sorted(found)}")
+        queue = run(["README.md"], event="merge_group", base="auto", existing=["README.md"], script=script)
+        self.assertIn(" hooks/test_agent_brief.py ", self.suites_of(queue), f"precondition: the stub picks the suite on a merge queue run: {queue}")
+        self.assertEqual(queue.get("code"), "true", f"control: the same pick on a merge queue run derives code, the flag of its Linux step: {queue}")
+
+    def test_an_unreadable_deriver_exit_turns_every_flag_on(self):
+        # Named failure: a deriver that exits non-zero leaves the picked suite's flags unset, so the step that needs one is skipped. The run
+        # turns every flag on and keeps its picks. Controls: the same failing deriver on a docs/ path, where no deriver runs, so no flag is
+        # on; and a deriver that exits 0 and prints one flag, which adds that flag alone.
+        failing = successor_tree("deriver_exit", "print('hooks/test_lease.py')\n", deriver_text="import sys\nsys.exit(1)\n")
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"], script=failing)
+        self.assertIn(" hooks/test_lease.py ", self.suites_of(got), f"precondition: the stub picks the suite: {got}")
+        self.assertFlags(got, want_true=ALL)
+        docs = run(["docs/decisions/x.md"], event="merge_group", base="auto", script=failing)
+        self.assertFlags(docs, want_false=ALL)  # control: a docs/ diff runs no deriver, so its failure adds nothing
+        ok = successor_tree("deriver_ok", "print('hooks/test_lease.py')\n", deriver_text="print('mods')\n")
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"], script=ok)
+        self.assertEqual(got.get("mods"), "true", f"control: a deriver that exits 0 adds the flag it prints: {got}")
+        self.assertEqual(got.get("checks_windows_merge"), "false", f"control: a deriver that exits 0 adds its own flag alone: {got}")
+
+    def test_a_silent_deriver_stopped_as_a_hang_turns_every_flag_on(self):
+        # Named failure: a deriver that the hang stop ends gives its picks no flags, so the step that needs one is skipped. The stub sleeps
+        # 20 s with no output, so the hang stop (2 s) ends it before its `mods` line, and the run must turn every flag on. Control: a deriver
+        # that prints its flag at once adds that flag alone. `timeout=120` is this case's hang guard, well above the run.
+        silent = successor_tree("deriver_hang", "print('hooks/test_lease.py')\n", deriver_text="import time\ntime.sleep(20)\nprint('mods')\n")
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"], script=silent, hang_seconds=2, timeout=120)
+        self.assertFlags(got, want_true=ALL)
+        quick = successor_tree("deriver_quick", "print('hooks/test_lease.py')\n", deriver_text="print('mods')\n")
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"], script=quick, hang_seconds=2, timeout=120)
+        self.assertEqual(got.get("mods"), "true", f"control: a deriver that prints its flag at once adds it: {got}")
+        self.assertEqual(got.get("checks_windows_merge"), "false", f"control: a deriver that prints its flag adds that flag alone: {got}")
 
 
 def suite_steps(text, job):
@@ -3744,6 +3700,15 @@ class DocGroups(unittest.TestCase):
         for path in ("docs/decisions/x.md", "docs/notes.md"):
             with self.subTest(path=path):
                 self.assertJobFlagsOff(run([path], existing=[path]), path)
+        # Named failure: an added docs/ path on a queue run or a draft pull request. The selector picks a suite for an added file (the real
+        # selector picks every suite that reads ci-scope.sh, and the deriver derives nothing for that set), so a stub picks hooks/test_lease.py,
+        # whose step the deriver turns `code` on for. ci-scope.sh runs no deriver for a docs/ diff, so `code` stays off.
+        lease = successor_tree("docs_pick_lease", "print('hooks/test_lease.py')\n")
+        for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
+            with self.subTest(event=event, added=True):
+                got = run(["docs/decisions/x.md"], event=event, base="auto", script=lease, **mode)
+                self.assertIn(" hooks/test_lease.py ", got.get("suites", ""), f"precondition: the stub picks the suite for an added file: {got}")
+                self.assertJobFlagsOff(got, "an added docs/ path")
 
     # Empty state: a diff with no paths reads as unreadable, so every doc flag is on (the fail-safe).
     def test_an_empty_diff_sets_every_doc_flag(self):

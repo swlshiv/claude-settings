@@ -209,8 +209,8 @@ ENV_WORD = re.compile(r"[A-Za-z_]\w*=")  # the start of an `NAME=value` word in 
 SUITE_RUNNERS = {"sh", "bash", "node", "pwsh", "powershell", "python3", "python"}  # a command word whose operand may be a suite file (suite_files)
 TEST_FILE = re.compile(r"test_[\w.-]+|[\w.-]+\.test\.\w+|[\w.-]+-tests?\.\w+")  # the basename of a test file in any language: what a suite step's run: line names
 USAGE = "usage: ci-job <job> [--workflow <file>] [--base <ref>] [--plan] [--lint] [--pinned] [--step NAME]... [--scoped] [--cheap-first [--hold-suites]]"
-CHEAPER_FAILED = "a cheaper ready check failed first"  # the detail of a suite step that --cheap-first did not start; merge/merge.py READY_CHEAPER_FAILED_DETAIL is a copy (the two files share no import)
-SUITE_HELD = "held until the cheaper ready checks of every job have passed"  # the detail of a suite step that --hold-suites left for a later run; merge/merge.py READY_HELD_DETAIL is a copy
+CHEAPER_FAILED = "a cheaper ready check failed first"  # the detail of a suite step that --cheap-first did not start; merge/merge_ready_pass.py READY_CHEAPER_FAILED_DETAIL is a copy (the two files share no import)
+SUITE_HELD = "held until the cheaper ready checks of every job have passed"  # the detail of a suite step that --hold-suites left for a later run; merge/merge_ready_pass.py READY_HELD_DETAIL is a copy
 EXPR = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
 BUILTINS = {"cd", "echo", "printf", "test", "[", "[[", "export", "set", "exit", "if", "then", "else", "elif", "fi",
             "for", "do", "done", "while", "until", "case", "esac", "true", "false", ":", "read", "local", "return",

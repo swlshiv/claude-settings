@@ -286,7 +286,7 @@ def commits(root, base, head, exclude, is_test_rel, remotes=""):
             raise Unknown("not a remote-refs option: " + remotes)
         revs += ["--not", remotes]
     out = git(root, "log", "--no-merges", "--topo-order", "--reverse", "-z", "--numstat", "--no-renames",
-              "--format=" + START + "%H" + FIELD + "%P" + FIELD + "%B", *revs)
+              "--format=" + START + "%H" + FIELD + "%P" + FIELD + "%B", *revs)  # bounded: revs holds one range, one exclude and one --not option, four words at most
     found = []
     for chunk in out.split(START):
         if not chunk.strip("\0\n"):

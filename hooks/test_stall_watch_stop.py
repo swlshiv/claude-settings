@@ -129,6 +129,8 @@ import limits  # noqa: E402  the one reader of the app's command-hook limit (hoo
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
+sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this file imports
+import merge_tool_copy  # noqa: E402  the merge tool's source files, merge.py and each family file it loads (testing/merge_tool_copy.py)
 MODULE = os.environ.get("STALL_WATCH_MODULE") or os.path.join(HERE, "stall_watch.py")
 SETTINGS = os.path.join(HERE, "..", "settings.json")
 PY = sys.executable
@@ -3362,12 +3364,14 @@ RET_A = "5c1e0a11"  # the id a CronCreate check-in returns in these cases
 FIRED_AHEAD, UNFIRED_AHEAD = -60, 600  # seconds from NOW: a check-in's fire time, before or after the Stop
 
 
-def checkin_answered(name, is_error, returned=None, fires_in=UNFIRED_AHEAD, pr=CI_PR):
+def checkin_answered(name, is_error, returned=None, fires_in=UNFIRED_AHEAD, pr=CI_PR, text=None):
     """A check-in call and its result, in file order. An error result carries its text as toolUseResult, as a
     failed call does in a transcript. A CronCreate with returned takes the measured form: its input, and a result
-    text with no CI_KEYS word, so only toolUseResult carries the id and nextFireAt (epoch ms, fires_in s from NOW)."""
+    text with no CI_KEYS word, so only toolUseResult carries the id and nextFireAt (epoch ms, fires_in s from NOW).
+    text, when given, is the check-in's prompt in place of "CI check on PR <pr>" (CI126)."""
     if name == "CronCreate" and returned is not None:
-        call_rec = tool_call(name, {"cron": "14 22 24 11 *", "recurring": False, "prompt": "CI check on PR %s" % pr})
+        call_rec = tool_call(name, {"cron": "14 22 24 11 *", "recurring": False,
+                                    "prompt": text or "CI check on PR %s" % pr})
         call_id = call_rec["message"]["content"][0]["id"]
         text = ("Scheduled one-shot task %s (14 22 24 11 *). Session-only (not written to disk, dies when Claude "
                 "exits). It will fire once then auto-delete." % returned)
@@ -4982,9 +4986,9 @@ def answered(call_rec, text):
     return [call_rec, bash_result(call_rec["message"]["content"][0]["id"], text)]
 
 
-def cron_set(returned, fires_in=UNFIRED_AHEAD, pr=CI_PR):
+def cron_set(returned, fires_in=UNFIRED_AHEAD, pr=CI_PR, text=None):
     """A CronCreate check-in with its result (checkin_answered), and the call's own tool_use id."""
-    recs = checkin_answered("CronCreate", False, returned=returned, fires_in=fires_in, pr=pr)
+    recs = checkin_answered("CronCreate", False, returned=returned, fires_in=fires_in, pr=pr, text=text)
     return recs, recs[0]["message"]["content"][0]["id"]
 
 
@@ -5066,6 +5070,99 @@ def CI122_merge_tool_names_the_pr_and_the_id_the_tool_returned():
     problems = cancel_line(base + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_A],
                            tool="CronCreate", not_named=[call_id], says=["delete"])
     return problems + ["control: " + p for p in expect_silent(base, path_first=gh_open_path())]
+
+
+RET_OTHER = "5c1e0a33"  # the id of a CronCreate check-in whose text names CI_OTHER_PR (CI123 to CI125)
+
+
+@case
+def CI123_merge_lists_no_checkin_whose_text_names_another_pr():
+    """CI123. a merge of CI_PR by bin/merge lists no CronCreate check-in set while CI_PR's ready wait was open whose text
+    names CI_OTHER_PR: the owed rows of a wait that names a number skip the text test, so that check-in was listed under
+    CI_PR. Control: a check-in that names CI_PR, set in the same wait, is listed, and the line names no other id"""
+    other, _ = cron_set(RET_OTHER, pr=CI_OTHER_PR)
+    problems = expect_silent([ready()] + other + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA),
+                             path_first=gh_open_path())
+    own, own_call = cron_set(RET_A)
+    return problems + ["control: " + p for p in cancel_line(
+        [ready()] + other + own + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_A],
+        tool="CronCreate", not_named=[RET_OTHER, own_call], says=["delete"])]
+
+
+@case
+def CI124_merged_by_hand_lists_no_checkin_whose_text_names_another_pr():
+    """CI124. a wait on CI_PR that the transcript leaves open, with pr_state reading CI_PR merged and no merge call in the
+    transcript, lists a CronCreate check-in set for CI_OTHER_PR: the live wait's check-ins are read whole, with no text
+    test. Control: a check-in that names CI_PR, in the same live wait, prints the cancel line"""
+    other, _ = cron_set(RET_OTHER, pr=CI_OTHER_PR)
+    _, out, _, _ = stop_in_process(transcript([ready()] + other), patch={"pr_state": state_reader("merged", [])},
+                                   remote=True)
+    problems = expect(out.strip() == "",
+                      f"a PR merged by hand listed a check-in whose text names another PR: {out[:200]!r}")
+    own, own_call = cron_set(RET_A)
+    _, out, _, _ = stop_in_process(transcript([ready()] + other + own), patch={"pr_state": state_reader("merged", [])},
+                                   remote=True)
+    return problems + ["control: " + p for p in cancel_problems(out, CI_PR, ids=[RET_A], tool="CronCreate",
+                                                                 not_named=[RET_OTHER, own_call], says=["delete"])]
+
+
+@case
+def CI125_enqueued_merge_lists_no_checkin_and_prints_no_cancel_line():
+    """CI125. a bin/merge whose result is the merge tool's enqueue line ("merge: enqueued, not merged. ...", the first
+    sentence of merge/merge.py QUEUED_LINE) merged nothing, so the Stop lists no check-in and prints no cancel line. The
+    scan reads the call, and a bin/merge call counts as a merge whatever its result says. Control: the same call with
+    "merged as <sha>" prints the cancel line (CI122's shape)"""
+    recs, call_id = cron_set(RET_A)
+    queued = "merge: enqueued, not merged. The merge queue merges the pull request when its group run is green."
+    problems = expect_silent([ready()] + recs + answered(merge_bin(CI_PR), queued), path_first=gh_open_path())
+    return problems + ["control, merged: " + p for p in cancel_line(
+        [ready()] + recs + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_A],
+        tool="CronCreate", not_named=[call_id], says=["delete"])]
+
+
+RET_GLUED, RET_GLUED_LOWER = "5c1e0a26", "5c1e0a27"  # the ids of check-ins whose text names CI_PR glued to its letters (CI126)
+RET_BARE, RET_SHORT, RET_LONG = "5c1e0a28", "5c1e0a29", "5c1e0a2a"  # CI126's controls: a check-in with no PR number, one naming the short number, one naming the longer number that starts with it
+RET_DASH_CI, RET_DASH_PR, RET_UNDERSCORE = "5c1e0a2b", "5c1e0a2c", "5c1e0a2d"  # the ids of check-ins that name CI_PR with a hyphen or an underscore before its number, and CI_OTHER_PR in spaced form (CI126)
+PR_SHORT, PR_LONG = "45", "4525"  # PR_SHORT is a token of no text that names PR_LONG, so only the number boundary tells them apart
+
+
+@case
+def CI126_checkin_naming_the_merged_pr_glued_to_its_letters_is_listed():
+    """CI126. a check-in whose text names the merged PR glued to its letters ("CI check on PR<n>", "pr<n>", with <n> the
+    merged number) waits on that PR, so a merge of that PR lists it as it lists a spaced "PR <n>" check-in. names_pr needs
+    a non-word character before the digits, so the glued form reads as a PR the check-in waits on instead, and it is not
+    listed. The controls also hold: the spaced form is listed; a check-in that names no PR is listed; and on a
+    merge of the short number, the check-in that names the longer number is not listed while the one that names the short
+    number is. A hyphen or an underscore before the number is a mention too: "CI-<n> and PR <other>", "PR-<n> and PR <other>"
+    and "PR_<n> and PR <other>" are listed on a merge of <n>. A check-in that names only <other>, in spaced form, is not listed"""
+    problems = []
+    glued, glued_call = cron_set(RET_GLUED, text="CI check on PR%s" % CI_PR)
+    lower, lower_call = cron_set(RET_GLUED_LOWER, text="pr%s" % CI_PR)
+    merged = answered(merge_bin(CI_PR), "merged as %s" % CI_SHA)
+    problems += cancel_line([ready()] + glued + lower + merged, CI_PR, ids=[RET_GLUED, RET_GLUED_LOWER],
+                            tool="CronCreate", not_named=[glued_call, lower_call], says=["delete"])
+    other = " and PR %s" % CI_OTHER_PR
+    dash_ci, dash_ci_call = cron_set(RET_DASH_CI, text="CI-%s%s" % (CI_PR, other))
+    dash_pr, dash_pr_call = cron_set(RET_DASH_PR, text="PR-%s%s" % (CI_PR, other))
+    under, under_call = cron_set(RET_UNDERSCORE, text="PR_%s%s" % (CI_PR, other))
+    only_other, only_other_call = cron_set(RET_OTHER, pr=CI_OTHER_PR)
+    problems += ["hyphen or underscore before the number: " + p for p in cancel_line(
+        [ready()] + dash_ci + dash_pr + under + only_other + merged, CI_PR,
+        ids=[RET_DASH_CI, RET_DASH_PR, RET_UNDERSCORE], tool="CronCreate",
+        not_named=[RET_OTHER, dash_ci_call, dash_pr_call, under_call, only_other_call], says=["delete"])]
+    spaced, spaced_call = cron_set(RET_A, text="CI check on PR %s" % CI_PR)
+    problems += ["control, spaced: " + p for p in cancel_line(
+        [ready()] + spaced + merged, CI_PR, ids=[RET_A], tool="CronCreate", not_named=[spaced_call], says=["delete"])]
+    bare, bare_call = cron_set(RET_BARE, text="CI check")
+    problems += ["control, no PR number: " + p for p in cancel_line(
+        [ready()] + bare + merged, CI_PR, ids=[RET_BARE], tool="CronCreate", not_named=[bare_call], says=["delete"])]
+    short, short_call = cron_set(RET_SHORT, text="CI check on PR %s" % PR_SHORT)
+    long_, long_call = cron_set(RET_LONG, text="CI check on PR %s" % PR_LONG)
+    merged_short = answered(merge_bin(PR_SHORT), "merged as %s" % CI_SHA)
+    problems += ["control, PR 45 with PR 4525 open: " + p for p in cancel_line(
+        [ready(PR_SHORT)] + long_ + short + merged_short, PR_SHORT, ids=[RET_SHORT], tool="CronCreate",
+        not_named=[RET_LONG, short_call, long_call], says=["delete"])]
+    return problems
 
 
 @case
@@ -6977,10 +7074,10 @@ def CI239_stop_prefilter_constants_equal_the_settings_rows_of_the_watcher():
 # ---- Stop gaps (CI240 to CI246): a ready call on a shell variable, a push no record ties to a PR, a verdict that releases
 # the ready hold, the merge tool's page push, a ready call that failed or ran in the background, and the print strings
 # the TOOL_* patterns read ----
-MERGE_PY = os.path.join(HERE, "..", "merge", "merge.py")
+REPO = os.path.join(HERE, "..")  # the checkout whose merge tool source files the print scan reads
 OTHER_BRANCH = "feat-other"  # the head branch of CI_OTHER_PR, a PR this session opened as a non-draft (CI242)
 UNTIED_BRANCH = "feat-untied"  # a branch no call shows as a PR's head, the one a push of an untied ready PR names (CI241)
-PAGE_PUSHED_READY = ("merge: the records page pushed to %s at %s.\n" % (OWN_HEAD, OWN_SHA[:9])  # merge/merge.py, draft_step
+PAGE_PUSHED_READY = ("merge: the records page pushed to %s at %s.\n" % (OWN_HEAD, OWN_SHA[:9])  # merge/merge_ready_pass.py, draft_step
                      + "merge: #%s stays a draft: this run pushed a page commit, so it did not mark the pull request ready. "
                        "After the draft run of the new head shows, run this again. No pull request was merged.\n" % CI_PR)
 FORMAT_SLOT = "1234567"  # what a format slot of a print string reads as: a number every TOOL_* pattern matches
@@ -6997,28 +7094,33 @@ def ready_forms():
 
 
 def merge_print_strings():
-    """The text of each print merge/merge.py makes, with each format slot filled with FORMAT_SLOT: the string arguments of
-    its say(...) and print(...) calls, and of each *_FMT constant it formats. A docstring or a comment is no print. The
-    file is read as text and never run."""
-    with open(MERGE_PY, encoding="utf-8") as f:
-        tree = ast.parse(f.read())
-    inside = {id(child) for top in ast.walk(tree) if isinstance(top, ast.JoinedStr)
-              for child in ast.walk(top) if child is not top}
-    nodes = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("say", "print"):
-            nodes += [n for arg in node.args for n in ast.walk(arg)]
-        elif isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id.endswith("_FMT") for t in node.targets):
-            nodes.append(node.value)
+    """The text of each print the merge tool makes, in merge/merge.py and each family file it loads (merge_tool_copy.source_texts),
+    with each format slot filled with FORMAT_SLOT: the string arguments of its say(...), _m.say(...) and print(...) calls, and of each
+    *_FMT constant it formats. A docstring or a comment is no print. Each file is read as text and never run."""
     out = []
-    for node in nodes:
-        if id(node) in inside:
-            continue
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            out.append(re.sub(r"\{[A-Za-z_]\w*\}", FORMAT_SLOT, node.value))
-        elif isinstance(node, ast.JoinedStr):
-            out.append("".join(v.value if isinstance(v, ast.Constant) else FORMAT_SLOT for v in node.values))
+    for rel, text in merge_tool_copy.source_texts(REPO):
+        tree = ast.parse(text, rel)
+        inside = {id(child) for top in ast.walk(tree) if isinstance(top, ast.JoinedStr)
+                  for child in ast.walk(top) if child is not top}
+        nodes = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and _print_call(node.func):
+                nodes += [n for arg in node.args for n in ast.walk(arg)]
+            elif isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id.endswith("_FMT") for t in node.targets):
+                nodes.append(node.value)
+        for node in nodes:
+            if id(node) in inside:
+                continue
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                out.append(re.sub(r"\{[A-Za-z_]\w*\}", FORMAT_SLOT, node.value))
+            elif isinstance(node, ast.JoinedStr):
+                out.append("".join(v.value if isinstance(v, ast.Constant) else FORMAT_SLOT for v in node.values))
     return out
+
+
+def _print_call(func):
+    """True for the callee of a print: `print(...)`, `say(...)`, or `<view>.say(...)`, the form a family file uses through its `_m` view."""
+    return (isinstance(func, ast.Name) and func.id in ("say", "print")) or (isinstance(func, ast.Attribute) and func.attr == "say")
 
 
 @case
@@ -7111,10 +7213,10 @@ def CI245_merge_tool_ready_that_failed_after_its_mark_or_ran_in_the_background_b
 
 @case
 def CI246_each_tool_pattern_matches_a_print_string_of_the_merge_tool():
-    """CI246. Each TOOL_* pattern of hooks/stall_watch.py matches a print string of merge/merge.py, so the Stop still reads
-    the merge tool's own lines: the page push, the page that is current, the ready mark and the kept draft. A pattern that
-    no print matches reads a line the tool no longer prints. Scope: the scan finds TOOL_* names and a ready line, so it
-    searches a real list. Reads the source as text; no merge run."""
+    """CI246. Each TOOL_* pattern of hooks/stall_watch.py matches a print string of the merge tool (merge/merge.py and the family
+    files it loads), so the Stop still reads the merge tool's own lines: the page push, the page that is current, the ready mark and
+    the kept draft. A pattern that no print matches reads a line the tool no longer prints. Scope: the scan finds TOOL_* names and a
+    ready line, so it searches a real list. Reads the source as text; no merge run."""
     mod = load_module("stall_watch_tool_patterns")
     strings = merge_print_strings()
     # the TOOL_* values that are patterns: a regex or a str. TOOL_TIMEOUT (a number) and TOOL_RESULT_MARKS (bytes) are no print match.
@@ -7130,7 +7232,7 @@ def CI246_each_tool_pattern_matches_a_print_string_of_the_merge_tool():
             hit, shown = any(pattern.search(s) for s in strings), pattern.pattern
         else:
             hit, shown = any(pattern in s for s in strings), pattern
-        problems += expect(hit, "%s (%r) matches no print string in merge/merge.py" % (name, shown))
+        problems += expect(hit, "%s (%r) matches no print string of the merge tool (merge/merge.py and its family files)" % (name, shown))
     return problems
 
 

@@ -554,8 +554,15 @@ def append_file(path, text):
 
 
 def ran_central(p):
-    """The hook ran: exit 0 and one Central line on stdout. Every negative case needs this."""
+    """The hook ran: exit 0 and one Central line on stdout. Every negative case needs this. On a turn where a judge call
+    failed (a prompt that names a model, on a machine with no `claude`), the hook prints one JSON object and the line
+    is its additionalContext (decision judge-fail-alert)."""
     line = p.out.strip()
+    if line.startswith("{"):
+        try:
+            line = json.loads(line)["hookSpecificOutput"]["additionalContext"].strip()
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return False
     return p.code == 0 and "\n" not in line and CENTRAL_PRINTED.fullmatch(line) is not None
 
 
@@ -7157,6 +7164,16 @@ def case_step_path_is_read_through_ruled_store_at_call_time():
               seen == ["elsewhere/steps/wheel-speed.json"], seen)
 
 
+def case_guard_handoff_has_no_step_folder_constants():
+    """guard_handoff holds no step or ruling folder of its own. RULING_ROADMAP_FILES and RULING_ROADMAP_PREFIXES are gone,
+    and handoff_ruling_hit reads both paths from ruled_store. A constant left in the module is a second spelling of the
+    folder list, which the step path case above does not see."""
+    mod = importlib.import_module("guard_handoff")
+    for name in ("RULING_ROADMAP_FILES", "RULING_ROADMAP_PREFIXES"):
+        check("ruling step folders: guard_handoff has no %s constant" % name, not hasattr(mod, name),
+              "%s is still defined, a second spelling of the step folder list" % name)
+
+
 def case_one_shot_home_does_not_pass_a_standing_grant():
     """A message with a standing word ("always") is a standing grant, not a one-shot approval. A `once:<act>` note
     is no home for it: the message still has no home, as it has none on main."""
@@ -8024,6 +8041,7 @@ CASES = (
     case_one_shot_grant_passes_with_its_home_and_blocks_without_one,
     case_guard_ruling_home_is_judged_in_the_repo_the_session_worked_in,
     case_step_path_is_read_through_ruled_store_at_call_time,
+    case_guard_handoff_has_no_step_folder_constants,
     case_one_shot_home_does_not_pass_a_standing_grant,
     case_closed_once_note_is_no_home_for_a_grant,
     case_guard_home_tracked_in_the_stop_repo_passes_when_the_sidecar_names_another,

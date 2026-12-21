@@ -75,7 +75,8 @@ except ImportError:
 ENTRIES_LIFT_GUARDS = True  # an open entry governs the guard rules it names
 MAIN_REF = "origin/main"
 STORE_DIR = "roadmap/rulings/"
-STEP_DIR = "roadmap/data/steps/"  # one JSON file per roadmap step on origin's record branch; its `status` is "done" once landed
+DATA_DIR = "roadmap/data/"  # the roadmap's data folders (steps, topics, meta) on origin's record branch
+STEP_DIR = DATA_DIR + "steps/"  # one JSON file per roadmap step on origin's record branch; its `status` is "done" once landed
 STEP_SLUG = re.compile(r"^[\w.-]+$")
 STEP_FOLDER_ENV = "ROADMAP_STEPS_FOLDER"  # names a checkout's copy of the step folder, for a reader that starts no git
 RULE_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -697,6 +698,47 @@ def step_path(slug):
     return STEP_DIR + slug + ".json"
 
 
+def has_data_dir(checkout_dir):
+    """True when the checkout holds the roadmap data folder."""
+    return os.path.isdir(os.path.join(str(checkout_dir), DATA_DIR))
+
+
+def data_files(checkout_dir, folder):
+    """The sorted repo-relative posix paths of the `*.json` files directly in the checkout's data folder `folder`.
+    Empty when the folder is absent."""
+    prefix = DATA_DIR + folder + "/"
+    try:
+        names = os.listdir(os.path.join(str(checkout_dir), prefix))
+    except OSError:
+        return []
+    return sorted(prefix + n for n in names if n.endswith(".json"))
+
+
+def data_names(repo_dir, ref, folder):
+    """The sorted repo-relative paths of the `*.json` files directly in data folder `folder` at git `ref`, with no nested
+    folder. None when git fails."""
+    prefix = DATA_DIR + folder + "/"
+    code, out = _git(repo_dir, ["ls-tree", "-r", "-z", "--name-only", ref, "--", prefix])
+    if code != 0:
+        return None
+    names = set(filter(None, out.decode("utf-8", errors="replace").split("\0")))
+    return sorted(n for n in names if n.endswith(".json") and "/" not in n[len(prefix):])
+
+
+def step_first_commits(repo_dir, ref):
+    """{slug: the tz-aware time of the commit that first added the step file} on `ref`. None when git fails."""
+    code, out = _git(repo_dir, ["log", ref, "--diff-filter=A", "--format=@%aI", "--name-only", "--", STEP_DIR])
+    if code != 0:
+        return None
+    seen, when = {}, None
+    for line in out.decode("utf-8", errors="replace").splitlines():
+        if line.startswith("@"):
+            when = datetime.fromisoformat(line[1:])
+        elif line.endswith(".json"):
+            seen.setdefault(posixpath.basename(line)[:-len(".json")], when)
+    return seen
+
+
 def _step_spec(ref, slug):
     """The `ref:path` of the file of step `slug` at `ref`."""
     return "%s:%s" % (ref, step_path(slug))
@@ -817,6 +859,16 @@ def ruling_ref_lines(refs, run):
             return None, "unreadable: odd git grep line"
         rows.append((match.group(1), match.group(2)))
     return rows, None
+
+
+def is_step_file(path):
+    """True when `path` (backslashes read as `/`) ends in STEP_DIR plus one name and `.json`, at the start or after a `/`."""
+    path = path.replace("\\", "/")
+    if not path.endswith(".json"):
+        return False
+    folder, _, name = path.rpartition("/")
+    folder += "/"
+    return len(name) > len(".json") and (folder == STEP_DIR or folder.endswith("/" + STEP_DIR))
 
 
 def step_slug(path):

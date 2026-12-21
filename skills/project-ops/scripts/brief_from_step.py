@@ -56,6 +56,7 @@ import ruled_store  # noqa: E402  the one reader of the ruled store
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.append(os.path.join(ROOT, "hooks"))
 import _nowindow  # noqa: E402  the one home for starting a child process with no console window
+import shared_names  # noqa: E402  the one home of the step lease name (step_lease_name)
 from guard_core import PRIOR_WORK_EXEMPT_ROLES  # noqa: E402  the one list of roles that name no prior work
 from shared_names import BRIEF_FIELDS, FIX_CHECK_MARKER  # noqa: E402  glossary-ok: the name is the code's own; the rename to fix verifier is not built
 
@@ -170,11 +171,14 @@ def cap_text(cap):
 def step_values(slug, step, repo, ref, topic, cap):
     """The template's placeholder values for one step."""
     text = lambda key: str(step.get(key) or "").strip()  # noqa: E731
+    lane_topic = topic or text("topic") or TOPIC_MARKER
     return {
-        "slug": slug, "topic": topic or text("topic") or TOPIC_MARKER, "title": text("title"), "why": text("why"),
+        "slug": slug, "topic": lane_topic, "title": text("title"), "why": text("why"),
         "source": text("source") or "unknown", "files": files_block(step), "rulings": rulings_block(slug, step, repo, ref),
         "check": check_line(step),
         "cap": cap_text(cap),
+        "lease": shared_names.step_lease_name(slug),
+        "lease_take": shared_names.lane_lease_line(shared_names.step_lease_name(slug), lane_topic),
     }
 
 

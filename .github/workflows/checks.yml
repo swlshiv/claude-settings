@@ -467,6 +467,14 @@ jobs:
           git archive origin/stable merge lint hooks actions | tar -x -C "$scratch"
           python3 lint/check_stable_readers.py --stable-tree "$scratch" --head-tree "$PWD" --base-ref "origin/$BASE_REF"
 
+      - name: Git argument lists fixture suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_git_arg_lists.py ')) }}
+        run: python3 lint/test_check_git_arg_lists.py
+
+      - name: Git argument lists check
+        if: ${{ !cancelled() }}
+        run: python3 lint/check_git_arg_lists.py
+
       - name: Comment narration fixture suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_comment_narration.py ')) }}
         run: python3 lint/test_check_comment_narration.py
@@ -764,6 +772,10 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_relay.py ')) }}
         run: python3 lint/test_report_guard_relay.py
 
+      - name: Quiet report mark suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_quiet_mark.py ')) }}
+        run: python3 lint/test_report_guard_quiet_mark.py
+
       - name: Stop-hook owner-safe reason suite
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_remedy.py '))) || needs.scope.outputs.doc_decisions == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_report_guard_remedy.py
@@ -909,6 +921,10 @@ jobs:
       - name: Red-run refusal reason fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_red_run_reason.py ')) }}
         run: python3 hooks/test_red_run_reason.py
+
+      - name: Guard merge-checks summary fixture suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_guard_merge_summary.py ')) }}
+        run: python3 hooks/test_guard_merge_summary.py
 
       - name: Cut list check fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_cut_lists.py ')) }}
@@ -1474,6 +1490,10 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_compile_queue_cpu.py ')) }}
         run: python3 hooks/test_compile_queue_cpu.py
 
+      - name: Session gh login hook suite
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_session_gh_login.py ')) }}
+        run: python3 hooks/test_session_gh_login.py
+
       - name: No-window helper fixture suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_nowindow.py ')) }}
         run: python3 hooks/test_nowindow.py
@@ -1498,6 +1518,10 @@ jobs:
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_git_reads.py ')) }}
         run: python3 hooks/test_git_reads.py
 
+      - name: Push-delete many-heads suite
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_push_delete_many_heads.py ')) }}
+        run: python3 hooks/test_push_delete_many_heads.py
+
       - name: Kill guard unknown suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_guard_kill.py ')) }}
         run: python3 hooks/test_guard_kill.py
@@ -1521,6 +1545,10 @@ jobs:
       - name: Start check suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_start_check.py ')) }}
         run: python3 hooks/test_start_check.py
+
+      - name: Quiet child report suite
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_start_check_quiet.py ')) }}
+        run: python3 hooks/test_start_check_quiet.py
 
       - name: Lease file suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_lease.py ')) }}
@@ -1864,6 +1892,10 @@ jobs:
       - name: Merge audit and status-label cases suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_audit_prs.py
+
+      - name: Merge queue cases suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_merge_queue.py
 
       - name: Idle-lanes reader fixture suite
         if: ${{ needs.scope.outputs.code == 'true' }}
@@ -3980,6 +4012,10 @@ jobs:
       - name: Merge audit and status-label cases suite (Windows)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python merge/test_merge_audit_prs.py
+
+      - name: Merge queue cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_queue.py
 
       - name: Merge prose judge cases suite (shard 1 of 10)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}

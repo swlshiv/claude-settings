@@ -19,7 +19,7 @@ from datetime import datetime
 
 # No try/except: a guard copy without git_reads.py judges nothing, so it fails closed (guard.py).
 from git_reads import (  # noqa: F401
-    PROCESS_START_UNREADABLE, SESSION_LIVE_TOLERANCE_MS, _common_dir, _git, _inside_work_tree,
+    PROCESS_START_UNREADABLE, SESSION_LIVE_TOLERANCE_MS, _common_dir, _git, _inside_work_tree, rev_input,
     _path_identity, _process_start_ms, _process_start_ms_windows, _under_by_identity,
     branch_cherry_empty, branch_is_ancestor, branch_is_empty, branch_on_remote, branch_proof,
     clone_checkouts, clone_worktrees, dirty_paths_are_pushed_copies, git_common_dir, is_worktree, porcelain,
@@ -2446,7 +2446,7 @@ def with_judge_alert(out):
 
 
 def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn_role=None, on_lift=None,
-           continue_on_lift: bool = False, spawn_model=None):
+           continue_on_lift: bool = False, spawn_model=None, context: str = ""):
     """Print a deny (an ask only for the agent-model cap write) and exit, unless an owner override lifts it (decision
     owner-override). A lifted act prints one context line and no decision, so the normal permission flow runs. The
     veto runs before the override is taken, so a call that also holds a never-lifted act spends no override.
@@ -2456,6 +2456,7 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
     on_lift, when set, runs once when an override lifts the act, so a rule may keep state only for an act that lands.
     continue_on_lift makes a lifted act return True instead of exiting, so the caller can judge the next rule of a
     group (the lane start's rules); any other outcome exits as before.
+    context is the caller's own additionalContext line: it rides the deny, or the lift line. It never changes the decision.
     A reason that ends with COMPLY_TAIL has it read last, after the override line."""
     vetoed = _vetoed()
     if not vetoed:
@@ -2479,7 +2480,7 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
                     return True  # a later refusal of this call carries the notice, so stdout holds one object
                 # Claude never sees the stderr of a hook that exits 0, so the lift goes on stdout as one context line with
                 # no permissionDecision. Compact separators keep it short; it grows by one rule name for each rule lifted in the call.
-                block = {"hookEventName": "PreToolUse", "additionalContext": " ".join([lift_notice()] + CALL_CONTEXT)}
+                block = {"hookEventName": "PreToolUse", "additionalContext": " ".join([lift_notice()] + CALL_CONTEXT) + ("\n" + context if context else "")}
                 if CALL_REWRITE:
                     block["updatedInput"] = CALL_REWRITE[0]
                 print(json.dumps(with_judge_alert({"hookSpecificOutput": block}), separators=(",", ":")))
@@ -2499,13 +2500,10 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
         pass
     if comply:
         reason = reason.rstrip() + " " + comply
-    print(json.dumps(with_judge_alert({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": decision,
-            "permissionDecisionReason": rule + ": " + reason,
-        }
-    })))
+    out = {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": rule + ": " + reason}
+    if context:
+        out["additionalContext"] = context
+    print(json.dumps(with_judge_alert({"hookSpecificOutput": out})))
     sys.exit(0)
 
 
@@ -3026,6 +3024,91 @@ def command_indexes(tokens):
         if at is not None and start + at not in found:
             found.append(start + at)
     return found
+
+# ------------------------------------------------------------------ reads that print the gh token
+# The one home of the two readers behind rule `gh-token-print` (hooks/guard_gh_token_print.py) and the owner's task-block
+# check of hooks/question_form.py (`_prints_environment`, `_gh_auth_hit`), which both call these two.
+
+
+# A redirect word: `2>&1`, `>f`, `&>f`, `<f`, or the bare operator (`>`, `2>>`) whose target is the next word.
+_ENV_REDIRECT_WORD = re.compile(r"^(?:\d*|&)(?:>>?|<)(?:&\d+|-|[^\s<>&]*)$")
+_ENV_REDIRECT_BARE = re.compile(r"^(?:\d*|&)(?:>>?|<)$")
+
+
+def _env_lists(tokens, printenv_names) -> bool:
+    """True when `tokens` hold an `env` that lists the environment: `env` with no command to run, whatever its path
+    (`/usr/bin/env`), flags (`env -0`), wrappers (`command env`), grouping (`(env)`) or redirects (`env 2>&1`). `env -S 'cmd'`
+    runs a command. With `printenv_names`, `env -u NAME` for one of those names drops the variable, so it lists none of it."""
+    for start in _command_starts(tokens):
+        words = list(tokens[start:])
+        if not words:
+            continue
+        words[0] = GLUED_OPEN.sub("", words[0])
+        words[-1] = words[-1].rstrip(")")
+        kept, skip = [], False
+        for word in words:
+            if skip:
+                skip = False
+            elif _ENV_REDIRECT_WORD.match(word):
+                skip = bool(_ENV_REDIRECT_BARE.match(word))
+            elif word:
+                kept.append(word)
+        index, chain = _walk_wrappers(tuple(kept))
+        if index is not None or not chain or chain[-1][0] != "env":
+            continue
+        flags = chain[-1][1]
+        if any(flag in ("-S", "--split-string") for flag, _value in flags):
+            continue
+        if printenv_names is not None and any(flag in ("-u", "--unset") and value.upper() in printenv_names
+                                              for flag, value in flags):
+            continue
+        return True
+    return False
+
+
+def prints_environment(tokens, printenv_names=None) -> str:
+    """The command in one segment's tokens that dumps the environment or traces commands, or "". Beside a GH_TOKEN set each
+    one can print the token: `set -x`, a bare `set`, `printenv`, an `env` with no command (`_env_lists`), a bare `export`,
+    `export -p`, a bare `declare -x` or `declare -p`, and PowerShell's `Get-ChildItem Env:`. `printenv_names` narrows
+    `printenv`, `declare -p NAME` and the `Env:` forms to a call that names one of those variables or none (`printenv HOME`
+    passes); with the default None every `printenv`, `declare -p NAME` and `Env:` argument counts. `declare -x NAME=value`
+    and `declare -x NAME` print nothing."""
+    if _env_lists(tokens, printenv_names):
+        return "env"
+    for i in command_indexes(tokens):
+        word, args = basename(tokens[i]), [a for a in tokens[i + 1:] if a != ")"]
+        if word == "printenv":
+            names = [a for a in args if not a.startswith("-")]
+            if printenv_names is None or not names or any(a.upper() in printenv_names for a in names):
+                return word
+            continue
+        if word == "set" and (not args or any(a == "xtrace" or (a.startswith("-") and "x" in a) for a in args)):
+            return "set -x" if args else "set"
+        if word == "export" and not args:
+            return "export"
+        if word in ("declare", "typeset") and any(a in ("-p", "-x") for a in args):
+            names = [a for a in args if not a.startswith("-")]
+            if not names:
+                return word + " " + args[0]
+            if "-p" in args and (printenv_names is None or any(a.split("=")[0].upper() in printenv_names for a in names)):
+                return word + " -p"
+            continue
+        if word == "export" and any(a in ("-p", "-x") for a in args):
+            return word + " " + args[0]
+        if word in ("gci", "dir", "ls", "get-childitem", "get-item", "gi"):
+            for arg in args:
+                lowered = arg.lower()
+                if lowered.startswith("env:") and (printenv_names is None or lowered == "env:" or "*" in lowered
+                                                   or lowered[4:].upper() in printenv_names):
+                    return word + " Env:"
+    return ""
+
+
+def gh_auth_shows_token(args) -> bool:
+    """True when the arguments of a `gh auth status` (the words after `gh auth`) ask it to print the token: `--show-token`,
+    or a short flag cluster that holds `t`."""
+    return any(a == "--show-token" or (a.startswith("-") and not a.startswith("--") and "t" in a[1:]) for a in args)
+
 
 # The installer swaps the next line for `INSTALL_ID = "<id>"` at copy time; guard.py compares the
 # ids across the modules it loads. In the repo it stays a comment, which counts as a match.

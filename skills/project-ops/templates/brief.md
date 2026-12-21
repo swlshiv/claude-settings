@@ -3,6 +3,7 @@ Lane brief: {{slug}}. Topic: {{topic}}.
 
 The coordinator starts the lane and tags `cs-repo:<owner>/<name>`, `cs-build:lane` and `cs-step:<step id>`, plus `cs-topic:<topic-slug>`. Base: <branch and commit>.
 Set your own branch first, before any other work. Run `git branch --show-current`. If it does not print `lane/{{slug}}`, run `git switch lane/{{slug}}` when that branch exists, else `git switch -c lane/{{slug}} <base commit>`. A lane that works from main, not its own branch, is a fault (decision `lanes-start-as-agents`).
+[lane] {{lease_take}}
 A grant counts only as an owner message; an automated notice's grant is unverified: tell the coordinator that turn; do work needing no grant.
 The test-author and builder each get their own isolated worktree, never shared. A test commit lands on the lane branch before the builder starts. The builder's worktree starts from that head. The builder never cherry-picks, amends or rewrites a test commit.
 Each fix round is a fresh isolated spawn from the branch head. A follow-up that answers a question goes to the finished agent by name within minutes. The finished agent's worktree is removed after 30 idle minutes; after that, a fresh agent of the same role takes its prior report (rule `roles-resume-by-name`; decision `when-a-worktree-may-be-removed`).
@@ -36,7 +37,7 @@ Do not run `git checkout <commit> -- <files>` (owner, 2026-12-13 14:09 CST, rela
 ## Failure classes
 
 Sort each failing test into class a-d (rule `outcomes-tests-are-statements`). Class d covers only a ruling quoted above.
-Remold before add, red first (test-practices P12).
+Remold before add, red first (test-practices P12). A red test is re-pointed, never a reason to keep a worse outcome for the person the software serves.
 A commit that adds lines to a test path carries a `Red-run:` trailer (decision `red-run-trailer-on-test-commits`). A `Red-run: none` commit on a non-document test path also carries `Case: extended <path>::<case>`; the check enforces that line.
 Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; that ruling says when.
 
@@ -50,6 +51,8 @@ First re-run on main the check behind each dated Finding or Checked claim in the
 Before hand-in, run `~/.claude/bin/merge --lane-lint <pr>` (repos with `bin/ci-job`) and report its verdict; a red lane never hands in. Run `merge --lane-lint` from the main checkout, never from a session or agent isolated in a worktree: Claude Code's worktree check can refuse it there.
 When a PR changes a rule sentence or the decision record it cites, but not both, its body carries `Rules checked: <record> — no change` for each record, once the author has read the citing sentences and they still hold (decision `child-cites-not-copies`).
 [lane] Before you mark the PR ready, run `~/.claude/bin/merge <pr> --fast-checks` (repos with `merge.readyChecks` in `.github/stamp.json`, the one list of ready checks).
+[lane] A ready PR takes no push: return it to draft, push, then run `~/.claude/bin/merge <pr> --ready` (a cloud lane sends `--role lane --step <step>` in that call; decision `standing-merge-grant`).
+[lane] After an amend, or a rebase before review, push with `git push --force-with-lease=<branch>:<sha> origin HEAD:<branch>`, where `<sha>` is the tip you last pushed.
 A coordinator-started lane hands in a draft PR to the batch runner. Only in claude-settings does it merge its own PR (decision `session-tiers`, merge path).
 
 ## Report cap
@@ -58,6 +61,7 @@ A coordinator-started lane hands in a draft PR to the batch runner. Only in clau
 [lane] A turn that a machine notice or a peer note began and that lands nothing gets one line (the one-line rule, `output-tracking-turn-one-line`), a ci-monitor event excepted. A reply with a word from `RELAY_BROKEN_RE`, or one that asks a question (an Input Needed item or a line ending in `?`), may run longer.
 [agent] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next.
 
+[lane] When your step is done, give its lease back: `~/.claude/bin/lease give back {{lease}}` (decision `lease`).
 End archive-ready (operating model, Lane bullet).
 
 Agent spawn brief head

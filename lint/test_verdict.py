@@ -2191,7 +2191,7 @@ def fifty_lines_with(*lines):
 class ReadyPassLine(unittest.TestCase):
     """On a PASS, verdict prints its PASS line, then each line of the wrapped output that is a ready-pass line of the merge tool, word for
     word, and nothing else of the log. The merge guard reads that line from the transcript (hooks/guard_merge.py _ready_pass_shas)."""
-    READY = merge.READY_PASS_FMT.format(checks="lint, guard", sha="1234abcde")  # the line merge/merge.py prints on a pass
+    READY = merge.READY_PASS_FMT.format(checks="lint, guard", sha="1234abcde")  # the line merge/merge_ready_pass.py prints on a pass
     SKIPPED = merge.READY_PASS_SKIPPED_FMT.format(checks="lint, guard", sha="1234abcde", skipped=1)  # the pass beside one skipped step
     BRACKET = merge.READY_PASS_FMT.format(checks="lint, Workflow supply-chain audit (zizmor)", sha="1234abcde")  # a check name with a bracket
 
@@ -2270,7 +2270,7 @@ class ReadyPassLine(unittest.TestCase):
         self.assertEqual(lines[1:], [self.LONG], "a kept line well inside a chunk does not print whole: %r" % (lines[1:],))
 
     def test_a_fail_keeps_the_ready_pass_line_of_a_run_that_exits_1(self):
-        """A passing `merge N --ready` run can print its ready-pass line and then exit 1. In merge/merge.py, `draft_step` on the default
+        """A passing `merge N --ready` run can print its ready-pass line and then exit 1. In merge/merge_ready_pass.py, `draft_step` on the default
         branch runs the ready checks (`run_ready_checks` prints the pass line), then raises Stop(READY_CLAIM_STOP_FMT) when the head holds
         a Record-claim commit. That stop's remedy says to mark the pull request ready by hand and run --confirm. `main`'s `except Stop`
         returns 1 for every Stop. hooks/guard_merge.py `_ready_pass_shas` reads the pass line from a bare run's result text and never reads
@@ -2380,6 +2380,28 @@ class NoChecksReadyLines(unittest.TestCase):
 
     def test_no_checks_run_keeps_no_line_the_guard_does_not_read(self):  # control: the draft line names no head, and verdict keeps it as before
         self.assertEqual(self.kept([self.DRAFT]), [], "verdict keeps a draft line that the merge guard does not read")
+
+
+class EnqueueLine(unittest.TestCase):
+    """A bin/merge run that enqueues its pull request prints the merge tool's enqueue line (merge/merge.py QUEUED_LINE, which opens with
+    MERGE_ENQUEUED_LINE, the one home in hooks/shared_names.py). verdict keeps that line after its PASS line, word for word. The Stop check
+    reads it in the transcript to know the merge only enqueued the pull request (hooks/stall_watch.py scan_ci_wait). Without it, a
+    `verdict bin/merge N --confirm` result is a bare PASS line, and the Stop check takes the call for a merge."""
+    LINE = merge.QUEUED_LINE  # the one line the merge tool prints after `merge: #N enqueued at <sha>.`
+
+    def test_enqueue_line_is_kept_after_the_pass_line(self):
+        r = run(fifty_lines_with(self.LINE))
+        lines = r.stdout.splitlines()
+        self.assertEqual(r.returncode, 0)
+        self.assertTrue(lines and lines[0].startswith("PASS "), "the run did not print its PASS line first: %r" % r.stdout)
+        self.assertEqual(lines[1:], [self.LINE], "verdict drops the merge tool's enqueue line, which the Stop check reads to know a merge "
+                         "only enqueued its pull request (hooks/stall_watch.py scan_ci_wait): %r" % r.stdout)
+
+    def test_a_line_that_quotes_the_enqueue_line_mid_line_is_not_kept(self):  # control: the line is kept at a line start only
+        r = run(fifty_lines_with("note: " + self.LINE))
+        lines = r.stdout.splitlines()
+        self.assertTrue(lines and lines[0].startswith("PASS "), "the run did not print its PASS line first: %r" % r.stdout)
+        self.assertEqual(lines[1:], [], "verdict keeps a line that only quotes the enqueue line mid-line: %r" % r.stdout)
 
 
 # A run whose own summary names a failing test: unittest's `FAILED (...)` after `Ran N tests`, pytest's `N failed` summary, node's `# fail N` and `ℹ fail N`.

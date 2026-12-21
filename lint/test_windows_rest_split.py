@@ -53,14 +53,14 @@ def pull_request_lint_steps():
 def open_events(name, st):
     """The events run step `st` of job `name` runs on with the records-only condition open, read after the Nov 24 cut (owner, 21:19 CST
     Nov 24 2026). A base job's Windows slice runs on a ready pull request alone. A base job's full suite step, its sharded family steps
-    (the prose judge and the main-run cases) and its whole-file step (FULL_OFF_READY_PR), run on a push, a schedule and a dispatch, never on a ready pull request. A pull-request lint step of `checks` runs on a pull request alone: it reads base..HEAD
+    (the prose judge and the main-run cases) and its whole-file steps (FULL_OFF_READY_PR), run on a push, a schedule and a dispatch, never on a ready pull request. A pull-request lint step of `checks` runs on a pull request alone: it reads base..HEAD
     through the base ref, which a push has none of. Every other step keeps all four events: a shard job past the first gates its start at
     the job level, which the held-shard case pins."""
     if name in (GUARD_JOB, "checks-windows-merge"):
         k = key(st)
         if k in (SLICE, GUARD_SLICE):
             return ("pull_request",)
-        if k in (SHARD_CMD[name], *WINDOWS_SHARDED_CMDS) or (name in FULL_OFF_READY_PR and k == FULL_OFF_READY_PR[name]):
+        if k in (SHARD_CMD[name], *WINDOWS_SHARDED_CMDS) or k in FULL_OFF_READY_PR.get(name, ()):
             return ("push", "schedule", "workflow_dispatch")
     if name == CHECKS_JOB and st.get("name") in pull_request_lint_steps():
         return ("pull_request",)
@@ -254,7 +254,7 @@ class MergeAndRestScopeFlags(unittest.TestCase):
                 label = st.get("name") or st["run"]
                 with self.subTest(job=name, step=label):
                     runs = runs_flagged(job, st, {"records_only_skip": "false", flag: "true"}, default="false")
-                    full_off = name in FULL_OFF_READY_PR and key(st) == FULL_OFF_READY_PR[name]
+                    full_off = key(st) in FULL_OFF_READY_PR.get(name, ())
                     if shard_base(name) or key(st) in (SHARD_CMD.get(name), *WINDOWS_SHARDED_CMDS) or full_off:
                         self.assertFalse(runs, f"{name} / {label} runs on a ready pull_request with only {flag} true: if {st.get('if')}")
                     else:

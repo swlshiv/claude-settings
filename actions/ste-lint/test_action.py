@@ -1528,7 +1528,7 @@ check("ci-job, no drift: scope, the pin is the same lint as this copy", "the sam
 check("ci-job, no drift: the step reads PASS with no `pin note`, and the job exits 0",
       rc == 0 and line.startswith("PASS ") and "pin note" not in line, stdout)
 
-# merge's ready checks run ci-job with --step and no --lint (merge/merge.py run_ready_checks). The pin note is set under
+# merge's ready checks run ci-job with --step and no --lint (merge/merge_ready_pass.py run_ready_checks). The pin note is set under
 # --lint only (decision action-pins-follow-sessions), so a drifted pin there keeps its exit 3, and the named step reads FAIL.
 rc, stdout, log, shas, name = ci_job_case(short_change, step=True)
 line = step_line(stdout)

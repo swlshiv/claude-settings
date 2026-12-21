@@ -35,6 +35,13 @@ LSP_BARE_ID_LINE = "Do the task, then report to session_4711."  # a bare session
 LSP_ADD_REPO = "add_repo"
 LSP_RETRY = "Retry once gh answers"
 LSP_ONE_TOPIC = "cs-topic:one-topic"
+# The all-seven start names another repo, not none: lane-step-dup needs a repo to read the step's carriers in, and a start
+# with no cs-repo tag and no source_url has none, so it would be refused too. lane-repo-tag reads the checkout's repo with
+# git, so the start's PATH holds git's folder: with no git, the tag passes unread and lane-repo-tag never fires. The repo is
+# o/r, which STEPDUP_NO_OPEN_PR (section 42900) answers with no open pull request, as its own cases do.
+LSP_OTHER_REPO = "cs-repo:o/r"
+# The PATH of the all-seven start: the pull request stand-in for o/r, the interpreter's folder, then git's folder (GIT_PATH).
+LSP_ALL_SEVEN_PATH = STEPDUP_NO_OPEN_PR + os.pathsep + GIT_PATH
 
 
 def _lsp_log(label, check):
@@ -63,9 +70,11 @@ def _lsp_others(rule):
     return tuple(LSP_REMEDY[other] for other in LSP_ORDER if other != rule) + (LSP_COUNT_WORDS,)
 
 
-def _lsp_one(rule, name, **changes):
-    """A lane start that breaks only `rule`: today's refusal, under its own name, with no count line."""
-    add(LSP_TOKEN + ": " + name, "deny", rule, tool=LANE_TOOL, cwd=LANE_REPO,
+def _lsp_one(rule, name, transcript=None, env_path=None, **changes):
+    """A lane start that breaks only `rule`: today's refusal, under its own name, with no count line. `transcript` and
+    `env_path` are the whole list read and the open-pull-request stand-in a start with a brief step needs (lane-step-dup),
+    when the start names one."""
+    add(LSP_TOKEN + ": " + name, "deny", rule, tool=LANE_TOOL, cwd=LANE_REPO, transcript=transcript, env_path=env_path,
         carries=(LSP_REMEDY[rule],), lacks=_lsp_others(rule), **_lsp_fields(**changes))
 
 
@@ -155,7 +164,7 @@ def _lsp_round_trip_check():
     # The start tags its step, so lane-step-dup reads this session's transcript: section 30130's lane-start-listed, a whole
     # list read with no carrier, proves no other lane holds the step. Its stand-in pull request tool answers for this repo.
     got, reason = ov_call(LANE_TOOL, fields, LANE_REPO, ov_config("lane-start-round-trip"), "session_LSPRT01", 0,
-                          env_path=fake_gh_path(LANE_START_GH), transcript=backed_transcript(role_path("lane-start-listed"), "Do the task in the brief file."))
+                          env_path=LANE_START_PATH, transcript=backed_transcript(role_path("lane-start-listed"), "Do the task in the brief file."))
     if got != "allow" or reason:
         return False, "the helper's start is refused: %s (%s)" % (got, reason[:120])
     return True, "the helper's start is allowed silently"
@@ -164,6 +173,7 @@ def _lsp_round_trip_check():
 # ---- One rule alone: today's refusal, under its own name, with no count line. Each rule has one, so a mutant that drops
 # a rule from the collection leaves its case allowed, and goes red.
 _lsp_one("lane-one-topic", "a lane brief for another topic alone is refused under lane-one-topic, with no count line",
+         transcript=role_path("lane-start-listed"), env_path=LANE_START_PATH,
          tags=OWN_LANE_TAGS + [LSP_ONE_TOPIC], prompt=LANE_GRANT + "\n" + LSP_TOPIC_LINE + "\nDo the task.")
 _lsp_one("brief-ids-in-roster", "a lane start whose brief names a bare session id alone is refused under brief-ids-in-roster",
          prompt=LANE_GRANT + "\n" + LSP_BARE_ID_LINE)
@@ -189,10 +199,12 @@ _lsp_pair("brief-ids-in-roster", "lane-title-slug", "a lane start with a bare se
 # ---- All seven rules at once: the count is 7, every rule is named in judge order, and each remedy is printed. A mutant
 # that drops one rule from the collection prints 6 and goes red here.
 add(LSP_TOKEN + ": a lane start that breaks all seven lane-start rules is one refusal of seven, in judge order",
-    "deny", LSP_ORDER[0], tool=LANE_TOOL, cwd=LANE_REPO,
+    "deny", LSP_ORDER[0], tool=LANE_TOOL, cwd=LANE_REPO, transcript=role_path("lane-start-listed"),
+    env_path=LSP_ALL_SEVEN_PATH,
     carries=((LSP_COUNT % 7,) + LSP_ORDER + tuple(LSP_REMEDY[rule] for rule in LSP_ORDER)
              + tuple(rule + ":" for rule in LSP_ORDER)),
-    **_lsp_fields(tags=["cs-build:lane", LSP_ONE_TOPIC], prompt=LANE_GRANT + "\n" + LSP_TOPIC_LINE + "\n" + LSP_BARE_ID_LINE,
+    **_lsp_fields(tags=["cs-build:lane", LSP_ONE_TOPIC, LSP_OTHER_REPO],
+                  prompt=LANE_GRANT + "\n" + LSP_TOPIC_LINE + "\n" + LSP_BARE_ID_LINE,
                   effort="medium", model="haiku", source_url=None, title=LSP_BAD_TITLE))
 _lsp_log(LSP_TOKEN + ": all seven lane-start rules are named in judge order after the count line",
          _lsp_order_check(CASES[-1], LSP_ORDER))
@@ -231,7 +243,7 @@ add(LSP_TOKEN + ": a lane start that holds a step a live lane carries and breaks
     **_lsp_fields(tags=LSP_STEP_TAGS))
 add(LSP_TOKEN + ": a lane start that breaks lane-title-slug and holds no step a live lane carries is refused under that rule alone",
     "deny", LSP_ORDER[-1], tool=LANE_TOOL, cwd=LANE_REPO, transcript=role_path("lane-start-listed"),
-    env_path=fake_gh_path(LANE_START_GH), carries=(LSP_REMEDY[LSP_ORDER[-1]],),
+    env_path=LANE_START_PATH, carries=(LSP_REMEDY[LSP_ORDER[-1]],),
     lacks=("lane-step-dup:", LSP_COUNT_WORDS), **_lsp_fields(tags=LSP_STEP_TAGS, title=LSP_BAD_TITLE))
 
 # ---- The override. One liftable rule per refusal: the first lifted, the second still refused, then the first again.

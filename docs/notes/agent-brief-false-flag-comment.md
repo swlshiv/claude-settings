@@ -1,1 +1,0 @@
-- agent-brief-false-flag-comment: the flag comment above `COMMON` in `hooks/agent_brief.py` (line 69) says False means "only types that commit and push", but `build()` (line 164) gives False lines to every type outside `READ_ONLY`, as decision `agents-get-standing-rules` says. Seen: 2026-12-20 x1

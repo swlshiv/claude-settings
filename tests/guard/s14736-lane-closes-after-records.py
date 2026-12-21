@@ -933,4 +933,52 @@ archive_refuse("an agent's archive of a lane known only from the agent's transcr
                carries=ARCHIVE_NOPR_PIN, lacks=ARCHIVE_NO_BRANCH + ARCHIVE_NO_RECORD_PIN)
 
 
+# The lease arm of the archive (decision lease, slice 3a): a target whose record carries no cs-build:lane tag is a lane when
+# its live step lease names its send id. Its slug is the lease's step, and its repo the lease's repo line, so the open pull
+# request check applies to it. A lane whose lease was given back is not judged here: that is a later slice's case.
+from shared_names import step_lease_name  # noqa: E402  the step lease name's one home (hooks/shared_names.py)
+
+ARCH_LEASE_LANE = "session_1ARCHLEASE01"    # a cloud lane whose record names no lane: its step lease is the only lane mark
+ARCH_LEASE_OTHER = "session_1ARCHOTHER01"   # another session, which holds the step's lease
+ARCH_LEASE_STEP = step_lease_name(ARCHIVE_SLUG)
+ARCH_LEASE_HELD = lt_lease_clone("arch-lease-held", holder=ARCH_LEASE_LANE, lease=ARCH_LEASE_STEP, topic="arch-topic")
+ARCH_LEASE_GONE = lt_lease_clone("arch-lease-unreachable", holder=ARCH_LEASE_LANE, missing=True, lease=ARCH_LEASE_STEP)
+ARCH_LEASE_GIVEN = lt_lease_clone("arch-lease-given", holder=ARCH_LEASE_LANE, given=True, lease=ARCH_LEASE_STEP)
+ARCH_LEASE_OTHER_HELD = lt_lease_clone("arch-lease-other", holder=ARCH_LEASE_OTHER, lease=ARCH_LEASE_STEP, topic="arch-topic")
+ARCH_LEASE_LINES = {
+    "archive-lease-lane": role_target_call("t1", ["cs-repo:o/r"], target=ARCH_LEASE_LANE),
+}
+
+
+def write_archive_lease_transcripts():
+    """Write each target's transcript as JSONL under this run's role folder."""
+    os.makedirs(ROLE_DIR, exist_ok=True)
+    for name, lines in ARCH_LEASE_LINES.items():
+        with open(role_path(name), "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+
+
+lazy_fixture([role_path(name) for name in ARCH_LEASE_LINES], write_archive_lease_transcripts)
+# The lease read runs git, so each lease case puts git's folder on the guard's PATH beside its gh stand-in (as DESK_GIT_PATH does).
+ARCH_LEASE_OPEN_PATH = fake_gh_path(ARCHOPEN) + os.pathsep + GIT_PATH
+ARCH_LEASE_CLOSED_PATH = fake_gh_path(ARCHCLOSED) + os.pathsep + GIT_PATH
+# Refused: the target's lease names it as the holder, and its step's pull request is open in the repo. The target's record
+# holds no lane tag, so only the lease makes the archive a lane's.
+archive_refuse("a target with no lane tag whose live step lease names it is refused while its step's pull request is open",
+               role_path("archive-lease-lane"), ARCH_LEASE_OPEN_PATH, target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_HELD,
+               tools=(ARCHIVE_TOOL,), carries=ARCHIVE_OPEN_PIN, lacks=ARCH_LEASE_LANE)
+# Refused: the lease read cannot finish, so the guard cannot tell whether the target is a lane. Unknown refuses.
+archive_refuse("a target with no lane tag is refused when its step lease cannot be read from origin",
+               role_path("archive-lease-lane"), ARCH_LEASE_CLOSED_PATH, target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_GONE,
+               tools=(ARCHIVE_TOOL,), lacks=ARCHIVE_NOPR_PIN + (ARCH_LEASE_LANE,))
+# Allowed, the green control: a given-back lease names no holder, and the step's pull request is closed.
+archive_allow("a target with no lane tag whose step lease was given back is allowed when its step's pull request is closed",
+              role_path("archive-lease-lane"), ARCH_LEASE_CLOSED_PATH, target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_GIVEN,
+              tools=(ARCHIVE_TOOL,))
+# Allowed, the green control: the step's lease is another session's, so the target is no lane of it, though a pull request is open.
+archive_allow("a target with no lane tag is allowed while another session holds its step's lease and a pull request is open",
+              role_path("archive-lease-lane"), ARCH_LEASE_OPEN_PATH, target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_OTHER_HELD,
+              tools=(ARCHIVE_TOOL,))
+
+
 # =========================================================================== 5h. one lane, one topic

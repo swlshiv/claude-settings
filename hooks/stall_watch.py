@@ -259,6 +259,10 @@ try:
     from shared_names import AGENT_WAITING_TEXT  # the one home of the waiting notice's text
 except ImportError:  # without the text no notice says waiting: an agent's notice closes it, as before
     AGENT_WAITING_TEXT = None
+try:
+    from shared_names import MERGE_ENQUEUED_LINE  # the one home of the enqueue line's first sentence (merge/merge_queue.py builds QUEUED_LINE from it)
+except ImportError:  # without it an enqueue reads as a merge, as before: a cancel line may list a check-in of a PR still open
+    MERGE_ENQUEUED_LINE = None
 # The pre-filter's bytes key: the tag's bare name, so a line with the name in any form passes.
 NOTICE_KEY = (TASK_NOTIFICATION_TAG.strip("<>").encode(),) if TASK_NOTIFICATION_TAG else ()
 
@@ -1211,7 +1215,7 @@ CI_SEGMENT = re.compile(r"[;&|\n]+")
 # matchers.
 CI_WAKE_READY = re.compile(r"[gG][hH].{0,16}pr.{0,16}ready|--confirm|--ready")
 CI_WAKE_DRAFT = re.compile(r"git.{0,200} push|[gG][hH].{0,16}pr.{0,16}create")
-# What `merge N --ready` prints (merge.py draft_step): the mark it made or found, the mark it did not make, and the sha of
+# What `merge N --ready` prints (merge/merge_ready_pass.py draft_step): the mark it made or found, the mark it did not make, and the sha of
 # a page commit it pushed (READY_RECORDS_PUSHED_FMT, READY_PAGE_FIRST_FMT), which bin/verdict keeps.
 TOOL_PUSHED_PAGE = re.compile(r"records page (?:pushed|was pushed,) to (\S+) at ([0-9a-f]{7,40})")
 TOOL_CURRENT_PAGE = re.compile(r"records page on (\S+) at ([0-9a-f]{7,40}) is current")
@@ -1960,8 +1964,25 @@ def has_fired(fire, now):
 
 
 def names_pr(text, pr):
-    """True when text holds pr as a whole token."""
-    return re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(pr), text or "") is not None
+    """True when text holds pr as a whole number: no letter or digit before it (a hyphen or underscore may be, as in
+    "CI-4217"), and no word character or hyphen after it."""
+    return re.search(r"(?<![^\W_])%s(?![\w-])" % re.escape(pr), text or "") is not None
+
+
+# How a check-in's input text names a PR: "PR 12", "PR #12", "pull request 12", "/pull/12" or "#12", the letters glued to the
+# number ("PR12") or joined to it by a hyphen or underscore ("PR-12", "PR_12"). Group 1 holds the number, whole: "4525" is
+# no mention of PR 45. "PRs 12" and "PR: 12" are no form of it.
+CHECKIN_PR_REF = re.compile(r"(?:(?<![\w-])(?:pr|pull request|pull)(?:\s*|[-_])#?|/pull/|(?<![\w&])#)(\d+)(?![\w-])", re.I)
+
+
+def checkin_waits_on(text, pr, strict=False):
+    """True when a check-in whose input is text may wait on pr: it names pr, or the regex reads no PR in it. A check-in
+    that names only other PRs waits on them, so a merge of pr must not list it. A form the regex has no word for ("PRs 12",
+    "PR: 12", a bare "12") reads as no PR, so it is listed on any merge, as it is on a numbered wait.
+    strict (a wait that names no number) takes only a check-in that names pr. names_pr reads a bare number, and a number
+    after a hyphen or underscore, so "CI-12 and PR 34" is listed on a merge of 12."""
+    refs = CHECKIN_PR_REF.findall(text or "")
+    return pr in refs or names_pr(text, pr) or (not strict and not refs)
 
 
 READY_MARKED = re.compile(r'is marked as "ready for review"')  # gh pr ready's own line
@@ -2129,8 +2150,9 @@ def scan_ci_wait(transcript, cloud=True):
         return w[1] | stale.get(w[0], set())
 
     def owed(ev, w):  # the pending rows that merge ev leaves behind on the wait w
+        strict = not w[0].isdigit()  # a wait that names no number takes only the check-ins that name the merged PR
         return [[ev[2], ev[1] or w[0], c] for c in placed
-                if c in held(w) and (w[0].isdigit() or not ev[1] or names_pr(texts.get(c), ev[1]))]
+                if c in held(w) and ((not ev[1] and strict) or checkin_waits_on(texts.get(c), ev[1] or w[0], strict))]
 
     with open(transcript, "rb") as f:
         for line in f:
@@ -2174,6 +2196,8 @@ def scan_ci_wait(transcript, cloud=True):
                             app_refusal(bare_refused, inp_text, ev[2])
                     if ev[3]:  # an errored or refused ready call started no watch
                         watching = [hold for hold in watching if hold[0][6] != ev[1]]
+                    elif MERGE_ENQUEUED_LINE and MERGE_ENQUEUED_LINE in ev[2]:  # the merge tool enqueued the PR and merged nothing
+                        pending = [row for row in pending if row[0] != ev[1]]
                     entry = tracked.pop(ev[1], None) if isinstance(ev[1], str) else None
                     if entry is None or ev[4]:  # not tracked, or a refused call that never ran
                         continue
@@ -2328,7 +2352,8 @@ def scan_ci_wait(transcript, cloud=True):
     live = None
     if wait is not None and wait[0].isdigit():
         live = (wait[0], wait[2], [(wait[0], kinds.get(c), placed[c][0], placed[c][1]) for c in placed
-                                   if c in held(wait) and placed[c][0] not in gone])
+                                   if c in held(wait) and placed[c][0] not in gone
+                                   and checkin_waits_on(texts.get(c), wait[0])])
     open_pr = wait[0] if wait and not wait[1] else None
     # The CI watcher (hooks/ci_wake.py) wakes a local or desktop session on every verdict of a run that it watches: that of a
     # ready call (kind 'ready') or a draft create or push (kind 'draft'). That wait is covered and needs no check-in. A running read that replaced its

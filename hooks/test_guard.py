@@ -188,6 +188,7 @@ FAMILIES = {
     "force-push-main": "the default-branch forms: a non-forced push that writes the default branch is refused under force-push, its reason names the default branch and the lane-branch remedy and carries no lease retry; the forced pushes to other branches, a delete of the default branch, the agent and all-branch refusals, and the passes keep their own rules",
     "linked-node-modules": "a dependency install or a recursive delete through a node_modules that is a link",
     "env": "environment files",
+    "gh-token-print": "a session tool call that prints GH_TOKEN or lists the environment is refused",
     "argv": "process arguments: a ps, pgrep or /proc form that prints other processes' full arguments is refused; pid-and-name forms, quoted or heredoc text and the guard's own readers pass",
     "git-env": "a command that sets GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE",
     "hook-bypass": "a git commit, merge or push that skips the git hooks: core.hooksPath on the command or in the environment, --no-verify, and -n on commit; the mutation tool's own exemption",
@@ -637,7 +638,7 @@ def _registration_site():
 def add(name, expected, rule=None, raw=None, tool="Bash", cwd=None, env_path=None,
         session=None, carries=(), lacks=(), stderr_carries=(), config=None, agent_id=None, no_root=False, silent=False,
         agent_type=None, event=None, stop_active=False, windows=False, transcript=None,
-        max_seconds=None, env=None, guard=None, crash=False, **tool_input):
+        max_seconds=None, env=None, guard=None, crash=False, scratchpad_dir=None, **tool_input):
     """Register one case.
 
     `crash` declares that this case's guard run may log a `crash` row (a fail-open or fail-closed crash, see decide).
@@ -689,6 +690,9 @@ def add(name, expected, rule=None, raw=None, tool="Bash", cwd=None, env_path=Non
         "transcript": transcript,
         "agent_id": agent_id,
         "agent_type": agent_type,
+        # The payload's `scratchpad_dir`: the harness sends the session's real scratchpad folder, which in the
+        # `s\<number>\scratchpad` layout holds no session id.
+        "scratchpad_dir": scratchpad_dir,
         "event": event,
         "stop_active": stop_active,
         "no_root": no_root,
@@ -715,10 +719,11 @@ def add(name, expected, rule=None, raw=None, tool="Bash", cwd=None, env_path=Non
 
 def sh(name, command, expected, rule=None, tool="Bash", cwd=None, env_path=None, session=None,
        carries=(), lacks=(), config=None, agent_id=None, no_root=False, silent=False,
-       agent_type=None, transcript=None, env=None):
+       agent_type=None, transcript=None, env=None, scratchpad_dir=None):
     add(name, expected, rule=rule, tool=tool, cwd=cwd, env_path=env_path, session=session,
         agent_id=agent_id, agent_type=agent_type, no_root=no_root, silent=silent,
-        carries=carries, lacks=lacks, config=config, transcript=transcript, env=env, command=command)
+        carries=carries, lacks=lacks, config=config, transcript=transcript, env=env, command=command,
+        scratchpad_dir=scratchpad_dir)
 
 
 # ASK ALONE. A shell call that holds a command

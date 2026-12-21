@@ -125,6 +125,16 @@ Text: `ANSWERED_REASON`, rule `answered-needs-source` (a claim of "answered" nee
 - A mention of the word, not a claim, can go in an inline code span.
 - Lines inside a code fence, and lines that end in a question mark, are not checked.
 
+### Test-churn guard (any reply)
+
+Text: `TEST_CHURN_REASON`, rule `outcomes-tests-are-statements` with `outcomes-judge-by-outcome` (a red test is re-pointed, never a reason to keep a worse outcome for the person served).
+
+- On each listed line, change the outcome and re-point the tests, red then green. Or give the real reason to keep it: an owner ruling, with its time.
+- One sentence trips it when it holds a keep act (kept, left, unchanged, "did not change"), a causal word (because, to avoid) and test churn ("test churn", "turn tests red", "break the tests"). A pick line whose `Gain:` says no test churn trips it alone.
+- A negated rule ("never a reason"), inline code spans, fenced code, links and the guard's own printed name are skipped.
+- Read: the session's reply and pick at Stop. Not read: spawn briefs (`hooks/guard_brief.py`) and a builder's own report (SubagentStop); the reviewer line in `agents/reviewer.md` covers the builder report.
+- Cost: one regex pass over the reply the Stop hook already holds; no file, process, log, timer or model call. It fails open.
+
 ### Notification-markup guard (any reply)
 
 Text: `NOTIFICATION_REASON`, rule `no-self-written-notification` (a reply holds no notification markup as an opening tag).
@@ -144,10 +154,10 @@ Text: two inline facts in `recovered_problem`. The two line forms below live her
 
 ### Consult guard (any reply with a pick)
 
-Text: `CONSULT_FACT` and `CONSULT_REMEDY` in `hooks/guard_search_claim.py`, in the owner line. Rule `consult-before-ask` (a question with options reaches the owner after a refuter run or a send to the consultant read it; decision `plan-refuter`).
+Text: `CONSULT_FACT` and `CONSULT_STOP_FACTS` in `hooks/guard_search_claim.py`, in the owner line. The question box refusal keeps `CONSULT_REMEDY`. Rule `consult-before-ask` (a question with options reaches the owner after a refuter run or a send to the consultant read it; decision `plan-refuter`).
 
-- Spawn a refuter, or send to the consultant, with the question, its options and your lean, word for word. Read the report, cite the refuter's agent id on a `Refuter: <agent id>` line inside the Based on or Problem line, then ask again.
-- A question that only the owner can answer says so with `Owner-only: meaning` or `Owner-only: test`. A grant is no reason.
+- A run counts when the question cites its agent id on a `Refuter: <agent id>` line, or when the run's brief holds every option label of the question.
+- A question that declares `Owner-only: meaning` or `Owner-only: test` is exempt. A grant is no reason.
 
 ### Departs-from guard (any reply with a pick)
 
@@ -347,6 +357,13 @@ Text: `RELAY_ONE_LINE_REASON`. The turn landed nothing, and the reply runs more 
 - A message queued while the session ran (a `queued_command` attachment) counts as a message here: the owner's queued prompt makes the turn the owner's, a queued peer note or notice whose frame the check judges begins a relay turn. A queued notice or peer note begins a turn only when it follows an assistant's closing reply: one that arrives between two tool calls (the last assistant or user record before it holds a tool call or a tool result) joins the turn it arrives in, so a merge shown before it is not lost. The owner's queued prompt always begins a turn. A Stop hook's feedback record (`is_stop_feedback`, lint/_transcript.py) begins no turn, in the Stop hook's landing read too: a merge shown before a refused reply still lands the turn its corrected reply answers. The merge tool's call is read as the launcher reads it: its `--dev` flag (`MERGE_DEV_FLAG`, hooks/shared_names.py) is stripped first, as `_merge_tool_pr` does (lint/report_guard.py). Only this check and the merge read below count a queued message; the other turn readers keep their reading (`last_incoming_index` in lint/_transcript.py, parameters `queued` and `after_reply`; only `_stop_hook` in lint/report_guard.py passes them).
 - A pure lane (a transcript whose input is peer messages alone) is judged like any relay turn.
 - A merge a tool result shows lands the turn it is first shown in, for a turn the owner started as well as a relay turn: a turn that lands a merge ends with the report whoever started it (rule `output-landing-turn-ends-with-report`; `turn_landed`, `_merge_firsts`). The turn is the one the last message began, an owner's queued prompt included. A result shows this session's own pull request merged when it holds the merge tool's merged-by-the-queue or merged-as line for the pull request the call named: a foreground run, or a Bash read of the output file of a run that went to the background. A read through the Read tool is not seen. A run went to the background when its start result says `Output is being written to: <file>`, whether the call typed `run_in_background` or the app moved it there when a message arrived. The read names the file by its whole path, or by its bare name with its whole folder named too, or by the task id of the output file as a word of its own (a loop over ids, or a brace list, with the result showing the merged line); a longer path or folder that starts or ends with the name is another file. The pull request of a merge call is the one the merge tool's own parser reads, so the value of a flag (`--session 7`) is no pull request, and a call the parser refuses merges nothing. A call that names the pull request by a shell variable (`merge $N --confirm`) lands the pull request that its own merged line names. The line starts a line, after at most what a read tool adds: the Read tool's line number and tab, `grep`'s `file:` and `N:` (`SHOWN_LINE_PREFIX`). A `gh pr view` or `gh api .../pulls/N` read of a pull request this session ran the merge tool on or created (the `gh` create, or the GitHub MCP tool) that says it is merged counts too. An error result still counts. The first turn that shows a pull request merged lands; a later showing of the same number lands nothing. An enqueue line, another session's pull request, and an agent's report show no landing. Not read: a `gh pr view` printed as text, a merge shown only through the TaskOutput tool, a Monitor event, a shell redirect of the merge run (`> file`), a read that names the file by its bare name after a `cd` that is relative or does not name its whole folder, a read of a file by a path built from a variable that names no task id, and a read of the output of a background command that is not the merge run (a `grep` of another run's output file).
+
+### Quiet-report guard (rule `output-quiet-report-mark`; any reply that opens with the quiet-report mark)
+
+Text: `QUIET_MARK_REASON`. The reply opens with `QUIET_REPORT_MARK` (`hooks/shared_names.py`), and the turn landed something, the reply holds a broken word (`RELAY_BROKEN_RE`), a question or an Input Needed item, or it runs past one non-blank line. The parent's hook drops a wake whose every report opens with the mark, so a marked reply that needs the parent would be lost (decision `start-checks-after-call`, "Quiet child reports").
+
+- Reply without the mark, or cut the reply to one clean line. A rewrite (`stop_hook_active`) is checked again.
+- The reason names no act and no target. The mark is no proof that the parent has nothing to do: no check judges that, and a miss in the broken-word list lets a marked reply through.
 
 ## Shared tails
 
