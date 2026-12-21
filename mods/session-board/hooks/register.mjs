@@ -77,6 +77,7 @@ export function register(on) {
         await $.store.delete('resume:' + e.sessionId)
         await $.store.delete('intercom-draft:' + e.sessionId)
       }
+      if (e.reason === 'clear' || e.reason === 'resume') redrawIntercom($) // after the deletes, so an open pane drops the draft
       if (e.reason === 'clear' || e.reason === 'resume') {
         // The process goes on under a new id and no session.start fires. The heartbeat keeps
         // running and reads the id again each beat. Until the new id binds the host still
@@ -636,13 +637,13 @@ function redrawIntercom($) {
 async function intercomSnapshot($) {
   intercomPending = false
   try {
-    if ((await attendance($)).cloud) return { cloud: true }
+    if ((await $.env.get('CLAUDE_CODE_REMOTE')) === 'true') return { cloud: true }
     const now = await $.clock.now()
     const id = await ident($)
     const draft = isSessionId(id) ? readIntercomDraft(await bounded($, $.store.get('intercom-draft:' + id))) : null
     const target = draft ? await intercomTargets($, id, now, draft.filter) : null
     const { items, info } = await readMessages($)
-    intercomPending = items.some(({ msg, acks }) => msg.recipients.some(r => info.has(r) && !['queued', 'refused'].includes(intercomState(msg, acks.get(r), now))))
+    intercomPending = items.some(({ msg, acks }) => now < msg.due || msg.recipients.some(r => info.has(r) && !['queued', 'refused'].includes(intercomState(msg, acks.get(r), now))))
     return { now, offset: clockOffset(now), draft, target, items, info }
   } catch (err) { return { fail: clean(err && err.message, 100) || 'unknown error' } }
 }

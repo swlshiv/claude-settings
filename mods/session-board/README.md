@@ -450,3 +450,4 @@ Unmeasured, and for the owner to check live after the merge:
 2. The real host accepts the tree without skipping it (the test host does not check props).
 3. The five state marks draw one cell wide in the terminal.
 4. The pane redraws after a press, a command and a beat.
+5. The installed Claude Code honours `asUser`. A host that ignores it keeps the "sent a message" frame. The 2.1.353 types have the field.
