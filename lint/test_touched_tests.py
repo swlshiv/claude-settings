@@ -3269,9 +3269,11 @@ class MacShardSplit(SelectorBase):
         self.assertEqual(commands, {p: "python3" for p in files}, "commands_macos does not name each file's command")
 
     def test_a_macos_pick_with_nothing_to_gain_stays_one_job(self):
-        """A second hosted runner costs its setup. Files of a few seconds save less than that, and one long file cannot be divided."""
+        """A second hosted runner costs its setup. The gain is the seconds moved off the longest job: a few
+        seconds save less than that, and one long file cannot be divided."""
         short = ["lint/test_w%02d.py" % i for i in range(3)]
-        for label, seconds in (("three files of a few seconds", dict(zip(short, (5, 4, 3)))), ("one long file", {short[0]: 1000})):
+        for label, seconds in (("three files of a few seconds", dict(zip(short, (5, 4, 3)))), ("one long file", {short[0]: 1000}),
+                               ("one long file and one of a few seconds", {short[0]: 1000, short[1]: 5})):
             with self.subTest(pick=label):
                 entries, shards, _ = self.mac_leg(list(seconds), seconds)
                 self.assertEqual(len(entries), 1, f"{label}: the macOS leg is not one job: {entries}")
