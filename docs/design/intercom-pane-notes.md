@@ -6,6 +6,8 @@ Drawn from `mods/session-board/hooks/lib.mjs` (`intercomPreview`, `intercomList`
 
 ## Pick
 
+owner, 2026-12-21 16:52 CST: "message first is better tho". Build Message first.
+
 Message first. It keeps today's order and the repo grouping that the owner asked for (2026-12-18 22:55 CST, "grouped by repo or by recent activity"), so it departs least from the text reply. It reads a draft best: the prompt each session gets is the first thing seen, and the line to type closes the card. Tally first answers "did everyone take it?" across all messages faster, but it groups by state, not repo. Its tally bar is worth keeping as a later `widget` placement, as the brake strip was.
 
 ## Choices
