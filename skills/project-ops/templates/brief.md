@@ -37,7 +37,7 @@ Do not run `git checkout <commit> -- <files>` (owner, 2026-12-13 14:09 CST, rela
 ## Failure classes
 
 Sort each failing test into class a-d (rule `outcomes-tests-are-statements`). Class d covers only a ruling quoted above.
-Remold before add, red first (test-practices P12).
+Remold before add, red first (test-practices P12). A red test is re-pointed, never a reason to keep a worse outcome for the person the software serves.
 A commit that adds lines to a test path carries a `Red-run:` trailer (decision `red-run-trailer-on-test-commits`). A `Red-run: none` commit on a non-document test path also carries `Case: extended <path>::<case>`; the check enforces that line.
 Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; that ruling says when.
 

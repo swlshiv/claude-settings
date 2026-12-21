@@ -1655,12 +1655,12 @@ def _counted_own_changes(where):
     real = {name: getattr(core, name) for name in COUNTED_READERS if hasattr(core, name)}
 
     def counted(real_call):
-        def call(root, *args):
+        def call(root, *args, **options):
             if not depth[0]:
                 calls.append(args)
             depth[0] += 1
             try:
-                return real_call(root, *args)
+                return real_call(root, *args, **options)
             finally:
                 depth[0] -= 1
         return call
