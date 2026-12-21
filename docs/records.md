@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 3edbcabe53307ae17be103727153c433c8f8d98b
+Built from commit 101bbd0aab0c98ff9b39cc6d1266d3260ec35816
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -824,7 +824,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `secret-patterns-bare-prefixes` | `SECRET_SHAPES` has no pattern for a bare Hugging Face (`hf_`), PyPI (`pypi-`), npm (`npm_`), Google OAuth client secret (`GOCSPX-`) or SendGrid (`SG.`) token. | [`docs/debts/secret-patterns-bare-prefixes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/secret-patterns-bare-prefixes.md) |
 | `section-clash-no-renumber` | Two PRs that take the same guard test section number clash. | [`docs/debts/section-clash-no-renumber.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/section-clash-no-renumber.md) |
 | `selector-misses-script-tests` | `candidates()` maps no test to some scripts that a test runs, where neither the test's name nor the selector's read of Python tests finds the link, such as some extensionless files and shell scripts. | [`docs/debts/selector-misses-script-tests.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/selector-misses-script-tests.md) |
-| `send-text-written-body` | When a command writes a body file and then sends it, the reader marks the body unreadable, though the heredoc, `printf` or `echo` text that wrote it is in the command. | [`docs/debts/send-text-written-body.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/send-text-written-body.md) |
+| `send-text-script-written-body` | A command that writes a body file and then sends it can leave the reader with the old text on the disk, with no unreadable mark. | [`docs/debts/send-text-script-written-body.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/send-text-script-written-body.md) |
 | `send-tool-lists-drift` | `lint/_transcript.py` SEND_TOOLS names the desktop session send tool, `mcp__ccd_session_mgmt__send_message`. | [`docs/debts/send-tool-lists-drift.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/send-tool-lists-drift.md) |
 | `session-home-lane-visit` | A top-level session whose `cwd` enters a non-agent lane tree gets a session-home record naming it, and a return to the primary does not clear it. | [`docs/debts/session-home-lane-visit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/session-home-lane-visit.md) |
 | `session-line-ps-pipe-remedy` | A PowerShell here-string that holds the session line, piped to `gh pr create --body-file -`, is refused. | [`docs/debts/session-line-ps-pipe-remedy.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/session-line-ps-pipe-remedy.md) |
