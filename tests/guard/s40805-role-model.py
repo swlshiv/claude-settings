@@ -1584,6 +1584,12 @@ role_model_allow("role-model: no decision record, a reviewer round 1 on sonnet p
 add("role-model: no decision record still refuses a round 2 reviewer on haiku (the floor)", "deny", "agent-model-floor",
     tool="Agent", config=ROLE_MISSING_CFG, carries=("Sonnet is the floor for this role",),
     **role_input("reviewer", "haiku", "Round 2 of 3. Re-check the diff."))
+# With no decision record the step-up cannot fill the model, so its remedy says the spawn hook does not fill it, and never
+# that the model is dropped. A remedy that always says the model is dropped is refused here.
+add("floor step-up: no decision record, a round 2 reviewer with no model is denied, and its remedy says the spawn hook does not fill it",
+    "deny", "roles-third-round-steps-up", tool="Agent", config=ROLE_MISSING_CFG,
+    carries=("The spawn hook does not fill that model for this call.",), lacks=("Drop the model field",),
+    **role_input("reviewer", None, "Round 2 of 3. Re-check the diff."))
 # ---- L: the spawn hook fills a call's model and effort from its row (owner item 1180, ruling own-spawn-guard-fills-effort;
 # decision agent-model-cap, "the fill"). A call that names no model gets its row's model, and a call that names no effort gets
 # its row's effort, as one updatedInput the guard prints with no permissionDecision. An allowed call, or one an override lifts,

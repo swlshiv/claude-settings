@@ -511,6 +511,10 @@ add("owner-model-word: control, a fix check reviewer on sonnet is allowed under 
 add("owner-model-word: control, the refuter on opus is allowed under the owner's haiku hold that names no role", "allow",
     tool="Agent", config=omw_word_hold("haiku-refuter", "haiku"), session="omw-haiku-refuter", transcript=OMW_PLAIN,
     env=OMW_WORD_NOW, **role_input(REFUTER, "opus", "Try to refute the plan."))
+# The round 2 line is an exempt row too: a round 2 reviewer on sonnet is read through its Round N of 3 line.
+add("owner-model-word: a round 2 reviewer on sonnet is allowed under the owner's haiku hold that names no role", "allow",
+    tool="Agent", config=omw_word_hold("haiku-round2", "haiku"), session="omw-haiku-round2", transcript=OMW_PLAIN,
+    env=OMW_WORD_NOW, **role_input("reviewer", "sonnet", "Round 2 of 3. Re-check the diff."))
 
 # 5. A haiku hold that names reviewer: a reviewer on sonnet is refused on a later pass, because a role he names is followed.
 add("owner-model-word: a round-2 reviewer spawn on sonnet is refused under agent-role-model when the owner's haiku hold names "

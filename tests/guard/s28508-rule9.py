@@ -162,6 +162,12 @@ add("floor step-up: reviewer with the fix verifier on line two, with no model, i
     tool="Agent", prompt="Check the diff.\n" + FIX_BRIEF, subagent_type="reviewer")
 add("floor step-up: reviewer with prose ahead of the fix verifier on line one, with no model, is allowed", "allow",
     tool="Agent", prompt="Re: " + FIX_VERIFIER + " of PR 7. Re-check the diff.", subagent_type="reviewer")
+# A tab is blank, so a marker after one on line one still opens the brief; with no model the step-up judges it.
+add("floor step-up: reviewer with a tab ahead of the fix verifier on line one, with no model, is denied", "deny", STEP_UP,
+    tool="Agent", prompt="\t" + FIX_BRIEF, subagent_type="reviewer", carries=(FIX_VERIFIER_REASON,), lacks=FIX_VERIFIER_LACKS)
+# "Fix checkpoint" is prose, not the marker, so with no model the reviewer is filled and allowed.
+add("floor step-up: reviewer with Fix checkpoint on line one, with no model, is allowed", "allow",
+    tool="Agent", prompt="Fix checkpoint. Re-check the diff.", subagent_type="reviewer")
 # The round form of the marker, a round line with the fix words after it, is read by the round row, so that row keeps its reason.
 ROUND_TWO_FIX = "Round 2 of 3 (fix check). Re-check the diff."
 add("floor step-up: reviewer Round 2 of 3 fix verifier with no model is denied, with the round-2 reason", "deny",
