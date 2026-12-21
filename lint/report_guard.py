@@ -1294,18 +1294,31 @@ TEST_CHURN_KEEP_RE = re.compile(
     r"(?:to\s+)?(?:change|rename|touch|edit|fix|update))\b", re.I)
 TEST_CHURN_AS_IS_RE = re.compile(r"\bas (?:is|they are|it is)\b", re.I)
 TEST_CHURN_CAUSE_RE = re.compile(
-    r"\b(?:because|since|as|due\s+to|given\s+that|to\s+avoid|avoiding|so\s+as\s+not\s+to|in\s+order\s+not\s+to)\b", re.I)
+    r"\b(?:because|since|as|so|due\s+to|given\s+that|to\s+keep(?:ing)?|to\s+avoid|avoid(?:s|ing)?|"
+    r"so\s+as\s+not\s+to|in\s+order\s+not\s+to)\b", re.I)
 _TC_TESTS = r"(?:tests?|suites?|checks?|specs?)"
+_TC_FAIL = r"(?:fail|break|go\s+red|turn\s+red)"
+# "left" is no churn verb: "Left 2 tests red" reports a state. Past-tense "broke the tests" alone is no churn either.
 TEST_CHURN_RE = re.compile(
-    r"\btest\s+churn\b"
-    r"|\b(?:turn(?:s|ed|ing)?|make|makes|made|making|send|sends|sent|sending|leave|leaves|left|leaving|break|breaks|"
-    r"broke|breaking|fail|fails|failed|failing)\b[^.;\n]{0,40}?\b" + _TC_TESTS + r"\b[^.;\n]{0,15}?\bred\b"
-    r"|\b(?:break|breaks|broke|breaking)\s+(?:(?:the|existing|current|other|old|those|these)\s+)?(?:tests?|suites?|specs?)\b",
+    r"\btest\s+churn\b|\bchurn\s+(?:in|to|for|of)\s+the\s+" + _TC_TESTS + r"\b"
+    r"|\b(?:turn(?:s|ed|ing)?|make|makes|made|making|send|sends|sent|sending|break|breaks|breaking|"
+    r"fail|fails|failed|failing)\b[^.;\n]{0,40}?\b" + _TC_TESTS + r"\b[^.;\n]{0,15}?\bred\b"
+    r"|\b(?:break|breaks|breaking)\s+(?:(?:the|existing|current|other|old|those|these)\s+)?(?:tests?|suites?|specs?)\b"
+    r"|\b" + _TC_TESTS + r"\s+(?:would|will|might|could|may)\s+" + _TC_FAIL + r"\b"
+    r"|\b(?:makes?|making|renders?|rendering|causes?|causing)\s+(?:(?:the|existing|current|other|old)\s+)*"
+    + _TC_TESTS + r"\s+" + _TC_FAIL + r"\b"
+    r"|\b(?:suite|ci|" + _TC_TESTS + r"|build)\b[^.;\n]{0,15}?\b(?:stays?|remains?|keeps?|staying|keeping)\s+green\b"
+    r"|\bkeep(?:ing)?\s+(?:ci|the\s+suite|the\s+build|(?:the\s+|existing\s+)*" + _TC_TESTS + r")\s+green\b",
     re.I)
 TEST_CHURN_NEGATOR_RE = re.compile(
     r"\b(?:never|not|no)\s+(?:a\s+|an\s+)?(?:reason|excuse)\b|\bnot\s+because\b|\bis\s+no\s+excuse\b", re.I)
+# A line that reports a check, a ruling or a re-point states a state or a rule; it gives no churn reason.
+TEST_CHURN_EXEMPT_RE = re.compile(
+    r"\bre-?point|\brul(?:ing|ed)\b|\bmutants?\b|\bred[ -]runs?\b|\bred\s+then\s+green\b|\bas\s+(?:intended|expected)\b"
+    r"|\btest-author\b|\bflag(?:s|ged|ging)?\b|\brefus(?:e|es|ed|al)\b", re.I)
 TEST_CHURN_GAIN_RE = re.compile(
-    r"\bgain\s*:[^\n]{0,80}?\bno\s+(?:test\s+churn|tests?\s+(?:turn(?:s|ed)?|go(?:es)?|break(?:s)?|broke|fail(?:s)?)\b)",
+    r"\bgain\s*:[^\n]{0,80}?(?:\bno\s+(?:test\s+churn|tests?\s+(?:turn(?:s|ed)?|go(?:es)?|break(?:s)?|broke|fail(?:s)?)\b)"
+    r"|\b(?:tests?|suites?|ci|checks?)\b[^.\n]{0,20}?\b(?:stays?|remains?|keeps?)\s+green\b)",
     re.I)
 TEST_CHURN_SENTENCE_RE = re.compile(r"(?<=[.!?;])\s+")
 TEST_CHURN_REASON = owner_line(
@@ -1325,10 +1338,18 @@ def test_churn_problem(text):
         if TEST_CHURN_GAIN_RE.search(plain) and not TEST_CHURN_NEGATOR_RE.search(plain):
             bad.append(body)
             continue
+        if TEST_CHURN_EXEMPT_RE.search(plain) or (
+                re.search(r"\bgiv(?:e|es|en|ing)\s+test\s+churn\s+as\s+(?:the|a)\s+reason\b", plain, re.I)
+                and re.search(r"\b(?:never|not|no)\b", plain, re.I)):
+            continue
         for sentence in TEST_CHURN_SENTENCE_RE.split(plain):
-            if (TEST_CHURN_RE.search(sentence) and TEST_CHURN_KEEP_RE.search(sentence)
-                    and TEST_CHURN_CAUSE_RE.search(TEST_CHURN_AS_IS_RE.sub(" ", sentence))
-                    and not TEST_CHURN_NEGATOR_RE.search(sentence)):
+            keep = TEST_CHURN_KEEP_RE.search(sentence)
+            if not keep or TEST_CHURN_NEGATOR_RE.search(sentence):
+                continue
+            blank = TEST_CHURN_AS_IS_RE.sub(lambda m: " " * len(m.group()), sentence)
+            cause = TEST_CHURN_CAUSE_RE.search(blank, keep.end())
+            # keep, then cause, then churn: churn before the cause is a state report ("left 2 tests red since ...")
+            if cause and any(m.start() >= cause.start() for m in TEST_CHURN_RE.finditer(blank)):
                 bad.append(sentence.strip())
                 break
     return TEST_CHURN_REASON + "".join("\n- " + b for b in bad) if bad else ""
