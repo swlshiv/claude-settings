@@ -1,0 +1,12 @@
+{
+ "id": "grants-list-rulings-dec21",
+ "title": "Seven grant questions from the grants-list session await the owner",
+ "status": "doing",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-21T16:50:31-06:00",
+ "why": "Grants-list session, 16:45 CST Dec 21, relayed. Seven points (B1 to B7) where a file or setting disagrees with a rule or holds no owner words: the required check on main, the relayed-yes line, cloud merging, the gh pr merge allow line, python3 -c and node -e, the state-changing and Microsoft 365 read tools, and auto-mode entries with no owner words. The owner answers in that session's chat, and it passes each ruling on. It changes no record meanwhile. Its reads are its report, not checked by triage.",
+ "note": "Home for the seven page cards. Owner of the plan: the grants-list session local_4a1b912b.",
+ "source": "grants-list session message to triage, 16:45 CST Dec 21"
+}
