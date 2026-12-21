@@ -565,13 +565,13 @@ def branch_refspec(branch):
 def ancestry(cwd, tip, base):
     """(answer, cause): `ancestor`'s answer with the cause of a None, for a text that names it. The one home is hooks/git_reads.branch_ancestry."""
     import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
-    return git_reads.branch_ancestry(cwd, base, tip)
+    return git_reads.branch_ancestry(cwd, base, tip, hang=_nowindow.hang_seconds_default())
 
 def ancestor(cwd, tip, base):
     """True when `tip` is reachable from `base`, False when it is not, None when git could not tell. A shallow clone
     that cut the history reads None, never False. The one home is hooks/git_reads.branch_is_ancestor."""
     import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
-    return git_reads.branch_is_ancestor(cwd, base, tip)
+    return git_reads.branch_is_ancestor(cwd, base, tip, hang=_nowindow.hang_seconds_default())
 
 RULE_FILES = ("claude.md", ".claude/claude.md")  # lower case: the match ignores case. Plus each file under RULE_PREFIX (decision claude-md-change-is-flagged)
 RULE_PREFIX = "output-styles/"
