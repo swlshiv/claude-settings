@@ -1885,8 +1885,6 @@ INCIDENTS = (  # two readers found out of line once; each replay test checks tha
     ("82506320ffea0b7ec577949ad2196eb7352037b2", "hooks/feedback_guard.py"),  # the feedback guard's roadmap_candidates
 )
 KEPT = {
-    ("hooks/guard_merge.py", "<module>"): "_STEP_FILE, the pattern that matches a step file path in an edit; no pull request moves it yet",
-    ("hooks/guard_merge.py", "_written_texts"): "matches a written step file path with _STEP_FILE; no pull request moves it yet",
     ("skills/project-ops/scripts/check_runner_state.py", "<module>"): "HOME, the runner-state file on origin/roadmap that the runner check reads; the callers item moves it",
     ("skills/project-ops/scripts/check_runner_state.py", "handoff_problems"): "names the runner-state file on origin/roadmap in a message that asks for a pointer line; the callers item moves it",
     ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
@@ -2190,7 +2188,7 @@ class StepReadersOneHome(unittest.TestCase):
     def test_no_read_of_a_step_or_ruled_store_folder_outside_kept(self):
         hits, unread = scan(live_sources())
         self.assertEqual(unread, [], "scope: these files do not parse, so the scan cannot read them: " + ", ".join(unread))
-        self.assertIn(("hooks/guard_merge.py", "<module>"), hits, "scope: the scan did not reach hooks/guard_merge.py, which holds the step file pattern")
+        self.assertIn(("skills/roadmap/build.py", "added_at"), hits, "scope: the scan did not reach skills/roadmap/build.py, which reads the step folder in added_at")
         stray = ["%s::%s line %d" % (rel, function, min(line for line, _ in lines))
                  for (rel, function), lines in sorted(hits.items()) if (rel, function) not in KEPT]
         self.assertEqual(stray, [], "a read of a step or ruled-store folder in code, outside KEPT: " + ", ".join(stray))
@@ -2293,8 +2291,8 @@ class StepReadersOneHome(unittest.TestCase):
 
     def test_a_second_reader_in_a_kept_file_is_flagged_under_its_own_function(self):
         src = 'STEP_DIR = "roadmap/data/steps"\n\n\ndef _again():\n    return "roadmap/data/steps/x.json"\n'
-        hits, _ = scan({"hooks/guard_merge.py": src})
-        self.assertEqual([pair for pair in hits if pair not in KEPT], [("hooks/guard_merge.py", "_again")])
+        hits, _ = scan({"skills/project-ops/scripts/scaffold.py": src})
+        self.assertEqual([pair for pair in hits if pair not in KEPT], [("skills/project-ops/scripts/scaffold.py", "_again")])
 
     def test_a_reader_through_build_load_with_a_bare_origin_roadmap_is_flagged(self):
         src = 'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/roadmap"))\n'
