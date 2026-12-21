@@ -1930,6 +1930,29 @@ def chain_repo(entry_text, lane):
     return repo
 
 
+DATA = "hooks/limits.json"
+DATA_READER = "hooks/data_reader.py"
+DATA_SUITE = "hooks/test_data_reader.py"
+DATA_BASE = {DATA: "{}\n", DATA_READER: 'NAME = "limits.json"\n',
+             DATA_SUITE: "def test_it():\n    assert True\n",  # beside the reader, and it names no data file itself
+             "hooks/other.py": "V = 1\n", "hooks/test_other.py": "def test_it():\n    assert True\n"}
+UNMAPPED_EXIT = 4  # the exit of --report-unmapped when a changed path is one the selector cannot prove
+RECORDS = ("docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md", "docs/decisions/standing-merge-grant.md",
+           "docs/decisions/auto-mode-owner-acts.md", "docs/debts/windows-merge-dead-pid-trees.md")  # ci-scope.sh names these five
+
+
+def data_repo(extra=None, lane=None):
+    """A repository whose base holds DATA_BASE and `extra` (path -> text). The branch `lane` (default: a change to DATA)
+    writes and commits, so main...HEAD is the files `lane` names."""
+    repo = new_repo()
+    put(repo, {**DATA_BASE, **(extra or {})})
+    commit(repo, "base")
+    git(repo, "checkout", "-qb", "lane")
+    put(repo, lane or {DATA: '{"v": 2}\n'})
+    commit(repo, "change")
+    return repo
+
+
 class LintSuitesChainTests(unittest.TestCase):
     """`--lint-suites BASE` picks a suite that reaches a changed file through a module the suite loads. CHAIN_SUITE opens
     hooks/entry.py by a path constant, and entry.py loads hooks/leaf.py by an import, or by importlib.import_module. A diff
@@ -1977,6 +2000,70 @@ class LintSuitesChainTests(unittest.TestCase):
         self.assertEqual(self.picked(repo), [],
                          "--lint-suites must pick no suite for a diff that touches no hooks file, though %s is in the repository"
                          % CHAIN_SUITE)
+
+
+    def test_a_changed_data_file_picks_the_suites_of_the_module_that_names_it(self):
+        # Named failure: a diff of hooks/limits.json picks no suite, because hooks/test_data_reader.py names no data file: it tests the
+        # module hooks/data_reader.py, which names limits.json in a string. The hop adds the suites of each module that names the basename.
+        repo = data_repo()
+        self.assertEqual(self.changed(repo), [DATA], "the scope: the diff holds only the data file")
+        self.assertIn(DATA_SUITE, self.picked(repo), "--lint-suites must pick %s: %s names limits.json, the changed data file" % (DATA_SUITE, DATA_READER))
+        code, out, err = run_cli(["--tests-for", DATA], cwd=repo)
+        self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
+        self.assertIn(DATA_SUITE, out.split(), "--tests-for %s must print %s: %s names it" % (DATA, DATA_SUITE, DATA_READER))
+
+    def test_a_changed_data_file_picks_no_suite_of_a_module_that_does_not_name_it(self):  # the narrowness control
+        repo = data_repo()
+        self.assertNotIn("hooks/test_other.py", self.picked(repo), "--lint-suites picks the suite of hooks/other.py, which names no data file")
+
+    def unmapped_exit(self, repo):
+        code, out, err = run_cli(["--lint-suites", "main", "--report-unmapped"], cwd=repo)
+        return code, out + err
+
+    def test_the_report_flag_exits_0_for_a_data_file_that_a_python_module_names_and_nothing_else_does(self):
+        repo = data_repo()
+        code, text = self.unmapped_exit(repo)
+        self.assertEqual(code, 0, "--report-unmapped exits %d for hooks/limits.json, named by %s alone: %s" % (code, DATA_READER, text))
+        self.assertIn(DATA_SUITE, text.split(), "--report-unmapped must still print the picks for a mapped path: %s" % text)
+
+    def test_the_report_flag_exits_4_for_a_data_file_that_a_non_python_file_names(self):
+        for path in ("install.sh", "scripts/read.mjs", "scripts/read.ps1", ".github/workflows/x.yml", ".github/workflows/x.yaml", "bin/tool"):
+            with self.subTest(namer=path):
+                repo = data_repo({path: "cat limits.json\n"})
+                code, text = self.unmapped_exit(repo)
+                self.assertEqual(code, UNMAPPED_EXIT, "--report-unmapped exits %d though %s names limits.json: %s" % (code, path, text))
+
+    def test_the_report_flag_exits_4_for_a_data_file_that_no_module_names(self):
+        repo = data_repo(lane={"hooks/other.json": "{}\n"})
+        code, text = self.unmapped_exit(repo)
+        self.assertEqual(code, UNMAPPED_EXIT, "--report-unmapped exits %d for hooks/other.json, which no file names: %s" % (code, text))
+
+    def test_the_report_flag_exits_4_for_a_data_file_that_a_module_names_only_through_a_built_name(self):
+        repo = data_repo({DATA_READER: 'NAME = "limits" + ".json"\n'})
+        code, text = self.unmapped_exit(repo)
+        self.assertEqual(code, UNMAPPED_EXIT, "--report-unmapped exits %d for a name built at run time, with no literal: %s" % (code, text))
+
+    def test_the_report_flag_exits_4_for_the_readme_and_for_each_of_the_five_records(self):
+        for path in ("README.md", *RECORDS):
+            with self.subTest(path=path):
+                repo = data_repo({DATA_READER: 'NAME = "%s"\n' % os.path.basename(path)}, lane={path: "changed\n"})
+                code, text = self.unmapped_exit(repo)
+                self.assertEqual(code, UNMAPPED_EXIT, "--report-unmapped exits %d for %s, though a module names it: %s" % (code, path, text))
+
+    def test_the_report_flag_exits_4_for_a_mapped_data_file_beside_an_unmapped_path(self):
+        repo = data_repo(lane={DATA: '{"v": 2}\n', "README.md": "changed\n"})
+        code, text = self.unmapped_exit(repo)
+        self.assertEqual(code, UNMAPPED_EXIT, "--report-unmapped exits %d for a diff with one unmapped path: %s" % (code, text))
+
+    def test_the_report_flag_ignores_a_doc_that_names_the_data_file(self):  # the control: only the listed non-Python kinds block
+        repo = data_repo({"docs/notes/x.md": "limits.json is read by data_reader\n"})
+        code, text = self.unmapped_exit(repo)
+        self.assertEqual(code, 0, "--report-unmapped exits %d because a .md under docs/ names limits.json: %s" % (code, text))
+
+    def test_lint_suites_without_the_report_flag_exits_0_for_an_unmapped_path(self):  # the control: bin/ci-job keeps plain picks
+        repo = data_repo({"install.sh": "cat limits.json\n"})
+        self.assertEqual(self.changed(repo), [DATA], "the scope: the diff holds only the data file, which install.sh also names")
+        self.picked(repo)  # asserts exit 0: plain --lint-suites never exits 4
 
 
 class GuardGlobSuites(unittest.TestCase):
