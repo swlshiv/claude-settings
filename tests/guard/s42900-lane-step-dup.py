@@ -304,6 +304,8 @@ STEPDUP_UNREACHABLE = lt_lease_clone("stepdup-unreachable", holder=STEPDUP_HOLDE
 STEPDUP_LEASE_REMEDY = ("lease show " + STEPDUP_LEASE,)
 # The lease read runs git, so the lease cases put git's folder on the guard's PATH beside the no-open-pull-request stand-in.
 STEPDUP_LEASE_PATH = STEPDUP_NO_OPEN_PR + os.pathsep + GIT_PATH
+# The gh stand-in alone, so `git remote get-url` cannot start here. The interpreter's folder is left out: on some hosts it holds git.
+STEPDUP_NOGIT_PATH = ARCHCLOSED
 
 # Refused: the step's lease is live on origin. The whole read holds no carrier, so only the lease refuses the start.
 stepdup_create("a create_session tagged cs-step:dup-step-a is refused while the step's lease is live on origin, though the whole read holds no carrier",
@@ -323,3 +325,8 @@ stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when the s
 # Allowed, the green control: no lease ref on the step, so the tag read decides as it does on main.
 stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when no lease is taken on the step and the whole read holds no carrier",
                "allow", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, cwd=STEPDUP_FREE, env_path=STEPDUP_LEASE_PATH)
+# Refused: git names no origin for the checkout, so the step's lease cannot be read from it. The refusal is unknown, not free,
+# though the lease is not taken and the whole read holds no carrier.
+stepdup_create("a create_session tagged cs-step:dup-step-a is refused when git names no origin for its checkout",
+               "deny", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, carries=("could not be read from this checkout's origin",),
+               lacks=("lease lift",), cwd=STEPDUP_FREE, env_path=STEPDUP_NOGIT_PATH)
