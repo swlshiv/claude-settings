@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 4266ca915601811fe61a4781f0c3373e36e56ec5
+Built from commit 40fd188afe61c212a21ba2a8a3da43fb6e1a5d99
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -631,7 +631,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `install-checkout-queue-only` | A ready pull request whose `code` flag is on runs the three install suite jobs (`checks-install-checkout`, -2 and -3) on its own run. | [`docs/debts/install-checkout-queue-only.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-checkout-queue-only.md) |
 | `install-hkcu-msix-copy` | An install started from a Claude-spawned shell on a packaged (MSIX) Claude may write its HKCU Path change to the package's private copy (machine note this-machine-msix-appdata). | [`docs/debts/install-hkcu-msix-copy.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-hkcu-msix-copy.md) |
 | `install-manifest-test-gaps` | No case makes `git ls-files` fail during an install, so the branch of `shipped` that treats a failed read as shipped (`SHIP_RC` not 0) never runs under test. | [`docs/debts/install-manifest-test-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-manifest-test-gaps.md) |
-| `install-sh-mv-retries` | The 25 x 0.1 s retry budget in install.sh has no test. | [`docs/debts/install-sh-mv-retries.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-sh-mv-retries.md) |
 | `install-sh-retries-every-error` | mv_retry retries any mv error. | [`docs/debts/install-sh-retries-every-error.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-sh-retries-every-error.md) |
 | `install-src-fixed-tmp-names` | `hooks/test_install_src.sh` sends the stderr of ten cases to fixed files under /tmp, then reads each file's size and removes the file. | [`docs/debts/install-src-fixed-tmp-names.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-src-fixed-tmp-names.md) |
 | `install-waits-for-merge` | `merge/install_from_main.sh` read main at 20:48:11Z. | [`docs/debts/install-waits-for-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-waits-for-merge.md) |
