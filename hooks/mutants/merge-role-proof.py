@@ -34,7 +34,7 @@ ROWS = [
      "guard", "an untagged record whose step lease read fails in claude-settings: an MCP ready mark is refused"),
     ("merge-role-proof: agent_send_hit reads the lease before spawn_kinds, so a send to an unnamed spawn is refused on an unread lease",
      '    if (spawn_kinds(transcript) or {}).get(target) != "named":\n        return None\n',
-     '    if _own_record_is_lane(transcript, folder):\n        return "deny", "SendMessage to a bare agent id"\n'
+     '    if _own_record_is_lane(transcript, folder):\n        return "deny", "SendMessage to a bare agent id"\n'  # glossary-ok: "deny" is the hook API's decision value, which the guard emits
      '    if (spawn_kinds(transcript) or {}).get(target) != "named":\n        return None\n',
      "guard", "an unreadable step lease and a send to an unnamed spawn's bare id: allowed, the lease is read last"),
 ]
