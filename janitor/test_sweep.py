@@ -55,6 +55,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 import guard  # noqa: E402
 import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import sweep  # noqa: E402
+EXPIRED_DAYS = sweep.TOMBSTONE_TTL_DAYS + 1  # one day past the tombstone's life: the ages of the purge cases follow the one constant
 
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
 IDENT = ["-c", "user.email=janitor-cases@example.invalid", "-c", "user.name=janitor-cases"]
@@ -4736,7 +4737,7 @@ class PurgeTests(unittest.TestCase):
         run_vcs(self.repo, "update-ref", "refs/janitor/reaped/old-one", "HEAD")
         now = int(time.time() * 1000)
         self.write_log([{"repo": self.repo, "branch": "old-one",
-                          "commit": "deadbeef", "time_ms": now - 91 * 86400000}])
+                          "commit": "deadbeef", "time_ms": now - EXPIRED_DAYS * 86400000}])
         entries = sweep.read_restore_log(self.log_path)
         self.assertTrue(len(entries) > 0)
 
@@ -4746,12 +4747,12 @@ class PurgeTests(unittest.TestCase):
         still_there = run_vcs(self.repo, "rev-parse", "refs/janitor/reaped/old-one")
         self.assertEqual(still_there.returncode, 0, "preview must not have dropped the ref")
 
-    def test_confirm_drops_a_tombstone_past_90_days(self):
+    def test_confirm_drops_a_tombstone_past_the_ttl(self):
         run_vcs(self.repo, "update-ref", "refs/janitor/reaped/old-two", "HEAD")
         held = run_vcs(self.repo, "rev-parse", "refs/janitor/reaped/old-two").stdout.strip()
         now = int(time.time() * 1000)
         self.write_log([{"repo": self.repo, "branch": "old-two",
-                          "commit": held, "time_ms": now - 91 * 86400000}])
+                          "commit": held, "time_ms": now - EXPIRED_DAYS * 86400000}])
         decisions = sweep.purge_tombstones(self.log_path, confirm=True, now_ms=now)
         self.assertTrue(len(decisions) > 0)
         self.assertEqual(decisions[0]["action"], "purge")
@@ -4759,7 +4760,7 @@ class PurgeTests(unittest.TestCase):
         gone = run_vcs(self.repo, "rev-parse", "refs/janitor/reaped/old-two")
         self.assertNotEqual(gone.returncode, 0, "the tombstone ref must be gone after confirm")
 
-    def test_a_tombstone_under_90_days_is_kept(self):
+    def test_a_tombstone_under_the_ttl_is_kept(self):
         run_vcs(self.repo, "update-ref", "refs/janitor/reaped/young", "HEAD")
         now = int(time.time() * 1000)
         self.write_log([{"repo": self.repo, "branch": "young",
@@ -4770,9 +4771,19 @@ class PurgeTests(unittest.TestCase):
         still_there = run_vcs(self.repo, "rev-parse", "refs/janitor/reaped/young")
         self.assertEqual(still_there.returncode, 0)
 
+    def test_a_tombstone_a_quarter_old_is_kept(self):
+        # Catches: a tombstone purged at a quarter of a year: the life is a year (TOMBSTONE_TTL_DAYS), so 91 days old stays.
+        run_vcs(self.repo, "update-ref", "refs/janitor/reaped/quarter", "HEAD")
+        now = int(time.time() * 1000)
+        self.write_log([{"repo": self.repo, "branch": "quarter",
+                          "commit": "deadbeef", "time_ms": now - 91 * 86400000}])
+        decisions = sweep.purge_tombstones(self.log_path, confirm=True, now_ms=now)
+        self.assertEqual(decisions[0]["action"], "keep")
+        self.assertEqual(run_vcs(self.repo, "rev-parse", "refs/janitor/reaped/quarter").returncode, 0)
+
     def test_an_unreadable_log_entry_is_kept_not_purged(self):
         now = int(time.time() * 1000)
-        self.write_log([{"repo": self.repo, "time_ms": now - 200 * 86400000}])  # no branch field
+        self.write_log([{"repo": self.repo, "time_ms": now - EXPIRED_DAYS * 86400000}])  # no branch field
         decisions = sweep.purge_tombstones(self.log_path, confirm=True, now_ms=now)
         self.assertTrue(len(decisions) > 0)
         self.assertEqual(decisions[0]["action"], "keep")
@@ -4849,7 +4860,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         self.reap(repo, "lane-twice", old, log)
         young = self.younger_commit(repo, "younger reap of the same name")
         self.reap(repo, "lane-twice", young, log)
-        self.age_log(log, [91, 5], now)
+        self.age_log(log, [EXPIRED_DAYS, 5], now)
         self.assertEqual(self.ref(repo, "lane-twice"), young,
                          "fixture: the second reap of one name must overwrite the ref")
 
@@ -4873,7 +4884,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         made = run_vcs(repo, "update-ref", sweep.TOMBSTONE_REF_PREFIX + "Foo", commit)
         self.assertEqual(made.returncode, 0, "fixture: could not write the ref")
         with open(log, "w", encoding="utf-8") as handle:
-            for name, days in (("Foo", 91), ("foo", 5)):
+            for name, days in (("Foo", EXPIRED_DAYS), ("foo", 5)):
                 handle.write(json.dumps({"repo": repo, "branch": name, "commit": commit,
                                          "time_ms": now - days * self.DAY_MS}) + "\n")
 
@@ -4890,7 +4901,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         log = self.log_path("gone-ref")
         now = int(time.time() * 1000)
         self.reap(repo, "lane-gone", self.rev(repo, "HEAD"), log)
-        self.age_log(log, [91], now)
+        self.age_log(log, [EXPIRED_DAYS], now)
         gone = run_vcs(repo, "update-ref", "-d", sweep.TOMBSTONE_REF_PREFIX + "lane-gone")
         self.assertEqual(gone.returncode, 0, "fixture: deleting the ref by hand failed")
         self.assertIsNone(self.ref(repo, "lane-gone"))
@@ -4908,7 +4919,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         log = self.log_path("moved-ref")
         now = int(time.time() * 1000)
         self.reap(repo, "lane-moved", self.rev(repo, "HEAD"), log)
-        self.age_log(log, [91], now)
+        self.age_log(log, [EXPIRED_DAYS], now)
         other = self.younger_commit(repo, "a reap whose log line was lost")
         moved = run_vcs(repo, "update-ref", sweep.TOMBSTONE_REF_PREFIX + "lane-moved", other)
         self.assertEqual(moved.returncode, 0, "fixture: moving the ref failed")
@@ -4924,7 +4935,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         now = int(time.time() * 1000)
         commit = self.rev(repo, "HEAD")
         self.reap(repo, "lane-failed", commit, log)
-        self.age_log(log, [91], now)
+        self.age_log(log, [EXPIRED_DAYS], now)
         real = sys.modules["git_reads"]._git
         failed = subprocess.CompletedProcess([], 1, "", "simulated failure")
 
@@ -4950,15 +4961,15 @@ class PurgeRefOwnershipTests(unittest.TestCase):
                 handle.write(json.dumps(row) + "\n")
 
     def test_an_expired_entry_keeps_the_ref_while_an_unexpired_entry_names_its_commit(self):
-        """One branch reaped twice at one tip: two log rows name one commit. The 91-day row
-        expires, but the 5-day row still needs the ref, so the purge must keep it."""
+        """One branch reaped twice at one tip: two log rows name one commit. The expired row
+        is past the tombstone's life, but the 5-day row still needs the ref, so the purge must keep it."""
         repo = self.fresh_repo("same-commit")
         log = self.log_path("same-commit")
         now = int(time.time() * 1000)
         commit = self.rev(repo, "HEAD")
         self.reap(repo, "lane-same", commit, log)
         self.reap(repo, "lane-same", commit, log)
-        self.age_log(log, [91, 5], now)
+        self.age_log(log, [EXPIRED_DAYS, 5], now)
         self.assertEqual(self.ref(repo, "lane-same"), commit,
                          "fixture: two reaps at one tip must leave the ref on that commit")
 
@@ -4976,7 +4987,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         commit = self.rev(repo, "HEAD")
         self.reap(repo, "lane-same-gone", commit, log)
         self.reap(repo, "lane-same-gone", commit, log)
-        self.age_log(log, [91, 92], now)
+        self.age_log(log, [EXPIRED_DAYS, EXPIRED_DAYS + 1], now)
 
         decisions = sweep.purge_tombstones(log, confirm=True, now_ms=now)
 
@@ -4998,7 +5009,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
             with self.subTest(row=name):
                 log = self.log_path(name)
                 self.write_rows(log, [{"repo": repo, "branch": "lane-" + name,
-                                       "commit": commit, "time_ms": now - 91 * self.DAY_MS}])
+                                       "commit": commit, "time_ms": now - EXPIRED_DAYS * self.DAY_MS}])
                 decisions = sweep.purge_tombstones(log, confirm=True, now_ms=now)
                 self.assertIn("error", decisions[0],
                               "a git failure (exit 128) must be reported, not read as a gone ref")
@@ -5009,7 +5020,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         now = int(time.time() * 1000)
         commit = self.rev(repo, "HEAD")
         self.reap(repo, "lane-read", commit, log)
-        self.age_log(log, [91], now)
+        self.age_log(log, [EXPIRED_DAYS], now)
         real = sys.modules["git_reads"]._git
         failed = subprocess.CompletedProcess([], 128, "", "fatal: simulated")
 
@@ -5058,7 +5069,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
                 log = self.log_path("spell-" + label)
                 self.reap(repo, branch, commit, log)
                 self.reap(repo, branch, commit, log)
-                self.age_log(log, [91, 5], now)
+                self.age_log(log, [EXPIRED_DAYS, 5], now)
                 rows = sweep.read_restore_log(log)
                 rows[0]["repo"] = spelled
                 self.write_rows(log, rows)
@@ -5092,7 +5103,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         now = int(time.time() * 1000)
         commit = self.rev(repo, "HEAD")
         self.reap(repo, "lane-broken", commit, log)
-        self.age_log(log, [91], now)
+        self.age_log(log, [EXPIRED_DAYS], now)
         ref_file = os.path.join(repo, ".git", "refs", "janitor", "reaped", "lane-broken")
         self.assertTrue(os.path.isfile(ref_file), "fixture: the ref must be a loose file")
         write(ref_file, "not a sha\n")
@@ -5113,7 +5124,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         self.reap(repo, "lane-race", old, log)
         young = self.younger_commit(repo, "a reap that lands after the read")
         self.reap(repo, "lane-race", young, log)
-        self.age_log(log, [91, 5], now)
+        self.age_log(log, [EXPIRED_DAYS, 5], now)
         self.assertEqual(self.ref(repo, "lane-race"), young,
                          "fixture: the second reap must hold the ref")
         real = sys.modules["git_reads"]._git
