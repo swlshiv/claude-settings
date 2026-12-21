@@ -5,8 +5,8 @@
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-21T00:49:06-06:00",
+ "updatedAt": "2026-12-21T00:59:29-06:00",
  "why": "Triage read origin/main at 00:5x CST Dec 21: the docstring of reviewer_lift_models in hooks/guard_agent_spawn.py (line 652) says a model hold exempts a later round or a fix verifier, 'never a first-round brief'. Lane spawn-model-pick reports the code lets a reviewer on sonnet with a 'Round 1 of 3.' line through a role-less haiku hold via reviewer_round_models; that behaviour is its report, not checked. PR 4851 pins the current behaviour with mutant row 311 and a case in tests/guard/s43720-owner-model-word.py and does not change it. Open question: should a first-round brief be exempt from an owner hold? If yes, change the code; if no, change the docstring. It is a guard-behaviour question for the owner or a later lane.",
- "note": "Unclaimed. Not asked of the owner yet; the Coordinator may assign a lane or ask for a pick. Lane relay 00:48 CST Dec 21.",
+ "note": "Unclaimed. Not asked of the owner yet; the Coordinator may assign a lane or ask for a pick. Lane relay 00:48 CST Dec 21. 00:59 CST Dec 21: the lane also asked whether his haiku word should lift the round 1 step-up. A refuter (DROP, read of origin/main 382db6724cd; triage re-read the table and the code at hooks/guard_agent_spawn.py lines 130-138) found the premise false: the live round 1 reviewer row is haiku (docs/decisions/agent-model-cap.md lines 30, 31, 96), and the step-up refuses only a model below that row, so a haiku round 1 reviewer passes today. No card is put to the owner. The one false sentence is decision line 247, 'A round 1 brief is not refused for its model': it should read that a round 1 brief is refused only when its model is below the round 1 row (live row haiku, so none is). That fix is a plain correction, not a pick. If the round 1 row ever rises above haiku, the owner question becomes real and is asked then.",
  "source": "lane spawn-model-pick message to triage, 00:48 CST Dec 21"
 }
