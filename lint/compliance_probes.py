@@ -627,12 +627,15 @@ def child_unit_spans(root, in_scope=None, listing=None, span_continues=False, se
 
 
 RULES_DOCS = "docs/rules/"  # a folder of rule files that no layout kind names
+# The rule files hand the merge and CI steps to the ci-hygiene skill, so a sentence there states a ruling and can keep
+# one its record has dropped. Only these two skill files: a citation elsewhere under skills/ does not put a file in scope.
+CI_SKILL_FILES = ("skills/ci-hygiene/SKILL.md", "skills/ci-hygiene/snippets.md")
 
 
 def rule_scope(root):
     """The test of a path in the rule Markdown that restates and aligned read: the supersede files, every docs/rules
-    file, each shared rule file (rule_audit.RULE_FILES) and the layout's rules folder. A layout that cannot be read
-    makes the group unknown: the rule file list would be unknowable."""
+    file, each shared rule file (rule_audit.RULE_FILES), CI_SKILL_FILES and the layout's rules folder. A layout that
+    cannot be read makes the group unknown: the rule file list would be unknowable."""
     shared = {p.replace(os.sep, "/") for p in rule_audit.RULE_FILES}
     try:
         folder = layout.path(root, "rules").strip("/") + "/"
@@ -640,7 +643,7 @@ def rule_scope(root):
         raise CannotRun("the rules folder cannot be found: %s" % type(err).__name__)
 
     def in_scope(rel):
-        return bool(SUPERSEDE_SCOPE.search(rel)) or rel in shared or (
+        return bool(SUPERSEDE_SCOPE.search(rel)) or rel in shared or rel in CI_SKILL_FILES or (
             rel.endswith(".md") and (rel.startswith(RULES_DOCS) or rel.startswith(folder)))
 
     return in_scope
