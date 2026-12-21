@@ -4534,12 +4534,12 @@ class PickGuardTests(unittest.TestCase):
         return (out or {}).get("reason", "")
 
     def test_cb_red_no_page_items_write_does_not_exempt_the_pick(self):
-        # Catches: in a repo with no waiting page, any items write exempting the Input Needed pick from the consult rule
+        # Catches: in a repo with no page, any items write exempting the Input Needed pick from the consult rule
         # (waiting_page reads "unknown", and consult_problem took that as a relay). Old report: None.
         out = self.verdict(self.PICK + "\n" + self.PAGE, [self.page_set()], repo=self.no_page_repo())
         self.assertIn("consult-before-ask", self.consult_reason(out), "a no-page items write exempted the pick: %r" % out)
 
-    def test_cb_green_write_to_the_waiting_page_exempts_the_pick(self):
+    def test_cb_green_write_to_the_page_exempts_the_pick(self):
         # Control: the page repo's own items write relays the pick, so the consult rule does not judge it.
         out = self.verdict(self.PICK + "\n" + self.PAGE, [self.page_set()])
         self.assertNotIn("consult-before-ask", self.consult_reason(out), out)
