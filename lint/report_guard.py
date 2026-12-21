@@ -108,6 +108,10 @@ no third-person owner after it, and the writer's own act on an object that names
 refusal per turn lists the lines and joins any other reason. A rewrite after a missing-report refusal is checked too. Risk
 kind and incident: decision answered-needs-source. Cost: regex over the reply, no file, no process.
 
+The test-churn check (rule `outcomes-tests-are-statements`): on any turn, landed or not, it refuses a reply sentence that
+keeps an outcome and gives test churn as the reason, and a pick line whose Gain says no test churn. Code, links, a negated
+rule and the guard's own name are skipped. Cost: regex over the reply, no file, no process.
+
 The page-path check: on any turn, landed or not, it refuses a reply that names an old Home Assistant page path, `/hassio/...`,
 bare or inside a URL. App pages are `/<app slug>` now. `/api/hassio/...` is the supervisor API and passes. Fences, question
 lines and inline code spans are skipped, as in the answered check. Cost: regex over the reply, no file, no process.
@@ -1277,6 +1281,57 @@ def answered_problem(text):
             continue
         bad.append(body)
     return ANSWERED_REASON + "".join("\n- " + b for b in bad) if bad else ""
+
+
+# outcomes-tests-are-statements, with outcomes-judge-by-outcome: a sentence that keeps an outcome and gives test churn as
+# the reason is refused. One sentence must hold a keep act, a causal link and test churn; a pick line whose Gain says
+# "no test churn" is refused alone. Code, links and the guard's printed name are skipped; a negated rule is no claim.
+TEST_CHURN_CHECK = "Test-churn guard (rule outcomes-tests-are-statements)"
+TEST_CHURN_NAME_RE = re.compile(re.escape(TEST_CHURN_CHECK), re.I)
+TEST_CHURN_KEEP_RE = re.compile(
+    r"\b(?:kept|keep|keeps|keeping|left|leave|leaves|leaving|unchanged|retained|retain|retaining|declined|skipped|"
+    r"as is|as they are|as it is|no change|chose not to|(?:did\s+not|didn['\u2019]t|do\s+not|don['\u2019]t|not)\s+"
+    r"(?:to\s+)?(?:change|rename|touch|edit|fix|update))\b", re.I)
+TEST_CHURN_AS_IS_RE = re.compile(r"\bas (?:is|they are|it is)\b", re.I)
+TEST_CHURN_CAUSE_RE = re.compile(
+    r"\b(?:because|since|as|due\s+to|given\s+that|to\s+avoid|avoiding|so\s+as\s+not\s+to|in\s+order\s+not\s+to)\b", re.I)
+_TC_TESTS = r"(?:tests?|suites?|checks?|specs?)"
+TEST_CHURN_RE = re.compile(
+    r"\btest\s+churn\b"
+    r"|\b(?:turn(?:s|ed|ing)?|make|makes|made|making|send|sends|sent|sending|leave|leaves|left|leaving|break|breaks|"
+    r"broke|breaking|fail|fails|failed|failing)\b[^.;\n]{0,40}?\b" + _TC_TESTS + r"\b[^.;\n]{0,15}?\bred\b"
+    r"|\b(?:break|breaks|broke|breaking)\s+(?:(?:the|existing|current|other|old|those|these)\s+)?(?:tests?|suites?|specs?)\b",
+    re.I)
+TEST_CHURN_NEGATOR_RE = re.compile(
+    r"\b(?:never|not|no)\s+(?:a\s+|an\s+)?(?:reason|excuse)\b|\bnot\s+because\b|\bis\s+no\s+excuse\b", re.I)
+TEST_CHURN_GAIN_RE = re.compile(
+    r"\bgain\s*:[^\n]{0,80}?\bno\s+(?:test\s+churn|tests?\s+(?:turn(?:s|ed)?|go(?:es)?|break(?:s)?|broke|fail(?:s)?)\b)",
+    re.I)
+TEST_CHURN_SENTENCE_RE = re.compile(r"(?<=[.!?;])\s+")
+TEST_CHURN_REASON = owner_line(
+    TEST_CHURN_CHECK,
+    "each line below gives test churn as the reason to keep an outcome; a red test is re-pointed, red then green, "
+    "never a reason to keep a worse outcome for the person served") + " Lines: "
+
+
+def test_churn_problem(text):
+    """The refusal for reply sentences that keep an outcome and give test churn as the reason, else ''. One regex pass
+    over `text` the Stop hook already holds."""
+    if not TEST_CHURN_RE.search(text) and not TEST_CHURN_GAIN_RE.search(text):
+        return ""
+    bad = []
+    for body in _prose_lines(text, questions=True):
+        plain = TEST_CHURN_NAME_RE.sub(" ", CITE_SKIP_RE.sub(" ", CODE_SPAN.sub(" ", body)))
+        if TEST_CHURN_GAIN_RE.search(plain) and not TEST_CHURN_NEGATOR_RE.search(plain):
+            bad.append(body)
+            continue
+        for sentence in TEST_CHURN_SENTENCE_RE.split(plain):
+            if (TEST_CHURN_RE.search(sentence) and TEST_CHURN_KEEP_RE.search(sentence)
+                    and TEST_CHURN_CAUSE_RE.search(TEST_CHURN_AS_IS_RE.sub(" ", sentence))
+                    and not TEST_CHURN_NEGATOR_RE.search(sentence)):
+                bad.append(sentence.strip())
+                break
+    return TEST_CHURN_REASON + "".join("\n- " + b for b in bad) if bad else ""
 
 
 # no-self-written-notification: a reply that holds notification markup as an opening tag reads, to the session and
@@ -4693,6 +4748,9 @@ def rewrite_problems(hook):
         answered = answered_problem(text)
         if answered:
             reasons.append(answered)
+        churn = test_churn_problem(text)
+        if churn:
+            reasons.append(churn)
         notification = notification_markup_problem(text)
         if notification:
             reasons.append(notification)
@@ -5466,6 +5524,10 @@ def _stop_hook():
         relay = relay_reasons(after, text, hook.get("cwd"), hook.get("session_id"))
         try:
             relay.append(answered_problem(text))  # one block per turn, joined with any other reason, landed or not
+        except Exception:
+            pass
+        try:
+            relay.append(test_churn_problem(text))
         except Exception:
             pass
         try:
