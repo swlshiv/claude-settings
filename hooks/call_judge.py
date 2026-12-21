@@ -45,9 +45,11 @@ shown), the question is refused with the Unvetted remedy, unless its own text ca
 source allows, with one stderr line.
 
 A judged page write with non-empty `options` adds YES_NO_CLAUSE. When the model answers `yes_no: true`, the hook prints
-YES_NO_HINT as additionalContext, once per call, on an allow only, the past-ruling pass included. A refusal carries
-no hint. The hint never refuses, and an AskUserQuestion box never gets it (decision question-form). Cost: no new
-process, file or model call.
+YES_NO_HINT as additionalContext, once per call, on an allow (the past-ruling pass included). On the question-judge refusal
+of the model's own answer it prints YES_NO_REFUSAL_HINT instead, in the refusal's one JSON output (the deny, or the lift
+line when an override lifts it). The reply-miss and bogus-cite refusals carry none. Neither text refuses or changes a
+refusal's reason, and an AskUserQuestion box never gets either (decision question-form). Cost: no new process, file or
+model call.
 
 A page reply (question_form.reply_item_writes: an update or str_replace of `reply` on a page item, closed or not, or on an ask;
 a set writes a whole document, such as a restore, and its reply is not judged) is judged beside
@@ -288,6 +290,11 @@ YES_NO_CLAUSE = (
 YES_NO_HINT = (
     "%s hint, not a refusal: this pick fits yes/no. Re-file it as one or more yes/no items. A shown option is never "
     "dropped from an item (rule option-letters-frozen)." % QUESTION_RULE
+)
+# The refusal's own text: it prints beside permissionDecision deny, so it never says "not a refusal". Both texts hold `yes/no`.
+YES_NO_REFUSAL_HINT = (
+    "%s hint: this write is refused for the reason given; the pick also fits yes/no, so re-file it as one or more "
+    "yes/no items. A shown option is never dropped from an item (rule option-letters-frozen)." % QUESTION_RULE
 )
 
 # tool name -> (prompt, model row, timeout, rule, fallback reason)
@@ -620,9 +627,11 @@ def explore_off_model(tool, args):
     return "sonnet" not in model and "opus" not in model and not filled_audit(args)
 
 
-def refuse(payload, tool, args, rule, reason, verdict=None):
+def refuse(payload, tool, args, rule, reason, verdict=None, context=""):
     """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits. A refusal the model
-    gave passes its `verdict`, whose durations open the line's matched field (decision_watch.with_durations)."""
+    gave passes its `verdict`, whose durations open the line's matched field (decision_watch.with_durations).
+    A non-empty `context` is the refusal's own hint: it rides the deny, or the lift line when an override lifts the
+    refusal, as additionalContext. It never changes the decision or reason."""
     reason = reason.strip()
     if reason.startswith(rule):
         reason = reason[len(rule):].lstrip(" :-")
@@ -638,12 +647,14 @@ def refuse(payload, tool, args, rule, reason, verdict=None):
         if verdict:  # a refusal made before any model call imports nothing more, so an import error cannot cost it its override check or log line
             from decision_watch import with_durations
             matched = with_durations(verdict)
-        guard_core.refuse(tool, "deny", rule, text, matched)
+        guard_core.refuse(tool, "deny", rule, text, matched, context=context)
     except Exception:  # no guard_core: no override can be read, so the refusal stands
         pass
     out = {"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                   "permissionDecision": "deny",
                                   "permissionDecisionReason": rule + ": " + text}}
+    if context:
+        out["hookSpecificOutput"]["additionalContext"] = context
     home = sys.modules.get("decision_watch")  # guard_core is missing here, so its merge (guard_core.with_judge_alert) cannot run
     if home:
         out = home.with_judge_alert(out)
@@ -875,8 +886,10 @@ def main():
     if error:
         print("call judge failed open: %s" % " ".join(str(error).split()), file=sys.stderr)
         return 0
-    # `widening` is true only for judged page writes with options, so a box never gets the hint.
-    hint = YES_NO_HINT if widening and verdict.get("yes_no") is True else ""
+    # `widening` is true only for judged page writes with options, so a box never gets the hint. The hint rides an
+    # allow and the refusal of the model's own answer, once per call.
+    marked = bool(widening and verdict.get("yes_no") is True)
+    hint = YES_NO_HINT if marked else ""
     if verdict.get("ok") is False:
         reason = verdict.get("reason")
         reason = reason if isinstance(reason, str) and reason.strip() else fallback
@@ -897,7 +910,7 @@ def main():
                 return allow(hint)
         if units and not past and past_ruling_item(verdict, reason):
             reason = question_form.NO_RULING_NAMED_TEXT  # an item-8 answer that names no listed ruling: none of its words go in
-        return refuse(payload, tool, args, question_form.PAST_RULING_RULE if past else rule, reason, verdict)
+        return refuse(payload, tool, args, question_form.PAST_RULING_RULE if past else rule, reason, verdict, YES_NO_REFUSAL_HINT if marked else "")
     return allow(hint)
 
 

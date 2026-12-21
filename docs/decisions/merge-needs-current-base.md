@@ -5,7 +5,7 @@
 owner, 2026-12-13 18:49 CST: the merge queue stays. It is no longer a trial.
 
 - The queue is how main moves. `merge N --confirm` enqueues a green PR. Once it reads MERGED, a second `merge N --confirm` runs the after-merge steps.
-- While the queue is on, only a green run of the live head counts. A lane-lint PASS does not count, and neither does a carried proof. The enqueue takes no lane-lint lift (`enqueue_step`, `merge/merge.py`).
+- While the queue is on, only a green run of the live head counts. A lane-lint PASS does not count, and neither does a carried proof. The enqueue takes no lane-lint lift (`enqueue_step`, `merge/merge_queue.py`).
 - Based on (ruling): owner, 2026-12-14 00:53 CST. The edit is the root rule text that lets a lane-lint PASS merge only where main has no merge queue (rules `git-integration-branch-merge` and `roles-each-layer-proves-once`). To "Keep the edit (my pick). Gain: queue repos stop being told of a route that does not work. Lose: the rule gets a little longer in every repo." he answered: "correct".
 - A local session merges. It never runs `gh pr merge` and never arms auto-merge by hand.
 - owner, 2026-12-12 13:53 CST: for now, all merges are local, with no cloud. It holds for now; no ruling says when it ends. The tool still prints an MCP call that arms the queue for a cloud session (`enqueue_step`).
@@ -48,6 +48,13 @@ The lint step (`merge --lane-lint`) pushes no merge of main into the lane's bran
 - owner, 2026-12-13 17:06 CST: no time limit on the merge queue's check response timeout. He typed: "no time limit please". GitHub requires a value and allows at most 360 minutes, so ruleset `29362865` is set to 360 minutes (written and read back at 17:07 CST). 360 is GitHub's maximum, not a number the owner approved. It replaces 90 minutes, a Plan agent's pick that the owner was never asked about.
 - owner, 2026-12-13 18:21 CST: a plain false fact is corrected with no grant. He answered that this is correct.
 - owner, 2026-12-17 14:59 CST: he typed: "Btw can you change it to merge queue can run 5 not the 3 i think it was set to before?" The build limit is 5; it was 4 before, not 3 (the 2026-12-13 21:36 CST read-back, main commit 4498f2b4b8). A session set it at 14:59 CST. Read back: build 5, merge at most 100 (not changed by this ruling), check timeout 360 minutes, grouping ALLGREEN.
+- Measured (GitHub REST API, read 2026-12-20; a measure, not a ruling, and it changes no limit). The busiest full UTC day since Dec 13 was 2026-12-17, with 5,433 runs. Two 2-hour windows were read, 4 of 24 hours, so every peak below is a lower bound.
+  - 20:00 to 22:00 UTC: peak 213 jobs at 21:03 UTC (198 queued, 15 others). The limit went from 4 to 5 at 14:59 CST that day (20:59 UTC), so it was 5 at this peak.
+  - 06:27 to 08:27 UTC: peak 206 jobs at 07:35 UTC (110 queued, 96 others). The limit was 4 then.
+  - A queue build runs 46 or 47 jobs. At its peak it runs 36 to 42 at once (median 41, across 43 builds read).
+  - Fit, at 42 jobs per build (the highest read): total = 42 times the builds plus the others. With 96 others: 5 builds 306, 6 builds 348 (under 360), 7 builds 390 (over). With 26 others, a figure no reading gave: 6 builds 278, 7 builds 320, 8 builds 362 (over). So 5 and 6 fit under 360 concurrent jobs in both cases.
+  - Not measured: the other 20 hours, 2026-12-20, and CST days.
+- Open question (owner, 2026-12-20; no ruling): he reports 360 concurrent jobs, up from 180, and asks whether that calls for a build limit of 5 or 6, or less or more. What the 360 counts is open: this repo's runner jobs, all listed jobs, or the whole account. It is not the 360-minute check timeout above.
 - Based on (ruling): owner, chat, 2026-11-23 15:36 CST, option a: no cap on stacked clean merges of main above a proven head, on either path. A busy main never forces a second full CI run; main's own run is the net. It extends R1 (owner, chat, 10:49 CST: no second full run).
 - Based on (ruling): owner, chat, 2026-11-23 15:31 CST, option a: the carried proof reaches the relayed yes (`relayed_head_holds`), the Lane draft PR grant and rule `git-integration-branch-merge`.
 - Based on (ruling): owner, 2026-11-17 14:20 CST, page item 925 `main-in-once-before-lint`, pick d, item closed 14:27 CST. His words: "Lanes bring main in only on conflict; the merge tool does one main-in at merge time and keeps the green run (needs #3481 and #3552 on main)."

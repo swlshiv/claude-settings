@@ -25,6 +25,7 @@ check that file against itself. The cases pin that:
   (j) merge.py binds the main-run family, merge/merge_main_run.py, to the handle `_mr`, which the re-pointed patches read through;
   (k) every name a family file binds, other than its view `_m`, is rebound on merge as `name = <handle>.name`, so merge.<name> exists;
   (l) merge.py binds each name it rebinds from the main-run handle `_mr` only that way, so no main-run name has a second bind.
+  (m) merge.py loads the queue family through its handle `_q`, and binds each queue name only from `_q`.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
 import ast
@@ -72,6 +73,9 @@ AUDIT_MOVE_SET = (
 )
 MAIN_RUN_FAMILY = "merge/merge_main_run.py"  # the fifth family: the main-run verdict readers (decision merge-split-by-family)
 MAIN_RUN_HANDLE = "_mr"  # the handle merge.py binds that family to: `_mr = load_family("merge_main_run.py")`
+QUEUE_FAMILY = "merge/merge_queue.py"  # the queue and enqueue family (decision merge-split-by-family)
+QUEUE_MOVED = ("queue_hint", "take_out_refusal", "take_out", "queue_section_clash", "queue_clash", "enqueue_step", "queue_merged",
+               "QUEUED_LINE", "AUTO_MERGE_LINE", "AUTO_MERGE_CALL")  # the names that family takes from merge.py: the move set is the claim kept here
 
 
 class Reached(Exception):
@@ -176,9 +180,28 @@ def top_binding_nodes(tree):
     return pairs
 
 
+def top_defines(tree):
+    """-> the names a module defines at its top level with a def, a class or an assignment (not its imports)."""
+    names = set()
+    for node in module_scope(tree):
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                names.update(n.id for n in ast.walk(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            names.add(node.target.id)
+    return names
+
+
 def top_binds(tree):
     """-> the names a module binds at its top level (top_binding_nodes, without the statements)."""
     return {name for name, _ in top_binding_nodes(tree)}
+
+
+def family_names(tree):
+    """-> the names a family file gives merge.py to rebind: its top-level defines, less `_m`, the view the family reads merge's names through."""
+    return top_defines(tree) - {"_m"}
 
 
 def top_defs(tree):
@@ -190,6 +213,27 @@ def merge_keeps(merge_tree, families):
     """-> the names merge.py binds itself: its top-level binds that no family handle rebinds (a name merge.py keeps)."""
     rebinds = {name for handle in families for name in rebound(merge_tree, handle)}
     return top_binds(merge_tree) - rebinds
+
+
+def served_by_getattr(merge_tree):
+    """-> the names merge.py's module __getattr__ answers: the strings it tests `name` against, and the keys of each top-level dict it tests
+    `name` in (LOCK_LIMIT_ROWS). A family may read one of these through its view, as it reads a name merge.py binds."""
+    getter = next((n for n in module_scope(merge_tree) if isinstance(n, ast.FunctionDef) and n.name == "__getattr__"), None)
+    if getter is None:
+        return set()
+    dicts = {}
+    for stmt in module_scope(merge_tree):
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name) and isinstance(stmt.value, ast.Dict):
+            dicts[stmt.targets[0].id] = [k.value for k in stmt.value.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)]
+    served = set()
+    for node in ast.walk(getter):
+        if isinstance(node, ast.Compare) and isinstance(node.left, ast.Name) and node.left.id == "name":
+            for op, comp in zip(node.ops, node.comparators):
+                if isinstance(op, ast.Eq) and isinstance(comp, ast.Constant) and isinstance(comp.value, str):
+                    served.add(comp.value)
+                elif isinstance(op, ast.In) and isinstance(comp, ast.Name):
+                    served.update(dicts.get(comp.id, []))
+    return served
 
 
 def family_reads(tree):
@@ -389,9 +433,29 @@ class FamilyFiles(unittest.TestCase):
 
     def test_merge_py_loads_each_later_family(self):
         loaded = merge_tool_copy.family_files(REPO)
-        for rel in (PROSE_JUDGE_FAMILY, AUDIT_FAMILY):
+        for rel in (PROSE_JUDGE_FAMILY, AUDIT_FAMILY, QUEUE_FAMILY):
             with self.subTest(file=rel):
                 self.assertIn(rel, loaded, "merge.py loads no %s with load_family, so that family has not moved out of merge/merge.py" % rel)
+
+
+class QueueFamilyMoveSet(unittest.TestCase):
+    def test_merge_py_keeps_none_of_the_queue_names(self):
+        # merge_keeps: the names merge.py binds itself, that no family handle rebinds. A moved name merge.py still defines is a split name.
+        merge_tree = parse(MERGE_PY)
+        kept = sorted(set(QUEUE_MOVED) & merge_keeps(merge_tree, family_map(merge_tree)))
+        self.assertEqual(kept, [], "merge.py still defines %s, so the queue family has not moved them out of merge/merge.py" % ", ".join(kept))
+
+    def test_queue_family_defines_each_moved_name(self):
+        # A moved name must be defined by the family, so a rename or a dropped name in the family is named here, not found by a caller later.
+        self.assertEqual(family_handles(parse(MERGE_PY)).get("_q"), QUEUE_FAMILY,
+                         "merge.py loads no queue family through _q, so no family defines the moved names")
+        missing = [name for name in QUEUE_MOVED if name not in top_defines(parse(os.path.join(REPO, QUEUE_FAMILY)))]
+        self.assertEqual(missing, [], "%s does not define %s" % (QUEUE_FAMILY, ", ".join(missing)))
+
+    def test_merge_py_binds_each_queue_name_only_from_the_queue_handle(self):
+        # Named failure: merge.py binds a queue name itself as well as from _q, so the name has two binds and a patch reaches only one.
+        own = binds_other_than(parse(MERGE_PY), QUEUE_MOVED, "_q")
+        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from _q" % ", ".join(own))
 
 
 class AuditFamilyMoveSet(unittest.TestCase):
@@ -433,15 +497,20 @@ class MainRunFamilyBinds(unittest.TestCase):
 
 
 class FamilyLoadsFromSibling(unittest.TestCase):
-    def test_import_merge_gives_each_family_function_from_its_file(self):
+    def test_import_merge_gives_each_family_name_from_its_file(self):
+        # Each name a family gives is rebound on merge, and merge's binding is the family's object. A name merge.py forgets to rebind is named
+        # here, not left to a caller's AttributeError. A def also has its file checked.
         merge_tree = parse(MERGE_PY)
         for handle, (rel, tree) in family_map(merge_tree).items():
-            for name in sorted(set(rebound(merge_tree, handle)) & top_defs(tree)):
+            for name in sorted(family_names(tree)):
                 with self.subTest(file=rel, name=name):
+                    self.assertIn(name, rebound(merge_tree, handle),
+                                  "merge.py does not rebind %s from %s, so merge.%s is missing" % (name, handle, name))
                     obj = getattr(merge, name)
                     self.assertIs(obj, getattr(getattr(merge, handle), name), "merge.%s is not the %s binding" % (name, handle))
-                    self.assertTrue(os.path.realpath(inspect.getfile(obj)) == os.path.realpath(os.path.join(REPO, rel)),
-                                    "merge.%s is defined in %s, not in %s, so that family has not moved" % (name, inspect.getfile(obj), rel))
+                    if name in top_defs(tree):
+                        self.assertTrue(os.path.realpath(inspect.getfile(obj)) == os.path.realpath(os.path.join(REPO, rel)),
+                                        "merge.%s is defined in %s, not in %s, so that family has not moved" % (name, inspect.getfile(obj), rel))
 
     def test_by_path_load_with_merge_folder_off_sys_path_gives_each_family_function_from_its_file(self):
         # The guard loads merge.py by path, in a process where merge/ is not on sys.path. -I keeps the script's folder and the cwd off
@@ -582,6 +651,20 @@ class LostWorkFamily(unittest.TestCase):
     def test_merge_py_binds_each_lost_work_name_only_from_lw(self):
         own = binds_other_than(parse(MERGE_PY), LOST_WORK_NAMES, LOST_WORK_HANDLE)
         self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), LOST_WORK_HANDLE))
+
+
+class FamilyViewReads(unittest.TestCase):
+    def test_each_view_read_a_family_makes_names_a_name_merge_py_gives(self):
+        # A family reads merge's names as _m.<name>. An attribute read fails only on the line that runs, so the read is checked here, on each
+        # family file, against the names merge.py binds or its module __getattr__ serves.
+        merge_tree = parse(MERGE_PY)
+        gives = top_binds(merge_tree) | served_by_getattr(merge_tree)
+        for rel, tree in family_map(merge_tree).values():
+            with self.subTest(file=rel):
+                reads = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "_m"}
+                self.assertTrue(reads, "%s reads no _m.<name>, so the scan reached no view read" % rel)
+                unbound = sorted(reads - gives)
+                self.assertEqual(unbound, [], "%s reads _m.<name> that merge.py neither binds nor serves: %s" % (rel, ", ".join(unbound)))
 
 
 class NoTestPatchReachesNothing(unittest.TestCase):
