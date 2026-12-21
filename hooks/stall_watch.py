@@ -1856,7 +1856,7 @@ def ci_events(rec):
     text, tool), ('failed', call id, refused), ('merge', pr, call id, how, merged), ('mergeany', None, call id, how,
     merged), ('undo', pr, call id, 'now'), ('placed', check-in call id, returned id, fire time in epoch ms), ('delete',
     call id, the id it cancels), ('app', call id, tool, input text, desktop), ('appresult', call id, text),
-    ('unnamed', call id) for a ready call that names its PR by a variable, ('at', call id, repo its PR URL names or None, moved_to's
+    ('unnamed', call id) for a ready call that names its PR by a variable or in quotes, ('at', call id, repo its PR URL names or None, moved_to's
     answer) for a ready call after a cd or with a PR URL and no -R,
     ('verdict', word, what it names: a sha7, a PR or `?`), ('track', call id, kind, data, folder) for a call that opens a PR or reads one's status or head (see
     track_events; an MCP create_pull_request is kind 'create_mcp', and a `merge N --ready` is kind 'markready' with data
@@ -1955,6 +1955,10 @@ def ci_events(rec):
                                   else ("ready", pr_ref(gh[1]), b.get("id"), repo_flag(words), rec.get("cwd")))
                     url = next(filter(None, map(READY_URL.search, gh[1])), None)
                     moved = moved_to(inp["command"], rec.get("cwd"), powershell)
+                    if not pr_ref(gh[1]) and any(flag_free(gh[1])):
+                        events.append(("unnamed", b.get("id")))  # a quoted PR word is blanked here: the call is not bare
+                    if repo_flag(words) is None and any(w.startswith(("-R", "--repo")) for w in words):
+                        moved = ""  # a repo flag that does not read: no folder's repo stands in for it
                     if moved is not None or (url and not repo_flag(words)):
                         events.append(("at", b.get("id"), None if repo_flag(words) or not url else url.group(1), moved))
                 elif gh:
