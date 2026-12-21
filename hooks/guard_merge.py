@@ -3221,7 +3221,9 @@ def _checkout_is_lane(folder: str, own_id: str, read_lease: bool = True) -> bool
         root, repo = _lease_checkout(folder)   # the one reader of a checkout and its origin: it raises when git cannot name the origin
     except Exception:
         return True   # a checkout whose origin cannot be read is refused, never read as another repo
-    if not root or repo != LANE_MERGE_REPO.lower():
+    if not root:
+        return False
+    if not repo or repo.lower() != LANE_MERGE_REPO.lower():
         return False
     branch = _lane_branch_of(root) or ""
     if branch.startswith(LANE_BRANCH_PREFIX) and not _lease_proves((LEASE_BATCH,), own_id, root):
