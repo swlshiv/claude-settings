@@ -20,7 +20,7 @@ The ask on a settings write and the expiry of a grant are in `opus-grant-expires
 
 **The model per role.** Reason: Haiku is cheap enough for read-only work and
 record-writing, and the owner will measure cost and quality. Writing prose and records is not building.
-A row names a model by its family alias (`haiku`, `sonnet`, `opus`), so it runs the newest model of that family; no row names a version. Ruling: owner, 2026-12-21 16:55 CST, typed: "i thought it just says \"sonnet\" or \"opus\" with the intent of being the highest possible modle at all times?", with "wait fix this".
+A row names a model by its family alias (`haiku`, `sonnet`, `opus`), so it runs the newest model of that family; no row names a version. Ruling: owner, 2026-12-21 16:55 CST, typed: `i thought it just says "sonnet" or "opus" with the intent of being the highest possible modle at all times?`, with "wait fix this".
 
 | Point | Model | Effort | What its answer does | Record that set it, with its date |
 |---|---|---|---|---|
