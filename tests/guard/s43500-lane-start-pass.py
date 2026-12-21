@@ -193,7 +193,7 @@ _lsp_pair("agent-model-floor", "lane-start-settings", "a lane start on haiku wit
 _lsp_pair("brief-ids-in-roster", "lane-start-settings", "a lane start with a bare session id in its brief and no model is one refusal of two rules",
           prompt=LANE_GRANT + "\n" + LSP_BARE_ID_LINE, model=None)
 
-# ---- All six rules at once: the count is 7, every rule is named in judge order, and each remedy is printed. A mutant
+# ---- All six rules at once: the count is 6, every rule is named in judge order, and each remedy is printed. A mutant
 # that drops one rule from the collection prints 5 and goes red here.
 add(LSP_TOKEN + ": a lane start that breaks all six lane-start rules is one refusal of six, in judge order",
     "deny", LSP_ORDER[0], tool=LANE_TOOL, cwd=LANE_REPO, transcript=role_path("lane-start-listed"),
