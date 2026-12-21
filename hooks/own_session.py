@@ -284,7 +284,6 @@ def _scan(transcript, own_id, created, made=None):
 # session that holds the hat, and the id a send names. The ids a transcript shows from the sessions tools are the second source:
 # a lane has no row, but the session that started or listed it saw its id.
 LEASE_TRACKING = "refs/remotes/origin/lease/"  # the hat lease refs as the checkout last fetched them (hooks/session_start.sh); never fetched here
-LEASE_READ_HANG = 10  # time-pinned-ok: seconds of silence that end the lease ref read (decision hang-stop); a hang stop, not a total time
 LEASE_ROLE_WORDS = (("coordinator", "Coordinator"), ("triage", "Triage"), ("consultant", "Consultant"),
                     ("batch-runner", "Batch runner"))  # the hats in the order the roster prints them, with the role word of each
 _ROSTER_ID = re.compile(r"(?<![A-Za-z0-9_])(?:session_[0-9][A-Za-z0-9]*|" + _LOCAL_ID + ")")
@@ -314,9 +313,10 @@ def _live_leases(where, hats=None):
     named = [(hat, role) for hat, role in LEASE_ROLE_WORDS if hats is None or hat in hats]
     if not named:
         return []
+    import _nowindow
     from git_reads import _git
     shown = _git(where, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(contents)%00",
-                 *[LEASE_TRACKING + hat for hat, _role in named], hang=LEASE_READ_HANG)
+                 *[LEASE_TRACKING + hat for hat, _role in named], hang=_nowindow.hang_seconds_default())
     if shown is None or shown.returncode != 0:
         return None
     parts = shown.stdout.split("\x00")
