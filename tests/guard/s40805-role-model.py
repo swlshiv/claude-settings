@@ -1313,7 +1313,7 @@ role_floor_refuse("role-model: fix check: test-author on haiku with the marker i
                   "test-author", "haiku", FIX_MARKER + ". Write the failing cases.",
                   carries=("Sonnet is the floor for this role",),
                   lacks=(ROUND_MARKER, FIX_MARKER) + FREE_ROUND_MARKERS)
-role_model_refuse("role-model: fix check: Explore on sonnet with the marker is denied, only the audit marker lifts an Explore",
+role_model_refuse("role-model: fix verifier marker: Explore on sonnet with the marker is denied, only the audit marker lifts an Explore",
                   "Explore", "sonnet", FIX_MARKER + ". Find where X is defined.", carries=(EXPLORE_MARKER,),
                   lacks=ROLE_LACKS + (FIX_MARKER,))
 
@@ -1428,7 +1428,7 @@ add("role-model: round 1 reviewer with the guard marker and no model field is al
     "allow", config=ROLE_GUARD_SONNET_CFG, tool="Agent", env=UNSET_DEFAULT,
     **role_input("reviewer", None, REVIEW_GUARD_MARKER + "\nCheck the guard diff."))
 # A marker line may start with leading blanks: the brief table's line-start rows allow them, and a brief indents its
-# template line. The first-pass brief is the case, since only the marker lifts Sonnet there.
+# template line. The round 1 brief is the case, since only the marker lifts Sonnet there.
 guard_row_allow("role-model: reviewer on sonnet on Round 1 with the guard marker after two spaces is allowed", "reviewer",
                  "sonnet", "Round 1 of 3. Check the guard diff.\n  " + REVIEW_GUARD_MARKER)
 guard_row_allow("role-model: reviewer on sonnet on Round 1 with the guard marker after four spaces is allowed", "reviewer",
@@ -2899,7 +2899,7 @@ role_model_allow("role-model: round 1 row: a record whose reviewer round 1 row n
 
 role_model_allow("role-model: round 1 free: reviewer on sonnet on Round 3 of 3, with a sonnet round 1 row, is allowed",
                  "reviewer", "sonnet", "Round 3 of 3. Re-check the diff.", config=ROUND_SONNET_ONE_HAIKU_THREE_CFG)
-# A first-review row above the reviewer's role row makes that pass a free review, so the refusal names the test-author's note.
+# A round 1 row above the reviewer's role row makes that round a free review, so the refusal names the test-author's note.
 role_model_refuse("role-model: round 1 free: reviewer on an unranked model with a round 1 brief, and an opus round 1 row, is denied with the test-author note",
                   "reviewer", "claude-mystery-9", "Check the diff for typos.", config=ROUND_OPUS_ONE_CFG, carries=(TEST_AUTHOR_SENTENCE,))
 

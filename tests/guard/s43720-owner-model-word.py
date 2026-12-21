@@ -503,27 +503,27 @@ omw_lets_through("control, a builder spawn on opus is allowed while the owner's 
                  role_input("builder", "opus", "Fix the failing case."), omw_word_hold("opus-2h", "opus", end=None),
                  "omw-opus-2h", OMW_WORD_CALL, CEILING)
 
-# 4. A haiku hold that names no role leaves the exempt rows as they are on the old code: a fix check on sonnet and the refuter on
+# 4. A haiku hold that names no role leaves the exempt rows as they are on the old code: a fix verifier marker on sonnet and the refuter on
 # opus are both allowed. Both are controls.
-add("owner-model-word: control, a fix check reviewer on sonnet is allowed under the owner's haiku hold that names no role", "allow",
+add("owner-model-word: control, a reviewer with the fix verifier marker on sonnet is allowed under the owner's haiku hold that names no role", "allow",
     tool="Agent", config=omw_word_hold("haiku-fixcheck", "haiku"), session="omw-haiku-fixcheck", transcript=OMW_PLAIN,
     env=OMW_WORD_NOW, **role_input("reviewer", "sonnet", "Fix check\nRe-run the failing case and say whether it passes."))
 add("owner-model-word: control, the refuter on opus is allowed under the owner's haiku hold that names no role", "allow",
     tool="Agent", config=omw_word_hold("haiku-refuter", "haiku"), session="omw-haiku-refuter", transcript=OMW_PLAIN,
     env=OMW_WORD_NOW, **role_input(REFUTER, "opus", "Try to refute the plan."))
-# A reviewer's Round N of 3 line is an exempt row too: a sonnet spawn carrying that line is read through it, as a fix check is.
+# A reviewer's Round N of 3 line is an exempt row too: a sonnet spawn carrying that line is read through it, as a fix verifier marker is.
 add("owner-model-word: a round 2 reviewer on sonnet is allowed under the owner's haiku hold that names no role", "allow",
     tool="Agent", config=omw_word_hold("haiku-round2", "haiku"), session="omw-haiku-round2", transcript=OMW_PLAIN,
     env=OMW_WORD_NOW, **role_input("reviewer", "sonnet", "Round 2 of 3. Re-check the diff."))
-# A reviewer spawn with no round line is read as the first review, and the record's first-review row (sonnet) steps it up.
+# A reviewer spawn with no round line is read as round 1, and the record's round 1 row (sonnet) steps it up.
 add("owner-model-word: a round 1 reviewer on haiku is denied under the owner's haiku hold that names no role, and the record's round 1 row steps it up", "deny", STEP_UP,
     tool="Agent", config=omw_word_hold("haiku-round1-step", "haiku"), session="omw-haiku-round1-step", transcript=OMW_PLAIN,
     env=OMW_WORD_NOW, carries=(GUARD_STEP_UP_SONNET,), **role_input("reviewer", "haiku", "Check the diff for typos."))
-# The first-review line is an exempt row too: a sonnet spawn carrying it is read through that row under the haiku hold.
+# The Round 1 of 3 line is an exempt row too: a sonnet spawn carrying it is read through that row under the haiku hold.
 add("owner-model-word: a reviewer on sonnet with a Round 1 of 3 line is allowed under the owner's haiku hold that names no role", "allow",
     tool="Agent", config=omw_word_hold("haiku-round1", "haiku"), session="omw-haiku-round1", transcript=OMW_PLAIN,
     env=OMW_WORD_NOW, **role_input("reviewer", "sonnet", "Round 1 of 3. Check the diff for typos."))
-# With no decision record there is no first-review row, so the fallback names none for the first review and the step-up does not fire.
+# With no decision record there is no round 1 row, so the fallback names none for round 1 and the step-up does not fire.
 add("owner-model-word: no decision record, a round 1 reviewer on haiku is allowed when the owner's latest turn names haiku", "allow",
     tool="Agent", config=ROLE_MISSING_CFG, transcript=OMW_OWNER_HAIKU, **role_input("reviewer", "haiku", "Check the diff for typos."))
 
