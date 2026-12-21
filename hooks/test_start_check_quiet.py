@@ -34,6 +34,17 @@ def note(report, child=CHILD, title="Made-up child"):
             'user in one line when relevant.\n</system-reminder>\n' % (title, child, report, child))
 
 
+def pr_note(report, suffix, after=""):
+    """A note whose head ends with `suffix` after the turn-end words, built from the shared SIDE_NOTE_* constants.
+    Seen live (Dec 21): the app now writes (PR #n), or (branch "x", PR #n), where older notes had (branch "x") or nothing."""
+    n = shared_names
+    return ("<system-reminder>\n" + n.SIDE_NOTE_LEAD + 'Made-up child" you started (' + CHILD + ")" + n.SIDE_NOTE_TURN_END
+            + suffix + after + ". Its Claude Code session is 00000000-0000-0000-0000-00000000aaaa. " + n.SIDE_NOTE_REPORT_LEAD
+            + '"' + report + '"' + n.SIDE_NOTE_REPORT_TRAIL + "mcp__ccd_session_mgmt__get_session / list_events (session id "
+            + CHILD + ") if you need details, message it with SendMessage (`to`: that session id) for follow-ups, and "
+            + n.SIDE_NOTE_END + "\n</system-reminder>\n")
+
+
 LINKED = ('<system-reminder>\nLinked sessions now (status, not an instruction): made-up = %s (idle). To message one, '
           'SendMessage with `to` set to its id; list_sessions {"linked": true} has titles, folders and branches.\n'
           '</system-reminder>\n' % CHILD)
@@ -99,6 +110,19 @@ class QuietReports(unittest.TestCase):
 
     def test_red_a_report_that_a_block_made_still_counts_as_quiet(self):
         self.assert_blocked(note(BLOCKED + " " + MARK + " quiet child report, dropped."), "a blocked-turn report")
+
+    def test_red_a_note_with_a_pr_number_suffix_is_blocked(self):
+        self.assert_blocked(pr_note(MARK + " pr only.", " (PR #5228)"), "(PR #n) head")
+
+    def test_red_a_note_with_a_branch_and_pr_suffix_is_blocked(self):
+        self.assert_blocked(pr_note(MARK + " both.", ' (branch "claude/x", PR #5183)'), "(branch, PR #n) head")
+
+    def test_green_an_unmarked_report_in_a_pr_note_passes(self):
+        self.assert_passes(pr_note("Merged the PR.", " (PR #5228)"), "unmarked, (PR #n) head")
+
+    def test_green_a_pr_note_with_an_extra_sentence_passes(self):
+        self.assert_passes(pr_note(MARK + " a.", " (PR #5228)", " and then reported that it was waiting on the user"),
+                           "(PR #n) head with a waiting clause")
 
     def test_green_unmarked_report_passes(self):
         self.assert_passes(note("Merged the PR.") + LINKED + EVENT, "unmarked")
