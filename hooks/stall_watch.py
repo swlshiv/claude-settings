@@ -1497,6 +1497,29 @@ def variable_ready(command, powershell=False):
             yield how
 
 
+READY_URL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/[0-9]")  # the repo a PR's URL names
+OTHER_MOVES = frozenset(("popd", "chdir", "sl", "set-location", "push-location", "pop-location"))  # moves _cd_target does not read
+
+
+def moved_to(command, cwd, powershell=False):
+    """The folder a command's `gh pr ready` runs in: None when no `cd` comes before it, so the record's cwd is that folder,
+    else the folder the cds leave, '' when it cannot be told (a subshell, a variable, a move _cd_target does not read)."""
+    where, moved = cwd or "", False
+    for words in shell_calls(command, keep_quoted=True, powershell=powershell):
+        head = words[0].lstrip("({").lower()
+        if head in ("cd", "pushd"):
+            where, moved = None if "(" in command else _cd_target(words[1:], where), True
+        elif head in OTHER_MOVES:
+            where, moved = None, True
+        start = resolve_command(words)
+        gh = None if start is None else gh_pr_call(words[start:])
+        if gh and gh[0] == "ready":
+            break
+    if not moved:
+        return None
+    return where if where and os.path.isabs(where) else ""
+
+
 def track_events(command, call_id, cwd, powershell=False):
     """The ('track', call id, kind, data, cwd) events of a shell command: the calls whose result shows an opened PR, a
     status read, or the branch and head sha that tie a read to a PR. The kinds and their data: 'create' (head branch,
@@ -1833,7 +1856,8 @@ def ci_events(rec):
     text, tool), ('failed', call id, refused), ('merge', pr, call id, how, merged), ('mergeany', None, call id, how,
     merged), ('undo', pr, call id, 'now'), ('placed', check-in call id, returned id, fire time in epoch ms), ('delete',
     call id, the id it cancels), ('app', call id, tool, input text, desktop), ('appresult', call id, text),
-    ('unnamed', call id) for a ready call whose PR the branch checked out does not tell (a variable, or a bare call after a cd),
+    ('unnamed', call id) for a ready call that names its PR by a variable, ('at', call id, repo its PR URL names or None, moved_to's
+    answer) for a ready call after a cd or with a PR URL and no -R,
     ('verdict', word, what it names: a sha7, a PR or `?`), ('track', call id, kind, data, folder) for a call that opens a PR or reads one's status or head (see
     track_events; an MCP create_pull_request is kind 'create_mcp', and a `merge N --ready` is kind 'markready' with data
     N), ('blind', call id, 'ready' or 'draft') for a call that hooks/ci_wake.py is not started for on that route
@@ -1929,8 +1953,10 @@ def ci_events(rec):
                     events.append(("track", b.get("id"), "draft", (pr_ref(gh[1]), "--undo" in gh[1]), rec.get("cwd")))
                     events.append(("undo", pr_ref(gh[1]), b.get("id"), "now") if "--undo" in gh[1]
                                   else ("ready", pr_ref(gh[1]), b.get("id"), repo_flag(words), rec.get("cwd")))
-                    if not pr_ref(gh[1]) and any(c[:1] and c[0] in CD_WORDS for c in shell_calls(inp["command"], powershell=powershell)):
-                        events.append(("unnamed", b.get("id")))  # a bare call after a cd: its branch is not the record folder's
+                    url = next(filter(None, map(READY_URL.search, gh[1])), None)
+                    moved = moved_to(inp["command"], rec.get("cwd"), powershell)
+                    if moved is not None or (url and not repo_flag(words)):
+                        events.append(("at", b.get("id"), None if repo_flag(words) or not url else url.group(1), moved))
                 elif gh:
                     # --auto only queues the merge and --disable-auto drops it: neither has merged anything
                     if not {"--auto", "--disable-auto"} & set(gh[1]):
@@ -2076,15 +2102,13 @@ def app_refused(refused, number, repo):
     return any((n == number or number == "") and (want is None or r == want) for r, n in refused)
 
 
-CD_WORDS = frozenset(("cd", "pushd", "chdir", "sl", "Set-Location", "Push-Location"))
-
-
 def scan_ci_wait(transcript, cloud=True):
     """(open_ci_wait's answer, cancels, live, desktop, autofix, asks, ask_now). asks lists (PR, target) for each desktop wait
     (ready, draft, read or coveredread) that holds a check-in and has no Auto-fix on, unless the app refused Auto-fix for it
     (app_refusal); PR is what the wait names, '' for a bare ready call. target is the PR to read for it, as (repo or None,
     number, folder of the call that opened the wait), or None when the transcript shows no number: a ready call that named no
-    number takes the PR this session opened on the branch it named, or on the branch checked out at a bare call. A ready wait
+    number takes the PR this session opened on the branch it named, or on the branch checked out at a bare call. The repo is the one
+    a PR URL names, else the folder is the one a cd in the command left. A ready wait
     that a draft wait replaced is listed first, then the open
     draft or read wait with its own check-in. The caller asks for the first whose PR is not merged or closed by hand.
     ask_now is the same ask
@@ -2147,6 +2171,7 @@ def scan_ci_wait(transcript, cloud=True):
     asked = set()  # what each ready call named: a number, a branch or ''. Its watch can print a verdict, opened PR or not
     ready_branch = {}  # ready call id -> the branch it names, or the one checked out at a bare call
     unnamed = set()  # ready call ids whose PR no branch tells
+    at = {}  # ready call id -> (the repo its PR URL names or None, moved_to's answer)
 
     def hits(w, ev):  # does this merge, close or return to draft close the wait w?
         return ev[0] == "mergeany" or (ev[0] in ("merge", "undo") and (not w[0].isdigit() or w[0] == ev[1]))
@@ -2193,6 +2218,9 @@ def scan_ci_wait(transcript, cloud=True):
                 if ev[0] == "unnamed":
                     unnamed.add(ev[1])
                     continue
+                if ev[0] == "at":
+                    at[ev[1]] = ev[2:]
+                    continue
                 if ev[0] == "delete":
                     deleted[ev[1]] = ev[2]
                     continue
@@ -2221,8 +2249,9 @@ def scan_ci_wait(transcript, cloud=True):
                         continue
                     id_marks.discard(ev[1].encode())
                     for kind, data, folder in entry[0]:
-                        if kind == "draft" and not data[0] and ev[1] in ready_branch:
-                            ready_branch[ev[1]] = prs.checked.get(folder)  # a switch in the same command is applied by now
+                        if kind == "draft" and not data[0] and ready_branch.get(ev[1]) != prs.checked.get(folder):
+                            if ev[1] in ready_branch:  # the command switched branch: which side of the ready call is untold
+                                unnamed.add(ev[1])
                         if ev[3] and kind == "draft" and not data[1] and wait is not None and wait[6] == ev[1]:
                             wait[5] = True  # an errored ready call runs no PostToolUse hook, so no watch starts
                         if kind == "markready":
@@ -2372,15 +2401,19 @@ def scan_ci_wait(transcript, cloud=True):
                if placed[c][0] not in gone]
 
     def target(w):  # the PR to read for the wait w, else None
-        number, repo = w[0], w[2]
+        url_repo, moved = at.get(w[6], (None, None))
+        number, repo, folder = w[0], w[2] or url_repo, w[4] if moved is None else moved
         if not number.isdigit():
-            branch = None if w[6] in unnamed else ready_branch.get(w[6])
-            where = repo or prs.folders.get(w[4])
+            # after a cd to another folder, the branch checked out in the record's folder says nothing
+            branch = None if w[6] in unnamed or (number == "" and folder != w[4]) else ready_branch.get(w[6])
+            where = repo or prs.folders.get(folder)
             number = branch and prs.newest(lambda n, b, r: b == branch and same_repo(where, r))
             if not number:
                 return None
             repo = repo or prs.opened[number][1]
-        return repo, number, w[4]
+        if not repo and folder == "":
+            return None  # the folder is untold, and another folder's repo may hold another PR of that number
+        return repo, number, folder
 
     live = []
     for w in (wait, parked):
