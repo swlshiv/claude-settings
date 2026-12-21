@@ -196,26 +196,31 @@ def not_free(number, measures):
 def queue_wait(free, measures):
     """-> None when the base has no merge queue, else {"beats": True | False | None, "text": one clause}: the queue's wait and queue runs of the `free` members alone and as one batch
     (decision session-tiers, the batch test of 19:56 CST Dec 16, 2026: a batch must beat the queue's wait and must not add runs).
-    One run time T is the rebuild median, a stand-in: no queue run is timed, so with no T `beats` is None and the clause says the queue wait is unmeasured (no decision).
-    The queue builds `window` entries at once. Alone, n members behind E other entries end after ceil((E + n) / window) run times and cost n queue runs. As a batch they
+    One run time T is the rebuild median, a stand-in: no queue run is timed. There is no T only when the clash rate is 0 (an unmeasured rebuild otherwise goes alone), and then T cancels
+    out of the comparison, so it is counted in run times.
+    The queue builds `window` entries at once. Alone, n members behind A other entries (those ahead of the last queued member when every member is queued, else all E) end after ceil((A + n) / window) run times and cost n queue runs. As a batch they
     take one draft run, then ceil((E + 1) / window) run times in the queue, plus the clash rate times one rebuild; 2 runs and the clash rate times one rebuild.
     `beats` is False when the batch ends no sooner or costs more runs. It measures run counts and a queue model; it does not measure the wait of a member in the queue today."""
     queue = measures.get("queue")
     if not queue or not queue.get("window") or not free:
         return None
     n = len(free)
-    ahead = len(set(queue["order"]) - {m["number"] for m in free})
+    numbers = {m["number"] for m in free}
+    order = queue["order"]
+    ahead = len(set(order) - numbers)
+    queued = [order.index(x) for x in numbers if x in order]
+    ahead_alone = max(queued) + 1 - n if len(queued) == n else ahead  # entries behind the last member do not delay the members alone
     rebuild = measures.get("rebuild_seconds")
-    if rebuild is None:
-        return {"beats": None, "text": "the queue wait is unmeasured (no queue run time), so it decides nothing"}
+    unit = 1.0 if rebuild is None else rebuild
     window = queue["window"]
     clash = measures["clash_rate"]
-    alone = -(-(ahead + n) // window) * rebuild
-    batch = (1 + -(-(ahead + 1) // window) + clash) * rebuild
+    alone = -(-(ahead_alone + n) // window)
+    batch = 1 + -(-(ahead + 1) // window) + clash
     runs = 2 + clash
     beats = batch < alone and runs <= n
-    return {"beats": beats, "text": f"in the queue, {n} alone end in about {minutes(alone)} min with {n} queue runs; as a batch about {minutes(batch)} min with {runs:.1f} runs "
-                                    f"(one run time is the rebuild median, a stand-in: no queue run is timed)"}
+    wait = (lambda x: f"{x:.1f} run times") if rebuild is None else (lambda x: f"about {minutes(x * unit)} min")
+    note = "no queue run is timed" if rebuild is None else "one run time is the rebuild median, a stand-in: no queue run is timed"
+    return {"beats": beats, "text": f"in the queue, {n} alone end in {wait(alone)} with {n} queue runs; as a batch {wait(batch)} with {runs:.1f} runs ({note})"}
 
 
 def batch_verdict(members, measures):
@@ -726,9 +731,9 @@ def own_rows(root, numbers):
     return sorted(state), {d["number"]: d["head"]["sha"] for d in pulls}, state
 
 
-def own_gate(number, state, holds):
+def own_refusal(number, state, holds):
     """-> why listed PR `number` is no member of an --own batch, or None. It must be reviewed with no proof yet on a main base (the ready set), or a queued PR (its row reads act
-    `batch`, and it sits in the merge queue; not_free then judges its place against the window: owner, 2026-12-13 20:46 CST, "free game")."""
+    `batch`, and it sits in the merge queue; not_free then judges its place against the window (decision session-tiers, "free game")."""
     if state["base"] != "main":
         return f"its base is {state['base']}, not main"
     if state["ready"]:
@@ -764,7 +769,7 @@ def scope_all_on(root, base, files_of):
             env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "SCOPE_")) and k not in ("EVENT", "BASE_SHA", "HEAD_REF", "GREEN_HEAD", "PR_HEAD", "DRAFT")}
             env.update(EVENT="pull_request", BASE_SHA=git(root, "rev-parse", base)[1], HEAD_REF="", GITHUB_OUTPUT=flags_file, SCOPE_FILES="\n".join(files))
             try:
-                rc, text, stopped = _nowindow.run_until_hang(["bash", copy], cwd=wt, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+                rc, text, stopped = _nowindow.run_until_hang([_nowindow.resolve_program("bash"), copy], cwd=wt, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT)
                 with open(flags_file, encoding="utf-8") as f:
                     flags = dict(line.strip().split("=", 1) for line in f if "=" in line)
             except (OSError, ValueError) as e:
@@ -810,7 +815,7 @@ def build(args, heads, members, own=None):
     held = {m: not_free(m, holds) for m in members}
     for m in members:
         if own and not held[m]:
-            held[m] = own_gate(m, own[m], holds)
+            held[m] = own_refusal(m, own[m], holds)
     for m in members:
         if held[m]:
             print(f"not a member #{m}: {held[m]}")
@@ -891,8 +896,14 @@ def build(args, heads, members, own=None):
           "Readings: members in queue order; a live head that is not the queued head, or a clash with the batch so far, leaves by name; no conflict is fixed by hand.")
     print(f"batch {args.name} (built): {tag(built) or '(none)'}")
     if own:
-        verdict = batch_verdict([{"number": m, "proof": own[m]["act"] != "lane lint"} for m in built], holds)
-        print(f"verdict (a warning; an explicit --build is never gated by it): {'a batch pays' if verdict.fold else 'send each alone'}: {verdict.reason}")
+        judged = [{"number": m, "proof": own[m]["act"] != "lane lint"} for m in built]
+        verdict = batch_verdict(judged, holds)
+        waited = queue_wait(judged, holds) if not unread(holds) and holds.get("clash_rate") is not None else None
+        if all(m["proof"] for m in judged) and waited:  # no lint term applies when every member holds a proof: the queue alone judges
+            pays, why = waited["beats"], waited["text"]
+        else:
+            pays, why = verdict.fold, verdict.reason
+        print(f"verdict (a warning; an explicit --build is never gated by it): {'a batch pays' if pays else 'send each alone'}: {why}")
     for m, detail in sorted(left):
         print(f"left out #{m}: {detail}")
     print(f"members in: {members_in}")

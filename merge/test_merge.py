@@ -18745,10 +18745,21 @@ class BatchVerdictQueueWait(unittest.TestCase):
         v = combine_train.batch_verdict(self.members(3), values)
         self.assertTrue(v.fold, "with no merge queue the verdict adds a queue test: %s" % v.reason)
 
-    def test_an_untimed_queue_run_warns_and_does_not_decide(self):
+    def test_a_clean_history_still_tests_the_queue_wait(self):
+        # Clash rate 0 leaves no rebuild time, and the one run time cancels out of the comparison, so the ruling still holds.
         v = combine_train.batch_verdict(self.members(3), self.values(window=5, ahead=2, clash=0, rebuild=None))
-        self.assertTrue(v.fold, "an untimed queue run decided the verdict: %s" % v.reason)
-        self.assertIn("queue wait is unmeasured", v.reason, "the reason does not say the queue wait is unmeasured: %s" % v.reason)
+        self.assertFalse(v.fold, "a clash rate of 0 skips the queue's wait: %s" % v.reason)
+
+    def test_control_a_clean_history_folds_a_batch_that_beats_the_wait(self):
+        v = combine_train.batch_verdict(self.members(6), self.values(window=2, ahead=4, clash=0, rebuild=None))
+        self.assertTrue(v.fold, "a batch that beats the wait goes alone on a clean history: %s" % v.reason)
+
+    def test_entries_behind_queued_members_do_not_delay_them_alone(self):
+        # The members are queued at positions 1 to 6 with six more behind: alone they end in 3 run times at window 2, not 6.
+        values = self.values(window=2, ahead=0)
+        values["queue"]["order"] = [1, 2, 3, 4, 5, 6] + list(range(900, 906))
+        waited = combine_train.queue_wait(self.members(6), values)
+        self.assertIn("6 alone end in about 30.00 min", waited["text"])
 
 
 class QueueHintReads(Env):

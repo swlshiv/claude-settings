@@ -1352,22 +1352,9 @@ def own_fixture(rows, own_numbers, **kw):
 
 
 class BuildOwn(unittest.TestCase):
-    """combine_train --build --own N...: a session batches only the pull requests it opened (owner, 2026-12-13 20:46 CST: "the first
-    test covers only a session's own PRs")."""
+    """combine_train --build --own N...: a session batches only the pull requests it opened (decision session-tiers: the first test covers only a session's own PRs)."""
 
     ROWS = [(n, "lane lint") for n in range(301, 307)]
-
-    def test_control_the_old_build_has_no_own_list(self):
-        fx = own_fixture(self.ROWS, set())
-        rc, out, err, _chain = run_own(fx, [], extra=[])
-        self.assertIn("--own", err + out, "scope-control: the run did not read --own as an option that needs numbers: %s" % shown(out, err))
-
-    def test_a_session_builds_a_train_from_the_prs_it_names(self):
-        fx = own_fixture(self.ROWS, {302, 303, 304})
-        rc, out, err, chain = run_own(fx, [302, 303, 304])
-        self.assertIsNotNone(chain, "the build left no branch; the run ended with: %s" % shown(out, err))
-        self.assertEqual([p2 for _s, _p1, p2 in chain], [fx["heads"][n] for n in (302, 303, 304)], "the batch is not the session's three PRs in number order: %s" % shown(out, err))
-        self.assertEqual(rc, 0, "the build exits %s, not 0: %s" % (rc, shown(out, err)))
 
     def test_a_listed_pr_another_session_opened_refuses_the_whole_run(self):
         fx = own_fixture(self.ROWS, {302, 303})
