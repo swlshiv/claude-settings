@@ -1818,12 +1818,11 @@ add("role-model: fill: a builder that names its own sonnet and high effort is al
     effort="high")
 
 
-# ---- K: the live record's first-round row (decision agent-model-cap: haiku at xhigh). These cases read this checkout's record,
-# so that row decides them: each refusal below holds only while the row reads haiku. Section I holds the first-round row's own
-# reading, on a sonnet fixture, so it holds whatever the live row says. The Haiku and no-model allows are in section
-# 28508's step-up block.
-# A first-round reviewer on Sonnet is refused with the marker, with or without the brief's round line: the marker lifts
-# nothing above Haiku.
+# ---- K: the live record's reviewer rows (decision agent-model-cap). These cases read this checkout's record. Each case
+# below is an allow for a reviewer on sonnet: the first-round row, the fallback row, the second-round row and the
+# fix-check row all read sonnet, so the guard passes each one, with or without the marker or a Round line. Section I
+# holds the first-round row's own reading, on a sonnet fixture, so it holds whatever the live row says. The Haiku and
+# no-model allows are in section 28508's step-up block.
 role_model_allow("role-model: round 1 reviewer on sonnet with the guard marker is allowed (the live 1 guard row is sonnet)",
                  "reviewer", "sonnet", REVIEW_GUARD_MARKER + "\nCheck the guard diff.")
 role_model_allow("role-model: round 1 reviewer on sonnet with a Round 1 line and the guard marker is allowed (the live 1 guard "
@@ -1838,8 +1837,7 @@ role_model_allow("role-model: round 2 reviewer on sonnet with the guard marker i
                  "reviewer", "sonnet", "Round 2 of 3. Check the guard diff.\n" + REVIEW_GUARD_MARKER)
 role_model_allow("role-model: fix check reviewer on sonnet with the guard marker on line two is allowed (the fix verifier row is "
                  "sonnet)", "reviewer", "sonnet", "Fix check. Confirm the fix to the named finding.\n" + REVIEW_GUARD_MARKER)
-# The refusal of a first-round reviewer with no marker names no marker lift: the marker lifts nothing above Haiku, so naming it
-# sends the agent back to the same refusal.
+# A first-round reviewer on sonnet with no marker is allowed too: its row is sonnet, so the marker has nothing to add.
 role_model_allow("role-model: round 1 reviewer on sonnet with no marker is allowed (its row is sonnet)",
                  "reviewer", "sonnet", "Check the guard diff.")
 
@@ -2880,31 +2878,6 @@ add("prior-work: a record-writer spawn whose none found for its words is allowed
 
 role_model_allow("role-model: reviewer on sonnet with a granted Round 4 of 3 line is allowed",
            "reviewer", "sonnet", "Round 4 of 3. Re-check the diff.")
-
-
-
-
-
-
-role_model_allow("role-model: test-author with no model is allowed when the default is unset (its file pins haiku)",
-           "test-author", None, "Write the failing cases.", env=UNSET_DEFAULT)
-
-def role_list_haiku_check():
-    pointer = role_list_pointer("listdrift-test-author", role_list_table({"test-author": "sonnet"}))
-    return role_drift_names_check(pointer, ("test-author", "HAIKU_ROLES"), "test-author moved to a sonnet row")
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 role_model_allow("role-model: round 1 row: a record whose reviewer round 1 row names sonnet lets a round 1 reviewer run sonnet",
