@@ -4703,8 +4703,10 @@ await test('intercom pane draft: the bare prompt in a box, the due time, the ses
 
 await test('intercom pane draft: a filtered draft shows the filter as rows and its counts; a wind-down draft adds the safe-stop line', async () => {
   const h = await icHost({ store: FSESS() })
-  await icCmd(h, 'in 30m to repo:repo-b,repo:repo-d,active:1h wifi cuts off soon')
-  const all = await withTz('UTC', () => icShown(h, 'filtered draft'))
+  const all = await withTz('UTC', async () => {
+    await icCmd(h, 'in 30m to repo:repo-b,repo:repo-d,active:1h wifi cuts off soon')
+    return icShown(h, 'filtered draft')
+  })
   for (const want of ['Repo: repo-b or repo-d', 'Active within: 1h', '2 sessions match', '2 open sessions do not match.', '1 of them has no activity time.', 'Sessions that open later do not get it.', '08:30 today']) has(all, want, 'filtered draft')
   lacks(all, 'repo:repo-b', 'the raw filter token')
   const SAFE = 'Then the /safe-stop text, so each session runs a safe stop.'
@@ -4756,7 +4758,8 @@ await test('intercom pane message: a closed session is its id under Closed (1); 
   const tree = await withTz('UTC', async () => drawn(await paneOn(store), 'not due'))
   const all = shown(tree).join('\n')
   for (const want of ['Repo: repo-b', 'State: waiting', '1 not due yet', 'Sessions that open later do not get it.', '08:30']) has(all, want, 'not due')
-  for (const no of ['repo:repo-b', 'late', 'Closed']) lacks(all, no, 'not due')
+  for (const no of ['repo:repo-b', 'Closed']) lacks(all, no, 'not due')
+  assert.doesNotMatch(all, /\blate\b/, `a message not due reads late: ${JSON.stringify(all)}`)
   assert.ok(kids(tree).some(n => n.name === 'Text' && words(n.props.children) === GLYPH['not due yet'][0] && n.props.color === 'subtle'), 'no dotted glyph in subtle')
 })
 
