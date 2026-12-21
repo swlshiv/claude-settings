@@ -7,7 +7,7 @@ Exit 0 PASS, 1 FAIL, 2 UNKNOWN. The first line is `check_one_utf8_home: PASS|FAI
 cannot be read or parsed is UNKNOWN, never a pass. Cases: lint/test_one_utf8_home.py.
 
 Incident: bin/red-run crashed on Windows' cp1252 pipe because five bin tools each carried their own
-`reconfigure(encoding=...)` and red-run carried none (decision `one-utf8-stream-helper`).
+`reconfigure(encoding=...)` and red-run carried none (decision `one-utf8-stream-function`).
 
 Scope: git-tracked product Python under bin, hooks and lint (.py, and extensionless bin files with a python shebang).
 Test files (test_*, *_test.py) are not product.
@@ -21,7 +21,6 @@ Ceilings, not scanned: a reconfigure through a variable's alias, and a stream wr
 import ast
 import os
 import re
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))

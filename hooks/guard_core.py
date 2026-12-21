@@ -44,9 +44,8 @@ def is_cloud() -> bool:
 # ------------------------------------------------------------------ the stream encoding
 #
 # The one home is hooks/utf8_streams.py. The guard keeps its old private name for it.
-# MEASURED 2026-09-09 in a Claude Code session on Windows: `sys.stderr.encoding` was `cp1252`, so an em dash in a
-# refusal was the single byte 0x97, which Claude Code decodes as one replacement character. The consumer was right and
-# the writer was wrong. A refusal says what to do instead, so a mangled path or flag would destroy its remedy.
+# A refusal says what to do instead, so a stream that mangles a dash, path or flag destroys its remedy. Claude Code
+# decodes the stream as UTF-8, so the guard writes UTF-8 whatever the locale.
 from utf8_streams import force_utf8_streams as _force_utf8_streams  # noqa: E402,F401  re-exported: guard.py and tests read it
 
 

@@ -4,7 +4,7 @@
     python3 hooks/test_utf8_streams.py
 
 Incident: bin/red-run crashed on Windows' cp1252 pipe when a child printed a check mark, because each bin tool
-carried its own copy of the stream switch and red-run carried none (decision `one-utf8-stream-helper`).
+carried its own copy of the stream switch and red-run carried none (decision `one-utf8-stream-function`).
 """
 import io
 import os

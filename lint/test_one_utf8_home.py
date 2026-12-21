@@ -4,7 +4,7 @@
     python3 lint/test_one_utf8_home.py
 
 Incident: bin/red-run crashed on a cp1252 pipe because each bin tool kept its own stream switch (decision
-`one-utf8-stream-helper`). Each case reads the check's own code, so a mutant of that file turns the matching case red.
+`one-utf8-stream-function`). Each case reads the check's own code, so a mutant of that file turns the matching case red.
 """
 import os
 import subprocess
@@ -14,7 +14,6 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import check_one_utf8_home as chk  # noqa: E402  the check under test
-import _test_temp  # noqa: E402  the one home of the run folder (lint/_test_temp.py)
 
 CALL = chk.HELPER_FN
 
