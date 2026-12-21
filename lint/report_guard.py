@@ -1338,13 +1338,14 @@ def test_churn_problem(text):
         if TEST_CHURN_GAIN_RE.search(plain) and not TEST_CHURN_NEGATOR_RE.search(plain):
             bad.append(body)
             continue
-        if TEST_CHURN_EXEMPT_RE.search(plain) or (
-                re.search(r"\bgiv(?:e|es|en|ing)\s+test\s+churn\s+as\s+(?:the|a)\s+reason\b", plain, re.I)
-                and re.search(r"\b(?:never|not|no)\b", plain, re.I)):
-            continue
         for sentence in TEST_CHURN_SENTENCE_RE.split(plain):
             keep = TEST_CHURN_KEEP_RE.search(sentence)
             if not keep or TEST_CHURN_NEGATOR_RE.search(sentence):
+                continue
+            # Exemptions read the sentence, never the line: an exempt word beside a churn reason must not hide it.
+            if TEST_CHURN_EXEMPT_RE.search(sentence) or (
+                    re.search(r"\bgiv(?:e|es|en|ing)\s+test\s+churn\s+as\s+(?:the|a)\s+reason\b", sentence, re.I)
+                    and re.search(r"\b(?:never|not|no)\b", sentence, re.I)):
                 continue
             blank = TEST_CHURN_AS_IS_RE.sub(lambda m: " " * len(m.group()), sentence)
             cause = TEST_CHURN_CAUSE_RE.search(blank, keep.end())
