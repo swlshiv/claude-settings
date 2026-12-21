@@ -5,7 +5,7 @@
 #   map skill tests, one CI step in each of the `checks`, `checks-windows` and `checks-macos` jobs), guard (guard mutation test), sweep (janitor mutation test), shoot (the checks-shoot and checks-waiting-page jobs: the bin/shoot suite and the page suites, which install a browser).
 #   The `checks` lint job and the checks-merge-install, checks-install-checkout and checks-merge-git jobs have no flag of their own (their suites carry `code`; checks-install-checkout and -2 and -3 also read install_pr, below). A records-only run skips their suites with the rest (records_only_skip, below); the `checks` job still starts on a comment-only delta, for its lints.
 #   pr_full (the fast-PR form): false on a draft pull request (env DRAFT=true: its run keeps the lint family, so the ready checks run on GitHub), on a pull request whose base has a merge_queue rule, true on any other event and on a failed rules read. In the base-rule case the queue's run runs the heavy jobs, with the flags of its own diff. checks.yml reads it in each heavy job's if and in the rollup's scope-skips.
-#   install_pr: true only on a ready pull request whose `code` flag is on (or whose diff is unreadable or empty); false on a draft, a push and a merge group. The suite tars every tracked file, so no path list is complete. checks.yml reads it in the if of the three checks-install-checkout jobs.
+#   install_pr: true only on a ready pull request whose `code` flag is on, or that deletes a file under a landed dir (or whose diff is unreadable or empty); false on a draft, a push and a merge group. The suite tars every tracked file, so no path list is complete. checks.yml reads it in the if of the three checks-install-checkout jobs.
 #   draft_unqueued: true only on a draft pull request whose base is not known to have a merge_queue rule; checks.yml reads it in the if of all-jobs-passed, queue-deferred and ci-done.
 #   checks_macos gates checks-macos, checks-macos-b and checks-macos-sweep.
 #   suites (not a flag): the padded list of test suites this run runs (" a/test_x.py b/test_y.py "), or `all`. Each suite step of the split jobs names its own suite in its if: (decision push-skip-on-proven-tree). The comment above the `suites=all` line says when it picks.
@@ -20,7 +20,7 @@
 #     doc_glossary (GLOSSARY.md, README.md), doc_map (docs/map/), doc_other (the rest of docs/, and mods/<mod>/README.md),
 #     doc_any (every .md path, so a path in no group sets this flag only). A deleted or moved .md path counts through its old name (--no-renames).
 #   checks_windows_rest_2 repeats checks_windows_rest's value (R62). checks-windows-rest-2, -3 and -5 read it in their suite steps; checks-windows-rest and -4 read checks_windows_rest; the merge shards read checks_windows_merge. A ready pull request and a merge queue run run a merge or rest suite step only with its flag set; the scheduled and dispatched runs run them all (a push skips every Windows shard).
-#   windows_guard (the checks-windows-guard shards): a path that matches a glob of .github/guard-inputs.txt, an added or deleted file under a landed dir, or a change to this script, the workflow or that list; read in its own pass over the diff, so a .md input counts, and a path the table names nowhere does not set it.
+#   windows_guard (the checks-windows-guard shards): a path that matches a glob of .github/guard-inputs.txt (a deleted .md under a landed dir excepted), an added file under a landed dir, or a change to this script, the workflow or that list; read in its own pass over the diff, so a .md input counts, and a path the table names nowhere does not set it.
 # On a run that picks suites (the comment above the `suites=all` line), a picked suite that no step of checks.yml would run on the table's
 # flags also gets the flags that start one such step. A failed or hung picker turns every flag on. A diff whose every path is under docs/
 # gets no added flag.
@@ -38,7 +38,7 @@
 # true only on such a skip, when the delta holds a comment-only code file. The `checks` job still starts on it (checks.yml job-level if), since a lint reads the changed text.
 # SCOPE_FILES (optional, newline-separated paths): read these paths in place of the pull request diff, through the same case table. bin/ci-job gives the
 # paths that differ between two lint trees, to see whether a delta sets every flag (an unmapped path does). It reads the landed-dir rule (and the windows_guard
-# flag it sets) from the added files of the BASE_SHA range, not the guard-inputs.txt pass; a records-only skip never applies.
+# flag it sets) from the added files of the BASE_SHA range (install_del, from its deleted ones), not the guard-inputs.txt pass; a records-only skip never applies.
 set -u
 JOBS="checks_windows checks_windows_merge checks_windows_rest checks_windows_sweep checks_macos shell_macos pointer_windows"
 LINTS="lint_red_run lint_plan_refuter lint_ruling_kind lint_comment_narration"
@@ -69,6 +69,7 @@ elif { [ "${EVENT:-}" = pull_request ] || [ "${EVENT:-}" = push ] || [ "${EVENT:
 else
   files=""
 fi
+install_del=0
 if [ -n "$files" ]; then
   W=checks_windows M=checks_windows_merge R=checks_windows_rest Z=checks_windows_sweep X=checks_macos S=shell_macos P=pointer_windows
   # The guard set's files come from hooks/guard-set.txt, one name per line (the one list: install.sh reads it too). An
@@ -308,6 +309,7 @@ if [ -n "$files" ]; then
       *) unmapped=1 ;;
     esac
   done <<< "$files"
+  dirs=$(sed 's/#.*//; s/[[:space:]]//g; s#/$##' landed-dirs.txt 2>/dev/null | grep -v '^$' | paste -sd'|' -)
   # SCOPE_FILES (the header) skips the guard-inputs pass below, which reads every changed path of the range, and keeps the landed-dir read.
   if [ -z "${SCOPE_FILES:-}" ]; then
   # windows_guard has its own pass: the case table above skips a .md path, and an input such as agents/builder.md is one. The list is
@@ -319,44 +321,55 @@ if [ -n "$files" ]; then
     on="$on windows_guard "
   else
     n=0
-    while IFS= read -r -d '' f; do
+    # --name-status gives each path its status letter, so a deleted .md under a landed dir is skipped here: it sets install_del below, and
+    # no guard input reads it by presence. An empty dirs list skips nothing.
+    while IFS= read -r -d '' st && IFS= read -r -d '' f; do
       n=$((n + 1))
+      if [ "$st" = D ] && [ -n "$dirs" ]; then
+        case "$f" in *.md) grep -Eq "^($dirs)/" <<< "$f" && continue ;; esac
+      fi
       case "$f" in .github/guard-inputs.txt|.github/scripts/ci-scope.sh|.github/scripts/green-head.sh|.github/workflows/checks.yml|.gitattributes) on="$on windows_guard "; continue ;; esac
       while IFS= read -r g; do
         # shellcheck disable=SC2254  # the list's globs are the case patterns
         case "$f" in $g) on="$on windows_guard "; break ;; esac
       done <<< "$globs"
-    done < <(git diff --name-only --no-renames -z "$range" 2>/dev/null)
+    done < <(git diff --name-status --no-renames -z "$range" 2>/dev/null)
     [ "$n" -gt 0 ] || on="$on windows_guard "
   fi
   fi
-  # A new or deleted file under a landed dir (landed-dirs.txt, the one list) changes what test_install_src and
-  # the guard suite see. An unreadable or empty list turns everything on. In SCOPE_FILES mode the added and deleted names come from the same range read
+  # A new file under a landed dir (landed-dirs.txt, the one list) changes what test_install_src and
+  # the guard suite see. A deleted one changes only what test_install_src tars, so it sets install_del, which the install_pr rule reads and no other flag does.
+  # An unreadable or empty list turns everything on. In SCOPE_FILES mode the added names come from the same range read
   # (the delta's commits: bin/ci-job passes EVENT and BASE_SHA); a range that does not read turns everything on, and whole_read stays 0,
   # since the records-only skip never applies there.
-  dirs=$(sed 's/#.*//; s/[[:space:]]//g; s#/$##' landed-dirs.txt 2>/dev/null | grep -v '^$' | paste -sd'|' -)
   if [ -z "$dirs" ]; then
     on="$on $ALL windows_guard "
   else
     if [ -n "${SCOPE_FILES:-}" ]; then
-      # One NUL-separated read serves both flags, so the carry adds one git start, not two.
-      if added=$(set -o pipefail; git diff --name-only --diff-filter=AD --no-renames -z "$range" 2>/dev/null | tr '\0' '\n'); then
+      # One NUL-separated read serves the add flags, so the carry adds one git start for them, and one more for the deletes.
+      if added=$(set -o pipefail; git diff --name-only --diff-filter=A --no-renames -z "$range" 2>/dev/null | tr '\0' '\n'); then
         grep -Eq "^($dirs)/" <<< "$added" && on="$on $W $S code guard windows_guard "
       else
         on="$on $ALL windows_guard "
       fi
-    elif added=$(git diff --name-only --diff-filter=AD --no-renames "$range" 2>/dev/null); then
+    elif added=$(git diff --name-only --diff-filter=A --no-renames "$range" 2>/dev/null); then
       whole_read=1
       grep -Eq "^($dirs)/" <<< "$added" && on="$on $W $S code guard windows_guard "
-      # windows_guard alone reads the added and deleted names NUL-separated: the newline form quotes a non-ASCII name, which matches no
+      # windows_guard alone reads the added names NUL-separated: the newline form quotes a non-ASCII name, which matches no
       # landed dir. A failed read turns the flag on.
-      if added_z=$(set -o pipefail; git diff --name-only --diff-filter=AD --no-renames -z "$range" 2>/dev/null | tr '\0' '\n'); then
+      if added_z=$(set -o pipefail; git diff --name-only --diff-filter=A --no-renames -z "$range" 2>/dev/null | tr '\0' '\n'); then
         grep -Eq "^($dirs)/" <<< "$added_z" && on="$on windows_guard "
       else
         on="$on windows_guard "
       fi
     else
       on="$on $ALL windows_guard "
+    fi
+    # Deleted names, NUL-separated for the same reason. A failed read turns install_del on, as it turns the add flags on.
+    if deleted=$(set -o pipefail; git diff --name-only --diff-filter=D --no-renames -z "$range" 2>/dev/null | tr '\0' '\n'); then
+      grep -Eq "^($dirs)/" <<< "$deleted" && install_del=1
+    else
+      install_del=1
     fi
   fi
 else
@@ -560,7 +573,7 @@ if [ "${EVENT:-}" = pull_request ]; then
 fi
 echo "pr_full=$pr_full" >> "$GITHUB_OUTPUT"
 echo "draft_unqueued=$draft_unqueued" >> "$GITHUB_OUTPUT"
-# install_pr: true only on a ready pull_request whose `code` flag is in the on set (or whose diff is unreadable or empty), so a failure in the install.sh checkout-detection suite shows on the pull request's own run, before
+# install_pr: true only on a ready pull_request whose `code` flag is in the on set, or that deletes a file under a landed dir (install_del) (or whose diff is unreadable or empty), so a failure in the install.sh checkout-detection suite shows on the pull request's own run, before
 # the queue's run. No path list: the suite tars every tracked file (hooks/test_install_src.sh), so no list of its inputs is complete, and a code change is the cheap stand-in for "may change what it reads".
 # checks.yml reads it in the if of checks-install-checkout and -2 and -3, beside pr_full. It reads no queue rule: on a base with no queue pr_full is true
 # and the jobs run anyway. False on a draft and on any other event. An unreadable or empty diff writes true: a heavy job is never skipped on a diff this script could not read.
@@ -570,6 +583,7 @@ if [ "${EVENT:-}" = pull_request ] && [ "${DRAFT:-}" != true ]; then
     install_pr=true
   else
     case "$on" in *" code "*) install_pr=true ;; esac
+    [ "$install_del" = 1 ] && install_pr=true
   fi
 fi
 echo "install_pr=$install_pr" >> "$GITHUB_OUTPUT"
