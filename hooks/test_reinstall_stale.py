@@ -1217,11 +1217,13 @@ class StaleInstall(unittest.TestCase):
         fx, old, new, later = self.stale_after_failed_reinstall("claude-settings: %s\n" % cause)
         with open(fx.seen_path, "rb") as handle:
             entries = handle.read().split(b"\n")
-        self.assertEqual(entries, [("install:%s\t%s" % (new, cause)).encode("ascii"), b""],
-                         "the seen file does not hold the one head entry with its whole cause")
+        shown = cause.replace("\r", " ")  # a raw CR in a printed line reads as a line break or overwrites the line
+        self.assertEqual(entries, [("install:%s\t%s" % (new, shown)).encode("ascii"), b""],
+                         "the seen file does not hold the one head entry with its cause, each lone CR as a space")
         want = (PREFIX + "install still stale: record at %s, origin/main at %s; the refresh for that head ran and did not finish"
-                ": %s" % (old[:SHORT], new[:SHORT], cause))
-        self.assertEqual(later.lines, [want], "the later stale line does not print the whole cause; stderr: %s"
+                ": %s" % (old[:SHORT], new[:SHORT], shown))
+        self.assertEqual(later.lines, [want], "the later stale line does not print the whole cause, each lone CR as a "
+                         "space; stderr: %s"
                          % later.tail())
 
     # The local diff cannot run: the reinstall still happens, and the restart line says the check is unknown.
