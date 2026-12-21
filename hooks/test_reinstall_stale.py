@@ -57,6 +57,7 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import stale_install  # noqa: E402  the hook under test: its CAUSE_MAX is the cut the cases pin
 import limits  # noqa: E402  the one reader of hooks/limits.json (hooks/limits.py); HERE is on the path when run as a script
 from git_bash import find_git_bash  # noqa: E402  the Git Bash the hook runs the installer with (hooks/git_bash.py)
 
@@ -92,9 +93,8 @@ WARNING_CAUSE = "the last warning, the one a user must read"
 WINDOW_CAUSE = "an early error that the cause window does not reach"
 # The text of the ERROR line a tool prints with no script prefix: it carries a credential, so no failure line may name it.
 UNPREFIXED_ERROR = "ERROR: Could not fetch https://user:tok123@host/x.whl"
-# The length a failure line's cause is cut to. The cap is CAUSE_MAX in hooks/stale_install.py: a change to that cap changes
-# this one too, since the case pins the cut.
-CAUSE_CUT = 300
+# The length a failure line's cause is cut to, read from the hook's own cap.
+CAUSE_CUT = stale_install.CAUSE_MAX
 # A timeout case waits out the installer bound the hook has on the code under test (100 s), so its guard sits above.
 TIMEOUT_GUARD = 130
 GIT_LOCATORS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
