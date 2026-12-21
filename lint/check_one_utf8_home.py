@@ -34,7 +34,7 @@ HELPER_FN = utf8_streams.force_utf8_streams.__name__
 HELPER_FILE = "hooks/" + os.path.basename(utf8_streams.__file__).replace(".pyc", ".py")
 DIRS = ("bin", "hooks", "lint")
 SHEBANG = re.compile(rb"^#!.*python")
-MARKER = re.compile(r"^\s*#\s*utf8-home:\s*\S", re.M)
+MARKER = re.compile(r"^\s*#\s*utf8-home:[ \t]*\S", re.M)
 
 
 def is_test(rel):
