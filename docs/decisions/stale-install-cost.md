@@ -35,7 +35,7 @@ Cost, as the hook's module docstring states it:
 - Git reads per local prompt with a record: the same counts as a cloud prompt.
 - Git reads per local prompt with no record, in a pin: 2 when the pin is current (its HEAD and `origin/stable`). 4 when it is behind a head already seen, where no refresh runs (adds the ancestry check and the detached-HEAD check). Pinned by `LocalSession::test_local_symlinked_hook_current_pin_is_silent_and_makes_two_git_calls` and `LocalSession::test_local_symlinked_hook_seen_head_stays_stale_and_makes_four_git_calls`. Neither adds a shared-clone read. Counted from the code, not pinned: a second clone named in the config's `CLAUDE.md` adds up to 2 reads, and a trigger prompt makes at most 9, that clone's 2 included.
 - Git reads per local prompt with no record, in no pin: 0. Pinned for a hook linked from a folder in no pin (`LocalSession::test_local_symlinked_hook_outside_every_pin_is_silent_and_makes_no_git_call`), not for a direct run.
-- Files written by the hook: the seen file, `.claude-settings-refresh-seen` in the config dir, only when a reinstall, a pin refresh or a clone flag acts on a new head. It keeps the last 20 heads. The installer writes the install record.
+- Files written by the hook: the seen file, `.claude-settings-refresh-seen` in the config dir, only when a reinstall, a pin refresh or a clone flag acts on a new head. It keeps the last 20 heads, each with the cause of a failed run after a tab. The installer writes the install record.
 - Timer: none. Long-lived process: none.
 - Frequency: every prompt.
 
@@ -68,7 +68,7 @@ Unproven on Windows:
 
 Retry cost. A reinstall and a pin refresh run once per head, so a failed run is not retried on later prompts for that head:
 
-- A failed install, an installer that exits 0 short of the target, a blocked pin move, or no Git Bash on Windows. A cloud reinstall marks its head before the run; a pin refresh marks its head when the refresh ends. Each later prompt on that head prints `install still stale` and runs nothing. A new head runs once again. A pin refresh that times out behind another install's lock is the exception: it prints the timeout line and leaves its head unseen (see Install lock).
+- A failed install, an installer that exits 0 short of the target, a blocked pin move, or no Git Bash on Windows. A cloud reinstall marks its head before the run; a pin refresh marks its head when the refresh ends. Each later prompt on that head prints `install still stale` and runs nothing. The repeated line can carry up to `CAUSE_MAX` characters of the installer's last error cause on each prompt while the install is stale; no cause prints no cause text. A new head runs once again. A pin refresh that times out behind another install's lock is the exception: it prints the timeout line and leaves its head unseen (see Install lock).
 - Failed first install. No record is written, so there is no retry. In a cloud session the hook prints `install freshness unknown (no install record)` on each prompt until a record exists. A local session with no record reads its pin instead, and prints nothing when it lives in no pin.
 - Pinned: `test_failed_reinstall_runs_once_per_head_and_later_prompts_stay_stale`, `test_pin_move_blocked_by_tracked_changes_stays_stale_on_later_prompts` and `test_installer_failure_after_the_pin_moved_stays_stale_on_later_prompts`. Local: `LocalSession::test_local_failed_pin_refresh_prints_its_line_and_is_not_retried_on_the_same_head`.
 
