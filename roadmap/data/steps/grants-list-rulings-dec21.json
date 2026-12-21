@@ -5,8 +5,8 @@
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-21T16:50:31-06:00",
+ "updatedAt": "2026-12-21T17:17:34-06:00",
  "why": "Grants-list session, 16:45 CST Dec 21, relayed. Seven points (B1 to B7) where a file or setting disagrees with a rule or holds no owner words: the required check on main, the relayed-yes line, cloud merging, the gh pr merge allow line, python3 -c and node -e, the state-changing and Microsoft 365 read tools, and auto-mode entries with no owner words. The owner answers in that session's chat, and it passes each ruling on. It changes no record meanwhile. Its reads are its report, not checked by triage.",
- "note": "Home for the seven page cards. Owner of the plan: the grants-list session local_4a1b912b.",
+ "note": "Home for the grant page cards. 17:16 CST Dec 21 (grants-list session, relayed): his typed answers filed as rulings own-grant-no-prompt-tools-keep-all, -auto-mode-entries-approved, -relayed-yes-line-rewrite and -cloud-merging-allowed; cards 1221, 1222 and 1218 closed. Card 1216 (required check) not yet a pick: he wrote \"There's no reason to repeat something in prose that's been required mechanically\" and that red code is relatively allowed on main, which does not mean GitHub requires the check. Cards 1219 (\"what's the need to say this at all then?\") and 1220 (\"context on this?\") are his questions, not picks. Owner of the plan: the grants-list session local_4a1b912b.",
  "source": "grants-list session message to triage, 16:45 CST Dec 21"
 }

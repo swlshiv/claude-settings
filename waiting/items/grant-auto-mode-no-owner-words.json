@@ -42,7 +42,10 @@
    "label": "Remove some"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Should the auto-mode entries with no words from you be kept and your yes recorded?",
- "why": "The session's lean: they work today and need only your word."
+ "why": "The session's lean: they work today and need only your word.",
+ "closed": "2026-12-21T17:17:34-06:00",
+ "replied": "2026-12-21T17:17:34-06:00",
+ "reply": "Filed: you said \"approved\" to keeping the entries and recording your yes, in the grants-list chat."
 }

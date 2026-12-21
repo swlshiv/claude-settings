@@ -1,0 +1,12 @@
+{
+  "id": "own-grant-relayed-yes-line-rewrite",
+  "at": "2026-12-21T17:15:00-06:00",
+  "title": "The relayed-yes line in .claude/CLAUDE.md is rewritten to his Dec 11 answer",
+  "ruling": "Owner, received 17:15 CST Dec 21 (relayed), to \"a (my pick): rewrite the line to Dec 11\": \"correct\". It confirms triage's read that his earlier page answer (ruling own-1165-a-b-d-e-relayed-yes-groups) already decided the scope.",
+  "quote": "correct",
+  "source": "Message from the grants-list session to triage, 17:16 CST Dec 21, quoting the owner's typed words in its chat (relayed; triage did not read the chat).",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": true,
+  "step": "grants-list-rulings-dec21"
+}

@@ -42,7 +42,10 @@
    "label": "Allow cloud merging"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Should the cloud merge permission be removed, since all merges are local?",
- "why": "The session's lean: your later line should win."
+ "why": "The session's lean: your later line should win.",
+ "closed": "2026-12-21T17:17:34-06:00",
+ "replied": "2026-12-21T17:17:34-06:00",
+ "reply": "Filed: you said cloud merging is allowed but not set up yet, and saying so in text is unnecessary, so the cloud permission stays. Your words named no letter."
 }

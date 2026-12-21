@@ -42,7 +42,10 @@
    "label": "Keep only the reads"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Should state-changing tools and Microsoft 365 reads keep running with no prompt?",
- "why": "The session's lean: the current behaviour is what you have been using."
+ "why": "The session's lean: the current behaviour is what you have been using.",
+ "closed": "2026-12-21T17:17:34-06:00",
+ "replied": "2026-12-21T17:17:34-06:00",
+ "reply": "Filed: you said \"correct\" to keeping all of them, in the grants-list chat. Every tool on the list keeps running with no prompt."
 }
