@@ -3228,7 +3228,8 @@ class StepFileTests(unittest.TestCase):
 class StepNamesGoneTests(unittest.TestCase):
     """The step names the hooks held before step_path: hooks/override.py's STEP_REF and STEP_DIR, hooks/feedback_guard.py's
     STEP_PATH, and hooks/guard_merge.py's _STEP_FILE. Each spells a path that lint/ruled_store.py now makes or judges, so none
-    may stay as a module name. The hooks load as modules from hooks/ on the path this file sets. No git, no file."""
+    may stay as a module name. The hooks load as modules from hooks/ on the path this file sets. skills/roadmap/build.py
+    loads by its path, so no import path is needed for it. No git, no file."""
 
     def test_override_holds_no_step_ref(self):
         override = importlib.import_module("override")
@@ -3246,6 +3247,13 @@ class StepNamesGoneTests(unittest.TestCase):
         guard = importlib.import_module("guard_merge")
         self.assertFalse(hasattr(guard, "_STEP_FILE"),
                          "hooks/guard_merge.py still holds _STEP_FILE, a second spelling of the step file pattern")
+
+    def test_build_holds_no_data_constant(self):
+        spec = importlib.util.spec_from_file_location("roadmap_build_under_test", os.path.join(REPO, "skills", "roadmap", "build.py"))
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+        self.assertFalse(hasattr(build, "DATA"),
+                         "skills/roadmap/build.py still holds DATA, a second spelling of the roadmap data folder")
 
 
 class StepFolderHomeTests(RepoCase):
