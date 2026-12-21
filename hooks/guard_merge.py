@@ -4340,7 +4340,7 @@ def _desktop_archive_hit(records):
 
 def _archive_lease_lanes(target, cwd):
     """([(slug, repo)], unread) for the live step leases of this checkout's origin whose send id (own_session.record_send_id) is
-    `target`: the lanes that the target's own tags may not name. `unread` is the failure's class name when the leases cannot be read, or one that names
+    `target`: the lanes that the target's own tags may not name. `unread` is the failure's class name and the first clause of its message when the leases cannot be read, or one that names
     the target holds no usable repo, so the refusal can say why. No checkout or origin (_lease_checkout) gives ([], False): the tags decide. Cost: one `ls-remote`, and for a lease record new to this process one fetch and one log, all inside lease.READ_BUDGET_S."""
     prefix = step_lease_name("")
     try:
@@ -4357,7 +4357,7 @@ def _archive_lease_lanes(target, cwd):
                 raise ValueError("the lease names no repo")
             lanes.append((name[len(prefix):], repo))
     except (Exception, SystemExit) as exc:
-        return [], type(exc).__name__  # the class names why it failed, never the message, which can name the target's path
+        return [], type(exc).__name__ + " " + str(exc).split(":")[0][:80]  # the class and the message's first clause: the rest can name the target's path
     return lanes, False
 
 
