@@ -545,6 +545,7 @@ Other tools, in `judge` order:
                        deny. A send that forecasts a check's verdict with no run this turn and no cite. Text: hooks/guard_send_verdict.py
   ci-wait-cap          deny. Text: hooks/guard_ci_wait.py
   run-cancel           deny. Text: hooks/guard_run_cancel.py
+  gh-token-print       deny. Text: hooks/guard_gh_token_print.py
   pr-body-empty-edit-guard
                        deny. Text: hooks/guard_merge.py
   rerun-after-body-edit-guard
@@ -634,7 +635,7 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_inject", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start",
@@ -824,6 +825,8 @@ while True:
         # module with no rule yet is an empty file that holds its place in the list and the install stamp.
         _loading = "guard_inject"
         import guard_inject  # noqa: F401  guard_handoff runs its inject on the allow path
+        _loading = "guard_gh_token_print"
+        import guard_gh_token_print  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_write"
         import guard_write  # noqa: F401  its names come in by the from-import below
         from guard_write import (
