@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Suite for the Grant line of a review record (merge/merge.py) and for the --grant flag that goes with --review-record.
+"""Suite for the Grant line of a review record (merge/merge_review_log.py) and for the --grant flag that goes with --review-record.
 
 Run: python3 merge/test_merge_grant.py
 
