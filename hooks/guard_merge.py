@@ -4338,9 +4338,20 @@ def _desktop_archive_hit(records):
     return None
 
 
+_PATH_IN_TEXT = re.compile(r"[A-Za-z]:[\\/][^\s'\"]*|/[^\s'\"]+")  # a drive or a root path, which can name the target
+
+
+def _read_failure(exc) -> str:
+    """The class of a failed read and what git said (the message after its first clause), with every path blanked, at most 90
+    characters: the refusal shows it first, so a log that crops the reason keeps it. A path stays out of a remedy (it can name the target)."""
+    text = str(exc)
+    clause, _, rest = text.partition(":")
+    return (type(exc).__name__ + " " + _PATH_IN_TEXT.sub("<path>", (rest or clause).strip()))[:90]
+
+
 def _archive_lease_lanes(target, cwd):
     """([(slug, repo)], unread) for the live step leases of this checkout's origin whose send id (own_session.record_send_id) is
-    `target`: the lanes that the target's own tags may not name. `unread` is the failure's class name and the first clause of its message when the leases cannot be read, or one that names
+    `target`: the lanes that the target's own tags may not name. `unread` is the failure's class and git's words (_read_failure) when the leases cannot be read, or one that names
     the target holds no usable repo, so the refusal can say why. No checkout or origin (_lease_checkout) gives ([], False): the tags decide. Cost: one `ls-remote`, and for a lease record new to this process one fetch and one log, all inside lease.READ_BUDGET_S."""
     prefix = step_lease_name("")
     try:
@@ -4357,7 +4368,7 @@ def _archive_lease_lanes(target, cwd):
                 raise ValueError("the lease names no repo")
             lanes.append((name[len(prefix):], repo))
     except (Exception, SystemExit) as exc:
-        return [], type(exc).__name__ + " " + str(exc).split(":")[0][:80]  # the class and the message's first clause: the rest can name the target's path
+        return [], _read_failure(exc)
     return lanes, False
 
 
