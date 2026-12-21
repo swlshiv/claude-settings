@@ -295,7 +295,6 @@ DONE_CHECK_SINCE = "2026-11-10T06:00:00Z"
 DONE_CHECK = re.compile(r"(?<![\w-])done check(?![\w-])", re.I)
 # The whole phrase a close writes to show its Done check green; DONE_REF_RE then reads the ref after it.
 GREEN_PHRASE = re.compile(r"(?<![\w-])done check green on main: *", re.I)
-DATA = "roadmap/data"
 # roadmap.html is left out: this script rewrites it, so a conflict there is resolved by building.
 SCANNED = ("roadmap", "briefs", "plans", "handoffs")
 OUTPUT = "roadmap/roadmap.html"
@@ -371,7 +370,7 @@ class Tree:
         return sorted(set(filter(None, out.split("\0"))))
 
     def jsons(self, folder):
-        return sorted(p.relative_to(self.repo).as_posix() for p in (self.repo / DATA / folder).glob("*.json"))
+        return ruled_store.data_files(self.repo, folder)
 
     def read(self, names):
         found = {}
@@ -396,8 +395,10 @@ class Ref:
         return sorted(set(filter(None, out.split("\0"))))
 
     def jsons(self, folder):
-        prefix = "%s/%s/" % (DATA, folder)
-        return [n for n in self.names(prefix) if n.endswith(".json") and "/" not in n[len(prefix):]]
+        names = ruled_store.data_names(self.repo, self.ref, folder)
+        if names is None:
+            raise SystemExit("git ls-tree failed on %s" % self.ref)
+        return names
 
     def read(self, names):
         """Every blob in one git cat-file process."""
@@ -457,7 +458,7 @@ def record_source(repo, branch, fetch=False):
     warning on stderr; with no local record the build exits non-zero. A read-only caller never starts network.
     """
     here = git(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
-    if here is not None and here.strip() == branch and (repo / DATA).is_dir():
+    if here is not None and here.strip() == branch and ruled_store.has_data_dir(repo):
         return Tree(repo), None
     local = next((ref for ref in ("origin/" + branch, branch)
                   if git(repo, "rev-parse", "--verify", "--quiet", ref + "^{commit}") is not None), None)
@@ -1495,16 +1496,7 @@ def mockup_misses(repo, steps):
 
 def added_at(source):
     """Each step's first-commit time, from one git log; empty when git cannot answer."""
-    out = git(source.repo, "log", source.ref, "--diff-filter=A", "--format=@%aI", "--name-only", "--", DATA + "/steps")
-    if out is None:
-        return {}
-    seen, when = {}, None
-    for line in out.splitlines():
-        if line.startswith("@"):
-            when = datetime.datetime.fromisoformat(line[1:])
-        elif line.endswith(".json"):
-            seen.setdefault(pathlib.PurePosixPath(line).stem, when)
-    return seen
+    return ruled_store.step_first_commits(source.repo, source.ref) or {}
 
 
 def is_feel(d):
