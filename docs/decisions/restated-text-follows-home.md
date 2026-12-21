@@ -65,7 +65,7 @@ PR #4702 has merged (`build/plain-writing-nudge`, merge 623472e4ae). It put one 
 
 The ruling that every check reads the five habits cannot hold for code checks. Code checks hold their own constants: `lint/ste_lint.py` RULES, `hooks/question_form.py`, `lint/report_guard.py` and `lint/check_glossary.py`. This is the session's pick, not the owner's. The owner may reverse it:
 
-- Model judges read the anchor sentence at run time, through `rule_audit.rule_text()` and the `anchor_sentences` reader in `lint/stale_cites.py`.
+- Model judges read the anchor sentence at run time, through `rule_audit.rule_text()` and the `anchor_sentences` reader in `lint/rule_audit.py`.
 - Code checks keep their constants and cite the anchor.
 - A missing anchor fails CI (`check_prompt_rule_ids`) before a judge ships.
 
