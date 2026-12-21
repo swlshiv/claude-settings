@@ -89,18 +89,19 @@ def lt_rm_tree(folder):
 
 
 def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE_NAME, repo="r", lifted=False, page=None,
-                   artifacts=None, local=None, topic=None):
+                   artifacts=None, local=None, topic=None, owner="o", branch=None):
     """A checkout of this run named `name`, with origin set to its own bare repo at <run>/lt-origin-<name>/o/<repo>.git. The bare
     holds lease `lease` (lease/triage by default) taken by `holder`, then given back when `given` or lifted when `lifted`, or no
     ref when `holder` is None. `local` (a `local_<uuid>`) is the host id the take runs under, so the record names it on its `local:`
     line; None takes under no host id. `topic` is the take's topic, the record's `topic:` line. `missing` leaves the origin path
     absent, so the lease read fails: the bare is built and the lease taken, then its folder is removed. `repo` names the bare, so a
-    lease can sit in another repo's checkout. The state `held-self` also gets an agent worktree, the way an agent of the holder runs.
+    lease can sit in another repo's checkout, and `owner` names the folder above it, so the origin reads as <owner>/<repo>
+    (the claude-settings repo's own name needs the owner of SETTINGS_REPO). `branch` checks out that branch after the take. The state `held-self` also gets an agent worktree, the way an agent of the holder runs.
     `page`, a waiting-page URL, writes the checkout's layout extras (`.claude/layout-extras.json`, untracked), so an ArtifactData
     write to that page is judged as this repo's item write (rule page-writer-only). `artifacts`, a list of registry entries,
     joins those layout extras, so a registered artifact of the page's repo is named there too."""
     clone = os.path.join(ROOT, "lt-lease-" + name)
-    bare = os.path.join(ROOT, "lt-origin-" + name, "o", repo + ".git")
+    bare = os.path.join(ROOT, "lt-origin-" + name, owner, repo + ".git")
     agent = os.path.join(clone, ".claude", "worktrees", "agent-" + LT_LEASE_AGENT)
 
     def build():
@@ -109,6 +110,8 @@ def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE
             run_vcs(bare, "init", "-q", "--bare")
         make_repo(clone, {"README.md": "triage lease fixture\n"})
         run_vcs(clone, "remote", "add", "origin", bare)
+        if branch:
+            run_vcs(clone, "checkout", "-q", "-B", branch)
         if holder:
             home = lt_lease()
             lt_take(home, clone, lease, holder, local=local, topic=topic)
@@ -410,6 +413,23 @@ HB_FREE = lt_lease_clone("bat-free", lease=HAT_BATCH)
 HB_GIVEN = lt_lease_clone("bat-given", holder=LT_CLOUD_HOLDER, given=True, lease=HAT_BATCH)
 HB_LIFTED = lt_lease_clone("bat-lifted", holder=LT_CLOUD_HOLDER, lifted=True, lease=HAT_BATCH)
 HB_MISSING = lt_lease_clone("bat-missing", missing=True, lease=HAT_BATCH)
+
+# Slice 4 (decision session-tiers): a session judges itself a lane by its branch or its own step lease, with no tag. Each checkout's
+# origin reads as claude-settings (the owner of SETTINGS_REPO) or as o/a, a repo that holds no lane. The cloud holder is the session
+# the cases run as. None holds a role file, so a lane's checkout proves itself only by its branch name or its lease.
+SL_OWNER, SL_REPO = ARCH_REPO_SETTINGS.split("/")
+SL_STEP = "step-" + ARCHIVE_SLUG   # the lease a lane takes for its step
+SL_LANE_BRANCH = "lane/" + ARCHIVE_SLUG
+SL_STEP_CS = lt_lease_clone("sl-step-cs", holder=LT_CLOUD_HOLDER, lease=SL_STEP, repo=SL_REPO, owner=SL_OWNER)   # own step lease, claude-settings
+SL_STEP_A = lt_lease_clone("sl-step-a", holder=LT_CLOUD_HOLDER, lease=SL_STEP, repo="a")                         # the same lease, repo o/a
+SL_STEP_OTHER = lt_lease_clone("sl-step-other", holder=ROLE_OTHER, lease=SL_STEP, repo=SL_REPO, owner=SL_OWNER)  # another session's step lease
+SL_STEP_BROKEN = lt_lease_clone("sl-step-broken", holder=LT_CLOUD_HOLDER, lease=SL_STEP, repo=SL_REPO, owner=SL_OWNER,
+                                missing=True)                                                                   # own lease, origin gone
+SL_BATCH_CS = lt_lease_clone("sl-batch-cs", holder=LT_CLOUD_HOLDER, lease=HAT_BATCH, repo=SL_REPO, owner=SL_OWNER)  # a batch runner, no step lease
+SL_MAIN_CS = lt_lease_clone("sl-main-cs", repo=SL_REPO, owner=SL_OWNER)                                          # on main, no lease
+SL_LANE_CS = lt_lease_clone("sl-lane-cs", repo=SL_REPO, owner=SL_OWNER, branch=SL_LANE_BRANCH)                   # on lane/<step>, no lease
+SL_LANE_A = lt_lease_clone("sl-lane-a", repo="a", branch=SL_LANE_BRANCH)                                         # lane/<step> in repo o/a
+SL_SLUG_CS = lt_lease_clone("sl-slug-cs", repo=SL_REPO, owner=SL_OWNER, branch=ARCHIVE_SLUG)                     # the bare slug, no lane/ prefix
 HB_OTHER_REPO = lt_lease_clone("bat-held-in-x", holder=LT_CLOUD_HOLDER, lease=HAT_BATCH, repo="x")  # the lease sits in repo o/x
 HS_HELD = lt_lease_clone("stand-held-cloud", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING)
 STAND_LEASE_OTHER = lt_lease_clone("stand-held-other", holder=ROLE_OTHER, lease=HAT_STANDING)

@@ -94,3 +94,51 @@ sh("merge-role-proof: a lane's --confirm of its own lane PR, in its own checkout
 sh("merge-role-proof: a lane's --confirm run from another repo's checkout is refused by the lane branch, before the repo proof",
    LANE_READY_CONFIRM, "deny", rule=ROLE_RULE, cwd=REPO_A, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
+
+
+# ---- slice 4: a session judges itself a lane by its branch or its own step lease, with no tag (decision session-tiers).
+# The record below carries no tag at all (lane-untagged), so only the call's checkout can show a lane. The checkout is a lane's when it
+# is on lane/<step> in claude-settings, when the session holds its step lease (step-<slug>) on a claude-settings origin, or when its lane
+# role file's step names the branch. A lease of another repo's origin, another session's lease, a bare slug branch with no role file,
+# and a batch runner's lease prove no lane. A lease read that fails refuses. The fixtures are built in s13410 (the SL_ names).
+# The cases that expect a deny are red on origin/main, which reads the tags only and so allows each of them.
+SL_TX = role_path("lane-untagged")
+SL_ROLE_FILE = lt_config("lane-role", {"merge-role.json": json.dumps({"session": ROLE_ENV["CLAUDE_CODE_REMOTE_SESSION_ID"], "role": "lane",
+                                                                      "step": ARCHIVE_SLUG})}, sub="state")
+SL_READY = MERGE_SHIM + " 12 --ready"
+
+
+def sl_mcp_ready(name, expected, cwd, transcript=SL_TX):
+    """A draft-false update_pull_request from the checkout `cwd`. A deny names the lane rule."""
+    add("merge-role-proof: " + name, expected, rule="merge-role-proof" if expected == "deny" else None, silent=expected == "allow",
+        tool="mcp__github__update_pull_request", cwd=cwd, transcript=transcript, env=LANE_READY_ENV, config=LT_EMPTY,
+        owner="o", repo="a", pullNumber=12, draft=False)
+
+
+sl_mcp_ready("an untagged record on lane/<step> in claude-settings: an MCP ready mark is refused", "deny", SL_LANE_CS)
+sl_mcp_ready("an untagged record holding its own step lease in claude-settings: an MCP ready mark is refused", "deny", SL_STEP_CS)
+sl_mcp_ready("an untagged record whose step lease read fails in claude-settings: an MCP ready mark is refused", "deny", SL_STEP_BROKEN)
+sl_mcp_ready("an untagged record holding the step lease in another repo: an MCP ready mark is allowed", "allow", SL_STEP_A)
+sl_mcp_ready("an untagged record on lane/<step> in another repo: an MCP ready mark is allowed", "allow", SL_LANE_A)
+sl_mcp_ready("an untagged record holding another session's step lease: an MCP ready mark is allowed", "allow", SL_STEP_OTHER)
+sl_mcp_ready("an untagged record on main with no lease: an MCP ready mark is allowed", "allow", SL_MAIN_CS)
+sl_mcp_ready("an untagged record on the bare step slug with no role file: an MCP ready mark is allowed", "allow", SL_SLUG_CS)
+sl_mcp_ready("a batch runner with its batch lease and no step lease: an MCP ready mark is allowed", "allow", SL_BATCH_CS)
+
+# The merge tool's ready mark, judged by lane_ready_hit. Red on main: a lane on lane/<step> with an untagged record, on a pull request whose head
+# is another step's branch, is let through, because only the tags make the guard judge it. The control beside it has the head of its own step.
+sh("merge-role-proof: an untagged record on lane/<its step> marks a PR ready whose head is another step's branch is refused by the head check",
+   LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=SL_TX,
+   env_path=lane_ready_path(LANE_READY_OTHER), config=LT_EMPTY)
+sh("merge-role-proof: an untagged record on lane/<its step> marks its own PR ready is allowed",
+   LANE_READY_NOW, "allow", silent=True, cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=SL_TX,
+   env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
+# Red on main: the lane role file's step names the bare-slug branch the checkout is on, and the call names no step, so it is no ready mark of
+# its own pull request. Rule 3 reads the step from the role file, never from the branch name.
+sh("merge-role-proof: an untagged record whose role file step is the checkout's branch marks a PR ready with no --step is refused",
+   SL_READY, "deny", rule=ROLE_RULE, cwd=LANE_BR_ON, env=LANE_READY_ENV, transcript=SL_TX,
+   env_path=lane_ready_path(LANE_READY_OWN), config=SL_ROLE_FILE)
+# Controls, green on main: a batch runner (its batch lease, no step lease, no role file) marks ready from a claude-settings checkout.
+sh("merge-role-proof: a batch runner holding its batch lease in claude-settings marks a PR ready is allowed",
+   SL_READY, "allow", silent=True, cwd=SL_BATCH_CS, env=LANE_READY_ENV, transcript=SL_TX,
+   env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
