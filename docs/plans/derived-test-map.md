@@ -29,7 +29,7 @@ q_max replayed 20 batch merges: the median pick ran 100 percent of the full run,
 
 A replay of single-lane changes on 2026-12-21 is partial: the machine load brake stopped it. Unchecked:
 
-- ios-adblock, 20 merged changes, 12 suites: 12 changes would still run every suite's fallback, and under the safe rule all 20 run everything, mostly for paths no rule covers. The 8 that pick by rule pick 8 to 33 percent of the suites.
+- ios-adblock, 20 merged changes, 12 suites: by its rules alone, 12 pick no suite and 8 pick 8 to 33 percent. A pick that runs everything for any path no rule covers runs all suites on all 20.
 - banchi, 3 changes only, 66 suites: two pick 47 of 66 through one shared Python file.
 - home: the `select` command in `REPLAY_PROFILES` points at `scripts/tests-for.mjs`, which moved to `tools/`. As given it fails, so every suite runs.
 - degen, joyous, mailaudit, q_max and this repo: not measured. Misses: not measured.
