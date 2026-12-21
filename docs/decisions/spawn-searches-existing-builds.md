@@ -4,7 +4,8 @@
 
 Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by `hooks/guard_brief.py` `spawn_search_check`, refuses a spawn whose brief has no `Prior work:` line that names something, or whose line (a name or a none) rests on no `bin/item-search --prior-work` run in the session. Which spawns it checks is set under Scope below. The line reader and the lane forms are `prior_work_lines`, `_prior_work_verdict` and `prior_work_lane_hit` in `hooks/guard_merge.py`. The Agent form is `prior_work_agent_hit` in `hooks/guard_merge.py`, called from `spawn_search_check` in `hooks/guard_brief.py`, which `judge` runs after `brief_claim_check`. `spawn_brief_hits` in `hooks/guard_brief.py` gathers the three Agent brief checks for the brief printer, so a printed brief is judged as `judge` judges it; `judge` calls the same three at its own sites. The run check is `prior_run_backs` and `prior_none_backed`, the none's words are read by `none_claim`, and a test-author's none is `suite_none_backed`, all in `lint/search_claims.py`. The block that the guard writes into a spawn's prompt is `inject` in `hooks/guard_inject.py`.
 
-- owner, 2026-12-17 12:53 CST: build option C, so the guard writes the search hits into a backed spawn's prompt (typed "build c" in the planning session's chat, relayed by it).
+- owner, 2026-12-17 12:53 CST: build option C, so the guard writes search hits into a spawn's prompt (typed "build c" in the planning session's chat, relayed by it).
+- owner, 2026-12-21 15:02 CST: the block takes its words from the brief itself first, and the line-and-run refusal is retired later ("Own-words first", typed in the planning session's chat, relayed by it).
 - Scope (owner's ruling, 22:29 CST Dec 5, 2026, typed in the Sim Manager's chat and relayed word for word by the Sim Manager): "ya rly it hsould be any get the prior-work check unless if explicitly excluded, rather than defining an included list vs excluded list to keep two in sync, make snese?"
   - The Sim Manager's reading, which is his and not the owner's: every spawn gets the prior-work guard, except a spawn on the exempt list or a spawn the owner asks to be blind. There is one list, so nothing has to stay in sync with a second one. By that reading a lane is checked, since no lane is on the exempt list.
 - Exempt list (the Sim Manager's pick at 22:39 CST Dec 5, 2026, not the owner's words; the owner may overrule it; `record-writer` added by the owner, 08:54 CST Dec 17, 2026, typed in the planning session's chat: "Read it and yes A", option a being: exempt record-writer, print the ready command in the refusal, run one Haiku probe, then choose): `reviewer`, `Explore`, `refuter`, `design-reviewer`, `claude-code-guide`, `web-fetch` and `record-writer`. A record-writer writes Markdown records (notes, debts, decisions; steps are JSON files it cannot write), and the owner ruled notes, debts, decisions and steps get no write-time gate (decision `check-before-add`, rulings 15:03 CST Dec 2 and 18:16/18:17 CST Dec 5, 2026). Measured: 91 of 995 refusals since Nov 18 were a record-writer's. No other role is exempted by that ruling. A fix verifier is spawned as `subagent_type` `reviewer`, so the `reviewer` entry covers it. `claude-code-guide` reads docs only, and `web-fetch` reads web pages only.
@@ -29,8 +30,8 @@ Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by
 
 ## What the guard adds (option C)
 
-- Which spawns. An Agent or Task spawn that the check lets through on a backing run.
-- Words. The words of the one `--prior-work` run that backed the spawn's Prior work line. `_run_gap` in `hooks/guard_merge.py` keeps that run in `guard_core.CALL_BACKING_RUN`. The block searches the run's words, `run.literal`.
+- Which spawns. An Agent or Task spawn that the guard lets through, of a role not exempt and not blind, whose brief holds a word that names work. No `--prior-work` run is needed for the block. In live use the line-and-run refusal still runs first, so a spawn with no Prior work line is refused and gets no block.
+- Words. `brief_search_words` in `hooks/guard_merge.py`: the first six words that name work in the brief less its Prior work lines, read by `brief_key_words` in `lint/search_claims.py`. The refusal's ready command prints the same words.
 - Run. The guard runs `bin/item-search --prior-work <words>` itself, in the spawn's repo. The output goes to an unnamed temporary file, not a pipe. The default tool is `bin/item-search` in the checkout the guard reads. Tests set it with `CLAUDE_PRIOR_HITS_TOOL`.
   - Budget. The search and the wait for a lock share the hook budget: the `command-hook-timeout` row less the `ready-hook-cleanup` row, in `hooks/limits.json`. A waiting spawn can wait about 10 minutes. A search that overruns is killed with its whole process tree. A budget that cannot be read leaves nothing. Then no new search starts, and the block says the search did not finish, unless a saved result exists.
   - Numbers. owner, 2026-12-12 14:10 CST: static counts that cut a run are banned. The guard keeps no number of its own. Its waits and searches end at the budget (decision `outsider-fixed-numbers`).
@@ -47,19 +48,19 @@ Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by
 - Rewrite. `inject` in `hooks/guard_inject.py` puts the block on the prompt of the one rewritten input, `guard_core.CALL_REWRITE`, which keeps the model and effort that `spawn_fill` set. `audit_flag_clear_after_allow` in `hooks/guard_handoff.py` prints that input as one `updatedInput`, in the same JSON object as any context lines. It adds no `permissionDecision`. An error in `inject` prints one stderr line and adds no block; the filled model and effort still go out.
 - Probe, Haiku, 2026-12-19 16:28 CST: a PreToolUse prompt rewrite in this output shape reached an Explore agent with all installed hooks running. The probe used a mimic hook, not the branch guard. So it shows the shape reaches an agent, not that the branch guard does.
 - Load failure. A module that cannot load refuses, per decision `guard-hooks-fail-closed` (no change). When `guard_handoff` loads, it imports `guard_inject`, so a `guard_inject` that cannot load stops the guard, and the guard refuses.
-- Saved result and lock. The saved result is one file per session in the checkout's own git folder: `prior-work-hits/<session>.json`. It holds one run's output with its key, `[run.use, *words]`. `run.use` is the id of the backing run's tool call. A spawn reads the file only when the key matches. It has no age, and the guard never removes it. A new search in the session replaces it, through a temporary file and a rename.
-  - The lock is `<session>.<run.use>.lock` in the same folder, taken for the budget left. Spawns on one backing run wait for it, then read the saved result, or search when the holder saved none. Other runs do not wait. The OS frees the lock when its holder dies. The holder removes the lock file itself, so a holder killed mid-search leaves the file behind.
+- Saved result and lock. The saved result is one file per session in the checkout's own git folder: `prior-work-hits/<session>.json`. It holds one output per word set. A spawn with the same words reads its output and starts no search, so it does not see pull requests opened since. The result has no age, and the guard never removes the file. It is written whole, through a temporary file and a rename. Two searches that end at once can drop one output, which costs a later search.
+  - The lock is `<session>.<hash of the words>.lock` in the same folder, taken for the budget left. Spawns on the same words wait for it, then read the saved result, or search when the holder saved none. Other words do not wait. The OS frees the lock when its holder dies. The holder removes the lock file itself, so a holder killed mid-search leaves the file behind.
   - A failed or timed-out search writes nothing.
 - Cost per spawn.
-  - Backed, no saved result for the backing run: the guard starts at most one `bin/item-search --prior-work` process tree. The tree runs at most 5 processes with no saved index. With the saved index and no ref moved, it runs 3: the tool, `gh` and `git for-each-ref`. New commits add `git log` and `git rev-list --count`; a moved roadmap ref adds `git grep` (step `prior-work-search-depth`, decision `shared-savings-every-surface`). The search makes an unnamed temporary file for its output, saves its result when it finishes, and makes a lock file, which it removes. An overrun also reads the process table, to end the tree. Measured Dec 17, 2026: one search took 9 s. Two others took 23 s to 31 s.
-  - Backed, a saved result for the backing run: it reads a file and starts no process.
+  - No saved result for the words: the guard starts at most one `bin/item-search --prior-work` process tree. The tree runs at most 5 processes with no saved index. With the saved index and no ref moved, it runs 3: the tool, `gh` and `git for-each-ref`. New commits add `git log` and `git rev-list --count`; a moved roadmap ref adds `git grep` (step `prior-work-search-depth`, decision `shared-savings-every-surface`). The search makes an unnamed temporary file for its output, saves its result when it finishes, and makes a lock file, which it removes. An overrun also reads the process table, to end the tree. Measured Dec 17, 2026: one search took 9 s. Two others took 23 s to 31 s.
+  - A saved result for the words: it reads a file and starts no process.
   - Any other spawn: nothing.
 - No block when:
   - `judge()` refused the call, or an override lifted it. Both end the run before the allow path.
-  - No `--prior-work` run backed the line, or the transcript could not be read.
+  - The brief holds no word that names work.
   - The cwd is not in a git repo.
   - The role is exempt, the spawn is blind, the call is a Workflow `agent()` call, or the prompt already holds the marker line.
-- Departs from: the words. The block searches the spawner's own run's words. It never picks words from the brief. The brief's words came out as boilerplate.
+- Departs from: a spawner's own search. The block's words are picked from the brief, not by the spawner, so they can be boilerplate and miss a match that a chosen set of words finds. The block prints the words and says `no hits for these words`, never that nothing exists.
 
 ## Known holes
 
@@ -74,14 +75,13 @@ Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by
 - No block on `start_session`. No check runs on it either. Debt `start-session-skips-prior-work` stays open.
 - No block on a lane start (`create_session`) or a lane brief (`send_message`). Only Agent and Task calls reach the block step.
 - No block on a Workflow `agent()` spawn. The check reads it as a spawn, but the block step does not.
-- No block on an overridden spawn, on a spawn that passed because its transcript could not be read, or on a spawn that failed open after a crash in `judge()`.
+- No block on an overridden spawn, or on a spawn that failed open after a crash in `judge()`.
 - No block on an exempt role, `record-writer` included.
-- No block on a test-author whose only Prior work line is a none. Its none rests on an item-search of a test suite, which sets no words for the block.
-- A none that more than one run backs: the block searches the words of one run only, the one `_run_gap` keeps in `guard_core.CALL_BACKING_RUN`. Terms that run did not search get no search in the block.
+- A spawn whose brief opens with a pointer to a file gets the words of that pointer, not of the task in the file.
 
 ## Open
 
-- Retiring the line-and-run refusal is a later PR. The block adds to that refusal; it does not replace it.
+- The line-and-run refusal stays. Retiring it is step `retire-prior-work-line-refusal`, a later PR.
 - A `list_sessions` source is not built. The planning session queued it under decision `check-before-add`. No record or step on this branch names it yet.
 - The blind tag's form (first non-blank line `Designer kind: blind` or `Blind: <reason>`) is the Sim Manager's pick, not the owner's words. The owner may overrule it.
 - The exempt list is the Sim Manager's pick. The owner has not confirmed it.
@@ -90,7 +90,7 @@ Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by
 
 The `prior-work:` cases in `tests/guard/s40805-role-model.py` (the Agent spawns, the record-writer pass, the ready-command text, the run cases, the none cases, and the test-author item-search case) and `lint/test_item_search.py` (the `--prior-work` run, its closest lines and last-line id, a none's first printed hit of each shape (file, pull request, commit), its whole-token match and both ids with a closest step, and the one home of the word weights) and in `tests/guard/s42910-lane-step-pr.py` (the lane starts and briefs).
 
-The block in `hooks/guard_inject.py` is protected by `hooks/test_guard_inject.py`. It covers the block's text and quoted-data line, the words searched, the search, the cache and lock, the no-block cases, the process and file counts, and a block that backs no later line.
+The block in `hooks/guard_inject.py` is protected by `hooks/test_guard_inject.py`. It covers the block's text and quoted-data line, the words picked from the brief, the search, the cache and lock, the no-block cases, the process and file counts, and a block that backs no later line.
 
 The concept of prior work has one home: decision `check-before-add`.
 

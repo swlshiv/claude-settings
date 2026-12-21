@@ -1,0 +1,1 @@
+- prior-work-backing-run-constant: `guard_core.CALL_BACKING_RUN` has no reader or writer since the hits block took its words from the brief. Delete it once PR 5056, which also edits `hooks/guard_core.py`, has merged. Seen: 2026-12-21 x1
