@@ -157,6 +157,8 @@ LEASE_BRIEF_UNTAGGED = "session_1BRIEFUNTAG01"  # a lane whose record holds no l
 # The lease read runs git, so every lease case puts git's folder on the guard's PATH beside the stand-in that holds no open
 # pull request (as the create cases in section 42900 do). The default PATH of a case has no git.
 LEASE_BRIEF_PATH = fake_gh_path(ARCHCLOSED) + os.pathsep + GIT_PATH
+# The gh stand-in alone, so `git remote get-url` cannot start here. The interpreter's folder is left out: on some hosts it holds git.
+LEASE_BRIEF_NOGIT_PATH = ARCHCLOSED
 LEASE_BRIEF_LINES = {
     "lease-old-lane": role_target_call("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_LANE, wrapped=True),
     "lease-desk-lane": role_target_call("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_DESK, wrapped=True),
@@ -182,6 +184,7 @@ LEASE_BRIEF_GIVEN = lt_lease_clone("brief-given", holder=LEASE_BRIEF_LANE, given
 LEASE_BRIEF_DESK_HELD = lt_lease_clone("brief-desk", holder=LEASE_BRIEF_DESK[len("local_"):], local=LEASE_BRIEF_DESK,
                                        lease=LEASE_BRIEF_STEP, topic="icons")
 LEASE_BRIEF_UNTAGGED_HELD = lt_lease_clone("brief-untagged", holder=LEASE_BRIEF_UNTAGGED, lease=LEASE_BRIEF_STEP, topic="icons")
+LEASE_BRIEF_UNREACHABLE = lt_lease_clone("brief-unreachable", holder=LEASE_BRIEF_LANE, missing=True, lease=LEASE_BRIEF_STEP, topic="icons")
 
 # Refused: the target's lease names topic icons, and the brief says colors. The target's record has no cs-topic, so the
 # record's tags pass the brief, and the lease alone refuses it.
@@ -196,7 +199,7 @@ step_refuse("a brief for topic colors to a desktop lane whose step lease names i
 step_allow("a brief for topic icons to a lane whose step lease holds topic icons is allowed",
            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: icons.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_HELD,
            env_path=LEASE_BRIEF_PATH)
-# Passes: a bare uuid holder names no send id, so the lease is not read for this target, and the record's tags decide.
+# Passes: a bare uuid holder names no send id. The lease is read, and the send-id compare finds no target in it, so the record's tags decide.
 step_allow("a brief for topic colors to a lane whose step lease a bare uuid holds is allowed: no send id, the record decides",
            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_BARE_HELD, env_path=LEASE_BRIEF_PATH)
 # Passes: the step lease is held by another session, so its topic is not the target's.
@@ -219,6 +222,20 @@ step_refuse("a brief for topic colors to a lane with no lane tag, whose live ste
 step_allow("a brief for topic icons to a lane with no lane tag, whose live step lease holds topic icons, is allowed",
            role_path("lease-untagged-lane"), "Lane brief: icon-a. Topic: icons.", target=LEASE_BRIEF_UNTAGGED,
            cwd=LEASE_BRIEF_UNTAGGED_HELD, env_path=LEASE_BRIEF_PATH)
+# Refused: the lease read cannot finish, because the checkout's origin path is gone. The guard cannot tell which topic the
+# lane holds, so the brief is refused rather than judged by the tags.
+step_refuse("a brief for topic colors to a lane whose step lease cannot be read from a missing origin is refused",
+            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_UNREACHABLE,
+            carries=("could not be read from this checkout's origin",), lacks=("lease lift",), env_path=LEASE_BRIEF_PATH)
+# Refused: git gives no answer about the checkout's origin, so the guard cannot name the repo whose step leases to read. The
+# guard never reads that as "no origin": the brief is refused.
+step_refuse("a brief for topic colors to a lane, judged from a checkout that git gives no origin for, is refused",
+            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_HELD,
+            carries=("could not be read from this checkout's origin",), lacks=("lease lift",), env_path=LEASE_BRIEF_NOGIT_PATH)
+# Passes, the green control beside that refusal: a checkout with no origin remote at all is no lease's repo, so the record decides.
+step_allow("a brief for topic colors to a lane in a checkout with no origin remote is allowed: the record decides",
+           role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=PUSHNOREMOTE,
+           env_path=LEASE_BRIEF_PATH)
 
 
 # =========================================================================== a header stamp matches the clock
