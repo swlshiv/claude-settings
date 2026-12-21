@@ -199,7 +199,7 @@ step_refuse("a brief for topic colors to a desktop lane whose step lease names i
 step_allow("a brief for topic icons to a lane whose step lease holds topic icons is allowed",
            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: icons.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_HELD,
            env_path=LEASE_BRIEF_PATH)
-# Passes: a bare uuid holder names no send id, so the lease is not read for this target, and the record's tags decide.
+# Passes: a bare uuid holder names no send id. The lease is read, and the send-id compare finds no target in it, so the record's tags decide.
 step_allow("a brief for topic colors to a lane whose step lease a bare uuid holds is allowed: no send id, the record decides",
            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_BARE_HELD, env_path=LEASE_BRIEF_PATH)
 # Passes: the step lease is held by another session, so its topic is not the target's.
