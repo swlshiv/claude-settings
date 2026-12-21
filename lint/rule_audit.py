@@ -447,11 +447,16 @@ def _label_wrappers(tree):
     `def tgt_send(name, ...): add(name, ...)`, prefix `""`. A def that builds the label as `"<prefix>: " + name` has that
     prefix. A def that passes it to another such def, at any depth, has that def's prefixes too. A call to one with a
     literal label registers a case of the prefix and the label, joined.
-    A def that registers a fixed label, takes the label and registers nothing, or binds its first parameter anywhere (a normalizing wrapper reads as none: the safe side), is no wrapper."""
+    A def that registers a fixed label, takes the label and registers nothing, or binds its first parameter anywhere (a normalizing wrapper reads as none: the safe side), is no wrapper.
+    A call to the def's own name adds nothing, and the loop stops after one pass per def: a chain of k defs settles in k
+    passes, while a cycle that prefixes its label (`f` calls `g` calls `f`) would grow its prefixes without end."""
     found = {}
+    defs = [fn for fn in tree.body if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))]
     grew = True
-    while grew:
+    passes = 0
+    while grew and passes <= len(defs):
         grew = False
+        passes += 1
         for fn in tree.body:
             if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or not fn.args.args:
                 continue
@@ -459,7 +464,7 @@ def _label_wrappers(tree):
             if any(isinstance(n, ast.Name) and n.id == first and isinstance(n.ctx, ast.Store) for n in ast.walk(fn)):
                 continue
             for n in ast.walk(fn):
-                if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.args
+                if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.args and n.func.id != fn.name
                         and (n.func.id in CASE_REGISTRARS or n.func.id in found)):
                     continue
                 inner = ("",) if n.func.id in CASE_REGISTRARS else tuple(found[n.func.id])
