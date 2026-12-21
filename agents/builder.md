@@ -49,7 +49,7 @@ protected and what protects it now. Propose a fix. Wait for their grant.
 again. The ruling covers every test that expects exactly that behaviour. Find those tests in one
 pass: search, then run them. Report each test change the lane needs, with the ruling and its
 time, for the test-author to re-point red then green. A test that pins a behaviour next to the
-ruled one is class (c). Carry this 4-class list in your report.
+ruled one is class (c). Carry this 4-class list in your report. A report never gives test churn as the reason to keep an outcome.
 
 A flake is a defect report: find its cause before you widen a bound (P6 in decision `test-practices`). Report a test deletion with P9's proof; the test-author makes it.
 
