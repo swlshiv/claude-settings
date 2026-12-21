@@ -156,7 +156,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   or scope word (merge, push, delete, deploy, release, publish, always, standing, "from now on", and
   all, any or every right before repo, repos, PR, PRs, branch or branches), fenced text left out, needs one of four
   homes: a `ruling` item whose home passes, an open `page` item with its send, a `note` item `-> not-a-grant`, or an
-  open `note` item `-> once:<act>` for a one-shot approval. A once: home is barred when the message holds a standing
+  open `note` item `-> once:<act>` for a one-shot approval. A closed `page` item is none of them:
+  `grant_problem` in `hooks/feedback_guard.py` reads only open items. A once: home is barred when the message holds a standing
   word (the guard's STANDING list, such as "whenever", "going forward", "each time", "until withdrawn", "any open").
   A grant's ruling home may also be `settings.json` or `.claude/CLAUDE.md` at the repo root, if some
   branch tracks it. A plain ruling there still blocks. A lone short message counts. Risk kind: named
@@ -178,8 +179,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   in one line. Cost: the homes of one Stop (ruling, task and closed note) take, per repo, at most 3 git
   starts for a Stop whose reads all complete, however many items, plus one `git rev-parse` per distinct folder an
   absolute home names. The Stop's root reads (one per folder, up to 2) come first. A `git cat-file` reads every home on
-  `refs/heads/main` and `refs/remotes/origin/main` at once (a `step:<slug>` reads the record branch ref,
-  `override.STEP_REF`). Only the homes that miss there cost a `git for-each-ref` and a `git cat-file` over every
+  `refs/heads/main` and `refs/remotes/origin/main` at once (a `step:<slug>` reads origin's record branch ref,
+  `ruled_store.record_refs`). Only the homes that miss there cost a `git for-each-ref` and a `git cat-file` over every
   ref, shared by all misses; its time limit grows with the misses, up to `ruling_home.SLOW_BATCH_TIMEOUT_CAP`. A process keeps
   each answer a successful read gave; a failed read keeps nothing. When a repo's read fails (a timeout or a
   missing git), the Stop remembers it: each home of that repo that needs a git answer stands the check down

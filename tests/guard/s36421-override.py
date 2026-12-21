@@ -106,20 +106,28 @@ def ov_type(config, session, prompt, seconds=0, judge=None):
     return "override.grant raised: %s" % run.stderr.strip()[-120:]
 
 
-def ov_call(tool, tool_input, cwd, config, session, seconds, agent_id=None, agent_type=None,
+def ov_case(tool, tool_input, cwd, config, session, seconds, agent_id=None, agent_type=None,
             temp=None, env=None, load=None, env_path=None, transcript=None):
-    """One guard call at OV_T0 + seconds. Returns (decision, reason). `temp` is the folder the guard
-    reads as the system temp: a git write under it is a throwaway, and silent-write skips it. `env`
+    """The case of one guard call at OV_T0 + seconds, for decide(). decide() leaves the guard's stdout on it as
+    case["stdout"], for a check that reads a rewrite. `temp` is the folder the guard reads as the system temp:
+    a git write under it is a throwaway, and silent-write skips it. `env`
     adds variables to this one guard run. `load` is the machine reading a start call meets
     (LB_NORMAL when None). `env_path` is the PATH of this one guard run (None keeps the runner's).
     `transcript` is the payload's transcript_path (None sends none), for a rule that reads this session's history."""
     fixed = {"LOCAL_TIME_NOW": ov_clock(seconds)}
     fixed.update(env or {})
-    return decide({
+    return {
         "raw": None, "tool": tool, "cwd": cwd, "session": session, "env_path": env_path,
         "config": config, "agent_id": agent_id, "agent_type": agent_type, "temp": temp,
         "env": fixed, "tool_input": tool_input, "load": load, "transcript": transcript,
-    })
+    }
+
+
+def ov_call(tool, tool_input, cwd, config, session, seconds, agent_id=None, agent_type=None,
+            temp=None, env=None, load=None, env_path=None, transcript=None):
+    """One guard call at OV_T0 + seconds. Returns (decision, reason); see ov_case for the arguments."""
+    return decide(ov_case(tool, tool_input, cwd, config, session, seconds, agent_id=agent_id, agent_type=agent_type,
+                          temp=temp, env=env, load=load, env_path=env_path, transcript=transcript))
 
 
 def ov_kill(config, session, seconds, agent_id=None):
@@ -845,6 +853,10 @@ GS_SONNET = {"prompt": "Round 2 of 3. Review the diff.", "model": "sonnet", "sub
 GS_WIZARD = {"prompt": "Round 1 of 3. Start the fix.", "model": "claude-opus-5-5", "subagent_type": "wizard"}
 GS_BAD = ("roadmap/data/steps/%s.json" % GS_STEP,  # a bound record cut short: it does not parse
           '{"id": "%s", "lane": "session_%s", "status": ' % (GS_STEP, GS_LANE))
+GS_UNRELATED = ("roadmap/data/steps/broken-unrelated.json",  # a record cut short that names no lane
+                '{"id": "broken-unrelated", "status": ')
+GS_CUT = ("roadmap/data/steps/step-b.json",  # a record cut short that binds this lane, under another slug than GS_STEP
+          '{"id": "step-b", "lane": "session_%s", "status": ' % GS_LANE)
 
 
 def gs_step(step_id, lane, status="in_progress", grants=()):
@@ -922,23 +934,32 @@ def gs_lift_check():
     return True, "allowed on the lane's own grant; one step-grant line names the step"
 
 
-def gs_unread_log_check():
-    """A bound step the guard cannot parse is refused, and guard.log gets a step-grant-unread line for it."""
-    repo = gs_repo("unread-log", dict([GS_BAD]))
-    config, session = ov_config("grant-unread-log"), "gs-payload-unread-log"
-    problem = ov_want(*gs_spawn(config, session, repo, OP_REVIEWER), "deny", "agent-model-cap")
-    if problem:
-        return False, problem
-    if not [line for line in gs_log_lines(config) if "\tstep-grant-unread\t" in line]:
-        return False, "guard.log has no step-grant-unread line for the bound step"
-    return True, "refused, and the unreadable bound step is logged as step-grant-unread"
+def gs_unread_check(name, files, names):
+    """A check: an Opus spawn on the lane's step, with `files` on the ref, is refused, and guard.log gets a
+    step-grant-unread line that names each of `names`. A bound step the guard cannot parse and a step that names no
+    lane both log this way, each under the file name the guard could not read."""
+    def check():
+        repo = gs_repo(name, dict(files))
+        config, session = ov_config("grant-" + name), "gs-payload-" + name
+        problem = ov_want(*gs_spawn(config, session, repo, OP_REVIEWER), "deny", "agent-model-cap")
+        if problem:
+            return False, problem
+        unread = [line for line in gs_log_lines(config) if "\tstep-grant-unread\t" in line]
+        if not unread:
+            return False, "guard.log has no step-grant-unread line for the unreadable step"
+        unnamed = [want for want in names if not any(want in line for line in unread)]
+        if unnamed:
+            return False, "the step-grant-unread line names none of %s: %r" % (", ".join(unnamed), unread)
+        return True, "refused, and the unreadable step is logged as step-grant-unread, naming %s" % ", ".join(names)
+    return check
 
 
 def gs_cost_check():
-    """A Sonnet spawn runs no git call that names the roadmap. GIT_TRACE makes each git process write its
-    argv, and the guard's git children inherit it. A control runs first, through the guard itself: a hard
-    reset in a linked worktree makes the guard read git state, so its trace must be written. Only then
-    does an empty roadmap trace on the Sonnet spawn mean something."""
+    """A Sonnet spawn runs no git call that names the roadmap or reads a git object (`cat-file`) on it: a
+    `cat-file --batch` takes its ref on stdin, so its argv alone names no roadmap. GIT_TRACE makes each git
+    process write its argv, and the guard's git children inherit it. A control runs first, through the guard
+    itself: a hard reset in a linked worktree makes the guard read git state, so its trace must be written.
+    Only then does an empty roadmap trace on the Sonnet spawn mean something."""
     repo = gs_repo("cost", dict([gs_step(GS_STEP, GS_LANE, grants=[gs_grant(None)])]))
     config, session = ov_config("grant-cost"), "gs-payload-cost"
     control, traced = os.path.join(ROOT, "grant", "control.trace"), os.path.join(ROOT, "grant", "cost.trace")
@@ -950,10 +971,11 @@ def gs_cost_check():
                       "allow", "agent-model-cap")
     if problem:
         return False, "the Sonnet spawn: " + problem
-    named = [line for line in gs_read(traced).splitlines() if "origin/roadmap" in line or "roadmap/data" in line]
+    named = [line for line in gs_read(traced).splitlines()
+             if "origin/roadmap" in line or "roadmap/data" in line or "cat-file" in line]
     if named:
-        return False, "a git call names the roadmap on a Sonnet spawn: %s" % named[0][:120]
-    return True, "a Sonnet spawn was allowed, and no git call the guard made named the roadmap"
+        return False, "a git call reads the roadmap on a Sonnet spawn: %s" % named[0][:120]
+    return True, "a Sonnet spawn was allowed, and no git call the guard made named or read the roadmap"
 
 
 def gs_runner_id_check():
@@ -974,6 +996,29 @@ def gs_runner_id_check():
     return (not problem), (problem or "refused: the runner's own lane id did not reach the case")
 
 
+def gs_noted_step(lane):
+    """One step whose notes name this lane's id in a field other than `lane`, with a grant for every role. `lane` is the
+    bare id gs_step takes, so the record's own lane field is the one the reader binds on."""
+    body = {"id": "step-c", "title": "Step step-c", "status": "in_progress", "lane": "session_" + lane,
+            "notes": "Handed on from session_%s before the handoff." % GS_LANE, "grants": [gs_grant(None)]}
+    return "roadmap/data/steps/step-c.json", json.dumps(body, indent=2) + "\n"
+
+
+def gs_subfolder_check():
+    """A reviewer spawn run from a subfolder of the repository is allowed by a grant on the lane's step. The step is
+    read from the repository, not from the folder the spawn runs in, and the log names the step it lifted."""
+    repo = gs_repo("subfolder", dict([gs_step(GS_STEP, GS_LANE, grants=[gs_grant("reviewer")]),
+                                      ("pkg/app.py", "x = 1\n")]))
+    config, session = ov_config("grant-subfolder"), "gs-payload-subfolder"
+    problem = ov_want(*gs_spawn(config, session, os.path.join(repo, "pkg"), OP_REVIEWER), "allow", "agent-model-cap")
+    if problem:
+        return False, problem
+    lifts = [line for line in gs_log_lines(config) if "\tstep-grant\t" in line and GS_STEP in line]
+    if len(lifts) != 1:
+        return False, "guard.log wrote %r, want one step-grant line that names %s" % (lifts, GS_STEP)
+    return True, "allowed from a subfolder, on the step read from the repository"
+
+
 # Each refusal case below has a control: the same fixture with its one defect repaired, which must be allowed.
 # A control that is refused would mean the reader never ran, so the refusal case would pass for the wrong reason.
 GS_CHECKS = (
@@ -984,6 +1029,10 @@ GS_CHECKS = (
     ("step grant: control for no grant, the step with a reviewer grant is allowed",
      gs_verdict_check("ctl-no-grant", dict([gs_step(GS_STEP, GS_LANE, grants=[gs_grant("reviewer")])]),
                       OP_REVIEWER, "allow")),
+    ("step grant: a lane named in another field of a step does not lift an Opus spawn",
+     gs_verdict_check("noted-field", dict([gs_noted_step("zz9y8x")]), OP_REVIEWER, "deny")),
+    ("step grant: control for a lane named in another field, the same step with this lane's own field is allowed",
+     gs_verdict_check("ctl-noted-field", dict([gs_noted_step(GS_LANE)]), OP_REVIEWER, "allow")),
     ("step grant: a grant on another lane's step does not lift this lane's Opus spawn",
      gs_verdict_check("other-step", dict([gs_step(GS_STEP, GS_LANE),
                                           gs_step("step-b", "zz9y8x", grants=[gs_grant(None)])]),
@@ -1047,7 +1096,24 @@ GS_CHECKS = (
      gs_verdict_check("ctl-two-steps", dict([gs_step(GS_STEP, GS_LANE, grants=[gs_grant(None)])]),
                       OP_REVIEWER, "allow")),
     ("step grant: a Sonnet spawn runs no git call that names the roadmap", gs_cost_check),
-    ("step grant: an unparseable bound step is logged as step-grant-unread", gs_unread_log_check),
+    ("step grant: an unparseable bound step is logged as step-grant-unread",
+     gs_unread_check("unread-log", [GS_BAD], [GS_STEP + ".json"])),
+    ("step grant: an unparseable step that names no lane is logged as step-grant-unread, naming its file",
+     gs_unread_check("unread-unrelated", [GS_UNRELATED], ["broken-unrelated.json"])),
+    # A bound record whose status is not a string cannot be judged, so it is refused and logged; the same step with a
+    # status string and a reviewer grant is allowed (ctl-bad-json).
+    ("step grant: a bound step whose status is null is logged as step-grant-unread, and refuses an Opus spawn",
+     gs_unread_check("null-status", [gs_step(GS_STEP, GS_LANE, status=None, grants=[gs_grant("reviewer")])],
+                     [GS_STEP + ".json"])),
+    # A cut-short step that binds this lane does not refuse a valid grant beside it: the good record lifts.
+    ("step grant: a cut-short step bound to this lane lifts beside a valid grant on the lane's step",
+     gs_verdict_check("cut-beside-grant", dict([gs_step(GS_STEP, GS_LANE, grants=[gs_grant("reviewer")]), GS_CUT]),
+                      OP_REVIEWER, "allow")),
+    ("step grant: a cut-short step that names no lane does not block a valid grant beside it",
+     gs_verdict_check("unrelated-beside-grant",
+                      dict([gs_step(GS_STEP, GS_LANE, grants=[gs_grant("reviewer")]), GS_UNRELATED]),
+                      OP_REVIEWER, "allow")),
+    ("step grant: a valid grant on the lane's step is found from a subfolder of the repository", gs_subfolder_check),
     ("step grant: the runner's own lane id does not reach a case that sets none", gs_runner_id_check),
 )
 for _label, _check in GS_CHECKS:

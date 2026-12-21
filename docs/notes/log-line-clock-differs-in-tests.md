@@ -1,0 +1,1 @@
+- log-line-clock-differs-in-tests: guard_core.log_line stamps the real clock while the override grant reads the local_time clock; the two differ only in tests. Seen: 2026-12-19 x1

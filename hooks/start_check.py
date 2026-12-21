@@ -7,6 +7,7 @@ session; a start_session call cannot be checked before it, the app card, anthrop
 Modes:
 - SessionStart: At a startup, flags the session when the machine is full, and records a started session's model.
 - UserPromptSubmit: Blocks a started session's first prompt when it runs above Sonnet and no one named that model.
+- UserPromptSubmit, quiet reports: Blocks a side-session note whose every quoted report opens with the quiet mark (decision start-checks-after-call, "Quiet child reports").
 
 SessionStart, source `startup` (decision machine-load-brake). It never stops a session: its one line is SessionStart
 additionalContext, with no `continue` and no `stopReason`. The hook cannot tell a lane from an owner session, so it flags
@@ -15,7 +16,7 @@ parent_session_id alone makes no lane: triage and the batch runner carry one (de
 the readings and the decision, and tells the session what to do. A session with the tag does no work and tells its parent
 (send_message @parent) what it started in. A session without the tag (the owner's own, the coordinator, triage, the batch
 runner) goes on. A Haiku start is not flagged: the spawn guard already checked the owner's model name
-(guard.owner_names_model). In a local session it reads the load once (guard.read_load) and asks guard.load_full for the
+(owner_names_model in hooks/guard_lane_start.py, re-exported by guard.py). In a local session it reads the load once (guard.read_load) and asks guard.load_full for the
 readings over the full point. A cloud session is never load-flagged.
 
 A started session also records its own model there (the hook input's optional `model`) and its caller, in one state file
@@ -27,7 +28,7 @@ UserPromptSubmit (rule roles-sonnet-is-the-ceiling; decision agent-model-cap). T
 matched to the caller's start_session call whose trimmed `prompt` is contained in it (read from the caller's transcript;
 the host wraps the seed message, so equality never matches). When the recorded
 model is above Sonnet (Opus, Fable) the hook prints {"decision": "block", "reason": ...} unless that call named that
-model's family, or the owner's last typed turn before that call names it (guard.owner_names_family, the one reader of an
+model's family, or the owner's last typed turn before that call names it (owner_names_family in hooks/guard_lane_start.py, re-exported by guard.py; the one reader of an
 owner-typed model word). A named Sonnet does not lift an Opus run. A blocked session stays blocked: its state file is kept
 with a `blocked` mark, and each later prompt is blocked until the owner's override under the started session's id lifts
 it. A first prompt that no call matches, a caller with no transcript and a model of no known family pass and log an
@@ -63,7 +64,7 @@ LANE_AND_OWNER = (
 STATE_FOLDER = "start-check"  # under <config dir>/state: one file per started session, named for its id
 STATE_MAX_AGE = 2 * 24 * 3600  # time-pinned-ok: our own prune age for a file whose session never prompted, no outside system sets it
 LINE_ONE_MAX = 65536  # time-pinned-ok: our own read bound on a transcript's line 1, no outside system sets it
-START_TOOL_SUFFIX = "start_session"  # the tool a caller starts a session with (mcp__ccd_session__start_session)
+START_TOOL = "mcp__ccd_session__start_session"  # the tool a caller starts a session with
 START_CALLS_READ = 20  # the most start_session calls read back in a caller's transcript
 BLOCK_REASON = (
     "This session runs on %s, above Sonnet. Its caller's start_session call did not name that model, and the owner's "
@@ -187,19 +188,27 @@ def content_items(record):
     return [item for item in content if isinstance(item, dict)] if isinstance(content, list) else []
 
 
+def start_call_names():
+    """The tool names of a call that starts a session: start_session, and the start-lane mod's, whose tool_use holds the
+    same `prompt` and `model`."""
+    from shared_names import START_LANE_TOOL
+    return (START_TOOL, START_LANE_TOOL)
+
+
 def find_start_call(caller_transcript, started_id, prompt):
     """The caller's start_session tool_use item whose trimmed `prompt` is contained in `prompt` (the started session's first
     prompt, which the host wraps in its own text), or None. Read back from the end of the caller's
     transcript, at most START_CALLS_READ calls. Of calls with the same prompt, one whose result names the started id wins;
     with none such (the result is not written yet) the latest is taken."""
     import override
-    only = re.compile(re.escape(started_id.encode("utf-8")) + b"|" + START_TOOL_SUFFIX.encode("ascii"))
+    names = start_call_names()
+    only = re.compile(re.escape(started_id.encode("utf-8")) + b"|" + b"|".join(re.escape(x.encode("ascii")) for x in names))
     results, first, seen = set(), None, 0
     for record in override._records_backward(caller_transcript, only=only):
         for item in content_items(record):
             if item.get("type") == "tool_result" and started_id in json.dumps(item):
                 results.add(item.get("tool_use_id"))
-            elif item.get("type") == "tool_use" and str(item.get("name", "")).endswith(START_TOOL_SUFFIX):
+            elif item.get("type") == "tool_use" and item.get("name") in names:
                 seen += 1
                 call = item.get("input") if isinstance(item.get("input"), dict) else {}
                 said = call.get("prompt")
@@ -284,6 +293,45 @@ def first_prompt_block(payload):
     return BLOCK_REASON % (family, family)
 
 
+def quiet_note_reason(prompt) -> str:
+    """The one-line reason to drop `prompt`, or "". It is the app's side-session note, in which every quoted report opens
+    with the quiet mark (a report a blocked turn made, HOOK_BLOCK_PREFIX then the mark, counts). Anything else is left
+    alone: owner text, an unmarked report, a note of another shape (failed, stopped, waiting), a note that does not
+    parse. The app's own Linked-sessions blocks and side-sessions-event frames are not owner text. A string scan: no
+    file read, no process."""
+    import shared_names as names
+    if not isinstance(prompt, str) or names.SIDE_NOTE_TURN_END not in prompt:
+        return ""
+    reminder = re.compile(r"<system-reminder>\n(.*?)\n</system-reminder>", re.S)
+    event = re.compile(r"<%s>.*?</%s>" % (names.SIDE_SESSIONS_EVENT_NAME, names.SIDE_SESSIONS_EVENT_NAME), re.S)
+    rest = event.sub("", reminder.sub("", prompt))
+    if rest.strip():
+        return ""
+    reports = 0
+    for block in reminder.findall(prompt):
+        if block.startswith(names.SIDE_NOTE_APP_LEADS):
+            continue
+        head, lead, tail = block.partition(names.SIDE_NOTE_REPORT_LEAD)
+        # The whole block must be the app's own sentence from end to end: an extra sentence (waiting, stopped) before or
+        # after the report, or a second report, makes it a note this hook does not know, and it passes.
+        if not (lead and re.fullmatch(r'The session ".*" you started \([^)]*\)%s(?: \(branch "[^"]*"\))?\. Its Claude Code session is \S+\. '
+                % re.escape(names.SIDE_NOTE_TURN_END), head)):
+            return ""
+        quoted = tail.lstrip()
+        cut = quoted.rfind('"' + names.SIDE_NOTE_REPORT_TRAIL)
+        if not quoted.startswith('"') or cut < 1 or names.SIDE_NOTE_REPORT_LEAD in quoted:
+            return ""
+        if not re.fullmatch(names.SIDE_NOTE_TRAILER_RE, quoted[cut + 1:]):
+            return ""
+        report = quoted[1:cut].strip()
+        if report.startswith(names.HOOK_BLOCK_PREFIX):
+            report = report[len(names.HOOK_BLOCK_PREFIX):].strip()
+        if not report.startswith(names.QUIET_REPORT_MARK) or "\n" in report:
+            return ""
+        reports += 1
+    return names.QUIET_REPORT_MARK + " quiet child report, dropped (rule output-quiet-report-mark)." if reports else ""
+
+
 def main() -> int:
     try:
         if HERE not in sys.path:
@@ -295,6 +343,10 @@ def main() -> int:
             reason = first_prompt_block(payload)
             if reason:
                 print(json.dumps({"decision": "block", "reason": reason}))
+                return 0
+            quiet = quiet_note_reason(payload.get("prompt"))
+            if quiet:
+                print(json.dumps({"decision": "block", "reason": quiet, "suppressOriginalPrompt": True}))
                 return 0
             text = role_word_text(payload.get("prompt"))
             if text:

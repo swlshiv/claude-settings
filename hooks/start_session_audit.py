@@ -88,19 +88,21 @@ def proposal_input(payload, proposal_id):
     """The input of the proposal call that `proposal_id` names, read from the caller's transcript, or None when it is unread.
     A proposal's tool_use line holds no task id, only its result does, so the two pair by tool_use_id: the start_session call
     whose result names the id and whose input has no proposal_id (a start that carries proposal_id is no proposal). Read
-    backward, so a result is seen before its call, and only as far as start_check.START_CALLS_READ start_session calls."""
+    backward, so a result is seen before its call, and only as far as start_check.START_CALLS_READ start calls
+    (start_check.start_call_names)."""
     import override
     import start_check
     # The line filter is a plain substring (cheap). The whole-token test (task_ab is not found inside task_abcd) runs on
     # the result's decoded text, since JSON escapes (\n, \t, \uXXXX) would hide a token that follows such a character.
-    only = re.compile(re.escape(proposal_id.encode("utf-8")) + b"|" + start_check.START_TOOL_SUFFIX.encode("ascii"))
+    names = start_check.start_call_names()
+    only = re.compile(b"|".join(re.escape(x.encode("utf-8")) for x in (proposal_id, *names)))
     named = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(proposal_id) + r"(?![A-Za-z0-9_])")
     answered, seen = set(), 0
     for record in override._records_backward(payload.get("transcript_path"), only=only):
         for item in start_check.content_items(record):
             if item.get("type") == "tool_result" and named.search(response_text(item.get("content"))):
                 answered.add(item.get("tool_use_id"))
-            elif item.get("type") == "tool_use" and str(item.get("name", "")).endswith(start_check.START_TOOL_SUFFIX):
+            elif item.get("type") == "tool_use" and item.get("name") in names:
                 seen += 1
                 call = item.get("input")
                 if isinstance(call, dict) and "proposal_id" not in call and item.get("id") in answered:
@@ -176,7 +178,8 @@ def context_text(session, found):
 def main():
     try:
         payload = json.loads(sys.stdin.read() or "{}")
-        if not isinstance(payload, dict) or payload.get("tool_name") != "mcp__ccd_session__start_session":
+        from shared_names import START_LANE_TOOL
+        if not isinstance(payload, dict) or payload.get("tool_name") not in ("mcp__ccd_session__start_session", START_LANE_TOOL):
             return 0
         if not started(payload.get("tool_response")):
             return 0

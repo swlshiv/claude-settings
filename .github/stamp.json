@@ -4,7 +4,7 @@
   "merge": {
     "method": "merge",
     "requiredChecks": "first-proof",
-    "deadlineMinutes": 80,
+    "deadlineMinutes": 360,
     "afterMerge": ["bash merge/install_from_main.sh"],
     "deleteBranch": true,
     "readyChecks": [

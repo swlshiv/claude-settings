@@ -8,6 +8,8 @@ This repo defines how Shivam works in every repo. Its rules, hooks, skills, agen
 - A gap in how Shivam works is fixed here, whichever repo's session meets it. A gap that only one repo has belongs in that repo.
 - Make each edit, review and question here good enough for every session to copy.
 
+**A subprocess stops on a hang, not on total time.** To stop a hung one, run it with `_nowindow.run_until_hang` (`git_reads.branch_ancestry` and `branch_is_ancestor` take `hang=`). A `timeout=` is only for an outsider's or the owner's number in `hooks/limits.json`. Source: decision `hang-stop`.
+
 ## Standing grants
 
 - **Acts the cloud refuses** (owner, 2026-10-30 16:20 CDT; changed by Cockpit item 219 a,

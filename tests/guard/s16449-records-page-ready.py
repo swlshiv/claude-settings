@@ -3,7 +3,7 @@ FAMILY = "records-page-ready"
 #
 # `records-page-ready`. Marking a pull request ready is refused while its head holds a stale records page: the merge
 # tool rebuilds the page only on a draft, before the branch goes ready (decision records-index-at-merge). The rule
-# asks ready_page_state (merge/merge.py) about the head. A read that cannot run is refused unknown.
+# asks ready_page_state (merge/merge_ready_pass.py) about the head. A read that cannot run is refused unknown.
 #
 # THE FIXTURE. One bare origin with real branches, a checkout on main (the folder a case runs in), a checkout on
 # feat-stale (the no-selector form reads the folder's branch), and a repo with no stamp file (not a merge-tool repo).

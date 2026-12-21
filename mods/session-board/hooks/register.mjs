@@ -8,11 +8,13 @@ import {
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
   BRAKE_PY, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
   accountReading, readSaved, resumeMessage, isPersonPrompt,
-  cpuLines, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
+  INTERCOM_CHECK_ROW, LATER_FILTERED, intercomDue, filterRows, intercomLine, intercomList, intercomMatch, intercomNoMatch, intercomPreview, intercomText, isFresh, parseFilter, parseIntercom, readIntercom, readIntercomDraft, skipClash,
+  BRAKE_KEEPS_LINE, BRAKE_MODES, brakeSummary, cpuLimits, cpuLines, hasReset, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
 } from './lib.mjs'
 
 const PANE = 'session-board'
+const BRAKE_PANE = 'session-board-brake' // the /brake pane
 const tracker = makeTracker()
 let beat = null // the heartbeat timer
 let sid = '' // this session's id, read again on every write (a /clear changes it)
@@ -41,6 +43,12 @@ let windLine = 0 // the wind-down line the marker was set under: a crossing ends
 let windFor = '' // the id whose wind-down marker (store key brake:<id>) is known to be set
 let windClear = '' // the id whose wind-down marker is known to be absent
 let winding = false // a wind-down is being sent
+let delivering = false // an intercom message is being sent
+let brakeOpen = false // the /brake pane is open: a new reading redraws it
+let brakeDraft = null // the line editor's draft, { lines, sel }: kept in memory until Save lines, Cancel or the session's end
+let brakeNote = { lines: '', mode: '', refused: false } // the last press's answer beside the line editor and beside the mode switch; refused: the lines answer is a refusal
+let loadedAt = null // when this process first started the mod: a session open at a message's due time gets it
+const cleared = new Set() // ids a /clear left behind: a message listed under one still reaches this session
 
 export function register(on) {
   on('session.start', async ($, e, next) => {
@@ -58,6 +66,7 @@ export function register(on) {
         await $.store.delete('brake:' + e.sessionId)
         await $.store.delete('stopped:' + e.sessionId)
         await $.store.delete('resume:' + e.sessionId)
+        await $.store.delete('intercom-draft:' + e.sessionId)
       }
       if (e.reason === 'clear' || e.reason === 'resume') {
         // The process goes on under a new id and no session.start fires. The heartbeat keeps
@@ -65,13 +74,17 @@ export function register(on) {
         // answers the old one: write nothing for it.
         staleId = e.sessionId
         if (isSessionId(e.sessionId)) retired.add(e.sessionId)
+        if (e.reason === 'clear' && isSessionId(e.sessionId)) cleared.add(e.sessionId)
         // A resume puts another conversation in this process: its own count, read once its id binds.
         // A /clear goes on with the same work: the count carries to the new id.
-        if (e.reason === 'resume') { started = 0; startedLoad = true }
+        // Another conversation is not the one a message was listed for, so the cleared ids no longer lead to it.
+        if (e.reason === 'resume') { started = 0; startedLoad = true; cleared.clear() }
         startedFor = ''
         startedOwner = ''
         lastDetail = ''
         tracker.reset()
+        // A /clear is activity: without a time the new session reads active unknown until its first turn.
+        if (e.reason === 'clear') tracker.touch(await clockAt($))
         await setRepo($)
         $.clock.after(1500, () => { void (async () => { await refreshGit($); await tick($) })() })
       } else {
@@ -87,7 +100,8 @@ export function register(on) {
     const result = await next(e)
     if (!e.agentId) {
       gen++
-      tracker.turnStart()
+      tracker.turnStart() // working first: the clock read below can wait, and a beat in between must not write waiting
+      tracker.touch(await clockAt($))
       // All run on their own; the hook waits at most GRACE_MS.
       await soon($, Promise.all([loadReadings($), flush($, false)]))
     }
@@ -108,7 +122,7 @@ export function register(on) {
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     try {
-      if (!e.agentId) tracker.turnComplete(e)
+      if (!e.agentId) { tracker.turnComplete(e); tracker.touch(await clockAt($)) }
       await soon($, refreshAll($, !e.agentId))
     } catch (err) { note($, 'turn end failed: ' + (err && err.message)) }
     return result
@@ -178,6 +192,7 @@ export function register(on) {
   on('session.measure', async ($, e, next) => {
     try { const r = brakeReading(e.rateLimits); usage = r.level; usageWindows = r.windows } catch { usage = null; usageWindows = [] }
     await soon($, Promise.all([readLines($), saveReading($, usageWindows)]))
+    if (brakeOpen) $.ui.invalidate('ui.render')
     const result = await next(e)
     try { await soon($, windDown($)) } catch (err) { note($, 'wind-down failed: ' + (err && err.message)) }
     return result
@@ -256,6 +271,7 @@ export function register(on) {
       const given = word === 'usage' ? rest : args
       if (!given) {
         if (!usageWindows.length) await readLines($) // no reading has read the saved lines yet
+        if (!args) await openBrakePane($)
         const usageText = brakeText(await $.clock.now())
         return { text: args ? usageText : usageText + '\n\n' + await loadText($) }
       }
@@ -275,8 +291,7 @@ export function register(on) {
           : ['Save one line with a word and a number:', '/brake usage <word> <n>', `Words: ${words}.`, 'Or save five ascending numbers from 1 to 100:', `/brake usage ${BRAKE_DEFAULT_LINES.join(' ')}`]
         return { text: ['brake: nothing saved.', ...why, '', brakeText(await $.clock.now())].join('\n') }
       }
-      await $.store.set(BRAKE_LEVELS_KEY, { levels: lines, at: await $.clock.now() })
-      await readLines($)
+      await linesSave($, lines)
       return { text: 'Brake lines saved.\n\n' + brakeText(await $.clock.now()) }
     } catch (err) {
       return { text: 'brake: failed, nothing saved: ' + clean(err && err.message, 100) }
@@ -292,15 +307,33 @@ export function register(on) {
     }
   })
 
+  // /intercom: one typed message for every other local session. A draft shows who gets it and the words; only /intercom
+  // confirm, typed in an attended session, writes the message (intercom:<msgId>, or intercomf:<msgId> when it has a filter). Nothing is sent from here: each session's own
+  // beat reads the message and prompts itself (deliverIntercom). The origin check and the attended flag do not prove that a
+  // person typed the command, as for /brake.
+  on('command.run', { command: 'intercom' }, async ($, e) => {
+    try {
+      return { text: await intercomCommand($, e) }
+    } catch (err) {
+      return { text: intercomText(['The command failed.', 'Error: ' + clean(err && err.message, 53)]) }
+    }
+  })
+
   // The pane closed: stop refreshing the board on the heartbeat.
   on('ui.close', async ($, e, next) => {
     if (e && e.id === PANE) watching = false
+    if (e && e.id === BRAKE_PANE) brakeOpen = false
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     return paneTree($, e, Box, Text, Button)
+  })
+
+  on('ui.render', { component: 'Pane', requestId: BRAKE_PANE }, async ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    return brakePaneTree($, e.surface, Box, Text, Button)
   })
 }
 
@@ -340,9 +373,10 @@ async function windDown($) {
 
 // The lines in force, read from the store at each reading: one bounded store read, no process, no timer. A value that is
 // missing, bad or out of order, or a read that fails, gives the defaults, so the brake never turns off.
-async function readLines($) {
+// With strict set, a failed read throws instead: a pane press must never build or save lines from the defaults it fell back to.
+async function readLines($, strict = false) {
   let raw = null
-  try { raw = await bounded($, $.store.get(BRAKE_LEVELS_KEY)) } catch { raw = null }
+  try { raw = await bounded($, $.store.get(BRAKE_LEVELS_KEY)) } catch (err) { if (strict) throw err }
   const { lines, custom } = brakeLines(raw)
   brake = { lines, custom, rows: brakeRows(lines) }
 }
@@ -420,6 +454,189 @@ async function requestResume($, ids) {
   } catch (err) { note($, 'resume request not saved: ' + (err && err.message)) }
 }
 
+// The host's clock, or null when it fails: a turn event must not break on it, and the entry then keeps its last activity time.
+async function clockAt($) {
+  try { return await $.clock.now() } catch { return null }
+}
+
+// The host's clock offset from UTC in minutes, at `now`.
+const clockOffset = now => -new Date(now).getTimezoneOffset()
+
+// The sessions a message would reach now: fresh entries but this session's own, by repo name.
+async function intercomRecipients($, id, now) {
+  const { entries } = await readEntries($)
+  return [...entries]
+    .filter(([k, en]) => k !== id && isFresh(en, now))
+    .map(([k, en]) => ({ id: k, repo: en.repo || k.slice(0, 8), branch: en.branch, state: en.state, act: en.act }))
+    .sort((a, b) => (a.repo < b.repo ? -1 : a.repo > b.repo ? 1 : a.id < b.id ? -1 : 1))
+}
+
+// The recipients of a draft: every one for no filter, else those the filter keeps. `refuse` is set when the filter cannot run:
+// it no longer parses, a skip id names two sessions, or it keeps none.
+async function intercomTargets($, id, now, filter) {
+  const all = await intercomRecipients($, id, now)
+  if (!filter) return { to: all }
+  const f = parseFilter(filter)
+  if (!f.ok) return { to: [], refuse: ['Nothing was saved.', ...f.why] }
+  const clash = skipClash(f, all, now)
+  if (clash.length) return { to: [], refuse: ['Nothing was saved.', ...clash] }
+  const m = intercomMatch(f, all, now)
+  const rows = filterRows(f, all)
+  return { to: m.kept, rows, dropped: m.dropped, noAct: m.noAct, missing: m.missing, refuse: m.kept.length ? null : intercomNoMatch(rows, m.dropped, m.noAct, false, m.missing).split('\n') }
+}
+
+// A filtered message lives under intercomf: with its acks under ackf:, keys a mod from before filters never scans: it reads only
+// intercom: and ack:, and would delete or send a filtered message to every session.
+const icKey = (filtered, msgId) => (filtered ? 'intercomf:' : 'intercom:') + msgId
+const isIcKey = k => k.startsWith('intercom:') || k.startsWith('intercomf:')
+const icParts = k => (k.startsWith('intercomf:') ? { id: k.slice(10), ack: 'ackf:' } : { id: k.slice(9), ack: 'ack:' })
+
+const ownName = (now, id) => tracker.entry(now).repo || 'session ' + id.slice(0, 8)
+
+// /intercom: no args lists the messages; a person's words write a draft; confirm turns the draft into the message; cancel drops it.
+// Reading is open to any origin. Every write needs the person's origin, and the confirm also an attended session.
+async function intercomCommand($, e) {
+  const args = String(e.args ?? '').trim()
+  const id = await ident($)
+  const now = await $.clock.now()
+  const offset = clockOffset(now)
+  if (!args) return await intercomShow($, now, offset)
+  if (!isUserOrigin(e.origin)) return intercomText(['Ignored. Only a person typing it can write a message.', 'Nothing was saved.'])
+  if (!isSessionId(id)) return intercomText(['Nothing was saved.', 'This session has no usable id.'])
+  const draftKey = 'intercom-draft:' + id
+  const word = args.toLowerCase()
+  if (word === 'cancel') {
+    const draft = readIntercomDraft(await bounded($, $.store.get(draftKey)))
+    if (!draft) return intercomText(['There is no draft to drop.'])
+    await bounded($, $.store.delete(draftKey))
+    return intercomText(['Draft dropped.'])
+  }
+  if (word === 'confirm') {
+    const { cloud, attended } = await attendance($)
+    if (cloud) return intercomText(['Nothing was saved.', 'This is a cloud session. It reaches no local session.'])
+    if (attended !== '1') return intercomText(['Nothing was saved.', attended === '0' ? 'Nobody is at this session.' : 'Could not tell if anyone is at this session.', 'The draft stays.'])
+    const draft = readIntercomDraft(await bounded($, $.store.get(draftKey)))
+    if (!draft) return intercomText(['Nothing was saved.', 'There is no draft to confirm.', '', 'To write one, type:', '/intercom <text>'])
+    const { to, refuse } = await intercomTargets($, id, now, draft.filter)
+    if (refuse) return intercomText([...refuse, '', 'The draft stays.', '', 'To drop it, type:', '/intercom cancel'])
+    const msgId = now.toString(36) + '-' + id.slice(0, 8)
+    // The draft goes first, so a confirm never leaves both a draft and a message. A throw may still follow a write that landed:
+    // read the key back before saying nothing was saved.
+    await bounded($, $.store.delete(draftKey))
+    let warn = ''
+    const msgKey = icKey(!!draft.filter, msgId)
+    try {
+      await bounded($, $.store.set(msgKey, { v: draft.filter ? 2 : 1, from: id, fromName: ownName(now, id), at: now, due: draft.due, action: draft.action, text: draft.text, filter: draft.filter, recipients: to.map(r => r.id) }))
+    } catch (err) {
+      let saved = null
+      let unknown = false
+      try { saved = await bounded($, $.store.get(msgKey)) } catch { unknown = true }
+      if (unknown) return intercomText(['Could not tell if it was saved.', 'The draft is gone.', 'If it is not listed, write it again.', '', 'To check, type:', '/intercom'])
+      if (!saved) return intercomText(['The write failed. Nothing was saved.', 'Error: ' + clean(err && err.message, 53), 'The draft is gone. Write it again.'])
+      warn = 'The write reported an error, but the message was saved.'
+    }
+    return intercomText([
+      'Intercom saved.',
+      to.length ? (draft.filter ? `${to.length} session${to.length === 1 ? ' matches' : 's match'}.` : `${to.length} session${to.length === 1 ? ' is' : 's are'} open now.`) : 'No other session is open now.',
+      ...(draft.filter ? (draft.due > now ? [LATER_FILTERED] : []) : draft.due > now ? ['Sessions open at the due time also get it.'] : to.length ? [] : ['Nobody will get it.']),
+      `Due ${intercomDue(draft.due, now, offset)}.`,
+      ...(warn ? [warn] : []),
+      ...(to.length || (draft.due > now && !draft.filter) ? [INTERCOM_CHECK_ROW] : []),
+      'It reaches local sessions only.',
+      '',
+      'To see each session, type:',
+      '/intercom',
+    ])
+  }
+  const parsed = parseIntercom(args, now, offset)
+  if (!parsed.ok) return intercomText(['Nothing was saved.', ...parsed.why])
+  // A filtered draft is version 2, so a reader from before filters ignores it rather than sending it to every session.
+  const draft = { v: parsed.filter ? 2 : 1, at: now, due: parsed.due, action: parsed.action, text: parsed.text, filter: parsed.filter }
+  const { to, rows, dropped, noAct, missing, refuse } = await intercomTargets($, id, now, parsed.filter)
+  if (refuse) return intercomText(refuse)
+  await bounded($, $.store.set(draftKey, draft))
+  return intercomPreview(draft, { from: ownName(now, id), to, rows, dropped, noAct, missing }, offset)
+}
+
+// Each message with the state of each listed session, newest first.
+async function intercomShow($, now, offset) {
+  const all = new Set((await bounded($, $.store.keys())).filter(k => typeof k === 'string'))
+  const items = []
+  for (const k of [...all].filter(isIcKey).slice(-MAX_KEYS)) {
+    const msg = readIntercom(await bounded($, $.store.get(k)))
+    if (!msg) continue
+    // A session reached by its load time is on no list, but its ack names it.
+    const { id: mid, ack } = icParts(k)
+    const prefix = `${ack}${mid}:`
+    const extra = [...all].filter(a => a.startsWith(prefix)).map(a => a.slice(prefix.length)).filter(r => !msg.recipients.includes(r))
+    msg.recipients = [...msg.recipients, ...extra]
+    const acks = new Map()
+    for (const r of msg.recipients) if (all.has(prefix + r)) acks.set(r, await bounded($, $.store.get(prefix + r)))
+    items.push({ msg, acks })
+  }
+  items.sort((a, b) => b.msg.at - a.msg.at)
+  const info = new Map()
+  for (const r of new Set(items.flatMap(i => i.msg.recipients))) {
+    if (!all.has('sess:' + r)) continue
+    const en = readEntry(await bounded($, $.store.get('sess:' + r)))
+    if (en) info.set(r, { repo: en.repo || r.slice(0, 8), branch: en.branch, state: en.state, act: en.act })
+  }
+  return intercomList(items, r => info.get(r) ?? null, now, offset)
+}
+
+// On each beat: a due message that lists this session goes to it as one prompt. The ack is written first, so a beat that finds
+// it, a failed ack write, or a crash after the submit never sends the message a second time. 'queued' means the host took
+// the prompt; the mod cannot see more. A session at or over the wind-down line, or stopped, waits and sends nothing.
+// One store.keys and one get per message key; the ack keys come from that same key list.
+async function deliverIntercom($) {
+  if (delivering) return
+  delivering = true
+  try {
+    const id = await ident($)
+    if (ended || !isSessionId(id) || id === staleId) return
+    const keys = (await bounded($, $.store.keys())).filter(k => typeof k === 'string')
+    const msgKeys = keys.filter(isIcKey).slice(-MAX_KEYS)
+    if (!msgKeys.length) return
+    const have = new Set(keys)
+    const now = await $.clock.now()
+    const due = []
+    for (const k of msgKeys) {
+      let msg = null
+      try { msg = readIntercom(await bounded($, $.store.get(k))) } catch { /* one bad key waits for the next beat */ }
+      if (!msg || now < msg.due) continue
+      if (msg.from === id || retired.has(msg.from)) continue
+      // A listed session, or one whose mod loaded by the due time. A /clear keeps the process, so it keeps both. An ack under an
+      // id this process left behind means the message already came, so the new id gets none.
+      const { id: mid, ack: ackPrefix } = icParts(k)
+      const took = [...retired].some(r => have.has(`${ackPrefix}${mid}:${r}`))
+      // A filtered message reaches only its frozen list: a session the filter never saw is not one it chose.
+      const listed = msg.recipients.find(r => r === id || cleared.has(r)) ?? (!msg.filter && loadedAt !== null && loadedAt <= msg.due && !took ? id : null)
+      if (listed && !have.has(`${ackPrefix}${mid}:${listed}`)) due.push({ ack: `${ackPrefix}${mid}:${listed}`, msg })
+    }
+    if (!due.length || have.has('stopped:' + id)) return
+    await readLines($) // the saved lines, as resume reads them
+    const { level } = brakeLevelAt(usageWindows, now)
+    if (level !== null && level >= brakeWindDown(brake.rows)) return
+    due.sort((a, b) => a.msg.due - b.msg.due)
+    for (const { ack, msg } of due) {
+      if (ended) return
+      try { await bounded($, $.store.set(ack, { state: 'sending', at: now })) } catch (err) { note($, 'intercom not claimed: ' + (err && err.message)); continue }
+      const line = intercomLine(msg, now, clockOffset(now))
+      let state = 'queued'
+      try {
+        if (msg.action === 'wind down') {
+          if (!(await safeStop($, '', false, line)).startsWith(SAFE_STOP_SENT)) state = 'refused'
+        } else {
+          const sent = await $.prompt.submit({ text: line })
+          if (sent && sent.drop) state = 'refused'
+        }
+      } catch { state = 'refused' }
+      try { await bounded($, $.store.set(ack, { state, at: now })) } catch (err) { note($, 'intercom ack not written: ' + (err && err.message)) }
+      if (msg.action === 'wind down') return // the session is stopped now: the rest wait
+    }
+  } catch (err) { note($, 'intercom failed: ' + (err && err.message)) } finally { delivering = false }
+}
+
 // The stop mark (stopped:<id>) the board reads. A new stop drops an older resume request.
 async function markStopped($, id) {
   try {
@@ -456,50 +673,67 @@ async function boardMarks($, rows, now) {
 
 const brakeText = now => brakeReadout(usageWindows, now, brake.lines, brake.custom)
 
-// The load brake's mode in force, its end, and the CPU lines it gives: two file reads, no process.
-async function loadText($) {
-  if ((await $.env.get('CLAUDE_CODE_REMOTE')) === 'true') return 'Load brake: normal (a cloud session always reads normal).'
+// The mode file and hooks/limits.json, read once each: two file reads, no process. limits is '' where no CPU row applies.
+async function loadState($) {
   const { config, hooks, win } = await configFolder($)
-  if (!config) return 'Load brake: taken as normal. No config folder was found, so no mode file was read.'
+  if (!config) return { config, mode: 'normal', until: null, limits: '' }
   let file = ''
   try { file = await bounded($, $.fs.read(modeFile(config, win))) } catch { /* no file reads normal */ }
   const { mode, until } = modeInForce(file, await $.clock.now())
-  let cpu = ''
-  try { if (!win) cpu = cpuLines(await bounded($, $.fs.read(hooks + '/limits.json')), mode) } catch { /* the mode alone */ }
-  return `Load brake: ${mode}${until ? `, until ${shortTime(until)}` : ''}.${cpu}`
+  let limits = ''
+  try { if (!win) limits = await bounded($, $.fs.read(hooks + '/limits.json')) } catch { /* the mode alone */ }
+  return { config, mode, until, limits }
+}
+
+// The load brake's mode in force, its end, and the CPU lines it gives.
+async function loadText($) {
+  if ((await $.env.get('CLAUDE_CODE_REMOTE')) === 'true') return 'Load brake: normal (a cloud session always reads normal).'
+  const { config, mode, until, limits } = await loadState($)
+  if (!config) return 'Load brake: taken as normal. No config folder was found, so no mode file was read.'
+  return `Load brake: ${mode}${until ? `, until ${shortTime(until)}` : ''}.${cpuLines(limits, mode)}`
 }
 
 const modeFile = (config, win) => [config, 'state', 'brake-mode.json'].join(win ? '\\' : '/')
 
 // The mode file, written by the mod itself, only in a session the hook env marks as attended. The attended flag is in the
 // hook env (`claude -p` has "0"); $.env.get does not hold it. An unread flag refuses and names the typed line. The flag
-// does not prove that a person typed the command.
-async function writeMode($, want) {
+// does not prove that a person typed the command. { wrote, text }: text is the refusal, or the mode now in force.
+async function tryWriteMode($, want) {
   const typed = `Type brake ${want.said} instead.`
-  let env = null
-  try { env = await bounded($, $.process.hookEnv()) } catch { /* unknown: refused below */ }
-  if (env?.CLAUDE_CODE_REMOTE === 'true' || (await $.env.get('CLAUDE_CODE_REMOTE')) === 'true') return 'Load brake: this is a cloud session, which always reads normal. Nothing was written.'
-  const attended = env?.CLAUDE_CODE_SESSION_ATTENDED
-  if (attended !== '1') return `Load brake: nothing written. ${attended === '0' ? 'This session is not attended.' : 'Could not confirm that this session is attended.'} ${typed}`
+  const { cloud, attended } = await attendance($)
+  if (cloud) return { wrote: false, text: 'Load brake: this is a cloud session, which always reads normal. Nothing was written.' }
+  if (attended !== '1') return { wrote: false, text: `Load brake: nothing written. ${attended === '0' ? 'This session is not attended.' : 'Could not confirm that this session is attended.'} ${typed}` }
   const { config, win } = await configFolder($)
-  if (!config) return `Load brake: nothing written. No config folder was found. ${typed}`
+  if (!config) return { wrote: false, text: `Load brake: nothing written. No config folder was found. ${typed}` }
   const now = await $.clock.now()
   const id = await ident($)
   const until = want.ms ? new Date(now + want.ms).toISOString() : null
   await $.fs.write(modeFile(config, win), JSON.stringify({ mode: want.mode, until, id: isSessionId(id) ? id : null, at: new Date(now).toISOString() }))
-  return await loadText($)
+  return { wrote: true, text: await loadText($) }
+}
+const writeMode = async ($, want) => (await tryWriteMode($, want)).text
+
+// Whether this is a cloud session, and the hook env's attended flag ('1', '0', or undefined when the env is unread).
+async function attendance($) {
+  let env = null
+  try { env = await bounded($, $.process.hookEnv()) } catch { /* unknown: the caller refuses */ }
+  const cloud = env?.CLAUDE_CODE_REMOTE === 'true' || (await $.env.get('CLAUDE_CODE_REMOTE')) === 'true'
+  return { cloud, attended: env?.CLAUDE_CODE_SESSION_ATTENDED }
 }
 
 async function startUp($) {
+  if (loadedAt === null) loadedAt = await $.clock.now()
   tracker.reset()
   staleId = ''
   ended = false
   retired.clear()
+  cleared.clear()
   startedLoad = true // bindStarted keeps the count for the same id and drops it for another
   lastDetail = ''
   await $.command.register({ name: 'board', description: 'Show every session on this machine: state, update-ready, agents', argumentHint: '[text]' })
   await $.command.register({ name: 'brake', description: 'Show both brakes, set the usage lines, or switch the load brake', argumentHint: '[usage [<word> <n> | a b c d e]] | [load [light|turbo|normal] [8h|30m]]' })
   await $.command.register({ name: 'safe-stop', description: 'Reach a stopping point and write this session\'s handoff', argumentHint: '[plan]' })
+  await $.command.register({ name: 'intercom', description: 'Tell every other local session something, now or at a time', argumentHint: '[at 7am | in 30m] [to repo:a,waiting,active:30m,skip:a3f1] [wind down] <text> | confirm | cancel' })
   await setRepo($)
   if (beat) beat.cancel()
   beat = $.clock.every(HEARTBEAT_MS, () => { void tick($) })
@@ -577,6 +811,7 @@ async function tick($) {
     }
     await loadReadings($)
     await resume($)
+    await deliverIntercom($)
   } catch { /* the next beat tries again */ }
 }
 
@@ -681,13 +916,36 @@ async function readEntries($) {
       if (at === null || now - at > GC_MS) oldStarts.push(k.slice(8))
     } catch { /* one bad key waits for the next sweep */ }
   }))
-  return { entries, old, oldStarts, total: keys.length, read: newest.length }
+  const live = new Set(keys.map(k => k.slice(5)).filter(i => !old.includes(i)))
+  return { entries, old, oldStarts, deadKeys: await deadIntercom($, all, now, live), total: keys.length, read: newest.length }
+}
+
+// The keys of intercom messages that are a day past their later of sent and due time and have nothing left to send (every listed
+// session has acked, or has no session entry left), their acks, and acks whose message is gone. A day alone drops no message.
+async function deadIntercom($, all, now, live) {
+  const msgKeys = all.filter(k => typeof k === 'string' && isIcKey(k))
+  const have = new Set(msgKeys)
+  const dead = all.filter(k => typeof k === 'string' && /^ackf?:/.test(k) && !have.has((k.startsWith('ackf:') ? 'intercomf:' : 'intercom:') + k.split(':')[1]))
+  await Promise.all(msgKeys.slice(-MAX_KEYS).map(async k => {
+    try {
+      const msg = readIntercom(await $.store.get(k))
+      if (msg && now - Math.max(msg.at, msg.due) <= GC_MS) return
+      const { id: mid, ack } = icParts(k)
+      if (msg && !msg.recipients.every(id => !live.has(id) || all.includes(`${ack}${mid}:${id}`))) return
+      dead.push(k, ...all.filter(a => typeof a === 'string' && a.startsWith(`${ack}${mid}:`)))
+    } catch { /* one bad key waits for the next sweep */ }
+  }))
+  return dead
 }
 
 // Removes the records of sessions a day past their last beat, except a session that
 // `claude agents` lists as live. live: a Set of ids, or null when that list is unknown: then
 // nothing is removed. Removing this session's own detail makes the next beat write it again.
-async function sweep($, old, live, oldStarts = []) {
+async function sweep($, old, live, oldStarts = [], deadKeys = []) {
+  // Intercom messages belong to no live session, so they go whether or not the live list is known.
+  for (const k of deadKeys) {
+    try { await $.store.delete(k) } catch { /* the next sweep tries again */ }
+  }
   if (!live) return
   for (const id of old) {
     if (live.has(id)) continue
@@ -696,6 +954,7 @@ async function sweep($, old, live, oldStarts = []) {
       await $.store.delete('detail:' + id)
       await $.store.delete('stopped:' + id)
       await $.store.delete('resume:' + id)
+      await $.store.delete('intercom-draft:' + id)
       if (id === sid) lastDetail = ''
       else if (sid) await $.store.delete('started:' + id) // this session's own count stays while it lives; an unknown own id deletes none
     } catch { /* the next sweep tries again */ }
@@ -709,7 +968,7 @@ async function sweep($, old, live, oldStarts = []) {
 async function sweepAll($) {
   // The own id first: the sweep keeps this session's start record and must know which one it is.
   const [agents, store] = await Promise.all([readAgents($), readEntries($), ident($)])
-  await sweep($, store.old, agents.ok ? new Set(agents.rows.map(r => r.id)) : null, store.oldStarts)
+  await sweep($, store.old, agents.ok ? new Set(agents.rows.map(r => r.id)) : null, store.oldStarts, store.deadKeys)
 }
 
 // One process call to `claude agents --json`. Never fatal: the note says what is missing.
@@ -733,7 +992,7 @@ async function loadBoard($) {
   const rows = mergeRows(agents.rows, store.entries, now)
   const marks = await boardMarks($, rows, now)
   board = { rows, ...marks, band: bandText(rows), note: agents.note, now, hidden: store.total - store.read }
-  await sweep($, store.old, agents.ok ? new Set(agents.rows.map(r => r.id)) : null, store.oldStarts)
+  await sweep($, store.old, agents.ok ? new Set(agents.rows.map(r => r.id)) : null, store.oldStarts, store.deadKeys)
   if (view.id) await loadDetail($, view.id, rows)
 }
 
@@ -785,6 +1044,190 @@ function paneTree($, e, Box, Text, Button) {
     flexDirection: 'column',
     children: [line(board.band), line(headerText(cols), true), ...rows, ...more, ...(board.note ? [line(board.note, true)] : []), line('Press a number or a row to open one session.', true), ...resumeAll, refresh],
   })
+}
+
+// ---- The /brake pane (decision usage-brake, "Saved lines"; decision machine-load-brake, "Modes"). A press calls the functions the
+// typed /brake calls: linesSave for the lines and tryWriteMode for the mode, so each check the command has applies to a press.
+
+// Saves five ascending lines to the store key every session reads, then reads them back. false, saving nothing, for any other list.
+async function linesSave($, lines) {
+  const ok = parseLines(lines)
+  if (!ok) return false
+  await $.store.set(BRAKE_LEVELS_KEY, { levels: ok, at: await $.clock.now() })
+  await readLines($)
+  return true
+}
+
+// Bare /brake: the pane opens beside the text reply. A host with no pane (claude -p) opens nothing and the reply stands alone.
+async function openBrakePane($) {
+  try {
+    const opened = await $.ui.open({ id: BRAKE_PANE, title: 'Brake' })
+    brakeOpen = !!(opened && opened.isPlaced) // a host that places no pane never sends its close
+    $.ui.invalidate('ui.render')
+  } catch (err) { brakeOpen = false; note($, 'brake pane not opened: ' + (err && err.message)) }
+}
+
+// What a press's work returns: text (an answer, '' for none), refusal(text) (an answer the pane draws as an error), or KEEP
+// (a stale press that did nothing leaves the last answer as it was).
+const KEEP = Symbol('keep')
+const refusal = text => ({ refused: text })
+
+// Each press ends in a redraw. A press never throws: a failure is its answer beside the control.
+async function brakePress($, field, work) {
+  try {
+    const r = await work()
+    if (r !== KEEP) {
+      const refused = !!r && typeof r === 'object'
+      brakeNote[field] = (refused ? r.refused : r) || ''
+      if (field === 'lines') brakeNote.refused = refused
+    }
+  } catch (err) {
+    brakeNote[field] = 'Not done: ' + clean(err && err.message, 100)
+    if (field === 'lines') brakeNote.refused = true
+  }
+  $.ui.invalidate('ui.render')
+}
+
+// The failure a press shows when the saved lines cannot be read: a draft built from the defaults could save them over the person's lines.
+const unreadable = err => refusal(`Nothing saved. The saved lines could not be read (${clean(err && err.message, 60)}).`)
+
+const openLine = ($, i) => brakePress($, 'lines', async () => {
+  if (!brakeDraft) {
+    try { await readLines($, true) } catch (err) { return unreadable(err) } // the draft starts from the lines in force, read now
+    brakeDraft = { lines: brake.lines.slice(), sel: i }
+  } else brakeDraft.sel = i
+})
+
+// One percent per press. A move that breaks the order, or leaves 1 to 100, changes nothing and says which line stops it.
+const stepLine = ($, i, dir) => brakePress($, 'lines', async () => {
+  if (!brakeDraft) return KEEP
+  const d = brakeDraft.lines
+  const n = d[i] + dir
+  if (i > 0 ? n <= d[i - 1] : n < 1) return refusal(`Not moved. This line must stay ${i > 0 ? `above ${d[i - 1]}, the ${BRAKE_LEVELS[i - 1].word} line` : 'at 1 or more'}.`)
+  if (i < d.length - 1 ? n >= d[i + 1] : n > 100) return refusal(`Not moved. This line must stay ${i < d.length - 1 ? `below ${d[i + 1]}, the ${BRAKE_LEVELS[i + 1].word} line` : 'at 100 or less'}.`)
+  d[i] = n
+  return ''
+})
+
+// pick is read inside the press, so a press from a tree drawn before the draft closed (or before the lines were reset) finds
+// nothing to save, writes nothing and keeps the last answer.
+const saveLines = ($, pick) => brakePress($, 'lines', async () => {
+  const lines = pick()
+  if (!lines) return KEEP
+  try { await readLines($, true) } catch (err) { return unreadable(err) }
+  if (!(await linesSave($, lines))) return refusal('Not saved. The lines must be five ascending numbers from 1 to 100.')
+  brakeDraft = null
+  return 'Saved. The lines reach every session on this machine at its next reading.'
+})
+
+const cancelLines = $ => brakePress($, 'lines', async () => {
+  if (!brakeDraft) return KEEP
+  brakeDraft = null
+  return ''
+})
+
+const pressMode = ($, mode) => brakePress($, 'mode', async () => {
+  const r = await tryWriteMode($, parseLoad(mode))
+  return r.wrote ? '' : refusal(r.text)
+})
+
+// The pane's tree: the usage bar for each window, the five lines and their editor, the status lines, then the load brake's switch.
+async function brakePaneTree($, surface, Box, Text, Button) {
+  const now = await $.clock.now()
+  if (!usageWindows.length) await readLines($)
+  const box = (p, ...kids) => Box({ ...p, children: kids.flat().filter(Boolean) })
+  const text = (s, o) => Text({ ...o, children: s })
+  const lines = brakeDraft ? brakeDraft.lines : brake.lines
+  const { level } = brakeLevelAt(usageWindows, now)
+  const colourAt = pct => (pct >= lines[3] ? 'error' : pct >= lines[0] ? 'warning' : 'success')
+
+  // Six zones, each a whole-percent width from one line to the next; the gap between zones is the tick. A zone fills up to the level.
+  // The terminal draws promptBorder near the fill colours, so its empty track is subtle.
+  const track = surface === 'terminal' ? 'subtle' : 'promptBorder'
+  const bar = (pct, colour) => {
+    const edges = [0, ...lines.map(Math.round), 100]
+    return box({ gap: 'xs', width: '100%' }, edges.slice(1).map((b, i) => {
+      const a = edges[i]
+      const w = b - a
+      const fill = pct === null || w <= 0 ? 0 : Math.max(0, Math.min(100, Math.round(((pct - a) / w) * 100)))
+      return box({ width: w + '%', height: 1, backgroundColor: track }, fill ? box({ width: fill + '%', height: 1, backgroundColor: colour }) : null)
+    }))
+  }
+
+  const usage = [text('Usage brake', { bold: true })]
+  if (!usageWindows.length) {
+    usage.push(bar(null), text('No reading yet', { bold: true, dimColor: true }), text('With no reading, the brake refuses no call.', { dimColor: true }))
+  } else {
+    let told = false // two windows at one percent: only the first says it sets the level
+    for (const w of usageWindows) {
+      const ms = typeof w.resetsAt === 'string' ? Date.parse(w.resetsAt) : NaN
+      const reset = hasReset(w, now)
+      const sets = !told && !reset && usageWindows.filter(x => !hasReset(x, now)).length > 1 && w.percentUsed === level
+      if (sets) told = true
+      const kind = String(w.kind).replace('_', '-')
+      usage.push(
+        text(`${kind[0].toUpperCase()}${kind.slice(1)} window${reset ? '' : `: ${Number(w.percentUsed.toFixed(1))}% used`}${sets ? ' (this one sets the level)' : ''}`),
+        ...(Number.isFinite(ms) ? [text(`Resets ${shortTime(ms)}`, { dimColor: true })] : []),
+        reset ? bar(null) : bar(w.percentUsed, colourAt(w.percentUsed)),
+        reset ? text('That window has reset, so it sets no level.', { dimColor: true }) : null,
+      )
+    }
+  }
+  // The head, the top crossed line with its effects, and the Next line take full weight; the lines under the top one dim.
+  const summary = brakeSummary(level, brake.lines)
+  const crossed = brakeRows(brake.lines).filter(r => level !== null && level >= r.at)
+  const top = crossed.length ? crossed[crossed.length - 1] : null
+  const status = summary.map((s, i) => {
+    const last = i === summary.length - 1
+    const dim = !!top && i >= 2 + top.effects.length && !last && s !== BRAKE_KEEPS_LINE
+    // The pane adds what the text read-out leaves out: at the last line only the typed override lifts the brake.
+    const shown = top && last && s.startsWith('Next: none') ? s.replace(/\.$/, ', and only your typed override lifts it.') : s
+    return text(shown, { bold: i === 0, dimColor: dim })
+  })
+
+  const rows = BRAKE_LEVELS
+  const ticks = box({ gap: 'xs', flexWrap: 'wrap' }, rows.map((r, i) => Button({
+    key: 'line-' + r.word,
+    label: `${level !== null && level >= lines[i] ? '●' : '○'} ${lines[i]}%`,
+    ...(brakeDraft && brakeDraft.sel === i ? { variant: 'primary' } : {}),
+    onPress: () => openLine($, i),
+  })))
+  // Drawn only while the saved lines differ from the defaults, so a press from an older tree finds no difference and writes nothing.
+  const reset = brake.custom ? Button({ key: 'reset-lines', label: 'Reset to defaults', onPress: () => saveLines($, () => (brake.custom ? BRAKE_DEFAULT_LINES.slice() : null)) }) : null
+  const changed = !!brakeDraft && brakeDraft.lines.some((v, i) => v !== brake.lines[i])
+  const edit = brakeDraft ? (() => {
+    const i = brakeDraft.sel
+    const r = rows[i]
+    return box({ flexDirection: 'column', gap: 'xs', borderStyle: 'round', borderColor: brakeNote.refused ? 'error' : 'suggestion', padding: 'xs' },
+      text(r.word, { bold: true }),
+      box({ gap: 'xs' }, Button({ key: 'minus-' + r.word, label: '-', onPress: () => stepLine($, i, -1) }), text(`${lines[i]}%`, { bold: true }), Button({ key: 'plus-' + r.word, label: '+', onPress: () => stepLine($, i, 1) })),
+      brakeNote.lines ? text(brakeNote.lines, { color: 'error' }) : null,
+      ...r.effects.map(f => text(f, { dimColor: true })),
+      box({ gap: 'xs', flexWrap: 'wrap' }, Button({ key: 'save-lines', label: 'Save lines', variant: 'primary', onPress: () => saveLines($, () => brakeDraft && brakeDraft.lines.slice()) }), Button({ key: 'cancel-lines', label: 'Cancel', onPress: () => cancelLines($) })),
+      changed ? text('Not saved yet. Saved lines reach every session on this machine at its next reading.', { dimColor: true }) : null)
+  })() : null
+  const lineBlock = box({ flexDirection: 'column', gap: 'xs' },
+    text(`Lines (${brake.custom ? 'saved with /brake' : 'default'})`, { bold: true }),
+    ticks,
+    edit,
+    reset,
+    !edit && brakeNote.lines ? text(brakeNote.lines, brakeNote.refused ? { color: 'error' } : { dimColor: true }) : null,
+    edit ? null : text('Press a line to move it. /brake usage <word> <n> also sets one.', { dimColor: true }))
+
+  const cloud = (await $.env.get('CLAUDE_CODE_REMOTE')) === 'true'
+  const load = [text('Load brake', { bold: true })]
+  if (cloud) load.push(text('A cloud session always reads normal. The mode cannot be switched here.', { dimColor: true }))
+  else {
+    const { mode, until, limits } = await loadState($)
+    load.push(
+      box({ gap: 'xs', flexWrap: 'wrap' }, BRAKE_MODES.map(m => Button({ key: 'mode-' + m, label: m[0].toUpperCase() + m.slice(1), ...(m === mode ? { variant: 'primary' } : {}), onPress: () => pressMode($, m) }))),
+      text('No load reading yet.', { dimColor: true }),
+      until ? text(`Mode in force: ${mode}, until ${shortTime(until)}.`) : null,
+      ...(cpuLimits(limits, mode) ? [text(cpuLines(limits, mode).trim(), { dimColor: true })] : []),
+      brakeNote.mode ? text(brakeNote.mode, { color: 'error' }) : null,
+      text('A length such as 8h is typed: /brake load turbo 8h.', { dimColor: true }))
+  }
+  return box({ flexDirection: 'column', gap: 'sm' }, box({ flexDirection: 'column', gap: 'xs' }, usage), lineBlock, status.length ? box({ flexDirection: 'column' }, status) : null, box({ flexDirection: 'column', gap: 'xs' }, load))
 }
 
 async function openSession($, id) {
@@ -871,8 +1314,9 @@ async function handoffPaths($, { config, hooks }, id, mode) {
   return { paths: null, why }
 }
 
-// strict: no config folder is a refusal to send. The wind-down passes false: python finds the folder itself.
-async function safeStop($, args, strict = true) {
+// strict: no config folder is a refusal to send. The wind-down passes false: python finds the folder itself. lead: words that
+// open the same one prompt (an intercom wind-down message).
+async function safeStop($, args, strict = true, lead = '') {
   const plan = String(args ?? '').trim() === 'plan'
   const id = await ident($)
   if (!isSessionId(id)) return safeStopPlan(null, ['this session id'])
@@ -885,7 +1329,7 @@ async function safeStop($, args, strict = true) {
     if (Array.from(p).length > MAX_PATH) return `Safe stop: a path from the handoff hook is over ${MAX_PATH} characters. Nothing was sent.`
   }
   const handoff = cleanPath(paths.handoff)
-  const text = safeStopMessage(cleanPath(paths.prompt), handoff)
+  const text = (lead ? lead + '\n\n' : '') + safeStopMessage(cleanPath(paths.prompt), handoff)
   if (plan) return safeStopPlan(text, [])
   try {
     const sent = await $.prompt.submit({ text })

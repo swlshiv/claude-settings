@@ -218,6 +218,7 @@ DESK_TOOLS = (DESKTOP_ARCHIVE_TOOL,)  # a desktop-shaped record is read on the d
 DESK_LANE = "local_5a1e0d10-0000-4000-8000-00000000d501"  # the lane the archive names
 DESK_OTHER = "local_5a1e0d10-0000-4000-8000-00000000d502"  # another desktop session
 DESK_PARENT = "local_5a1e0d10-0000-4000-8000-00000000d503"  # the lane's parent session
+DESK_SELF = "local_5a1e0d10-0000-4000-8000-00000000d504"  # the calling desktop session, named by the host's local id
 DESK_REPO = os.path.join(ROOT, "desk-repo")  # the git tree a desktop record names as its worktree, built by build_desk_repo
 DESK_BRANCH_BEHIND = "claude/desk-behind-x1"  # a branch at main's first commit: origin/main is ahead of it, on no pull request
 DESK_BRANCH_AHEAD = "claude/desk-ahead-x1"    # a branch with one commit on top of origin/main, on no pull request
@@ -264,6 +265,9 @@ ARCH_STEER_FIXTURES = {
     "desk-lane-merged": desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=ARCH_BRANCH, pr_number=4681, pr_state="MERGED")),
     "desk-lane-closed": desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=ARCH_BRANCH, pr_number=4681, pr_state="CLOSED")),
     "desk-not-lane": desk_call("d1", desk_record(DESK_LANE, branch=ARCH_BRANCH, pr_number=4681, pr_state="OPEN")),
+    # The calling desktop session's own record: a lane whose pull request was MERGED. It is archived as self.
+    "desk-self-merged": desk_call("d1", desk_record(DESK_SELF, parent=DESK_PARENT, branch=ARCH_BRANCH, pr_number=4681,
+                                                    pr_state="MERGED"), target=DESK_SELF),
 }
 
 
@@ -624,6 +628,19 @@ archive_allow("a desktop-shaped record of a lane whose pull request was CLOSED i
 # No parentSessionId: the session is not a lane, so its open pull request does not decide the archive.
 archive_allow("a desktop-shaped record of a session with no parentSessionId, not a lane, is allowed though its pull request is OPEN",
               archive_steer_path("desk-not-lane"), fake_gh_path(ARCHCLOSED), target=DESK_LANE, tools=DESK_TOOLS)
+# A desktop app session has no cloud id (CLAUDE_CODE_REMOTE_SESSION_ID unset) and names itself by its local id in
+# CLAUDE_CODE_HOST_SESSION_ID (decision lease, the desktop measure). A self archive of its merged lane is allowed. The guard
+# resolves self to the host's local id when no cloud id is set, so the merged lane's record decides. The control is the
+# explicit-id merged case above, which passes.
+self_archive("a self archive on the desktop tool, by a desktop lane whose pull request was MERGED, with the host's local id and no cloud id, is allowed",
+             "allow", archive_steer_path("desk-self-merged"), fake_gh_path(ARCHCLOSED),
+             env={"CLAUDE_CODE_REMOTE_SESSION_ID": None, "CLAUDE_CODE_HOST_SESSION_ID": DESK_SELF})
+# A cloud id of another shape (no cse_ prefix) gives no own session, and the host's local id does not stand in for it, even
+# where that id names a merged lane. The refusal is the same unresolvable-self refusal.
+self_archive("a self archive on the desktop tool, with a malformed cloud id and the host's local id of a merged lane, is refused",
+             "deny", archive_steer_path("desk-self-merged"), fake_gh_path(ARCHCLOSED),
+             carries=(("self", "resolve", "own session"),),
+             env={"CLAUDE_CODE_REMOTE_SESSION_ID": "5a1e0d10-0000-4000-8000-00000000d504", "CLAUDE_CODE_HOST_SESSION_ID": DESK_SELF})
 archive_refuse("an incident lane: its branch is ahead of main in q_max, on no pull request, and claude-settings has no such branch: refused",
                role_path("archive-inc"), fake_gh_path(ARCHINC_NOPR), carries=ARCHIVE_NOPR_PIN, lacks=ARCHIVE_NO_BRANCH)
 # The numbered copy and the branch tip are two parts of the remedy. This case pins each on its own, so a refusal that
@@ -914,6 +931,54 @@ archive_refuse("a lane in both records, with the open pull request on the main r
 archive_refuse("an agent's archive of a lane known only from the agent's transcript is refused for a stranded branch",
                role_path("agent-own-branch-lane"), fake_gh_path(ARCHINC_NOPR), agent_id=AGENT_OWN_ID,
                carries=ARCHIVE_NOPR_PIN, lacks=ARCHIVE_NO_BRANCH + ARCHIVE_NO_RECORD_PIN)
+
+
+# The lease arm of the archive (decision lease, slice 3a): a target whose record carries no cs-build:lane tag is a lane when
+# its live step lease names its send id. Its slug is the lease's step, and its repo the lease's repo line, so the open pull
+# request check applies to it. A lane whose lease was given back is not judged here: that is a later slice's case.
+from shared_names import step_lease_name  # noqa: E402  the step lease name's one home (hooks/shared_names.py)
+
+ARCH_LEASE_LANE = "session_1ARCHLEASE01"    # a cloud lane whose record names no lane: its step lease is the only lane mark
+ARCH_LEASE_OTHER = "session_1ARCHOTHER01"   # another session, which holds the step's lease
+ARCH_LEASE_STEP = step_lease_name(ARCHIVE_SLUG)
+ARCH_LEASE_HELD = lt_lease_clone("arch-lease-held", holder=ARCH_LEASE_LANE, lease=ARCH_LEASE_STEP, topic="arch-topic")
+ARCH_LEASE_GONE = lt_lease_clone("arch-lease-unreachable", holder=ARCH_LEASE_LANE, missing=True, lease=ARCH_LEASE_STEP)
+ARCH_LEASE_GIVEN = lt_lease_clone("arch-lease-given", holder=ARCH_LEASE_LANE, given=True, lease=ARCH_LEASE_STEP)
+ARCH_LEASE_OTHER_HELD = lt_lease_clone("arch-lease-other", holder=ARCH_LEASE_OTHER, lease=ARCH_LEASE_STEP, topic="arch-topic")
+ARCH_LEASE_LINES = {
+    "archive-lease-lane": role_target_call("t1", ["cs-repo:o/r"], target=ARCH_LEASE_LANE),
+}
+
+
+def write_archive_lease_transcripts():
+    """Write each target's transcript as JSONL under this run's role folder."""
+    os.makedirs(ROLE_DIR, exist_ok=True)
+    for name, lines in ARCH_LEASE_LINES.items():
+        with open(role_path(name), "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+
+
+lazy_fixture([role_path(name) for name in ARCH_LEASE_LINES], write_archive_lease_transcripts)
+# The lease read runs git, so each lease case puts git's folder on the guard's PATH beside its gh stand-in (as DESK_GIT_PATH does).
+ARCH_LEASE_OPEN_PATH = fake_gh_path(ARCHOPEN) + os.pathsep + GIT_PATH
+ARCH_LEASE_CLOSED_PATH = fake_gh_path(ARCHCLOSED) + os.pathsep + GIT_PATH
+# Refused: the target's lease names it as the holder, and its step's pull request is open in the repo. The target's record
+# holds no lane tag, so only the lease makes the archive a lane's.
+archive_refuse("a target with no lane tag whose live step lease names it is refused while its step's pull request is open",
+               role_path("archive-lease-lane"), ARCH_LEASE_OPEN_PATH, target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_HELD,
+               tools=(ARCHIVE_TOOL,), carries=ARCHIVE_OPEN_PIN, lacks=ARCH_LEASE_LANE)
+# Refused: the lease read cannot finish, so the guard cannot tell whether the target is a lane. Unknown refuses.
+archive_refuse("a target with no lane tag is refused when its step lease cannot be read from origin",
+               role_path("archive-lease-lane"), ARCH_LEASE_CLOSED_PATH, target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_GONE,
+               tools=(ARCHIVE_TOOL,), lacks=ARCHIVE_NOPR_PIN + (ARCH_LEASE_LANE,))
+# Allowed, the green control: a given-back lease names no holder, and the step's pull request is closed.
+archive_allow("a target with no lane tag whose step lease was given back is allowed when its step's pull request is closed",
+              role_path("archive-lease-lane"), ARCH_LEASE_CLOSED_PATH, target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_GIVEN,
+              tools=(ARCHIVE_TOOL,))
+# Allowed, the green control: the step's lease is another session's, so the target is no lane of it, though a pull request is open.
+archive_allow("a target with no lane tag is allowed while another session holds its step's lease and a pull request is open",
+              role_path("archive-lease-lane"), ARCH_LEASE_OPEN_PATH, target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_OTHER_HELD,
+              tools=(ARCHIVE_TOOL,))
 
 
 # =========================================================================== 5h. one lane, one topic

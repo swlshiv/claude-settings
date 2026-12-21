@@ -1,0 +1,133 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Card Shrink Samples</title>
+<meta name="claude:search" content="Side by side comparison of three real waiting-page question cards as they read now and as a blind design reviewer rewrote them shorter. Open it to see the long version next to the short version, phone width friendly. Also called before and after card samples.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root {
+  /* Layout: one column per card pair; Now and Proposed side by side on wide screens, stacked on a phone. */
+  --bg: #f6f6f4; --fg: #1c1d1f; --mute: #62666d; --line: #d9dad6; --card: #ffffff;
+  --now: #b4532a; --new: #1f6f55; --chip: #ecece8; --rec: #fff4cc;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --head: "Space Grotesk", "Inter", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #17181a; --fg: #ececea; --mute: #9aa0a8; --line: #33363a; --card: #202225;
+  --now: #e58d62; --new: #5fc4a0; --chip: #2a2d31; --rec: #3b3519; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #17181a; --fg: #ececea; --mute: #9aa0a8; --line: #33363a; --card: #202225;
+  --now: #e58d62; --new: #5fc4a0; --chip: #2a2d31; --rec: #3b3519; color-scheme: dark; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.5 var(--font); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 40px; }
+main { max-width: 1060px; margin: 0 auto; }
+h1 { font: 600 26px/1.2 var(--head); margin: 0 0 6px; text-wrap: balance; }
+.lede { color: var(--mute); margin: 0 0 28px; max-width: 62ch; }
+h2 { font: 600 18px/1.3 var(--head); margin: 34px 0 10px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+@media (max-width: 760px) { .pair { grid-template-columns: 1fr; } }
+.col { min-width: 0; }
+.tag { font: 600 12px/1 var(--head); letter-spacing: .08em; text-transform: uppercase; margin: 0 0 8px; }
+.now .tag { color: var(--now); } .new .tag { color: var(--new); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.meta { color: var(--mute); font-size: 12.5px; }
+.q { font: 600 16px/1.35 var(--head); margin: 0; text-wrap: balance; }
+.line { margin: 0; overflow-wrap: anywhere; }
+.line b { font-weight: 600; }
+.rec { background: var(--rec); border-radius: 8px; padding: 8px 10px; }
+.opt { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.opt .t { font-weight: 600; margin: 0 0 2px; }
+.opt p { margin: 2px 0; }
+.gl { color: var(--mute); font-size: 14px; }
+.thread { border-left: 3px solid var(--line); padding-left: 10px; color: var(--mute); font-size: 14px; }
+.thread p { margin: 4px 0; }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn { background: var(--chip); border-radius: 7px; padding: 5px 10px; font-size: 13.5px; }
+.foot { color: var(--mute); font-size: 12.5px; }
+.note { color: var(--mute); font-size: 13px; margin: 8px 0 0; }
+</style>
+
+<main>
+<h1>Card Shrink Samples</h1>
+<p class="lede">Three real cards from the live page. Left: how each reads today, closed. Right: how the blind design reviewer rewrote it. The right side is a proposal, not built.</p>
+
+<h2>1. Who archives a finished lane with no PR? (item 1086, a short card)</h2>
+<div class="pair">
+<div class="col now"><p class="tag">Now</p>
+<div class="card">
+<div class="meta">No. 1086 · waited 2 days</div>
+<p class="q">Who archives a finished lane that you started and that has no pull request?</p>
+<p class="line"><b>Goal:</b> finished lanes get archived.</p>
+<p class="line"><b>Problem (goal):</b> a lane you started yourself with no pull request has nobody named to archive it.</p>
+<div class="rec line"><b>Recommended: A The coordinator archives it</b><br>It is how the coordinator already reads the record.</div>
+<div class="opt"><p class="t">A · The coordinator archives it</p><p>One archiver for every lane with no pull request.</p><p class="gl">+ Finished lanes get cleared without you.<br>− A coordinator may archive a lane you still wanted open.</p></div>
+<div class="opt"><p class="t">B · You archive it yourself</p><p>Nothing closes without you.</p><p class="gl">+ No surprise closes.<br>− Finished lanes pile up until you clear them.</p></div>
+<div class="btns"><span class="btn">None of these</span><span class="btn">Park</span><span class="btn">Send</span></div>
+<div class="foot">Lands in step lane-no-pr-archiver. Added Dec 9, 16:04 CST.</div>
+</div></div>
+<div class="col new"><p class="tag">Proposed</p>
+<div class="card">
+<p class="q">Who archives a finished lane with no PR?</p>
+<p class="line">Nothing waits on it.</p>
+<div class="rec line"><b>Recommended A.</b></div>
+<div class="opt"><p class="t">A · The coordinator</p><p class="gl">+ Clears lanes without you.<br>− May close one you wanted open.</p></div>
+<div class="opt"><p class="t">B · You</p><p class="gl">+ No surprise closes.<br>− Lanes pile up.</p></div>
+<div class="btns"><span class="btn">None of these</span><span class="btn">Park</span><span class="btn">Send</span></div>
+</div></div>
+</div>
+
+<h2>2. Is one extra lookup at session start still a cleanup? (item 1076, a medium card)</h2>
+<div class="pair">
+<div class="col now"><p class="tag">Now</p>
+<div class="card">
+<div class="meta">No. 1076 · Your turn · New reply since your last Send · waited 2 days · stops 1: PR #4456</div>
+<p class="line">PR 4456 (session start fetches only what it needs) waits to merge until you answer.</p>
+<p class="q">Is one extra lookup at session start still a cleanup?</p>
+<p class="line"><b>Goal:</b> the start refresh downloads only what it needs and never gains work you did not want.</p>
+<p class="line"><b>Problem (rule):</b> with the settings reference set to main instead of stable, the trimmed refresh first asks GitHub which branches exist, and your rule says session start may be cleaned but gains no new step.</p>
+<div class="rec line"><b>Recommended: A Count it as cleanup and keep it</b><br>The whole change downloads less than main does, and the one lookup is only for a setting you rarely use.</div>
+<div class="opt"><p class="t">A · Count it as cleanup and keep it</p><p>The pull request merges as built.</p><p class="gl">+ The session roster and your rulings are still read fresh at start.<br>− One extra GitHub lookup at start with that setting, and one local git read per folder on some starts.</p></div>
+<div class="opt"><p class="t">B · Count it as a new step and drop it</p><p>The lane removes the lookup before the merge, and drops the store-once check on the starts that need the extra read.</p><p class="gl">+ No new lookup and no new read at start.<br>− With that setting the roadmap branch is not refreshed, and a shared store may be downloaded twice on those starts.</p></div>
+<div class="thread"><p><b>You</b>, Dec 11, 13:27 CST: I think I answered the session already that it can start on this</p>
+<p><b>Triage</b>, Dec 11, 13:38 CST: The session start lane answered: you never told it to start on this one. Your only words to it on it, 11:25 CST Dec 10, were to leave the question with triage and treat it as outside its current work to land. Your 11:50 CST Dec 10 “Yes, split it” was about the narrower refresh, which merged; the extra-lookup part stays in the parked pull request. So this item is still unanswered. Pick a (count it as cleanup and keep it) or b (drop it) when you want it moved; nothing runs meanwhile.</p></div>
+<div class="btns"><span class="btn">None of these</span><span class="btn">Park</span><span class="btn">Send</span></div>
+<div class="foot">Lands in step session-start-fetch-once. Added Dec 9, 15:58 CST.</div>
+</div></div>
+<div class="col new"><p class="tag">Proposed</p>
+<div class="card">
+<p class="q">Keep the extra start lookup in PR 4456?</p>
+<p class="line">The PR is blocked until you pick. It downloads less than today, but adds one lookup when settings point at main. Your rule: start may get cleaner, never gain a step. Triage: still unanswered.</p>
+<div class="opt"><p class="t">A · Keep</p><p class="gl">one gain and one loss, one line each</p></div>
+<div class="opt"><p class="t">B · Drop</p><p class="gl">one gain and one loss, one line each</p></div>
+<div class="btns"><span class="btn">None of these</span><span class="btn">Park</span><span class="btn">Send</span></div>
+</div>
+<p class="note">The reviewer did not write the gain and loss lines; they stay, one line each.</p></div>
+</div>
+
+<h2>3. When should the Stop check act on a queued item? (item 1045, the longest card)</h2>
+<div class="pair">
+<div class="col now"><p class="tag">Now</p>
+<div class="card">
+<div class="meta">No. 1045 · waited 5 days</div>
+<p class="q">When should the Stop check act on a queued item with no allowed reason?</p>
+<p class="line"><b>Goal:</b> the rule parallelism-keep-going (a session never ends its turn with queued work it could start) is enforced by a check at Stop, not only by CLAUDE.md.</p>
+<p class="line"><b>Problem (rule):</b> the check can refuse an Unstarted item with no allowed reason (a) only when nothing of the session runs, or (b) also while builds run. The refuter found (a) never fires for a coordinator, which nearly always has an unarchived lane, so it misses the idle-coordinator incident.</p>
+<div class="rec line"><b>Recommended: C Refuse only a repeat: the same item with no allowed reason at two Stops in a row</b><br>It catches the idle coordinator at its second Stop with far fewer false alarms than b, and the roles lane leans the same way; say b if one idle turn is too many.</div>
+<div class="opt"><p class="t">A · Refuse only when nothing of the session runs</p><p>The check fires on an Unstarted item with no allowed reason only when no job, agent or lane of the session runs.</p><p class="gl">+ Fewer refusals while a batch runs.<br>− The idle-coordinator incident may pass at every Stop while builds run.</p></div>
+<div class="opt"><p class="t">B · Refuse any Unstarted item with no allowed reason, running work or not</p><p>The check fires on an Unstarted item with no allowed reason whether or not builds run; the rule already says your own builds are no reason to wait.</p><p class="gl">+ Catches the idle coordinator at its first Stop; simpler and cheaper.<br>− More refusals in the middle of a batch.</p></div>
+<div class="opt"><p class="t">C · Refuse only a repeat: the same item with no allowed reason at two Stops in a row</p><p>At Stop the check compares this report's Unstarted items with the last report's. An unchanged item with no allowed reason, and no new agent or job started in between, is refused on its second appearance; a first appearance passes.</p><p class="gl">+ No false alarm for an item that is simply next in line; the idle session is caught at its second Stop.<br>− One idle turn passes first, and a session that rewords the item each time slips through, since the check compares words.</p></div>
+<div class="opt"><p class="t">D · Remind, never refuse</p><p>The check blocks nothing. It adds one line to the session's next prompt: “Unstarted: &lt;item&gt;: start it or name the wait”.</p><p class="gl">+ No refusal, no stuck session, no false alarm to clear; the cheapest.<br>− The session can ignore the line, so a session that wants to idle still can and the rule stays unmechanized.</p></div>
+<div class="opt"><p class="t">E · Log only: count it, and change nothing at Stop</p><p>At Stop one line is written to the guard log. Nothing is refused and nothing is shown to the session.</p><p class="gl">+ No refusal and no extra line in your sessions; you see how often it happens before you pick a rule.<br>− Sessions can still end with queued work they could have started, and you have to ask for the count.</p></div>
+<div class="thread"><p><b>You</b>, Dec 10, 16:57 CST: E is fine for now as windows lands it keep me posted, I'm thinking maybe another potential add on could be after we get that log that maybe we decide it off a time delay as in if it says next and then there's no turn/action in that session maybe that's a time to nudge?</p>
+<p><b>Triage</b>, Dec 10, 20:07 CST: You asked to be told when Windows lands it: the log-only change (option e) is merged on main at 20:04 CST Dec 10 (Windows' report, read through GitHub's API at 20:06; I have not read the diff). Your time-delay nudge idea is not started; it needed the log first, and the log now exists. The record change that writes the keep-going check down as one concept is still a draft. Your pick among a to e is still open; saying e now closes this item, and the nudge becomes a later question.</p></div>
+<div class="btns"><span class="btn">None of these</span><span class="btn">Park</span><span class="btn">Send</span></div>
+<div class="foot">Lands in step keep-going-stop-check. Added Dec 6, 18:31 CST.</div>
+</div></div>
+<div class="col new"><p class="tag">Proposed</p>
+<div class="card">
+<p class="q">Close this with E, log only?</p>
+<p class="line">You said E is fine on Dec 10, and E merged that night. Your delay-nudge idea comes later, as its own question.</p>
+<div class="btns"><span class="btn">Yes, close with E</span><span class="btn">Pick another</span></div>
+</div>
+<p class="note">The five options sit one tap away behind “Pick another”, one line each.</p></div>
+</div>
+</main>
+
+</body></html>

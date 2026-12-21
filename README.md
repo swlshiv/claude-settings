@@ -36,7 +36,7 @@ stays in the clone. The mods install from the marketplace instead (decision
 | `.gitattributes`, `.gitignore` | The line-ending rules, and the files that git leaves out. |
 | `.ste-lint-exclude` | The pathspecs that the STE lint leaves out, such as pinned third-party prose. |
 | `renovate.json` | The Renovate config that updates pinned versions. |
-| `install.sh`, `install.ps1` | The installers. The `install*.test.ps1` files test them. |
+| `install.sh`, `install.ps1` | The installer, and its Windows start: `install.ps1` runs `install.sh` under Git Bash. |
 
 ## Quick start
 
@@ -145,13 +145,14 @@ threads is not measured.
 * `/status` shows the `shiv-stylisms` output style.
 * In a cloud session, ask Claude to run `echo $CLAUDE_CODE_SUBAGENT_MODEL`. Expect `sonnet`. If
   it prints nothing, set the variable as an environment variable, as above.
-* On Windows in copy mode, check `~\.claude\claude-settings-install.log` for a dated line from
-  the last run.
-  The line reads `settings.json=<mode> agents/lint=<mode>`. `settings.json` is `file` (written in place) or `kept`; agents/lint is `symlink`, `copy`, or `kept`.
-  `kept` means that a replace failed (a file lock, say) and nothing was copied, so the old files
-  stay in place. `copy+failed` (agents/lint only) means that some files were copied and at least
-  one replace failed; that file keeps its old copy. The run prints why. Run `install.ps1` again
-  after you close the lock.
+* On Windows, check `~\.claude\claude-settings-install.log` for the last run. Each run writes a
+  time-stamped `install.sh: start` line and an `install.sh: end exit=<code>` line, each with the
+  run's `id` and `pid`. `exit=0` means the run exited without error; any other code means it failed.
+  A run that stops for a reason writes `install.sh: refused: <why>`, and that line names the
+  reason. A session-start refresh writes `install_from_main.sh:` lines to the same log.
+  The run's own output, not this log, says whether it made links or copies. A copy run prints
+  `no symlink right here (Developer Mode or an administrator is needed), so this run lands copies`.
+  If a refusal names the lock, another install holds it: run `install.ps1` again when that install ends.
 
 ## How a change reaches you
 
@@ -240,14 +241,13 @@ A flag prefix is an error, not the flag it starts (`merge 5 --conf` fails; write
   16:56 CST in a cloud auto-mode session: the foreground call matched the allow rule and ran. The
   same call in the background went to the auto-mode classifier, which refused it. In a cloud
   session the guard reads the checkout from the flag, else the `cd`, else the working directory
-  (read `hooks/guard_merge.py` `_merge_target_repo`). It allows `--confirm` when a `cs-repo`
-  tag of the session's own newest `get_session` record names that checkout's repo, and no
-  `set_session_tags` call follows that record (read `hooks/guard_merge.py` `repo_proof_hit`; its
-  tag reader is `hooks/shared_names.py` `repo_tag_names`). In a cloud session it also allows
-  `--confirm` when the session holds `lease/batch-runner` on that checkout's origin (read
-  `hooks/guard_merge.py` `_unproved_confirm`, its lease arm). Guard rule `merge-confirm-repo` (read
+  (read `hooks/guard_merge.py` `_merge_target_dir`). It allows `--confirm` on two arms, and no
+  tag proves either (read `hooks/guard_merge.py` `_unproved_confirm`). The lane arm: the checkout
+  is on one of its step's lane branches in `swlshiv/claude-settings` (`_lane_branch_proves`). The
+  lease arm: the session holds a live hat lease on that checkout's origin. Guard rule
+  `merge-confirm-repo` (read
   `hooks/guard.py` `judge_shell`) refuses a merge that fails the check. Decision
-  `merge-confirm-repo`: a cloud merge confirm acts only in a repo its own record names. A `-C`
+  `merge-confirm-repo`: a cloud merge confirm acts only from a checkout that proves the session. A `-C`
   value that names no folder stops the merge tool before any read. A `-C` value that is no git
   checkout stops it before its lock and any pull request read (read `merge/merge.py` `main`: the
   stops say `-C names no folder` and `not in a git checkout`).

@@ -1,0 +1,1 @@
+- lane-lint-beat-vs-hang-limit: merge/merge_lane_lint.py reads a step's output tail after the run. The CI beat is 120 s (beat_seconds in bin/verdict), so a step with a hang N of 120 s or less fires before its first beat. Unverified: no run was read. Seen: 2026-12-20 x1

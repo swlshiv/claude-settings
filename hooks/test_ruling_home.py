@@ -828,15 +828,16 @@ def case_missing_value_still_false():
 
 
 def case_step_homed_value_skips_the_all_refs_batch():
-    import override  # hooks/override.py: the one home of the record branch ref (STEP_REF) and its folder (STEP_DIR)
+    import ruled_store  # lint/ruled_store.py: the record branch refs (record_refs) and the step folder (STEP_DIR)
     repo = main_repo("case_step_fast_repo")
     write(os.path.join(repo, "x.md"), "hello\n")
     commit_all(repo)
-    step_path = override.STEP_DIR + "wheel-speed.json"
+    step_path = ruled_store.STEP_DIR + "wheel-speed.json"
+    origin_ref = ruled_store.record_refs(repo)[0][0]  # the default key names roadmap
     _git(repo, "checkout", "-q", "-b", "roadmap-work")
     write(os.path.join(repo, *step_path.split("/")), "{}\n")
     commit_all(repo, "step file")
-    _git(repo, "update-ref", override.STEP_REF, "HEAD")
+    _git(repo, "update-ref", origin_ref, "HEAD")
     _git(repo, "checkout", "-q", "main")
     check("step_homed: scope, the step file is on no branch main checks out",
           not os.path.exists(os.path.join(repo, *step_path.split("/"))))
@@ -847,8 +848,38 @@ def case_step_homed_value_skips_the_all_refs_batch():
     check("step_homed: no for-each-ref, so no all-refs batch", "for-each-ref" not in verbs, reads)
     check("step_homed: one cat-file of at most two refs", len(cat_inputs) == 1 and len(cat_inputs[0]) <= 2,
           reads)
-    check("step_homed: the cat-file reads the record ref the constant names",
-          bool(cat_inputs) and (override.STEP_REF + ":" + step_path) in cat_inputs[0], reads)
+    check("step_homed: the cat-file reads the record ref that record_refs gives for the default key",
+          bool(cat_inputs) and (origin_ref + ":" + step_path) in cat_inputs[0], reads)
+
+
+def case_step_path_fast_reads_the_record_branch_the_layout_key_names():
+    """A repo whose layout extras key names a fork branch: a step path on that branch's origin ref is fast-read from
+    that ref, from the repo root and from a folder under it. The default-key case above is the green control."""
+    import ruled_store  # lint/ruled_store.py: the record branch refs (record_refs) and the step folder (STEP_DIR)
+    repo = main_repo("case_fork_key_repo")
+    write(os.path.join(repo, ".claude", "layout-extras.json"), json.dumps({"kinds": {}, "record-branch": "roadmap-fork"}))
+    write(os.path.join(repo, "x.md"), "hello\n")
+    commit_all(repo)
+    step_path = ruled_store.STEP_DIR + "wheel-speed.json"
+    fork_ref = ruled_store.record_refs(repo)[0][0]
+    _git(repo, "checkout", "-q", "-b", "fork-work")
+    write(os.path.join(repo, *step_path.split("/")), "{}\n")
+    commit_all(repo, "step file")
+    _git(repo, "update-ref", fork_ref, "HEAD")
+    _git(repo, "checkout", "-q", "main")
+    subfolder = os.path.join(repo, "sub")
+    os.makedirs(subfolder, exist_ok=True)
+    check("step_path fork: scope, the layout key names the fork ref", fork_ref == "refs/remotes/origin/roadmap-fork", fork_ref)
+    check("step_path fork: scope, the step file is on no branch main checks out",
+          not os.path.exists(os.path.join(repo, *step_path.split("/"))))
+    for label, cwd in (("root", repo), ("subfolder", subfolder)):
+        resolved, reads = git_reads_during(lambda cwd=cwd: rh.value_resolves(step_path, cwd))
+        verbs = [verb for verb, _ in reads]
+        cat_inputs = [lines for verb, lines in reads if verb == "cat-file"]
+        check("step_path fork, %s: resolves on the fork ref" % label, resolved is True, resolved)
+        check("step_path fork, %s: no for-each-ref, so no all-refs batch" % label, "for-each-ref" not in verbs, reads)
+        check("step_path fork, %s: the one cat-file reads the step path on the fork ref" % label,
+              len(cat_inputs) == 1 and (fork_ref + ":" + step_path) in cat_inputs[0], reads)
 
 
 def case_default_branch_not_main_still_resolves():
@@ -1093,6 +1124,7 @@ def main():
     case_value_only_on_side_branch_still_resolves()
     case_missing_value_still_false()
     case_step_homed_value_skips_the_all_refs_batch()
+    case_step_path_fast_reads_the_record_branch_the_layout_key_names()
     case_default_branch_not_main_still_resolves()
     case_failed_read_is_not_cached_as_missing()
     case_failed_slow_read_is_not_cached_as_missing()

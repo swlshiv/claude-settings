@@ -35,6 +35,9 @@ The owner's own words, with their times:
 - Owner, 2026-12-04 09:26 CST, answering question 92 in the Sim Manager's chat (ruling 92), on options 92b (a flat 600 s) and 92c (raise those hooks above 600 s): "one of these, the goal is that ok first let's just ensure they're not timing out as in bandaid for now and then we measure and cut as we can". The option taken is pick 92b, the Sim Manager's pick (section Judge limits), not an owner ruling.
 - Owner, 2026-12-04 23:12 CST, by Mac mail, quoting option 107a ("107a (Windows' pick): yes, one line per judge call, written after the verdict; reader: step judge-limits-drawn-down-to-measure. Gain: the later cut of each limit rests on every call's real time, timeouts included. Lose: one more appended log line per judge call (each Stop, each question, each agent spawn, each message send); a refused call writes two lines; about ten tests change what they pin."): "approved". Ruling 107a replaces pick 94b (section Judge limits).
 - Owner, 2026-12-05 00:28 CST, on question 109 (the seven margin rows of `hooks/limits.json`), typed on the Mac: "i never recall saying these words - can you just do whatever's generous in making sure it works for rn with no  time worry".
+- owner, 2026-12-11 14:00 CST (about; relayed by the Coordinator at 14:07 CST from the waiting-page lane, not read from the page): going forward, a fixed number is banned unless it is specifically highlighted as an exception that cites why.
+  Ideally no fixed number remains anywhere, such as on word counts.
+  Ruling `own-static-numbers-banned-unless-exception` (the Dec 11 ruling on fixed numbers) says it rewrites this record in place.
 
 - Owner, 2026-12-13 11:27 CST: "yeah let it merge, but just know they're not part of the approved citations so they're technically not permitted, so once that size limits pr lands it'll be flagged until I resolve all of the size limit stuff (but obviously im not saying like main goes red or whatever just that there'll be a table of mandatory flagging of these does that make sense think of it like cattle tagging?"
 
@@ -88,6 +91,10 @@ unmeasured until it is built. The build states the cost, and a test proves it.
 - An OUT number stays where it is. It keeps the existing keep marker, `time-pinned-ok: <reason>`, in a comment
   on its line.
 - The reader cannot check a `time-pinned-ok:` reason, so a marker on an IN number is caught only by review.
+- An on-screen number chosen to give the best view is approved when the code names it so: a comment by the number
+  says what it keeps in view and how it was chosen. A random one falls under the rule. Owner, 2026-12-13 12:15 CST:
+  "if they were just random the rule holds on them, if its to give us the best product then they're named as such
+  and are approved".
 
 This scope replaces the broader one in restart plan item R37, whose home is decision `plain-prose-lint` (the plain-prose lint).
 
@@ -115,7 +122,7 @@ number set in code outside the home. The lint flags a fixed number. The glossary
 - The table: `docs/catalog.md` gets an "Outsider fixed numbers" section, rendered by `lint/hook_catalog.py`
   from the rows.
 - The lint: `lint/find_time_pinned.py` gets the category `fixed-number`. Under `--check --base REF` it reads
-  added lines of non-test `.py` files. It flags a number bound to a name of any case that a time or size word
+  added lines of non-test `.py` files and `bin/` Python scripts. It flags a number bound to a name of any case that a time or size word
   matches (plain, `self.x`, local, or a function default), including a literal default in an env read and both
   arms of a conditional. It also flags a call with `timeout=<number>` and a bare number given to `.wait(`,
   `.settimeout(` or `sleep(`. It passes a line that calls `limits.limit("<id>")` or holds the
@@ -207,17 +214,20 @@ Each of these waits for its own record or for the owner:
 - What "the changes to numbers" in the 11:15 CST words dates from. The citation test needs that date, and the owner has not named it.
 - Whether the count ban reaches an owner-picked count, such as the `review-rounds` row (3 rounds, 2026-12-02 12:59 CST).
   This record reads the ban as reaching only a count we set. The owner has not confirmed that reading.
-- Safety margins under an outsider number, such as 540 s under the 600 s Bash call limit. The guard's ready budget is one. It derives from the `command-hook-timeout` row less the `ready-hook-cleanup` row (ruling 59a, "approved", owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists). The judges' margins are generous under the owner's grant of 2026-12-05 00:28 CST (question 109). The numbers are the Sim Manager's under that grant, and ruling 92 does not set them (section Judge limits). Other margins still wait.
+- Safety margins under an outsider number, such as the guard's ready budget under the 600 s Bash call limit (the compile queue's old 540 s default is gone, decision `machine-load-brake`). The guard's ready budget is one. It derives from the `command-hook-timeout` row less the `ready-hook-cleanup` row (ruling 59a, "approved", owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists). The judges' margins are generous under the owner's grant of 2026-12-05 00:28 CST (question 109). The numbers are the Sim Manager's under that grant, and ruling 92 does not set them (section Judge limits). Other margins still wait.
 - Measured floors and ratchets, such as `RULE_FLOOR`. Other floors still wait.
 - The handoff's 10,000 tokens. Owner, 2026-12-02 13:25 CST: "wait on changing this for now".
-- Hook timeouts other than the guard's and the judge hooks', and CI job caps. They wait on decision `hang-stop` (the CI and lint hang stop), whose owner ruling reads "no arbitrary
+- CI job caps are gone (decision `hang-stop`, the CI and lint hang stop; PR 5121, merge fe5e75508). Hook timeouts other than the guard's and the judge hooks' wait on decision `hang-stop` too, whose owner ruling reads "no arbitrary
   time limits, only hangs" (owner, 2026-11-23 10:49 CST). The guard's PreToolUse timeout is settled for now by 58b (2026-12-02 20:56 CST): 600 s, the `command-hook-timeout` row in `hooks/limits.json`. The re-check it owes is debt `guard-hook-600s-recheck`. The judge hooks are settled by ruling 86e (owner, 01:38 CST Dec 4, 2026, "86e approved and we follow up later"): each command hook that makes a model-judge call, except `local_time`, takes the same row. The reply judge takes it whole, as its Stop entry is async. The eight calls in section Judge limits take it less their margin rows. The `local_time` hook on UserPromptSubmit takes 600 s: owner, page save, 20:12 CST Dec 7 2026, typed "i think i told windows alrdy to raise it to 600s for now" (row `local-time-hook-timeout`). Triage read his save as settling question Q122 (60 s or 600 s) at 600 s; the page item invites him to say so if he meant 60 s. Ruling 92 (quoted in the list above) does not set the margins. The option taken is pick 92b, the Sim Manager's pick, not an owner ruling (section Judge limits). Cost of ruling 86e for the judges that run in the turn: a stuck judge call can hold a Stop or a tool call for up to the row's limit, 10 minutes, until the measured cuts land (the owner's approved text said so). The judges with margin rows end sooner (section Judge limits).
+- Open with the owner: whether "anywhere" in ruling `own-static-numbers-banned-unless-exception` covers on-screen numbers. The OUT bullet in Scope test still excludes them, the Dec 2 12:06 CST carve-out.
+  The owner's 12:15 CST Dec 13 words in Scope test answer part of it: a random on-screen number falls under the rule.
+- Step `fixed-number-limits-census` (the census of fixed numbers) takes the sweep list in ruling `own-static-numbers-banned-unless-exception`. Items this record already names, the handoff's 10,000 tokens and the review-round cap of 3, keep this record's wording.
 
 ## Why and harm
 
 Mistake: we set time, size and count numbers ourselves, and spread them across files. Each one stops or
 refuses a run that no outsider asked us to stop. Restart plan item R37 (no fixed word cap) lists about 45 of them. Two contradict
-their own decisions: `merge/merge.py` warns at 70% of a job cap where decision `ci-job-caps` (the CI job caps) says 80%, and
+their own decisions: `merge/merge.py` warns at 70% of a job cap, in a repo that sets one, where decision `ci-job-caps` (the CI job caps) says 80%, and
 `bin/sim-lease` refuses on load average, which decision `machine-load-brake` (the machine load brake) forbids.
 
 Harm: a run stops or refuses on a number we chose, and the owner did not pick it. He said he does not want to
