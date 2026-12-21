@@ -5359,7 +5359,7 @@ def _profile_of(item: str, root: str, cache: dict):
     return cache[item]
 
 
-SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the scope lists that name every file; the suites that read it see each added file
+SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the scope lists that name every file; the suites that read it see each added file but an added docs/*.md
 # The suites that read every path, whatever the diff picks: a queue run adds them to the list. ci-scope.sh reads this literal by ast
 # (its wrapper unions it into the padded list), so it stays one plain tuple of strings. lint/test_ci_scope.py WholeTreeCensus keeps it
 # equal to the suites that list the repository's own files, so a suite that reads a folder no import reaches is named here.
