@@ -73,6 +73,21 @@ def lt_take(home, clone, lease, holder, local=None, topic=None):
             os.environ[key] = saved
 
 
+def _lt_clear_read_only(func, path, _exc):
+    """rmtree's error handler: git's object files are read-only on Windows, so the unlink fails. Clear the read-only bit and run the
+    failed call again."""
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
+def lt_rm_tree(folder):
+    """shutil.rmtree that clears read-only files on the way (Python 3.12 renamed the handler's keyword to onexc)."""
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(folder, onexc=_lt_clear_read_only)
+    else:
+        shutil.rmtree(folder, onerror=_lt_clear_read_only)
+
+
 def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE_NAME, repo="r", lifted=False, page=None,
                    artifacts=None, local=None, topic=None):
     """A checkout of this run named `name`, with origin set to its own bare repo at <run>/lt-origin-<name>/o/<repo>.git. The bare
@@ -102,7 +117,7 @@ def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE
             if lifted:
                 home.lift(clone, "origin", lease)
         if missing and holder:
-            shutil.rmtree(bare)  # the origin path is gone: the lease read of this checkout fails
+            lt_rm_tree(bare)  # the origin path is gone: the lease read of this checkout fails
         if page:
             extras = {"kinds": {}, "waiting-page": page}
             if artifacts:
