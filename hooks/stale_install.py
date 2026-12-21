@@ -220,19 +220,19 @@ def load_seen():
 def add_seen(seen, key, cause=""):
     """Writes the seen file with `key` added, and its `cause` when the run left one. A failed write is not fatal: the act
     would then repeat on a later prompt."""
-    # Another session may have written keys since this one loaded: merge the file as it is now, then this key last.
+    # Merge only this one key into the file as it is now. This session's other keys may be old ones that another session
+    # rotated out; writing them back would revive them. The reload-to-replace window stays unlocked (cost: one repeated act).
     merged = load_seen()
-    for k, v in seen.items():
-        merged.setdefault(k, v)
     merged.pop(key, None)
     merged[key] = cause.replace("\t", " ")
+    kept = dict(list(merged.items())[-SEEN_KEEP:])
     seen.clear()
-    seen.update(merged)
+    seen.update(kept)
     path = os.path.join(config_dir(), SEEN_NAME)
     tmp = "%s.%d" % (path, os.getpid())
     try:
         with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write("".join(k + ("\t" + c if c else "") + "\n" for k, c in list(seen.items())[-SEEN_KEEP:]))
+            handle.write("".join(k + ("\t" + c if c else "") + "\n" for k, c in list(seen.items())))
         os.replace(tmp, path)
     except OSError:
         pass
