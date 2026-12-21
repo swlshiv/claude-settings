@@ -1,0 +1,61 @@
+{
+ "added": "2026-12-21T16:43:29-06:00",
+ "context": "Goal: the merge report stops naming a dead file, and finished lanes still get archived.\nProblem (rule): the file was last committed on Nov 18, so every merge says it cannot read it, and ending that changes a behaviour your rulings set up.\nBased on (notes): merge/merge.py:5878 runs the pass that reads the file after each merge onto the default branch.\nBased on (ruling): decisions/session-tiers (2026-10-28), may be stale: docs/decisions/session-tiers.md:104 keeps the list and its five tests, and the file it reads has not been written since Nov 18.\nBased on (notes): the roadmap-live-file session reports that skills/roadmap/build.py:2651 skips without a line any lane whose Nov 18 row was still working, and I did not re-check it.\nDeparts from: docs/decisions/session-tiers.md:103 runs the pass after each landed merge — option a stops that automatic run and option b removes the list.\nWaiting on: nothing stopped; the live-file session acts next.",
+ "home": "step idle-lane-live-file-stale",
+ "id": "live-file-what-to-do",
+ "kind": "decision",
+ "n": 1215,
+ "options": [
+  {
+   "key": "a",
+   "id": "stop-automatic-read",
+   "label": "Stop the automatic read",
+   "how": "The after-merge pass stops reading the file, and the list runs only when someone asks for it.",
+   "gain": "The nag line ends with a small change, and your five tests stay.",
+   "lose": "No list prints by itself, and a hand-built file needs the page items and the keep list added or it reads unknown."
+  },
+  {
+   "key": "b",
+   "id": "retire-all",
+   "label": "Retire it all",
+   "how": "The list and its file are removed.",
+   "gain": "Nothing is left to keep fresh.",
+   "lose": "Your Nov 12 and Nov 18 rulings are reversed, the keep list and lost-work ledger need new homes, and about 44 files name it."
+  },
+  {
+   "key": "c",
+   "id": "rebuild-on-read",
+   "label": "Rebuild on read",
+   "how": "The list is built fresh each time it is read, which your Nov 18 ruling asks for.",
+   "gain": "It is never stale.",
+   "lose": "It is blocked until you choose which session list the build reads, and then needs real build work."
+  }
+ ],
+ "owner": "local_00ec18e5-2a6a-452c-b570-3f1b0abf7322",
+ "port": false,
+ "rank": 77,
+ "rankWhy": "Every merge prints the nag line.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Dead live file",
+ "shown": [
+  {
+   "key": "a",
+   "id": "stop-automatic-read",
+   "label": "Stop the automatic read"
+  },
+  {
+   "key": "b",
+   "id": "retire-all",
+   "label": "Retire it all"
+  },
+  {
+   "key": "c",
+   "id": "rebuild-on-read",
+   "label": "Rebuild on read"
+  }
+ ],
+ "status": "open",
+ "title": "What should happen to the live file that the merge report can no longer read?",
+ "why": "The session's pick, checked by its refuter: the smallest change that ends the nag and keeps your tests."
+}
