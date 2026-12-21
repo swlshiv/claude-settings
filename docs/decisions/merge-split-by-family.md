@@ -26,7 +26,7 @@ The lane reads the owner's items this way (lane's reading, 2026-12-16 19:48 CST)
 
 Departs from: `docs/decisions/guard-split-by-family.md`. It gave "installers copy files" as the reason for flat files. This record reaches flat for a different reason: `merge/` is run from a checkout and is already flat.
 
-Departs from: the rule in "What it means" that a family's tests move with it. The seventh family, the ready pass, keeps its 189 test cases in `merge/test_merge.py` and `merge/test_lane_lint.py`. A new file would run about 505 to 955 s on one Windows machine.
+Departs from: the rule in "What it means" that a family's tests move with it. The seventh family, the ready pass, keeps its 189 test cases in `merge/test_merge.py` and `merge/test_lane_lint.py`. A new file would run at least 505 s on one Windows machine (the upper bound is unmeasured).
 
 ## Why flat
 
