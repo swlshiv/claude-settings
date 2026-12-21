@@ -232,6 +232,10 @@ Design:
   repo attached by that account's Claude GitHub connection. Measure with one `mail read`.
 - No code change is expected.
 
+## The git-mailbox part waits
+
+The git-mailbox part of the messaging work waits until all else lands. Messaging work that is not specific to the git mailbox may resume from main. See decision `mailbox-core-waits`.
+
 ## Build in work order
 
 1. Rewrite the record and skill text for this ruling. Add the GLOSSARY row "mailbox". Never "inbox":

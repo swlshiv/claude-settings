@@ -1,1 +1,1 @@
-- pages-action-child-catalog: `actions/pages` runs the generator with no `--records-only`, so a child with a top-level `hooks/`, `skills/` or `mods/` folder gets a red `pages` run and no records page. No child had one on 2026-12-19. Seen: 2026-12-19 x1
+- pages-action-child-catalog: a repo that has a `settings.json` and a top-level `hooks/`, `skills/` or `mods/` folder, and whose catalog the generator cannot read, gets a red `pages` run and no records page. Seen: 2026-12-20 x1 (a review probe, no child).

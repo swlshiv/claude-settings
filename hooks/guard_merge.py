@@ -22,11 +22,12 @@ from guard_core import (
 )
 import cut_list  # the one home of a cut list's total line
 import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
-from git_reads import github_repo  # the one home of a checkout's GitHub repo; guard_core imports git_reads at the top, so this adds no load
+import git_reads  # the one home of the git reads a guard makes
+from git_reads import github_repo, origin_slug  # the one home of a checkout's GitHub repo; guard_core imports git_reads at the top, so this adds no load
 import lease  # hooks/lease.py: the one home of a lease and its hat names
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import opens_fence, BUILD_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names  # the one home of the lane tags and head refs, shared with the roadmap build
+from shared_names import opens_fence, BUILD_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, merge_role_file, step_lease_name  # the one home of the lane tags and head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -500,7 +501,7 @@ def gh_write_of(segment: str) -> str:
 # Rule ready-mcp-mark-guard runs first. It judges a call whose transcript it can read, and that call makes no page read (the pass line names the head
 # after the page commit). A call it cannot judge (no transcript, an unreadable one, no merge tool, an MCP selector that is no number) is handed to this
 # rule, which reads its page live (ready_mark_hit's `unjudged` out-list, ready_page_hit's `unjudged`).
-READY_PAGE_CLEANUP_SECONDS = 10  # merge.py's own removal budget (READY_PAGE_CLEANUP_SECONDS there), kept back here
+READY_PAGE_CLEANUP_SECONDS = 10  # merge/merge_ready_pass.py's own removal budget (READY_PAGE_CLEANUP_SECONDS there), kept back here  # time-pinned-ok: the tool's own removal budget, a copy of the number in merge/merge_ready_pass.py, never an outsider's limit
 READY_BUDGET_OUT_CAUSE = "the call's read budget of %g s ran out"
 READY_BUDGET_UNREAD_CAUSE = "the call's read budget could not be read from the limits file"
 _READY_START = []  # the monotonic time of the first ready read in this hook process: one call per process
@@ -985,10 +986,29 @@ def hit(call):
         guard_core.refuse(call.tool, "deny", "pr-body-empty-edit-guard", PR_BODY_REASON, "blank body field")
 
 
+def mail_header_hit(call):
+    """Refuse a Bash or PowerShell call whose `mail send` body opens with a header stamp that is wrong for the clock
+    (rule message-time-matches-clock): the same text test as a send_message, on the body hooks/send_text.py reads.
+    Cost: one substring test per call, then one shlex pass over a call that names `send`. Fails open."""
+    raw = getattr(call, "raw", None)
+    if not raw or "send" not in raw:
+        return
+    try:
+        import send_text
+        bodies = send_text.send_texts(call.payload)
+    except Exception:
+        return
+    for body in bodies:
+        stamped = header_text_hit(body)
+        if stamped:
+            guard_core.refuse(call.tool, "deny", "message-time-matches-clock", stamped[1], stamped[0])
+
+
 def shell_hit(call):
     """The family's shell rules, in order."""
     pr_body_hit(call)
     dispatch_hit(call)
+    mail_header_hit(call)
 
 
 def dispatch_hit(call):
@@ -1440,7 +1460,10 @@ def records_page_hit(stripped: str, cwd: str) -> str:
 # default base's reads (once, in `memo`), and a second `git log` without the default base's commits, which a
 # merge or a rebase brings in and which are not the lane's, then one `git rev-parse` of the source, and one
 # `git merge-base --is-ancestor` (one `git rev-parse --is-shallow-repository` more when it says no). The
-# guard passes its own `is_test_rel`, so the lazy import of check_red_run loads no second guard. A commit in the same call as the push lands after the
+# guard passes its own `is_test_rel`, so the lazy import of check_red_run loads no second guard. When the range has no
+# Red-run gap, the Case read (`_case_found`) follows. It costs nothing more for a range with no test line and no Case-fix
+# line. Else it costs the default base's reads, one more `git log` (none when the default base is the range base), and
+# what `case_findings` reads per judged commit. A commit in the same call as the push lands after the
 # guard reads: its `-m` paragraphs are read as its message (an `--amend` with none keeps the commit's own),
 # and the test lines it stages are read the way the marker read reads its tree (`_commit_test_adds`: one
 # `git diff --numstat`, and one `git ls-files --others` for each add that names paths). Only a commit with a
@@ -1495,6 +1518,26 @@ RED_RUN_PUSHED_FIX = (
 RED_RUN_COMMIT_REASON = (
     "Rule (Git, red-run; decision red-run-trailer-on-test-commits): this commit adds lines to {paths} and its -m "
     "message holds no valid Red-run trailer. Remedy: {form} Re-run the commit with the trailer in -m."
+)
+# The Case read of the same push: each fix is made before the push publishes the commit.
+RED_RUN_CASE_REASON = (
+    "Rule (Git, red-run; decision red-run-trailer-on-test-commits): this push would send commits whose Case lines the "
+    "red-run check fails: {flagged}. Remedy, while nothing is published: {fix}"
+)
+RED_RUN_CASE_AMEND = (
+    "The last commit: reword it with `git commit --amend --allow-empty -m <subject> -m \"Red-run: ...\" -m \"Case: ...\"`, "
+    "then `git push`."
+)
+RED_RUN_CASE_BELOW = (
+    "A commit below the tip: `git commit --allow-empty -m \"amend! <sha>\" -m \"<subject>\" -m \"Red-run: ...\" "
+    "-m \"Case: ...\"`, then `git -c sequence.editor=true -c core.editor=false rebase -i --autosquash --rebase-merges "
+    "<sha>~1`, then `git push`."
+)
+RED_RUN_CASE_NEW = "A commit of this call has not landed: run the call again with lines in its -m that pass."
+# A Case-fix line counts only for a commit the remote holds, so no refusal offers one for a commit the push sends.
+RED_RUN_CASE_FIXING = (
+    "A correction commit takes, in place of the Red-run and Case lines, one right `Case-fix:` line per wrong cite of a "
+    "commit the remote holds."
 )
 RED_RUN_SHOWN = 3   # flagged commits a red-run refusal lists, the rest counted
 OCTOPUS_PUSH_REASON = (
@@ -1674,16 +1717,29 @@ def _red_run_present():
     return True
 
 
-def _judge_unsent(check_red_run, where, base, source, exclude, refs, extra):
+def _read_rows(check_red_run, where, base, source, exclude, refs, is_test_rel, memo):
+    """`check_red_run.commits` for one range, kept in `memo` for the push, so the Red-run and Case reads share one
+    `git log`. A read of the same range after the remote's refs were refreshed is a new read."""
+    fetched = bool(refs) and ("fetched", refs.partition("=")[2]) in memo
+    key = ("rows", where, base, source, exclude, refs, fetched)
+    if key not in memo:
+        memo[key] = check_red_run.commits(where, base, source, exclude, is_test_rel, refs)
+    return memo[key]
+
+
+def _judge_unsent(check_red_run, where, base, source, exclude, refs, extra, memo):
     """`check_red_run.judge` for the commits a push sends: the range less every commit a remote-tracking ref in
     `refs` holds (a `--remotes=<name>` option, or '' for none). A read that fails with that exclusion is read once
     more without it, a wider range, so a failed read of the remote refs never lets a commit through."""
+    def read(held):
+        rows = _read_rows(check_red_run, where, base, source, exclude, held, extra["is_test_rel"], memo)
+        return check_red_run.judge(where, base, source, exclude, rows=rows, **extra)
     try:
-        return check_red_run.judge(where, base, source, exclude, remotes=refs, **extra)
+        return read(refs)
     except (check_red_run.Unknown, OSError):
         if not refs:
             raise
-        return check_red_run.judge(where, base, source, exclude, **extra)
+        return read("")
 
 
 def _judge_range(check_red_run, where, base, source, refs, extra, memo):
@@ -1691,7 +1747,7 @@ def _judge_range(check_red_run, where, base, source, refs, extra, memo):
     commits the default base holds, which are not the lane's: a merge or a rebase brings them in. The default base is
     read only then, once per push in `memo`. A default base that cannot be read is no hit, for the push would judge
     main's commits."""
-    found, last = _judge_unsent(check_red_run, where, base, source, "", refs, extra)
+    found, last = _judge_unsent(check_red_run, where, base, source, "", refs, extra, memo)
     if found:
         if "default" not in memo:
             memo["default"] = resolve_default_base(where) or ""
@@ -1699,7 +1755,7 @@ def _judge_range(check_red_run, where, base, source, refs, extra, memo):
         if not default:
             return [], ""
         if default != base.removeprefix("refs/remotes/"):
-            found, last = _judge_unsent(check_red_run, where, base, source, default, refs, extra)
+            found, last = _judge_unsent(check_red_run, where, base, source, default, refs, extra, memo)
     return found, last
 
 
@@ -1720,9 +1776,10 @@ def _pushed_remote(where, remote):
     return ""
 
 
-def _red_run_found(where, source, base, memo, is_test_rel, virtual, remote, tracking=""):
-    """`(found, last)` from check_red_run.judge for the commits a push of `source` sends from `base` (the one the
-    conflict check accepted), else `([], '')`. `virtual` holds the commits of the same call that have not landed.
+def _unsent(check_red_run, ranged, where, source, base, memo, remote, tracking):
+    """`(found, last)` of `ranged(refs)`, a read of the commits a push sends, where `refs` is a `--remotes=<name>`
+    option whose commits are left out, or ''. Each row of `found` starts with a short sha, `new` for a commit that has
+    not landed.
     A commit that a remote-tracking ref of the pushed remote already holds (`refs/remotes/<name>/*`, and no other
     remote's) was sent before, so it is not judged. A push by URL or path names that remote only when the URL equals a
     configured remote's url (`_pushed_remote`); any other URL excludes nothing. The range is read first with no
@@ -1731,10 +1788,35 @@ def _red_run_found(where, source, base, memo, is_test_rel, virtual, remote, trac
     the tracking refs of that configured remote are refreshed once per push in `memo`, with a prune
     (`git_reads.fetch_remote`), and the range is read a third time. A refresh that fails keeps the wide hit when the
     exclusion alone let the push through, as does a range that cannot be read after the refresh. Before the refresh,
-    `memo[("rewritten", tracking)]` takes `_rewritten` of the destination's `tracking` ref: a refresh can move that ref past `source`
-    with other people's commits, which is no rewrite of the branch.
-    A default base that cannot be read is no hit, so is a failed read before the refresh, a message the guard
-    cannot read, and a copy of the hooks with no check_red_run beside it."""
+    `memo[("rewritten", tracking)]` takes `_rewritten` of the destination's `tracking` ref: a refresh can move that ref
+    past `source` with other people's commits, which is no rewrite of the branch."""
+    wide, wide_last = ranged("")
+    name = _pushed_remote(where, remote) if wide else ""
+    if not name or all(row[0] == "new" for row in wide):
+        return wide, wide_last
+    refs = "--remotes=" + name
+    found, last = ranged(refs)
+    key = ("fetched", name)
+    first = key not in memo
+    if first:
+        memo[("rewritten", tracking)] = _rewritten(where, tracking, base, source)
+        import git_reads  # the one home of a git call and its timeout
+        memo[key] = git_reads.fetch_remote(where, name, prune=True)
+    if not memo[key]:
+        return (found, last) if found else (wide, wide_last)
+    if first:
+        try:
+            found, last = ranged(refs)
+        except (check_red_run.Unknown, OSError):
+            return wide, wide_last
+    return found, last
+
+
+def _red_run_found(where, source, base, memo, is_test_rel, virtual, remote, tracking=""):
+    """`(found, last)` from check_red_run.judge for the commits a push of `source` sends from `base` (the one the
+    conflict check accepted), else `([], '')`. `virtual` holds the commits of the same call that have not landed.
+    `_unsent` says which commits are sent. A default base that cannot be read is no hit, so is a failed read before the
+    refresh, a message the guard cannot read, and a copy of the hooks with no check_red_run beside it."""
     if is_test_rel is None or virtual["unreadable"]:
         return [], ""
     try:
@@ -1743,28 +1825,97 @@ def _red_run_found(where, source, base, memo, is_test_rel, virtual, remote, trac
         return [], ""
     extra = {"is_test_rel": is_test_rel, "tip": virtual["tip"], "pending": virtual["pending"]}
     try:
-        wide, wide_last = _judge_range(check_red_run, where, base, source, "", extra, memo)
-        name = _pushed_remote(where, remote) if wide else ""
-        if not name or all(row[0] == "new" for row in wide):
-            return wide, wide_last
-        refs = "--remotes=" + name
-        found, last = _judge_range(check_red_run, where, base, source, refs, extra, memo)
-        key = ("fetched", name)
-        first = key not in memo
-        if first:
-            memo[("rewritten", tracking)] = _rewritten(where, tracking, base, source)
-            import git_reads  # the one home of a git call and its timeout
-            memo[key] = git_reads.fetch_remote(where, name, prune=True)
-        if not memo[key]:
-            return (found, last) if found else (wide, wide_last)
-        if first:
-            try:
-                found, last = _judge_range(check_red_run, where, base, source, refs, extra, memo)
-            except (check_red_run.Unknown, OSError):
-                return wide, wide_last
-        return found, last
+        return _unsent(check_red_run, lambda refs: _judge_range(check_red_run, where, base, source, refs, extra, memo),
+                       where, source, base, memo, remote, tracking)
     except (check_red_run.Unknown, OSError):
         return [], ""
+
+
+def _case_range(check_red_run, where, base, source, refs, is_test_rel, virtual, memo):
+    """`(fails, last)` of check_red_run.case_findings for base..source less the default base (`memo["default"]`) and the
+    commits `refs` holds, with the call's unlanded commits. A Case-fix line that names a commit outside them is resolved
+    over the lane, default base..source, where an already sent commit is read and not judged itself. Those sent commits are
+    `case_findings`' `only`, so a line clears a cite only of a commit outside them, which the remote holds."""
+    default = memo["default"]
+    exclude = "" if default == base.removeprefix("refs/remotes/") else default
+    try:
+        sent = _read_rows(check_red_run, where, base, source, exclude, refs, is_test_rel, memo)
+    except (check_red_run.Unknown, OSError):
+        if not refs:
+            raise
+        sent = _read_rows(check_red_run, where, base, source, exclude, "", is_test_rel, memo)
+    rows = check_red_run.unlanded(where, sent, source, virtual["tip"], virtual["pending"])
+    only = {row[0] for row in rows}
+    named = [sha for row in rows for sha, _cited in check_red_run.case_fixes(row[3])]
+    if any(not any(row[0].startswith(sha) for row in rows) for sha in named):
+        lane = _read_rows(check_red_run, where, default, source, "", "", is_test_rel, memo)
+        rows = check_red_run.unlanded(where, lane, source, virtual["tip"], virtual["pending"])
+    fails, _observes = check_red_run.case_findings(where, rows, source, only)  # an unread Case trailer is no hit
+    return fails, rows[-1][0][:7] if rows else ""
+
+
+def _case_found(where, source, base, memo, is_test_rel, virtual, remote, tracking=""):
+    """The fails check_red_run.case_findings gives the commits a push of `source` sends, else `[]`. It runs after
+    `_red_run_found` found nothing, over the same rows: a range with no test line and no Case-fix line costs nothing
+    more. The default base is left out before any commit is judged, since each judged commit costs git reads. It gives
+    no hit where `_red_run_found` gives none, and when the default base cannot be read."""
+    if is_test_rel is None or virtual["unreadable"]:
+        return []
+    try:
+        check_red_run = _red_run_module()
+    except ImportError:
+        return []
+    try:
+        wide = _read_rows(check_red_run, where, base, source, "", "", is_test_rel, memo)
+        rows = check_red_run.unlanded(where, wide, source, virtual["tip"], virtual["pending"])
+        if not any(row[4] or check_red_run.case_fixes(row[3]) for row in rows):
+            return []
+        if "default" not in memo:
+            memo["default"] = resolve_default_base(where) or ""
+        if not memo["default"]:
+            return []
+        return _unsent(check_red_run,
+                       lambda refs: _case_range(check_red_run, where, base, source, refs, is_test_rel, virtual, memo),
+                       where, source, base, memo, remote, tracking)[0]
+    except (check_red_run.Unknown, OSError):
+        return []
+
+
+def case_reason(matched):
+    """`(reason, shown)` for a Case hit `(fails, tip, rewritten)`, the fails as check_red_run.case_findings gives them.
+    A landed tip is reworded by an amend, a commit below it by the autosquash rebase. A branch rewritten since its push
+    takes no reword, so it names the owner. No flagged commit is on the remote, so none is offered a Case-fix line; a
+    FAIL of a Case-fix line's own commit adds RED_RUN_CASE_FIXING. The Case forms are check_red_run's own."""
+    try:
+        fails, tip, rewritten = matched
+        fails = [tuple(fail) for fail in fails]
+        if not fails or any(len(fail) != 4 for fail in fails):
+            raise ValueError("not a Case hit")
+    except (TypeError, ValueError):
+        # conflict_markers_hit never builds this shape; the deny check still answers, with the remedy and no rows.
+        fails, tip, rewritten = [], "", False
+    check_red_run = _red_run_module()
+    if fails:
+        *rows, total = cut_list.render(["%s %s: %s" % fail[:3] for fail in fails], RED_RUN_SHOWN)
+        flagged = cap_safe("; ".join(rows), 900) + "; " + total
+    else:  # the placeholder is no list, so it takes no total
+        rows = ["a pushed test commit"]
+        flagged = rows[0]
+    landed = [fail for fail in fails if fail[0] != "new"]
+    fix = [RED_RUN_CASE_NEW] if len(landed) < len(fails) else []
+    if rewritten:
+        if landed:
+            fix.append(RED_RUN_PUSHED_FIX)
+    else:
+        if any(fail[0] == tip for fail in landed):
+            fix.append(RED_RUN_CASE_AMEND)
+        if any(fail[0] != tip for fail in landed):
+            fix.append(RED_RUN_CASE_BELOW)
+    if any(fail[3] for fail in fails):
+        fix.append(RED_RUN_CASE_FIXING)
+    line = check_red_run.CASE_REMEDY.removeprefix("check_red_run: ")
+    fix.append(line[:1].upper() + line[1:])
+    return RED_RUN_CASE_REASON.format(flagged=flagged, fix=" ".join(fix)), cap_safe(rows[0], 120)
 
 
 def red_run_reason(matched, commit=False):
@@ -1831,7 +1982,8 @@ def _red_run_base(where, source, base, remote, memo):
 def _push_hit(segment, stripped, cwd, args, is_test_rel=None, virtual=None):
     """Return `("push", file)` for the first file a `git push` would send with all three conflict markers,
     else `("red-run", (found, last, rewritten))` for the first ref that sends a test commit with no valid Red-run trailer
-    (`_red_run_found`), else `("", "")`. For each ref the push names, the range is the merge base with the
+    (`_red_run_found`), or `("red-run-case", (fails, last, rewritten))` for one that sends a Case line the check fails
+    (`_case_found`), else `("", "")`. For each ref the push names, the range is the merge base with the
     destination's remote-tracking tip, else the source's upstream, else the default base, up to the local
     source ref: in the usual case one `git diff --check`, with no read of the top folder, the source or a base
     first. The red-run check then adds one `git log` over the same base (`_red_run_base`: the source's upstream on another
@@ -1858,6 +2010,13 @@ def _push_hit(segment, stripped, cwd, args, is_test_rel=None, virtual=None):
             if rewritten is None:
                 rewritten = _rewritten(where, tracking, base, source)
             return "red-run", (found, tip, rewritten)
+        fails = _case_found(where, source, base, memo, is_test_rel, virtual, remote, tracking)
+        if fails:
+            tip = "new" if virtual["pending"] else _ref_sha(where, source)[:7]
+            rewritten = memo.get(("rewritten", tracking), None)
+            if rewritten is None:
+                rewritten = _rewritten(where, tracking, base, source)
+            return "red-run-case", (fails, tip, rewritten)
     return "", ""
 
 
@@ -2483,7 +2642,8 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
     guard could not judge; the file is then `git push`), or `cd` (a git write, any verb in `GIT_WRITES`, after a `cd`
     into a folder that is missing now and that no earlier segment makes (`_made_folders`), which the shell survives:
     the file is then `git <verb>`; the reason prints no folder, ruling own-476-c-refuse-cd-missing-folder). A push that carries no marker but sends a test
-    commit with no valid Red-run trailer returns `('red-run', (found, last, rewritten))` (`_red_run_found`); a caller that
+    commit with no valid Red-run trailer returns `('red-run', (found, last, rewritten))` (`_red_run_found`), and one that
+    sends a Case line the check fails returns `('red-run-case', (fails, last, rewritten))` (`_case_found`); a caller that
     passes no `is_test_rel` reads no red-run hit. A lone commit (no push after it in the call) that adds test lines with no
     valid trailer in its `-m` returns `('red-run-commit', (found, 'new', False))` (`_commit_red_run`). Each segment is judged from its own command word. `raw` is the
     command before the heredoc strip: a commit's `-m "$(cat <<'EOF' ...)"` message is read from it."""
@@ -2590,6 +2750,8 @@ ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), prove
 # copy-of: merge/merge.py: the guard loads the merge tool only on the paths that need it, never for one constant at import
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges through the merge tool
 STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/lease.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision
+LANE_BRANCH_PREFIX = lane_head_refs("")[1]  # `lane/`, from the one home of the head refs; a bare slug branch is no proof of a lane
+STEP_LEASE_PREFIX = step_lease_name("")  # the name prefix of a lane's step lease (hooks/shared_names.py, the one home)
 LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose lanes hold the lane merge role; merge.py LANE_MERGE_REPO reads the same constant
 ROLE_TAG_PREFIX = BUILD_TAG
 ROLE_REASON = (
@@ -2991,9 +3153,9 @@ LANE_READY_REASON = (
 )
 
 
-def lane_ready_hit(stripped: str, transcript: str) -> str:
-    """Return a label when a cloud session whose own newest get_session record carries cs-build:lane and a cs-repo tag naming LANE_MERGE_REPO runs the
-    merge tool's ready mark, else ''. A call is let through only when it names the lane role and a --step, and the pull
+def lane_ready_hit(stripped: str, transcript: str, folder: str = "") -> str:
+    """Return a label when a cloud session that is a claude-settings lane (_own_record_is_lane: the tags of its own newest get_session record, or the checkout `folder`
+    shows it) runs the merge tool's ready mark, else ''. A call is let through only when it names the lane role and a --step, and the pull
     request it names has a head that is one of lane_head_refs of that step (_lane_ready_own_pr). A batch runner, a lane of another repo or with no cs-repo tag, a session with another or no cs-build tag, and a
     session with no readable record are not judged here: the repo proof
     (repo_proof_hit) still judges each. A script a wrapper hands on is read as a top-level call is (_nested_segments); one nested deeper
@@ -3012,7 +3174,7 @@ def lane_ready_hit(stripped: str, transcript: str) -> str:
                 called = True   # an unreadable merge-tool segment fails closed, as the other clauses do
         if not called:
             continue
-        if _own_record_is_lane(transcript) and (too_deep or not _lane_ready_own_pr(segment)):
+        if _own_record_is_lane(transcript, folder) and (too_deep or not _lane_ready_own_pr(segment)):
             return "merge --ready from a lane"
     return ""
 
@@ -3038,25 +3200,131 @@ def _lane_ready_own_pr(segment: str) -> bool:
         return False
 
 
-def _own_record_is_lane(transcript: str) -> bool:
-    """True when the own newest get_session record in `transcript` carries cs-build:lane and a cs-repo tag naming LANE_MERGE_REPO. No id, no transcript,
-    no record and a failed read are False: the callers refuse only a session that proves it is a claude-settings lane, and the repo proof judges the rest."""
+def _own_step_lease_held(root) -> bool:
+    """True when this session holds a live step lease (name `step-<slug>`) on the origin of the checkout at `root`: one `lease.tips` read (one `ls-remote`, plus one fetch and
+    one log when a record is new to the process). A read that cannot finish is True, so the caller refuses: a lane's judge never passes on an unknown."""
+    try:
+        holder = lease.holder_id(os.environ)
+        if not holder:
+            return False
+        return any(record.fields.get("holder") == holder for record in lease.tips(root, LEASE_REMOTE, STEP_LEASE_PREFIX).values())
+    except Exception:
+        return True
+
+
+def _checkout_is_lane(folder: str, own_id: str, read_lease: bool = True) -> bool:
+    """True when the checkout at `folder` shows this session is a claude-settings lane, whatever its record's tags say: its origin is LANE_MERGE_REPO and one of three holds.
+    The branch is `lane/<x>`, unless this session holds the batch runner's lease (_lease_proves: a batch runner is no lane); or the lane role file's step proves by
+    _lane_branch_proves (the step is the file's, never the branch name's); or the session holds a step lease (_own_step_lease_held), read last and only when `read_lease`.
+    No folder, no checkout (no `.git` above it), no GitHub origin and another repo are False; a checkout whose origin git cannot name is True (_lease_checkout). Cost: one origin read (none when the layout extras name the repo) and one `symbolic-ref`; the merge tool loads only when the lane role file exists; a `lane/` branch adds
+    one batch lease read; a lease read adds one `ls-remote`. A lease read that fails is True."""
+    try:
+        root, repo = _lease_checkout(folder)   # the one reader of a checkout and its origin: it raises when git cannot name the origin
+    except Exception:
+        return True   # a checkout whose origin cannot be read is refused, never read as another repo
+    if not root:
+        return False
+    if not repo or repo.lower() != LANE_MERGE_REPO.lower():
+        return False
+    branch = _lane_branch_of(root) or ""
+    if branch.startswith(LANE_BRANCH_PREFIX) and not _lease_proves((LEASE_BATCH,), own_id, root):
+        return True
+    # The role file exists only in a session that was given a lane role; without it the merge tool's load (a heavy import) would find no step.
+    module = merge_module() if os.path.isfile(merge_role_file()) else None
+    step = ((module.lane_role_record() or {}).get("step") or "") if module is not None else ""
+    if step and _lane_branch_proves(step, root):
+        return True
+    return read_lease and _own_step_lease_held(root)
+
+
+def _own_record_is_lane(transcript: str, folder: str = "", read_lease: bool = True) -> bool:
+    """True when this session is a claude-settings lane: its own newest get_session record in `transcript` carries cs-build:lane and a cs-repo tag naming LANE_MERGE_REPO, or the
+    call's checkout `folder` shows it (_checkout_is_lane: a `lane/` branch, the role file's step, or a step lease the session holds). The tags stay; the checkout reads sit
+    beside them, so a record with no tag no longer lets a lane through. No id is False: the callers refuse only a session that proves it is a lane, and the repo proof
+    judges the rest. A tag read that fails falls to the checkout reads; a checkout read that fails refuses (_own_step_lease_held). `read_lease` False skips the lease read,
+    for a caller that reads it last (agent_send_hit). Cost: the tag read as before, and, when the tags prove nothing and `folder` is given, _checkout_is_lane."""
     try:
         from override import remote_session_id
         own_id = remote_session_id()
         tags = _own_get_session_tags(transcript, own_id) if own_id and transcript else None
     except Exception:
         return False
-    return tags is not None and LANE_TAG in tags and _tags_name_lane_merge_repo(tags)
+    if not own_id:
+        return False
+    if tags is not None and LANE_TAG in tags and _tags_name_lane_merge_repo(tags):
+        return True
+    return bool(folder) and _checkout_is_lane(folder, own_id, read_lease)
 
 
-def lane_mcp_ready_hit(tool: str, tool_input, transcript: str) -> str:
+_AGENT_REF = re.compile(r"\s*\[[^\]]*\]\s*$")  # a SendMessage reply address ends in ` [ref]`; the bare id is what stays
+_SPAWN_TOOL_NAMES = ("Agent", "Task")
+
+
+def spawn_kinds(transcript: str):
+    """{agentId: "named" | "unnamed" | "older"} for the Agent spawns in `transcript`, or None when it cannot be read.
+    The id is the launch result's toolUseResult.agentId; "named" is a spawn whose input carried a `name` that no newer
+    spawn took, "older" the earlier of two spawns that took one name, "unnamed" a spawn with no name."""
+    try:
+        from guard_core import lint_dir  # lazy: the one home of where lint/ is
+        lint = lint_dir()
+        if lint not in sys.path:
+            sys.path.insert(0, lint)
+        import _transcript
+        records = _transcript.read_transcript(transcript)
+    except Exception:
+        return None
+    given, spawns = {}, []  # tool_use id -> name; (agentId, name) in launch order
+    for rec in records:
+        for use in _transcript.tool_uses(rec):
+            if use.get("name") in _SPAWN_TOOL_NAMES and isinstance(use.get("id"), str):
+                name = (use.get("input") or {}).get("name")
+                given[use["id"]] = name.strip() if isinstance(name, str) else ""  # blank is no name
+        result = rec.get("toolUseResult")
+        if isinstance(result, dict) and isinstance(result.get("agentId"), str):
+            for block in _transcript.tool_results(rec):
+                if block.get("tool_use_id") in given:
+                    spawns.append((result["agentId"], given[block["tool_use_id"]]))
+    holder = {name: agent for agent, name in spawns if name}  # the newest spawn holds a name
+    return {agent: ("unnamed" if not name else "named" if holder[name] == agent else "older") for agent, name in spawns}
+
+
+def agent_send_hit(payload, tool: str, tool_input, transcript: str, folder: str = ""):
+    """Return ("deny", matched) when a lane's built-in SendMessage is addressed to the bare agentId of a spawn that had a
+    name, else None (rule sendmessage-session-id). The name addresses it. Passes: a name, `main`, an id no spawn holds, a
+    spawn with no name or a blank one (the SendMessage tool text prescribes the raw id for it, so no name can address it),
+    the older of two spawns that took one name (the newer holds the name, so the raw id is the only route), a send from
+    an agent, and a session that is not a lane or whose transcript cannot be read. A spawn with no name is not refused at
+    launch: the PreToolUse payload may strip `name`, unmeasured. Cost: a send with no remote id reads no transcript; any other SendMessage reads one; the lane judge (_own_record_is_lane) runs only
+    for a send to a named spawn."""
+    if tool != "SendMessage" or not isinstance(tool_input, dict) or (payload or {}).get("agent_id"):
+        return None
+    target = tool_input.get("to")
+    if not isinstance(target, str) or not isinstance(transcript, str) or not transcript:
+        return None
+    target = _AGENT_REF.sub("", target)
+    if not target:
+        return None
+    # No remote id is no lane (_own_record_is_lane), so such a send reads no transcript. Then the spawn kind is read, so a send to anything but a named spawn pays no git start; the judge (tags, then checkout, then lease) runs only for a named one.
+    try:
+        from override import remote_session_id
+        if not remote_session_id():
+            return None
+    except Exception:
+        return None
+    if (spawn_kinds(transcript) or {}).get(target) != "named":
+        return None
+    if _own_record_is_lane(transcript, folder):
+        return "deny", "SendMessage to a bare agent id"
+    return None
+
+
+def lane_mcp_ready_hit(tool: str, tool_input, transcript: str, folder: str = "") -> str:
     """Return a label when a cloud session whose own record is a claude-settings lane's (_own_record_is_lane) marks a pull request ready through the MCP update tool (draft false), else ''.
     Only a draft of exactly False counts: a title edit, no draft field and draft true mark nothing ready. The refusal is LANE_READY_REASON, as for
     lane_ready_hit. Cost: none for another tool; one transcript read for a draft-false update."""
     if tool != READY_PAGE_MCP_TOOL or not is_cloud() or not isinstance(tool_input, dict) or tool_input.get("draft") is not False:
         return ""
-    return "update_pull_request draft false from a lane" if _own_record_is_lane(transcript) else ""
+    return "update_pull_request draft false from a lane" if _own_record_is_lane(transcript, folder) else ""
 
 
 # ---- a ready mark by MCP with no ready run that stood for the head (rule ready-mcp-mark-guard, decision ready-mcp-mark-guard)
@@ -3780,6 +4048,33 @@ ARCHIVE_BRANCH_READ_REASON = (
 )
 
 
+ARCHIVE_LEASE_READ_REASON = (
+    "the step leases of this checkout's origin could not be read, or one that names the target holds no repo, so the guard cannot tell "  # glossary-ok: session-tiers is the decision's file name
+    "whether the target is a lane with records still to land. Run `lease show` on the lane's step lease (step-<slug>) to read it, "
+    "and retry once origin answers. (decision session-tiers, a lane closes only after its records pull request has landed)"  # glossary-ok: session-tiers is the decision's file name
+)
+
+
+def _lease_checkout(cwd):
+    """(root, repo): the checkout `cwd` and the lower-case `owner/name` of its origin (git_reads.github_repo), the repo whose
+    step leases the checkout's origin holds. (None, None), so the tags decide, when `cwd` is no directory, no checkout (the
+    .git files above it answer none, git_reads._common_dir_from_files), or its origin names no GitHub repo (no origin remote,
+    or one whose URL gives no owner/name). Raises lease.Unknown when `cwd` is a checkout and git gave no answer about its
+    origin: a read that cannot finish is never read as "no origin". Cost: one file read, and at most two git starts (local)."""
+    if not isinstance(cwd, str) or not cwd or not os.path.isdir(cwd) or git_reads._common_dir_from_files(cwd) is None:
+        return None, None
+    repo = github_repo(cwd)
+    if isinstance(repo, str) and repo:
+        return cwd, repo.lower()
+    origin = git_reads._git(cwd, "remote", "get-url", "origin")
+    if origin is None or origin.returncode not in (0, _NO_SUCH_REMOTE):
+        raise lease.Unknown("git did not name the origin of the checkout")
+    return None, None
+
+
+_NO_SUCH_REMOTE = 2  # `git remote get-url` exits 2 for a remote the checkout does not have
+
+
 _ATTACH_STATUSES = (403, 404)  # the answers of a repo this session cannot read: 403 for an unattached repo (measured), 404 for one gh cannot find
 
 
@@ -4099,17 +4394,41 @@ def _desktop_archive_hit(records):
     return None
 
 
-def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
+def _archive_lease_lanes(target, cwd):
+    """([(slug, repo)], unread) for the live step leases of this checkout's origin whose send id (own_session.record_send_id) is
+    `target`: the lanes that the target's own tags may not name. `unread` is True when the leases cannot be read, or one that names
+    the target holds no usable repo. No checkout or origin (_lease_checkout) gives ([], False): the tags decide. Cost: one `ls-remote`, and for a lease record new to this process one fetch and one log, all inside lease.READ_BUDGET_S."""
+    prefix = step_lease_name("")
+    try:
+        root, _repo = _lease_checkout(cwd)
+        if root is None or not isinstance(target, str) or not target:
+            return [], False
+        found = lease.tips(root, LEASE_REMOTE, prefix)
+        lanes = []
+        for name, record in found.items():
+            if own_session.record_send_id(record.fields) != target:
+                continue
+            repo = origin_slug(record.fields.get("repo", ""))
+            if not repo or not _REPO_NAME.fullmatch(repo):
+                raise ValueError("the lease names no repo")
+            lanes.append((name[len(prefix):], repo))
+    except (Exception, SystemExit):
+        return [], True
+    return lanes, False
+
+
+def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str = ""):
     """Return (matched, reason) when this archive call must be refused, else None. A target whose newest
     get_session record in this session's transcript, or for an agent's call (`agent_id`, checked by the caller
-    against guard.AGENT_ID) in the agent's own transcript too, has no cs-build:lane tag passes. A lane in either
-    record is a lane. A lane is refused while any open pull request of its cs-repo has a head ref in
+    against guard.AGENT_ID) in the agent's own transcript too, has no cs-build:lane tag passes, unless a live step lease
+    of `cwd`'s origin names it (_archive_lease_lanes): then it is a lane on that lease's step and repo, beside any tags. A
+    lane in either record is a lane. A lane is refused while any open pull request of its cs-repo has a head ref in
     lane_head_refs of its cs-step slug, except an open draft whose head commit is already in its base (compare:
     behind or identical). A lane is also refused while a branch of it (the records' current_branches, and the
     repos' branches under its slug forms) is ahead of the repo's default branch with no covering pull request
     (_stranded_branch). Fails closed: any error in the reads is a refusal, because the guard-wide crash path fails
-    open. A failed open-list read (the list and the draft compares) and a failed branch read each refuse with their
-    own reason. All the gh reads share one MERGE_READ_TIMEOUT.
+    open. A failed open-list read (the list and the draft compares), a failed branch read and a failed lease read each refuse
+    with their own reason. All the gh reads share one MERGE_READ_TIMEOUT.
     On the desktop tool, a target with no tagged record is judged by its desktop record alone
     (_desktop_archive_hit), with no gh read."""
     if tool not in ARCHIVE_TOOLS:
@@ -4137,11 +4456,14 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
             return _desktop_archive_hit(records)
     if tags is None:
         return "archive with no record of the target", ARCHIVE_NO_RECORD_REASON
-    if ARCHIVE_LANE_TAG not in tags:
+    leased, unread = _archive_lease_lanes(target, cwd)  # a live step lease names the target a lane, whatever its tags say
+    if unread:
+        return "archive with an unreadable step lease", ARCHIVE_LEASE_READ_REASON
+    if ARCHIVE_LANE_TAG not in tags and not leased:
         return None
     slugs = [str(t)[len(ARCHIVE_STEP_PREFIX):].strip() for t in tags if str(t).startswith(ARCHIVE_STEP_PREFIX)]
     repos = [str(t)[len(ARCHIVE_REPO_PREFIX):].strip() for t in tags if str(t).startswith(ARCHIVE_REPO_PREFIX)]
-    slugs, repos = list(dict.fromkeys(x for x in slugs if x)), list(dict.fromkeys(x for x in repos if x))
+    slugs, repos = list(dict.fromkeys(x for x in slugs + [s for s, _ in leased] if x)), list(dict.fromkeys(x for x in repos + [r for _, r in leased] if x))
     if not slugs or not repos or not all(_REPO_NAME.fullmatch(r) for r in repos):
         return "archive of a lane with no step or repo tag", ARCHIVE_TAGS_REASON
     lanes = [c for c in ccrs if isinstance(c, dict) and isinstance(c.get("tags"), list) and ARCHIVE_LANE_TAG in c["tags"]]
@@ -4188,11 +4510,9 @@ BRIEF_TOOL = "mcp__claude-code-remote__send_message"
 # The first non-blank line of a brief (after its Grant line, if any) starts `Lane brief: <step>. Topic: <topic>.`
 # (LANE_BRIEF_MARKER, shared_names).
 TOPIC_TAG_PREFIX = TOPIC_TAG
-_MARKDOWN_LEAD = r"[#*_>\s]*"  # a brief may open with markdown: a heading, bold, a quote
-_BRIEF_MARKER_LINE = re.compile(_MARKDOWN_LEAD + re.escape(LANE_BRIEF_MARKER), re.IGNORECASE)
-_BRIEF_LINE = re.compile(
-    _MARKDOWN_LEAD + re.escape(LANE_BRIEF_MARKER) + r"[\s*_]*(?P<step>[A-Za-z0-9_-]+)\s*\.(?:\s*Topic:\s*(?P<topic>[A-Za-z0-9_-]+))?",
-    re.IGNORECASE)
+_MARKDOWN_LEAD = MARKDOWN_LEAD  # a brief may open with markdown: a heading, bold, a quote
+_BRIEF_MARKER_LINE = LANE_BRIEF_MARKER_LINE  # the patterns live in shared_names, beside the lane start's own reader
+_BRIEF_LINE = LANE_BRIEF_LINE
 BRIEF_NO_RECORD_REASON = (
     "this session's transcript holds no get_session or create_session record of the target, so the guard "
     "cannot tell which topic the lane holds. Run get_session on the target alone, in its own turn, then retry. "
@@ -4204,13 +4524,25 @@ BRIEF_STALE_REASON = (
     "(decision session-tiers, a lane holds one topic)"
 )
 BRIEF_TOPIC_REASON = (
-    "this brief names a topic the lane does not hold. A lane holds one topic, and a brief's first line is "
+    "this brief names a topic the lane does not hold. A lane holds one topic, and a brief's first line is "  # glossary-ok: the message cites decision session-tiers by its slug
     "`Lane brief: <step>. Topic: <topic>.` with the lane's own cs-topic. Work on another topic goes to a new "
-    "lane: start one with create_session. (decision session-tiers, a lane holds one topic)"
+    "lane: start one with create_session. Also tell the refused lane that its work moved. "
+    "(decision session-tiers, a lane holds one topic)"
 )
 BRIEF_STEP_REASON = (
     "this brief names a step the lane does not carry, and the lane has no cs-topic tag to judge its Topic by. "
     "Work on another step goes to a new lane: start one with create_session. "
+    "(decision session-tiers, a lane holds one topic)"
+)
+BRIEF_LEASE_TOPIC_REASON = (
+    "this brief names a topic the lane's step lease does not hold. The lease on the brief's step is live, it is this lane's, and it holds "  # glossary-ok: the message cites decision session-tiers by its slug
+    "one other topic. A lane holds one topic: put that topic on the brief's first line, `Lane brief: <step>. Topic: <topic>.` "
+    "(`lease show step-<step>` prints it). Work on another topic goes to a new lane: start one with create_session. "
+    "Also tell the refused lane that its work moved. (decision session-tiers, a lane holds one topic)"
+)
+BRIEF_LEASE_READ_REASON = (
+    "the lease on the brief's step could not be read from this checkout's origin, so the guard cannot tell which topic the lane "  # glossary-ok: the message cites decision session-tiers by its slug
+    "holds it for. Run `lease show step-<step>` to see why, and retry once origin answers. "
     "(decision session-tiers, a lane holds one topic)"
 )
 BRIEF_START_TOPIC_REASON = (
@@ -4257,15 +4589,43 @@ def topic_hit(first: str, tags, start: bool = False):
     return None
 
 
-def brief_hit(tool: str, tool_input, transcript: str):
+def _brief_lease_hit(first: str, target, tags, cwd):
+    """(matched, reason) when the live lease on the brief's step is the target's own (own_session.record_send_id is `target`) and holds
+    a topic that the brief's Topic is not, else None. Judged only when this checkout's origin is the repo of the target's cs-repo tags
+    (any one of them; a target with none is judged by its lease alone), and a lease whose send id names no one, or another session, is no
+    verdict: the tags decide. A lease that cannot be read refuses. Cost: at most 4 git starts for the lease read (lease.READ_BUDGET_S),
+    one more local start to name the checkout's repo (_lease_checkout, which raises when git gives no answer)."""
+    found = _BRIEF_LINE.match(first)
+    if found is None or not isinstance(target, str) or not target:
+        return None
+    name = step_lease_name(found.group("step").lower())
+    try:
+        root, here = _lease_checkout(cwd)
+        repos = _tag_values(tags, ARCHIVE_REPO_PREFIX)
+        if root is None or (repos and here not in repos):
+            return None
+        record = lease.read(root, LEASE_REMOTE, name)
+        if record is None or not lease.live(record, name):
+            return None
+    except (Exception, SystemExit):
+        return "lane brief with an unreadable step lease", BRIEF_LEASE_READ_REASON
+    held = record.fields.get("topic", "")
+    if own_session.record_send_id(record.fields) != target or not held or (found.group("topic") or "").lower() == held.lower():
+        return None
+    return "lane brief for topic " + str(found.group("topic")) + " to a lane whose step lease holds " + held, BRIEF_LEASE_TOPIC_REASON
+
+
+def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     """Return (matched, reason) when this send_message is a lane brief for a topic the target lane does not
     hold, else None. Only a message whose first non-blank line (after its Grant line, if any) starts with
     LANE_BRIEF_MARKER is read; the transcript is read for that message alone. A Grant line before such a brief
     must hold the owner's words (grant_line_holds_words). A target whose newest record (get_session, or the
-    create_session that made it) has no cs-build:lane tag passes. A lane with a cs-topic tag is judged by the
-    brief's Topic, an older lane without one by the brief's step against its cs-step tags (topic_hit). A
-    create_session call that tags a lane is judged the same way, by its prompt against its own tags, with no
-    transcript read. Fails closed: any error in the reads is a refusal, because the guard-wide crash path fails open."""
+    create_session that made it) has no cs-build:lane tag is judged by its step lease alone. A lane with a cs-topic tag is judged by the
+    brief's Topic, an older lane without one by the brief's step against its cs-step tags (topic_hit). A target the tags pass is
+    judged by the lease on the brief's step too, read from `cwd`'s origin (_brief_lease_hit): the brief's Topic must be the lease's
+    topic. A
+    create_session call that is a lane start (is_lane_create_session: a lane tag, or a Lane brief line) is judged the
+    same way, by its prompt against its own tags, with no transcript read. Fails closed: any error in the reads is a refusal, because the guard-wide crash path fails open."""
     if not isinstance(tool_input, dict):
         return None
     if tool == BRIEF_TOOL:
@@ -4295,11 +4655,13 @@ def brief_hit(tool: str, tool_input, transcript: str):
         tags, tagged_after = None, False
     if tags is None:
         return "lane brief to a target with no record", BRIEF_NO_RECORD_REASON
-    if ARCHIVE_LANE_TAG not in tags:
-        return None
-    if tagged_after:  # a set_session_tags call on the target followed its record, so the topic or steps may have changed
-        return "lane brief to a target whose record is stale", BRIEF_STALE_REASON
-    return topic_hit(first, tags)
+    if ARCHIVE_LANE_TAG in tags:
+        if tagged_after:  # a set_session_tags call on the target followed its record, so the topic or steps may have changed
+            return "lane brief to a target whose record is stale", BRIEF_STALE_REASON
+        hit = topic_hit(first, tags)
+        if hit:
+            return hit
+    return _brief_lease_hit(first, target, tags, cwd)  # beside the tags, never in place of them: a live step lease makes a lane too
 
 
 # ---- one lane per step (rule lane-step-dup)
@@ -4312,11 +4674,21 @@ STEP_DUP_UNKNOWN_REASON = (
     "this session's transcript does not prove that no other live session carries cs-step:%s in this repo: it holds "
     "no whole list_sessions read (a read with no cursor, then reads that each pass the last session id of the page "
     "before as after_id, the last with has_more false, none with tags or mine), the brief's target has no current "
-    "record, or the subject has no cs-repo tag. Run list_sessions in its own turn that way, run get_session on the "
-    "target alone, check that the target or the new lane carries a cs-repo tag, then retry." + STEP_DUP_TAIL
+    "record, or the subject has no repo (no cs-repo tag and no source_url). Run list_sessions in its own turn that way, run get_session on the "
+    "target alone, check that the target carries a cs-repo tag, or the new lane a cs-repo tag or a source_url, then retry." + STEP_DUP_TAIL
 )
 
 
+STEP_DUP_LEASE_REASON = (
+    "the lease on step %(step)s is live, so a lane already holds the step and this would start a second lane on it. Send the work to "
+    "that lane (`lease show %(lease)s` prints its holder and topic). When that lane is dead, the owner frees its lease "
+    "(debt lane-lease-never-given-back: only the lane gives a step lease back, so a lane that ended without it keeps the step held). "
+    "Retry once the lease is free." + STEP_DUP_TAIL
+)
+STEP_DUP_LEASE_UNKNOWN_REASON = (
+    "the lease on step %(step)s could not be read from this checkout's origin, so the guard cannot tell whether a lane holds the "
+    "step. Run `lease show %(lease)s` to see why, and retry once origin answers." + STEP_DUP_TAIL
+)
 STEP_PR_REASON = (
     "open pull request #%(pr)s of this repo has the head of step %(step)s, so a lane already holds the step. Send the work to "
     "that lane, or say in the brief that it `continues #%(pr)s` or `replaces #%(pr)s`, then retry." + STEP_DUP_TAIL
@@ -4335,29 +4707,31 @@ def _tag_values(tags, prefix: str):
 
 def _step_call(tool: str, tool_input):
     """(steps, target) of a lane brief (a send_message whose first non-blank line after any Grant line is `Lane brief:
-    <step>. Topic: <topic>.`) or of a create_session tagged cs-step:<step>, else None. Steps are lower case; `target`
-    is the brief's session id, None for a create."""
+    <step>. Topic: <topic>.`) or of a create_session: the steps of its cs-step tags, and with none, the step of its own
+    brief line (lane_brief_step). A start's tag names the step when both are there. Else None. Steps are lower case;
+    `target` is the brief's session id, None for a create."""
     if not isinstance(tool_input, dict):
         return None
     if tool == BRIEF_TOOL:
-        message = tool_input.get("message")
-        lines = [line.strip() for line in message.splitlines() if line.strip()] if isinstance(message, str) else []
-        if lines and lines[0].startswith(LANE_GRANT_MARKER):
-            lines = lines[1:]
-        found = _BRIEF_LINE.match(lines[0]) if lines and _BRIEF_MARKER_LINE.match(lines[0]) else None
+        found = _BRIEF_LINE.match(lane_brief_first_line(tool_input, "message"))
         return ([found.group("step").lower()], tool_input.get("session_id")) if found else None
     if tool == CREATE_SESSION_TOOL:
-        tags = tool_input.get("tags")
-        steps = _tag_values(tags, ARCHIVE_STEP_PREFIX) if isinstance(tags, list) else []
+        steps = _tag_values(lane_tags(tool_input), ARCHIVE_STEP_PREFIX) or ([lane_brief_step(tool_input)] if lane_brief_step(tool_input) else [])
         return (steps, None) if steps else None
     return None
 
 
 def _step_subject(tool_input, transcript: str, target):
     """(tags, mine) of the subject of a step call: the create's own tags, or the target's newest record in the
-    transcript, and the steps that subject carries. Raises ValueError when a brief's target has no current record."""
+    transcript, and the steps that subject carries. A start with no cs-repo tag carries the repo its source_url names
+    (lane_source_repo), as a tag; a start with no cs-step tag carries the step of its brief line. Raises ValueError when
+    a brief's target has no current record."""
     if target is None:
-        return tool_input["tags"], []
+        tags = [str(t) for t in lane_tags(tool_input)]
+        if not _tag_values(tags, ARCHIVE_REPO_PREFIX) and lane_source_repo(tool_input):
+            tags.append(REPO_TAG + lane_source_repo(tool_input))
+        steps = _tag_values(tags, ARCHIVE_STEP_PREFIX)
+        return tags, steps or ([lane_brief_step(tool_input)] if lane_brief_step(tool_input) else [])
     tags, tagged_after = _own_session_read(transcript, target, created=True) \
         if transcript and isinstance(target, str) and target else (None, False)
     if tags is None or tagged_after:
@@ -4365,7 +4739,30 @@ def _step_subject(tool_input, transcript: str, target):
     return tags, _tag_values(tags, ARCHIVE_STEP_PREFIX)
 
 
-def step_dup_hit(tool: str, tool_input, transcript: str):
+def _step_lease_hit(steps, repos, cwd):
+    """(matched, reason) when a live step lease of this checkout's origin holds one of `steps`, else None. Judged only when that origin
+    is a repo of the subject (`repos`, lower case); with no checkout, no origin or another repo, the tags decide. No id compare: the
+    lease of the caller itself refuses too. A lease that cannot be read (lease.Unknown or any error) refuses. Cost: one lease read per
+    step, at most 4 git starts each, and one local start to name the checkout's repo."""
+    try:
+        root, here = _lease_checkout(cwd)
+    except (Exception, SystemExit):
+        return "lane step with an unreadable lease", STEP_DUP_LEASE_UNKNOWN_REASON % {"step": steps[0], "lease": step_lease_name(steps[0])}
+    if root is None or here not in repos:
+        return None
+    for step in steps:
+        name = step_lease_name(step)
+        try:
+            record = lease.read(root, LEASE_REMOTE, name)
+            held = record is not None and lease.live(record, name)
+        except (Exception, SystemExit):
+            return "lane step with an unreadable lease", STEP_DUP_LEASE_UNKNOWN_REASON % {"step": step, "lease": name}
+        if held:
+            return "lane step " + step + " held by a live lease", STEP_DUP_LEASE_REASON % {"step": step, "lease": name}
+    return None
+
+
+def step_dup_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     """Return (matched, reason) when this call would put a second live session on a step, else None. The call is a lane
     brief or a create_session tagged cs-step:<step> (_step_call). It is refused when another live session, not the
     brief's target, carries that step and shares a cs-repo tag with the subject (_step_subject); the reason names that
@@ -4375,16 +4772,18 @@ def step_dup_hit(tool: str, tool_input, transcript: str):
     archive_session names is live too, when no list row shows it (own_session.created_sessions). A carrier on any page, whole read or not, is refused. With no
     carrier found, no whole list read, a brief whose target has no current record, or a subject with no cs-repo tag is
     refused too: unknown is never an allow, and the guard-wide crash path fails open, so any error here is a refusal.
+    A create the tags pass is refused too while the lease on its step is live on `cwd`'s origin (_step_lease_hit); a brief
+    is judged by the tags alone here.
     Known limit: only this transcript is read, so a session another transcript started after its newest list read is not seen.
-    Cost: one transcript read per brief or create with a step, plus one for the target's record; no file written, no
-    process, no extra tool call."""
+    Cost: one transcript read per brief or create with a step, plus one for the target's record; no file written. A create in a
+    checkout with a GitHub origin adds one local start to name its repo and one lease read per step, at most 4 git starts each."""
     call = _step_call(tool, tool_input)
     if call is None:
         return None
     steps, target = call
     try:
         subject, mine = _step_subject(tool_input, transcript, target)
-        steps = [s for s in steps if s not in mine]
+        steps = [s for s in steps if target is None or s not in mine]  # a start's own steps are the ones to judge
         if not steps:
             return None
         repos = set(_tag_values(subject, ARCHIVE_REPO_PREFIX))
@@ -4405,7 +4804,7 @@ def step_dup_hit(tool: str, tool_input, transcript: str):
             raise ValueError("no whole list read")
     except (Exception, SystemExit):
         return "lane step with no proof", STEP_DUP_UNKNOWN_REASON % steps[0]
-    return None
+    return _step_lease_hit(steps, repos, cwd) if target is None else None  # a start's own lease read; a brief's target is judged by the tags
 
 
 def step_pr_hit(tool: str, tool_input, transcript: str):
@@ -4425,7 +4824,7 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
     taken = set(_STEP_CONTINUES.findall(text)) if isinstance(text, str) else set()
     try:
         subject, mine = _step_subject(tool_input, transcript, target)
-        steps = [s for s in steps if s not in mine]
+        steps = [s for s in steps if target is None or s not in mine]  # a start's own steps are the ones to judge
         if not steps:
             return None
         module = merge_module()
@@ -4622,7 +5021,14 @@ def _run_gap(transcript, make_gap, session=""):
     if not isinstance(transcript, str) or not os.path.isfile(transcript):
         return None
 
-    return _guarded(lambda sc: sc.prior_gap_in_transcript(transcript, lambda runs: make_gap(sc, runs), session))
+    def read(sc):
+        def gap(runs):
+            sentence = make_gap(sc, runs)
+            if sentence is None and runs:   # the last run read is the one that backs: hooks/guard_inject.py searches its words
+                guard_core.CALL_BACKING_RUN[:] = runs[-1:]
+            return sentence
+        return sc.prior_gap_in_transcript(transcript, gap, session)
+    return _guarded(read)
 
 
 def _none_gap(held, transcript, test_author, session="", brief=""):
@@ -4688,6 +5094,11 @@ def _prior_work_verdict(text, what, transcript, test_author, session=""):
             + (ready_command(text) if not test_author else ""))
 
 
+def spawn_role_of(tool_input) -> str:
+    """The role word of a spawn's subagent_type: lower case, less a plugin prefix (`my-plugin:reviewer`); "" for the default."""
+    return str(tool_input.get("subagent_type") or "").strip().lower().rsplit(":", 1)[-1]
+
+
 def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", session=""):
     """Return (matched, reason) when an Agent or Task spawn (or one Workflow agent() call, shaped as one) to any role but an exempt one names no prior work or rests a
     none on no search (rule spawn-searches-existing-builds), else None. `exempt_roles` is guard_core.PRIOR_WORK_EXEMPT_ROLES,
@@ -4696,7 +5107,7 @@ def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", ses
     from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
     if tool not in SPAWN_TOOLS or not isinstance(tool_input, dict):
         return None
-    role = str(tool_input.get("subagent_type") or "").strip().lower().rsplit(":", 1)[-1]  # plugin prefix: my-plugin:reviewer
+    role = spawn_role_of(tool_input)
     if role in exempt_roles:
         return None
     try:
@@ -4712,7 +5123,7 @@ def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", ses
 
 def prior_work_lane_hit(tool: str, tool_input, transcript="", session=""):
     """Return (matched, reason) when a lane start or a lane brief names no prior work or rests a none on no search, else
-    None. A lane start is a create_session that tags a lane (its prompt). A lane brief is a send_message whose first
+    None. A lane start is a create_session that is_lane_create_session names (its prompt). A lane brief is a send_message whose first
     non-blank line after any Grant line starts the Lane brief marker (its message), read as _step_call reads it. The
     Agent side of the rule is prior_work_agent_hit."""
     if not isinstance(tool_input, dict):
@@ -4765,8 +5176,8 @@ def _bare_ids_in(text: str) -> list[str]:
 
 
 def brief_roster_hit(tool: str, tool_input, cwd: str):
-    """Return (matched, reason) when a session brief names a bare session id, else None. Read: a create_session that tags a
-    lane (its prompt), and a send_message with a line that starts LANE_GRANT_MARKER, LANE_BRIEF_MARKER or a role-word
+    """Return (matched, reason) when a session brief names a bare session id, else None. Read: a create_session that is a
+    lane start (is_lane_create_session; its prompt), and a send_message with a line that starts LANE_GRANT_MARKER, LANE_BRIEF_MARKER or a role-word
     marker (ROLE_BRIEF_MARKERS), whatever session it goes to (its message). An id inside backticks or double quotes is
     data and passes. The send_message target is judged by target_roster_hit. No git read and no file written: the text alone decides. Fails open on any error in the read. `cwd` is unused; the call site passes it."""
     if not isinstance(tool_input, dict):
@@ -4874,25 +5285,35 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
         return None
 
 
-# ---- send_message: a header stamp matches the clock (rule message-time-matches-clock)
+# ---- sends: a header stamp matches the clock (rule message-time-matches-clock)
+# Outside an `Owner` header and a forward target, a stamp is refused from STAMP_LIMIT_MINUTES behind the clock onward: `@@NOW@@` is filled.
 STAMP_LIMIT_MINUTES = 1  # a header stamp this far ahead of the clock passes; one more minute ahead is refused
 STAMP_QUOTE_MINUTES = 60  # an undated stamp more than this far ahead reads as a quote from an earlier day, and passes
-# A header is a label of 1 to 4 words, then `,` or `:` or a dash spaced on both sides, an optional date, then
-# `H:MM` or `HH:MM`, an optional `:SS`, and `CST` or `CDT` in any case. Anything may follow.
+# The send tools the desktop app forwards a filled SendMessage to: there a filled time is not judged as typed.
+FORWARD_TARGETS = (BRIEF_TOOL, "mcp__ccd_session_mgmt__send_message")
+# A header is a label of 1 to 4 words, then an optional `,` or `:` or a dash spaced on both sides (a plain space also
+# separates), an optional `[` or `(` before the time, an optional date, then `H:MM` or `HH:MM`, an optional `:SS`, and
+# `CST` or `CDT` in any case. Anything may follow. The label is lazy so a date after it is read as the date, and its
+# first word is never date-shaped, so a line that opens with a date is no header. A list marker (`-`, a bullet, a dash,
+# `N.`) before the label is read past. The first word holds a letter, so a bullet `-` or a table bar `|` before a time
+# is no label.
+_HEADER_LIST_MARKER = r"(?:(?:[-\u2022\u2014\u2013]|\d+[.)])\s+)?"
 _STAMP_HEADER = re.compile(
-    _MARKDOWN_LEAD + r"[^\s,:]+(?:\s+[^\s,:]+){0,3}(?:[,:]|\s[-\u2014\u2013])\s*"
+    _MARKDOWN_LEAD + _HEADER_LIST_MARKER + r"(?!\d{4}-\d{2}-\d{2})(?=[^\s,:]*[^\W\d_])[^\s,:]+(?:\s+[^\s,:]+){0,3}?(?:[,:]\s*|\s[-\u2014\u2013]\s*|\s+)[\[(]?"
     r"(?:(?P<date>\d{4}-\d{2}-\d{2})\s+)?"
     r"(?P<hour>\d{1,2}):(?P<minute>\d{2})(?::\d{2})?\s+(?P<zone>CST|CDT)\b", re.IGNORECASE)
+# A header that opens with the word `Owner` or `Owner's` relays a quote, so its time is not the sender's own.
+_OWNER_HEADER = re.compile(_MARKDOWN_LEAD + _HEADER_LIST_MARKER + _MARKDOWN_LEAD + r"Owner(?:'s)?(?=[\s,:*_])", re.IGNORECASE)
 _STAMP_OFFSET_HOURS = {"CST": -6, "CDT": -5}
 STAMP_REASON = (
-    "this message's header stamp is wrong for the clock: {why}. "
-    "The time is {now}: re-stamp your own header with that time, then send it again. Read the time with "
+    "this message's header time is wrong for the clock: {why}. "
+    "Write `@@NOW@@` where your own time goes, and the clock fills it. The time is {now}. Read a later one with "
     "`~/.claude/bin/now-central`, never from memory. If the first line quotes "
     "someone else's time in header form, open the message with your own label first. "
     "If the first line names a future time, such as a deadline or an ETA, move it off the first line. "
     "(decision local-time-central, sessions speak times in US Central)"
 )
-STAMP_AHEAD_WHY = "it is {off} minutes ahead, and the limit is " + str(STAMP_LIMIT_MINUTES)
+OFF_CLOCK_WHY = "it is a typed time {off:+d} minutes from the clock"
 STAMP_ZONE_WHY = "it says {zone}, and the clock's zone now is {name}"
 
 
@@ -4903,19 +5324,36 @@ def _minutes_ahead(then, now) -> int:
 
 
 def header_time_hit(tool: str, tool_input):
-    """Return (matched, reason) when this send_message opens with a header stamp that is wrong for the clock, else
-    None. Only the first non-blank line is read, and only its header stamp. Wrong means one of three things. The
-    zone name is not the clock's own (local_time's DST rule names the current zone), whatever the minutes. A dated
-    stamp is more than STAMP_LIMIT_MINUTES ahead, compared as an instant with its zone's offset, with no upper limit.
-    An undated stamp is between STAMP_LIMIT_MINUTES (exclusive) and STAMP_QUOTE_MINUTES (inclusive) ahead, as a
-    signed minute-of-day offset modulo 1440 in [-720, 720). An undated stamp further ahead is read as a quote from
-    an earlier day and passes, as does any stamp behind the clock.
-    The clock is local_time.clock(), and the reason's time comes from local_time.central_hhmm: one home of the
-    clock and its DST rule. Cost: one clock read, no transcript, no file, no process. Fails open: the stamp is
-    advice about a time, so a missing clock module or an impossible date lets the message through."""
-    if tool != BRIEF_TOOL or not isinstance(tool_input, dict):
+    """Return (matched, reason) when this send, a tool in SEND_TOOLS, opens with a header stamp that is wrong for the
+    clock, else None. The text test is header_text_hit. A tool in FORWARD_TARGETS is judged
+    as `forwarded`."""
+    if not isinstance(tool_input, dict) or not isinstance(tool_input.get("message"), str):
         return None
-    message = tool_input.get("message")
+    try:
+        from guard_core import lint_dir  # lazy: only a call with a message pays for the import
+        if lint_dir() not in sys.path:
+            sys.path.append(lint_dir())
+        from _transcript import SEND_TOOLS
+    except ImportError:
+        return None
+    if tool not in SEND_TOOLS:
+        return None
+    return header_text_hit(tool_input["message"], forwarded=tool in FORWARD_TARGETS)
+
+
+def header_text_hit(message, forwarded=False):
+    """Return (matched, reason) when the text opens with a header stamp that is wrong for the clock, else None. The one
+    test both the send tools and the `mail send` path call. Only the first non-blank line is read, and only
+    its header stamp. Wrong means one of three things. The
+    zone name is not the clock's own (local_time's DST rule names the current zone), whatever the minutes. A dated
+    stamp, compared as an instant with its zone's offset, is STAMP_LIMIT_MINUTES behind the clock or later, with no
+    upper limit. An undated stamp is from STAMP_LIMIT_MINUTES behind to STAMP_QUOTE_MINUTES ahead, both inclusive, as
+    a signed minute-of-day offset modulo 1440 in [-720, 720). An undated stamp further ahead is read as a quote from
+    an earlier day and passes, as does a stamp further behind. A header that opens with `Owner` or `Owner's` relays a
+    quote, so it is refused only more than STAMP_LIMIT_MINUTES ahead, as is every header when `forwarded` is true.
+    The clock is local_time.clock(), and the reason's time comes from local_time.central_hhmm: one home of the
+    clock and its DST rule. Cost: at most one clock read, no transcript, no file, no process. Fails open: the stamp is
+    advice about a time, so a missing clock module or an impossible date lets the message through."""
     first = next((ln.strip() for ln in message.splitlines() if ln.strip()), "") if isinstance(message, str) else ""
     found = _STAMP_HEADER.match(first)
     if not found:
@@ -4931,18 +5369,19 @@ def header_time_hit(tool: str, tool_input):
         if stamp_zone != clock_zone:
             why = STAMP_ZONE_WHY.format(zone=stamp_zone, name=clock_zone)
         else:
+            earliest = STAMP_LIMIT_MINUTES + 1 if forwarded or _OWNER_HEADER.match(first) else -STAMP_LIMIT_MINUTES  # glossary-ok: the constant's name on main
             zone = timezone(timedelta(hours=_STAMP_OFFSET_HOURS[stamp_zone]))
             if found.group("date"):
                 stamped = datetime.fromisoformat(found.group("date")).replace(hour=hour, minute=minute, tzinfo=zone)
                 off = _minutes_ahead(stamped, now)
-                late = off > STAMP_LIMIT_MINUTES
+                late = off >= earliest
             else:
                 there = now.astimezone(zone)
                 off = (hour * 60 + minute - (there.hour * 60 + there.minute) + 720) % 1440 - 720
-                late = STAMP_LIMIT_MINUTES < off <= STAMP_QUOTE_MINUTES
+                late = earliest <= off <= STAMP_QUOTE_MINUTES  # glossary-ok: the constant's name on main
             if not late:
                 return None
-            why = STAMP_AHEAD_WHY.format(off=off)
+            why = OFF_CLOCK_WHY.format(off=off)
         return "header stamp " + found.group(0).strip(), STAMP_REASON.format(why=why, now=local_time.central_hhmm(now))
     except (ImportError, ValueError, OverflowError):
         return None
@@ -4958,7 +5397,6 @@ _ISO_FULL = re.compile(_ISO_INSTANT)
 _UPDATED_AT = re.compile(r"""updatedAt\\?["']?\]?\s*(?:\|=|:|=(?!=))\s*\\?(["'])""" + _ISO_INSTANT + r"\\?\1")
 # A str_replace of `added` may carry only the time part of the value, such as `T20:24:00Z`.
 _TIME_FRAGMENT = re.compile(r"T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})")
-_STEP_FILE = re.compile(r"(?:^|/)roadmap/data/steps/[^/]+\.json$")
 WRITTEN_ITEMS = "items"  # the ArtifactData collection whose `added` is judged
 WRITTEN_REASON = (
     "this written time ({what}) is {off} minutes ahead of the clock, and the limit is " + str(STAMP_LIMIT_MINUTES) + ". "
@@ -5020,6 +5458,18 @@ def _document_added(entry, cwd):
     return added.strip() if isinstance(added, str) else None
 
 
+def _any_step_file(paths):
+    """True when a path is a roadmap step file (lint/ruled_store.py is_step_file, the one home). A failed import reads as no."""
+    try:
+        from guard_core import lint_dir  # lazy: only a write to a `.json` path pays for the import
+        if lint_dir() not in sys.path:
+            sys.path.append(lint_dir())
+        import ruled_store
+        return any(ruled_store.is_step_file(p) for p in paths)
+    except ImportError:
+        return False
+
+
 def _written_texts(tool: str, tool_input: dict, cwd: str = ""):
     """The text of each written value this call carries that holds an ISO instant or time fragment to judge: an
     `added` alone, each offset instant in a step edit's new text, or each literal `updatedAt` in a step's content
@@ -5041,7 +5491,7 @@ def _written_texts(tool: str, tool_input: dict, cwd: str = ""):
         return
     if tool in WRITE_TOOLS:
         paths = [v.replace("\\", "/") for k in ("file_path", "path") if isinstance(v := tool_input.get(k), str)]
-        if any(_STEP_FILE.search(p) for p in paths):
+        if any(p.endswith(".json") for p in paths) and _any_step_file(paths):
             content = tool_input.get("content")
             if isinstance(content, str) and "updatedAt" in content:
                 for found in _UPDATED_AT.finditer(content):

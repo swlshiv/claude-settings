@@ -1,0 +1,1 @@
+- ready-pass-cites-outside-md: seven rows of the notes-sweep ledger (a CSV) and two lines of the old notes file still name merge/merge.py for ready pass names. A builder or the owner re-points them: the record-writer changes only Markdown, and the old file takes deletes only. Seen: 2026-12-20 x1

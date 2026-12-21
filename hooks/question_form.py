@@ -1019,27 +1019,12 @@ def _token_refusal(segment, statement, shell) -> str:
 
 
 def _prints_environment(guard_core, tokens) -> str:
-    """The command in one segment's tokens that dumps the environment or traces commands, or "". Beside a
-    GH_TOKEN set each one can print the token: `set -x`, a bare `set`, `printenv`, a bare `env` or `export`, `export -p`,
-    `declare -x`, and PowerShell's `Get-ChildItem Env:`."""
-    if [t for t in tokens if t not in ("(", ")")] == ["env"]:   # command_indexes names no command for a bare env
-        return "env"
-    for i in guard_core.command_indexes(tokens):
-        word, args = guard_core.basename(tokens[i]), [a for a in tokens[i + 1:] if a != ")"]
-        if word == "printenv":
-            return word
-        if word == "set" and (not args or any(a == "xtrace" or (a.startswith("-") and "x" in a) for a in args)):
-            return "set -x" if args else "set"
-        if word == "export" and not args:
-            return "export"
-        if word in ("export", "declare", "typeset") and any(a in ("-p", "-x") for a in args):
-            return word + " " + args[0]
-        if word in ("gci", "dir", "ls", "get-childitem", "get-item", "gi") and any(a.lower().startswith("env:") for a in args):
-            return word + " Env:"
-    return ""
+    """The command in one segment's tokens that dumps the environment or traces commands, or "" (the reader is
+    guard_core.prints_environment, shared with rule gh-token-print)."""
+    return guard_core.prints_environment(tokens)
 
 
-def _gh_auth_hit(call) -> str:
+def _gh_auth_hit(guard_core, call) -> str:
     """The reason when a `gh auth ...` command, as its tokens from gh on, can print the token or switch the login, else ""."""
     args = list(call[2:])
     sub = next((a for a in args if not a.startswith("-")), "")
@@ -1047,8 +1032,7 @@ def _gh_auth_hit(call) -> str:
         return "gh auth switch changes the login for every session"
     if sub and sub not in GH_AUTH_QUIET:
         return "gh auth %s can print the token" % sub
-    if sub == "status" and any(a == "--show-token" or (a.startswith("-") and not a.startswith("--") and "t" in a[1:])
-                               for a in args):
+    if sub == "status" and guard_core.gh_auth_shows_token(args):
         return "gh auth status with -t prints the token"
     return ""
 
@@ -1179,7 +1163,7 @@ def _gh_script_hit(guard_core, reading, command, shell="") -> str:
                     stack[-1]["throws"] = True
             for call in _segment_gh_calls(guard_core, segment, tokens):
                 if call is not None and list(call[1:2]) == ["auth"]:
-                    hit = _gh_auth_hit(call)
+                    hit = _gh_auth_hit(guard_core, call)
                     if hit:
                         return hit
                     continue
@@ -3617,6 +3601,7 @@ def is_based_line(line) -> bool:
 # A question written in a reply's Input Needed item (decision question-form). The reply lists its lines with bullets, so
 # each line's quote mark, bullet or number is taken off before the form's own patterns read it.
 _NO_BULLET_MARK = re.compile(r"^[ \t>]*(?:\d{1,9}[.)][ \t]*)?")
+_NO_NUMBER_MARK = re.compile(r"^[ \t>]*(?:[-*+][ \t]+)?")  # the quote mark and the bullet; a list number stays
 
 
 # A reply may write each form label in bold: `**Goal:**`, `**Goal**:`, `**Problem (rule):**`, `**Problem (rule)**:`,
@@ -3631,11 +3616,11 @@ def _plain_label(match) -> str:
     return "%s%s:" % (match.group(1) or match.group(3), match.group(2) or match.group(4) or "")
 
 
-def reply_lines(section, keep_bullet=False) -> str:
+def reply_lines(section, keep_bullet=False, keep_number=False) -> str:
     """`section` with each line's leading quote mark, bullet or number taken off, and a bold form label made plain
     (Goal, Problem, Based on, Departs from): the text the form patterns read. With `keep_bullet` the bullet stays, so OPTION_KEY can tell a bulleted `a:` from
-    a key."""
-    mark = _NO_BULLET_MARK if keep_bullet else _LIST_MARK
+    a key. With `keep_number` a list number stays, for the reader of numbered options."""
+    mark = _NO_NUMBER_MARK if keep_number else _NO_BULLET_MARK if keep_bullet else _LIST_MARK
     return "\n".join(_BOLD_LABEL.sub(_plain_label, mark.sub("", line, count=1), count=1)
                      for line in str(section).splitlines())
 
@@ -3651,15 +3636,17 @@ def offers_options(section) -> bool:
     return len(keys) >= 2
 
 
-def reply_questions(section) -> list:
+def reply_questions(section, keep_number=False) -> list:
     """The questions of a reply's Input Needed item, each as its own text, in order. A Goal line starts a new question
     when the one before it already holds a Goal line; an option line starts one when its digit prefix differs from the
     last option's (1a, 1b, then 2a; with a colon only `2a:` counts). Lines before the first start stay with the first question, so a single question is
-    one text. Repeated plain keys (a, b, then a, b) start none: the key check refuses those."""
+    one text. Repeated plain keys (a, b, then a, b) start none: the key check refuses those. With `keep_number` each
+    text keeps its list numbers; the questions split the same."""
     plain = reply_lines(section).splitlines()
     kept = reply_lines(section, keep_bullet=True).splitlines()
+    shown = reply_lines(section, keep_number=True).splitlines() if keep_number else plain
     questions, now, digits, has_goal = [], [], "", False
-    for text, line in zip(plain, kept):
+    for text, line, out in zip(plain, kept, shown):
         match = OPTION_KEY.match(line)
         key = match.group("key").lower() if match and not (match.group("bullet") and match.group("close") == ":") else ""
         # A colon after a digit key starts a question only for `a` (`2a:`, the first option, like `2a)`). `2x: slow`
@@ -3669,7 +3656,7 @@ def reply_questions(section) -> list:
         if now and ((goal and has_goal) or (prefix and digits and prefix != digits)):
             questions.append("\n".join(now))
             now, digits, has_goal = [], "", False
-        now.append(text)
+        now.append(out)
         has_goal = has_goal or goal
         digits = prefix or digits
     questions.append("\n".join(now))

@@ -405,10 +405,21 @@ def main():
                                kwargs={"log_as": log_as, "timeout": max(0.0, left() - wording_margin)})
     wording.start()
     wording.join(left())
+    if "wording" not in answers:  # the join ran out: the call counts as a timeout and writes its judge-call line
+        try:
+            import decision_watch
+            decision_watch.judge_gave_up()
+        except Exception as exc:  # the call is counted only when the module loads; the send still passes
+            print("sendmessage judge timeout not counted: %s" % type(exc).__name__, file=sys.stderr)
     answers.setdefault("wording", (None, "the wording call did not return"))
     verdict, error = answers["wording"]
     if error:
         print("sendmessage wording judge failed open: %s" % " ".join(error.split()), file=sys.stderr)
+        try:
+            import decision_watch
+            decision_watch.emit_judge_alert()
+        except Exception as exc:  # the alert is extra: a hook that cannot show it still passes the send
+            print("sendmessage judge alert not shown: %s" % type(exc).__name__, file=sys.stderr)
     elif verdict.get("ok") is False:
         reason = verdict.get("reason")
         return note(payload, to if isinstance(to, str) else "", reason if isinstance(reason, str) else "", verdict)

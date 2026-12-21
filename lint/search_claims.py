@@ -32,6 +32,7 @@ import math
 import os
 import posixpath
 import re
+import subprocess
 import sys
 import zlib
 from collections import namedtuple
@@ -57,13 +58,19 @@ from _transcript import result_text, tool_results, tool_uses
 # --prior-work run printed `showing K of N`: the tool shows at most SHOWN_MAX (PRIOR_HITS_MAX) lines, so `hits` may leave out a hit.
 # `closest` is the step id a --prior-work run's last line names as its closest step (`(closest: <id>)`), else None.
 # `first_hit` is the id of the first hit line a --prior-work run printed (a file hit's path, a pull request's `#N`, a commit's short
-# hash, a branch's name), None when it printed no hit line, and FIRST_HIT_UNSEEN when the output cannot show it (a pipe cut its top).
+# hash, a branch's name), None when it printed no hit line, and FIRST_HIT_UNSEEN when the output cannot show it (a pipe or redirect cut every hit line, its top is cut, or its first
+# line is of no known hit shape).
 # `cut` is set only on the mark of a --prior-work run that a pipe cut: the filter text after the `|`. The mark is no search:
 # it has no words, roots, stores or sources, so it backs nothing, and a refusal quotes it.
 Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_state sources unknown hits capped cut closest first_hit",
                     defaults=(None, False, None, None, None, (), (), False, None, None, None))
 # A claim: the line, each term as a set of word stems, and whether the line's result says none.
 Claim = namedtuple("Claim", "line terms none")
+
+# Search again, with two more fields after its own, for hooks/guard_inject.py. `literal` is the words a --prior-work run
+# searched, in the order its command gave them. `use` is the tool_use id of the call that ran it, set by prior_run_searches.
+Search = namedtuple("Search", Search._fields + ("literal", "use"),
+                    defaults=(*Search._field_defaults.values(), (), None))
 
 SHEET_LINE_RE = re.compile(
     r"^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*|__)?Sheet check(?:\*\*|__)?:(?:\*\*|__)?[ \t]*(?P<rest>\S.*)$", re.I)
@@ -553,13 +560,18 @@ def _pipe_after(segments, ends, index):
     return " | ".join(stages)
 
 
+# A redirect of stdout, read on a raw token, so a quoted `">"` is a word; `2>file` and `2>&1` leave stdout in the output.
+STDOUT_REDIRECT_RE = re.compile(r"^(?:1|&)?>(?!&[12-])")
+
+
 def _first_hit(body):
     """The id of the first hit line in `body`, the text a --prior-work run printed before its last line: the text before `:<line>: `
     of a file hit line (a drive path keeps its drive), a pull request's `#N`, a commit's short hash, a branch's name. None when the
     body holds no hit line. FIRST_HIT_UNSEEN when it cannot show the first hit: it holds the run's total line (so it is a run's own
     output) but its first sources line is not before that line (a pipe cut the top), or its first line is of no known hit shape. A
     body with no total line, such as a run read by an older guard, gives the first hit line before its sources line. The caller
-    reads None as a first hit not shown when the run was piped and counted hits: a pipe such as `tail -2` cut every hit line."""
+    reads None as a first hit not shown when the run was piped or redirected and counted hits: a pipe such as `tail -2`, or a
+    redirect then a tail, cut every hit line."""
     lines = [line.rstrip("\r") for line in body.splitlines()]
     total = next((i for i, line in enumerate(lines) if cut_list.TOTAL_LINE_RE.fullmatch(line)), None)
     first = next((i for i, line in enumerate(lines) if SOURCES_RE.match(line)), None)
@@ -584,6 +596,13 @@ def _cut_run(pipe):
     return Search(frozenset(), False, False, False, cut=pipe)
 
 
+def query_words(args):
+    """The words a search of `args` matches on: runs of letters and digits in lower case, less the stop words unless they are
+    all there is."""
+    words = re.findall(r"[a-z0-9]+", " ".join(args).lower())
+    return [w for w in words if w not in STOP_WORDS] or words
+
+
 def _item_searches(command, text):
     """The Search of each item-search call in a shell `command` whose output is `text`. The printed last line of each call
     gives its count and its stores: a store that is the open sheet (or the ledger folder) covers the sheet. The calls and
@@ -602,9 +621,10 @@ def _item_searches(command, text):
             continue
         searched, prior = call
         if prior and searched:
-            calls.append((searched, prior, _pipe_after(segments, ends, index)))
+            raw = _tokens(segment.replace("\\", "/"), guard_core).raw or []
+            calls.append((searched, prior, _pipe_after(segments, ends, index), any(map(STDOUT_REDIRECT_RE.match, raw))))
         else:
-            calls.append((searched, prior, "") if _keeps_last_line(segments, ends, index) else None)
+            calls.append((searched, prior, "", False) if _keeps_last_line(segments, ends, index) else None)
     printed, start = [], 0
     for last in ITEM_LAST_RE.finditer(text):  # the hit lines of a call sit between the last line before it and its own
         body = text[start:last.start()]
@@ -626,14 +646,16 @@ def _item_searches(command, text):
     for call, (count, stores, hits, capped, closest, first_hit), source in zip(calls, printed, sources):
         if not call or not call[0]:
             continue
-        words, prior, pipe = call
+        words, prior, pipe, redirected = call
         if pipe and not source:
             found.append(_cut_run(pipe))
             continue
-        if pipe and prior and first_hit is None and int(count):
-            first_hit = FIRST_HIT_UNSEEN  # a pipe cut every hit line (`| tail -2`): an unpiped run that counted hits prints them
+        if (pipe or redirected) and prior and first_hit is None and int(count):
+            first_hit = FIRST_HIT_UNSEEN  # every hit line was cut (`| tail -2`, `> f; tail -2 f`): a whole output prints them
         labels = tuple(w.strip() for w in stores.split(", "))
         run = {"sources": (int(source[0]), int(source[1])), "unknown": unknown} if prior and source else {}
+        if run:
+            run["literal"] = tuple(query_words(words))
         found.append(Search(words_of(" ".join(words)), _names_sheet(labels), False, False,
                             roots_of(words_of(" ".join(words), True)), int(count) == 0, labels, hits=hits, capped=capped,
                             closest=closest if prior else None, first_hit=first_hit if prior else None, **run))
@@ -761,7 +783,8 @@ def prior_run_searches(path, session=""):
                     fresh.append(block["tool_use_id"])
             for tool_id in fresh:
                 if tool_id in uses and tool_id in results:
-                    yield from [s for s in searches([uses.pop(tool_id), results.pop(tool_id)]) if s.sources or s.cut]
+                    yield from [s._replace(use=tool_id) for s in searches([uses.pop(tool_id), results.pop(tool_id)])
+                                if s.sources or s.cut]
 
 
 def prior_run_in(path, backs, session="", found=None):
@@ -1110,9 +1133,9 @@ def prior_none_gap(claim, found, brief=None):
         named = " ".join(guard_merge.split_prior_work_qualifiers(claim.line)[1])  # an id counts inside a parenthesis, not in the words
         unnamed = [run.closest] if run.closest and not _names_id(named, run.closest) else []
         if run.first_hit == FIRST_HIT_UNSEEN:
-            problem = problem or ("the run's output does not show its first hit (a pipe cut the hit lines or the top of the output, or its first "
-                                  "line is of no hit shape), and the none must name that hit: run `bin/item-search --prior-work` with no pipe, "
-                                  "or with a tail long enough to keep its first hit")
+            problem = problem or ("the run's output does not show its first hit (a pipe or a redirect cut the hit lines or the top of the output, or "
+                                  "its first line is of no hit shape), and the none must name that hit: run `bin/item-search --prior-work` "
+                                  "with no pipe and no redirect")
             continue
         if run.first_hit and not _names_id(named, run.first_hit):
             unnamed.append(run.first_hit)
@@ -1354,16 +1377,20 @@ def search_stores(words, stores, repo, unreadable=None):
     return shown, total
 
 
-def _child(args, cwd):
+def _child(args, cwd, stdin=None):
     """The CompletedProcess of one child read in `cwd`, or the reason it could not run, as a string. A git read goes through
-    the one runner of hooks/git_reads.py; gh starts through the same no-window start."""
+    the one runner of hooks/git_reads.py; gh starts through the same no-window start. `stdin` is text fed to a git read."""
     if HOOKS_DIR not in sys.path:
         sys.path.insert(0, HOOKS_DIR)
     import git_reads
     if args[0] == "git":
-        done = git_reads._git(cwd, *args[1:], timeout=PRIOR_TIMEOUT)
-        if done is None:
-            return "git did not finish or could not start"
+        why = []
+        done = git_reads._git(cwd, *args[1:], stdin=stdin, timeout=PRIOR_TIMEOUT, why=why)
+        if done is None:  # a timeout and a failed start are two causes: the one text hid the 32,767-character start failure
+            error = why[0] if why else None
+            if isinstance(error, subprocess.TimeoutExpired):
+                return "git did not finish in %d seconds" % PRIOR_TIMEOUT
+            return "git could not start (%s)" % (("%s: %s" % (type(error).__name__, " ".join(str(error).split())[:80])) if error else "unknown cause")
     else:
         resolve = getattr(git_reads._nowindow, "resolve_program", None)  # absent only when the no-window helper failed to land
         program = resolve(args[0]) if resolve else args[0]
@@ -1427,8 +1454,9 @@ def _prior_branches(repo, patterns):
     return PriorSource(SRC_BRANCHES, shown, total, None), refs, tips
 
 
-def _git_dir(repo):
-    """The git folder that holds the repo's objects (a worktree's own folder points at it by `commondir`), else None. No process."""
+def _git_dir(repo, own=False):
+    """The git folder that holds the repo's objects (a worktree's own folder points at it by `commondir`), else None. With
+    `own`, a linked worktree's own git folder. No process."""
     dot = os.path.join(repo, ".git")
     try:
         if os.path.isfile(dot):
@@ -1436,12 +1464,12 @@ def _git_dir(repo):
                 text = handle.read().strip()
             if not text.startswith("gitdir:"):
                 return None
-            own = os.path.normpath(os.path.join(repo, text[len("gitdir:"):].strip()))
-            common = os.path.join(own, "commondir")
-            if os.path.isfile(common):
+            own_dir = os.path.normpath(os.path.join(repo, text[len("gitdir:"):].strip()))
+            common = os.path.join(own_dir, "commondir")
+            if not own and os.path.isfile(common):
                 with open(common, encoding="utf-8") as handle:
-                    return os.path.normpath(os.path.join(own, handle.read().strip()))
-            return own
+                    return os.path.normpath(os.path.join(own_dir, handle.read().strip()))
+            return own_dir
     except OSError:
         return None
     return dot if os.path.isdir(dot) else None
@@ -1480,10 +1508,20 @@ def _save_index(repo, index):
             pass
 
 
-def _read_commits(repo, heads, extra):
-    """([short hash, message] of each commit the commits `heads` reach, minus those `extra` excludes), or the reason it could not
-    run. The tips are named, not `--all`, so the index and its count stand on the same set."""
-    done = _child(["git", "log", "--format=%x1e%h%x1f%B"] + heads + extra, repo)
+def _rev_input(heads, excluded=()):
+    """The `--stdin` input of one revision read, from the one home in hooks/git_reads.py."""
+    if HOOKS_DIR not in sys.path:
+        sys.path.insert(0, HOOKS_DIR)
+    import git_reads
+    return git_reads.rev_input(heads, excluded)
+
+
+def _read_commits(repo, heads, excluded):
+    """([short hash, message] of each commit the commits `heads` reach, minus those `excluded` reaches), or the reason it could
+    not run. The tips are named, not `--all`, so the index and its count stand on the same set. The tips go to git on its
+    input, never as arguments: a clone with thousands of refs passes the 32,767-character Windows command line (decision
+    shared-savings-every-surface)."""
+    done = _child(["git", "log", "--format=%x1e%h%x1f%B", "--stdin"], repo, stdin=_rev_input(heads, excluded))
     if isinstance(done, str):
         return done
     rows = []
@@ -1504,13 +1542,13 @@ def _indexed_commits(repo, index, tips):
     if isinstance(rows, list) and old and set(old.values()) == set(tips.values()):
         return rows, None
     if isinstance(rows, list) and old:
-        added = _read_commits(repo, heads, ["--not"] + sorted(set(old.values())))
-        count = _child(["git", "rev-list", "--count"] + heads, repo)
+        added = _read_commits(repo, heads, sorted(set(old.values())))
+        count = _child(["git", "rev-list", "--count", "--stdin"], repo, stdin=_rev_input(heads))
         if isinstance(added, list) and not isinstance(count, str) and count.stdout.strip() == str(len(rows) + len(added)):
             rows = rows + added
             index["commits"], index["tips"] = rows, dict(tips)
             return rows, None
-    rows = _read_commits(repo, heads, [])
+    rows = _read_commits(repo, heads, ())
     if isinstance(rows, str):
         return None, rows
     index["commits"], index["tips"] = rows, dict(tips)
@@ -1676,8 +1714,7 @@ def main(argv):
             pass
     prior = PRIOR_FLAG in argv
     extra, rest = _split_in([a for a in argv if a != PRIOR_FLAG])
-    words = re.findall(r"[a-z0-9]+", " ".join(rest).lower())
-    words = [w for w in words if w not in STOP_WORDS] or words
+    words = query_words(rest)
     if not words:
         print("usage: item-search [--prior-work] [--in <path>]... <words...>", file=sys.stderr)
         return 2

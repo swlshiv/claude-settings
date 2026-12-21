@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fixture test for bin/verdict. Run: python lint/test_verdict.py -v"""
-import ast, contextlib, ctypes, os, re, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, types, unittest
+import ast, contextlib, ctypes, io, os, re, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, types, unittest
 from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -14,6 +14,7 @@ import disk_floor  # noqa: E402  the one stand-in for the drive reads, in proces
 from git_bash import find_git_bash, to_python_literal_path  # noqa: E402  the one home of the Git Bash lookup and of a native path in a bash line (hooks/git_bash.py)
 sys.path.insert(0, os.path.join(HERE, "..", "merge"))
 import merge  # noqa: E402  the one home of READY_PASS_FMT and READY_PASS_SKIPPED_FMT; the ready-pass cases read them, never a copy
+import merge_tool_copy  # noqa: E402  the one home of the merge tool's source list, merge.py and its family files (testing/merge_tool_copy.py)
 RUN_FOLDER = _test_temp.run_folder()  # its sweep is proved in test_find_copies.py
 V = os.environ.get("VERDICT_UNDER_TEST") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "verdict")
 # The Windows launcher. It always runs its sibling bin/verdict, so VERDICT_UNDER_TEST does not reach it.
@@ -547,6 +548,14 @@ class T(unittest.TestCase):
             with open(log, encoding="utf-8") as h: full = h.read()
             self.assertIn("END-MARK", full, "the printing child was stopped before its end")
             self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
+
+    def test_hang_stop_nested_runs_sharing_a_log_stop_a_silent_child(self):
+        """A verdict inside a verdict, both on one VERDICT_LOG, with a silent child: the inner heartbeats must not count as the child's
+        output, or neither run is ever stopped. Heartbeat 1 s, N = 3 s, child silent for 20 s."""
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            r = run(argv=[sys.executable, V, sys.executable, "-c", "import time; time.sleep(20)"], log=os.path.join(d, "v.log"),
+                    extra={"VERDICT_HANG_SECONDS": "3", "VERDICT_HEARTBEAT": "1"}, timeout=60)
+            self.assertEqual(r.returncode, 124, (r.stdout, r.stderr))
 
     def test_hang_stop_is_off_without_the_env_var(self):
         """Control. With VERDICT_HANG_SECONDS unset, an idle silent child is never stopped: it runs its 3 s and reads
@@ -2132,13 +2141,15 @@ class CutStream(unittest.TestCase):
 
 
 class HangLineOneHome(unittest.TestCase):
-    """The HANG line's fixed words have one home, hooks/_nowindow.py. bin/verdict, bin/ci-job and merge/merge.py read the line from
-    there and copy none of it (rule building-allow-list-is-the-constant; decision hang-stop). The scan reads each file's string
-    constants with ast, so a comment that names the words does not count, and a string that holds them does."""
+    """The HANG line's fixed words have one home, hooks/_nowindow.py. bin/verdict, bin/ci-job and every merge tool source file (merge.py
+    and each family file it loads, listed by merge_tool_copy.source_files) read the line from there and copy none of it (rule
+    building-allow-list-is-the-constant; decision hang-stop). The scan reads each file's string constants with ast, so a comment that
+    names the words does not count, and a string that holds them does."""
 
     WORDS = "no output or CPU for"  # the fixed words after the name in verdict's hang line
     HOME = os.path.join(HERE, "..", "hooks", "_nowindow.py")
-    USERS = [os.path.join(HERE, "..", *parts) for parts in (("bin", "verdict"), ("bin", "ci-job"), ("merge", "merge.py"))]
+    USERS = [os.path.join(HERE, "..", *parts) for parts in (("bin", "verdict"), ("bin", "ci-job"))] + \
+            [os.path.join(HERE, "..", *rel.split("/")) for rel in merge_tool_copy.source_files(os.path.join(HERE, ".."))]
 
     @staticmethod
     def constants_with(text, words):
@@ -2151,6 +2162,8 @@ class HangLineOneHome(unittest.TestCase):
             return f.read()
 
     def test_the_hang_words_are_copied_nowhere_outside_the_home(self):
+        family = [path for path in self.USERS if os.path.basename(path).startswith("merge_")]
+        self.assertTrue(family, "the scan reads no merge/merge_*.py family file, so a copy there would pass unseen")
         for path in self.USERS:
             with self.subTest(path=os.path.relpath(path, HERE)):
                 found = self.constants_with(self.read(path), self.WORDS)
@@ -2178,7 +2191,7 @@ def fifty_lines_with(*lines):
 class ReadyPassLine(unittest.TestCase):
     """On a PASS, verdict prints its PASS line, then each line of the wrapped output that is a ready-pass line of the merge tool, word for
     word, and nothing else of the log. The merge guard reads that line from the transcript (hooks/guard_merge.py _ready_pass_shas)."""
-    READY = merge.READY_PASS_FMT.format(checks="lint, guard", sha="1234abcde")  # the line merge/merge.py prints on a pass
+    READY = merge.READY_PASS_FMT.format(checks="lint, guard", sha="1234abcde")  # the line merge/merge_ready_pass.py prints on a pass
     SKIPPED = merge.READY_PASS_SKIPPED_FMT.format(checks="lint, guard", sha="1234abcde", skipped=1)  # the pass beside one skipped step
     BRACKET = merge.READY_PASS_FMT.format(checks="lint, Workflow supply-chain audit (zizmor)", sha="1234abcde")  # a check name with a bracket
 
@@ -2257,7 +2270,7 @@ class ReadyPassLine(unittest.TestCase):
         self.assertEqual(lines[1:], [self.LONG], "a kept line well inside a chunk does not print whole: %r" % (lines[1:],))
 
     def test_a_fail_keeps_the_ready_pass_line_of_a_run_that_exits_1(self):
-        """A passing `merge N --ready` run can print its ready-pass line and then exit 1. In merge/merge.py, `draft_step` on the default
+        """A passing `merge N --ready` run can print its ready-pass line and then exit 1. In merge/merge_ready_pass.py, `draft_step` on the default
         branch runs the ready checks (`run_ready_checks` prints the pass line), then raises Stop(READY_CLAIM_STOP_FMT) when the head holds
         a Record-claim commit. That stop's remedy says to mark the pull request ready by hand and run --confirm. `main`'s `except Stop`
         returns 1 for every Stop. hooks/guard_merge.py `_ready_pass_shas` reads the pass line from a bare run's result text and never reads
@@ -2367,6 +2380,28 @@ class NoChecksReadyLines(unittest.TestCase):
 
     def test_no_checks_run_keeps_no_line_the_guard_does_not_read(self):  # control: the draft line names no head, and verdict keeps it as before
         self.assertEqual(self.kept([self.DRAFT]), [], "verdict keeps a draft line that the merge guard does not read")
+
+
+class EnqueueLine(unittest.TestCase):
+    """A bin/merge run that enqueues its pull request prints the merge tool's enqueue line (merge/merge.py QUEUED_LINE, which opens with
+    MERGE_ENQUEUED_LINE, the one home in hooks/shared_names.py). verdict keeps that line after its PASS line, word for word. The Stop check
+    reads it in the transcript to know the merge only enqueued the pull request (hooks/stall_watch.py scan_ci_wait). Without it, a
+    `verdict bin/merge N --confirm` result is a bare PASS line, and the Stop check takes the call for a merge."""
+    LINE = merge.QUEUED_LINE  # the one line the merge tool prints after `merge: #N enqueued at <sha>.`
+
+    def test_enqueue_line_is_kept_after_the_pass_line(self):
+        r = run(fifty_lines_with(self.LINE))
+        lines = r.stdout.splitlines()
+        self.assertEqual(r.returncode, 0)
+        self.assertTrue(lines and lines[0].startswith("PASS "), "the run did not print its PASS line first: %r" % r.stdout)
+        self.assertEqual(lines[1:], [self.LINE], "verdict drops the merge tool's enqueue line, which the Stop check reads to know a merge "
+                         "only enqueued its pull request (hooks/stall_watch.py scan_ci_wait): %r" % r.stdout)
+
+    def test_a_line_that_quotes_the_enqueue_line_mid_line_is_not_kept(self):  # control: the line is kept at a line start only
+        r = run(fifty_lines_with("note: " + self.LINE))
+        lines = r.stdout.splitlines()
+        self.assertTrue(lines and lines[0].startswith("PASS "), "the run did not print its PASS line first: %r" % r.stdout)
+        self.assertEqual(lines[1:], [], "verdict keeps a line that only quotes the enqueue line mid-line: %r" % r.stdout)
 
 
 # A run whose own summary names a failing test: unittest's `FAILED (...)` after `Ran N tests`, pytest's `N failed` summary, node's `# fail N` and `ℹ fail N`.
@@ -3069,6 +3104,37 @@ class WindowsHangStop(unittest.TestCase):
         self.assertEqual(sorted(rows), ["10", "11", "12"], "scope: the fake snapshot's rows are not all in the table")
         self.assertIn("11", kids.get("10", []), "a child created after its parent is not listed as the parent's kid")
         self.assertNotIn("12", kids.get("10", []), "a process created before its parent is listed as the parent's kid")
+
+
+class QuietRecord(unittest.TestCase):
+    """The stderr line bin/verdict prints for each stretch of more than QUIET_RECORD s with no new output (decision hang-stop).
+    The recorder reads the clock it is given, so a stretch of 61 s is a number, not a minute: no case sleeps.
+    Named failure: a stretch past the limit prints no record line, or a stretch at the limit prints one."""
+
+    def recorded(self, quiet_s):
+        """What Quiet prints for one stretch of quiet_s seconds with no new output: a sample at its start, then the record at its end."""
+        verdict = load_verdict_module()
+        stderr = io.StringIO()
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d, open(os.path.join(d, "log.txt"), "ab") as f:
+            f.write(b"LAST-LINE-BEFORE-SILENCE\n")
+            f.flush()
+            proc = types.SimpleNamespace(pid=1)
+            with mock.patch.object(verdict, "hang_sample", lambda p: ({}, {"1": 2.5})), mock.patch.object(sys, "stderr", stderr):
+                quiet = verdict.Quiet(proc, f, 0.0)
+                quiet.sample()
+                quiet.record(quiet_s)
+        return stderr.getvalue()
+
+    def test_a_stretch_past_the_limit_prints_one_record_line_with_its_length(self):
+        limit = load_verdict_module().QUIET_RECORD
+        out = self.recorded(limit + 1)
+        self.assertRegex(out, r"^verdict: quiet stretch: seconds_quiet=%d cpu_seconds=\S+ new_processes=\S+ bytes_read=\S+\n$" % (limit + 1),
+                         "a stretch of %d s with no output printed no record line: %r" % (limit + 1, out))
+
+    def test_a_stretch_at_the_limit_prints_no_record_line(self):
+        limit = load_verdict_module().QUIET_RECORD
+        out = self.recorded(limit)
+        self.assertEqual(out, "", "a stretch of %d s, at the limit, printed a record line: %r" % (limit, out))
 
 
 FULL_FALLING = [(4.0, 100.0), (3.0, 100.0)]  # a drive of 100 GB: under the floor (5 GB), and the second read is lower than the first

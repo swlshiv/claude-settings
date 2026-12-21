@@ -199,7 +199,7 @@ With 3.1, this stops a green batch from being refused at merge.
 The stopgap does not wait for the drain. Owner 12:11 CST Nov 10, decision ci-job-caps: "generously raise
 time limits in the interim so that tests dont fail off time". Case: it was not done. Main had no
 finished push run from 11:56 CST Nov 9 to at least 11:50 CST Nov 11; 11 runs were cut at the Windows
-guard shard cap (debt windows-shards-outgrow-caps). The coordinator queued the raise as a fix lane at
+guard shard cap. The coordinator queued the raise as a fix lane at
 11:56 CST Nov 11. Owner 11:53 CST Nov 11: "i'd already told triage/coordinator to just raise the test
 limits and i had shared so mayn gripes arleady about artificially timed tests ... pretty frusdtrating".
 Under R16, the missing guard: a main job that ends at its cap raises an alarm at once.

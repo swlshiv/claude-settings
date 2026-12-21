@@ -54,10 +54,10 @@ with remote `.`, never pushed anywhere. First use is `git init --bare` with gc.p
 `unread` for that run. A `.lock` on a cell's ref older than PUSH_TIMEOUT_S is taken as a dead writer's leftover, though the margin past PUSH_TIMEOUT_S is unmeasured: a taker renames it
 away, and only the run whose rename won deletes it, and only when the moved file is the one it saw. After a give back, a run starts `git gc --auto` in a local bare store, in the foreground (`-c gc.autoDetach=false`), with no timeout; it never raises, and a hang costs only that
 run's exit, after its slot is given back. --repo-dir or --remote names another git store, which is read the same way.
-Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call). The store is read again every 5 s.
+Wait: no default wait, so a run waits as long as the CPU and the slots need (decision machine-load-brake). --wait, else COMPILE_QUEUE_WAIT_S, is a caller's own cap in seconds. The store is read again every 5 s.
 CPU wait: before it asks for a slot, a queued run waits while the load brake judges the CPU over (hooks/guard_load_brake.py wait_for_cpu,
 this queue's word is `wait`; its limit is the Busy row load-per-cpu-darwin of hooks/limits.json, not the Full row load-per-cpu-full-darwin; decision machine-load-brake),
-re-reading every 5 s inside the same wait. A host with no slots (Linux, Windows with no COMPILE_SLOTS) waits the same way, though its own platform has no row, so only the platform stand-in makes it wait; CI and cloud runs never wait. Past the wait: one stderr line with the reading, kind=timeout, exit 1, and CMD never starts.
+re-reading every 5 s inside the same wait. A host with no slots (Linux, Windows with no COMPILE_SLOTS) waits the same way, though its own platform has no row, so only the platform stand-in makes it wait; CI and cloud runs never wait. Past a caller's cap: one stderr line with the reading, kind=timeout, exit 1, and CMD never starts.
 COMPILE_QUEUE_LOAD_PER_CPU stands in for the 5-minute load per CPU and COMPILE_QUEUE_PLATFORM for the platform whose row judges it.
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
@@ -107,7 +107,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 
 SLOT_FLOOR = 3
 WAITER_CELLS = 16
-DEFAULT_WAIT_S = 540  # inside one 600 s foreground call
+DEFAULT_WAIT_S = float("inf")  # no cap: a queued run waits as long as it needs (decision machine-load-brake); only a caller's --wait or COMPILE_QUEUE_WAIT_S times out
 GIT_POLL_S = 5.0
 KILL_GRACE_S = 8  # CMD gets TERM, then KILL this long after; bin/sim-test's stop_child gives the queue 10 s
 LOG_MAX = 2000
@@ -1118,7 +1118,7 @@ def wait_for_cpu(wait_s):
     except Exception:  # the brake's rule: a fault in the brake judges the CPU ok
         return wait_s
     stand_in = os.environ.get("COMPILE_QUEUE_LOAD_PER_CPU")
-    read = (lambda: float(stand_in)) if stand_in else guard_load_brake.read_load_per_cpu
+    read = (lambda: float(stand_in)) if stand_in else None  # None: the brake reads this platform's own CPU (_cpu_reader)
     try:
         guard_load_brake.wait_for_cpu("compile-queue", read=read, platform=os.environ.get("COMPILE_QUEUE_PLATFORM") or None,
                                       poll=GIT_POLL_S, limit_s=wait_s)

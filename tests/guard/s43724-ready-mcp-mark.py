@@ -3,7 +3,7 @@ FAMILY = "ready-mcp-mark-guard"
 #
 # `ready-mcp-mark-guard`. A ready mark by the GitHub MCP update tool (draft false) is allowed only when the merge tool's
 # ready checks passed on the pull request's current head. `merge <pr> --ready` writes no durable record of that pass:
-# run_ready_checks (merge/merge.py) prints one stdout line, `merge: the ready checks (...) pass on <sha9>.`, and the line
+# run_ready_checks (merge/merge_ready_pass.py) prints one stdout line, `merge: the ready checks (...) pass on <sha9>.`, and the line
 # reaches the guard only through the session transcript, as the result of the Bash call. So the rule reads the session's
 # own transcript for a `merge <pr> --ready` call whose result names a passing run for the head the pull request now has.
 # The rule also reads a passing run that an agent this session spawned ran, and a background run whose completed notice this session
@@ -159,7 +159,7 @@ def _rpm_run(tool_id, args, *results):
 
 
 def _rpm_records_current(sha):
-    """The line draft_step prints when the head's records page is current (merge/merge.py, draft_step)."""
+    """The line draft_step prints when the head's records page is current (merge/merge_ready_pass.py, draft_step)."""
     return "merge: the records page on feat-current at %s is current. Nothing was pushed." % sha[:9]
 
 
@@ -190,7 +190,7 @@ def _rpm_bracket_pass(sha):
 
 
 def _rpm_claim_stop(sha):
-    """The stop a head that holds a Record-claim prints on a ready run (merge/merge.py, draft_step), as the Bash result carries it."""
+    """The stop a head that holds a Record-claim prints on a ready run (merge/merge_ready_pass.py, draft_step), as the Bash result carries it."""
     return ("merge: %s on feat-claim holds a Record-claim (D-002), so the draft step adds no page commit on top of it. "
             "Mark #12 ready by hand, then run --confirm again. Nothing was pushed." % sha[:9])
 

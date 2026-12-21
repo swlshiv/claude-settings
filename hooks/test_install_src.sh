@@ -120,24 +120,6 @@ landed_dirs() {
   manifest_lines "$REPO_ROOT/landed-dirs.txt"
 }
 
-# The folders whose direct files need not land: NESTED_NEEDS_NO_LANDING in lint/check_landed_dirs.py, the one home of
-# that list, read here so no folder name is copied into this file. CR is stripped, so a Windows python's line ends do
-# not break the match. A failed read returns non-zero, and the caller refuses its case; it never reads as "exempt nothing".
-nested_no_landing() {
-  _nnl=$(python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from check_landed_dirs import NESTED_NEEDS_NO_LANDING as n; print("\n".join(sorted(n)))' "$REPO_ROOT/lint") || return 1
-  printf '%s\n' "$_nnl" | tr -d '\r'
-}
-# True when $1 is one whole line of the list $2 (one entry per line). The match is newline-wrapped, so an entry never matches inside another.
-in_list() {
-  [ -n "$1" ] || return 1
-  _il_nl='
-'
-  case "$_il_nl$2$_il_nl" in *"$_il_nl$1$_il_nl"*) return 0 ;; esac
-  return 1
-}
-# True when repo path $1 is a file directly in a folder that the list $2 names. A deeper file is not, so it still lands.
-nested_exempt_file() { in_list "${1%/*}" "$2"; }
-
 # The entries of manifest file $1, one per line, read as the installers read one: CR, `#` comments, outer blanks and
 # empty lines dropped. landed-dirs.txt and hooks/guard-set.txt are the two manifests.
 manifest_lines() {
@@ -471,8 +453,7 @@ case7() {
 # itself comes from landed-dirs.txt (see landed_dirs() above), not a hand-kept "hooks lint"
 # pair here, so this case cannot go blind to a directory the manifest adds.
 case8() {
-  name="case8: fallback mirror lands every tracked file under every landed directory, but not a direct file of a NESTED_NEEDS_NO_LANDING folder"
-  exempt=$(nested_no_landing) || { bad "$name" "lint/check_landed_dirs.py: NESTED_NEEDS_NO_LANDING could not be read"; return; }
+  name="case8: fallback mirror lands every tracked file under every landed directory, subfolders included"
   h=$(new_home); cfg="$h/.claude-cfg"; scratch="$work/case8-scratch"
   mkdir -p "$scratch"
 
@@ -489,7 +470,7 @@ case8() {
   # shellcheck disable=SC2046
   for path in $(git -C "$REPO_ROOT" ls-files $(landed_dirs)); do
     [ -f "$h/claude-settings/$path" ] || missing="$missing mirror:$path"
-    nested_exempt_file "$path" "$exempt" || [ -f "$cfg/$path" ] || missing="$missing landed:$path"
+    [ -f "$cfg/$path" ] || missing="$missing landed:$path"
   done
 
   if [ $rc -ne 0 ]; then
@@ -500,23 +481,6 @@ case8() {
     ok "$name"
   fi
   rm -rf "$h"
-}
-
-# ---- nested_exempt1: the exemption covers only the direct files of a NESTED_NEEDS_NO_LANDING folder ----
-# case8 and putfile_nogap1 both read the exemption through nested_exempt_file, so this probe checks its shape on the
-# first listed folder: its direct file is exempt; a deeper file, a sibling whose name starts the same, and a file in the
-# folder's parent each still need landing. A copy of the repo (red-run) lists no git files, so case8 cannot run there.
-nested_exempt1() {
-  name="nested_exempt1: only a direct file of a NESTED_NEEDS_NO_LANDING folder is exempt from landing"
-  exempt=$(nested_no_landing) || { bad "$name" "lint/check_landed_dirs.py: NESTED_NEEDS_NO_LANDING could not be read"; return; }
-  folder=$(printf '%s\n' "$exempt" | sed -n 1p)
-  if [ -z "$folder" ]; then bad "$name" "NESTED_NEEDS_NO_LANDING is empty, so there is no folder to probe"; return; fi
-  wrong=""
-  nested_exempt_file "$folder/row.py" "$exempt" || wrong="$wrong direct-file-not-exempt:$folder/row.py;"
-  nested_exempt_file "$folder/sub/row.py" "$exempt" && wrong="$wrong deeper-file-exempt:$folder/sub/row.py;"
-  nested_exempt_file "$folder-x/row.py" "$exempt" && wrong="$wrong sibling-exempt:$folder-x/row.py;"
-  nested_exempt_file "${folder%/*}/row.py" "$exempt" && wrong="$wrong parent-exempt:${folder%/*}/row.py;"
-  if [ -n "$wrong" ]; then bad "$name" "the exemption is not exact:$wrong"; else ok "$name"; fi
 }
 
 # ---- Pointer-as-candidate cases: an existing ~/.claude/CLAUDE.md pointer is tried first --
@@ -4398,6 +4362,33 @@ refuse_wt7() {
   rm -rf "$rw_h"
 }
 
+# refuse_wt8: a piped install (bash -s, no script file) run from inside a linked worktree takes the worktree as its source
+# from the cwd, and must refuse like a file run. No .git ceiling is set, so git sees the worktree's real git dir.
+# The temp-roots override names a folder that holds no fixture, so the worktree is not skipped as a temp clone.
+refuse_wt8() {
+  name="refuse_wt8: a piped install run from a linked worktree refuses, and writes nothing but one install-log line naming it"
+  refuse_fixture refuse_wt8 || { bad "$name" "fixture: git worktree add failed"; return; }
+  # The seeded pointer is read before PWD and names the main clone, so drop it: the cwd must be the only source candidate.
+  rm -f "$rw_cfg/CLAUDE.md"; rw_ptr=""; rw_snap=$(find "$rw_cfg" | sort)
+  out=$(cd "$rw_wt" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" \
+        CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-root" bash -s < "$INSTALL_SH" 2>&1)
+  rc=$?
+  refuse_check "$name" "$rc" "$out"
+  rm -rf "$rw_h"
+}
+
+# refuse_wt9: a caller's GIT_DIR and GIT_WORK_TREE point git at the main clone while the cwd is the linked worktree.
+# The check must still read the worktree as linked and refuse, not take the env's main clone for the folder it runs from.
+refuse_wt9() {
+  name="refuse_wt9: a run from a linked worktree refuses when GIT_DIR and GIT_WORK_TREE name the main clone and the worktree"
+  refuse_fixture refuse_wt9 || { bad "$name" "fixture: git worktree add failed"; return; }
+  out=$(cd "$rw_wt" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" \
+        GIT_DIR="$rw_co/.git" GIT_WORK_TREE="$rw_wt" bash ./install.sh 2>&1)
+  rc=$?
+  refuse_check "$name" "$rc" "$out"
+  rm -rf "$rw_h"
+}
+
 # pin_refuse_fixture NAME PIN [LOCK_ID]: the pinned checkout $work/NAME-main-live for the pin refusals, set as the globals
 # pr_co, pr_pin, pr_cfg and pr_h (the caller removes pr_h). PIN is branch (the pin is a new branch at main's commit) or
 # behind (the pin is detached, and main has one commit more). With LOCK_ID, the config folder holds an install lock that
@@ -5003,6 +4994,30 @@ lock1sh() {
   rm -rf "$h"
 }
 
+# ---- nested files: a file in a subfolder of a landed folder lands under the config folder, and a later install
+# removes it when main drops it, and leaves a person's own file or folder in that subfolder alone.
+
+# Local mode: the nested file is a link under the config folder that resolves to its content.
+nest_local1() {
+  name="nest_local1: a local install lands a file in a subfolder of a landed folder under the config folder"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_local1-checkout"
+  retired_checkout "$co" nest_local1
+  mkdir -p "$co/hooks/sub"
+  printf '#!/bin/sh\necho nested\n' > "$co/hooks/sub/nested_hook.sh"
+
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  content=$(cat "$cfg/hooks/sub/nested_hook.sh" 2>/dev/null)
+
+  if [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out"
+  elif [ "$content" != "$(printf '#!/bin/sh\necho nested')" ]; then
+    bad "$name" "hooks/sub/nested_hook.sh did not land under $cfg/hooks/sub, found [$content]"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
 # ---- installlog2: a run that times out on a live lock writes one install-log line naming the lock ----------
 # installlog1 covers a run that takes the lock. A run that waits out CLAUDE_SETTINGS_LOCK_WAIT on a lock another
 # run holds exits 1 with a stderr line only, so the install log shows no trace of it (decision install-hooks-whole).
@@ -5022,6 +5037,27 @@ installlog2() {
   elif ! grep -q 'lock' "$log"; then bad "$name" "the one install-log line does not name the lock: $(cat "$log")"
   elif grep -q 'install.sh: start' "$log"; then bad "$name" "a start line was written for a run that never took the lock: $(cat "$log")"
   else ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# Cloud mode: the same file lands through the generation, as the other files of a landed folder do.
+nest_cloud1() {
+  name="nest_cloud1: a cloud install lands a file in a subfolder of a landed folder under the config folder"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_cloud1-checkout"
+  retired_checkout "$co" nest_cloud1
+  mkdir -p "$co/hooks/sub"
+  printf '#!/bin/sh\necho nested cloud\n' > "$co/hooks/sub/nested_hook.sh"
+
+  out=$(retired_run "$co" "$h" "$cfg" cloud); rc=$?
+  content=$(cat "$cfg/hooks/sub/nested_hook.sh" 2>/dev/null)
+
+  if [ $rc -ne 0 ]; then
+    bad "$name" "install.sh --cloud exited $rc: $out"
+  elif [ "$content" != "$(printf '#!/bin/sh\necho nested cloud')" ]; then
+    bad "$name" "hooks/sub/nested_hook.sh did not land under $cfg/hooks/sub, found [$content]"
+  else
+    ok "$name"
   fi
   rm -rf "$h"
 }
@@ -5110,6 +5146,224 @@ locktrap1() {
   rm -rf "$h"
 }
 
+# Local mode prune. The link in the config folder stands for the one an earlier install made to the file; a build
+# that lands subfolders records it in its own run, so the seed does not decide the verdict. A person's own file and
+# a person's own folder sit beside it, and both must survive the second install.
+nest_prune_local1() {
+  name="nest_prune_local1: a local install removes a dropped file of a subfolder of a landed folder, leaves a person's own file and folder there, and does not prune through a person's folder link"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_prune_local1-checkout"
+  retired_checkout "$co" nest_prune_local1
+  mkdir -p "$co/hooks/sub" "$co/hooks/linked" "$cfg/hooks/sub/mine"
+  printf '#!/bin/sh\necho gone\n' > "$co/hooks/sub/gone_hook.sh"
+  printf '#!/bin/sh\necho linked gone\n' > "$co/hooks/linked/gone2"
+  ln -sfn "$co/hooks/sub/gone_hook.sh" "$cfg/hooks/sub/gone_hook.sh"
+  printf 'a person wrote this\n' > "$cfg/hooks/sub/manual.sh"
+  printf 'a person wrote this too\n' > "$cfg/hooks/sub/mine/notes.txt"
+
+  out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
+  # The person moves the folder the first install made for hooks/linked to their own, and links hooks/linked to it.
+  mv "$cfg/hooks/linked" "$h/linked_elsewhere"; ln -s "$h/linked_elsewhere" "$cfg/hooks/linked"
+  rm -f "$co/hooks/sub/gone_hook.sh" "$co/hooks/linked/gone2"
+  out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
+
+  if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+    bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
+  elif [ -e "$cfg/hooks/sub/gone_hook.sh" ] || [ -L "$cfg/hooks/sub/gone_hook.sh" ]; then
+    bad "$name" "stale entry $cfg/hooks/sub/gone_hook.sh survived the second install"
+  elif [ ! -f "$cfg/hooks/sub/manual.sh" ] || [ -L "$cfg/hooks/sub/manual.sh" ] \
+       || [ "$(cat "$cfg/hooks/sub/manual.sh")" != "a person wrote this" ]; then
+    bad "$name" "a person's own file in hooks/sub was removed or changed"
+  elif [ ! -f "$cfg/hooks/sub/mine/notes.txt" ] || [ "$(cat "$cfg/hooks/sub/mine/notes.txt")" != "a person wrote this too" ]; then
+    bad "$name" "a person's own folder in hooks/sub was removed or changed"
+  elif ! printf '%s\n' "$out2" | grep -q 'hooks/linked is not a folder the install made; main no longer ships hooks/linked/gone2'; then
+    bad "$name" "the prune through a person's folder link printed no refusal line: $out2"
+  elif [ ! -e "$h/linked_elsewhere/gone2" ] && [ ! -L "$h/linked_elsewhere/gone2" ]; then
+    bad "$name" "the file behind a person's folder link was removed by the prune"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# Cloud mode prune: the same claim through the generation. The seed is the same stand-in as in nest_prune_local1.
+nest_prune_cloud1() {
+  name="nest_prune_cloud1: a cloud install removes a dropped file of a subfolder of a landed folder, leaves a person's own file and folder there, and does not prune through a person's folder link"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_prune_cloud1-checkout"
+  retired_checkout "$co" nest_prune_cloud1
+  mkdir -p "$co/hooks/sub" "$co/hooks/linked" "$cfg/hooks/sub/mine"
+  printf '#!/bin/sh\necho gone cloud\n' > "$co/hooks/sub/gone_hook.sh"
+  printf '#!/bin/sh\necho linked gone\n' > "$co/hooks/linked/gone2"
+  ln -sfn "$co/hooks/sub/gone_hook.sh" "$cfg/hooks/sub/gone_hook.sh"
+  printf 'a person wrote this\n' > "$cfg/hooks/sub/manual.sh"
+  printf 'a person wrote this too\n' > "$cfg/hooks/sub/mine/notes.txt"
+
+  out1=$(retired_run "$co" "$h" "$cfg" cloud); rc1=$?
+  # The person moves the folder the first install made for hooks/linked to their own, and links hooks/linked to it.
+  mv "$cfg/hooks/linked" "$h/linked_elsewhere"; ln -s "$h/linked_elsewhere" "$cfg/hooks/linked"
+  rm -f "$co/hooks/sub/gone_hook.sh" "$co/hooks/linked/gone2"
+  out2=$(retired_run "$co" "$h" "$cfg" cloud); rc2=$?
+
+  if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+    bad "$name" "install.sh --cloud exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
+  elif [ -e "$cfg/hooks/sub/gone_hook.sh" ] || [ -L "$cfg/hooks/sub/gone_hook.sh" ]; then
+    bad "$name" "stale entry $cfg/hooks/sub/gone_hook.sh survived the second cloud install"
+  elif [ ! -f "$cfg/hooks/sub/manual.sh" ] || [ -L "$cfg/hooks/sub/manual.sh" ] \
+       || [ "$(cat "$cfg/hooks/sub/manual.sh")" != "a person wrote this" ]; then
+    bad "$name" "a person's own file in hooks/sub was removed or changed"
+  elif [ ! -f "$cfg/hooks/sub/mine/notes.txt" ] || [ "$(cat "$cfg/hooks/sub/mine/notes.txt")" != "a person wrote this too" ]; then
+    bad "$name" "a person's own folder in hooks/sub was removed or changed"
+  elif ! printf '%s\n' "$out2" | grep -q 'hooks/linked is not a folder the install made; main no longer ships hooks/linked/gone2'; then
+    bad "$name" "the prune through a person's folder link printed no refusal line: $out2"
+  elif [ ! -e "$h/linked_elsewhere/gone2" ] && [ ! -L "$h/linked_elsewhere/gone2" ]; then
+    bad "$name" "the file behind a person's folder link was removed by the cloud prune"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# ---- refused landings: a person's blocker on the way to a file main ships under a subfolder of a landed folder ----
+# install.sh refuses such a landing and prints a line that names the blocker. Each case builds one blocker and runs
+# local or cloud ($1 is the mode). The refusal line is asserted with the disk state: a mutant that lands or removes past
+# the blocker can leave the disk looking right, and only the missing line shows the refusal did not run.
+NEST_REFUSED="a link or a file of yours sits where a folder under hooks lands"
+
+# A person's regular file sits where main's subfolder hooks/sub lands. The landing is refused and the file is kept.
+nest_file_way() {
+  name="nest_file_way_$1: a $1 install refuses to land a file of main's under a subfolder that is a file of the person's, and keeps that file"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_file_way_$1-checkout"
+  retired_checkout "$co" "nest_file_way_$1"
+  mkdir -p "$co/hooks/sub"
+  printf '#!/bin/sh\necho nested\n' > "$co/hooks/sub/nested_hook.sh"
+  mkdir -p "$cfg/hooks"
+  printf 'a person wrote this\n' > "$cfg/hooks/sub"
+
+  out=$(retired_run "$co" "$h" "$cfg" "$1"); rc=$?
+  if ! printf '%s\n' "$out" | grep -q "hooks/sub: $NEST_REFUSED"; then
+    bad "$name" "the refusal line for hooks/sub did not print (rc=$rc): $out"
+  elif [ -L "$cfg/hooks/sub" ] || [ ! -f "$cfg/hooks/sub" ] || [ "$(cat "$cfg/hooks/sub")" != "a person wrote this" ]; then
+    bad "$name" "the person's file at hooks/sub was removed or changed"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+nest_file_way_local() { nest_file_way local; }
+nest_file_way_cloud() { nest_file_way cloud; }
+
+# A person's folder link sits where main's subfolder hooks/sub lands, and main still ships hooks/sub/nested_hook.sh. The
+# landing is refused: the link stays as it was, and the folder it points at gets no file.
+nest_link_way() {
+  name="nest_link_way_$1: a $1 install refuses to land through a person's folder link under a landed folder, and leaves the link and its folder as they were"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_link_way_$1-checkout"
+  retired_checkout "$co" "nest_link_way_$1"
+  mkdir -p "$co/hooks/sub"
+  printf '#!/bin/sh\necho nested\n' > "$co/hooks/sub/nested_hook.sh"
+  mkdir -p "$cfg/hooks" "$h/elsewhere"
+  printf 'a person wrote this\n' > "$h/elsewhere/manual.sh"
+  ln -s "$h/elsewhere" "$cfg/hooks/sub"
+
+  out=$(retired_run "$co" "$h" "$cfg" "$1"); rc=$?
+  if ! printf '%s\n' "$out" | grep -q "hooks/sub: $NEST_REFUSED"; then
+    bad "$name" "the refusal line for hooks/sub did not print (rc=$rc): $out"
+  elif [ ! -L "$cfg/hooks/sub" ] || [ "$(readlink "$cfg/hooks/sub")" != "$h/elsewhere" ]; then
+    bad "$name" "the person's link at hooks/sub was removed or re-pointed"
+  elif [ -e "$h/elsewhere/nested_hook.sh" ] || [ -L "$h/elsewhere/nested_hook.sh" ]; then
+    bad "$name" "a file of main's landed in the folder the person's link points at"
+  elif [ "$(cat "$h/elsewhere/manual.sh")" != "a person wrote this" ]; then
+    bad "$name" "the person's file in the folder the link points at was changed"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+nest_link_way_local() { nest_link_way local; }
+nest_link_way_cloud() { nest_link_way cloud; }
+
+# A person's folder link sits two levels under the landed folder, at hooks/sub/mine, and main ships hooks/sub/mine/nested.sh.
+# The walk up the path must stop at that link, not only at the first folder under hooks/.
+nest_link_deep() {
+  name="nest_link_deep_$1: a $1 install refuses to land through a person's link at a nested folder, and writes nothing into the folder it points at"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_link_deep_$1-checkout"
+  retired_checkout "$co" "nest_link_deep_$1"
+  mkdir -p "$co/hooks/sub/mine"
+  printf '#!/bin/sh\necho deep\n' > "$co/hooks/sub/mine/nested.sh"
+  mkdir -p "$cfg/hooks/sub" "$h/elsewhere"
+  printf 'a person wrote this\n' > "$h/elsewhere/manual.sh"
+  ln -s "$h/elsewhere" "$cfg/hooks/sub/mine"
+
+  out=$(retired_run "$co" "$h" "$cfg" "$1"); rc=$?
+  if ! printf '%s\n' "$out" | grep -q "hooks/sub/mine: $NEST_REFUSED"; then
+    bad "$name" "the refusal line for hooks/sub/mine did not print (rc=$rc): $out"
+  elif [ ! -L "$cfg/hooks/sub/mine" ] || [ "$(readlink "$cfg/hooks/sub/mine")" != "$h/elsewhere" ]; then
+    bad "$name" "the person's link at hooks/sub/mine was removed or re-pointed"
+  elif [ -e "$h/elsewhere/nested.sh" ] || [ -L "$h/elsewhere/nested.sh" ]; then
+    bad "$name" "a file of main's landed in the folder the person's link at hooks/sub/mine points at"
+  elif [ "$(cat "$h/elsewhere/manual.sh")" != "a person wrote this" ]; then
+    bad "$name" "the person's file in the folder the link points at was changed"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+nest_link_deep_local() { nest_link_deep local; }
+nest_link_deep_cloud() { nest_link_deep cloud; }
+
+# main turns hooks/sub from a file into a folder. The first install landed hooks/sub as a link the installer made, and the
+# manifest records that link as its own. The next install takes that link out (nest_open accepts a link the manifest
+# records) and lands hooks/sub/nested_hook.sh in a real folder. The refusal of a link the manifest does not record is in
+# nest_link_way_local.
+nest_own_link_local() {
+  name="nest_own_link_local: a local install takes out its own recorded link where main turned a file into a folder, and lands the file in that folder"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_own_link_local-checkout"
+  retired_checkout "$co" nest_own_link_local
+  printf '#!/bin/sh\necho was a file\n' > "$co/hooks/sub"
+  retired_commit "$co" "hooks/sub is a file"
+
+  out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
+  if [ $rc1 -ne 0 ] || [ ! -L "$cfg/hooks/sub" ]; then
+    bad "$name" "run 1 did not land hooks/sub as a link (rc=$rc1): $out1"
+  else
+    rm -f "$co/hooks/sub"; mkdir -p "$co/hooks/sub"
+    printf '#!/bin/sh\necho nested\n' > "$co/hooks/sub/nested_hook.sh"
+    retired_commit "$co" "hooks/sub is a folder"
+    out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
+    content=$(cat "$cfg/hooks/sub/nested_hook.sh" 2>/dev/null)
+    if [ $rc2 -ne 0 ]; then
+      bad "$name" "install.sh exited $rc2 on run 2: $out2"
+    elif printf '%s\n' "$out2" | grep -q "$NEST_REFUSED"; then
+      bad "$name" "run 2 refused the landing at the installer's own link: $out2"
+    elif [ -L "$cfg/hooks/sub" ] || [ ! -d "$cfg/hooks/sub" ]; then
+      bad "$name" "hooks/sub is still a link, or is not a folder, after run 2"
+    elif [ "$content" != "$(printf '#!/bin/sh\necho nested')" ]; then
+      bad "$name" "hooks/sub/nested_hook.sh did not land in the folder, found [$content]"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
 # ---- stalelock1: a lock older than ten minutes is broken by mv, and the run takes it under its own id ----------
 # lockrm1 and installlog2 refuse the break, and locktrap1 has a second run take the lock. This case has no shim on PATH,
 # so the break succeeds. The lock is sampled while the run is alive: it must hold the run's id (the id the install log's
@@ -5160,7 +5414,6 @@ stalelock1() {
 # per-file layout logged one per hook.
 putfile_nogap1() {
   name="putfile_nogap1: a refresh keeps every landed hook name present through a stall, and renames no hook over its old file: the switch of .cs-current is the one rename"
-  exempt=$(nested_no_landing) || { bad "$name" "lint/check_landed_dirs.py: NESTED_NEEDS_NO_LANDING could not be read"; return; }
   h=$(new_home); cfg="$h/.claude-cfg"; swap_bin="$work/putfile_nogap1-bin"
   make_swap_bin "$swap_bin"
   one="$work/putfile_nogap1-one"; two="$work/putfile_nogap1-two"
@@ -5170,9 +5423,9 @@ putfile_nogap1() {
   printf '# plain hook two, longer\n' > "$two/hooks/notify.sh"
   ev1="$work/putfile_nogap1-ev1"; ev2="$work/putfile_nogap1-ev2"; : > "$ev1"; : > "$ev2"
   run_cloud "$one" "$cfg" "$ev1" > "$work/putfile_nogap1-run1" 2>&1; rc1=$?
-  # A folder in NESTED_NEEDS_NO_LANDING is not a landed hook name, so it is left out of the names every check reads.
+  # A landed hook name is a file directly in hooks/. A subfolder is not a name, so it is left out of the names every check reads.
   all_names=$(ls "$two/hooks"); names=""
-  for f in $all_names; do in_list "hooks/$f" "$exempt" || names="$names $f"; done
+  for f in $all_names; do [ -f "$two/hooks/$f" ] && names="$names $f"; done
   missing1=""; for f in $names; do [ -e "$cfg/hooks/$f" ] || missing1="$missing1 $f"; done
   run_cloud "$two" "$cfg" "$ev2" 4 > "$work/putfile_nogap1-run2" 2>&1 &
   p2=$!
@@ -9508,7 +9761,9 @@ reg_check1() {
 }
 
 # ---- mvretry1, mvretry2, mvretry3: a landing rename that fails is retried (mv_retry in install.sh) -----------------------
-# mv_retry retries a rename 25 times at 0.1 s, because Windows refuses a rename over a file a reader holds open. A first
+# mv_retry makes 8 tries with waits of 0.1, 0.2, 0.4, 0.8, 1.6, 3.2 and 3.2 s (about 9.5 s), because Windows refuses a
+# rename over a file a reader holds open, and a scanner or editor lets go within seconds. These cases check that a
+# refused rename is retried until it lands, and that a rename refused on every try fails. A first
 # local landing renames a new link over a name that does not exist yet, so mv_retry is the only retry on that path.
 # make_mv_flaky_bin DIR DEST_GLOB FAILS: a mv stub. Its first FAILS calls whose destination (the last argument) matches
 # DEST_GLOB are refused, one line each in DIR/refused. Every other call, and every call after the count, runs the real
@@ -9576,6 +9831,8 @@ mvretry3() {
   refused1=0; [ -f "$stuck/refused" ] && refused1=$(wc -l < "$stuck/refused" | tr -d ' ')
   if [ "$refused1" -lt 1 ]; then
     bad "$name" "scope: run 1 never refused the skill rename, so the case proves nothing: $out1"
+  elif [ "$refused1" -ne 8 ]; then
+    bad "$name" "run 1 tried the refused skill rename $refused1 times, want exactly 8 (mv_retry backoff budget)"
   elif [ "$rc1" -eq 0 ]; then
     bad "$name" "run 1 exited 0 although the skill rename was refused on every try: $out1"
   else
@@ -9918,6 +10175,161 @@ winlink_force1() {
   rm -rf "$h_c" "$h_f" "$stubs_c" "$stubs_f"
 }
 
+# ---- Pointer write cases: a local run rewrites ~/.claude/CLAUDE.md only when its content must change ----
+ptr_case_keep() {
+  name="ptr_keep: a second local install leaves an unchanged pointer file untouched"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-keep-checkout"
+  make_checkout "$co" "# ptr_keep content"
+  cp "$INSTALL_SH" "$co/install.sh"
+
+  out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
+  before=$(cat "$cfg/CLAUDE.md" 2>/dev/null)
+  touch -d '2001-01-01 00:00:00' "$cfg/CLAUDE.md"
+  old=$(ls -l --time-style=+%s "$cfg/CLAUDE.md" 2>/dev/null | awk '{print $6}')
+  out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
+  after=$(cat "$cfg/CLAUDE.md" 2>/dev/null)
+  new=$(ls -l --time-style=+%s "$cfg/CLAUDE.md" 2>/dev/null | awk '{print $6}')
+
+  if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+    bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
+  elif [ -z "$before" ] || [ "$before" != "$after" ]; then
+    bad "$name" "pointer content changed between runs: [$before] -> [$after]"
+  elif [ -z "$old" ] || [ "$old" != "$new" ]; then
+    bad "$name" "unchanged pointer file was rewritten: mtime $old -> $new"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+ptr_case_differs() {
+  name="ptr_differs: a CLAUDE.md holding another line is rewritten to the pointer"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-differs-checkout"
+  make_checkout "$co" "# ptr_differs content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$cfg"
+  printf 'something else\n' > "$cfg/CLAUDE.md"
+
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  got=$(cat "$cfg/CLAUDE.md" 2>/dev/null)
+
+  if [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out"
+  elif [ "$got" = "something else" ] || [ -z "$got" ]; then
+    bad "$name" "file was not rewritten to the pointer: [$got]"
+  else
+    case "$got" in
+      @*/CLAUDE.md) ok "$name" ;;
+      *) bad "$name" "file does not hold a pointer line: [$got]" ;;
+    esac
+  fi
+  rm -rf "$h"
+}
+
+# ptr_line_of: the pointer line a local install writes, read back from a first run in a scratch config.
+ptr_line_of() {
+  # $1 = checkout, $2 = scratch home: runs a first install and prints the pointer line it wrote
+  run_local_install "$1" "$2" "$2/.claude-cfg" >/dev/null; head -n 1 "$2/.claude-cfg/CLAUDE.md"
+}
+
+ptr_case_nonl() {
+  name="ptr_nonl: a CLAUDE.md holding the pointer with no trailing newline is rewritten to pointer plus newline"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-nonl-checkout"
+  make_checkout "$co" "# ptr_nonl content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  ptr=$(ptr_line_of "$co" "$h")
+  printf '%s' "$ptr" > "$cfg/CLAUDE.md"
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  want=$(printf '%s\nx' "$ptr")
+  got=$(cat "$cfg/CLAUDE.md"; printf x)
+  if [ -z "$ptr" ]; then
+    bad "$name" "scope: the first install wrote no pointer line: $out"
+  elif [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out"
+  elif [ "$got" != "$want" ]; then
+    bad "$name" "file is not the pointer line plus one newline: [$got]"
+  elif [ -e "$cfg/CLAUDE.md.new" ]; then
+    bad "$name" "CLAUDE.md.new was left behind"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+ptr_case_crlf() {
+  name="ptr_crlf: a CLAUDE.md holding the pointer with a CRLF ending is rewritten to the LF pointer"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-crlf-checkout"
+  make_checkout "$co" "# ptr_crlf content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  ptr=$(ptr_line_of "$co" "$h")
+  printf '%s\r\n' "$ptr" > "$cfg/CLAUDE.md"
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  want=$(printf '%s\nx' "$ptr")
+  got=$(cat "$cfg/CLAUDE.md"; printf x)
+  if [ -z "$ptr" ]; then
+    bad "$name" "scope: the first install wrote no pointer line: $out"
+  elif [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out"
+  elif [ "$got" != "$want" ]; then
+    bad "$name" "CRLF file was not rewritten to the LF pointer: [$got]"
+  elif [ -e "$cfg/CLAUDE.md.new" ]; then
+    bad "$name" "CLAUDE.md.new was left behind"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+ptr_case_busy() {
+  name="ptr_busy: a pointer rename refused twice, then allowed, lands the pointer and exits 0"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-busy-checkout"
+  make_checkout "$co" "# ptr_busy content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$cfg"
+  printf 'something else\n' > "$cfg/CLAUDE.md"
+  flaky="$work/ptr-busy-bin"; make_mv_flaky_bin "$flaky" '*/CLAUDE.md' 2
+  out=$(run_local_install "$co" "$h" "$cfg" "$flaky"); rc=$?
+  refused=0; [ -f "$flaky/refused" ] && refused=$(wc -l < "$flaky/refused" | tr -d ' ')
+  got=$(cat "$cfg/CLAUDE.md" 2>/dev/null)
+  if [ "$refused" -lt 1 ]; then
+    bad "$name" "scope: the injected rename failure never happened, so the case proves nothing: $out"
+  elif [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc, want 0 (rename refused $refused time(s)): $out"
+  else
+    case "$got" in
+      @*/CLAUDE.md) ok "$name" ;;
+      *) bad "$name" "file does not hold the pointer after the retry: [$got]" ;;
+    esac
+  fi
+  rm -rf "$h" "$flaky"
+}
+
+ptr_case_link() {
+  name="ptr_link: a CLAUDE.md symlink gets the pointer through the link and stays a link"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"; return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-link-checkout"
+  make_checkout "$co" "# ptr_link content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$cfg" "$h/elsewhere"
+  printf 'something else\n' > "$h/elsewhere/real.md"
+  ln -s "$h/elsewhere/real.md" "$cfg/CLAUDE.md"
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  got=$(cat "$h/elsewhere/real.md" 2>/dev/null)
+  if [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out"
+  elif [ ! -L "$cfg/CLAUDE.md" ]; then
+    bad "$name" "CLAUDE.md is no longer a symlink"
+  else
+    case "$got" in
+      @*/CLAUDE.md) ok "$name" ;;
+      *) bad "$name" "the link target does not hold the pointer: [$got]" ;;
+    esac
+  fi
+  rm -rf "$h"
+}
+
 # Optional case filter: `sh hooks/test_install_src.sh caseF4 caseF6` runs only those cases.
 # ---- cloudgcm1: a cloud install's git fetches carry GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never ----
 # install.sh's cloud_git sets both on every fetch it makes. cloud_install runs under env -i, so neither reaches the run from the
@@ -9995,6 +10407,12 @@ run case6
 run case9
 run case10
 run prune_case1
+run ptr_case_keep
+run ptr_case_differs
+run ptr_case_nonl
+run ptr_case_crlf
+run ptr_case_busy
+run ptr_case_link
 run prune_case2
 run prune_case3
 run prune_case4
@@ -10094,6 +10512,8 @@ run refuse_wt4
 run refuse_wt5
 run refuse_wt6
 run refuse_wt7
+run refuse_wt8
+run refuse_wt9
 run refuse_pin1
 run refuse_pin2
 run refuse_pin3
@@ -10223,7 +10643,6 @@ run xcdd_readfail
 run xcdd_nodomain
 run xcdd_exit1_other
 run xcdd_exit2_missing
-run nested_exempt1
 run win_bin1
 run linkfail_exit1
 run linkfail_marker1
@@ -10251,6 +10670,17 @@ run winlink_set2
 run winlink_set3
 run winlink_force1
 run reg_check1
+run nest_local1
+run nest_cloud1
+run nest_prune_local1
+run nest_prune_cloud1
+run nest_file_way_local
+run nest_file_way_cloud
+run nest_link_way_local
+run nest_link_way_cloud
+run nest_link_deep_local
+run nest_link_deep_cloud
+run nest_own_link_local
 run stalelock1
 run cloudgcm1
 

@@ -31,7 +31,9 @@ that only deletes test lines needs no trailer. A merge is not judged; the commit
 The guard calls `judge` before a `git push` (`_red_run_found` in hooks/guard_merge.py, rule red-run). It passes the
 pushed source ref as <head>, an `exclude` revision (the default base), so the push judges the lane's own commits
 only, its own `is_test_rel`, so this file loads no second guard there, and the commits of the same shell call that
-have not landed yet (`tip`, `pending`). It reads `REMEDY` for the refusal's text.
+have not landed yet (`tip`, `pending`). It reads `REMEDY` for the refusal's text. The same push then reads the Case
+trailers (`_case_found` there): `case_findings` judges the commits the push sends, with `only` naming them, and the
+refusal reads `CASE_REMEDY`.
 
 Limits: a pure rename of a test file reads as a delete and an add, so it needs `Red-run: none: <reason>`. A
 branch that merged a newer main carries main's commits in the range, and the CLI judges each like the rest. The
@@ -46,11 +48,11 @@ A commit with no valid Verified line prints `check_red_run: OBSERVE: <sha> <subj
 exit code stays 0: only a Red-run gap sets exit 1. The rollout reads git's trees, never the disk: it judges a commit
 only when <head>'s check file holds VERIFIED_ROLLOUT and so does that commit's parent's, so a repo whose check file
 lacks the marker (a child repo's installed copy) judges nothing, and a commit from before the marker landed is not
-judged. `gaps` and `judge`, which the push guard calls, never read a Verified line. A Verified read that git cannot
+judged. `gaps` and `judge` never read a Verified line, and the push guard reads none. A Verified read that git cannot
 finish prints one OBSERVE line and keeps the exit code at what the Red-run read gave. Renaming the check file turns the
 Verified read off.
 
-Case trailer (the CLI only): each non-merge, non-revert commit that adds test lines also says which case it touches:
+Case trailer (the CLI and the push guard): each non-merge, non-revert commit that adds test lines also says which case it touches:
 
     Case: extended <path>::<case>                   the case exists in the commit's parent tree (git's tree, never the disk)
     Case: new: none covers <behaviour>              no case covers it; the commit needs a real Red-run, never `Red-run: none`
@@ -64,6 +66,17 @@ cite is resolved by `citation_problem(exists_only=True)` in lint/rule_audit.py, 
 when its parent's check file and <head>'s check file both hold CASE_ROLLOUT (the marker, held by that constant's own
 definition), so a commit from before the marker landed is not judged, and a repo copy of the check without the marker
 judges nothing. `gaps` and `judge` never read a Case trailer.
+
+A later commit of the range corrects a wrong `Case: extended` cite, with no history rewrite:
+
+    Case-fix: <sha> extended <path>::<case>         <sha> names the earlier commit, 7 or more hex digits
+
+One line clears one wrong cite of the named commit: a cite in the same test file as the line's, by a case that commit's
+parent tree holds. Each other FAIL stays. A line that names a case that tree lacks, or a commit with no wrong cite of
+that file left to correct (one outside the range, or none), is a FAIL on the line's own commit. A revert's lines are not
+read. The CLI cannot know what is published, so it takes a line for any earlier commit of the range. The push guard
+counts a line only for a commit the push does not send, which the remote holds. A wrong cite that a sent line leaves on
+such a commit is a FAIL on that line's commit.
 
 Changed check (the CLI only): each non-merge, non-revert commit that adds, modifies or renames a `lint/check_*.py` file (a
 test path, such as `check_x_test.py`, is not a check) passes in one of two ways. Either any non-merge commit of the range
@@ -88,6 +101,7 @@ import io
 import json
 import ntpath
 import os
+import posixpath
 import re
 import sys
 import tarfile
@@ -110,6 +124,7 @@ CHANGED_CHECK_ROLLOUT = "changed-check-rollout-1"  # a check file that holds thi
 CHANGED_CHECK = re.compile(r"^lint/(check_[^/]+)\.py$")
 CASE_EXTENDED = re.compile(r"^Case: extended (\S+?)::(\S.*?)\s*$")
 CASE_NEW = re.compile(r"^Case: new: none covers (\S.*?)\s*$")  # group 1 is <behaviour>: the commit-time search check reads it
+CASE_FIX = re.compile(r"^Case-fix: ([0-9a-fA-F]{7,64}) extended (\S+?)::(\S.*?)\s*$")  # group 1 is the sha of the commit it corrects
 FIELD = "\x1f"
 START = "\x01"  # opens each commit in the log output, so a commit's header and its file rows split apart
 MAX_PATHS = 5
@@ -137,6 +152,10 @@ PENDING_REMEDY = ("check_red_run: a pending commit is resolved once its draft ru
 CASE_REMEDY = ("check_red_run: a Case trailer names a case that exists in the commit's parent, or a table a loop there registers cases from: "
                "`Case: extended <path>::<case-or-table>`, "
                "or `Case: new: none covers <behaviour>` with a real Red-run line.")
+CASE_FIX_REMEDY = ("check_red_run: a wrong `Case: extended` cite of a commit the remote already holds can stay, and a later "
+                   "commit correct it, one line per wrong cite: "
+                   "`git commit --allow-empty -m <subject> -m \"Case-fix: <sha> extended <path>::<case>\"`, with a case of the "
+                   "same test file that the parent of <sha> holds, then `git push`.")
 
 
 class Unknown(Exception):
@@ -240,6 +259,19 @@ def case_lines(message):
     return extended, new
 
 
+def case_fixes(message):
+    """(sha prefix, cited id) of each Case-fix line of the message. A revert's lines are not read."""
+    if REVERT.search(message):
+        return []
+    found = (CASE_FIX.match(line.rstrip()) for line in message.splitlines())
+    return [(line.group(1).lower(), line.group(2) + "::" + line.group(3)) for line in found if line]
+
+
+def _cite_file(cited):
+    """The test file of the cited id `path::case`, in one spelling."""
+    return posixpath.normpath(cited.partition("::")[0].replace("\\", "/"))
+
+
 def commits(root, base, head, exclude, is_test_rel, remotes=""):
     """The non-merge commits of base..head, minus those `exclude` holds, oldest first, as (sha, parent, subject,
     message, test paths it adds). One `git log --numstat` reads the range and each commit's files. Raises Unknown
@@ -254,7 +286,7 @@ def commits(root, base, head, exclude, is_test_rel, remotes=""):
             raise Unknown("not a remote-refs option: " + remotes)
         revs += ["--not", remotes]
     out = git(root, "log", "--no-merges", "--topo-order", "--reverse", "-z", "--numstat", "--no-renames",
-              "--format=" + START + "%H" + FIELD + "%P" + FIELD + "%B", *revs)
+              "--format=" + START + "%H" + FIELD + "%P" + FIELD + "%B", *revs)  # bounded: revs holds one range, one exclude and one --not option, four words at most
     found = []
     for chunk in out.split(START):
         if not chunk.strip("\0\n"):
@@ -379,49 +411,87 @@ def cited_problem(root, rev, cited):
         return rule_audit.citation_problem(cited, into, exists_only=True)
 
 
-def case_gaps(root, rows, head="HEAD"):
-    """(fails, observes) from the Case trailers of the commits of `rows` that add test lines. A fail is an extended case the
-    commit's parent tree lacks, a new case beside `Red-run: none`, or `Red-run: none` with no Case trailer on a commit that
-    changes a test path outside `SPEC_DOC_EXTENSIONS`. An observe is a commit with no valid Case trailer that is not that fail
-    (a real Red-run, or `Red-run: none` on document test paths only).
+def case_findings(root, rows, head="HEAD", only=None):
+    """(fails, observes) from the Case trailers of the commits of `rows` that add test lines, and from the Case-fix lines of
+    any of them. A fail is (short sha, subject, why, True for a FAIL of a Case-fix line, on the line's commit):
+    an extended case the commit's parent tree lacks, a new case beside `Red-run: none`, `Red-run: none` with no Case trailer
+    on a commit that changes a test path outside `SPEC_DOC_EXTENSIONS`, or a Case-fix line that corrects nothing or names
+    a case that is not there (see the module docstring). An observe is a line for a commit with no valid Case trailer that
+    is no fail (a real Red-run, or `Red-run: none` on document test paths only).
+    `only` is the shas whose fails are returned (None is all): a commit outside it is judged only when a Case-fix names it.
+    The guard passes the commits a push sends, so with `only` a Case-fix clears a cite only of a commit outside it.
     Judges nothing when head's check file lacks CASE_ROLLOUT, and skips a commit whose parent's check file lacks it, so a
     commit from before the marker landed is not judged (a repo copy of the check without the marker judges nothing). A revert and a commit with no valid Red-run trailer are not judged. A read git
-    cannot finish (or a copy with no rule_audit or guard, or a file or archive read that fails) stops the loop with one OBSERVE line, and the
+    cannot finish (or a copy with no rule_audit or guard_paths, or a file or archive read that fails) stops the loop with one OBSERVE line, and the
     fails found so far stay. A marker read the Verified read already reported adds that one line too, but only when `rows` holds a commit
     this read would judge apart from the marker gate (a parent, test paths, no revert, a valid Red-run trailer), so a range with no such
     commit prints the Verified read's line alone. A cite that is absolute, leaves the tree or names a directory is one FAIL. It raises nothing."""
-    fails, observes = [], []
+    # a fail is (index into rows, the wrong cite or None, why, True on a Case-fix line's commit); cleared holds indexes into fails
+    fails, observes, cleared = [], [], set()
     try:
-        if not rows or not rollout_landed(root, head, CASE_ROLLOUT):
-            return fails, observes
-        import guard  # SPEC_DOC_EXTENSIONS is the one home of which test paths are documents (hooks/guard_paths.py)
-        for sha, parent, subject, message, paths in rows:
+        fixes = [(at, sha, cited) for at, row in enumerate(rows) for sha, cited in case_fixes(row[3])]
+        if not (fixes or any(row[4] for row in rows)) or not rollout_landed(root, head, CASE_ROLLOUT):
+            return [], observes
+        from guard_paths import SPEC_DOC_EXTENSIONS  # the one home of which test paths are documents
+        targets = [next((i for i in range(at) if rows[i][0].lower().startswith(sha)), None) for at, sha, _cited in fixes]
+        for at, (sha, parent, subject, message, paths) in enumerate(rows):
+            if only is not None and sha not in only and at not in targets:
+                continue
             if parent is None or not paths or REVERT.search(message) or not has_trailer(message) or not rollout_landed(root, parent, CASE_ROLLOUT):
                 continue  # a commit with no valid Red-run trailer is a FAIL already
             extended, new = case_lines(message)
             has_none = any(NONE.match(line.rstrip()) for line in message.splitlines())
             if not extended and not new:
                 # a document under a test folder holds no case, so only a non-document test path makes none a claim
-                if has_none and any(os.path.splitext(path)[1].lower() not in guard.SPEC_DOC_EXTENSIONS for path in paths):
-                    fails.append("check_red_run: FAIL: %s %s: no Case trailer beside `Red-run: none` (a new case needs a real red run, "
-                                 "or name the case it extends)" % (sha[:7], subject))
+                if has_none and any(os.path.splitext(path)[1].lower() not in SPEC_DOC_EXTENSIONS for path in paths):
+                    fails.append((at, None, "no Case trailer beside `Red-run: none` (a new case needs a real red run, "
+                                            "or name the case it extends)", False))
                 else:
                     observes.append("check_red_run: OBSERVE: %s %s: no valid Case trailer" % (sha[:7], subject))
             if new and has_none:
-                fails.append("check_red_run: FAIL: %s %s: a Case new line beside `Red-run: none` (a new case needs a real red run)"
-                             % (sha[:7], subject))
+                fails.append((at, None, "a Case new line beside `Red-run: none` (a new case needs a real red run)", False))
             for cited in extended:
                 problem = cited_problem(root, parent, cited)
                 if problem:
-                    fails.append("check_red_run: FAIL: %s %s: Case extended %s is not in the parent tree: %s"
-                                 % (sha[:7], subject, cited, problem))
+                    fails.append((at, cited, "Case extended %s is not in the parent tree: %s" % (cited, problem), False))
+        sent = [only is None or row[0] in only for row in rows]
+        named = {target for (at, _sha, _cited), target in zip(fixes, targets) if sent[at]}
+        fixing = {}  # a named commit -> the newest sent commit whose Case-fix line names it
+        for (at, sha, cited), target in zip(fixes, targets):
+            if not sent[at] and target not in named:
+                continue  # a line the push does not send still spends its cite when a sent line names the same commit
+            if sent[at] and target is not None:
+                fixing[target] = at
+            left = [i for i, fail in enumerate(fails)
+                    if i not in cleared and fail[0] == target and fail[1] and _cite_file(fail[1]) == _cite_file(cited)]
+            problem = cited_problem(root, rows[target][1], cited) if left else None
+            if left and not problem:
+                if only is None or not sent[target]:
+                    cleared.add(left[0])
+            elif sent[at]:
+                why = ("Case-fix extended %s is not in the parent tree of %s: %s" % (cited, sha[:7], problem) if left else
+                       "its Case-fix line names %s, which has no wrong `Case: extended` cite of %s left earlier in the range "
+                       "to correct" % (sha[:7], _cite_file(cited)))
+                fails.append((at, None, why, True))
+        for target, at in fixing.items():
+            if not sent[target]:  # the push does not send that commit, so what is left on it fails the correcting commit
+                fails += [(at, None, "%s still has a wrong cite: Case extended %s" % (rows[target][0][:7], fail[1]), True)
+                          for i, fail in enumerate(fails) if i not in cleared and fail[0] == target and fail[1]]
     except Reported as err:  # the Verified read printed this failed marker read as its one OBSERVE line; a Case read of its own adds one
         if any(parent is not None and paths and not REVERT.search(message) and has_trailer(message)
                for _sha, parent, _subject, message, paths in rows):
             observes.append("check_red_run: OBSERVE: the Case trailer read could not run, so it is unknown: " + str(err))
     except (Unknown, ImportError, OSError, tarfile.TarError) as err:  # an unread Case trailer fails nothing, as with Verified
         observes.append("check_red_run: OBSERVE: the Case trailer read could not run, so it is unknown: " + str(err))
-    return fails, observes
+    kept = [fail for i, fail in enumerate(fails) if i not in cleared and (only is None or rows[fail[0]][0] in only)]
+    return [(rows[at][0][:7], rows[at][2], why, fixes_line)
+            for at, _cited, why, fixes_line in sorted(kept, key=lambda fail: fail[0])], observes
+
+
+def case_gaps(root, rows, head="HEAD"):
+    """(fails, observes) of `case_findings` for every commit of `rows`, each fail as the CLI's line."""
+    fails, observes = case_findings(root, rows, head)
+    return ["check_red_run: FAIL: %s %s: %s" % (sha, subject, why) for sha, subject, why, _line in fails], observes
 
 
 def _check_rows(root, base, head, is_test_rel):
@@ -537,6 +607,25 @@ def pending_gap(message, paths):
     return ("new", message.strip().split("\n", 1)[0], _shown(paths))
 
 
+def amended(row, tip):
+    """The `commits` row of head's commit after the amend `tip`, as `judge` takes it."""
+    sha, parent, subject, message, paths = row
+    if tip[0] is not None:
+        message = tip[0]
+        subject = message.strip().split("\n", 1)[0]
+    return sha, parent, subject, message, paths + [path for path in tip[1] if path not in paths]
+
+
+def unlanded(root, rows, head, tip=None, pending=()):
+    """`rows` as the commits of one shell call will leave them (`tip` and `pending` as `judge` takes them): head's row
+    amended, then one row per new commit, sha `new`, with head as its parent. A second new commit of one call is
+    judged against head's tree too."""
+    if tip is not None:
+        tip_sha = git(root, "rev-parse", head + "^{commit}").strip()
+        rows = [amended(row, tip) if row[0] == tip_sha else row for row in rows]
+    return rows + [("new", head, message.strip().split("\n", 1)[0], message, paths) for message, paths in pending]
+
+
 def judge(root, base, head="HEAD", exclude="", *, is_test_rel=None, tip=None, pending=(), rows=None, remotes=""):
     """(found, last) for the commits of base..head, minus those `exclude` and `remotes` hold (see `commits`).
     `found` is one (short sha, subject, test paths shown) per commit that adds test lines with no valid trailer,
@@ -554,13 +643,9 @@ def judge(root, base, head="HEAD", exclude="", *, is_test_rel=None, tip=None, pe
         is_test_rel = guard.is_test_rel
     found, rollout, last = [], None, ""
     tip_sha = git(root, "rev-parse", head + "^{commit}").strip() if tip is not None else ""
-    for sha, parent, subject, message, paths in (rows if rows is not None else commits(root, base, head, exclude, is_test_rel, remotes)):
+    for row in (rows if rows is not None else commits(root, base, head, exclude, is_test_rel, remotes)):
+        sha, parent, subject, message, paths = amended(row, tip) if row[0] == tip_sha else row
         last = sha[:7]
-        if sha == tip_sha:
-            if tip[0] is not None:
-                message = tip[0]
-                subject = message.strip().split("\n", 1)[0]
-            paths = paths + [path for path in tip[1] if path not in paths]
         if parent is None or not paths or REVERT.search(message) or has_trailer(message):
             continue
         if rollout is None:
@@ -620,6 +705,7 @@ def main(args):
         print(PENDING_REMEDY)
     if case_bad:
         print(CASE_REMEDY)
+        print(CASE_FIX_REMEDY)
     if changed_bad:
         print(CHANGED_REMEDY)
     return 1 if bad or case_bad or changed_bad else 0

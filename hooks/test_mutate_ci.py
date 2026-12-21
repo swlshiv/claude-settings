@@ -1812,6 +1812,16 @@ class TestsForTests(unittest.TestCase):
             "lint/test_report_guard_stamped.py", "lint/test_rule_audit.py"],
                          "guard_rm_var's walk suites are the rm-var family line of %s, plus each suite that reads it" % runner)
 
+    def test_the_gh_token_print_guard_prints_its_family_line(self):
+        # hooks/guard_gh_token_print.py has a GUARD_MODULE_FAMILIES row, so --tests-for prints its family line.
+        target = "hooks/guard_gh_token_print.py"
+        self.assertEqual(mutate_guard.GUARD_MODULE_FAMILIES.get(target), ["gh-token-print"],
+                         "%s has no row naming its family" % target)
+        code, out, err = run_cli(["--tests-for", target])
+        self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
+        self.assertIn("hooks/test_guard.py::gh-token-print", out.splitlines(),
+                      "%s has a row, so its gh-token-print family line is printed" % target)
+
     def test_a_module_only_a_guard_section_file_loads_prints_the_whole_runner(self):
         """hooks/reread_check.py is loaded by a tests/guard section file alone. The runner that runs that section file is
         printed in its place, and the section file is not. The module has no GUARD_MODULE_FAMILIES row, so no family line."""
@@ -2160,6 +2170,50 @@ class ScriptRunSuites(unittest.TestCase):
     def test_suites_for_paths_picks_the_suite_that_names_the_script_by_path(self):  # the control: this form is read today
         found = self.selected()
         self.assertIn(self.NAMER, found, "suites_for_paths does not pick %s, which names %s by path" % (self.NAMER, self.SCRIPT))
+
+
+MUTATE_GUARD_PATH = os.path.join(HERE, "mutate_guard.py")
+
+
+def lint_suites_picks(repo, base):
+    """The suites `--lint-suites base` prints for the diff base...HEAD of the fixture repo: the real selector, run as CI runs it."""
+    done = subprocess.run([sys.executable, MUTATE_GUARD_PATH, "--lint-suites", base], cwd=repo, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise AssertionError("--lint-suites exits %d: %s" % (done.returncode, done.stderr))
+    return set(done.stdout.split())
+
+
+class ChangedNonPySuites(unittest.TestCase):
+    """The lint selector (`--lint-suites BASE`) picks test_*.py suites only. A `.sh` or `.mjs` file is not picked, even when a
+    suite step runs it: such a step has no suites term and runs on every run that is not records-only. The control: a shell
+    helper that no suite name is not a suite, so it is not picked."""
+
+    SHELL_SUITE = "actions/all-jobs-passed/test_action.sh"
+    MJS_SUITE = "actions/stamp/test_stamp.mjs"
+    SHELL_HELPER = "actions/all-jobs-passed/run.sh"
+
+    def base_repo(self):
+        repo = new_repo()
+        put(repo, {self.SHELL_SUITE: "exit 0\n", self.MJS_SUITE: "export {};\n", self.SHELL_HELPER: "exit 0\n"})
+        return repo, commit(repo, "base").strip()
+
+    def test_a_changed_shell_helper_that_no_suite_is_named_by_is_not_picked(self):  # the control
+        repo, base = self.base_repo()
+        put(repo, {self.SHELL_HELPER: "exit 1\n"})
+        commit(repo, "head")
+        self.assertNotIn(self.SHELL_HELPER, lint_suites_picks(repo, base),
+                         "--lint-suites picks %s, which is no suite (its name is not test_*)" % self.SHELL_HELPER)
+
+    def test_a_changed_shell_or_mjs_file_named_like_a_suite_is_not_picked(self):
+        # Named failure: a diff that changes a test_*.sh or test_*.mjs file picks it as a suite, so the lint selector names a file that
+        # no Python suite step runs. The selector maps Python suites only, so a shell or Node file is never a pick.
+        repo, base = self.base_repo()
+        put(repo, {self.SHELL_SUITE: "exit 1\n", self.MJS_SUITE: "throw new Error('changed');\n"})
+        commit(repo, "head")
+        picks = lint_suites_picks(repo, base)
+        for name in (self.SHELL_SUITE, self.MJS_SUITE):
+            with self.subTest(name=name):
+                self.assertNotIn(name, picks, "--lint-suites picks %s, which no Python suite step runs" % name)
 
 
 class AddedFileSuites(unittest.TestCase):
@@ -2866,10 +2920,12 @@ class TestsForSectionScanTests(unittest.TestCase):
 
 
 class GuardSearchClaimRowTests(unittest.TestCase):
-    """The GUARD_MODULE_FAMILIES rows that name the families of the commit and search guards. hooks/guard_search_claim.py holds
-    the send-time Sheet check, the gripe check, the case-new-searched check and the refuter-line-unread check, so its mutants
-    meet all four families. hooks/guard_merge.py reads the commit message that the case-new-searched check reads, and the
-    refuter-line-unread check reads its commit's plans, so its mutants meet those two families too.
+    """The GUARD_MODULE_FAMILIES rows that name the families of the commit and search guards, and of the header-stamp and lane
+    SendMessage readers. hooks/guard_search_claim.py holds the send-time Sheet check, the gripe check, the case-new-searched
+    check and the refuter-line-unread check, so its mutants meet all four families. hooks/guard_merge.py reads the commit
+    message that the case-new-searched check reads, the refuter-line-unread check reads its commit's plans, and it holds the
+    header-stamp reader (message-time-matches-clock) and the lane SendMessage reader (sendmessage-session-id), so its mutants
+    meet those families too.
     No git call here: the case runs in a copy that has no .git."""
 
     PAIRS = (
@@ -2879,6 +2935,8 @@ class GuardSearchClaimRowTests(unittest.TestCase):
         ("hooks/guard_merge.py", "case-new-searched"),
         ("hooks/guard_search_claim.py", "refuter-line-unread"),
         ("hooks/guard_merge.py", "refuter-line-unread"),
+        ("hooks/guard_merge.py", "message-time-matches-clock"),
+        ("hooks/guard_merge.py", "sendmessage-session-id"),
     )
 
     def test_each_row_names_its_family(self):

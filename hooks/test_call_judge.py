@@ -27,8 +27,9 @@ Interface the hook must match:
 - A model answer {"ok": false, "reason": R} refuses through guard_core.refuse(): a PreToolUse deny
   that holds R and the override line, and one guard.log deny line. An override lifts it: one stdout line
   that names the lifted rule (tests/lift_line.py names_lift), and no deny.
-- Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus.
-  Every other refusal is liftable.
+- Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus. Every other refusal is
+  liftable: an Explore whose brief's first non-blank line carries the Audit: marker on opus is refused, and his override or
+  his words that hold opus for it lift that refusal (decision agent-model-cap, the owner's model word).
 - The Explore remedy: the spawn prompt's fix clause and the Agent fallback reason name the audit marker,
   EXPLORE_AUDIT_MARKER in hooks/guard.py, read at test time and never copied here.
 - Any model error, or malformed input, fails open: no deny, exit 0, one stderr line.
@@ -65,6 +66,12 @@ Interface the hook must match:
   line, `past-ruling search unknown:`, and never says clear.
 - A relative file_path on an items set or update with no `data`: the file is read against the payload's `cwd`, as
   question_form._write_data reads it, so that write is judged like inline data (the section "a relative file_path").
+- The yes/no hint (owner, 13:03 CST Dec 17, 2026): when the model answers `yes_no: true` beside `ok` for a judged page
+  write with non-empty `options`, the hook prints one fixed hint as PreToolUse additionalContext. An allow carries
+  YES_NO_HINT. The question-judge refusal of the model's own answer carries YES_NO_REFUSAL_HINT with the refusal (in the
+  deny output, or in the lift line when an override lifts it), and it keeps its own reason. The reply-miss and bogus-cite
+  refusals carry none. A past-ruling pass is an allow, so it carries the hint too. It never reaches an AskUserQuestion. The
+  page prompt names the `yes_no` key. The cases read the hint by its phrase `yes/no`.
 """
 import atexit
 import hashlib
@@ -415,7 +422,16 @@ def write_pass(cfg, session, grant):
     override._write_override(session, path, kind, datetime.fromisoformat(until), *rule)
 
 
-def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None, hook=None):
+def write_held_model(cfg, session, model, role=None):
+    """A held model his typed words name (decision agent-model-cap, The owner's model word): the file override._write_opus
+    writes, in the Opus folder. Its typed time is FUTURE, so the hold is live for every run; no log line is written."""
+    folder = os.path.join(cfg, "state", "override", "opus")
+    os.makedirs(folder, exist_ok=True)
+    override._write_opus(session, os.path.join(folder, session + ".json"), datetime.fromisoformat(FUTURE), (1, "h"), role,
+                         "use %s for the audit" % model, model, log=False)
+
+
+def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None, hook=None, held=None):
     RUNS[0] += 1
     base = os.path.join(ROOT, "run-%03d" % RUNS[0])
     cfg = os.path.join(base, "config")
@@ -425,6 +441,8 @@ def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None, hook=None):
         f.write(STUB_SITE)
     if pass_ is not None:  # (session id, override file body): what the owner's prompt would write
         write_pass(cfg, *pass_)
+    if held is not None:  # (session id, model, role): a held model his typed words name, as write_held_model writes it
+        write_held_model(cfg, *held)
     env = {k: v for k, v in os.environ.items() if not k.startswith("CJ_")}
     env.update({"CLAUDE_CONFIG_DIR": cfg, "PYTHONPATH": STUB_DIR, "CJ_LOADED_DIR": base,
                 "CJ_RECORD": os.path.join(base, "calls.jsonl"), "CJ_ANSWER": answer,
@@ -802,10 +820,33 @@ def case_explore_row_is_vetoed():
               r.reason()[-160:])
         check("explore: an audit Explore on %s gets one model call, the one the veto then refuses" % label,
               len(r.calls) == 1, detail(r))
-    # Not vetoed: the model's deny of an order on an Explore spawn on sonnet or opus, and on a builder with no model field.
-    # A spawn on any of these with no order makes no call, so the model's deny of an order is the only thing to lift.
+    # An Explore whose brief's first non-blank line carries the Audit: marker is Sonnet only, so its Opus spawn is refused
+    # (decision agent-model-cap, owner typed 22:29 CST Dec 13, 2026: "just keep it to sonnet, i can always raise it just by
+    # asking anyways rihgt"). His override, or his typed words that hold opus for it, lift that refusal: it is no veto.
+    audit = "Audit: " + PAGE_ORDER
+    r = run_hook(spawn_input("Explore", model="opus", brief=audit), answer=FLAG)
+    d = r.deny() or {}
+    check("explore: an Audit: Explore on opus with no words of his and no override stays denied",
+          r.code == 0 and d.get("permissionDecision") == "deny" and "\toverride\t" not in r.log, detail(r))
+    check("explore: that refusal does not carry the no-override line, since his words or an override lift it",
+          bool(constant) and constant.strip() not in r.reason(), r.reason()[-160:])
+    check("explore: an Audit: Explore on opus with no words of his gets one model call, the one the judge then refuses",
+          len(r.calls) == 1, detail(r))
+    r = run_hook(spawn_input("Explore", model="opus", brief=audit), answer=FLAG, pass_=(SID_A, TIMED))
+    check("explore: an Audit: Explore on opus under his timed override is lifted, with no deny",
+          r.code == 0 and lift_line.names_lift(r.out.strip(), "spawn-judge") and lifted_log(r, "spawn-judge"), detail(r))
+    # A held model lifts no judge refusal: the page-order refusal of an Audit: Explore on opus stays, and the spawn judge names it.
+    r = run_hook(spawn_input("Explore", model="opus", brief=audit), answer=FLAG, held=(SID_A, "opus", "explore"))
+    d = r.deny() or {}
+    check("explore: an Audit: Explore on opus that his words hold on opus for Explore stays denied by the page-order refusal",
+          r.code == 0 and d.get("permissionDecision") == "deny" and r.reason().startswith("spawn-judge")
+          and "\toverride\t" not in r.log, detail(r))
+    # Not vetoed: the model's deny of an order on an Explore spawn on sonnet or opus (with no Audit: marker), an Audit:
+    # Explore on sonnet, and a builder with no model field. A spawn on any of these with no order makes no call, so the
+    # model's deny of an order is the only thing to lift.
     for label, inp in (("an Explore spawn on sonnet", spawn_input("Explore", model="sonnet", brief=PAGE_ORDER)),
                        ("an Explore spawn on opus", spawn_input("Explore", model="opus", brief=PAGE_ORDER)),
+                       ("an Audit: Explore spawn on sonnet", spawn_input("Explore", model="sonnet", brief=audit)),
                        ("a builder spawn with no model field", spawn_input("builder", model=None, brief=PAGE_ORDER))):
         r = run_hook(inp, answer=FLAG, pass_=(SID_A, TIMED))
         check("explore: %s is not vetoed, a timed override lifts it" % label,
@@ -2563,15 +2604,22 @@ def case_widening_rule_carries_the_shared_widening_definition():
 
 
 def case_fail_open():
-    for label, inp, kwargs in (
-        ("a model failure on a spawn", spawn_input("Explore", model="haiku"), {"model_fail": True}),
-        ("an odd answer", spawn_input("Explore", model="haiku"), {"answer": '{"ok": "maybe"}'}),
-        ("unreadable stdin", "not json", {}),
-        ("an empty payload", "{}", {}),
+    # A failed spawn call and an odd answer print the shared alert (decision judge-fail-alert, owner 23:32 CST Dec 16, 2026).
+    # The unreadable and empty inputs never reach the model, so they print nothing.
+    for label, inp, kwargs, alert in (
+        ("a model failure on a spawn", spawn_input("Explore", model="haiku"), {"model_fail": True}, "agent spawn judge error"),
+        ("an odd answer", spawn_input("Explore", model="haiku"), {"answer": '{"ok": "maybe"}'}, "agent spawn judge error"),
+        ("unreadable stdin", "not json", {}, None),
+        ("an empty payload", "{}", {}, None),
     ):
         r = run_hook(inp, **kwargs)
         errs = failed_open_lines(r)
-        check("fail open: %s allows" % label, r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
+        check("fail open: %s allows" % label, r.code == 0 and "\tdeny\t" not in r.log, detail(r))
+        if alert:
+            check("fail open: %s prints the shared alert, naming %r" % (label, alert),
+                  "Judge call failed: %s" % alert in r.out, detail(r))
+        else:
+            check("fail open: %s prints nothing on stdout" % label, r.out == "", detail(r))
         if label != "an empty payload":
             check("fail open: %s prints one stderr line, from the hook" % label,
                   len(errs) == 1 and "can't open file" not in errs[0] and r.code == 0, detail(r))
@@ -2790,7 +2838,8 @@ def case_unvetted_marker():
     marked["questions"][0]["question"] += "\n" + UNVETTED_LINE
     r = run_hook(question_input(box=marked, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True)
     check("unvetted box: the same question with an Unvetted: line passes after one model attempt, the check always runs",
-          r.code == 0 and r.out == "" and len(r.calls) == 1 and "\tdeny\t" not in r.log, detail(r))
+          r.code == 0 and "Judge call failed: question reviewer error" in r.out and len(r.calls) == 1
+          and "\tdeny\t" not in r.log, detail(r))
     # A limits file that cannot be read leaves the judge no time it can answer in: the question is refused as Unvetted too.
     for kind in ("import", "json"):
         r = run_hook(question_input(box=box, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True,
@@ -2808,7 +2857,8 @@ def case_unvetted_page_marker():
     marked = good_page_item(context=item["context"] + "\n" + UNVETTED_LINE)
     r = run_hook(page_input("set", marked, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True)
     check("unvetted page: the same item with an Unvetted: line in context passes after one model attempt",
-          r.code == 0 and r.out == "" and len(r.calls) == 1 and "\tdeny\t" not in r.log, detail(r))
+          r.code == 0 and "Judge call failed: question reviewer error" in r.out and len(r.calls) == 1
+          and "\tdeny\t" not in r.log, detail(r))
     # A limits file that cannot be read leaves the page reviewer no time it can answer in: the write is refused as Unvetted too.
     for kind in ("import", "json"):
         r = run_hook(page_input("set", item, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True,
@@ -3753,6 +3803,151 @@ def case_page_guard_names_export_page():
           "stubbed ok", r.out == "" and page_call(r), detail(r))
 
 
+# ------------------------------------------------------------------ the yes/no hint (owner, 13:03 CST Dec 17, 2026)
+#
+# A judged page write whose model answer carries `yes_no: true` gets one fixed hint as PreToolUse additionalContext: the
+# pick fits yes/no, so re-file it as yes/no items. The hint nudges and never refuses. AskUserQuestion never gets it, since
+# that is too late there. The page prompt names the key. The cases read the hint by its stable phrase, never its whole text.
+YES_NO_PHRASE = "yes/no"
+YES_NO_ALLOW = '{"ok": true, "yes_no": true}'
+PAGE_MARK_C = "PAGEMARK-5e77"
+
+
+def yes_no_answer(ok, reason=None, yes_no=True):
+    """A model answer with the yes_no key beside ok, and the reason when it refuses."""
+    body = {"ok": ok, "yes_no": yes_no}
+    if reason is not None:
+        body["reason"] = reason
+    return json.dumps(body)
+
+
+def hint_of(r):
+    """The additionalContext of the hook's one JSON output, or "" when the output holds none."""
+    try:
+        value = json.loads(r.out).get("hookSpecificOutput", {}).get("additionalContext")
+    except (ValueError, AttributeError):
+        return ""
+    return value if isinstance(value, str) else ""
+
+
+def denied_by_hook(r):
+    """True when the hook's one JSON output is a deny. Output that is not one JSON object is not a deny."""
+    try:
+        return (r.deny() or {}).get("permissionDecision") == "deny"
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
+def case_yes_no_page_item_gets_the_hint_and_no_refusal():
+    r = run_hook(page_input("set", good_page_item()), answer=YES_NO_ALLOW)
+    check("yes/no page item: the item the model allows with yes_no true makes one model call, and is not refused",
+          len(r.calls) == 1 and r.code == 0 and not denied_by_hook(r) and "\tdeny\t" not in r.log, detail(r))
+    check("yes/no page item: the hook's additionalContext holds the yes/no hint", YES_NO_PHRASE in hint_of(r), detail(r))
+
+
+def case_yes_no_hint_on_a_past_ruling_pass():
+    # A page item that names a listed ruling in its own Based on (ruling) line passes by code when the judge refuses it
+    # with that ruling named (call_judge.main returns 0 on an empty reason). The hint still prints on that pass.
+    import question_form  # the one form check (hooks/question_form.py)
+    item = good_page_item(context="\n".join((APPS_GOAL, APPS_PROBLEM, APPS_CITED[0], DEPARTS_LINE, WAITING_LINE)))
+    got = question_form.item_hit("set", {"collection": PAGE_ITEMS, "doc_id": "p1", "data": item})
+    check("yes/no past ruling fixture: the cited item passes question_form.item_hit", got == ("", ""), got)
+    base = run_hook(page_input("set", item, cwd=DECISIONS_REPO), answer=judged_refusal(APPS_REASON))
+    check("yes/no past ruling: with no yes_no key the cited item passes by code, with no refusal and no output",
+          base.code == 0 and base.out == "" and not denied_by_hook(base), detail(base))
+    r = run_hook(page_input("set", item, cwd=DECISIONS_REPO), answer=yes_no_answer(False, APPS_REASON))
+    check("yes/no past ruling: the pass makes one model call, and refuses nothing", len(r.calls) == 1
+          and r.code == 0 and not denied_by_hook(r), detail(r))
+    check("yes/no past ruling: the pass still prints the yes/no hint", YES_NO_PHRASE in hint_of(r), detail(r))
+
+
+def case_yes_no_refusal_keeps_its_reason_and_carries_the_hint():
+    # The hint never refuses: a refused page write with yes_no true keeps its own refusal reason, and the hint rides the
+    # same one deny output as additionalContext (the hook's one JSON output).
+    reason = json.loads(PAGE_FLAG)["reason"]
+    r = run_hook(page_input("set", good_page_item()), answer=yes_no_answer(False, reason))
+    check("yes/no refusal: the item is denied by question-judge with the judge's reason, in one deny line",
+          len(r.calls) == 1 and denied_by_hook(r) and r.reason().startswith("question-judge: ")
+          and "plain effect" in r.reason() and r.log.count("\tdeny\tquestion-judge\t") == 1, detail(r))
+    check("yes/no refusal: the deny output's additionalContext holds the yes/no hint", YES_NO_PHRASE in hint_of(r),
+          detail(r))
+    check("yes/no refusal: the refusal's hint does not say it is not a refusal", "not a refusal" not in hint_of(r),
+          detail(r))
+
+
+def case_yes_no_refusal_lifted_keeps_the_hint_on_its_own_line():
+    # A timed owner override lifts the refused page write. guard_core.refuse() prints the lift line: the lift notice on its
+    # first line, and the refusal's hint on its own line after it, so the rule name is never doubled on one line.
+    r = run_hook(page_input("set", good_page_item()), answer=yes_no_answer(False, json.loads(PAGE_FLAG)["reason"]),
+                 pass_=(SID_A, TIMED))
+    check("yes/no lift: a timed override lifts the refused page write (one lift line, no deny, one override log line)",
+          r.code == 0 and lift_line.names_lift(r.out.strip(), "question-judge") and lifted_log(r, "question-judge"),
+          detail(r))
+    check("yes/no lift: the lift line carries the yes/no hint", YES_NO_PHRASE in hint_of(r), detail(r))
+    lines = hint_of(r).split("\n")
+    check("yes/no lift: the hint sits on its own line, after the lift notice on the first line",
+          len(lines) == 2 and lines[0] == "override lifted: question-judge" and lines[1].startswith("question-judge hint:"),
+          detail(r))
+    check("yes/no lift: the lift line does not double the rule name", "question-judge question-judge" not in r.out,
+          detail(r))
+
+
+def case_yes_no_batch_gets_one_hint():
+    context_c, options_c = good_page_item(PAGE_MARK_C)["context"], good_page_item(PAGE_MARK_C)["options"]
+    writes = [{"op": "set", "collection": PAGE_ITEMS, "doc_id": "p1", "data": good_page_item(PAGE_MARK)},
+              {"op": "set", "collection": PAGE_ITEMS, "doc_id": "p2", "data": good_page_item(PAGE_MARK_B)},
+              {"op": "update", "collection": PAGE_ITEMS, "doc_id": "p3",
+               "data": with_frozen_fields({"kind": "decision", "context": context_c, "options": options_c})}]
+    r = run_hook(page_batch_input(writes), answer=YES_NO_ALLOW)
+    check("yes/no batch: three qualifying writes make one model call, and none is refused",
+          len(r.calls) == 1 and r.code == 0 and not denied_by_hook(r) and "\tdeny\t" not in r.log, detail(r))
+    check("yes/no batch: the hook prints one output line, so one hint for the batch",
+          len([line for line in r.out.splitlines() if line.strip()]) == 1, detail(r))
+    single = run_hook(page_input("set", good_page_item()), answer=YES_NO_ALLOW)
+    check("yes/no batch: the batch's hint is the same text one write gets, and it names yes/no",
+          YES_NO_PHRASE in hint_of(single) and hint_of(r) == hint_of(single), detail(r))
+
+
+def case_yes_no_prompt_names_the_key():
+    r = run_hook(page_input("set", good_page_item()), answer=YES_NO_ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("yes/no prompt: one model call, and the page item's prompt names the yes_no key the model answers with",
+          len(r.calls) == 1 and "yes_no" in prompt, detail(r))
+
+
+def case_yes_no_box_never_gets_the_hint():
+    # AskUserQuestion is too late for the hint, so a box the model marks yes_no: true gets none, allowed or refused.
+    allowed = run_hook(question_input(), answer=YES_NO_ALLOW)
+    check("yes/no box: an AskUserQuestion box the model allows with yes_no true makes one model call",
+          len(allowed.calls) == 1 and allowed.code == 0, detail(allowed))
+    check("yes/no box: the allowed box prints no yes/no text", YES_NO_PHRASE not in allowed.out, detail(allowed))
+    refused = run_hook(question_input(), answer=yes_no_answer(False, json.loads(FLAG)["reason"]))
+    check("yes/no box: an AskUserQuestion box refused with yes_no true is denied", denied_by_hook(refused), detail(refused))
+    check("yes/no box: the refused box's deny output holds no yes/no text", YES_NO_PHRASE not in refused.out, detail(refused))
+
+
+def case_yes_no_task_write_with_no_options_gets_no_hint():
+    r = run_hook(page_input("set", good_task_item()), answer=YES_NO_ALLOW)
+    check("yes/no task: a task write with no options makes one model call, and is not refused",
+          len(r.calls) == 1 and r.code == 0 and not denied_by_hook(r), detail(r))
+    check("yes/no task: a task write with no options prints no yes/no text", YES_NO_PHRASE not in r.out, detail(r))
+
+
+def case_yes_no_string_gets_no_hint():
+    r = run_hook(page_input("set", good_page_item()), answer='{"ok": true, "yes_no": "true"}')
+    check("yes/no string: a yes_no given as the string \"true\" makes one model call, and is not refused",
+          len(r.calls) == 1 and r.code == 0 and not denied_by_hook(r), detail(r))
+    check("yes/no string: a yes_no given as the string \"true\" prints no yes/no text", YES_NO_PHRASE not in r.out,
+          detail(r))
+
+
+def case_yes_no_refusal_without_the_key_gets_no_hint():
+    r = run_hook(page_input("set", good_page_item()), answer=PAGE_FLAG)
+    check("yes/no refusal without the key: one model call, and the item is denied", len(r.calls) == 1
+          and denied_by_hook(r), detail(r))
+    check("yes/no refusal without the key: the deny output holds no yes/no text", YES_NO_PHRASE not in r.out, detail(r))
+
+
 def main():
     for case in (case_agent_refusal, case_builder_spawn_makes_no_model_call, case_non_string_prompt_behaves_as_main,
                  case_page_item_order_refuses_a_write_order_on_the_model_call,
@@ -3839,7 +4034,13 @@ def main():
                  case_item_eight_float_without_a_listed_id_holds_no_judge_words,
                  case_item_float_two_keeps_the_judge_reason,
                  case_item_true_is_no_mark_keeps_the_judge_reason,
-                 case_item_true_leaves_the_opener_to_decide, case_judge_call_unknown_row_raises):
+                 case_item_true_leaves_the_opener_to_decide,
+                 case_yes_no_page_item_gets_the_hint_and_no_refusal, case_yes_no_hint_on_a_past_ruling_pass,
+                 case_yes_no_refusal_keeps_its_reason_and_carries_the_hint, case_yes_no_batch_gets_one_hint,
+                 case_yes_no_refusal_lifted_keeps_the_hint_on_its_own_line,
+                 case_yes_no_prompt_names_the_key, case_yes_no_box_never_gets_the_hint,
+                 case_yes_no_task_write_with_no_options_gets_no_hint, case_yes_no_string_gets_no_hint,
+                 case_yes_no_refusal_without_the_key_gets_no_hint, case_judge_call_unknown_row_raises):
         try:
             case()
         except Exception as exc:

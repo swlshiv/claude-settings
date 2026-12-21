@@ -56,7 +56,6 @@ import functools
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -65,7 +64,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))
 import mutate_shared  # noqa: E402
-import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
 SWEEP = os.path.join(HERE, "sweep.py")
 SUITE = os.path.join(HERE, "test_sweep.py")
@@ -472,7 +470,7 @@ MUTATIONS = [
      '        except OSError:\n'
      '            mtime_ms = now_ms\n'
      '        age_ms = now_ms - mtime_ms',
-     "test_confirm_drops_a_tombstone_past_90_days"),
+     "test_confirm_drops_a_tombstone_past_the_ttl"),
     ("tombstone: a failed tombstone write no longer stops the branch delete",
      "sweep",
      '    if tomb is None or tomb.returncode != 0:\n'
@@ -1785,18 +1783,16 @@ def run_suite(suite_path: str, config_dir: str, only=None):
     env = dict(os.environ)
     env["CLAUDE_CONFIG_DIR"] = config_dir
     started = time.monotonic()
-    try:
-        result = _nowindow.run(
-            # text=True keeps the default decoding: the child inherits env, so both sides share one encoding.
-            [sys.executable, suite_path] + (["-k", only] if only else []), capture_output=True, text=True, env=env, timeout=3600,  # interim stopgap, owner 12:11 CST Nov 10, decision ci-job-caps, ends with step time-pinned-tests-go
-        )
-    except subprocess.TimeoutExpired:
-        # A suite past its cap is its mutant's verdict, a timeout: the caller scores it and runs on.
+    # No time cap: only the hang stop ends a suite (mutate_shared.run_in_group). Its output holds stdout and stderr in order.
+    code, output, stopped = mutate_shared.run_in_group([sys.executable, suite_path] + (["-k", only] if only else []),
+                                                       None, env=env)
+    if stopped:
+        # A suite the hang stop ended is its mutant's verdict, a timeout: the caller scores it and runs on.
         return mutate_shared.timed_out_run(time.monotonic() - started)
-    lines = (result.stdout + result.stderr).splitlines()
+    lines = output.splitlines()
     red = [line for line in lines if "FAIL" in line]
     ran = [line for line in lines if CASE_LINE.match(line)]
-    return result.returncode, red, ran, mutate_shared.diagnostic_lines("\n".join(lines))
+    return code, red, ran, mutate_shared.diagnostic_lines("\n".join(lines))
 
 
 def run_mutant(sources, work: str, index: int, entry):

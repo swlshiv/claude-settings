@@ -39,7 +39,7 @@ applies to the install. Env FLOOR_VERMIN_CMD (split like a shell line) replaces 
 Cost: first use is four process starts (venv create, its ensurepip child, pip install, the `import vermin` probe), about
 15 MB under the user's cache folder, and network. It also removes this check's own stage and `.old-` folders that a
 killed run left in the default cache's parent folder (never beside a FLOOR_VENV_DIR folder; its own name pattern, older
-than four install timeouts, the longest one install runs): one folder listing per install. Later runs reuse the cache:
+than STALE_AFTER, one hour): one folder listing per install. Later runs reuse the cache:
 each starts one probe (`import vermin`) and writes nothing. A cache whose probe fails is rebuilt. In the default cache
 folder, one that holds only what a venv makes (`bin`, `include`, `lib`, `lib64`, `Scripts`, `.gitignore`, `pyvenv.cfg`)
 and no `.ok` is what is left of an old venv: it is rebuilt. A folder named in FLOOR_VENV_DIR is rebuilt only when it
@@ -87,7 +87,7 @@ OK_MARKER = ".ok"
 VENV_PARTS = frozenset(("bin", "include", "lib", "lib64", "scripts", ".gitignore", "pyvenv.cfg"))
 FLAGS = ["-t=" + TARGET, "--eval-annotations", "--no-tips", "--violations", "--quiet", "--no-make-paths-absolute"]
 CHUNK = 100  # files per vermin run, so a Windows command line stays short
-TIMEOUT = 900  # interim stopgap (owner 12:11 CST Nov 10, decision ci-job-caps; ends with step time-pinned-tests-go)
+STALE_AFTER = 3600  # seconds: age past which a stage or .old- folder of a killed run is swept. It limits no run: only the hang stop ends a hung install
 BUILTIN_TYPES = frozenset(("int", "str", "float", "bool", "bytes", "list", "dict", "set", "tuple", "frozenset",
                            "type", "object"))
 MARKER = re.compile(r"#\s*(?:novermin|novm)\b")  # vermin's own marker words
@@ -151,11 +151,9 @@ def cache_dir():
 def run_step(what, cmd):
     """Run one bootstrap process. Raises Unreadable, naming the pin and the cause, when it does not succeed."""
     try:
-        proc = _nowindow.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=TIMEOUT)
+        proc = _nowindow.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
     except (OSError, ValueError) as err:
         raise Unreadable("cannot install vermin==%s: %s cannot start: %s" % (VERMIN_PIN, what, err))
-    except Exception as err:  # subprocess.TimeoutExpired
-        raise Unreadable("cannot install vermin==%s: %s did not finish: %s" % (VERMIN_PIN, what, err))
     if proc.returncode != 0:
         lines = proc.stderr.strip().splitlines() or proc.stdout.strip().splitlines() or ["no output"]
         raise Unreadable("cannot install vermin==%s: %s failed (exit %d): %s"
@@ -199,15 +197,15 @@ def refuse_foreign_folder(cache):
 
 def imports_vermin(cache):
     try:
-        proc = _nowindow.run([venv_python(cache), "-c", "import vermin"], capture_output=True, timeout=TIMEOUT)
-    except Exception:  # OSError, ValueError, subprocess.TimeoutExpired: the cache cannot run
+        proc = _nowindow.run([venv_python(cache), "-c", "import vermin"], capture_output=True)
+    except Exception:  # OSError, ValueError: the cache cannot run
         return False
     return proc.returncode == 0
 
 
 def clear_stale_work_folders(cache):
     """Remove this check's own stage (`.tmp-`) and `.old-` folders that a killed run left beside `cache` and that are
-    older than four install timeouts (one install's longest run), so no run still uses them. macOS no longer clears
+    older than STALE_AFTER, so no run still uses them. macOS no longer clears
     them from the temp folder.
     Matches only the name mkdtemp makes from `cache`'s own name, and acts only on a real folder."""
     parent = os.path.dirname(cache)
@@ -220,7 +218,7 @@ def clear_stale_work_folders(cache):
         path = os.path.join(parent, name)
         try:
             stale = own.fullmatch(name) and not os.path.islink(path) and os.path.isdir(path) \
-                and time.time() - os.path.getmtime(path) > 4 * TIMEOUT
+                and time.time() - os.path.getmtime(path) > STALE_AFTER
         except OSError:
             continue
         if stale:
@@ -295,12 +293,9 @@ def run_vermin(root, files):
     base = vermin_command()
     cmd = base + FLAGS + files
     try:
-        proc = _nowindow.run(cmd, cwd=root, capture_output=True, encoding="utf-8", errors="replace",
-                             timeout=TIMEOUT)
+        proc = _nowindow.run(cmd, cwd=root, capture_output=True, encoding="utf-8", errors="replace")
     except (OSError, ValueError) as err:
         raise Unreadable("vermin cannot start (%s): %s" % (" ".join(base), err))
-    except Exception as err:  # subprocess.TimeoutExpired
-        raise Unreadable("vermin did not finish: %s" % err)
     findings = {}
     current = None
     for line in proc.stdout.splitlines():

@@ -540,9 +540,18 @@ def covers(entry, tool):
     return re.fullmatch(entry.get("matcher", ""), tool) is not None
 
 
-# The Agent judge's Explore clause as settings.json carries it, whitespace folded to single spaces.
+# The Agent judge's Explore clause as hooks/call_judge.py's SPAWN_PROMPT carries it, whitespace folded to single spaces.
+# Its fix names no model: the spawn hook fills the model (ruling item 1180 a, sessions name none).
 EXPLORE_CLAUSE = ("and the call's model field is neither sonnet nor opus (haiku, or no model field, blocks; "
-                  "text in the brief does not count); the fix is model sonnet or opus with effort high")
+                  "text in the brief does not count). One case passes: no model field and the `Audit:` marker on "
+                  "the brief's first non-blank line, since the spawn hook then fills the model; the fix is the "
+                  "`Audit:` marker on the brief's first non-blank line and no model field, since the spawn hook "
+                  "fills the model and effort (rule agent-model-cap, audit Explore row).")
+# The Agent judge's audit clause, re-pointed (owner, Dec 13 2026: an audit Explore runs sonnet only). A session names no model
+# now: the spawn hook fills the model of an audit Explore with no model field, so the clause pins the marked case that the
+# judge lets through.
+AUDIT_CLAUSE = ("One case passes: no model field and the `Audit:` marker on the brief's first non-blank line, since the "
+                "spawn hook then fills the model;")
 
 
 def explore_clause_pinned(text):
@@ -582,11 +591,11 @@ class ProseJudgeRow(unittest.TestCase):
     def agent_prompt(self):
         return " ".join(call_judge_judges()["Agent"][0].split())
 
-    def test_explore_rule_passes_sonnet_and_opus(self):
-        # The floor is Sonnet; the owner's "use opus" must pass (agent-model-cap, audit Explore row).
+    def test_audit_explore_clause_pins_the_marked_no_model_case(self):
+        # The marked audit case is the one the judge passes; its wording stays pinned.
         # A word pin ("opus" appears) also holds for a reversed clause, so the pin is the whole clause.
-        self.assertIn(EXPLORE_CLAUSE, self.agent_prompt(),
-                      "the Agent judge's Explore clause is not the pinned text: opus or sonnet may block")
+        self.assertIn(AUDIT_CLAUSE, self.agent_prompt(),
+                      "the Agent judge's audit Explore clause is not the pinned text: the audit Explore clause changed")
 
     def test_explore_rule_still_blocks_haiku_or_unset(self):
         self.assertTrue(explore_clause_pinned(self.agent_prompt()),
@@ -598,7 +607,7 @@ class ProseJudgeRow(unittest.TestCase):
         self.assertTrue(explore_clause_pinned(text), "no pinned clause in the row: nothing to mutate")
         mutants = {
             "reversed": "and the call sets model opus (a haiku or no model passes; text in the brief does not "
-                        "count); the fix is model sonnet or opus with effort high",
+                        "count). One case passes: none.",
             "haiku passes": EXPLORE_CLAUSE.replace("(haiku, or no model field, blocks;",
                                                    "(haiku passes, no model field blocks;"),
             "brief text counts": EXPLORE_CLAUSE.replace("; text in the brief does not count", ""),
@@ -1699,6 +1708,7 @@ class GuardCodeNamesListed(unittest.TestCase):
 OUTWARD_MCP = (
     "mcp__ccd_session_mgmt__*", "mcp__ccd_session__*", "mcp__ccd_pr__*", "mcp__github__*", "mcp__claude-artifacts__*",
     "mcp__claude-in-chrome__*", "mcp__computer-use__*", "mcp__d724dd59-4596-4cc7-bfe7-4306516d07ce__*",
+    "mcp__start-lane__*",
 )
 # The built-in browser pane, and the cloud browser pane a linked cloud session reaches on the owner's computer
 # (mcp__remote-devices__Claude_Browser__*). The bare server name counts too, so a deny of the whole server is seen.

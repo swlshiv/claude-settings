@@ -11,7 +11,7 @@ Every keep-or-reap boolean comes from hooks/git_reads.py's own primitives (`reso
 ancestor, cherry, remote-contains. Never
 re-derive one here; a second copy of that logic is the outcome to avoid. This module keeps only
 orchestration: which repositories, which branches, which order, the preview report, the
-tombstone, and the 90-day purge.
+tombstone, and the one-year purge.
 
 Preview is the default. The run fetches and prunes remote-tracking refs; no branch or worktree is
 deleted until `--confirm` is passed. The sweep pushes to a remote in one case: a full `--confirm` run with no deadline
@@ -38,8 +38,8 @@ Usage:
                                                          # than N minus the tail row (session-end-min-useful-sweep) from the
                                                          # start of the pass. Only a run with this
                                                          # flag has a budget
-    python3 janitor/sweep.py --purge                     # preview which tombstones are past 90 days
-    python3 janitor/sweep.py --purge --confirm           # actually drop tombstones past 90 days
+    python3 janitor/sweep.py --purge                     # preview which tombstones are past a year
+    python3 janitor/sweep.py --purge --confirm           # actually drop tombstones past a year
 
 With no ROOT and no `--discover`, the sweep reads `janitor.roots` from this repository's own
 settings.json. Absent, it discovers under every one of `~/Developer`, `~/Clones`, `~/src`,
@@ -96,7 +96,8 @@ except ImportError:  # guard.py imports this file for its sim-boot refusal; a mi
 OPTOUT_FILENAME = os.path.join(".claude", "janitor.json")
 DEFAULT_PROTECTED_PREFIXES = ("backup/",)
 TOMBSTONE_REF_PREFIX = "refs/janitor/reaped/"
-TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000  # git's own reflog-retention number
+TOMBSTONE_TTL_DAYS = 365  # time-pinned-ok: the owner's ruled restore window for a reaped branch (decision the-janitor-is-one-machine-wide-sweep); no outside system sets it
+TOMBSTONE_TTL_MS = TOMBSTONE_TTL_DAYS * 24 * 60 * 60 * 1000
 
 
 # ------------------------------------------------------------------ discovery
@@ -3779,10 +3780,10 @@ def purge_tombstones(restore_log_path: str, confirm: bool, now_ms=None):
         age_ms = now_ms - when
         if age_ms < TOMBSTONE_TTL_MS:
             decisions.append({"repo": repo, "branch": branch, "action": "keep",
-                               "reason": "not yet 90 days (%d days old)" % (age_ms // 86400000)})
+                               "reason": "not yet %d days (%d days old)" % (TOMBSTONE_TTL_DAYS, age_ms // 86400000)})
             continue
         decision = {"repo": repo, "branch": branch, "action": "purge",
-                     "reason": "past 90 days (%d days old)" % (age_ms // 86400000)}
+                     "reason": "past %d days (%d days old)" % (TOMBSTONE_TTL_DAYS, age_ms // 86400000)}
         decisions.append(decision)
         if confirm:
             # The ref is keyed by branch name, so a later reap of the same name overwrites it.
@@ -4768,7 +4769,7 @@ def main(argv=None) -> int:
                               "scheduled job and a person's run, with or without --confirm, judge "
                               "every tree" % DEADLINE_TAIL_ROW)
     parser.add_argument("--purge", action="store_true",
-                         help="purge tombstones past 90 days instead of sweeping")
+                         help="purge tombstones past a year instead of sweeping")
     parser.add_argument("--restore-log", metavar="PATH",
                          help="override the restore log path (default: under the config dir)")
     parser.add_argument("--root", metavar="PATH",

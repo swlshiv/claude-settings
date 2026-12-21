@@ -55,14 +55,14 @@ def owner_names_model(payload, model, role=None) -> bool:
     return below_the_floor(model) and owner_names_family(payload, FLOOR_WORD, role)
 
 
-# The lane-start rules, judged together for one create_session that tags a lane. The order is the order the rules refused
+# The lane-start rules, judged together for one create_session that is a lane start (is_lane_create_session). The order is the order the rules refused
 # in one at a time, so the first broken rule is the one a refusal is filed under. Each rule keeps its own override.
 LANE_START_COUNT = "%d lane-start rules broken:"
 
 
 def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge_step: bool = True,
                     session_id: str = "") -> list:
-    """[(rule, reason, matched)] for each lane-start rule a create_session call that tags a lane breaks, in judge order,
+    """[(rule, reason, matched)] for each lane-start rule a create_session call that is a lane start breaks, in judge order,
     or [] for a call that is no lane start or breaks none. The seven rules come first; lane-step-dup (part one, the live
     carrier read from `transcript`) follows them. The one collection, read by judge() and by bin/lane-start, so the
     helper checks its own start with the rules the guard applies. Each rule is judged by its own function, so a read that
@@ -71,7 +71,7 @@ def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge
     if not is_lane_create_session(tool, tool_input):
         return []
     hits = []
-    briefed = brief_hit(tool, tool_input, transcript)
+    briefed = brief_hit(tool, tool_input, transcript, cwd=cwd)
     if briefed:
         hits.append(("lane-one-topic", briefed[1], briefed[0]))
     # lane-step-dup part two sits where main judged it, right after lane-one-topic and ahead of the rest, so a start that
@@ -98,7 +98,7 @@ def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge
     lane_title = lane_title_hit(tool, tool_input)
     if lane_title:
         hits.append(("lane-title-slug", LANE_TITLE_REASON, lane_title))
-    doubled = step_dup_hit(tool, tool_input, transcript) if judge_step else None
+    doubled = step_dup_hit(tool, tool_input, transcript, cwd=cwd) if judge_step else None
     if doubled:
         hits.append(("lane-step-dup", doubled[1], doubled[0]))
     return hits
