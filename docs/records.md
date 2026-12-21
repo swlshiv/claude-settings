@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit c1a92059a245f452cbc43d81a33e95f1f66d7813
+Built from commit b84376899424b71570f642ad74c32a70efd96a07
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -648,7 +648,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `kill-tag-platform-binary-blind` | On the owner Mac, with System Integrity Protection (SIP) on, the environment of an Apple platform binary and of a re-parented `/bin/sleep` is hidden from other processes. | [`docs/debts/kill-tag-platform-binary-blind.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/kill-tag-platform-binary-blind.md) |
 | `kill-word-built-at-runtime` | The kill guard reads the literal words of a command. | [`docs/debts/kill-word-built-at-runtime.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/kill-word-built-at-runtime.md) |
 | `known-markup-placeholder-words` | The placeholder check treats an angle word as markup, not a placeholder, when its name is in `KNOWN_MARKUP_TAGS`, quoted or not. | [`docs/debts/known-markup-placeholder-words.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/known-markup-placeholder-words.md) |
-| `label-wrapper-chain-unfollowed` | `_label_wrappers` follows a helper only when the helper passes its own name straight to a registrar. | [`docs/debts/label-wrapper-chain-unfollowed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/label-wrapper-chain-unfollowed.md) |
+| `label-wrapper-chain-unfollowed` | `_label_wrappers` follows a helper only when the helper passes its own name, bare or after a literal prefix, to a registrar. | [`docs/debts/label-wrapper-chain-unfollowed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/label-wrapper-chain-unfollowed.md) |
 | `lane-ack-skips-every-reply` | In `last_incoming_index`, a send's first reply from its target is its ack, so a new question in that reply passes with no send. | [`docs/debts/lane-ack-skips-every-reply.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-ack-skips-every-reply.md) |
 | `lane-confirm-flags-unguarded` | Nothing refuses a lane's `merge --confirm` the flags `--base-red-ok`, `--undo-check-unknown-ok` and `--express`. | [`docs/debts/lane-confirm-flags-unguarded.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-confirm-flags-unguarded.md) |
 | `lane-cycle-delete-order` | A cycle of lanes (A based on B, and B based on A) had no first lane to delete, so a failed delete could close a pull request whose base was gone. | [`docs/debts/lane-cycle-delete-order.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-cycle-delete-order.md) |
