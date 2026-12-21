@@ -4584,11 +4584,38 @@ class InstallPrFlag(unittest.TestCase):
                 self.assertEqual(got.get(INSTALL_PR), "true",
                                  f"SCOPE_FILES mode, a ready pull request that deletes {p}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
 
-    # Named failure: a deleted .md under a landed dir turns on windows_guard, so the checks-windows-guard shards run for a delete that no
-    # guard input reads (hooks/test_install_windows.sh builds its own fixture). Only the install suite reads file presence.
-    # Range mode and SCOPE_FILES mode, every landed dir.
-    def test_a_deleted_md_in_a_landed_dir_leaves_windows_guard_off(self):
-        for d in self.landed_dirs():
+    @classmethod
+    def guard_split(cls):
+        """(uncovered, covered): the landed dirs whose sample deleted .md path matches no glob of guard-inputs.txt, and those that match one.
+        Both read from the two lists (fnmatch, `*` matches `/` as in ci-scope.sh), never a hand list."""
+        import fnmatch
+        with open(os.path.join(HERE, "..", GUARD_INPUTS_REL)) as f:
+            globs = [ln.split("#")[0].strip() for ln in f if ln.split("#")[0].strip()]
+        uncovered, covered = [], []
+        for d in cls.landed_dirs():
+            hit = any(fnmatch.fnmatchcase(f"{d}/x/OLD.md", g) for g in globs)
+            (covered if hit else uncovered).append(d)
+        return uncovered, covered
+
+    # Control, named failure: a deleted .md under a landed dir that a guard-inputs glob covers (the guard suites read those files) leaves
+    # windows_guard off, so a guard suite that reads the file does not run for its delete. Range mode and SCOPE_FILES mode.
+    def test_a_deleted_md_in_a_landed_dir_a_guard_input_covers_turns_windows_guard_on(self):
+        _, covered = self.guard_split()
+        self.assertTrue(covered, "no landed dir is covered by a guard-inputs glob, so no covered dir was tried")
+        for d in covered:
+            for mode in ("range", "scope_files"):
+                with self.subTest(dir=d, mode=mode):
+                    p = f"{d}/x/OLD.md"
+                    kw = dict(scope_files=[p]) if mode == "scope_files" else {}
+                    got = run([], moves={p: None}, rules=QUEUE_RULES, **kw)
+                    self.assertEqual(got.get("windows_guard"), "true", f"{mode}: a deleted {p}: windows_guard is {got.get('windows_guard')!r}")
+
+    # Named failure: a deleted .md under a landed dir that no guard input covers turns on windows_guard, so the checks-windows-guard shards
+    # run for a delete that no guard input reads (hooks/test_install_windows.sh builds its own fixture). Range mode and SCOPE_FILES mode.
+    def test_a_deleted_md_in_a_landed_dir_no_guard_input_covers_leaves_windows_guard_off(self):
+        uncovered, _ = self.guard_split()
+        self.assertTrue(uncovered, "every landed dir is covered by a guard-inputs glob, so no uncovered dir was tried")
+        for d in uncovered:
             for mode in ("range", "scope_files"):
                 with self.subTest(dir=d, mode=mode):
                     p = f"{d}/x/OLD.md"
