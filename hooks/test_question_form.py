@@ -6047,6 +6047,29 @@ def case_reply_form_hit_reads_bulleted_form_lines():
               QF.reply_questions(section))
 
 
+def case_refuter_cite_counts_on_an_option_line():
+    # The cite counts on any line of the question (debt consult-cite-any-line), not only a labelled one.
+    import question_form as QF
+    text = "Two ways:\nProblem (rule): a pick is open.\nBased on (read): hooks/guard.py:120\na) Keep it - Refuter: agent-a1\nb) Drop it"
+    got = QF.refuter_cites(text)
+    check("refuter cite: a cite on an option line is read", got == {"agent-a1"}, got)
+
+
+def case_refuter_cite_counts_on_problem_and_based_lines():
+    import question_form as QF
+    for label in ("Problem (rule)", "Based on (read)"):
+        text = "Two ways:\n%s: a pick is open. Refuter: agent-b2\na) Keep it\nb) Drop it" % label
+        got = QF.refuter_cites(text)
+        check("refuter cite: a cite on a %s line is read" % label, got == {"agent-b2"}, got)
+
+
+def case_refuter_cite_none_when_absent():
+    import question_form as QF
+    text = "Two ways:\nProblem (rule): a pick is open.\nBased on (read): hooks/guard.py:120\na) Keep it\nb) Drop it"
+    got = QF.refuter_cites(text)
+    check("refuter cite: no cite anywhere reads none", got == set(), got)
+
+
 def case_based_source_hit_names_and_reads_sources():
     # A Based on (read) or (measured) line names a source a read of this session holds: none names none; texts None
     # (the transcript unreadable) passes a named source; kinds assumed, notes and ruling are not checked; a run id is a token.
@@ -6366,7 +6389,10 @@ def main():
                  case_parked_list_null_passes_on_meta_page,
                  case_offers_options_reads_keys_not_list_items,
                  case_reply_form_hit_reads_bulleted_form_lines,
-                 case_based_source_hit_names_and_reads_sources):
+                 case_based_source_hit_names_and_reads_sources,
+                 case_refuter_cite_counts_on_an_option_line,
+                 case_refuter_cite_counts_on_problem_and_based_lines,
+                 case_refuter_cite_none_when_absent):
         if names and case.__name__ not in names:
             continue
         ran += 1
