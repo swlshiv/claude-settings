@@ -1,0 +1,12 @@
+{
+ "id": "stale-lines-after-pr-5177",
+ "title": "Two stale lines and one unread line the prose judge listed after PR 5177",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-21T14:48:14-06:00",
+ "why": "The after-merge prose judge on PR 5177 (lane subagent brief templates, 14:46 CST Dec 21, relayed; unchecked by triage) named two stale lines in docs/debts/mcp-merge-no-repo-tag.md, lines 3 and 9: repo_proof_hit now proves by lane branch or lease holder and says a record's tags prove nothing. It also named one unknown line: docs/decisions/lanes-run-no-full-ci-job.md:43 (checks.yml over 256 KB). The lane session-tags-unread already folds the two debt lines into its slice 6 docs (relayed 05:15 CST Dec 21), so only the decision line is new.",
+ "note": "Unclaimed. The two debt-file lines go with step session-tags-retired-readers-rest slice 6.",
+ "source": "lane subagent brief templates message to triage, 14:46 CST Dec 21"
+}
