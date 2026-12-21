@@ -13,8 +13,6 @@ import os
 import re
 import sys
 
-from shared_names import REPO_TAG, STEP_TAG, lane_brief_step, lane_source_repo, lane_tags
-
 # A get_session result for another session arrives as its untrusted text: an opening tag with a nonce, a preamble,
 # the record, then a closing tag. Only a closing tag with the opening nonce ends the wrapper.
 _OTHER_SESSION = re.compile(
@@ -181,8 +179,14 @@ def _brief_start_tags(call_input):
     """The tags a create_session call with a brief line holds as a made session: its own tags, a cs-step tag for the step
     of its brief line when it has no cs-step tag (a start's tag names the step when both are there), and a cs-repo tag for
     the repo its source_url names when it has no cs-repo tag. None when the call has no brief line, so a call that never
-    named one is recorded as before. Only created_sessions reads it: the call's own record keeps the call's tags."""
-    step = lane_brief_step(call_input) if isinstance(call_input, dict) else ""
+    named one is recorded as before. Only created_sessions reads it: the call's own record keeps the call's tags.
+    The import is here, not at the top: hooks/stall_watch.py imports this module with no guard and must run with
+    shared_names.py missing or stale (hooks/test_stall_watch_stop.py N4a, N4b); without it no brief line is read."""
+    try:
+        from shared_names import REPO_TAG, STEP_TAG, lane_brief_step, lane_source_repo, lane_tags
+    except ImportError:
+        return None
+    step =lane_brief_step(call_input) if isinstance(call_input, dict) else ""
     if not step:
         return None
     tags = [str(t) for t in lane_tags(call_input)]
