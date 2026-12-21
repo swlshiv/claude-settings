@@ -103,7 +103,9 @@ GitHub, so the publisher reads them just before the build and passes one file:
 - `sessions`: `list_sessions`, every page, each row copied as it comes with only these fields.
   `status_bucket` is the bucket list_sessions returns (`SESSION_STATUS_BUCKET_WORKING`, `_BLOCKED`, `_REVIEW_READY`, `_COMPLETED`, `_FAILED`);
   it is optional, and a row without it reads as not completed. The upkeep list reads the rows for steps
-  in progress and for lanes to archive. A live file with no `sessions` list still renders
+  in progress and for lanes to archive. The build also reads the live `step-<slug>` leases on origin (`read_step_leases`): each
+  marks its step live in `liveSteps` and `sessionSteps`, never in `liveRows`. A failed lease read adds nothing and `leaseWhy`
+  says why. Cost: the processes `lease.tips` starts, once per build run with a live file. A live file with no `sessions` list still renders
   Live work.
 - `items`: `ArtifactData list items` of the repo's page, every page, each row copied with only
   `n`, `status`, `home`, `lane` and `owner`. `lane` is where the item's answer went: the lane's slug, a tier name
