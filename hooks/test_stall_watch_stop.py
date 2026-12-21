@@ -119,6 +119,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 from unittest import mock
 
 from case_runner_test import Skip, run_cases
@@ -7253,6 +7254,169 @@ def CI249_second_ready_after_a_background_merge_ready_and_a_push_blocks_locally(
     problems = expect_block(flow + [ready()], remote=False)
     return problems + ["control, green on the pushed-from head: " + p
                        for p in expect_silent(flow + [prompt(green_on(OLD_SHA)), ready()], remote=False)]
+
+
+# ---- Stop reads of a parked or unnumbered wait (CI250 to CI253): the leftover gaps of the read-wait ask. ----
+CI_CREATED_BRANCH = "feat-created"  # the head branch of CI_CREATED_PR, the draft that parks a ready wait (CI250)
+
+
+def parked_unnumbered(ready_command):
+    """The records of a desktop ready wait that names no PR number (ready_command: a bare `gh pr ready`, or one that names
+    the branch), set up as a numbered one is: CI_PR opened and checked out on OWN_HEAD, the ready call, its unfired
+    CronCreate check-in, then a draft create of CI_CREATED_PR with its own check-in. The draft parks the ready wait, which
+    still owes its Auto-fix ask. The ready wait's PR is CI_PR, the PR of the branch checked out."""
+    first = opened("gh", head=OWN_HEAD, draft=False, check_in=False) + checked_out(OWN_HEAD)
+    ready_recs = cron_set(RET_A)[0]
+    draft_recs = cron_set(RET_B, pr=CI_CREATED_PR)[0]
+    created = opened("gh", number=CI_CREATED_PR, head=CI_CREATED_BRANCH, check_in=False)
+    return desktop([prompt("merge when green")] + first + [ready(command=ready_command)] + ready_recs + created + draft_recs)
+
+
+@case
+def CI250_parked_bare_or_branch_ready_wait_merged_by_hand_asks_no_auto_fix():
+    """CI250. stall-bare-parked-ask-not-read: a ready wait from a bare `gh pr ready`, or one that names a branch, has no PR
+    number, so the Stop never reads whether its PR was merged by hand and its Auto-fix ask prints after the merge. The wait
+    is on the PR of the branch checked out (CI_PR). The wanted behaviour, which the note does not state: the Stop reads that
+    PR and drops the ask, as it does for a numbered wait (CI203). Here a draft create of CI_CREATED_PR parks the wait (see
+    parked_unnumbered), so the one block must name CI_CREATED_PR and not the parked wait. Per form, scope: every PR open, the
+    block names the parked wait. Subject: CI_PR merged by hand. Control: CI_CREATED_PR merged by hand, CI_PR open, so the
+    parked wait's ask stays"""
+    problems = []
+    for label, command, named in (("bare ready", "gh pr ready", THIS_BRANCH),
+                                  ("branch ready", "gh pr ready %s" % OWN_HEAD, OWN_HEAD)):
+        records = parked_unnumbered(command)
+        problems += ["%s, scope: " % label + p for p in watched_out_problems(ci_in_process(records), named)]
+        out = ci_in_process(records, states={CI_PR: "merged"})
+        problems += ["%s, PR %s merged by hand: " % (label, CI_PR) + p for p in watched_out_problems(out, CI_CREATED_PR)]
+        reason = block_reason(out, []) or ""
+        problems += expect(re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(named), reason) is None,
+                           f"{label}: PR {CI_PR} is merged by hand, the block still names the parked wait {named!r}: {reason[:200]!r}")
+        control = ci_in_process(records, states={CI_CREATED_PR: "merged"})
+        problems += ["%s, control, draft PR merged by hand: " % label + p for p in watched_out_problems(control, named)]
+    return problems
+
+
+@case
+def CI251_parked_ready_wait_merged_by_hand_prints_the_cancel_line_for_its_checkin():
+    """CI251. stall-parked-cancel-not-read: a ready wait that a draft or read wait parked holds an unfired check-in. The PR was
+    merged by hand, so no merge is in the transcript. Only the open numbered wait is read for the cancel line, so the parked
+    check-in gets none and the session leaves a timer set for a PR that is done. The wanted behaviour: the Stop prints the
+    cancel line for the parked check-in (CI142 does it for the open wait), in the notice of the same output that holds the
+    block for the open wait. Per parked route (parked_routes, all check-ins unfired), scope: every PR open, no line. Subject:
+    CI_PR merged by hand, the line names CI_PR, the id RET_A and CronCreate, and no id of the open wait's check-in"""
+    problems = []
+    for label, records, open_pr in parked_routes(UNFIRED_AHEAD):
+        scope = ci_in_process(records)
+        problems += expect("hookSpecificOutput" not in scope, f"{label} route, scope: every PR open and a cancel line printed: {scope[:200]!r}")
+        out = ci_in_process(records, states={CI_PR: "merged"})
+        problems += ["%s route, the open wait: " % label + p for p in watched_out_problems(out, open_pr)]
+        try:
+            msg = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        except (ValueError, KeyError, TypeError):
+            problems.append(f"{label} route: PR {CI_PR} is merged by hand with an unfired check-in and no cancel line printed: {out[:200]!r}")
+            continue
+        problems += ["%s route: " % label + p
+                     for p in cancel_text_problems(msg, CI_PR, ids=[RET_A], tool="CronCreate",
+                                                   not_named=[RET_B, RET_C, RET_D], says=["delete"])]
+    return problems
+
+
+@case
+def CI252_stop_reads_each_pr_once_and_a_failed_read_keeps_the_ask():
+    """CI252. stall-read-limits-unpinned: two limits of the Stop's PR reads. (1) The cache: a Stop reads each PR once, so two
+    PRs cost two reads at most. The draft route of parked_routes with unfired check-ins reads CI_CREATED_PR for its cancel
+    check (the open wait), then CI_PR for the parked ask (merged), then CI_CREATED_PR again for the open wait's ask: a third
+    read when nothing caches. The reads must be one per PR, in that set. (2) A failed read (gh missing, a timeout, an exit,
+    an unreadable answer) is unknown: the numbered ready wait with an unfired check-in keeps its Auto-fix ask, prints no cancel
+    line, and the failure is not read again. Scope: the same wait with the PR open prints the same block"""
+    problems = []
+    route = next(r for r in parked_routes(UNFIRED_AHEAD) if r[0] == "draft")
+    reads = []
+    out = stop_in_process(transcript(route[1]), patch={"pr_state": state_reader({CI_PR: "merged"}, reads)}, remote=True)[1]
+    problems += expect(sorted(reads) == sorted([CI_PR, CI_CREATED_PR]),
+                       f"the Stop read the PR state {reads!r}, want one read of each of {CI_PR} and {CI_CREATED_PR}")
+    problems += ["cache arm, the open wait: " + p for p in watched_out_problems(out, CI_CREATED_PR)]
+    recs, _ = cron_set(RET_A)
+    wait = desktop_wait(*recs)
+    open_out = ci_in_process(wait)
+    problems += ["scope, PR open: " + p for p in watched_out_problems(open_out, CI_PR)]
+    failures = (("gh missing", OSError("no gh")), ("timeout", subprocess.TimeoutExpired("gh", 2)),
+                ("unreadable answer", ValueError("gh api answered neither open nor closed")))
+    for label, error in failures:
+        failed = []
+
+        def broken(repo, number, error=error, failed=failed):
+            failed.append(str(number))
+            raise error
+
+        out = stop_in_process(transcript(wait), patch={"pr_state": broken}, remote=True)[1]
+        problems += ["read failed, %s: " % label + p for p in watched_out_problems(out, CI_PR)]
+        problems += expect(out == open_out, f"read failed, {label}: the output differs from the open PR's: {out[:200]!r} vs {open_out[:200]!r}")
+        problems += expect(failed == [CI_PR], f"read failed, {label}: the Stop read the PR {failed!r}, want one try for {CI_PR}")
+    return problems
+
+
+REPO_A_NAME, REPO_B_NAME = "example-org/repo-a", "example-org/repo-b"  # the repos of the Stop's folder and of the ready call's folder
+
+
+def gh_by_folder(answers, folder_repos, log):
+    """A stand-in for the module's _nowindow that answers the `gh api repos/<repo>/pulls/<n>` read of pr_state as gh does:
+    a named repo is used as it is, and the placeholder `{owner}/{repo}` is the repo of the folder the call runs in
+    (folder_repos: folder -> repo). answers: (repo, number) -> state. log gets (repo, number, folder) per read. Every other
+    call goes to the real module."""
+    real = load_module("stall_watch_gh_probe")._nowindow
+    reply = {"open": "open ", "merged": "closed 2026-12-20T00:00:00Z", "closed": "closed "}
+    home = {os.path.realpath(k): v for k, v in folder_repos.items()}
+
+    def run(argv, **kwargs):
+        m = next((m for m in (re.match(r"repos/(.+)/pulls/(\d+)$", str(a)) for a in argv) if m), None)
+        if not m:
+            return real.run(argv, **kwargs)
+        repo, number, cwd = m.group(1), m.group(2), kwargs.get("cwd")
+        if repo == "{owner}/{repo}":
+            repo = home.get(os.path.realpath(cwd)) if cwd else None
+        log.append((repo, number, cwd))
+        return types.SimpleNamespace(returncode=0, stdout=reply[answers[repo, number]], stderr="")
+
+    class Seam:  # the real module with run replaced, so a call the Stop makes for another read still works
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+    seam = Seam()
+    seam.run = run
+    return seam
+
+
+@case
+def CI253_state_read_names_the_repo_of_the_asked_pr_not_the_stops_folder():
+    """CI253. stall-state-read-repo-from-cwd: a numbered desktop ready wait whose call ran in another repo's folder (repo B)
+    than the Stop's (repo A), with `gh pr ready N` naming no repo. pr_state reads N in the Stop's folder, which is repo A, so
+    a same-numbered PR of repo A decides the wait. The stand-in for gh (gh_by_folder) answers as gh does, by the repo the
+    call resolves to. Subject 1: A's N is merged, B's N is open: the ask for B's N must stay. Subject 2: A's N is open, B's N
+    is merged by hand: no block. Scope: the ready call ran in the Stop's folder (repo A) and A's N is merged: no block, as
+    CI203 reads. A fix may pass the folder or name the repo, so the stand-in answers either"""
+    folder_b = new_dir()
+    recs, _ = cron_set(RET_A)
+    folders = {SCRATCH: REPO_A_NAME, folder_b: REPO_B_NAME}
+    problems = []
+
+    def run(ready_folder, a_state, b_state):
+        log = []
+        answers = {(REPO_A_NAME, CI_PR): a_state, (REPO_B_NAME, CI_PR): b_state}
+        wait = desktop_wait(*recs, ready_rec=dict(ready(), cwd=ready_folder))
+        stub = gh_by_folder(answers, folders, log)
+        out = stop_in_process(transcript(wait), patch={"_nowindow": stub}, remote=True)[1]
+        return out, log
+
+    out, log = run(SCRATCH, "merged", "open")
+    problems += expect('"decision"' not in out, f"scope, ready call in the Stop's folder, PR merged: a block printed: {out[:200]!r}")
+    problems += expect(bool(log), "scope: the Stop read no PR through gh api")
+    out, log = run(folder_b, "merged", "open")
+    problems += ["A's PR merged, B's open: " + p for p in watched_out_problems(out, CI_PR)]
+    out, log = run(folder_b, "open", "merged")
+    problems += expect('"decision"' not in out,
+                       f"B's PR {CI_PR} is merged by hand and A's is open, a block printed: {out[:200]!r}")
+    return problems
 
 
 if __name__ == "__main__":
