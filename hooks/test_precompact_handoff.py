@@ -35,6 +35,9 @@ sys.path.insert(0, os.path.join(REPO_ROOT, "lint"))
 import _test_git  # noqa: E402  test-run signing opt-out (lint/_test_git.py)
 import layout  # noqa: E402  the one home of the record branch's name (lint/layout.py)
 sys.path.insert(1, HERE)
+sys.path.insert(2, os.path.join(REPO_ROOT, "testing"))
+import lease_fixture  # noqa: E402  the lease record texts, one home (testing/lease_fixture.py)
+import own_session  # noqa: E402  the one reader of the lease rows (hooks/own_session.py)
 import limits  # noqa: E402  the app's own hook limit (hooks/limits.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 RUN_FOLDER = _test_temp.run_folder()
@@ -3669,6 +3672,51 @@ def case_owner_waits_non_coordinator_stays_quiet():
             c.cleanup()
 
 
+def put_lease(c, hat, text):
+    """The tracking ref of the hat's lease in this case's checkout, holding the lease record `text` (lease_fixture)."""
+    sha = _git(c.repo, "commit-tree", lease_fixture.EMPTY_TREE, "-m", text).stdout.strip()
+    _git(c.repo, "update-ref", lease_fixture.lease_ref(hat), sha)
+
+
+def case_owner_waits_lease_holder_is_coordinator():
+    """A session that holds lease/coordinator is a coordinator with no tag (departure: tag OR lease). The transcript holds no
+    tag text, only one refused act, so the handoff with no heading blocks only when the lease is read. The controls beside it
+    stay quiet: another holder, a released lease, another hat, and a checkout whose refs cannot be read."""
+    coordinator_scope(coord_refusal)
+    for name, label, hat, text, want_block, live in (
+            ("ow_lease_self", "held by this session", "coordinator",
+             lease_fixture.lease_text("coordinator", "sess-ow_lease_self"), True, True),
+            ("ow_lease_other", "held by another session", "coordinator",
+             lease_fixture.lease_text("coordinator", "sess-other-holder"), False, True),
+            ("ow_lease_released", "released", "coordinator", lease_fixture.released_text("coordinator"), False, False),
+            ("ow_lease_triage", "lease/triage held by this session, not coordinator", "triage",
+             lease_fixture.lease_text("triage", "sess-ow_lease_triage"), False, True)):
+        c = Case(name)
+        try:
+            put_lease(c, hat, text)
+            rows = own_session._lease_rows(c.repo, ("coordinator", "triage"))
+            check("owner waits lease (%s): scope: the fixture's lease ref reads" % label,
+                  rows is not None and bool(rows) == live, "rows: %r" % (rows,))
+            reason = stop_reason(owner_stop(c, refused_act("tu-r", REFUSED_CMD), handoff=owner_handoff(None),
+                                            extra={"cwd": c.repo}))
+            check("owner waits lease (%s): a Stop with no tag and no heading %s" % (
+                label, "blocks" if want_block else "stays quiet"),
+                  (reason is not None) == want_block, "reason: %r" % reason)
+        finally:
+            c.cleanup()
+    c = Case("ow_lease_unreadable")
+    try:
+        put_lease(c, "coordinator", lease_fixture.lease_text("coordinator", c.session_id))
+        put(os.path.join(c.repo, ".git", "HEAD"), "not a ref\n")
+        check("owner waits lease (unreadable): scope: the checkout's lease refs cannot be read",
+              own_session._lease_rows(c.repo, ("coordinator",)) is None, "the refs read")
+        proc = owner_stop(c, refused_act("tu-r", REFUSED_CMD), handoff=owner_handoff(None), extra={"cwd": c.repo})
+        check("owner waits lease (unreadable): a failed lease read stays quiet and exits 0",
+              stop_reason(proc) is None and proc.returncode == 0, "stdout: %r" % (proc.stdout or "")[:200])
+    finally:
+        c.cleanup()
+
+
 def case_owner_waits_no_handoff_stays_quiet():
     coordinator_scope(coord_refusal)
     c = Case("ow_no_handoff")
@@ -5604,6 +5652,7 @@ def main() -> int:
     case_owner_waits_blocks_once_per_stop()
     case_owner_waits_agent_payload_stays_quiet()
     case_owner_waits_non_coordinator_stays_quiet()
+    case_owner_waits_lease_holder_is_coordinator()
     case_owner_waits_no_handoff_stays_quiet()
     case_owner_waits_fails_open()
     case_owner_waits_writes_no_file_and_starts_no_process()
