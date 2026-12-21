@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit b91625be309970cad93a3a761789f0e93ef7bf68
+Built from commit 3edbcabe53307ae17be103727153c433c8f8d98b
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -863,6 +863,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `start-session-skips-prior-work` | A brief sent in a `start_session` call, or in a built-in `SendMessage` follow-up, is never read for a `Prior work:` line or a `bin/item-search --prior-work` run. | [`docs/debts/start-session-skips-prior-work.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-session-skips-prior-work.md) |
 | `state-claim-misses-bare-forms` | `STATE_CLAIM` matches a fixed set of phrases: "no stored" followed by a word, "cannot say anything true", "says nothing true", and the absence wording listed in decision `reply-judge-samples-never-refuses`. | [`docs/debts/state-claim-misses-bare-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/state-claim-misses-bare-forms.md) |
 | `stops-holds-reword-gap` | `stops_hit` judges a `set` and an `update` that carry `stops`, and passes an update or a `str_replace` that carries `holds` alone, since the stored `stops` is unseen. | [`docs/debts/stops-holds-reword-gap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stops-holds-reword-gap.md) |
+| `subprocess-time-limits-left` | Many calls outside the tests still set their own total-time `timeout=` on a subprocess, so a slow run on a loaded machine is cut and reads as a failure or as unknown. | [`docs/debts/subprocess-time-limits-left.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/subprocess-time-limits-left.md) |
 | `suite-cap-default-slow-pc` | The stamp suite hits its 180 s default cap on this PC: the 2026-12-04 01:40 CST mutant run hit it, and the control took 204 s. | [`docs/debts/suite-cap-default-slow-pc.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/suite-cap-default-slow-pc.md) |
 | `sweep-reaps-local-stable` | The sweep reaps a local `stable` on main, because its work is on the base. | [`docs/debts/sweep-reaps-local-stable.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/sweep-reaps-local-stable.md) |
 | `take-out-batch-runner-refused` | `merge <pr> --take-out` (commit 7ddc207faf, on main since 10:14 CST Dec 14, 2026, PR 4849) takes a pull request out of the merge queue once it sits past the queue's build window (`max_entries_to_build`, read from the base's merge queue rule). | [`docs/debts/take-out-batch-runner-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/take-out-batch-runner-refused.md) |
