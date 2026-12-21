@@ -545,7 +545,7 @@ SESSION_ID_RE = re.compile(r"^[A-Za-z0-9._-]{8,200}$")
 
 
 # The app's newer layout, `<temp>/claude/s/<number>/scratchpad`, holds no session id, so a session's own scratchpad
-# cannot be read from its path. The tool-call hook payload carries it as `scratchpad_dir` (probe, 2026-12-21).
+# cannot be read from its path. The tool-call hook payload carries it as `scratchpad_dir`.
 # `session_id_of` is the one place a payload is read for the session, so it also notes that folder, keyed by the
 # session id it returns. The guard is one process per call, so the note never outlives the payload.
 _PAYLOAD_SCRATCHPADS = {}
