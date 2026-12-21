@@ -196,13 +196,14 @@ def not_free(number, measures):
 def queue_wait(free, measures):
     """-> None when the base has no merge queue, else {"beats": True | False | None, "text": one clause}: the queue's wait and queue runs of the `free` members alone and as one batch
     (decision session-tiers, the batch test of 19:56 CST Dec 16, 2026: a batch must beat the queue's wait and must not add runs).
-    One run time T is the rebuild median, a stand-in: no queue run is timed. There is no T only when the clash rate is 0 (an unmeasured rebuild otherwise goes alone), and then T cancels
-    out of the comparison, so it is counted in run times.
+    One run time T is the rebuild median, a stand-in: no queue run is timed. With a clash rate of 0 there is no T, and it cancels out of the comparison, so it is counted in run
+    times; with a clash rate above 0 and no T, or an unread clash rate, this returns None.
     The queue builds `window` entries at once. Alone, n members behind A other entries (those ahead of the last queued member when every member is queued, else all E) end after ceil((A + n) / window) run times and cost n queue runs. As a batch they
     take one draft run, then ceil((E + 1) / window) run times in the queue, plus the clash rate times one rebuild; 2 runs and the clash rate times one rebuild.
     `beats` is False when the batch ends no sooner or costs more runs. It measures run counts and a queue model; it does not measure the wait of a member in the queue today."""
     queue = measures.get("queue")
-    if not queue or not queue.get("window") or not free:
+    clash, rebuild = measures.get("clash_rate"), measures.get("rebuild_seconds")
+    if not queue or not queue.get("window") or not free or clash is None or (rebuild is None and clash):  # an unmeasured input decides nothing
         return None
     n = len(free)
     numbers = {m["number"] for m in free}
@@ -210,10 +211,8 @@ def queue_wait(free, measures):
     ahead = len(set(order) - numbers)
     queued = [order.index(x) for x in numbers if x in order]
     ahead_alone = max(queued) + 1 - n if len(queued) == n else ahead  # entries behind the last member do not delay the members alone
-    rebuild = measures.get("rebuild_seconds")
     unit = 1.0 if rebuild is None else rebuild
     window = queue["window"]
-    clash = measures["clash_rate"]
     alone = -(-(ahead_alone + n) // window)
     batch = 1 + -(-(ahead + 1) // window) + clash
     runs = 2 + clash
@@ -898,7 +897,7 @@ def build(args, heads, members, own=None):
     if own:
         judged = [{"number": m, "proof": own[m]["act"] != "lane lint"} for m in built]
         verdict = batch_verdict(judged, holds)
-        waited = queue_wait(judged, holds) if not unread(holds) and holds.get("clash_rate") is not None else None
+        waited = queue_wait(judged, holds) if not unread(holds) else None
         if all(m["proof"] for m in judged) and waited:  # no lint term applies when every member holds a proof: the queue alone judges
             pays, why = waited["beats"], waited["text"]
         else:
