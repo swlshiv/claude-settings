@@ -1,0 +1,1 @@
+- start-old-opus-word-lifts-block: On a start made in a woken turn, an old owner-typed Opus word may lift the first-prompt model block. `owner_turn_before` in hooks/start_check.py takes the owner's last typed turn before the start call, with no age limit, and skips wake records. Unmeasured: read from the code on origin/main (01ca15b0fb2), no transcript run.
