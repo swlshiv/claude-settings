@@ -4362,6 +4362,33 @@ refuse_wt7() {
   rm -rf "$rw_h"
 }
 
+# refuse_wt8: a piped install (bash -s, no script file) run from inside a linked worktree takes the worktree as its source
+# from the cwd, and must refuse like a file run. No .git ceiling is set, so git sees the worktree's real git dir.
+# The temp-roots override names a folder that holds no fixture, so the worktree is not skipped as a temp clone.
+refuse_wt8() {
+  name="refuse_wt8: a piped install run from a linked worktree refuses, and writes nothing but one install-log line naming it"
+  refuse_fixture refuse_wt8 || { bad "$name" "fixture: git worktree add failed"; return; }
+  # The seeded pointer is read before PWD and names the main clone, so drop it: the cwd must be the only source candidate.
+  rm -f "$rw_cfg/CLAUDE.md"; rw_ptr=""; rw_snap=$(find "$rw_cfg" | sort)
+  out=$(cd "$rw_wt" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" \
+        CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-root" bash -s < "$INSTALL_SH" 2>&1)
+  rc=$?
+  refuse_check "$name" "$rc" "$out"
+  rm -rf "$rw_h"
+}
+
+# refuse_wt9: a caller's GIT_DIR and GIT_WORK_TREE point git at the main clone while the cwd is the linked worktree.
+# The check must still read the worktree as linked and refuse, not take the env's main clone for the folder it runs from.
+refuse_wt9() {
+  name="refuse_wt9: a run from a linked worktree refuses when GIT_DIR and GIT_WORK_TREE name the main clone and the worktree"
+  refuse_fixture refuse_wt9 || { bad "$name" "fixture: git worktree add failed"; return; }
+  out=$(cd "$rw_wt" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" \
+        GIT_DIR="$rw_co/.git" GIT_WORK_TREE="$rw_wt" bash ./install.sh 2>&1)
+  rc=$?
+  refuse_check "$name" "$rc" "$out"
+  rm -rf "$rw_h"
+}
+
 # pin_refuse_fixture NAME PIN [LOCK_ID]: the pinned checkout $work/NAME-main-live for the pin refusals, set as the globals
 # pr_co, pr_pin, pr_cfg and pr_h (the caller removes pr_h). PIN is branch (the pin is a new branch at main's commit) or
 # behind (the pin is detached, and main has one commit more). With LOCK_ID, the config folder holds an install lock that
@@ -10320,6 +10347,8 @@ run refuse_wt4
 run refuse_wt5
 run refuse_wt6
 run refuse_wt7
+run refuse_wt8
+run refuse_wt9
 run refuse_pin1
 run refuse_pin2
 run refuse_pin3
