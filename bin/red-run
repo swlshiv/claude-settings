@@ -6,7 +6,7 @@
 # <old> for <new> in a copy's file (a text that is not there, or is there twice, is STALE: exit 2). --add and --replace paths are read from this
 # checkout's cwd; every path must lie inside this repo. --link puts a link to this checkout's untracked folder (a gitignored node_modules) at the
 # same path in the copy, with no copy of its files (a symlink, else a junction on Windows); the copy's end removes the link only, never the folder.
-# A test that writes through the link writes the caller's folder. The test command's program is looked up as a bare name by _nowindow.resolve_program (a .cmd shim, Git's bash). The test command runs in the copy's root, or in --cwd, a folder of the copy (given once,
+# An --add or --replace at or under a --link exits 2 and names the path: it would write through the link. A test that writes through the link writes the caller's folder. The test command's program is looked up as a bare name by _nowindow.resolve_program (a .cmd shim, Git's bash). The test command runs in the copy's root, or in --cwd, a folder of the copy (given once,
 # read from the repo root, not the cwd, `.` for the root; a folder the copy lacks after --add and --replace is a bad call: exit 2). Its output is printed as it stands, then one line
 # names the class of the run: pass, assert (a FAIL line, the red that counts), crash (red with no FAIL line) or timeout (hooks/mutate_shared.py
 # classify_run). The copy goes at the end of the run, whichever way it ends, and on TERM, HUP or INT, which stop the test command and the
