@@ -105,8 +105,8 @@ GitHub, so the publisher reads them just before the build and passes one file:
   it is optional, and a row without it reads as not completed. The upkeep list reads the rows for steps
   in progress and for lanes to archive. The build also reads the live `step-<slug>` leases on origin (`read_step_leases`): each
   marks its step live in `liveSteps` and `sessionSteps`, never in `liveRows`. A failed lease read adds nothing and `leaseWhy`
-  says why. Cost: the processes `lease.tips` starts, once per build run with a live file. A live file with no `sessions` list still renders
-  Live work.
+  says why. Cost: the processes `lease.tips` starts and one `git remote get-url`, unmeasured, once per build run whose live file reads and
+  holds a `sessions` list; any other live file starts none. A live file with no `sessions` list still renders Live work.
 - `items`: `ArtifactData list items` of the repo's page, every page, each row copied with only
   `n`, `status`, `home`, `lane` and `owner`. `lane` is where the item's answer went: the lane's slug, a tier name
   such as `batch-runner`, or `null` for none. Copy it when the item has one; leave the key out when the
