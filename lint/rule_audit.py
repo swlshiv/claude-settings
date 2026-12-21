@@ -331,8 +331,9 @@ def label_pieces(arg, concat=False):
 
 
 def case_labels(tree):
-    """[(line, literal pieces)] of each guard case label that a registrar (CASE_REGISTRARS, LB_ADD) or a label wrapper call
-    registers with a literal string or a template as its first argument. A slot is dropped. Any other argument gives nothing."""
+    """[(first line, literal pieces, last line of the label argument)] of each guard case label that a registrar
+    (CASE_REGISTRARS, LB_ADD) or a label wrapper call registers with a literal string or a template as its first argument.
+    A slot is dropped. Any other argument gives nothing."""
     wrappers = _label_wrappers(tree)
     out = []
     for n in ast.walk(tree):
@@ -341,11 +342,11 @@ def case_labels(tree):
             continue
         arg = n.args[0]
         if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-            out.append((n.lineno, [arg.value]))
+            out.append((n.lineno, [arg.value], arg.end_lineno))
             continue
         pieces = label_pieces(arg, True)
         if pieces is not None:
-            out.append((n.lineno, [p for p in pieces if p is not None]))
+            out.append((n.lineno, [p for p in pieces if p is not None], arg.end_lineno))
     return out
 
 

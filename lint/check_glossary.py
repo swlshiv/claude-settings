@@ -22,8 +22,9 @@ GLOSSARY.md holds two tables. This check reads the one under the `## Terms` head
   - a guard case name: the literal pieces of the label that a case registrar or a label wrapper call registers in a
     `tests/guard/*.py` file (a slot is no literal);
   - a comment of a code file (a `.py` comment token, a line or block comment of a script, a batch `rem` or `::` line, a
-    full-line `#` comment of YAML). A kept name, a platform name and the `Fix check` and `(fix check)` marker forms are cut
-    from the comment first, as whole tokens, and a "not" name tagged (this sense) is left to the reviewer.
+    full-line `#` comment of YAML). The path of a file in the repo, the slug of an existing record (`docs/decisions/`,
+    `docs/debts/`, `docs/notes/`), a kept name and a platform name are cut from the comment first, as whole tokens, and a
+    "not" name tagged (this sense) is left to the reviewer.
 
 The change is the tree as it will be pushed, in both its states: the diff from the merge base with
 origin/main to HEAD, read from the HEAD blobs, since the push carries the commits; the diff from the merge
@@ -41,8 +42,7 @@ it holds, so the whole-word match above does not save it: `--fix-check` passes, 
 `fix-check` and "Fix check." are still flagged. A kept flag also keeps its argparse attribute: `--fix-check` keeps
 `args.fix_check`, any `.fix_check` attribute access in Python, since argparse derives it. A longer name that holds
 a kept name (`fix_check_line`) and a kept name of another row are still flagged. The kept names are read from
-GLOSSARY.md on each run, never copied here; the one copy is COMMENT_KEPT, the marker forms a comment may spell
-when a table lacks the fix verifier row.
+GLOSSARY.md on each run, never copied here.
 A "not" name written `word (this sense)` retires one sense of an everyday word (`block`, `issue`):
 it is read in paths, anchors and slugs, never in identifiers, strings or hook messages, where code
 may use the other sense. Any other parenthesised tag on a "not" name fails. Claude Code's own names
@@ -81,8 +81,9 @@ SKIP_CODE = ("GLOSSARY.md", "docs/records.md", "lint/test_check_glossary.py", "s
 # GLOSSARY.md and this check's own cases name the old words on purpose; records.md is generated; impeccable is vendored.
 PLATFORM_NAMES = {"deny", "block", "SubagentStop", "SubagentStart", "subagent_type", "subagents"}  # Claude Code's own
 PLATFORM_PREFIXES = ("CLAUDE_CODE_",)  # Claude Code's own settings keys
-COMMENT_KEPT = ("Fix check", "(fix check)")  # marker forms of the fix verifier row that a comment may spell
 CASE_DIR = "tests/guard"  # the folder whose guard case labels are read
+RECORD_DIRS = ("decisions", "debts", "notes")  # the folders under docs/ whose file name is a record slug
+CITE = re.compile(r"[\w./-]+")  # a token of a comment that may be a file path or a record slug
 YAML_ONLY = {"issues"}  # GitHub's own permission key
 OPT_OUT = "glossary-ok"
 ANCHOR_REF = re.compile(r"rule:([a-z0-9][a-z0-9-]*)")
@@ -572,20 +573,35 @@ _CUT = []
 
 
 def comment_cut(table):
-    """The pattern that cuts each name a comment may spell from its text, built once per table: every spelling a row keeps,
-    PLATFORM_NAMES and COMMENT_KEPT, each a whole token (no word character or hyphen either side)."""
+    """The pattern that cuts each name a comment may spell from its text, built once per table: every spelling a row keeps
+    and PLATFORM_NAMES, each a whole token (no word character or hyphen either side)."""
     if _CUT and _CUT[0] is table and _CUT[1] == len(table):
         return _CUT[2]
-    names = {k for _t, _h, ns in table for k in getattr(ns, "kept", ())} | PLATFORM_NAMES | set(COMMENT_KEPT)
+    names = {k for _t, _h, ns in table for k in getattr(ns, "kept", ())} | PLATFORM_NAMES
     rx = re.compile("(?<![\\w-])(?:%s)(?![\\w-])" % "|".join(re.escape(k) for k in sorted(names, key=len, reverse=True)))
     _CUT[:] = [table, len(table), rx]
     return rx
 
 
-def code_problems(rel, text, table, lines=None, spans=()):
+def platform(name):
+    """True for a name of Claude Code's own, and for the path of a file in the repo."""
+    return name in PLATFORM_NAMES or name.startswith(PLATFORM_PREFIXES) or ("/" in name and os.path.isfile(os.path.join(ROOT, *name.split("/"))))
+
+
+def uncited(comment):
+    """`comment` without each file path and existing record slug it cites: those names are judged at their own file."""
+    def cut(m):
+        token = m.group(0).rstrip(".")
+        record = "-" in token and "/" not in token and any(platform("docs/%s/%s.md" % (kind, token)) for kind in RECORD_DIRS)
+        return " " if record or platform(token) else m.group(0)
+    return CITE.sub(cut, comment)
+
+
+def code_problems(rel, text, table, lines=None, spans=(), prose=True):
     """Problems in the names of code, on the lines in `lines` only (None: every line).
 
-    `spans`: the terms of the checked repo's own glossary (`name_problems`).
+    `spans`: the terms of the checked repo's own glossary (`name_problems`). `prose`: also read comments and guard case
+    names.
     Raises SyntaxError when a Python file does not parse."""
     ext = os.path.splitext(rel)[1]
     rows = text.split("\n")
@@ -602,25 +618,23 @@ def code_problems(rel, text, table, lines=None, spans=()):
         comments = []
         if ext == ".py":
             idents, strings = scan_python(text)
-            comments = python_comments(text)
+            comments = python_comments(text) if prose else []
         elif SCRIPT[ext] is None:
             idents, strings = scan_yaml(text, comments)
         else:
             idents, strings = scan_script(text, SCRIPT[ext], comments)
         cut = comment_cut(table)
-        if ext == ".py" and os.path.dirname(rel) == CASE_DIR:
-            for line, pieces in case_labels(ast.parse(text)):
+        if prose and ext == ".py" and os.path.dirname(rel) == CASE_DIR:
+            for line, pieces, last in case_labels(ast.parse(text)):
                 for piece in pieces:
-                    hit(line, name_problems("case name", cut.sub(" ", piece), table, plain=True, spans=spans))
-        for line, comment in comments:
-            hit(line, name_problems("comment", cut.sub(" ", comment), table, plain=True, spans=spans))
+                    hit(line, name_problems("case name", cut.sub(" ", piece), table, plain=True, spans=spans), last)
+        for line, comment in comments if prose else []:
+            hit(line, name_problems("comment", cut.sub(" ", uncited(comment)), table, plain=True, spans=spans))
         base = os.path.basename(rel)
         # A test's and a mutation test's strings are cases and code text, not product text.
         fixture = base.startswith(("test_", "mutate_")) or ".test." in base
         in_hooks = rel.startswith("hooks/") and ext == ".py" and not fixture
 
-        def platform(name):
-            return name in PLATFORM_NAMES or name.startswith(PLATFORM_PREFIXES) or ("/" in name and os.path.isfile(os.path.join(ROOT, *name.split("/"))))
         for line, name in idents:
             if not platform(name) and not (name in YAML_ONLY and ext in (".yml", ".yaml")):
                 hit(line, name_problems("name " + name, name, table, plain=True, spans=spans))
