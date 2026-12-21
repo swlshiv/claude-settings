@@ -2749,6 +2749,8 @@ LEASE_BATCH = lease.BATCH_HAT  # the hat whose lease proves the batch merge (dec
 ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by the checkout being on one of that step's lane branches (_lane_branch_proves)
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges its own pull request
 STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/lease.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision
+LANE_BRANCH_PREFIX = lane_head_refs("")[1]  # `lane/`, from the one home of the head refs; a bare slug branch is no proof of a lane
+STEP_LEASE_PREFIX = step_lease_name("")  # the name prefix of a lane's step lease (hooks/shared_names.py, the one home)
 LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose lanes hold the lane merge role; merge.py LANE_MERGE_REPO reads the same constant
 ROLE_TAG_PREFIX = BUILD_TAG
 ROLE_REASON = (
@@ -3150,9 +3152,9 @@ LANE_READY_REASON = (
 )
 
 
-def lane_ready_hit(stripped: str, transcript: str) -> str:
-    """Return a label when a cloud session whose own newest get_session record carries cs-build:lane and a cs-repo tag naming LANE_MERGE_REPO runs the
-    merge tool's ready mark, else ''. A call is let through only when it names the lane role and a --step, and the pull
+def lane_ready_hit(stripped: str, transcript: str, folder: str = "") -> str:
+    """Return a label when a cloud session that is a claude-settings lane (_own_record_is_lane: the tags of its own newest get_session record, or the checkout `folder`
+    shows it) runs the merge tool's ready mark, else ''. A call is let through only when it names the lane role and a --step, and the pull
     request it names has a head that is one of lane_head_refs of that step (_lane_ready_own_pr). A batch runner, a lane of another repo or with no cs-repo tag, a session with another or no cs-build tag, and a
     session with no readable record are not judged here: the repo proof
     (repo_proof_hit) still judges each. A script a wrapper hands on is read as a top-level call is (_nested_segments); one nested deeper
@@ -3171,7 +3173,7 @@ def lane_ready_hit(stripped: str, transcript: str) -> str:
                 called = True   # an unreadable merge-tool segment fails closed, as the other clauses do
         if not called:
             continue
-        if _own_record_is_lane(transcript) and (too_deep or not _lane_ready_own_pr(segment)):
+        if _own_record_is_lane(transcript, folder) and (too_deep or not _lane_ready_own_pr(segment)):
             return "merge --ready from a lane"
     return ""
 
@@ -3197,16 +3199,57 @@ def _lane_ready_own_pr(segment: str) -> bool:
         return False
 
 
-def _own_record_is_lane(transcript: str) -> bool:
-    """True when the own newest get_session record in `transcript` carries cs-build:lane and a cs-repo tag naming LANE_MERGE_REPO. No id, no transcript,
-    no record and a failed read are False: the callers refuse only a session that proves it is a claude-settings lane, and the repo proof judges the rest."""
+def _own_step_lease_held(root) -> bool:
+    """True when this session holds a live step lease (name `step-<slug>`) on the origin of the checkout at `root`: one `lease.tips` read (one `ls-remote`, plus one fetch and
+    one log when a record is new to the process). A read that cannot finish is True, so the caller refuses: a lane's judge never passes on an unknown."""
+    try:
+        holder = lease.holder_id(os.environ)
+        if not holder:
+            return False
+        return any(record.fields.get("holder") == holder for record in lease.tips(root, LEASE_REMOTE, STEP_LEASE_PREFIX).values())
+    except Exception:
+        return True
+
+
+def _checkout_is_lane(folder: str, own_id: str, read_lease: bool = True) -> bool:
+    """True when the checkout at `folder` shows this session is a claude-settings lane, whatever its record's tags say: its origin is LANE_MERGE_REPO and one of three holds.
+    The branch is `lane/<x>`, unless this session holds the batch runner's lease (_lease_proves: a batch runner is no lane); or the lane role file's step proves by
+    _lane_branch_proves (the step is the file's, never the branch name's); or the session holds a step lease (_own_step_lease_held), read last and only when `read_lease`.
+    No folder, no checkout and another repo are False. Cost: one origin read (none when the layout extras name the repo) and one `symbolic-ref`; a `lane/` branch adds
+    one batch lease read; a lease read adds one `ls-remote`. A lease read that fails is True."""
+    root = _checkout_top(folder)
+    if not root:
+        return False
+    repo = github_repo(root)
+    if not repo or repo.lower() != LANE_MERGE_REPO.lower():
+        return False
+    branch = _lane_branch_of(root) or ""
+    if branch.startswith(LANE_BRANCH_PREFIX) and not _lease_proves((LEASE_BATCH,), own_id, root):
+        return True
+    module = merge_module()
+    step = ((module.lane_role_record() or {}).get("step") or "") if module is not None else ""
+    if step and _lane_branch_proves(step, root):
+        return True
+    return read_lease and _own_step_lease_held(root)
+
+
+def _own_record_is_lane(transcript: str, folder: str = "", read_lease: bool = True) -> bool:
+    """True when this session is a claude-settings lane: its own newest get_session record in `transcript` carries cs-build:lane and a cs-repo tag naming LANE_MERGE_REPO, or the
+    call's checkout `folder` shows it (_checkout_is_lane: a `lane/` branch, the role file's step, or a step lease the session holds). The tags stay; the checkout reads sit
+    beside them, so a record with no tag no longer lets a lane through. No id is False: the callers refuse only a session that proves it is a lane, and the repo proof
+    judges the rest. A tag read that fails falls to the checkout reads; a checkout read that fails refuses (_own_step_lease_held). `read_lease` False skips the lease read,
+    for a caller that reads it last (agent_send_hit). Cost: the tag read as before, and, when the tags prove nothing and `folder` is given, _checkout_is_lane."""
     try:
         from override import remote_session_id
         own_id = remote_session_id()
         tags = _own_get_session_tags(transcript, own_id) if own_id and transcript else None
     except Exception:
         return False
-    return tags is not None and LANE_TAG in tags and _tags_name_lane_merge_repo(tags)
+    if not own_id:
+        return False
+    if tags is not None and LANE_TAG in tags and _tags_name_lane_merge_repo(tags):
+        return True
+    return bool(folder) and _checkout_is_lane(folder, own_id, read_lease)
 
 
 _AGENT_REF = re.compile(r"\s*\[[^\]]*\]\s*$")  # a SendMessage reply address ends in ` [ref]`; the bare id is what stays
@@ -3241,7 +3284,7 @@ def spawn_kinds(transcript: str):
     return {agent: ("unnamed" if not name else "named" if holder[name] == agent else "older") for agent, name in spawns}
 
 
-def agent_send_hit(payload, tool: str, tool_input, transcript: str):
+def agent_send_hit(payload, tool: str, tool_input, transcript: str, folder: str = ""):
     """Return ("deny", matched) when a lane's built-in SendMessage is addressed to the bare agentId of a spawn that had a
     name, else None (rule sendmessage-session-id). The name addresses it. Passes: a name, `main`, an id no spawn holds, a
     spawn with no name or a blank one (the SendMessage tool text prescribes the raw id for it, so no name can address it),
@@ -3255,21 +3298,26 @@ def agent_send_hit(payload, tool: str, tool_input, transcript: str):
     if not isinstance(target, str) or not isinstance(transcript, str) or not transcript:
         return None
     target = _AGENT_REF.sub("", target)
-    if not target or not _own_record_is_lane(transcript):
+    if not target:
         return None
-    kind = (spawn_kinds(transcript) or {}).get(target)
-    if kind == "named":
+    judged = _own_record_is_lane(transcript, folder, read_lease=False)
+    if not judged and not folder:
+        return None
+    if (spawn_kinds(transcript) or {}).get(target) != "named":
+        return None
+    # The lease read comes last: only a send to a named spawn needs it.
+    if judged or _own_record_is_lane(transcript, folder):
         return "deny", "SendMessage to a bare agent id"
     return None
 
 
-def lane_mcp_ready_hit(tool: str, tool_input, transcript: str) -> str:
+def lane_mcp_ready_hit(tool: str, tool_input, transcript: str, folder: str = "") -> str:
     """Return a label when a cloud session whose own record is a claude-settings lane's (_own_record_is_lane) marks a pull request ready through the MCP update tool (draft false), else ''.
     Only a draft of exactly False counts: a title edit, no draft field and draft true mark nothing ready. The refusal is LANE_READY_REASON, as for
     lane_ready_hit. Cost: none for another tool; one transcript read for a draft-false update."""
     if tool != READY_PAGE_MCP_TOOL or not is_cloud() or not isinstance(tool_input, dict) or tool_input.get("draft") is not False:
         return ""
-    return "update_pull_request draft false from a lane" if _own_record_is_lane(transcript) else ""
+    return "update_pull_request draft false from a lane" if _own_record_is_lane(transcript, folder) else ""
 
 
 # ---- a ready mark by MCP with no ready run that stood for the head (rule ready-mcp-mark-guard, decision ready-mcp-mark-guard)
