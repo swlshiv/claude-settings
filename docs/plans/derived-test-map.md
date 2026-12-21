@@ -27,6 +27,15 @@ A change runs the tests that can fail because of it, and no others. Every test i
 
 q_max replayed 20 batch merges: the median pick ran 100 percent of the full run, and 92 percent with its shared-file rule off, so its tool is not used as CI selection for batches. A single lane's change is narrower and is unmeasured there.
 
+A replay of single-lane changes on 2026-12-21 is partial: the machine load brake stopped it. Unchecked:
+
+- ios-adblock, 20 merged changes, 12 suites: 12 changes would still run every suite's fallback, and under the safe rule all 20 run everything, mostly for paths no rule covers. The 8 that pick by rule pick 8 to 33 percent of the suites.
+- banchi, 3 changes only, 66 suites: two pick 47 of 66 through one shared Python file.
+- home: the `select` command in `REPLAY_PROFILES` points at `scripts/tests-for.mjs`, which moved to `tools/`. As given it fails, so every suite runs.
+- degen, joyous, mailaudit, q_max and this repo: not measured. Misses: not measured.
+
+So in the two repos read, the first work is rules that cover the unmatched paths and the shared file, before any CI wiring.
+
 ## Design
 
 - **Picker:** call each repo's `select` command from one shared action, pinned by SHA like `actions/push-skip`. No new picker and no stored map. This gives up one identical reader for every language.
