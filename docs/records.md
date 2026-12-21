@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 01ca15b0fb2f5fcbaad6f581fc4a52c18b20714e
+Built from commit c1a92059a245f452cbc43d81a33e95f1f66d7813
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -628,7 +628,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `inbox-saves-other-notices` | The feedback inbox saves some prompts the owner did not type. | [`docs/debts/inbox-saves-other-notices.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/inbox-saves-other-notices.md) |
 | `inbox-send-window-unbounded` | The feedback Stop guard accepts any matching send after the owner's message, in any later turn. | [`docs/debts/inbox-send-window-unbounded.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/inbox-send-window-unbounded.md) |
 | `inplace-edit-under-0-9-flagged` | A branch can edit a line that main only added. | [`docs/debts/inplace-edit-under-0-9-flagged.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/inplace-edit-under-0-9-flagged.md) |
-| `install-checkout-queue-only` | A ready pull request whose `code` flag is on runs the three install suite jobs (`checks-install-checkout`, -2 and -3) on its own run. | [`docs/debts/install-checkout-queue-only.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-checkout-queue-only.md) |
 | `install-hkcu-msix-copy` | An install started from a Claude-spawned shell on a packaged (MSIX) Claude may write its HKCU Path change to the package's private copy (machine note this-machine-msix-appdata). | [`docs/debts/install-hkcu-msix-copy.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-hkcu-msix-copy.md) |
 | `install-manifest-test-gaps` | No case makes `git ls-files` fail during an install, so the branch of `shipped` that treats a failed read as shipped (`SHIP_RC` not 0) never runs under test. | [`docs/debts/install-manifest-test-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-manifest-test-gaps.md) |
 | `install-sh-retries-every-error` | mv_retry retries any mv error. | [`docs/debts/install-sh-retries-every-error.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-sh-retries-every-error.md) |
