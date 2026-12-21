@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 0a93a15d6bfe10c754b64234c3d11707926f4095
+Built from commit e521e7f26e0f2a2aa9e0acad5520fab20603d665
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -564,7 +564,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `cost-pins-time-noun-missing` | `COST_NOUN` has `times` but not `time`, so a count before the singular noun passes unflagged. | [`docs/debts/cost-pins-time-noun-missing.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cost-pins-time-noun-missing.md) |
 | `cost-pins-verb-past-tense` | `WORK_VERB` has no past tense, so a count after a past verb passes unflagged. | [`docs/debts/cost-pins-verb-past-tense.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cost-pins-verb-past-tense.md) |
 | `crash-texts-not-compared` | The guard holds the guard-crash refusal text twice, by the owner's go. | [`docs/debts/crash-texts-not-compared.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/crash-texts-not-compared.md) |
-| `cut-lists-lack-totals` | `merge/merge.py` and `merge/merge_main_run.py` cut lists for a reader by hand: a file list "and more" (`files[:5]`), a failing-test list (`RED_TESTS_SHOWN`), a path list (`EXPRESS_PATHS_SHOWN`), a shared-file list (`PRE_READY_REPORT_FILES`), a clash list (`PRE_READY_REPORT_LINES`), a no-patch file list and a train's clash files. | [`docs/debts/cut-lists-lack-totals.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cut-lists-lack-totals.md) |
+| `cut-lists-lack-totals` | `merge/merge.py` and `merge/merge_main_run.py` cut lists for a reader by hand: a file list "and more" (`files[:5]`), a failing-test list (`RED_TESTS_SHOWN`), a path list (`EXPRESS_PATHS_SHOWN`), a shared-file list (`PRE_READY_REPORT_FILES`), a clash list (`PRE_READY_REPORT_LINES` in `merge/merge_ready_pass.py`), a no-patch file list and a train's clash files. | [`docs/debts/cut-lists-lack-totals.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cut-lists-lack-totals.md) |
 | `decision-claims-unchecked` | A decision can say what `merge/merge.py` does ("enforces", "refuses", "prints") with no check that runs the named function. | [`docs/debts/decision-claims-unchecked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/decision-claims-unchecked.md) |
 | `departs-word-list-limits` | `question-departs` reads a no-change word in the first clause of the change side. | [`docs/debts/departs-word-list-limits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/departs-word-list-limits.md) |
 | `design-branch-deleted-unmerged` | An unmerged design branch was deleted, and its mockup is on no ref. | [`docs/debts/design-branch-deleted-unmerged.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/design-branch-deleted-unmerged.md) |
