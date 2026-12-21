@@ -435,7 +435,8 @@ RELAY_LINE = 'Grant: "{words}" (owner, {when}) covers {act}'
 # What may stand before `Grant:` on a line that is meant as a relay: space, punctuation, or a number with `.` or `)`. A letter
 # ends it, so a `Grant:` after prose is no relay. The receiver refuses every lead as misplaced (hooks/override.py grant_relayed);
 # the sender (hooks/guard_relay_grant.py) judges every line this lead precedes, so no lead passes the sender and fails there.
-RELAY_LEAD = r"(?:[^\w\s]|\d+[.)]|\s)*"
+# A letter ends the lead on purpose, so prose before `Grant:` (and a lettered list lead) stays allowed. `_` is a \w char but counts as lead.
+RELAY_LEAD = r"(?:[^\w\s]|_|\d+[.)]|\s)*"
 
 
 def relay_line_re() -> "re.Pattern[str]":
