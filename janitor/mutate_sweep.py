@@ -470,7 +470,7 @@ MUTATIONS = [
      '        except OSError:\n'
      '            mtime_ms = now_ms\n'
      '        age_ms = now_ms - mtime_ms',
-     "test_confirm_drops_a_tombstone_past_90_days"),
+     "test_confirm_drops_a_tombstone_past_the_ttl"),
     ("tombstone: a failed tombstone write no longer stops the branch delete",
      "sweep",
      '    if tomb is None or tomb.returncode != 0:\n'

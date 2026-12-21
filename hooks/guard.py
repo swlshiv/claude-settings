@@ -191,7 +191,10 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        record carries cs-build:lane and that cs-repo tag, or an MCP update_pull_request with draft false from
                        one, except a lane's own: `merge --role lane --step <its step> <pr> --ready`, where the
                        step is a cs-step tag of that record and the pull request's head is that step's lane branch
-                       (a pull request read that fails refuses). A lane of another repo is not judged.
+                       (a pull request read that fails refuses). A lane of another repo is not judged. A session is also a
+                       lane, with no tag, when the call's folder is a claude-settings checkout on `lane/<x>` (unless the
+                       session holds the batch lease), whose role file's step proves, or when the session holds a live
+                       step lease (a lease read that fails refuses); the same judge covers SendMessage to a bare agent id.
   merge-bare-call      deny. A shell call whose command word is python, or `uv run`, on merge/merge.py: it runs this checkout's
                        own copy of the merge tool, old code in a lane worktree cut from an old base. The shims (`merge`,
                        `~/.claude/bin/merge`, `bin/merge`), `merge --dev`, merge/launch.py, the test files beside the script
@@ -545,6 +548,7 @@ Other tools, in `judge` order:
                        deny. A send that forecasts a check's verdict with no run this turn and no cite. Text: hooks/guard_send_verdict.py
   ci-wait-cap          deny. Text: hooks/guard_ci_wait.py
   run-cancel           deny. Text: hooks/guard_run_cancel.py
+  gh-token-print       deny. Text: hooks/guard_gh_token_print.py
   pr-body-empty-edit-guard
                        deny. Text: hooks/guard_merge.py
   rerun-after-body-edit-guard
@@ -634,7 +638,7 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_inject", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start",
@@ -824,6 +828,8 @@ while True:
         # module with no rule yet is an empty file that holds its place in the list and the install stamp.
         _loading = "guard_inject"
         import guard_inject  # noqa: F401  guard_handoff runs its inject on the allow path
+        _loading = "guard_gh_token_print"
+        import guard_gh_token_print  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_write"
         import guard_write  # noqa: F401  its names come in by the from-import below
         from guard_write import (
@@ -1975,7 +1981,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
 
     # 6a1'. A cloud `merge --ready` from a session whose own record is a lane's (rule merge-role-proof): after the repo proof, which names
     # the repo first. Cost: one substring test per call, and a parse and a transcript read only on a ready flag.
-    matched = lane_ready_hit(stripped, transcript)
+    matched = lane_ready_hit(stripped, transcript, cwd)
     if matched:
         refuse(tool, "deny", "merge-role-proof", LANE_READY_REASON, matched)
 
@@ -2499,7 +2505,7 @@ def judge(payload) -> None:
     # The MCP update tool marks a pull request ready with draft false (rule records-page-ready).
     if tool == "mcp__github__update_pull_request":
         # A lane's own record never marks a pull request ready (rule merge-role-proof, as for `merge --ready`): judged before the page read.
-        matched = lane_mcp_ready_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "")
+        matched = lane_mcp_ready_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd)
         if matched:
             refuse(tool, "deny", "merge-role-proof", LANE_READY_REASON, matched)
         # A ready mark with no `merge <pr> --ready` run that stood for the head in this session's transcript (rule ready-mcp-mark-guard), judged first.
@@ -2532,7 +2538,7 @@ def judge(payload) -> None:
         target = tool_input.get("to")
         if isinstance(target, str) and target.startswith("session_"):
             refuse(tool, "deny", "sendmessage-session-id", SENDMESSAGE_REASON, target[:120])
-        agent_send = agent_send_hit(payload, tool, tool_input, payload.get("transcript_path"))
+        agent_send = agent_send_hit(payload, tool, tool_input, payload.get("transcript_path"), cwd)
         if agent_send and agent_send[0] == "deny":
             refuse(tool, "deny", "sendmessage-session-id", SENDMESSAGE_AGENT_REASON, agent_send[1])
 

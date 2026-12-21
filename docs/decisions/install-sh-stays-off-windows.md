@@ -33,7 +33,7 @@ Changes at Migration step 4:
 - No installer writes the post-merge hook (session pick, step 4c). The thin start removes a marked one (`Remove-ThinPostMergeHook` in install.ps1; decision `post-merge-hook-is-a-fallback`, the hook decision, rewritten in step 4c).
 - install.sh keeps the copy fallback the old install.ps1 had. On a Windows uname, a local run tries one test link in a scratch folder under the Claude folder (`probe_links` in install.sh). If it fails, the whole run lands copies: each file is copied under a temp name, then renamed over its name. A rerun replaces a changed copy. A skill folder is copied under a temp name on the first run, and refreshed in place on a rerun (`land_refresh`): its files are copied over it, then any path the source lacks is removed. The guard files land as the old install.ps1 landed them (decision `install-hooks-whole`): before any hooks file, `stage_guard_set` (the home the cloud stage uses) writes the stamped guard set into `hooks/guard.d/<id>`; `guard.py` lands first, stamped, and switches to that set; the other hooks files follow. A failed stage lands no guard file and fails the run. The set of the run before stays one more run, and older sets go. The manifest records a copy as a file (a skill folder as a folder hash), and the copy marker rule is the one install.sh already has. If the test link works, every path is linked, and one refused link still fails the run. Mac, Linux and cloud runs never probe.
 
-Departs from: the old install.ps1 retried a failed landing at 2, 4 and 8 s (`Resolve-Failures`) and re-read the stamp of each copied guard file. install.sh retries each rename for 2.5 s (`mv_retry`) and does not re-read a stamp. The old install.ps1 also read `CLAUDE_SETTINGS_FORCE_COPY=1` to force copy mode on any machine. install.sh reads it on Windows. With exactly `1`, it skips the link probe and the run lands copies.
+Departs from: the old install.ps1 retried a failed landing at 2, 4 and 8 s (`Resolve-Failures`) and re-read the stamp of each copied guard file. install.sh retries each rename 8 times, waiting 0.1, 0.2, 0.4, 0.8, 1.6, 3.2 and 3.2 s between tries, about 9.5 s in all (`mv_retry`; owner, 09:45 CST Dec 21, "yes make that change") and does not re-read a stamp. The old install.ps1 also read `CLAUDE_SETTINGS_FORCE_COPY=1` to force copy mode on any machine. install.sh reads it on Windows. With exactly `1`, it skips the link probe and the run lands copies.
 
 ## Measured
 
@@ -53,7 +53,7 @@ Unmeasured:
 
 - install.sh timing on Mac and Linux.
 - install.sh rerun time on a Windows runner.
-- The copy fallback on a Windows host that refuses a real link. Case `copyfallback1` in `hooks/test_install_src.sh` fakes the refusal with a stub `ln`.
+- The copy fallback on a Windows host that refuses a real link. Case `copyfallback1` in `hooks/test_install_src.sh` fakes the refusal with a stub `ln`. No probe is planned: every Windows account the owner uses has Developer Mode on, so no real host of his takes the copy path (owner, 10:27 CST Dec 21); the stub case covers the code.
 - The full suite on windows-latest (one shard ran).
 - That `nativestrict` fails a link instead of copying it.
 - A real-registry run of the `reg.exe` PATH write on Windows CI. The write is built on this branch (migration step 3, PR 4897, the pull request for this branch), and the reg.exe stub cases in `hooks/test_install_src.sh` cover it.

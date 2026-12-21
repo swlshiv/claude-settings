@@ -5455,9 +5455,9 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                 lock.release(base, token)  # the draft step takes no lock, and its ready checks wait on the CPU with no time cap, longer than LOCK_TTL_SECONDS: no wait runs under the lock
             token = host.before_wait = None
             return draft_step(root, cfg, n, host, info)
-        host.required_names()  # an empty or unreadable list stops here, before anything is pushed
-        queue = getattr(host, "queue_rule", lambda: None)()  # the base's merge_queue rule, or None: under one the merge call is an enqueue, never the PUT. A failed read stops here, before any push
-        with timed_phase("main-run"):
+        with timed_phase("main-run"):  # the base reads sit inside it, so their owner calls file under it
+            host.required_names()  # an empty or unreadable list stops here, before anything is pushed
+            queue = getattr(host, "queue_rule", lambda: None)()  # the base's merge_queue rule, or None: under one the merge call is an enqueue, never the PUT. A failed read stops here, before any push
             record_lift(lifts, RED_FLAG, red_base(root, host, base, red_ok))
         if express:  # the worktree opens early: the classifier reads the head's diff
             tmp, wt = open_worktree(root, info, base)
@@ -5689,28 +5689,28 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             if queue:  # the one lock span of a queue run: the queue-entry read, the merge-trees, the guard section number reads and the enqueue call, so no other enqueue slips in between them. The claim, its push, prove and every wait ran unlocked above, and the fetch of the branch heads runs before the take
                 if os.environ.get("CLAUDE_CODE_REMOTE") != "true":  # a cloud session has no GraphQL: it reads no queue
                     fetch_branch_heads(wt)  # a head it fails to bring in reads as unknown in queue_clash, which refuses
-                with timed_phase("enqueue-lock"):
+                with timed_phase("enqueue-lock"):  # the lock take, the clash check and the enqueue call, so their owner calls file under it
                     try:
                         token = take_merge_lock(lock, base, patient=True)
                     except Held as e:
                         if not kept:
                             raise
                         raise Held(f"{e} The {'page commit' if kept == heal_sha else 'claim'} {kept[:9]} stays on {branch}, and the next run resumes it. {LOCK_CITE}") from e
-                host.before_wait = getattr(lock, "extend_for", None)
+                    host.before_wait = getattr(lock, "extend_for", None)
 
-                def unlock():
-                    nonlocal token
-                    if token is not None:
-                        lock.release(base, token)
-                        token = host.before_wait = None
+                    def unlock():
+                        nonlocal token
+                        if token is not None:
+                            lock.release(base, token)
+                            token = host.before_wait = None
 
-                if os.environ.get("CLAUDE_CODE_REMOTE") != "true":
-                    clash = queue_clash(host, wt, n, sha, base_ref)
-                    if clash:
-                        fail(clash)
-                code = enqueue_step(host, n, sha, info, lifts, fail, unlock)
-                unlock()  # the cloud path of enqueue_step returns before it unlocks
-                return code
+                    if os.environ.get("CLAUDE_CODE_REMOTE") != "true":
+                        clash = queue_clash(host, wt, n, sha, base_ref)
+                        if clash:
+                            fail(clash)
+                    code = enqueue_step(host, n, sha, info, lifts, fail, unlock)
+                    unlock()  # the cloud path of enqueue_step returns before it unlocks
+                    return code
             try:  # the PR's own paths. --no-renames: a moved file names both paths. -z: git does not quote a non-ASCII name. Any failure of this read leaves the list unknown and never holds the merge
                 c, names = git(wt, "diff", "--name-only", "--no-renames", "-z", f"{base_ref}...{sha}")
             except (subprocess.TimeoutExpired, OSError):
@@ -7317,7 +7317,8 @@ LOCAL_LEASE_REMOTE = "origin"  # the remote a hat lease lives on (hooks/lease.py
 
 
 def role_path():
-    return pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")) / "state" / "merge-role.json"
+    from shared_names import merge_role_file  # hooks/shared_names.py, the one home of the path, on sys.path from the top of this file
+    return pathlib.Path(merge_role_file())
 
 _lease_reads = None  # one run's cache of lease reads, keyed by the checkout's real path; main() sets it for the length of a run, and a call outside a run reads afresh
 
