@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -573,6 +574,35 @@ class StepFields(BriefCase):
         self.assertEqual(len(give_back), 1, "the lane brief has %d give-back lines, want one" % len(give_back))
         self.assertIn("lease give back " + marker, give_back[0],
                       "the give-back line does not name the step lease as step_lease_name gives it: %r" % give_back[0])
+
+
+    def test_the_take_line_names_the_step_lease_and_topic_as_lane_lease_line_gives_it(self):
+        """The helper is patched to a line the template cannot spell, so a template that writes its own take line, or none,
+        fails here by the assert. A lane brief holds one take line, filled from the helper with the step's lease name and
+        the brief's topic (decision lease: a lane takes its step lease with its topic)."""
+        def marked(lease_name, topic):
+            return "TAKE-MARKER " + lease_name + " topic " + topic
+        with mock.patch.object(shared_names, "lane_lease_line", marked):
+            out = self.build(self.make_repo(step=step_doc()))
+        takes = [line for line in out.splitlines() if "TAKE-MARKER" in line]
+        self.assertEqual(len(takes), 1, "the lane brief has %d take lines from lane_lease_line, want one" % len(takes))
+        self.assertIn("TAKE-MARKER step-" + SLUG + " topic ", takes[0],
+                      "the take line does not name the step lease and the brief's topic: %r" % takes[0])
+
+    def test_a_lane_started_by_lane_start_takes_its_lease_once_across_its_prompt_and_its_brief(self):
+        """bin/lane-start puts a take line in the start's prompt and puts the brief body in that same prompt, so the prompt
+        alone holds every take line the lane reads. Counting the brief file again would count its body twice (decision lease)."""
+        brief = self.build(self.make_repo(step=step_doc()))
+        brief_path = os.path.join(self.root, "lane-brief.md")
+        with open(brief_path, "w", encoding="utf-8") as handle:
+            handle.write(brief)
+        lane_start = os.path.join(REPO, "bin", "lane-start")
+        done = subprocess.run([sys.executable, lane_start, SLUG, "brief-topic", "Grant: owner, 13:19 CST Nov 10, covers the lane",
+                               brief_path, "--repo", "o/r"], capture_output=True, text=True, cwd=self.root)
+        self.assertEqual(done.returncode, 0, "bin/lane-start refused the start: %s" % done.stderr.strip())
+        prompt = json.loads(done.stdout)["prompt"]
+        takes = prompt.count("lease take")
+        self.assertEqual(takes, 1, "a lane started by bin/lane-start gets %d take lines in its prompt, want one" % takes)
 
 
 class StoreStates(BriefCase):
