@@ -1,0 +1,1 @@
+- data-files-sort-untested: the `data_files` sort case in `lint/test_ruled_store.py` still passes when `sorted` is dropped from `lint/ruled_store.py`, because the disk lists the fixture's files in order. A fixture that creates the files out of order would catch it. See decision `copied-lists-fail` (copied lists fail the check). Seen: 2026-12-20 x1

@@ -179,11 +179,41 @@ pointer_dir() {
   printf '%s' "$d"
 }
 
-# True when DIR is a linked git worktree: --git-dir and --git-common-dir differ only there. Both
-# print relative to DIR, so a string compare is enough. A folder with no .git is not one.
+# abs_git_path DIR OPT: the git path OPT (--git-dir or --git-common-dir) names for DIR, as one resolved absolute path.
+# Git prints it relative to DIR, and from a subfolder of a clone the two paths come out in different forms (absolute
+# against ../.git), so each is resolved here the same way. It avoids `--path-format=absolute`, which needs git 2.31.
+# Fails when git fails.
+abs_git_path() {
+  agp=$(git -C "$1" rev-parse "$2" 2>/dev/null) || return 1
+  [ -n "$agp" ] || return 1
+  ( cd "$1" 2>/dev/null && cd "$agp" 2>/dev/null && pwd -P )
+}
+
+# under_git_repo DIR: returns 0 when DIR or a folder above it holds a .git (file or folder), the places git looks.
+under_git_repo() {
+  ugr=$(cd "$1" 2>/dev/null && pwd -P) || return 1
+  while :; do
+    [ -e "$ugr/.git" ] && return 0
+    # dirname returns its input at the top (/, C:/, //), so stop on a fixed point, whatever the platform's root looks like.
+    ugr_up=$(dirname "$ugr")
+    [ "$ugr_up" = "$ugr" ] && return 1
+    ugr=$ugr_up
+  done
+}
+
+# is_linked_worktree DIR: returns 0 when DIR is a linked git worktree (--git-dir and --git-common-dir differ only
+# there), 1 when it is not, and 2 when git fails on DIR although a repo sits at or above it. A caller that must
+# refuse a linked worktree treats 2 as a refusal, so a failing git never lets the install pass for an unlinked folder.
+# A folder with no .git is checked through the repo git finds above it, so a plain subfolder of a linked worktree
+# is linked too. Only a folder with no repo at or above it (a plain copy of the files) returns 1 when git fails.
+# On 2, wt_git_err holds the first line git printed, for the refusal to show.
 is_linked_worktree() {
-  gd=$(git -C "$1" rev-parse --git-dir 2>/dev/null) || return 1
-  gc=$(git -C "$1" rev-parse --git-common-dir 2>/dev/null) || return 1
+  wt_git_err=""
+  if ! gd=$(abs_git_path "$1" --git-dir) || ! gc=$(abs_git_path "$1" --git-common-dir); then
+    under_git_repo "$1" || return 1
+    wt_git_err=$(git -C "$1" rev-parse --git-dir --git-common-dir 2>&1 >/dev/null | sed -n 1p)
+    return 2
+  fi
   [ "$gd" != "$gc" ]
 }
 
@@ -199,7 +229,10 @@ clone_of() { git -C "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^wor
 # The pin name has four copies; change all together: this file, hooks/session_start.sh (sh cannot source
 # this file), hooks/guard_frozen.py (LIVE_PIN_SUFFIX) and merge/install_from_main.sh (builds the name).
 live_pin_clone() {
-  is_linked_worktree "$1" || return 1
+  # Returns is_linked_worktree's own code when it is not 0, so a 2 (unreadable) stays distinct from a 1 (not linked).
+  # A caller reads any non-zero as "not the pin"; the install gate below refuses a 2 on the source.
+  is_linked_worktree "$1"; lp_rc=$?
+  [ "$lp_rc" = 0 ] || return "$lp_rc"
   lp_clone=$(clone_of "$1")
   [ -n "$lp_clone" ] || return 1
   lp_dir=$(canon "$1")
@@ -332,7 +365,12 @@ under_lock_token() {
 # Under the lock token the helper has just moved the pin, and origin's stable may have moved again since
 # (a fetch between the two): that run takes the pin as the helper made it and skips the commit comparison only.
 # A pin on a branch is refused under the token too: the helper never leaves one.
-if [ -n "$SRC" ] && is_linked_worktree "$SRC"; then
+wt_rc=1
+[ -n "$SRC" ] && { is_linked_worktree "$SRC"; wt_rc=$?; }
+if [ "$wt_rc" = 2 ]; then
+  refuse "git cannot read the repo at or above $SRC, so it cannot be told from a linked git worktree${wt_git_err:+ (git said: $wt_git_err)}; fix that, or move the copy out of that repo, and run the installer again."
+fi
+if [ "$wt_rc" = 0 ]; then
   m=$(clone_of "$SRC")
   if [ -z "$m" ] || [ "$(canon "$SRC")" != "$(canon "$m-live")" ]; then
     refuse "$SRC is a linked git worktree; run the installer from the main clone${m:+ $m}."
@@ -350,15 +388,14 @@ fi
 
 # The stamp this run puts in the guard files: stage_file (cloud) replaces the whole placeholder
 # line in guard.py and guard_*.py with it, so hooks/guard.py can tell a half-installed set from a whole one.
-# STAMP_PLACEHOLDER is the same literal as $StampPlaceholder in install.ps1 (sh cannot share that code); an
-# optional CR before the line end is kept.
+# An optional CR before the line end is kept.
 STAMP_PLACEHOLDER='# INSTALL_ID = "uninstalled"'
 # The launcher settings.json runs in place of guard.py. It is no guard module (no guard_ name), yet it carries the
-# stamp, so its landing logs the id. install.ps1 holds the same name ($LauncherName).
+# stamp, so its landing logs the id.
 LAUNCHER_NAME='launch_guard.py'
 CR_CHAR="$(printf '\r')"   # one CR: the stage_file stamp line keeps one before its end, list_line_clean removes them
 INSTALL_FAILED=0
-# mv_retry SRC DEST: mv -f, retried 25 times at 0.1 s (the budget of Move-OverFile in install.ps1), because
+# mv_retry SRC DEST: mv -f, retried 25 times at 0.1 s because
 # Windows refuses a rename over a file a running reader holds open. The last try's stderr is printed.
 mv_retry() {
   n=1
@@ -431,7 +468,7 @@ take_install_lock
 # checkout <clone>-live, a worktree on a detached HEAD at origin's stable commit (local main when the clone
 # holds no origin/stable), never at the clone, whose branch changes. Made here when missing; only merge/install_from_main.sh moves it. Cloud
 # mode and a clone with no main branch stay unpinned.
-if [ "$CLOUD" != 1 ] && [ -n "$SRC" ] && [ -e "$SRC/.git" ] && ! is_linked_worktree "$SRC"; then
+if [ "$CLOUD" != 1 ] && [ -n "$SRC" ] && [ -e "$SRC/.git" ] && { is_linked_worktree "$SRC"; [ "$?" = 1 ]; }; then
   if main_commit=$(pin_commit "$SRC") && [ -n "$main_commit" ]; then
     # The one WARN for the fallback: pin_commit runs inside $(...) several times, so it cannot say this itself.
     if [ "$(pin_what "$SRC")" = "local main" ] && [ "$REF" != main ]; then
@@ -482,7 +519,7 @@ cloud_git() {
 }
 
 # fetch_roadmap DIR [FETCH ARGS]: cloud only. Brings origin's roadmap branch into refs/remotes/origin/roadmap of the checkout DIR,
-# the ref the roadmap record is read from (hooks/override.py STEP_REF); the start hook never fetches it, so this refresh does,
+# the ref the roadmap record is read from (lint/ruled_store.py record_refs); the start hook never fetches it, so this refresh does,
 # beside the stable fetch. The session roster is not read from it: it comes from the hat lease records on origin
 # (refs/remotes/origin/lease/<hat>, fetched by hooks/session_start.sh and read by hooks/own_session.py lease_roster_rows).
 # One bounded fetch through cloud_git. A failed fetch keeps the old ref, logs one WARN and never fails the install.
@@ -889,7 +926,7 @@ fi
 # After landing, a recorded entry that main no longer ships is removed, only when it still matches its
 # record; a mismatch is the person's own, kept and logged. A folder whose landing failed, or a run that
 # failed, removes nothing. With no manifest yet (the first run of this version), only the names in
-# retired-files.txt are acted on. install.ps1 keeps the same format and rules.
+# retired-files.txt are acted on.
 # "Shipped": git lists the path under $SRC (tracked, or untracked and not ignored). A $SRC that is not a
 # git checkout (a tarball) ships what exists. A git read that fails counts as shipped: never remove on doubt.
 # Cost per install: one `git ls-files` process per landed folder, its list kept for every later question
@@ -903,6 +940,7 @@ HAVE_MANIFEST=0; OLD_RECORD=""
 if [ -f "$MANIFEST" ]; then HAVE_MANIFEST=1; OLD_RECORD=$(cat "$MANIFEST"); fi
 NEW_RECORD=""
 FAILED_SUBS=""
+LANDED_DIRS=""   # each landed-dirs.txt folder, one per line, filled by the loop that lands them
 GIT_SRC=0; [ ! -e "$SRC/.git" ] || GIT_SRC=1
 
 # ship_load SUB: one git read of everything git lists under SUB, kept in ship_*_<SUB> variables. Sets
@@ -953,10 +991,58 @@ protected_name() {
   return 1
 }
 
+# landed_root PATH: LROOT is the landed folder that PATH is under. With none, LROOT is PATH's own folder and the
+# status is false.
+landed_root() {
+  LROOT=$1
+  while case "$LROOT" in */*) true ;; *) false ;; esac; do
+    LROOT=${LROOT%/*}
+    case "$NL$LANDED_DIRS" in *"$NL$LROOT$NL"*) return 0 ;; esac
+  done
+  LROOT=${1%/*}; return 1
+}
+
+# blocked_parent PATH ROOT: BLOCKED is the first folder between ROOT and PATH, both under $CLAUDE_DIR, that is a link
+# or a file, else empty. A landing or a removal through it would act in a folder the install did not make.
+blocked_parent() {
+  BLOCKED=""; bp_at=$2; bp_left=${1#"$2"/}
+  while case "$bp_left" in */*) true ;; *) false ;; esac; do
+    bp_at=$bp_at/${bp_left%%/*}; bp_left=${bp_left#*/}
+    if [ -L "$CLAUDE_DIR/$bp_at" ] || { [ -e "$CLAUDE_DIR/$bp_at" ] && [ ! -d "$CLAUDE_DIR/$bp_at" ]; }; then
+      BLOCKED=$bp_at; return 0
+    fi
+  done
+}
+
+# nest_open PATH ROOT: true when a file may land at PATH: no folder on the way is blocked, or the blocker is a link the
+# last install recorded as its own (main turned that file into a folder). The caller removes that link, $BLOCKED.
+nest_open() {
+  blocked_parent "$1" "$2"
+  [ -n "$BLOCKED" ] || return 0
+  [ -L "$CLAUDE_DIR/$BLOCKED" ] || return 1
+  case "$NL$OLD_RECORD$NL" in *"$NL$BLOCKED${TAB}l$TAB$(readlink "$CLAUDE_DIR/$BLOCKED")$NL"*) return 0 ;; esac
+  return 1
+}
+
+# land_files SUB: each file under "$SRC/SUB" at any depth, one path per line, relative to it. A file whose name starts
+# with a dot is not one. A subfolder whose name does is walked like any other; a link to a folder is not followed.
+land_files() {
+  for lf_f in "$SRC/$1"/*; do [ -f "$lf_f" ] && printf '%s\n' "${lf_f##*/}"; done
+  ( cd "$SRC/$1" 2>/dev/null &&
+    find . \( -name __pycache__ -o -name .git \) -prune -o -path './*/*' ! -name '.*' \( -type f -o -type l \) -print |
+      LC_ALL=C sort | sed 's|^\./||' )
+}
+
 # remove_recorded PATH KIND VALUE: remove the destination only when it still is what the record says.
 remove_recorded() {
   rr_d="$CLAUDE_DIR/$1"
   [ -e "$rr_d" ] || [ -L "$rr_d" ] || return 0
+  landed_root "$1" || LROOT=${1%%/*}
+  blocked_parent "$1" "$LROOT"
+  if [ -n "$BLOCKED" ]; then
+    log "kept $rr_d: $CLAUDE_DIR/$BLOCKED is not a folder the install made; main no longer ships $1"
+    return 0
+  fi
   rr_match=0
   case "$2" in
     l) [ -L "$rr_d" ] && [ "$(readlink "$rr_d")" = "$3" ] && rr_match=1 ;;
@@ -996,8 +1082,9 @@ retire_recorded() {
     [ -n "$rp" ] || continue
     case "$NEW_RECORD" in "$rp$TAB"*|*"$NL$rp$TAB"*) continue ;; esac
     protected_name "$rp" && continue
-    if shipped "$rp"; then printf '%s\n' "$rp$TAB$rk$TAB$rv"; continue; fi
-    if retire_blocked "${rp%/*}"; then printf '%s\n' "$rp$TAB$rk$TAB$rv"; continue; fi
+    landed_root "$rp"
+    if shipped "$rp" "$LROOT"; then printf '%s\n' "$rp$TAB$rk$TAB$rv"; continue; fi
+    if retire_blocked "$LROOT"; then printf '%s\n' "$rp$TAB$rk$TAB$rv"; continue; fi
     remove_recorded "$rp" "$rk" "$rv" >&2 || printf '%s\n' "$rp$TAB$rk$TAB$rv"
   done
 }
@@ -1025,7 +1112,14 @@ retire_listed() {
     shipped "$lp" && continue
     ld="$CLAUDE_DIR/$lp"
     # A blocked folder holds the first manifest back only for a name that sits on disk now.
-    if retire_blocked "${lp%/*}"; then { [ -e "$ld" ] || [ -L "$ld" ]; } && echo PENDING; continue; fi
+    landed_root "$lp"
+    if retire_blocked "$LROOT"; then { [ -e "$ld" ] || [ -L "$ld" ]; } && echo PENDING; continue; fi
+    landed_root "$lp" || LROOT=${lp%%/*}
+    blocked_parent "$lp" "$LROOT"
+    if [ -n "$BLOCKED" ]; then
+      { [ -e "$ld" ] || [ -L "$ld" ]; } && log "kept $ld: $CLAUDE_DIR/$BLOCKED is not a folder the install made" >&2
+      continue
+    fi
     if [ -L "$ld" ] && case "$(readlink "$ld")" in "$SRC"/*|"${CLONE_DIR:-$SRC}"/*) true ;; *) false ;; esac; then
       rm -f "$ld" && log "removed $ld (main no longer ships $lp)" >&2
     elif [ -e "$ld" ] || [ -L "$ld" ]; then
@@ -1099,8 +1193,8 @@ land_tmp_open() {
 land_tmp_close() { rm -rf "$CLAUDE_DIR/.land.cs-new"; }
 
 # probe_links: once per run, on a Windows uname only, tries one link in a scratch folder under $CLAUDE_DIR. A refused link
-# sets LINKS_OK=0, and the whole run lands copies (land_link), as install.ps1 does with no symlink right (Test-LinksWork,
-# New-Link). CLAUDE_SETTINGS_FORCE_COPY=1 (exactly 1, as New-Link reads it) does the same, with no probe.
+# sets LINKS_OK=0, and the whole run lands copies (land_link), when no symlink right exists.
+# CLAUDE_SETTINGS_FORCE_COPY=1 (exactly 1) does the same, with no probe.
 # The probe reads the exit of `ln -s`, which is expected to fail under nativestrict when no link can be made
 # (unmeasured, see decision install-sh-stays-off-windows). A run that passes the probe links every path, and one refused
 # link stays a failure. Never one probe per file. The probe link and its target are absolute paths in the probe folder,
@@ -1113,7 +1207,7 @@ probe_links() {
   [ "$IS_WINDOWS" = 1 ] || return 0
   if [ "${CLAUDE_SETTINGS_FORCE_COPY:-}" = 1 ]; then
     LINKS_OK=0
-    log "CLAUDE_SETTINGS_FORCE_COPY=1, so this run lands copies, as install.ps1 does"
+    log "CLAUDE_SETTINGS_FORCE_COPY=1, so this run lands copies"
     return 0
   fi
   pl_dir="$CLAUDE_DIR/.cs-linkprobe.$$"
@@ -1121,14 +1215,14 @@ probe_links() {
   if mkdir -p "$pl_dir" && : > "$pl_dir/t" && ln -s "$pl_dir/t" "$pl_dir/l" 2>/dev/null; then :
   else
     LINKS_OK=0
-    log "no symlink right here (Developer Mode or an administrator is needed), so this run lands copies, as install.ps1 does"
+    log "no symlink right here (Developer Mode or an administrator is needed), so this run lands copies"
   fi
   rm -rf "$pl_dir"
 }
 
 # land_refresh SRC DEST: DEST is a real folder from an earlier copy run. SRC's files are copied over it, then each path
-# under DEST that SRC lacks is removed (deepest first), so the name is never renamed away. install.ps1 Install-Dir does
-# the same. A failed copy returns 1 and leaves DEST partly refreshed; the next run finishes it.
+# under DEST that SRC lacks is removed (deepest first), so the name is never renamed away.
+# A failed copy returns 1 and leaves DEST partly refreshed; the next run finishes it.
 land_refresh() {
   cp -R "$1/." "$2/" || { log "could not refresh $2; it may be partly refreshed, and the next run finishes it"; return 1; }
   ( cd "$2" && find . -mindepth 1 -depth ) | while IFS= read -r lr_p; do
@@ -1172,7 +1266,7 @@ land_link() {
 }
 
 # land_guard_set_open: a copy run stages the guard set before it lands any hooks/ file, so a guard run sees the old set or the
-# new one, never a mix (decision install-hooks-whole; install.ps1 Install-GuardSet). stage_guard_set, the home the cloud
+# new one, never a mix (decision install-hooks-whole). stage_guard_set, the home the cloud
 # stage uses, writes every stamped guard file and each file hooks/guard-set.txt names into hooks/guard.d/<id>/. Then
 # guard.py lands first: a stamped guard.py loads the set of its own id, so that one landing switches. GUARD_SET=1 says the
 # stage is made. A failed stage removes the folder, lands no guard file (GUARD_STAGE_FAILED), and fails the run.
@@ -1192,7 +1286,7 @@ land_guard_set_open() {
   fi
 }
 
-# land_guard_set_close: removes every hooks/guard.d/<id> but this run's and the previous one's (install.ps1 Remove-StaleSets).
+# land_guard_set_close: removes every hooks/guard.d/<id> but this run's and the previous one's.
 land_guard_set_close() {
   [ "$GUARD_SET" = 1 ] || return 0
   for gs_d in "$DEST_DIR/guard.d"/*; do
@@ -1213,6 +1307,9 @@ land_guard_set_close() {
 # existed. Nothing here prunes by looking at a dangling link: a link or copy is removed only when the
 # manifest recorded it and it still matches its record, so a person's own file or link is never touched.
 # A failed link or copy marks the folder, and nothing under it is removed this run.
+#
+# A file in a subfolder lands too, linked by itself in a real folder under "$DEST_DIR". A link or a file of the
+# person's on the way there is a failed landing. No subfolder is ever removed.
 land_dir() {
   sub="$1"
   DEST_DIR="$CLAUDE_DIR/$sub"
@@ -1223,27 +1320,36 @@ land_dir() {
   [ "$sub" = hooks ] && [ "$LINKS_OK" != 1 ] && land_guard_set_open
   LANDED=""
   # A copy run with a guard set lands guard.py in pass 1 and every other file in pass 2. Every other run has pass 2 only.
+  # Only a file at the top of the folder is a guard file: a file in a subfolder is never guard.py or guard_*.py.
   for ld_pass in 1 2; do
   [ "$ld_pass$GUARD_SET" != 10 ] || continue
-  for f in "$SRC/$sub"/*; do
+  while IFS= read -r rel; do
+    f="$SRC/$sub/$rel"
     [ -f "$f" ] || continue
+    case "$ld_pass$rel" in 1guard.py) ;; 1*) continue ;; 2guard.py) [ "$GUARD_SET" != 1 ] || continue ;; esac
+    if [ "$GUARD_STAGE_FAILED" = 1 ]; then
+      case "$rel" in */*) ;; *) case "$sub/$rel" in hooks/guard.py|hooks/guard_*.py) continue ;; esac ;; esac
+    fi
     # A file git does not list (retired, or ignored) is not landed.
-    fname=${f##*/}
-    case "$ld_pass$fname" in 1guard.py) ;; 1*) continue ;; 2guard.py) [ "$GUARD_SET" != 1 ] || continue ;; esac
-    if [ "$GUARD_STAGE_FAILED" = 1 ]; then case "$sub/$fname" in hooks/guard.py|hooks/guard_*.py) continue ;; esac; fi
-    shipped "$sub/$fname" || continue
+    shipped "$sub/$rel" "$sub" || continue
     # The rm shim is not landed on Windows (decision rm-path-wrapper): the destructive-delete guard holds the line there.
-    [ "$IS_WINDOWS" = 1 ] && [ "$sub/$fname" = bin/rm ] && continue
-    DEST="$DEST_DIR/$fname"
+    [ "$IS_WINDOWS" = 1 ] && [ "$sub/$rel" = bin/rm ] && continue
+    DEST="$DEST_DIR/$rel"
+    if ! nest_open "$sub/$rel" "$sub"; then
+      log "kept $CLAUDE_DIR/$BLOCKED: a link or a file of yours sits where a folder under $sub lands; nothing under $sub is removed this run"
+      land_failed "$sub"; continue
+    fi
+    [ -z "$BLOCKED" ] || rm -f "$CLAUDE_DIR/$BLOCKED"
+    mkdir -p "${DEST%/*}" || { land_failed "$sub"; continue; }
     # A person's own folder at a file name is never replaced or removed. Nothing under this folder is removed this run,
     # but a kept folder is the person's choice, not a failure: the run does not exit 1 for it.
     # (A first local run backs it up below, as it does any file of the person's.)
     if [ -d "$DEST" ] && [ ! -L "$DEST" ] && [ "$FIRST_LOCAL_RUN" != 1 ]; then
-      log "kept $DEST: a folder of yours sits where the file $sub/$fname lands; nothing under $sub is removed this run"
+      log "kept $DEST: a folder of yours sits where the file $sub/$rel lands; nothing under $sub is removed this run"
       FAILED_SUBS="$FAILED_SUBS $sub "; continue
     fi
     if [ -L "$DEST" ] && [ "$(readlink "$DEST")" = "$f" ]; then
-      LANDED="$LANDED $fname"; note_landed "$sub" "$fname" "$f" linked; continue
+      LANDED="$LANDED $rel"; note_landed "$sub" "$rel" "$f" linked; continue
     fi
     # A real file at DEST (not a symlink): on the first local install ever, it is a
     # person's own file, backed up. After that, a real file here is this same
@@ -1252,9 +1358,11 @@ land_dir() {
     ll_bak=""
     [ "$FIRST_LOCAL_RUN" != 1 ] || ll_bak=land_bak_file
     land_link "$f" "$DEST" "$sub" "$ll_bak" || { land_failed "$sub"; continue; }
-    LANDED="$LANDED $fname"
-    note_landed "$sub" "$fname" "$f"
-  done
+    LANDED="$LANDED $rel"
+    note_landed "$sub" "$rel" "$f"
+  done <<EOF
+$(land_files "$sub")
+EOF
   done
   land_guard_set_close
   land_tmp_close
@@ -1376,8 +1484,7 @@ gen_abort() {
 # stage_file SRC DEST: DEST is in the stage, which no reader sees yet, so it is written in place. In guard.py and
 # guard_*.py and the launcher only, the whole placeholder line gets this run's id, so hooks/guard.py can tell a half-installed
 # set from a whole one. No other line is touched.
-# STAMP_PLACEHOLDER is the same literal as $StampPlaceholder in install.ps1 (sh cannot share that code); an
-# optional CR before the line end is kept.
+# An optional CR before the line end is kept.
 stage_file() {
   case "$1" in
     */guard.py|*/guard_*.py|*/"$LAUNCHER_NAME")
@@ -1413,8 +1520,8 @@ stage_guard_set() {
   done
 }
 
-# stage_dir SUB: copy the files git lists directly under "$SRC/$SUB" into the stage and name each for a link.
-# A person's own folder at a file name is never replaced: the run exits 1, as it did before generations.
+# stage_dir SUB: copy the files git lists under "$SRC/$SUB", at any depth, into the stage and name each for a link.
+# A person's own folder at a file name, or link or file at a subfolder name, is never replaced: the run exits 1.
 stage_dir() {
   sd_sub="$1"
   # The live folder must be makeable too: the links go in it.
@@ -1423,20 +1530,27 @@ stage_dir() {
   if [ "$sd_sub" = hooks ] && ! stage_guard_set "$SRC/hooks" "$GEN_STAGE/hooks"; then
     log "could not stage the guard files; the old install stays as it was"; gen_abort; return 1
   fi
-  for f in "$SRC/$sd_sub"/*; do
+  while IFS= read -r rel; do
+    f="$SRC/$sd_sub/$rel"
     [ -f "$f" ] || continue
     # A file git does not list (retired, or ignored) is not landed.
-    fname=${f##*/}
-    shipped "$sd_sub/$fname" || continue
-    if [ -d "$CLAUDE_DIR/$sd_sub/$fname" ] && [ ! -L "$CLAUDE_DIR/$sd_sub/$fname" ]; then
-      log "kept $CLAUDE_DIR/$sd_sub/$fname: a folder of yours sits where the file $sd_sub/$fname lands; nothing under $sd_sub is removed this run"
+    shipped "$sd_sub/$rel" "$sd_sub" || continue
+    if ! nest_open "$sd_sub/$rel" "$sd_sub"; then
+      log "kept $CLAUDE_DIR/$BLOCKED: a link or a file of yours sits where a folder under $sd_sub lands; nothing under $sd_sub is removed this run"
       land_failed "$sd_sub"; continue
     fi
-    if ! stage_file "$f" "$GEN_STAGE/$sd_sub/$fname"; then
+    if [ -d "$CLAUDE_DIR/$sd_sub/$rel" ] && [ ! -L "$CLAUDE_DIR/$sd_sub/$rel" ]; then
+      log "kept $CLAUDE_DIR/$sd_sub/$rel: a folder of yours sits where the file $sd_sub/$rel lands; nothing under $sd_sub is removed this run"
+      land_failed "$sd_sub"; continue
+    fi
+    sd_to="$GEN_STAGE/$sd_sub/$rel"
+    if ! { mkdir -p "${sd_to%/*}" && stage_file "$f" "$sd_to"; }; then
       log "could not copy $f into $GEN_STAGE; the old install stays as it was"; gen_abort; return 1
     fi
-    GEN_LINKS="$GEN_LINKS$sd_sub/$fname$NL"
-  done
+    GEN_LINKS="$GEN_LINKS$sd_sub/$rel$NL"
+  done <<EOF
+$(land_files "$sd_sub")
+EOF
 }
 
 # stage_skills_dir: each shipped skill is copied whole into the stage.
@@ -1508,6 +1622,11 @@ gen_skill_copy() {
 # in place. A link that already has that target stays as it is.
 gen_link() {
   gl_dest="$CLAUDE_DIR/$1"; gl_to="$GEN_CUR/$1"
+  # An own link on the way goes first: mkdir -p would follow it into the generation.
+  if landed_root "$1"; then
+    nest_open "$1" "$LROOT" || return 1
+    [ -z "$BLOCKED" ] || rm -f "$CLAUDE_DIR/$BLOCKED" || return 1
+  fi
   if [ -L "$gl_dest" ] && [ "$(readlink "$gl_dest")" = "$gl_to" ]; then return 0; fi
   mkdir -p "${gl_dest%/*}" || return 1
   gl_had=0
@@ -1709,7 +1828,7 @@ cloud_settings() {
 }
 
 # The set of directories landed above comes from landed-dirs.txt at the repo root, the single
-# source install.ps1 reads too (see the comment there). hooks/guard.py's CONFIG_FROZEN_DIRS is a
+# source. hooks/guard.py's CONFIG_FROZEN_DIRS is a
 # deliberately separate literal; see the comment beside it in hooks/guard.py for why.
 # lint/check_landed_dirs.py checks the two stay in agreement.
 if [ "$CLOUD" = 1 ] && ! mkdir -p "$GEN_STAGE"; then
@@ -1719,6 +1838,7 @@ fi
 while IFS= read -r sub || [ -n "$sub" ]; do
   list_line_clean "$sub"; sub=$LL_OUT
   [ -n "$sub" ] || continue
+  LANDED_DIRS="$LANDED_DIRS$sub$NL"
   if [ "$CLOUD" = 1 ]; then
     [ "$GEN_ABORTED" = 1 ] && continue
     if [ "$sub" = "skills" ]; then stage_skills_dir; else stage_dir "$sub"; fi
@@ -1874,7 +1994,7 @@ PATH_BLOCK=$(printf '%s\n%s' "$PATH_MARK" 'export PATH="$HOME/.claude/bin:$PATH"
 # a Windows run adds ~/.claude/bin there (decision install-sh-stays-off-windows, pick 1). reg.exe runs with
 # MSYS2_ARG_CONV_EXCL='*': without it Git Bash rewrites /v as a path. The value keeps its kind and its other entries
 # byte for byte. Entries are compared raw, with no %VAR% expansion, so an entry spelled through a variable may leave the
-# folder added twice. CLAUDE_SETTINGS_USER_ENV_KEY (HKCU:\... form, as install.ps1 reads it) moves the key, for tests.
+# folder added twice. CLAUDE_SETTINGS_USER_ENV_KEY (HKCU:\... form) moves the key, for tests.
 # The bin dir is added only when the value was read: a read that failed for any reason but "no such value" writes
 # nothing, so a person's PATH is never replaced by one entry. A --cloud run never calls it: a cloud copy writes no user PATH.
 win_user_path() {
@@ -1909,7 +2029,7 @@ EOF
   case "$wu_cur" in *\?*) wu_odd="?" ;; esac
   [ -z "$wu_odd" ] || { log "Path under $wu_key has characters reg.exe may have changed on reading; left as it is, so $wu_bin is not on your user PATH"; return 0; }
   # Compared folded to lower case, with / read as \ and trailing backslashes dropped: Windows paths do not differ by
-  # case or slash, and install.ps1's Join-BinPath folds case and drops a trailing \ the same way.
+  # case or slash.
   wu_want=$(printf '%s' "$wu_bin" | tr 'A-Z/' 'a-z\\')
   while :; do case "$wu_want" in *\\) wu_want=${wu_want%\\} ;; *) break ;; esac; done
   wu_rest=$(printf '%s' "$wu_cur" | tr 'A-Z/' 'a-z\\')

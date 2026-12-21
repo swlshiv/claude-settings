@@ -1,0 +1,1 @@
+- session-id-malformed-cloud: `own_body_id` in `hooks/own_session.py` falls through to the desktop host id when the cloud id has another shape, but decision `lease` says a malformed cloud value gives no id and never falls through. Decision `pr-create-session-link`. Seen: 2026-12-13 x1

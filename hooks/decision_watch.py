@@ -839,6 +839,72 @@ def with_durations(verdict, matched=""):
     return "%s %s" % (timing, matched) if matched else timing
 
 
+def judge_outcome(verdict, error):
+    """The one outcome word of a judge call: `verdict` when it answered, `timeout` when it ran out of time, else `error`. The
+    judge-call line (log_judge_call) and the failure alert (note_judge_failure) both read it here."""
+    return "verdict" if verdict is not None else "timeout" if error == MODEL_TIMEOUT_ERROR else "error"
+
+
+JUDGE_FAILURES = []  # [(judge name, outcome, cause)] of this process's failed judge calls, in call order. No file, no log: it lives as long as the hook
+JUDGE_ALERT_HEAD = "Judge call failed"  # the lead of the shared alert; every judge hook shows it through with_judge_alert
+
+
+def note_judge_failure(row, outcome, cause=None):
+    """Record one failed judge call of this process: `row` is the judge's name (its row of the model table), `outcome` the word
+    judge_outcome gives (`timeout` or `error`), `cause` the call's error text for an `error` (the CLI's own reason, scrubbed by
+    _run_model). The alert (judge_alert) reads the record. A call that answered records nothing."""
+    if outcome == "verdict":
+        return
+    cause = " ".join(cause.split()) if outcome == "error" and cause else ""
+    if (row, outcome, cause) not in JUDGE_FAILURES:
+        JUDGE_FAILURES.append((row, outcome, cause))
+
+
+def judge_alert():
+    """The alert text for this process's failed judge calls, or '' when none failed. One text for every judge: no hook words its own.
+    Each failure reads `<judge> <outcome>`, then its cause in brackets when it has one."""
+    if not JUDGE_FAILURES:
+        return ""
+    return "%s: %s. A judge timeout or error is no pass: the check it stands for did not run." % (
+        JUDGE_ALERT_HEAD, "; ".join("%s %s%s" % (row, outcome, " (%s)" % cause if cause else "")
+                                    for row, outcome, cause in JUDGE_FAILURES))
+
+
+def with_judge_alert(out):
+    """`out`, the hook's one stdout object (a dict, or None for a hook that has nothing else to print), with the alert in its
+    `systemMessage`, after any message it already holds. With no failed call it returns `out` as it came. The one merge every
+    judge hook's final output goes through."""
+    alert = judge_alert()
+    if not alert:
+        return out
+    out = dict(out or {})
+    out["systemMessage"] = " ".join(filter(None, [out.get("systemMessage"), alert]))
+    return out
+
+
+def emit_judge_alert(out=None):
+    """Print `out` with the alert (with_judge_alert) as one JSON line, when there is anything to print. For a hook whose output
+    object is not built elsewhere: a fail-open path passes no `out` and prints the alert alone."""
+    out = with_judge_alert(out)
+    if out:
+        print(json.dumps(out))
+
+
+IN_FLIGHT = []  # [(row, model, timeout, log_as)] of this process's judge calls that started and have not returned
+
+
+def judge_gave_up():
+    """A caller stopped waiting for its judge call (a thread join that ran out). Each call still in flight counts as a timeout, the
+    code `_run_model`'s own timeout gives: it is recorded for the alert and writes its judge-call line. The call's late return, if
+    the process lives to see it, adds nothing."""
+    for call in list(IN_FLIGHT):
+        IN_FLIGHT.remove(call)
+        row, model, timeout, log_as = call
+        note_judge_failure(row, judge_outcome(None, MODEL_TIMEOUT_ERROR))
+        if log_as is not None:
+            log_judge_call(log_as, None, MODEL_TIMEOUT_ERROR, timeout, model)
+
+
 def log_judge_call(log_as, verdict, error, timeout, model):
     """Append one guard.log line for one judge call: tool and session from `log_as` (label, session id), decision `noted`, rule
     `judge-call`, and a matched field of the verdict's durations (with_durations) then `limit=<s> outcome=<verdict|timeout|error>
@@ -848,7 +914,7 @@ def log_judge_call(log_as, verdict, error, timeout, model):
     is dropped, never raised: it must not turn a verdict into a failure."""
     try:
         label, session = log_as
-        outcome = "verdict" if verdict is not None else "timeout" if error == MODEL_TIMEOUT_ERROR else "error"
+        outcome = judge_outcome(verdict, error)
         import guard_core
         line = guard_core.log_line(label, "noted", JUDGE_CALL_RULE,
                                    with_durations(verdict, "limit=%g outcome=%s model=%s" % (timeout, outcome, model)), session)
@@ -886,13 +952,43 @@ def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE,
     `log_as` is (label, session id) for a judge hook's call: the call then writes its line (log_judge_call) on every path
     where _run_model returns. An exception that escapes _run_model propagates, and no line is written.
     """
-    row_model, row_effort = judge_row(row or DECISION_WATCH_ROW)
+    row = row or DECISION_WATCH_ROW
+    row_model, row_effort = judge_row(row)
     model = row_model if model is None else model
     effort = row_effort if effort is _FROM_ROW else effort
-    verdict, error = _run_model(prompt, model, timeout, shape, effort)
+    call = (row, model, timeout, log_as)
+    IN_FLIGHT.append(call)
+    try:
+        verdict, error = _run_model(prompt, model, timeout, shape, effort)
+    finally:
+        given_up = call not in IN_FLIGHT  # judge_gave_up already counted this call
+        if not given_up:
+            IN_FLIGHT.remove(call)
+    if given_up:
+        return verdict, error
+    note_judge_failure(row, judge_outcome(verdict, error), error)
     if log_as is not None:
         log_judge_call(log_as, verdict, error, timeout, model)
     return verdict, error
+
+
+def _envelope_cause(stdout, scrub, only_errors):
+    """The cause text of the CLI's stdout envelope: `API <status>: <result>`, one line, scrubbed. `claude -p` prints the
+    cause of a failed call there, with nothing on stderr. '' when stdout is no JSON object, has no result text, or (`only_errors`)
+    is no error envelope: a reply's own words never stand as a cause."""
+    try:
+        envelope = json.loads(stdout)
+    except Exception:
+        return ""
+    if not isinstance(envelope, dict) or (only_errors and envelope.get("is_error") is not True):
+        return ""
+    result = envelope.get("result")
+    if not isinstance(result, str) or not result.strip():
+        return ""
+    status = envelope.get("api_error_status")
+    named = str(status) in result  # the CLI's own text already names the status
+    head = "API %s: " % status if isinstance(status, int) and not isinstance(status, bool) and not named else ""
+    return scrub(head + " ".join(result.split()))
 
 
 def _run_model(prompt, model, timeout, shape, effort):
@@ -946,6 +1042,7 @@ def _run_attempt(prompt, model, timeout, shape, effort, keys, key):
             ],
             input=prompt.encode("utf-8", "replace"), capture_output=True,  # bytes: text mode turns LF into CRLF on Windows
             timeout=timeout, cwd=root, env=env,
+            **({"tree": True} if _nowindow is not subprocess else {}),  # a timed-out judge's whole child tree ends, so the hook can print the alert
         )
     except subprocess.TimeoutExpired:
         return None, MODEL_TIMEOUT_ERROR, False  # fixed text: never put str(exc) in the report
@@ -962,8 +1059,12 @@ def _run_attempt(prompt, model, timeout, shape, effort, keys, key):
     if run.returncode != 0:
         # The scrub runs before the 200-character cut, so a key that straddles the cut leaves no first characters.
         # The stdout `result` joins the error text: a run can exit 1 with an empty stderr and give its reason only there.
-        reason = " ".join(part for part in (stderr, _failure_reason(stdout)) if part)
+        # `_envelope_cause` names the API status before the result text, so the alert says "API 400: ..." and not only the CLI's words.
+        reason = " ".join(part for part in (stderr, _envelope_cause(stdout, scrub, only_errors=True)) if part)
         return None, "model exited %s: %s" % (run.returncode, scrub(reason)[:200]), _is_failover_error(run.returncode, stdout, stderr)
+    cause = _envelope_cause(stdout, scrub, only_errors=True)
+    if cause:  # an error envelope at exit 0 is a failed call: its result text is no verdict
+        return None, "model reported an error: %s" % cause, False
     try:
         envelope = json.loads(stdout)
     except Exception:
@@ -1471,6 +1572,7 @@ def _split_key(args):
 
 def main():
     guard._force_utf8_streams()
+    del JUDGE_FAILURES[:]  # a run's alert names only its own judge calls, though main may run more than once in a process
     try:
         hook = json.load(sys.stdin)
     except Exception:
@@ -1506,13 +1608,14 @@ def main():
 
     notices = config_notices(hook)
     joined = " ".join(m for m in (message, _report_text(notices)) if m)
+    out = None
     if joined:
         out = {"systemMessage": joined}
         if model_call is not invoke_model:
             # A split caller (a mod) shows the verdict and each notice apart (decision
             # decision-watch-mod-limits). The default output keeps the one Stop-hook field only.
             out.update(verdict=message, notices=[n + TAIL for n in notices])
-        print(json.dumps(out))
+    emit_judge_alert(out)
     sys.exit(0)
 
 

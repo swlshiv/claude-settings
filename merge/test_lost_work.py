@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixture suite for the lost-work rows of `merge --reviewed` (merge/merge.py reviewed_lines and reviewed_block) and for the ledger of
+"""Fixture suite for the lost-work rows of `merge --reviewed` (reviewed_lines and reviewed_block in merge/merge_lost_work.py, reached as merge.<name>) and for the ledger of
 `merge --reviewed --live FILE --ledger` (reviewed_ledger). One row for each open lane pull request in a state where work could be lost, and one
 row for each pushed branch with no pull request (state f).
 
@@ -65,7 +65,7 @@ from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import merge  # noqa: E402  merge/merge.py, the review read under test
+import merge  # noqa: E402  merge/merge.py; the lost-work names it binds live in merge/merge_lost_work.py
 import test_merge as tm  # noqa: E402  PullsHost, batch_pull, batch_run, review_comment, lint_of: the one home, imported not copied
 import git_reads  # noqa: E402  hooks/git_reads.py, on sys.path since merge.py loads: the one home of the shallow probe (is_shallow)
 import lease  # noqa: E402  hooks/lease.py, on sys.path since merge.py loads: the lease tool's REF_PREFIX, the one home of the lease ref name

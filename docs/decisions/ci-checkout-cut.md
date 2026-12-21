@@ -17,11 +17,11 @@ These read history, so they stay at `fetch-depth: 0`, each with its reader named
 - `scope`: `ci-scope.sh` runs `git merge-base --is-ancestor` and `git diff` over the push base, the PR head and the last green head (lines 44-45 and 293 of the script). `green-head.sh` only calls `gh api` and reads no history.
 - `checks-2`: `lint/test_stale_cites.py` reads evidence commits of the checkout with `git cat-file` and `git show` (`known_commit`, and its rows at lines 2849-2851 and 2879-2882), and skips each row on a shallow clone.
 - `checks`: the base..HEAD range, and the roadmap and stable refs.
-- `checks-3`: `find_time_pinned.py` reads `origin/$BASE_REF`.
+- `checks-3`: `find_time_pinned.py` reads `origin/$BASE_REF`, and `lint/test_scope_differential.py` exports the base commit and reads the commit messages since it.
 - `checks-debt-retire`: `git archive` and `check_debt_retire.py` read `origin/$BASE_REF` and the PR head.
 - `mutation-report`: the action diffs the PR base.
 - `stable.yml` move job: `actions/stable-mover/run.sh` tests ancestry between the head, stable and main.
-- `lane-touched-tests.yml` keeps its own depth 50.
+- `lane-touched-tests.yml` keeps its own depth 50. Its `run` job fetches the history only when its file list holds `lint/test_scope_differential.py`, which refuses a shallow checkout.
 
 ## What was cut
 

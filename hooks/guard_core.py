@@ -2255,7 +2255,7 @@ _log_session = SESSION_LOG_PLACEHOLDER
 def session_log_field(value) -> str:
     """Return the guard.log session column: the id without control characters, cut at 64, else "-".
 
-    A guard.log line ends in this field. It reads the hook input's id only, never the environment
+    A guard.log line carries it sixth, and an agent's call adds the agent's id after it. It reads the hook input's id only, never the environment
     (an environment id can belong to a parent session), so it is not session_id_of. It never raises.
     """
     try:
@@ -2324,15 +2324,16 @@ LOG_LOCK_WAIT = 2.0  # seconds; then the line is written unlocked, never dropped
 LOG_LOCK_OFFSET = 1 << 40  # a byte past any log data, so a reader never meets the lock
 
 
-def _log_lock(handle) -> bool:
-    """Take a short exclusive lock on the open log. False if it cannot: the caller writes anyway.
+def _log_lock(handle, wait=None) -> bool:
+    """Take a short exclusive lock on the open log. False if it cannot: the caller writes anyway. `wait` is how many seconds
+    to try, LOG_LOCK_WAIT when None; hooks/guard_inject.py passes its own to lock a file of its own.
 
     Two processes appending to one file can lose lines on Windows, where an append seeks and then
     writes. The lock makes each line land whole. Stdlib only: msvcrt on Windows, fcntl elsewhere.
     """
     try:
         fd = handle.fileno()
-        deadline = time.monotonic() + LOG_LOCK_WAIT
+        deadline = time.monotonic() + (LOG_LOCK_WAIT if wait is None else wait)
         while True:
             try:
                 if os.name == "nt":
@@ -2408,6 +2409,13 @@ _service_lifts: list = []  # the names an in service grant lifted in this call (
 # the call. A hook prints one JSON object: guard_handoff.audit_flag_clear_after_allow prints the lines on the allow path, and
 # a lift in refuse() carries them in its own line. A refusal drops them.
 CALL_CONTEXT: list = []
+# The filled tool input of the call judged, at most one (guard_agent_spawn.spawn_fill). It goes out as `updatedInput`, with no
+# permissionDecision, in the same object as CALL_CONTEXT: on the allow path and on a lift. A refusal or an ask drops it.
+# On the allow path guard_inject.inject puts the prior-work block on its prompt.
+CALL_REWRITE: list = []
+# The --prior-work run that backed this call's Prior work line (a search_claims.Search), left by guard_merge._run_gap for
+# guard_inject. At most one item.
+CALL_BACKING_RUN: list = []
 
 
 def lift_notice() -> str:
@@ -2426,8 +2434,19 @@ def lift_notice() -> str:
 COMPLY_TAIL = "If this refusal looks wrong for your task, comply anyway and say so in your report."
 
 
+def with_judge_alert(out):
+    """`out`, a hook's one stdout object, with the shared judge failure alert in its systemMessage when a judge call of this process
+    failed (decision_watch.with_judge_alert, the one home). decision_watch is read only when it is already loaded: a hook that made
+    no judge call pays no import, and a hook that made one has loaded it. Any failure here returns `out` as it came."""
+    try:
+        home = sys.modules.get("decision_watch")
+        return home.with_judge_alert(out) if home else out
+    except Exception:
+        return out
+
+
 def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn_role=None, on_lift=None,
-           continue_on_lift: bool = False, spawn_model=None):
+           continue_on_lift: bool = False, spawn_model=None, context: str = ""):
     """Print a deny (an ask only for the agent-model cap write) and exit, unless an owner override lifts it (decision
     owner-override). A lifted act prints one context line and no decision, so the normal permission flow runs. The
     veto runs before the override is taken, so a call that also holds a never-lifted act spends no override.
@@ -2437,6 +2456,7 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
     on_lift, when set, runs once when an override lifts the act, so a rule may keep state only for an act that lands.
     continue_on_lift makes a lifted act return True instead of exiting, so the caller can judge the next rule of a
     group (the lane start's rules); any other outcome exits as before.
+    context is the caller's own additionalContext line: it rides the deny, or the lift line. It never changes the decision.
     A reason that ends with COMPLY_TAIL has it read last, after the override line."""
     vetoed = _vetoed()
     if not vetoed:
@@ -2460,9 +2480,10 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
                     return True  # a later refusal of this call carries the notice, so stdout holds one object
                 # Claude never sees the stderr of a hook that exits 0, so the lift goes on stdout as one context line with
                 # no permissionDecision. Compact separators keep it short; it grows by one rule name for each rule lifted in the call.
-                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                                         "additionalContext": " ".join([lift_notice()] + CALL_CONTEXT)}},
-                                 separators=(",", ":")))
+                block = {"hookEventName": "PreToolUse", "additionalContext": " ".join([lift_notice()] + CALL_CONTEXT) + ("\n" + context if context else "")}
+                if CALL_REWRITE:
+                    block["updatedInput"] = CALL_REWRITE[0]
+                print(json.dumps(with_judge_alert({"hookSpecificOutput": block}), separators=(",", ":")))
                 sys.exit(0)
     record(tool, decision, rule, matched)
     # A reason that ends with COMPLY_TAIL keeps it last: the notice and the override line go before it.
@@ -2479,13 +2500,10 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
         pass
     if comply:
         reason = reason.rstrip() + " " + comply
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": decision,
-            "permissionDecisionReason": rule + ": " + reason,
-        }
-    }))
+    out = {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": rule + ": " + reason}
+    if context:
+        out["additionalContext"] = context
+    print(json.dumps(with_judge_alert({"hookSpecificOutput": out})))
     sys.exit(0)
 
 
@@ -2532,9 +2550,12 @@ DESIGNER_ROLE = "designer"
 REFUTER_ROLE = "refuter"
 # The spawn roles that make nothing, so a spawn of one names no prior work (rule spawn-searches-existing-builds, owner
 # 22:29 CST Dec 5 2026: every spawn gets the check unless it is named here; first ruled 21:54 CST, page item 921 pick a).
-# A docs reader (claude-code-guide) and a web reader (web-fetch) make nothing either.
+# A docs reader (claude-code-guide) and a web reader (web-fetch) make nothing either. Notes, debts, decisions and steps
+# get no write-time gate, and a record-writer writes the first three (owner, 08:54 CST Dec 17 2026, decision check-before-add
+# rulings 15:03 Dec 2 and 18:16 Dec 5). Its write tools refuse it a new capability file (owner, 19:25 CST Dec 19 2026,
+# decision spawn-searches-existing-builds).
 # Lowercase, since the guard matches the role without case. A fix check is a reviewer spawn. The one home of the list.
-PRIOR_WORK_EXEMPT_ROLES = ("reviewer", "explore", REFUTER_ROLE, "design-reviewer", "claude-code-guide", "web-fetch")
+PRIOR_WORK_EXEMPT_ROLES = ("reviewer", "explore", REFUTER_ROLE, "design-reviewer", "claude-code-guide", "web-fetch", "record-writer")
 
 
 def agent_role(payload) -> str:

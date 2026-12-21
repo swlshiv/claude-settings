@@ -31,7 +31,7 @@ After a review, the batch runner still does three things by hand:
 ## Decisions
 
 - `scan_ci_wait` (hooks/stall_watch.py) opens no fallback check-in for a ready mark the merge tool makes. Item 1 covers that run. A `gh pr ready` that a session runs itself still opens one.
-- `draft_step` (merge/merge.py) reads no review log. So a ready mark the tool makes checks no review. This plan adds no guard. Debt `pr-ready-unguarded` (nothing guards a ready mark) holds the gap. The build adds this line to it.
+- `draft_step` (merge/merge_ready_pass.py) reads no review log. So a ready mark the tool makes checks no review. This plan adds no guard. Debt `pr-ready-unguarded` (nothing guards a ready mark) holds the gap. The build adds this line to it.
 - Debt `lane-ready-mark-mcp-cloud` is rewritten, not retired. Its local route is fixed. Its cloud route stays.
 
 ## Records to rewrite with the build

@@ -1,0 +1,1 @@
+- sibling-pick-word-zero-units: In `consult_problem` of `lint/report_guard.py`, when one question of an item holds the pick word and another holds numbered options without one, no unit is judged and the item passes. Seen: 2026-12-19 x1

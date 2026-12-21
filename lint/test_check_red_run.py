@@ -864,6 +864,72 @@ class CiPendingCase(Fixture):
                     extra=("This reverts commit %s." % self.base_sha,))
         self.assertClean()
 
+    def test_reverted_pending_commit_is_not_judged(self):
+        """A ci-pending test commit that a plain `git revert` undoes, with no ci line, is no gap: the pair nets to nothing, so
+        `--base` exits 0. The control is test_pending_commit_with_no_later_ci_line_is_flagged. The nearest case,
+        test_pending_revert_is_not_judged, puts the pending line on the revert commit itself, so it does not show this."""
+        sha, _rel = self.pending_commit()
+        self.git("revert", "--no-edit", sha)
+        self.assertClean()
+
+    def test_pending_commit_reverted_on_a_branch_is_not_judged_at_a_merge_where_main_changes_its_file(self):
+        """A ci-pending test commit on a branch, then a plain revert of it, while main changes the same test file. HEAD is the
+        merge of the two, as CI checks out. The branch's side adds nothing to that file, so the pending commit is not judged
+        and `--base` exits 0. The control is test_reverted_pending_commit_is_not_judged, which has no merge and no main change."""
+        rel = self.new_test_path()
+        self.base({rel: TEST_TEXT})
+        self.git("checkout", "-q", "-b", "pr")
+        sha = self.commit("add an assert", {rel: TEST_TEXT + "    assert widget() == 2\n"}, red="Red-run: ci-pending: " + rel)
+        self.git("revert", "--no-edit", sha)
+        self.git("checkout", "-q", "main")
+        main_sha = self.commit("add an assert from main", {rel: TEST_TEXT + "    assert widget() == 3\n"}, red=GOOD)
+        self.merge("pr")  # HEAD holds main's change to the file; the branch's side is the same as the base on it
+        rc, out = self.lint(["--base", main_sha])  # CI passes main's tip as --base, which is newer than the fixture base
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("Traceback", out, out)
+
+    def assertPendingJudged(self, sha, rc, out):
+        """The pending commit sha is still judged: the check exits 1 and names it as pending by its short sha."""
+        self.assertEqual(rc, 1, "the pending commit is not judged, want exit 1:\n" + out)
+        self.assertIn(self.PENDING_FAIL, out, out)
+        self.assertIn(sha[:7], out, out)
+
+    def test_revert_of_the_revert_restoring_the_tests_keeps_the_pending_commit_judged(self):
+        """A ci-pending test commit, a plain revert of it, then a revert of that revert, which brings the test file back. The
+        file at head is the pending commit's own, so the pending commit is still judged."""
+        sha, _rel = self.pending_commit()
+        self.git("revert", "--no-edit", sha)
+        self.git("revert", "--no-edit", "HEAD")
+        rc, out = self.lint()
+        self.assertPendingJudged(sha, rc, out)
+
+    def test_partial_revert_naming_the_original_keeps_the_pending_commit_judged(self):
+        """A ci-pending test commit, then a commit that removes one of its lines and carries a revert line naming it. The file
+        at head differs from the parent's, so the pending commit is still judged."""
+        sha, rel = self.pending_commit()
+        self.commit("Partially revert add widget tests", {rel: "def test_widget():\n"},
+                    extra=("This reverts commit %s." % sha,))
+        rc, out = self.lint()
+        self.assertPendingJudged(sha, rc, out)
+
+    def test_hand_written_revert_line_on_a_commit_that_removes_nothing_keeps_the_pending_commit_judged(self):
+        """A ci-pending test commit, then a commit with no file change that carries a hand-written revert line naming it. The
+        commit removes nothing, so the pending commit is still judged."""
+        sha, _rel = self.pending_commit()
+        self.commit("Note the revert", {}, extra=("This reverts commit %s." % sha,))
+        rc, out = self.lint()
+        self.assertPendingJudged(sha, rc, out)
+
+    def test_pending_commit_that_only_removes_test_lines_is_judged_past_a_forged_revert_line(self):
+        """A ci-pending commit that only removes a test line, with the removal still in effect at head, then a later commit
+        whose revert line names it. The file at head differs from the parent's, so the pending commit is still judged."""
+        rel = self.new_test_path()
+        self.base({rel: TEST_TEXT})
+        sha = self.commit("remove the assert", {rel: "def test_widget():\n"}, red="Red-run: ci-pending: " + rel)
+        self.commit("Note the revert", {}, extra=("This reverts commit %s." % sha,))
+        rc, out = self.lint()
+        self.assertPendingJudged(sha, rc, out)
+
     def test_pending_line_beside_a_real_red_is_not_pending(self):
         """A commit with a real red run and a ci-pending line has run its tests, so nothing is pending and the check is clean."""
         self.base()
@@ -889,6 +955,113 @@ class CiPendingCase(Fixture):
         sha = self.commit("add widget tests", {rel: TEST_TEXT}, red="Red-run: ci-pending: " + rel)
         self.ci_line("4321", 3, sha[:7])
         self.assertClean()
+
+
+class CaseFixCase(Fixture):
+    """Cases for the Case-fix line: a later commit of the range corrects an earlier commit's wrong `Case: extended` cite.
+    The line is `Case-fix: <sha> extended <path>::<case>`. <sha> names the earlier commit, 7 or more hex digits, and the
+    case must be in that commit's parent tree. A valid correction clears that commit's FAIL and no other. A correction that
+    names a case the parent lacks, a commit outside the range, no commit at all, or a commit whose cite is right, stays a
+    FAIL that names the correction's own commit. The control for each is test_extended_case_that_is_missing_is_flagged,
+    where the same wrong cite with no correction is a FAIL."""
+
+    PARENT = "lint/test_widgets_base.py"   # the parent tree's test file: it holds test_widget and no other case
+    WRONG = PARENT + "::test_gone"         # a cite of a case the parent lacks
+
+    def wrong_commit(self):
+        """A parent tree that holds test_widget, then a test commit that cites WRONG, which the parent lacks. Returns its sha."""
+        self.base({self.PARENT: TEST_TEXT})
+        self.assertNotIn("def test_gone", self.git("show", self.base_sha + ":" + self.PARENT), "scope: the parent lacks the cited case")
+        return self.commit("add widget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD, case="Case: extended " + self.WRONG)
+
+    def correction(self, named, cite):
+        """A later commit with no files, whose Case-fix line names the commit `named` and `cite`. Returns its own sha."""
+        return self.commit("correct the case line", {}, extra=("Case-fix: %s extended %s" % (named[:7], cite),))
+
+    def run_check(self):
+        rc, out = self.lint()
+        self.assertNotIn("Traceback", out, out)
+        return rc, out
+
+    @staticmethod
+    def names(out, sha):
+        """True when a FAIL line of the check's output names the commit `sha` by its short sha."""
+        return any("FAIL" in line and sha[:7] in line for line in out.splitlines())
+
+    def test_case_fix_on_a_later_commit_clears_its_wrong_cite(self):
+        wrong = self.wrong_commit()
+        self.correction(wrong, self.PARENT + "::test_widget")
+        rc, out = self.run_check()
+        self.assertFalse(self.names(out, wrong), "a later Case-fix line that names a case the parent holds left the wrong cite a FAIL:\n" + out)
+        self.assertEqual(rc, 0, "a valid correction left the check at exit 1:\n" + out)
+
+    def test_case_fix_naming_a_case_the_parent_lacks_is_flagged(self):
+        wrong = self.wrong_commit()
+        fix = self.correction(wrong, self.WRONG)
+        rc, out = self.run_check()
+        self.assertTrue(self.names(out, fix), "no FAIL line names the correction %s, which names a case the parent lacks:\n%s" % (fix[:7], out))
+        self.assertEqual(rc, 1, "a correction that names a case the parent lacks passed:\n" + out)
+
+    def test_case_fix_naming_the_base_commit_is_flagged(self):
+        """The base commit is no commit of the range: a correction that names it is a FAIL of its own."""
+        self.wrong_commit()
+        fix = self.correction(self.base_sha, self.PARENT + "::test_widget")
+        rc, out = self.run_check()
+        self.assertTrue(self.names(out, fix), "no FAIL line names the correction %s, which names the base commit:\n%s" % (fix[:7], out))
+        self.assertEqual(rc, 1, "a correction that names a commit outside the range passed:\n" + out)
+
+    def test_case_fix_naming_no_commit_is_flagged(self):
+        """A sha no commit holds is a FAIL of the correction's own commit, not a read that cannot run (exit 2)."""
+        self.wrong_commit()
+        fix = self.correction("0123456789abcdef0123456789abcdef01234567", self.PARENT + "::test_widget")
+        rc, out = self.run_check()
+        self.assertTrue(self.names(out, fix), "no FAIL line names the correction %s, which names no commit:\n%s" % (fix[:7], out))
+        self.assertEqual(rc, 1, "a correction that names no commit passed or stopped as unknown:\n" + out)
+
+    def test_case_fix_that_corrects_nothing_is_flagged(self):
+        """The commit a correction names cites a case its parent holds, so there is no wrong cite for it to correct."""
+        self.base({self.PARENT: TEST_TEXT})
+        right = self.commit("add widget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD,
+                            case="Case: extended " + self.PARENT + "::test_widget")
+        fix = self.correction(right, self.PARENT + "::test_widget")
+        rc, out = self.run_check()
+        self.assertTrue(self.names(out, fix), "no FAIL line names the correction %s, which corrects a cite that was right:\n%s" % (fix[:7], out))
+        self.assertEqual(rc, 1, "a correction of a right cite passed:\n" + out)
+
+    def test_case_fix_clears_only_the_commit_it_names(self):
+        """Two wrong commits. A correction of the first clears the first's FAIL and leaves the second's FAIL. The control
+        for the second is the same cite with no correction, which is a FAIL."""
+        self.base({self.PARENT: TEST_TEXT})
+        first = self.commit("add widget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD, case="Case: extended " + self.WRONG)
+        second = self.commit("add gadget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD,
+                             case="Case: extended " + self.PARENT + "::test_gone_too")
+        self.correction(first, self.PARENT + "::test_widget")
+        rc, out = self.run_check()
+        self.assertFalse(self.names(out, first), "the correction of the first commit left the first commit's FAIL:\n" + out)
+        self.assertTrue(self.names(out, second), "the correction of the first commit cleared the second commit's FAIL:\n" + out)
+        self.assertEqual(rc, 1, "the second commit's FAIL must keep exit 1:\n" + out)
+
+    def test_case_fix_clears_one_wrong_cite_of_its_commit_not_every_one(self):
+        """One commit with two wrong cites and a correction of one of them. The commit's FAILs stay: one correction
+        does not clear both wrong cites."""
+        self.base({self.PARENT: TEST_TEXT})
+        wrong = self.commit("add widget and gadget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD,
+                            case="Case: extended " + self.WRONG, extra=("Case: extended " + self.PARENT + "::test_gone_too",))
+        self.correction(wrong, self.PARENT + "::test_widget")
+        rc, out = self.run_check()
+        self.assertTrue(self.names(out, wrong), "one correction cleared every wrong cite of the commit, not one:\n" + out)
+        self.assertEqual(rc, 1, "a commit with two wrong cites and one correction passed:\n" + out)
+
+    def test_case_fix_naming_a_case_in_another_file_clears_nothing(self):
+        """A wrong cite in one test file, and a correction that names a case the parent holds in another file. The
+        correction is not the cite's file, so the cite stays a FAIL on its commit."""
+        other = "lib/test_widgets_other.py"
+        self.base({self.PARENT: TEST_TEXT, other: TEST_TEXT})
+        wrong = self.commit("add widget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD, case="Case: extended " + self.WRONG)
+        self.correction(wrong, other + "::test_widget")
+        rc, out = self.run_check()
+        self.assertTrue(self.names(out, wrong), "a correction that names a case in another file cleared the wrong cite in %s:\n%s" % (self.PARENT, out))
+        self.assertEqual(rc, 1, "a correction in another file passed over the wrong cite:\n" + out)
 
 
 class VerifiedCase(Fixture):

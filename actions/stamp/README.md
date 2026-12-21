@@ -305,7 +305,7 @@ meets each item below. What the tool does when it runs is written in `confirm` i
    `merge <pr> --ready`, or `--confirm` on a draft.
    The clash compares the PR's head with every other open PR on its base. It counts a clash only with a PR that is not a draft.
    A draft is read by its changed files alone, with no merge-tree. A file it shares with the head is a report line: `#N shares files: a, b`.
-   One switch sets that: `PRE_READY_CLASH_SCOPE` in `merge/merge.py`.
+   One switch sets that: `PRE_READY_CLASH_SCOPE` in `merge/merge_ready_pass.py`.
    The pre-ready run covers the declared steps, the debt-close lint and the open-PR clash. The project-ops scaffold suite lives in the `checks-2` job and is a
    declared step: `checks-2:project-ops skill scaffold suite`. A job's steps are read from that job's own ci-job lines. The state of the run is fail over unknown over pass.
    It reads the list through the merge tool's own host,

@@ -14,6 +14,7 @@ import calendar
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -129,7 +130,8 @@ def lists_all(app):
 # --- the gh shim ---
 
 def apps_dir():
-    return os.environ.get(APPS_ENV) or os.path.join(os.path.expanduser("~"), ".config", "claude-gh-apps")
+    # HOME first, as bin/gh reads it: on Windows expanduser reads USERPROFILE, which can name another folder than the shell's HOME
+    return os.environ.get(APPS_ENV) or os.path.join(os.environ.get("HOME") or os.path.expanduser("~"), ".config", "claude-gh-apps")
 
 
 def pick_app(apps, repo):
@@ -294,6 +296,13 @@ def app_read_repo(args, cwd):
 
 
 def run_as_owner(real, args):
+    """Runs the real gh as the caller's own call and never returns. On POSIX it replaces this process (os.execv), so a caller that kills the shim at a
+    timeout kills the gh itself, and no gh is left to send a write. Windows has no exec that waits: os.execv there returns before the child ends. So on
+    Windows the real gh runs as a child that shares this console and pipes, and this process exits with its code. A kill of the shim there can leave
+    that gh running (decision gh-api-budget)."""
+    if os.name == "nt":
+        # nowindow: the child is the caller's own gh and needs the caller's console and stdin as they are; the wrapper's no-window flag and empty stdin would break it
+        sys.exit(subprocess.call([real, *args]))
     os.execv(real, [real, *args])
 
 

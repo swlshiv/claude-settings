@@ -20,8 +20,8 @@ REPO = tm.REPO_ROOT
 RECORD_FOLDER = layout.layout()["kinds"]["decisions"]["path"].strip("/").split("/")
 RECORD_NAME = hook_guard.ROLE_TABLE_FILE
 ROUND_HEADER = "| Role | Round | Model | Effort |"
-ROUND_TWO_ROW = "| reviewer | 2 | sonnet | high |"
-ROUND_TWO_MARK = "| reviewer | 2 | haiku | high |"  # the shipped record names sonnet, so a read that gives haiku came from the temp checkout
+MARK_ROLE, MARK_ROUND = "reviewer", "2"  # the round row a temp checkout marks; its effort is read from the shipped record
+MARK_MODEL = "haiku"  # the shipped record names sonnet, so a read that gives haiku came from the temp checkout
 POLICY_HEADER = "| Rounds owed after a pass | Last round | Net value owed after a failed last round |"
 POLICY_SEPARATOR = "|---|---|---|"
 COLUMN = {"owed": 0, "last": 1, "net": 2}  # the index of each cell of the review row
@@ -95,10 +95,24 @@ def with_policy(text, rows):
     return "\n".join(lines)
 
 
+def round_row_line(text, role, rnd):
+    """The line of the round row of `role` at round `rnd` in the record `text`, or None when no line of it is that row."""
+    for line in text.split("\n"):
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if line.strip().startswith("|") and cells[:2] == [role, rnd]:
+            return line.strip()
+    return None
+
+
 def checkout(rows=SHIPPED_ROWS):
     """A temp checkout whose record is the shipped record, its round-two row marked and its review row table set to `rows`.
     -> the checkout's root, in this run's folder."""
-    text = with_policy(shipped_text().replace(ROUND_TWO_ROW, ROUND_TWO_MARK), rows)
+    text = shipped_text()
+    row = round_row_line(text, MARK_ROLE, MARK_ROUND)
+    assert row is not None, f"{RECORD_NAME} holds no {MARK_ROLE} round {MARK_ROUND} row, so the round-row marker has no row to change"
+    cells = [cell.strip() for cell in row.strip("|").split("|")]
+    marked = "| %s |" % " | ".join(cells[:2] + [MARK_MODEL] + cells[3:])
+    text = with_policy(text.replace(row, marked), rows)
     root = tempfile.mkdtemp(dir=tm.run_folder())
     os.makedirs(os.path.dirname(record_path(root)))
     with open(record_path(root), "w", encoding="utf-8") as handle:

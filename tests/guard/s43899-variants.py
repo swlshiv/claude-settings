@@ -97,33 +97,43 @@ def canonical_rows(rows):
 # shape is closed for them, so their variant is a deny row. Every other rule's open variant is pinned allowed. A later change
 # that adds or drops a refusal moves that rule's pin, so the change says so here. Each set answers to its shape's record in
 # SHAPE_OPEN: the two ANSI-C notes for ansi-c, docs/notes/bash-c-nesting-first-hit-only.md for nested-bash-c.
+# relay-grant-words is measured on this branch's send reader (hooks/send_text.py). The reader reads a quoted-shell `mail send`
+# (ANSI-C, or a nested `bash -c`) and refuses a body it cannot give whole under relay-grant-words, so that rule's variant in
+# those two shapes is a deny row. Ruling: "Fix the reader, then block what stays unreadable" (the messaging lane's pick),
+# settled by the owner's "You can merge", 12:28 CST, Dec 20, 2026.
 OPEN_REFUSED_TODAY = {
     "ansi-c": frozenset({"agent-tree-scratch", "builder-test-edit", "fg-bash-while-bg", "frozen-path", "git-env-set",
-                         "handoff-unread", "message-time-matches-clock", "playwright-browsers-path"}),
+                         "handoff-unread", "message-time-matches-clock", "playwright-browsers-path",
+                         "relay-grant-words"}),
     "nested-bash-c": frozenset({
         "agent-tree-scratch", "background-end", "browser-keychain", "builder-test-edit", "destructive-delete",
         "detached-launch", "draft-pr", "fg-bash-while-bg", "force-push", "frozen-path", "gh-write-cloud", "git-env-set",
         "handoff-unread", "hook-bypass", "impeccable-review-only", "linked-node-modules", "live-stream", "machine-wide-kill",
-        "merge-bare-call", "merge-confirm-repo", "merge-role-proof", "message-time-matches-clock", "playwright-browsers-path",
-        "playwright-install", "pr-body-empty-edit-guard",
-        "process-args", "push-agent-branch", "push-all-main", "readonly-shell-write", "ready-pr-push",
+        "merge-bare-call", "merge-confirm-repo", "merge-role-proof", "message-time-matches-clock", "pick-cites-ruling",
+        "playwright-browsers-path", "playwright-install", "pr-body-empty-edit-guard", "pr-create-session-link",
+        "process-args", "push-agent-branch", "push-all-main", "readonly-shell-write", "ready-pr-push", "relay-grant-words",
         "rm-var-unguarded", "roadmap-one-writer", "simulator-boot-bypass", "simulator-boot-cap", "simulator-boot-route",
-        "simulator-boot-twin", "wsl-allow-list"}),
+        "simulator-boot-twin", "verdict-claim-needs-run", "wsl-allow-list"}),
 }
 
-# Measured on origin/main: handoff-shell-write refuses a shell or eval wrap of a session-handoff write before the rule the
-# canonical row names, so those variants print handoff-shell-write. Each is pinned to the rule that refuses it (P3). The
-# shapes that reach the canonical's own rule (the wrappers, the env prefix, the chain) keep that rule.
-HANDOFF_WRAP_RULES = frozenset({"handoff-checked-stamp", "handoff-sections", "handoff-too-big"})  # glossary-ok: the guard's own rule ids, emitted by the guard; a rule is not renamed in a test
-HANDOFF_WRAP_REFUSER = "handoff-shell-write"
-HANDOFF_WRAP_SHAPES = ("shell:", "eval:", "ansi-c", "nested-bash-c")
+# A shape that another rule's refusal stops before the canonical's own rule: its variant prints that refuser, not the
+# canonical's rule (P3). Each row is (refuser, rules, shape prefixes). Measured on origin/main: handoff-shell-write refuses a
+# shell or eval wrap of a session-handoff write before the rule the canonical row names. Measured on this branch: the send
+# reader cannot give the body of an ANSI-C `$'...'` mail send, so relay-grant-words refuses it before pick-cites-ruling or
+# verdict-claim-needs-run. The shapes that reach the canonical's own rule (the wrappers, the env prefix, the chain) keep it.
+WRAP_REFUSERS = (
+    ("handoff-shell-write", frozenset({"handoff-checked-stamp", "handoff-sections", "handoff-too-big"}),  # glossary-ok: the guard's own rule ids, emitted by the guard; a rule is not renamed in a test
+     ("shell:", "eval:", "ansi-c", "nested-bash-c")),
+    ("relay-grant-words", frozenset({"pick-cites-ruling", "verdict-claim-needs-run"}), ("ansi-c",)),
+)
 
 
 def expected_for(rule, shape):
-    """(verdict, printed rule) one variant must give, as measured on origin/main: the handoff write's refusal, an open
-    shape pinned allowed, or the canonical's own deny."""
-    if rule in HANDOFF_WRAP_RULES and shape.startswith(HANDOFF_WRAP_SHAPES):
-        return "deny", HANDOFF_WRAP_REFUSER
+    """(verdict, printed rule) one variant must give, as measured on origin/main and this branch: a refuser of WRAP_REFUSERS
+    that stops the shape first, an open shape pinned allowed, or the canonical's own deny."""
+    for refuser, rules, shapes in WRAP_REFUSERS:
+        if rule in rules and shape.startswith(shapes):
+            return "deny", refuser
     if shape in SHAPE_OPEN and rule not in OPEN_REFUSED_TODAY[shape]:
         return "allow", None
     return "deny", rule

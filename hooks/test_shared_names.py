@@ -669,6 +669,39 @@ def case_widening_definition_holds_the_three_sentences():
     return True, "WIDENING_DEFINITION holds the three widening sentences"
 
 
+def case_brief_line_marks_a_lane_start():
+    """is_lane_create_session reads a lane start by its brief line as well as by its lane tag (decision lease, slice 2).
+    A create_session whose first non-blank line after its Grant line starts with LANE_BRIEF_MARKER is a lane start with
+    no lane tag. The lane tag still reads. A marker on a later line, or inside a code fence, does not. start_session and
+    the other tools are not judged. The names come from shared_names, never a copy."""
+    shared = _shared()
+    fn = getattr(shared, "is_lane_create_session", None)
+    if not callable(fn):
+        return False, "shared_names.is_lane_create_session is absent"
+    create = shared.CREATE_SESSION_TOOL
+    grant = shared.LANE_GRANT_MARKER + " B is good, 13:19 CST Nov 10"
+    brief = shared.lane_brief_line("lane-x", "alpha")
+    briefed = {"prompt": grant + "\n" + brief + "\n\nDo the task."}
+    if not fn(create, briefed):
+        return False, "is_lane_create_session(create_session, a brief line, no lane tag) is not True"
+    start = "mcp__ccd_session__start_session"  # the tool guard_rule9.SESSION_TOOL names
+    controls = (
+        ("a lane tag still reads as a lane start", create, {"tags": [shared.LANE_TAG], "prompt": "do the task"}, True),
+        ("a call with no lane tag and no brief line is no lane start", create,
+         {"prompt": grant + "\nDo the task."}, False),
+        ("a brief line past a preamble line is no lane start", create,
+         {"prompt": grant + "\nRead the brief file first.\n" + brief}, False),
+        ("a brief line inside a code fence is no lane start", create,
+         {"prompt": grant + "\n```\n" + brief + "\n```"}, False),
+        ("start_session is not judged", start, briefed, False),
+        ("another tool is not judged", shared.REMOTE_SERVER + "__send_message", briefed, False),
+    )
+    for why, tool, tool_input, want in controls:
+        if bool(fn(tool, tool_input)) != want:
+            return False, "%s: is_lane_create_session reads %r, want %r" % (why, not want, want)
+    return True, "a brief line with no lane tag is a lane start; the tag read and the non-lanes hold"
+
+
 CASES = [
     ("(a) shared_names.py exists", case_module_exists),
     ("(a) shared_names.py imports only the standard library", case_stdlib_only),
@@ -717,6 +750,8 @@ CASES = [
      case_brief_fields_cover_the_brief_contents_in_rule_order),
     ("(s) shared_names holds WIDENING_DEFINITION: a non-empty string with the three widening sentences",
      case_widening_definition_holds_the_three_sentences),
+    ("(t) is_lane_create_session reads a brief-line start with no lane tag, and the tag read and the non-lanes hold",
+     case_brief_line_marks_a_lane_start),
 ]
 
 

@@ -156,8 +156,8 @@ class ReadyPassCase(unittest.TestCase):
         result, refusal = None, None
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(merge, "ci_job_run", fake_ci_job_run(calls, started, suites, fails, held_state)))
-            stack.enter_context(mock.patch.object(merge, "clash_verdict", clash_stub))
-            stack.enter_context(mock.patch.object(merge, "debt_verdict", debt_stub))
+            stack.enter_context(mock.patch.object(merge._rp, "clash_verdict", clash_stub))
+            stack.enter_context(mock.patch.object(merge._rp, "debt_verdict", debt_stub))
             stack.enter_context(mock.patch.object(merge, "say", say_spy))
             try:
                 result = action(self.wt, checks, pre)
@@ -174,7 +174,7 @@ class ReadyPassCase(unittest.TestCase):
     def fast_checks_action(self, wt, names, _pre, host=None):
         """merge --fast-checks on the repo: the dry merge is the repo itself, and its drop is a no-op. Its refusal text goes to stderr, kept out of the run.
         `host` is the merge tool's host (none by default): a case that names one reads what fast_checks asks of it."""
-        with mock.patch.object(merge, "open_merge_worktree", return_value=(None, wt)), mock.patch.object(merge, "drop_worktree"), \
+        with mock.patch.object(merge._rp, "open_merge_worktree", return_value=(None, wt)), mock.patch.object(merge, "drop_worktree"), \
                 contextlib.redirect_stderr(io.StringIO()):
             return merge.fast_checks(wt, {"merge": {"readyChecks": names}}, 7, host, {"base": "main", "head": "h1", "body": ""})
 
@@ -252,7 +252,7 @@ class ClashReadFirst(ReadyPassCase):
         host = mock.Mock(draft_ready_rows=read)
         events = []
         busy = merge.ReadyLoad("ci", 9.0, 4.0, "normal")
-        with cpu_wait.patched(cpu_wait.Recorder(events)), mock.patch.object(merge, "ready_load_word", return_value=busy), \
+        with cpu_wait.patched(cpu_wait.Recorder(events)), mock.patch.object(merge._rp, "ready_load_word", return_value=busy), \
                 mock.patch.object(merge, "refuse_full_disk", lambda *_a, **_k: None):
             run = self.run_with(lambda wt, names, pre: self.fast_checks_action(wt, names, pre, host=host), checks=CHECKS)
         self.assertIn("check invariants", CHECKS, "premise: the row the draft run covers is not one of the checks")
