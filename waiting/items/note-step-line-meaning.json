@@ -1,62 +1,62 @@
 {
- "added": "2026-12-16T23:56:58-06:00",
- "context": "Goal: a note can carry a step line so its step can find it, like a ticket tag, with no new session to run.\nProblem (goal): the Step line can mean fixed by this step, found by it, or two keys, and your ruling at 08:42 CST Dec 17 that notes are tracked and not all solved changes which meaning fits.\nBased on (notes): lane backlog-health's plan and refuter verdict \"revise\" (relayed 23:54 CST Dec 16, read-only, nothing built, and I did not re-run its samples).\nBased on (notes): the lane relayed your typed words at 08:56 CST Dec 17, \"I dont think the goal though is for notes to all be done/solved moreso just tracked\" and \"yeah rewrite em\", and reads them as favoring a label with no delete list.\nBased on (ruling): decisions/notes-sightings-expiry (time unknown), may be stale: it says a repeat sighting refreshes the date, two sightings make a debt and an expired note is only listed, and your 08:42 CST Dec 17 words say notes are tracked, not all solved.\nDeparts from: main — a note carries no step line; the options add a Step: line to a note.\nWaiting on: nothing stopped; the lane's first act waits on your pick.\nEvidence: the lane measured that about 15 to 22 percent of 40 sampled notes fit a step and 31 of 40 fit none; in the old notes file 36 of 45 Step lines mean \"found by\" and were kept on purpose.\nEvidence: the refuter's changes: no merge-time shape check, counts go in the existing notes row, the parser reads every note and accepts the old forms, the rule for writers goes in the list of note-writing rules that every spawned agent is told, and a lane may name a step only if it will fix the note.",
- "home": "step notes-expiry-has-an-actor",
- "id": "note-step-line-meaning",
- "kind": "decision",
- "n": 1185,
- "options": [
-  {
-   "gain": "Closing a step points at its notes.",
-   "how": "The roadmap row lists notes whose step is done, so they can be deleted.",
-   "id": "fixed-by-this-step",
-   "key": "a",
-   "label": "Fixed by this step: closing the step lists the note",
-   "lose": "Old \"found by\" lines read wrongly until they are rewritten."
-  },
-  {
-   "gain": "Notes stay tracked under their step, and old found-by lines keep their meaning.",
-   "how": "The line records which step the note belongs to and drives no delete list.",
-   "id": "found-by-provenance-only",
-   "key": "b",
-   "label": "A label only: the line says which step the note belongs to, and closing the step deletes nothing",
-   "lose": "Closing a step does no cleaning of its notes.",
-   "note": "Now means: this note belongs to this step, a label with no delete list (the lane's reading of his 08:42 CST words)."
-  },
-  {
-   "gain": "Each line says exactly one thing.",
-   "how": "Both meanings get their own line.",
-   "id": "two-keys",
-   "key": "c",
-   "label": "Two keys: one for fixed by, one for found by",
-   "lose": "Writers must learn two forms."
-  }
- ],
- "owner": "local_efd14eb2-ce68-4dc3-aab2-3cc8a831d149",
- "port": false,
- "rank": 92,
- "rankWhy": "Not blocking; the lane's first act waits on it and it may change your pick on who reads the flagged notes.",
- "recommended": "b",
- "repo": "swlshiv/claude-settings",
- "short": "Note Step line meaning",
- "shown": [
-  {
-   "id": "fixed-by-this-step",
-   "key": "a",
-   "label": "Fixed by this step: closing the step lists the note"
-  },
-  {
-   "id": "found-by-provenance-only",
-   "key": "b",
-   "label": "A label only: the line says which step the note belongs to, and closing the step deletes nothing"
-  },
-  {
-   "id": "two-keys",
-   "key": "c",
-   "label": "Two keys: one for fixed by, one for found by"
-  }
- ],
- "status": "open",
- "title": "What should a note's Step: line mean: fixed by this step, found by it, or two separate keys?",
- "why": "It is the lane's reading of your ruling that notes are tracked, not all solved: a label with no delete list."
+  "added": "2026-12-16T23:56:58-06:00",
+  "context": "Goal: a note can carry a step line so its step can find it, like a ticket tag, with no new session to run.\nProblem (goal): the Step line can mean fixed by this step, found by it, or two keys, and your ruling at 08:42 CST Dec 17 that notes are tracked and not all solved changes which meaning fits.\nBased on (notes): lane backlog-health's plan and refuter verdict \"revise\" (relayed 23:54 CST Dec 16, read-only, nothing built, and I did not re-run its samples).\nBased on (notes): the lane relayed your typed words at 08:56 CST Dec 17, \"I dont think the goal though is for notes to all be done/solved moreso just tracked\" and \"yeah rewrite em\", and reads them as favoring a label with no delete list.\nBased on (ruling): decisions/notes-sightings-expiry (time unknown), may be stale: it says a repeat sighting refreshes the date, two sightings make a debt and an expired note is only listed, and your 08:42 CST Dec 17 words say notes are tracked, not all solved.\nDeparts from: main \u2014 a note carries no step line; the options add a Step: line to a note.\nWaiting on: nothing stopped; the lane's first act waits on your pick.\nEvidence: the lane measured that about 15 to 22 percent of 40 sampled notes fit a step and 31 of 40 fit none; in the old notes file 36 of 45 Step lines mean \"found by\" and were kept on purpose.\nEvidence: the refuter's changes: no merge-time shape check, counts go in the existing notes row, the parser reads every note and accepts the old forms, the rule for writers goes in the list of note-writing rules that every spawned agent is told, and a lane may name a step only if it will fix the note.",
+  "home": "step notes-expiry-has-an-actor",
+  "id": "note-step-line-meaning",
+  "kind": "decision",
+  "n": 1185,
+  "options": [
+    {
+      "gain": "Closing a step points at its notes.",
+      "how": "The roadmap row lists notes whose step is done, so they can be deleted.",
+      "id": "fixed-by-this-step",
+      "key": "a",
+      "label": "Fixed by this step: closing the step lists the note",
+      "lose": "Old \"found by\" lines read wrongly until they are rewritten."
+    },
+    {
+      "gain": "Notes stay tracked under their step, and old found-by lines keep their meaning.",
+      "how": "The line records which step the note belongs to and drives no delete list.",
+      "id": "found-by-provenance-only",
+      "key": "b",
+      "label": "A label only: the line says which step the note belongs to, and closing the step deletes nothing",
+      "lose": "Closing a step does no cleaning of its notes.",
+      "note": "Now means: this note belongs to this step, a label with no delete list (the lane's reading of his 08:42 CST words)."
+    },
+    {
+      "gain": "Each line says exactly one thing.",
+      "how": "Both meanings get their own line.",
+      "id": "two-keys",
+      "key": "c",
+      "label": "Two keys: one for fixed by, one for found by",
+      "lose": "Writers must learn two forms."
+    }
+  ],
+  "owner": "local_efd14eb2-ce68-4dc3-aab2-3cc8a831d149",
+  "port": false,
+  "rank": 92,
+  "rankWhy": "Not blocking; the lane's first act waits on it and it may change your pick on who reads the flagged notes.",
+  "recommended": "b",
+  "repo": "swlshiv/claude-settings",
+  "short": "Note Step line meaning",
+  "shown": [
+    {
+      "id": "fixed-by-this-step",
+      "key": "a",
+      "label": "Fixed by this step: closing the step lists the note"
+    },
+    {
+      "id": "found-by-provenance-only",
+      "key": "b",
+      "label": "A label only: the line says which step the note belongs to, and closing the step deletes nothing"
+    },
+    {
+      "id": "two-keys",
+      "key": "c",
+      "label": "Two keys: one for fixed by, one for found by"
+    }
+  ],
+  "status": "open",
+  "title": "What should a note's Step: line mean: fixed by this step, found by it, or two separate keys?",
+  "why": "It is the lane's reading of your ruling that notes are tracked, not all solved: a label with no delete list."
 }

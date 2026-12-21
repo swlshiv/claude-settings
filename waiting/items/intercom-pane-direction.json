@@ -1,65 +1,65 @@
 {
- "added": "2026-12-20T14:16:05-06:00",
- "context": "Goal: you can message every open session from one pane and see who took it.\nProblem (goal): the /intercom pane can lead with one message or with every message's tally, and only you can say which look you want before it is built.\nBased on (read): docs/design/intercom-pane-notes.md on origin/intercom-pane (84abe33a15d) says message first departs least from the text reply and keeps the repo grouping you asked for on Dec 18 at 22:55 CST.\nDeparts from: main has the text reply only — either option adds a read-only pane, because a press carries no origin.\nWaiting on: the lane's pane build; the intercom lane acts next.",
- "designs": [
-  {
-   "slug": "intercom-a",
-   "label": "Message first",
-   "file": "docs/design/intercom-pane-a.html",
-   "drawn": 1200
-  },
-  {
-   "slug": "intercom-b",
-   "label": "Tally first",
-   "file": "docs/design/intercom-pane-b.html",
-   "drawn": 1200
-  }
- ],
- "home": "step intercom-pane-direction",
- "id": "intercom-pane-direction",
- "kind": "decision",
- "look": true,
- "n": 1209,
- "options": [
-  {
-   "key": "a",
-   "id": "message-first",
-   "label": "Message first",
-   "how": "The pane shows one message at a time, in today's order, grouped by repo, with the prompt first.",
-   "gain": "It keeps today's order and the repo grouping you asked for, and a draft reads best.",
-   "lose": "A problem in another message shows only as a glyph on its picker button.",
-   "design": "intercom-a"
-  },
-  {
-   "key": "b",
-   "id": "tally-first",
-   "label": "Tally first",
-   "how": "The pane shows every message on one scroll, each led by a bar of how many sessions took it, grouped by state.",
-   "gain": "You see every outcome at a glance with no press.",
-   "lose": "The pane gets long with several messages, and the repo grouping is gone.",
-   "design": "intercom-b"
-  }
- ],
- "owner": "local_2dd321a2-61c1-4df7-993c-e4e4aaa37549",
- "port": false,
- "rank": 70,
- "rankWhy": "The lane waits on it before it builds.",
- "recommended": "a",
- "repo": "swlshiv/claude-settings",
- "short": "Intercom pane direction",
- "shown": [
-  {
-   "key": "a",
-   "id": "message-first",
-   "label": "Message first"
-  },
-  {
-   "key": "b",
-   "id": "tally-first",
-   "label": "Tally first"
-  }
- ],
- "status": "open",
- "title": "Which look should the /intercom pane be built in?",
- "why": "The lane's pick: it keeps today's order and your repo grouping."
+  "added": "2026-12-20T14:16:05-06:00",
+  "context": "Goal: you can message every open session from one pane and see who took it.\nProblem (goal): the /intercom pane can lead with one message or with every message's tally, and only you can say which look you want before it is built.\nBased on (read): docs/design/intercom-pane-notes.md on origin/intercom-pane (84abe33a15d) says message first departs least from the text reply and keeps the repo grouping you asked for on Dec 18 at 22:55 CST.\nDeparts from: main has the text reply only \u2014 either option adds a read-only pane, because a press carries no origin.\nWaiting on: the lane's pane build; the intercom lane acts next.",
+  "designs": [
+    {
+      "drawn": 1200,
+      "file": "docs/design/intercom-pane-a.html",
+      "label": "Message first",
+      "slug": "intercom-a"
+    },
+    {
+      "drawn": 1200,
+      "file": "docs/design/intercom-pane-b.html",
+      "label": "Tally first",
+      "slug": "intercom-b"
+    }
+  ],
+  "home": "step intercom-pane-direction",
+  "id": "intercom-pane-direction",
+  "kind": "decision",
+  "look": true,
+  "n": 1209,
+  "options": [
+    {
+      "design": "intercom-a",
+      "gain": "It keeps today's order and the repo grouping you asked for, and a draft reads best.",
+      "how": "The pane shows one message at a time, in today's order, grouped by repo, with the prompt first.",
+      "id": "message-first",
+      "key": "a",
+      "label": "Message first",
+      "lose": "A problem in another message shows only as a glyph on its picker button."
+    },
+    {
+      "design": "intercom-b",
+      "gain": "You see every outcome at a glance with no press.",
+      "how": "The pane shows every message on one scroll, each led by a bar of how many sessions took it, grouped by state.",
+      "id": "tally-first",
+      "key": "b",
+      "label": "Tally first",
+      "lose": "The pane gets long with several messages, and the repo grouping is gone."
+    }
+  ],
+  "owner": "local_2dd321a2-61c1-4df7-993c-e4e4aaa37549",
+  "port": false,
+  "rank": 70,
+  "rankWhy": "The lane waits on it before it builds.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Intercom pane direction",
+  "shown": [
+    {
+      "id": "message-first",
+      "key": "a",
+      "label": "Message first"
+    },
+    {
+      "id": "tally-first",
+      "key": "b",
+      "label": "Tally first"
+    }
+  ],
+  "status": "open",
+  "title": "Which look should the /intercom pane be built in?",
+  "why": "The lane's pick: it keeps today's order and your repo grouping."
 }

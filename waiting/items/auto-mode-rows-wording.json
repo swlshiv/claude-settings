@@ -1,48 +1,48 @@
 {
- "added": "2026-12-19T14:28:26-06:00",
- "context": "Goal: each permission is worded once, so the record and the settings never disagree.\nProblem (rule): three rows of the auto-mode decision table, for archived branch delete, owner session message and session installer, word a permission more widely than their settings.json entries.\nBased on (notes): the cutover-and-brake lane's read, relayed 14:27 CST Dec 19, which I did not re-check.\nDeparts from: main — the rows restate the permissions; the first option points them at the entries, the second widens the entries.\nWaiting on: nothing stopped.",
- "home": "step auto-mode-rows-match-entries",
- "id": "auto-mode-rows-wording",
- "kind": "decision",
- "n": 1197,
- "options": [
-  {
-   "gain": "One wording, and nothing allowed changes.",
-   "how": "Each row refers to its settings entry instead of restating it.",
-   "id": "point-rows-at-entries",
-   "key": "a",
-   "label": "Point the rows at the entries",
-   "lose": "The table says less on its own."
-  },
-  {
-   "gain": "Fewer refusals.",
-   "how": "You edit the three entries in settings.json.",
-   "id": "widen-entries-by-hand",
-   "key": "b",
-   "label": "Widen the entries yourself to match the rows",
-   "lose": "Looser checks, for example an installer run from a fork."
-  }
- ],
- "owner": "local_c22c9a12-a6ec-452b-8d86-f138469cca99",
- "port": false,
- "rank": 102,
- "rankWhy": "Nothing is stopped.",
- "recommended": "a",
- "repo": "swlshiv/claude-settings",
- "short": "Three permission rows",
- "shown": [
-  {
-   "id": "point-rows-at-entries",
-   "key": "a",
-   "label": "Point the rows at the entries"
-  },
-  {
-   "id": "widen-entries-by-hand",
-   "key": "b",
-   "label": "Widen the entries yourself to match the rows"
-  }
- ],
- "status": "open",
- "title": "Point three permission table rows at their settings entries, or widen the entries to match the rows?",
- "why": "It changes nothing that is allowed."
+  "added": "2026-12-19T14:28:26-06:00",
+  "context": "Goal: each permission is worded once, so the record and the settings never disagree.\nProblem (rule): three rows of the auto-mode decision table, for archived branch delete, owner session message and session installer, word a permission more widely than their settings.json entries.\nBased on (notes): the cutover-and-brake lane's read, relayed 14:27 CST Dec 19, which I did not re-check.\nDeparts from: main \u2014 the rows restate the permissions; the first option points them at the entries, the second widens the entries.\nWaiting on: nothing stopped.",
+  "home": "step auto-mode-rows-match-entries",
+  "id": "auto-mode-rows-wording",
+  "kind": "decision",
+  "n": 1197,
+  "options": [
+    {
+      "gain": "One wording, and nothing allowed changes.",
+      "how": "Each row refers to its settings entry instead of restating it.",
+      "id": "point-rows-at-entries",
+      "key": "a",
+      "label": "Point the rows at the entries",
+      "lose": "The table says less on its own."
+    },
+    {
+      "gain": "Fewer refusals.",
+      "how": "You edit the three entries in settings.json.",
+      "id": "widen-entries-by-hand",
+      "key": "b",
+      "label": "Widen the entries yourself to match the rows",
+      "lose": "Looser checks, for example an installer run from a fork."
+    }
+  ],
+  "owner": "local_c22c9a12-a6ec-452b-8d86-f138469cca99",
+  "port": false,
+  "rank": 102,
+  "rankWhy": "Nothing is stopped.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Three permission rows",
+  "shown": [
+    {
+      "id": "point-rows-at-entries",
+      "key": "a",
+      "label": "Point the rows at the entries"
+    },
+    {
+      "id": "widen-entries-by-hand",
+      "key": "b",
+      "label": "Widen the entries yourself to match the rows"
+    }
+  ],
+  "status": "open",
+  "title": "Point three permission table rows at their settings entries, or widen the entries to match the rows?",
+  "why": "It changes nothing that is allowed."
 }

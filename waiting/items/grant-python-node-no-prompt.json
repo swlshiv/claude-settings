@@ -1,48 +1,48 @@
 {
- "added": "2026-12-21T16:52:35-06:00",
- "context": "Goal: every grant and fence matches what you mean today.\nProblem (rule): one-line python3 and node commands run with no prompt, and only you can say whether that stays.\nBased on (notes): the grants-list session reports this from its own reads, which I did not re-check.\nBased on (notes): the grants-list session reports that the guard still checks shell commands written inside these one-line scripts.\nDeparts from: main's permissions.allow runs python3 -c and node -e with no prompt \u2014 option b removes that.\nWaiting on: nothing stopped; the grants-list session acts next.",
- "home": "step grants-list-rulings-dec21",
- "id": "grant-python-node-no-prompt",
- "kind": "decision",
- "n": 1220,
- "options": [
-  {
-   "key": "a",
-   "id": "keep-no-prompt",
-   "label": "Keep it",
-   "how": "Both commands keep running with no prompt.",
-   "gain": "Sessions are not slowed by prompts.",
-   "lose": "A one-line script can do anything a script can do."
-  },
-  {
-   "key": "b",
-   "id": "remove-no-prompt",
-   "label": "Remove it",
-   "how": "Both commands ask first.",
-   "gain": "A one-line script is checked by you.",
-   "lose": "Many prompts interrupt sessions."
-  }
- ],
- "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
- "port": false,
- "rank": 84,
- "rankWhy": "The grants-list session waits on it.",
- "recommended": "a",
- "repo": "swlshiv/claude-settings",
- "short": "python3 -c and node -e",
- "shown": [
-  {
-   "key": "a",
-   "id": "keep-no-prompt",
-   "label": "Keep it"
-  },
-  {
-   "key": "b",
-   "id": "remove-no-prompt",
-   "label": "Remove it"
-  }
- ],
- "status": "open",
- "title": "Should one-line python3 and node commands keep running with no prompt?",
- "why": "The session's lean: removing it costs many prompts."
+  "added": "2026-12-21T16:52:35-06:00",
+  "context": "Goal: every grant and fence matches what you mean today.\nProblem (rule): one-line python3 and node commands run with no prompt, and only you can say whether that stays.\nBased on (notes): the grants-list session reports this from its own reads, which I did not re-check.\nBased on (notes): the grants-list session reports that the guard still checks shell commands written inside these one-line scripts.\nDeparts from: main's permissions.allow runs python3 -c and node -e with no prompt \u2014 option b removes that.\nWaiting on: nothing stopped; the grants-list session acts next.",
+  "home": "step grants-list-rulings-dec21",
+  "id": "grant-python-node-no-prompt",
+  "kind": "decision",
+  "n": 1220,
+  "options": [
+    {
+      "gain": "Sessions are not slowed by prompts.",
+      "how": "Both commands keep running with no prompt.",
+      "id": "keep-no-prompt",
+      "key": "a",
+      "label": "Keep it",
+      "lose": "A one-line script can do anything a script can do."
+    },
+    {
+      "gain": "A one-line script is checked by you.",
+      "how": "Both commands ask first.",
+      "id": "remove-no-prompt",
+      "key": "b",
+      "label": "Remove it",
+      "lose": "Many prompts interrupt sessions."
+    }
+  ],
+  "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+  "port": false,
+  "rank": 84,
+  "rankWhy": "The grants-list session waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "python3 -c and node -e",
+  "shown": [
+    {
+      "id": "keep-no-prompt",
+      "key": "a",
+      "label": "Keep it"
+    },
+    {
+      "id": "remove-no-prompt",
+      "key": "b",
+      "label": "Remove it"
+    }
+  ],
+  "status": "open",
+  "title": "Should one-line python3 and node commands keep running with no prompt?",
+  "why": "The session's lean: removing it costs many prompts."
 }

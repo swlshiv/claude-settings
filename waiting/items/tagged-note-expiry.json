@@ -1,63 +1,63 @@
 {
- "added": "2026-12-16T23:56:58-06:00",
- "context": "Goal: a note stays tracked as long as it matters, and an old note nobody sees again is shown, not lost.\nProblem (goal): after your ruling at 08:42 CST Dec 17 that notes are tracked and not all solved, it needs your word whether the 30-day clock only counts or a new sighting resets it, and what tracked means for a note nobody sees again.\nBased on (notes): lane backlog-health relayed your typed words at 08:56 CST Dec 17, \"I dont think the goal though is for notes to all be done/solved moreso just tracked\" and \"yeah rewrite em\", and I did not re-run its samples.\nBased on (ruling): decisions/notes-sightings-expiry (time unknown), may be stale: it says a repeat sighting refreshes the date, two sightings make a debt and an expired note is only listed, and your 08:42 CST Dec 17 words say notes are tracked, not all solved.\nDeparts from: main — two sightings make a note a debt and an old note is only listed; the options keep the list-only clock, hold it while a step is open, or let a repeat sighting reset the clock with no debt.\nWaiting on: nothing stopped; the lane's first act waits on your pick.\nEvidence: option c comes from the two-sightings rule of the decision above, not from the lane's wording.",
- "home": "step notes-expiry-has-an-actor",
- "id": "tagged-note-expiry",
- "kind": "decision",
- "n": 1186,
- "options": [
-  {
-   "gain": "Every note stays tracked under one rule for all notes.",
-   "how": "The 30-day count only lists a note as old, and nothing deletes it by age.",
-   "id": "tagged-note-still-expires",
-   "key": "a",
-   "label": "The clock only counts: a note past 30 days is listed as old and stays tracked",
-   "lose": "The old list grows, so someone must read it.",
-   "note": "Now means: the clock lists old notes and deletes none, since notes are tracked and not all solved."
-  },
-  {
-   "gain": "A note for an open step is never listed as old too soon.",
-   "how": "A note with a step line is not listed as old until its step is done.",
-   "id": "exempt-while-step-open",
-   "key": "b",
-   "label": "A tagged note's clock waits while its step is open",
-   "lose": "Notes for stalled steps stay unlisted.",
-   "note": "Now means: the wait keeps the note off the old list, and no delete is involved."
-  },
-  {
-   "gain": "A note still in use never looks old and is never moved out as a debt by two sightings.",
-   "how": "Each time a lane or session sees the note again, its 30 days start over and it stays a note.",
-   "id": "sighting-resets-clock",
-   "key": "c",
-   "label": "A repeat sighting only resets the clock and no longer makes the note a debt",
-   "lose": "Notes seen twice no longer reach the debt store, and a sighting must still be recorded."
-  }
- ],
- "owner": "local_efd14eb2-ce68-4dc3-aab2-3cc8a831d149",
- "port": false,
- "rank": 93,
- "rankWhy": "Not blocking; it follows the question on what a note's Step line means.",
- "recommended": "a",
- "repo": "swlshiv/claude-settings",
- "short": "Note clock: count or reset",
- "shown": [
-  {
-   "id": "tagged-note-still-expires",
-   "key": "a",
-   "label": "The clock only counts: a note past 30 days is listed as old and stays tracked"
-  },
-  {
-   "id": "exempt-while-step-open",
-   "key": "b",
-   "label": "A tagged note's clock waits while its step is open"
-  },
-  {
-   "id": "sighting-resets-clock",
-   "key": "c",
-   "label": "A repeat sighting only resets the clock and no longer makes the note a debt"
-  }
- ],
- "status": "open",
- "title": "Does the 30-day clock only count, or does a new sighting of a note reset it?",
- "why": "It is the simplest rule and fits your ruling that notes are tracked, not all solved: the clock only counts and nothing is deleted by age."
+  "added": "2026-12-16T23:56:58-06:00",
+  "context": "Goal: a note stays tracked as long as it matters, and an old note nobody sees again is shown, not lost.\nProblem (goal): after your ruling at 08:42 CST Dec 17 that notes are tracked and not all solved, it needs your word whether the 30-day clock only counts or a new sighting resets it, and what tracked means for a note nobody sees again.\nBased on (notes): lane backlog-health relayed your typed words at 08:56 CST Dec 17, \"I dont think the goal though is for notes to all be done/solved moreso just tracked\" and \"yeah rewrite em\", and I did not re-run its samples.\nBased on (ruling): decisions/notes-sightings-expiry (time unknown), may be stale: it says a repeat sighting refreshes the date, two sightings make a debt and an expired note is only listed, and your 08:42 CST Dec 17 words say notes are tracked, not all solved.\nDeparts from: main \u2014 two sightings make a note a debt and an old note is only listed; the options keep the list-only clock, hold it while a step is open, or let a repeat sighting reset the clock with no debt.\nWaiting on: nothing stopped; the lane's first act waits on your pick.\nEvidence: option c comes from the two-sightings rule of the decision above, not from the lane's wording.",
+  "home": "step notes-expiry-has-an-actor",
+  "id": "tagged-note-expiry",
+  "kind": "decision",
+  "n": 1186,
+  "options": [
+    {
+      "gain": "Every note stays tracked under one rule for all notes.",
+      "how": "The 30-day count only lists a note as old, and nothing deletes it by age.",
+      "id": "tagged-note-still-expires",
+      "key": "a",
+      "label": "The clock only counts: a note past 30 days is listed as old and stays tracked",
+      "lose": "The old list grows, so someone must read it.",
+      "note": "Now means: the clock lists old notes and deletes none, since notes are tracked and not all solved."
+    },
+    {
+      "gain": "A note for an open step is never listed as old too soon.",
+      "how": "A note with a step line is not listed as old until its step is done.",
+      "id": "exempt-while-step-open",
+      "key": "b",
+      "label": "A tagged note's clock waits while its step is open",
+      "lose": "Notes for stalled steps stay unlisted.",
+      "note": "Now means: the wait keeps the note off the old list, and no delete is involved."
+    },
+    {
+      "gain": "A note still in use never looks old and is never moved out as a debt by two sightings.",
+      "how": "Each time a lane or session sees the note again, its 30 days start over and it stays a note.",
+      "id": "sighting-resets-clock",
+      "key": "c",
+      "label": "A repeat sighting only resets the clock and no longer makes the note a debt",
+      "lose": "Notes seen twice no longer reach the debt store, and a sighting must still be recorded."
+    }
+  ],
+  "owner": "local_efd14eb2-ce68-4dc3-aab2-3cc8a831d149",
+  "port": false,
+  "rank": 93,
+  "rankWhy": "Not blocking; it follows the question on what a note's Step line means.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Note clock: count or reset",
+  "shown": [
+    {
+      "id": "tagged-note-still-expires",
+      "key": "a",
+      "label": "The clock only counts: a note past 30 days is listed as old and stays tracked"
+    },
+    {
+      "id": "exempt-while-step-open",
+      "key": "b",
+      "label": "A tagged note's clock waits while its step is open"
+    },
+    {
+      "id": "sighting-resets-clock",
+      "key": "c",
+      "label": "A repeat sighting only resets the clock and no longer makes the note a debt"
+    }
+  ],
+  "status": "open",
+  "title": "Does the 30-day clock only count, or does a new sighting of a note reset it?",
+  "why": "It is the simplest rule and fits your ruling that notes are tracked, not all solved: the clock only counts and nothing is deleted by age."
 }

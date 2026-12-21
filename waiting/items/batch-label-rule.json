@@ -1,48 +1,48 @@
 {
- "added": "2026-12-19T13:48:55-06:00",
- "context": "Goal: keep only pull request ledger rules that can act.\nProblem (rule): the ledger decision says an integration pull request with the batch label reads as a batch run and goes red after 24 hours, but nothing ever sets that label.\nBased on (measured): on 2026-12-19 the label batch does not exist in claude-settings (GitHub returned not found), and merge/merge.py on main fb77aa92d0 only reads it.\nDeparts from: decision pr-ledger and the merge tool — the first option removes the batch label rule and the batch run act.\nWaiting on: nothing stopped; the lane changes nothing until your pick.\nSince Dec 19 15:17 CST: you asked whether the batching sessions should take this on. They hold the wider batch rules; the pick is still yours.",
- "home": "step batch-label-setter",
- "id": "batch-label-rule",
- "kind": "decision",
- "n": 1194,
- "options": [
-  {
-   "gain": "You read a rule list in which every rule can act.",
-   "how": "The batch label rule and the batch run act are deleted from the record and the code.",
-   "id": "remove-rule",
-   "key": "a",
-   "label": "Remove the rule",
-   "lose": "No red flag for a stuck integration pull request, which you do not get today either."
-  },
-  {
-   "gain": "A stuck integration pull request goes red after 24 hours.",
-   "how": "A new write sets the label on an integration pull request.",
-   "id": "keep-and-build-writer",
-   "key": "b",
-   "label": "Keep it and build the code that sets the label",
-   "lose": "New code to build and keep, for batches that now form only now and then."
-  }
- ],
- "owner": "local_c22c9a12-a6ec-452b-8d86-f138469cca99",
- "port": false,
- "rank": 99,
- "rankWhy": "Nothing is stopped.",
- "recommended": "a",
- "repo": "swlshiv/claude-settings",
- "short": "Batch label rule",
- "shown": [
-  {
-   "id": "remove-rule",
-   "key": "a",
-   "label": "Remove the rule"
-  },
-  {
-   "id": "keep-and-build-writer",
-   "key": "b",
-   "label": "Keep it and build the code that sets the label"
-  }
- ],
- "status": "open",
- "title": "Remove the batch label rule that nothing ever triggers, or build the code that sets the label?",
- "why": "It is the lane's lean: the rule cannot act today."
+  "added": "2026-12-19T13:48:55-06:00",
+  "context": "Goal: keep only pull request ledger rules that can act.\nProblem (rule): the ledger decision says an integration pull request with the batch label reads as a batch run and goes red after 24 hours, but nothing ever sets that label.\nBased on (measured): on 2026-12-19 the label batch does not exist in claude-settings (GitHub returned not found), and merge/merge.py on main fb77aa92d0 only reads it.\nDeparts from: decision pr-ledger and the merge tool \u2014 the first option removes the batch label rule and the batch run act.\nWaiting on: nothing stopped; the lane changes nothing until your pick.\nSince Dec 19 15:17 CST: you asked whether the batching sessions should take this on. They hold the wider batch rules; the pick is still yours.",
+  "home": "step batch-label-setter",
+  "id": "batch-label-rule",
+  "kind": "decision",
+  "n": 1194,
+  "options": [
+    {
+      "gain": "You read a rule list in which every rule can act.",
+      "how": "The batch label rule and the batch run act are deleted from the record and the code.",
+      "id": "remove-rule",
+      "key": "a",
+      "label": "Remove the rule",
+      "lose": "No red flag for a stuck integration pull request, which you do not get today either."
+    },
+    {
+      "gain": "A stuck integration pull request goes red after 24 hours.",
+      "how": "A new write sets the label on an integration pull request.",
+      "id": "keep-and-build-writer",
+      "key": "b",
+      "label": "Keep it and build the code that sets the label",
+      "lose": "New code to build and keep, for batches that now form only now and then."
+    }
+  ],
+  "owner": "local_c22c9a12-a6ec-452b-8d86-f138469cca99",
+  "port": false,
+  "rank": 99,
+  "rankWhy": "Nothing is stopped.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Batch label rule",
+  "shown": [
+    {
+      "id": "remove-rule",
+      "key": "a",
+      "label": "Remove the rule"
+    },
+    {
+      "id": "keep-and-build-writer",
+      "key": "b",
+      "label": "Keep it and build the code that sets the label"
+    }
+  ],
+  "status": "open",
+  "title": "Remove the batch label rule that nothing ever triggers, or build the code that sets the label?",
+  "why": "It is the lane's lean: the rule cannot act today."
 }

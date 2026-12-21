@@ -1,5 +1,5 @@
 {
-  "checked": "Rebuilt on the gmail account 2026-12-10 11:55 CST from record branch commit 07eb5b6a30: 28 open items, the answers, asks and groups; closed items are in git only.",
+  "checked": "Rebuilt on the outlook2 account 2026-12-20 13:4x CST from main 51626c4efeb (page code) and record branch 99ee9d49490 (data); closed cards the owner marked read are in git only",
   "identity": {
     "brand": "#b45f06",
     "face": "sans",
@@ -8,5 +8,5 @@
   "parked": [],
   "placed": "2026-12-11T22:00:30-06:00",
   "repo": "swlshiv/claude-settings",
-  "writer": "cs triage on the Mac (session ac076a47-3c5d-4d70-90a5-af23e78b68c9)"
+  "writer": "cs triage on the Mac (session 0c24f383-9422-41fc-b16f-87489b22c99d)"
 }

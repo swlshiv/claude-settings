@@ -1,48 +1,48 @@
 {
- "added": "2026-12-21T17:42:34-06:00",
- "context": "Goal: CI runs only the tests a change can affect.\nProblem (goal): a new measure shows the planned narrowing would have saved nothing, and only you can drop work you asked for.\nBased on (notes): the CI session measured that of the last 100 merges on main, none would have run fewer test suites with the draft change, pull request 5256.\nBased on (notes): the same session reports that the change makes the local lint on a lane pick 227 of 258 suites instead of 16 for one data file.\nDeparts from: main (no data file narrows the CI run) \u2014 option b adds that narrowing.\nWaiting on: work on pull request 5256, which is stopped; the CI session acts next.",
- "home": "step push-skip-proven-tree",
- "id": "data-file-ci-narrowing",
- "kind": "decision",
- "n": 1226,
- "options": [
-  {
-   "key": "a",
-   "id": "drop",
-   "label": "Drop it",
-   "how": "The pull request is closed and its branch is kept.",
-   "gain": "The local lint stays as today and no new code lands.",
-   "lose": "No data file ever narrows the CI run."
-  },
-  {
-   "key": "b",
-   "id": "keep-ci-only",
-   "label": "Keep it, only in CI",
-   "how": "The narrowing stays and the extra suite picks apply only in CI.",
-   "gain": "A later change to a provable data file would run fewer suites.",
-   "lose": "About 135 lines of code land for a gain measured as none."
-  }
- ],
- "owner": "local_43479ee7-20c1-4ae2-a909-f7fd123778e8",
- "port": false,
- "rank": 86,
- "rankWhy": "Work is stopped on it but nothing else waits.",
- "recommended": "a",
- "repo": "swlshiv/claude-settings",
- "short": "Data-file CI narrowing",
- "shown": [
-  {
-   "key": "a",
-   "id": "drop",
-   "label": "Drop it"
-  },
-  {
-   "key": "b",
-   "id": "keep-ci-only",
-   "label": "Keep it, only in CI"
-  }
- ],
- "status": "open",
- "title": "Should the work that narrows CI for data files be dropped?",
- "why": "The session's lean: the measured gain is none."
+  "added": "2026-12-21T17:42:34-06:00",
+  "context": "Goal: CI runs only the tests a change can affect.\nProblem (goal): a new measure shows the planned narrowing would have saved nothing, and only you can drop work you asked for.\nBased on (notes): the CI session measured that of the last 100 merges on main, none would have run fewer test suites with the draft change, pull request 5256.\nBased on (notes): the same session reports that the change makes the local lint on a lane pick 227 of 258 suites instead of 16 for one data file.\nDeparts from: main (no data file narrows the CI run) \u2014 option b adds that narrowing.\nWaiting on: work on pull request 5256, which is stopped; the CI session acts next.",
+  "home": "step push-skip-proven-tree",
+  "id": "data-file-ci-narrowing",
+  "kind": "decision",
+  "n": 1226,
+  "options": [
+    {
+      "gain": "The local lint stays as today and no new code lands.",
+      "how": "The pull request is closed and its branch is kept.",
+      "id": "drop",
+      "key": "a",
+      "label": "Drop it",
+      "lose": "No data file ever narrows the CI run."
+    },
+    {
+      "gain": "A later change to a provable data file would run fewer suites.",
+      "how": "The narrowing stays and the extra suite picks apply only in CI.",
+      "id": "keep-ci-only",
+      "key": "b",
+      "label": "Keep it, only in CI",
+      "lose": "About 135 lines of code land for a gain measured as none."
+    }
+  ],
+  "owner": "local_43479ee7-20c1-4ae2-a909-f7fd123778e8",
+  "port": false,
+  "rank": 86,
+  "rankWhy": "Work is stopped on it but nothing else waits.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Data-file CI narrowing",
+  "shown": [
+    {
+      "id": "drop",
+      "key": "a",
+      "label": "Drop it"
+    },
+    {
+      "id": "keep-ci-only",
+      "key": "b",
+      "label": "Keep it, only in CI"
+    }
+  ],
+  "status": "open",
+  "title": "Should the work that narrows CI for data files be dropped?",
+  "why": "The session's lean: the measured gain is none."
 }
