@@ -4402,8 +4402,8 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str 
         return "archive with no record of the target", ARCHIVE_NO_RECORD_REASON
     leased, unread = _archive_lease_lanes(target, cwd)  # a live step lease names the target a lane, whatever its tags say
     if unread:
-        why = " (read failed: %s)" % unread if isinstance(unread, str) else ""
-        return "archive with an unreadable step lease", ARCHIVE_LEASE_READ_REASON + why
+        why = "(read failed: %s) " % unread if isinstance(unread, str) else ""  # first, so a cropped reason keeps it
+        return "archive with an unreadable step lease", why + ARCHIVE_LEASE_READ_REASON
     if ARCHIVE_LANE_TAG not in tags and not leased:
         return None
     slugs = [str(t)[len(ARCHIVE_STEP_PREFIX):].strip() for t in tags if str(t).startswith(ARCHIVE_STEP_PREFIX)]
