@@ -345,21 +345,21 @@ def _lease_rows(where, hats=None):
     else the `holder:` line when that is a `session_<digit>...` id, else "" (the holder is a bare local uuid that no send
     can name). title is the `roster:` line, "" when the record has none. None when the refs cannot be read.
     Cost: one `git for-each-ref` start, local; no network, no file written."""
-    live = _live_leases(where, hats)
-    if live is None:
+    leases = _live_leases(where, hats)
+    if leases is None:
         return None
-    return [(hat, role, record.fields.get("roster", ""), record_send_id(record.fields)) for hat, role, record in live]
+    return [(hat, role, record.fields.get("roster", ""), record_send_id(record.fields)) for hat, role, record in leases]
 
 
 def lease_held_by(where, hat, holders):
     """Whether the live lease on `hat` in the checkout `where` names one of `holders` on its `holder:` line: True or False,
     None when the refs cannot be read. It compares the holder line itself (lease.holder_id forms the session's own id), not the
     send id, which is "" for a holder of another shape. One local git read."""
-    live = _live_leases(where, (hat,))
-    if live is None:
+    leases = _live_leases(where, (hat,))
+    if leases is None:
         return None
     wanted = {h for h in holders if h}
-    return any(record.fields.get("holder", "") in wanted for _hat, _role, record in live)
+    return any(record.fields.get("holder", "") in wanted for _hat, _role, record in leases)
 
 
 def lease_rows_read(where):
