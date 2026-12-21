@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-21T14:42:49-06:00",
+ "context": "Goal: show which sessions need your attention, starting with lane titles as free labels.\nProblem (goal): you held PR 4825 as a draft, merges to main keep conflicting it, and only you can say whether the hold lifts for a fresh review round and the merge queue.\nBased on (ruling): your words \"kk keep holding\" (23:22 CST Dec 16), may be stale: main has merged many times since and the PR conflicts again each time.\nBased on (notes): the lane relabel-sessions reports that at 14:38 CST Dec 21 PR 4825 is open, draft and clean against main with CI at 24 pass and 0 fail, and the step lease tool is on main; I read the PR's state on GitHub, not its CI.\nDeparts from: main has rule lane-title-slug live — this PR removes it.\nWaiting on: PR 4825 stays a draft until your answer; the lane relabel-sessions acts next.",
+ "home": "step lane-title-slug",
+ "id": "lift-hold-on-pr-4825",
+ "kind": "decision",
+ "n": 1212,
+ "options": [
+  {
+   "key": "a",
+   "id": "yes",
+   "label": "Yes",
+   "how": "The hold lifts and the PR gets a fresh review round and the merge queue.",
+   "gain": "It stops repeat conflicts with main.",
+   "lose": "A lane name with a capital or an underscore is no longer refused."
+  },
+  {
+   "key": "b",
+   "id": "no",
+   "label": "No",
+   "how": "The hold stays and the PR stays a draft.",
+   "gain": "Nothing changes.",
+   "lose": "Each merge to main may conflict the branch again."
+  }
+ ],
+ "owner": "local_7a4d653e-f6ce-4be4-a8b3-a0b9d17544a1",
+ "port": false,
+ "rank": 74,
+ "rankWhy": "The lane waits on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Lift hold on PR 4825",
+ "shown": [
+  {
+   "key": "a",
+   "id": "yes",
+   "label": "Yes"
+  },
+  {
+   "key": "b",
+   "id": "no",
+   "label": "No"
+  }
+ ],
+ "status": "open",
+ "title": "Should the hold on PR 4825 (free lane titles) lift so it can be reviewed and queued?",
+ "why": "Your hold was before many main merges, and the PR is clean now."
+}

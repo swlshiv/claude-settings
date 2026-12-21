@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-21T14:42:49-06:00",
+ "context": "Goal: relayed owner words must be judged right by the sender guard and the relay check.\nProblem (rule): PR 5230 makes the relay check accept more, so it loosens a guard, and only you can say whether it goes to the queue now or after one more check.\nBased on (notes): the lane relayed-owner-words reports that PR 5229 only tightens the sender guard and PR 5230 reads every copy of a sender's chat in several project folders; I read both as open drafts on GitHub, PR 5229 blocked and PR 5230 with an unknown merge state.\nDeparts from: main refuses a relay whose sender chat sits in several project folders — PR 5230 lets it pass.\nWaiting on: both PRs stay drafts until your answer; the lane relayed-owner-words acts next.",
+ "home": "step relay-check-sender-chat-in-two-folders",
+ "id": "ready-prs-5229-5230",
+ "kind": "decision",
+ "n": 1213,
+ "options": [
+  {
+   "key": "a",
+   "id": "ready-both",
+   "label": "Mark both ready and queue",
+   "how": "Both PRs are marked ready and queued now.",
+   "gain": "Both land soon.",
+   "lose": "PR 5230 gets no second check after its added test."
+  },
+  {
+   "key": "b",
+   "id": "check-5230-first",
+   "label": "Fix check on 5230 first",
+   "how": "PR 5230 gets one more check before either PR is marked ready.",
+   "gain": "One more check on the PR that loosens a guard.",
+   "lose": "A short wait."
+  }
+ ],
+ "owner": "local_9b636969-6aa4-4ad8-86b7-f68b1c10ec5a",
+ "port": false,
+ "rank": 75,
+ "rankWhy": "The lane waits on it.",
+ "recommended": "b",
+ "repo": "swlshiv/claude-settings",
+ "short": "PRs 5229 and 5230",
+ "shown": [
+  {
+   "key": "a",
+   "id": "ready-both",
+   "label": "Mark both ready and queue"
+  },
+  {
+   "key": "b",
+   "id": "check-5230-first",
+   "label": "Fix check on 5230 first"
+  }
+ ],
+ "status": "open",
+ "title": "Should PRs 5229 and 5230 be marked ready and queued now, or should PR 5230 get a fix check first?",
+ "why": "PR 5230 loosens a guard, so one more check costs little."
+}
