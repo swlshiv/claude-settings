@@ -171,6 +171,12 @@ def cli(*args, cwd=None):
                          timeout=60, cwd=cwd)
 
 
+def cli_under(config, *args):
+    """The printer run with its pointer at `config`, so it reads the decision record that config holds, as the guard does."""
+    env = dict(fixture.ENV, CLAUDE_CONFIG_DIR=config)
+    return _nowindow.run([sys.executable, MODULE, *args], capture_output=True, text=True, env=env, timeout=60)
+
+
 def role_args(repo, role, *extra):
     """The printer's arguments for one role's brief on step SLUG, with any extra flags."""
     return [SLUG, "--repo", repo, "--ref", REF, "--role", role] + list(extra)
@@ -1203,10 +1209,19 @@ class SpawnBriefHead(BriefCase):
                 self.assertEqual(reason, "", "the real guard refused a %s reviewer whose first line is %r: %s"
                                  % (model, marker, reason[:200]))
 
-    def test_the_real_guard_refuses_the_same_spawn_without_a_marker(self):
-        reason = guard_reason(self.config, spawn_brief(self.block()))
-        self.assertTrue(reason.startswith("agent-role-model:"),
-                        "the spawn with no marker was not refused by agent-role-model: %r" % reason[:200])
+    def test_the_real_guard_allows_a_sonnet_reviewer_whose_first_line_is_the_guard_marker(self):
+        reason = guard_reason(self.config, spawn_brief(self.block(), "Guard or check: yes"), model="sonnet")
+        self.assertEqual(reason, "", "the real guard refused a sonnet reviewer on its sonnet guard row: %r" % reason[:200])
+
+    def test_the_real_guard_refuses_a_haiku_reviewer_under_the_floor_with_no_marker(self):
+        reason = guard_reason(self.config, spawn_brief(self.block()), model="haiku")
+        self.assertTrue(reason.startswith("agent-model-floor:"),
+                        "the haiku reviewer with no marker was not refused by the model floor: %r" % reason[:200])
+
+    def test_the_real_guard_allows_the_same_spawn_without_a_marker_on_its_sonnet_row(self):
+        # A sonnet reviewer with no round line sits on its own sonnet row, so the guard allows it.
+        reason = guard_reason(self.config, spawn_brief(self.block()), model="sonnet", role="reviewer")
+        self.assertEqual(reason, "", "the real guard refused a sonnet reviewer with no marker on its row: %r" % reason[:200])
 
     def test_block_pasted_whole_into_a_builder_spawn_on_opus_is_refused_with_no_first_line_marker(self):
         pasted = "\n".join(self.block())  # the block verbatim, its marker listing included, and no marker of its own
@@ -1215,22 +1230,23 @@ class SpawnBriefHead(BriefCase):
                         "the marker listing in the pasted block lifted a builder spawn with no first-line marker: %r"
                         % reason[:200])
 
-    def test_block_pasted_whole_into_a_haiku_reviewer_spawn_is_allowed(self):
+    def test_block_pasted_whole_into_a_sonnet_reviewer_spawn_is_allowed(self):
         pasted = "\n".join(self.block())  # the block verbatim: its marker forms sit inline, none opens a line
-        reason = guard_reason(self.config, pasted, model="haiku", role="reviewer")
+        reason = guard_reason(self.config, pasted, model="sonnet", role="reviewer")
         self.assertEqual(reason, "",
-                         "the real guard refused a haiku reviewer for the pasted block, its marker forms inline: %r"
+                         "the real guard refused a sonnet reviewer for the pasted block, its marker forms inline: %r"
                          % reason[:200])
 
     def test_each_role_brief_passes_the_real_guard_on_its_printed_model(self):
         repo = self.make_repo(step=step_doc())
         for role in printer_roles():
             with self.subTest(role=role):
-                as_json = self.role_run(repo, role, "--prior-work", PRIOR, "--json")
+                # cli_under reads the record this config holds, as the guard does; role_run reads the live pointer.
+                as_json = cli_under(self.config, *role_args(repo, role, "--prior-work", PRIOR, "--json"))
                 self.assertEqual(as_json.returncode, 0, "--role %s --json did not exit 0 (exit %d)"
                                  % (role, as_json.returncode))
                 meta = role_json(as_json.stdout, self)
-                printed = self.role_run(repo, role, "--prior-work", PRIOR)
+                printed = cli_under(self.config, *role_args(repo, role, "--prior-work", PRIOR))
                 self.assertEqual(printed.returncode, 0, "--role %s did not exit 0 (exit %d)"
                                  % (role, printed.returncode))
                 reason = guard_reason(self.config, printed.stdout, model=meta.get("model"),
