@@ -562,6 +562,8 @@ def session_id_of(payload) -> str:
     pad = payload.get("scratchpad_dir") if isinstance(payload, dict) else None
     if value and isinstance(pad, str) and pad:
         _PAYLOAD_SCRATCHPADS[value] = pad
+    else:
+        _PAYLOAD_SCRATCHPADS.pop(value, None)
     return value
 
 
@@ -626,8 +628,11 @@ def session_scratchpad_root(where: str, session_id: str) -> str:
         own = ""
     # The payload's folder counts only when it is itself a scratchpad folder of the shape above, so a payload
     # naming some other folder grants nothing.
-    return next((root for root, sid in _scratchpad_shapes(real)
-                 if sid == session_id or (own and os.path.normcase(root) == own)), "")
+    if own:
+        for root, _sid in _scratchpad_shapes(real):
+            if os.path.normcase(root) == own:
+                return root
+    return next((root for root, sid in _scratchpad_shapes(real) if sid == session_id), "")
 
 
 def under_session_scratchpad(where: str, session_id: str) -> bool:
