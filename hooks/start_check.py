@@ -314,8 +314,8 @@ def quiet_note_reason(prompt) -> str:
         head, lead, tail = block.partition(names.SIDE_NOTE_REPORT_LEAD)
         # The whole block must be the app's own sentence from end to end: an extra sentence (waiting, stopped) before or
         # after the report, or a second report, makes it a note this hook does not know, and it passes.
-        if not (lead and re.fullmatch(r'The session ".*" you started \([^)]*\)%s%s\. Its Claude Code session is \S+\. '
-                % (re.escape(names.SIDE_NOTE_TURN_END), names.SIDE_NOTE_HEAD_SUFFIX_RE), head)):
+        if not (lead and re.fullmatch(r'The session ".*" you started \([^)]*\)%s%s%s'
+                % (re.escape(names.SIDE_NOTE_TURN_END), names.SIDE_NOTE_HEAD_SUFFIX_RE, names.SIDE_NOTE_HEAD_END_RE), head)):
             return ""
         quoted = tail.lstrip()
         cut = quoted.rfind('"' + names.SIDE_NOTE_REPORT_TRAIL)
@@ -324,12 +324,16 @@ def quiet_note_reason(prompt) -> str:
         if not re.fullmatch(names.SIDE_NOTE_TRAILER_RE, quoted[cut + 1:]):
             return ""
         report = quoted[1:cut].strip()
-        if report.startswith(names.HOOK_BLOCK_PREFIX):
+        blocked = report.startswith(names.HOOK_BLOCK_PREFIX)
+        if blocked:
             report = report[len(names.HOOK_BLOCK_PREFIX):].strip()
-        if not report.startswith(names.QUIET_REPORT_MARK) or "\n" in report:
+        if not report.startswith(names.QUIET_REPORT_MARK):
+            return ""
+        # A note for a child's own blocked prompt quotes the hook's reason line, then the whole prompt over many lines.
+        if "\n" in report and not (blocked and report.split("\n", 1)[0].strip() == names.QUIET_REPORT_REASON):
             return ""
         reports += 1
-    return names.QUIET_REPORT_MARK + " quiet child report, dropped (rule output-quiet-report-mark)." if reports else ""
+    return names.QUIET_REPORT_REASON if reports else ""
 
 
 def main() -> int:
