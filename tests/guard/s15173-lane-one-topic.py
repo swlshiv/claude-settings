@@ -182,6 +182,7 @@ LEASE_BRIEF_GIVEN = lt_lease_clone("brief-given", holder=LEASE_BRIEF_LANE, given
 LEASE_BRIEF_DESK_HELD = lt_lease_clone("brief-desk", holder=LEASE_BRIEF_DESK[len("local_"):], local=LEASE_BRIEF_DESK,
                                        lease=LEASE_BRIEF_STEP, topic="icons")
 LEASE_BRIEF_UNTAGGED_HELD = lt_lease_clone("brief-untagged", holder=LEASE_BRIEF_UNTAGGED, lease=LEASE_BRIEF_STEP, topic="icons")
+LEASE_BRIEF_UNREACHABLE = lt_lease_clone("brief-unreachable", holder=LEASE_BRIEF_LANE, missing=True, lease=LEASE_BRIEF_STEP, topic="icons")
 
 # Refused: the target's lease names topic icons, and the brief says colors. The target's record has no cs-topic, so the
 # record's tags pass the brief, and the lease alone refuses it.
@@ -219,6 +220,11 @@ step_refuse("a brief for topic colors to a lane with no lane tag, whose live ste
 step_allow("a brief for topic icons to a lane with no lane tag, whose live step lease holds topic icons, is allowed",
            role_path("lease-untagged-lane"), "Lane brief: icon-a. Topic: icons.", target=LEASE_BRIEF_UNTAGGED,
            cwd=LEASE_BRIEF_UNTAGGED_HELD, env_path=LEASE_BRIEF_PATH)
+# Refused: the lease read cannot finish, because the checkout's origin path is gone. The guard cannot tell which topic the
+# lane holds, so the brief is refused rather than judged by the tags.
+step_refuse("a brief for topic colors to a lane whose step lease cannot be read from a missing origin is refused",
+            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_UNREACHABLE,
+            carries=("could not be read from this checkout's origin",), lacks=("lease lift",), env_path=LEASE_BRIEF_PATH)
 
 
 # =========================================================================== a header stamp matches the clock
