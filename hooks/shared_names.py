@@ -137,7 +137,7 @@ BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAW
 # (rule agent-role-model). Here, not in the guard, so the spawn judge names it without importing the guard.
 EXPLORE_AUDIT_MARKER = "Audit:"
 
-# A reviewer brief whose first non-blank line starts with this marker is a fix check, which runs the fix verifier round row.
+# A reviewer brief whose first non-blank line starts with this marker is a fix verifier, which runs the fix verifier round row.
 FIX_CHECK_MARKER = "Fix check"
 
 # THE BRIEF MARKER TABLE (rules agent-role-model, roles-third-round-steps-up; decision agent-model-cap). One row per
@@ -145,7 +145,7 @@ FIX_CHECK_MARKER = "Fix check"
 # brief text, no I/O, no process, no file. Its position decides where the row reads:
 #   "line-start": every line of the brief that starts with the marker, case-insensitive, leading blanks allowed.
 #   "first-line": the brief's first non-blank line only, case-sensitive; a row says whether text may stand ahead of the marker
-#     (the round and audit rows allow it, the fix check row does not).
+#     (the round and audit rows allow it, the fix verifier row does not).
 # The two positions differ because the owner ruled them apart: a role word or markup ahead of `Round N of 3` on the
 # first line still counts, but lowercase prose must not. A group 1 in a row is the marker's number n; a row with none
 # has no n.
@@ -163,7 +163,7 @@ BRIEF_MARKERS = (
     ("round", r"^(?![ \t]*(?i:(?:round|try)[ \t]+\d[ \t]+of[ \t]+3\b))(?:(?!\b" + _ANY_ROUND_SHAPE + r").)*?\bRound" + _N_OF_3,
      "first-line"),
     ("audit", r"\b" + re.escape(EXPLORE_AUDIT_MARKER), "first-line"),
-    # The fix check marker must open the first line (blanks allowed): text ahead of it, as in "New lane after Fix check FAIL", does not count.
+    # The fix verifier marker must open the first line (blanks allowed): text ahead of it, as in "New lane after Fix check FAIL", does not count.
     ("fixcheck", r"^[ \t]*" + re.escape(FIX_CHECK_MARKER) + r"\b", "first-line"),
 )
 
