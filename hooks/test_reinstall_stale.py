@@ -702,7 +702,7 @@ def hook_copy(folder):
     is the product code, so the link below has a real file to reach; no test file is copied. limits.py and limits.json
     come too: the hook reads its installer bound from the limits row when it runs (install_timeout)."""
     os.makedirs(os.path.join(folder, "hooks"), exist_ok=True)
-    for name in ("stale_install.py", "_nowindow.py", "limits.py", "limits.json", "shared_names.py"):
+    for name in ("stale_install.py", "_nowindow.py", "limits.py", "limits.json", "shared_names.py", "git_bash.py"):
         source = os.path.join(HERE, name)
         if name == "shared_names.py" and not os.path.exists(source):
             continue  # the one home of the names the pin and the guard share; copied once it is in the tree
@@ -1858,6 +1858,56 @@ class LocalSession(unittest.TestCase):
         self.assertEqual(refresh_runs(fx), [new], "scope: the refresh did not run once at %s: %r"
                          % (new[:SHORT], refresh_runs(fx)))
         assert_timeout_pin_line(self, run, old, 2, "stable")
+
+    def test_local_timeout_line_names_cause(self):
+        fx, old, pin = pin_clone(self._testMethodName)
+        advance_stable(fx, count=2)
+        cause = "ERROR: the pin folder is read-only"
+        install_refresh(fx, REFRESH_HANG_STUB.replace("exec sleep 60", "printf '%s\\n' 'claude-settings: " + cause
+                                                      + "'\nexec sleep 60"))
+        run = fx.run_hook(cloud=False, hook=os.path.join(pin, "hooks", "stale_install.py"), reinstall_timeout="1")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertIsNotNone(run.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, run.tail()))
+        self.assertEqual(len(refresh_runs(fx)), 1, "scope: the refresh did not run once: %r" % refresh_runs(fx))
+        assert_timeout_pin_line(self, run, old, 2, "stable")
+        self.assertIn(cause, run.lines[0], "the timeout line does not name the cause the refresh printed: %r"
+                      % run.lines)
+
+    def test_local_stale_line_names_cause_cut(self):
+        fx, old, pin = pin_clone(self._testMethodName)
+        advance_stable(fx, count=1)
+        cause = "ERROR: the start of a long cause " + "x" * 400 + " and the tail a user must not read"
+        install_refresh(fx, REFRESH_HANG_STUB.replace("exec sleep 60", "printf '%s\\n' 'claude-settings: " + cause
+                                                      + "'\nexec sleep 60"))
+        hook = os.path.join(pin, "hooks", "stale_install.py")
+        first = fx.run_hook(cloud=False, hook=hook, reinstall_timeout="1")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertIsNotNone(first.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, first.tail()))
+        self.assertEqual(len(refresh_runs(fx)), 1, "scope: the first prompt did not run the refresh once")
+        later = fx.run_hook(cloud=False, hook=hook, reinstall_timeout="1")
+        self.assertEqual(len(refresh_runs(fx)), 1, "scope: a later prompt reran the refresh: %r" % refresh_runs(fx))
+        self.assertTrue(later.lines and later.lines[0].startswith(PREFIX + "install still stale"),
+                        "scope: the later prompt printed %r, want the stale line" % later.lines)
+        self.assertIn(cause[:CAUSE_CUT], later.lines[0], "the stale line does not hold the cause cut to %d "
+                      "characters: %r" % (CAUSE_CUT, later.lines[0]))
+        self.assertNotIn(cause[:CAUSE_CUT + 1], later.lines[0], "the stale line holds more than %d characters of "
+                         "the cause" % CAUSE_CUT)
+
+    def test_local_timeout_with_no_cause_prints_no_empty_cause_text(self):
+        fx, old, pin = pin_clone(self._testMethodName)
+        advance_stable(fx, count=1)
+        install_refresh(fx, REFRESH_HANG_STUB)
+        hook = os.path.join(pin, "hooks", "stale_install.py")
+        first = fx.run_hook(cloud=False, hook=hook, reinstall_timeout="1")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertEqual(len(refresh_runs(fx)), 1, "scope: the first prompt did not run the refresh once")
+        assert_timeout_pin_line(self, first, old, 1, "stable")
+        self.assertNotRegex(first.lines[0], r":\s*$", "the timeout line ends with an empty cause: %r" % first.lines)
+        later = fx.run_hook(cloud=False, hook=hook, reinstall_timeout="1")
+        self.assertTrue(later.lines and later.lines[0].startswith(PREFIX + "install still stale"),
+                        "scope: the later prompt printed %r, want the stale line" % later.lines)
+        self.assertTrue(later.lines[0].endswith("did not finish"),
+                        "the stale line has text after its end where no cause was printed: %r" % later.lines[0])
 
     def test_local_timed_out_pin_refresh_that_moved_the_pin_names_the_head_it_was_left_at(self):
         fx, old, pin = pin_clone(self._testMethodName)
