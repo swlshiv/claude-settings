@@ -1945,6 +1945,65 @@ class StepLeaseLiveness(UpkeepFixture):
                          "read_step_leases is not {slug: send id} (the `local:` line, else a session_ holder, else empty)")
 
 
+    def one_live_lease(self):
+        """A doing step c1 under a live standing lease on the fixture's bare origin, c2 doing with none. -> the lease module."""
+        lease = self.use_real_leases()
+        self.doing("c1", "c2")
+        self.publish(sessions=[])
+        self.take(lease, "c1", self.LOCAL_UUID, local=self.LOCAL_ID)
+        return lease
+
+    def test_a_checkout_whose_origin_names_another_repo_reads_no_lease_and_says_which(self):
+        self.one_live_lease()
+        self.assertEqual(build.read_step_leases(self.repo, "owner/fixture"), ({"c1": self.LOCAL_ID}, None),
+                         "control: the origin is the named repo and its live lease was not read")
+        leases, why = build.read_step_leases(self.repo, "other/repo")
+        self.assertIsNone(leases, "an origin that is another repo still gave leases: %r" % (leases,))
+        self.assertEqual(why, "unknown (the step leases could not be read: origin is owner/fixture, not other/repo)")
+
+    def test_a_slug_that_differs_from_the_origin_only_by_letter_case_still_reads_the_leases(self):
+        self.one_live_lease()
+        self.assertEqual(build.read_step_leases(self.repo, "Owner/Fixture"), ({"c1": self.LOCAL_ID}, None),
+                         "GitHub names ignore case, but a slug in other case read as another repo")
+
+    def test_a_lease_read_that_raises_reads_unknown_and_the_page_keeps_todays_output(self):
+        lease = self.one_live_lease()
+        today, today_row = self.built()
+        self.assertIn("c1", today["liveSteps"], "control: a working read did not mark c1 live")
+        for error in (lease.Unknown("the remote did not answer"), OSError("git did not start")):
+            with self.subTest(error=type(error).__name__), mock.patch.object(lease, "tips", side_effect=error):
+                self.assertEqual(build.read_step_leases(self.repo, "owner/fixture"),
+                                 (None, "unknown (the step leases could not be read: %s)" % error),
+                                 "a lease.tips that raised did not read as (None, why)")
+                live, (count, detail) = self.built()
+                self.assertEqual(live.get("leaseWhy"), "unknown (the step leases could not be read: %s)" % error)
+                self.assertEqual(live["liveSteps"], [], "a failed lease read left c1 live")
+                self.assertEqual((count, self.listed_ids(detail)), (2, ["c1", "c2"]), "a failed read changed the no-live-lane row")
+
+    def test_a_live_file_with_no_sessions_list_or_an_unknown_read_adds_no_lease_slug(self):
+        steps = {"c1": dict(STEP, status="doing")}
+        leases = ({"c1": self.LOCAL_ID}, None)
+        self.publish(sessions=[])
+        control = build.live_work(str(self.live), steps, self.SLUG, leases)
+        self.assertEqual((control["liveSteps"], control["sessionSteps"]), (["c1"], ["c1"]),
+                         "control: a read live file with a sessions list did not take the lease slug")
+        for name, kwargs in (("no sessions list", {"sessions": None}), ("a readAt that is not a time", {"sessions": [], "read_at": "yesterday"})):
+            with self.subTest(live_file=name):
+                self.publish(**kwargs)
+                work = build.live_work(str(self.live), steps, self.SLUG, leases)
+                self.assertEqual((work["liveSteps"], work["sessionSteps"]), ([], []), "a lease slug entered liveness from %s" % name)
+
+    def test_a_live_file_with_no_sessions_list_never_asks_for_the_leases(self):
+        self.doing("c1")
+        self.publish(sessions=[])
+        self.built()
+        self.assertEqual(self.step_leases.call_count, 1, "control: a live file with a sessions list did not ask for the leases")
+        self.step_leases.reset_mock()
+        self.publish(sessions=None)
+        self.built()
+        self.assertEqual(self.step_leases.call_count, 0, "a live file with no sessions list still ran the lease read")
+
+
 class StalledStep(UpkeepFixture):
     """The stalled-step view (plan: stalled steps). A doing or active step with no live lane and no open PR is
     stalled until it has a disposition: a valid `paused` field, which triage writes, or status done. A stalled
