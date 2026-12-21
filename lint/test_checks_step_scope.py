@@ -383,6 +383,7 @@ PR_ONLY = [
     'Silent undo check',
     'Comment narration check',
     'Copied lists check',
+    'Model row restated check',
     'Time-pinned new-finding check',
 ]
 
@@ -594,6 +595,7 @@ MAIN_STEPS = [
     'Landed-directory manifest agreement',
     'Agent and skill model floor',
     'Agent and skill model floor fixture suite',
+    'Model row restated check',
     'Agent push form fixture suite',
     'Skill model rows check',
     'Skill model rows fixture suite',
