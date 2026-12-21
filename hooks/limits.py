@@ -12,6 +12,7 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 COMMAND_HOOK_ROW = "command-hook-timeout"  # the app's own limit for a command hook: the one home of this id, read by each judge hook
+MIN_USEFUL_SWEEP_ROW = "session-end-min-useful-sweep"  # the least sweep worth starting at SessionEnd, and the tail a deadline pass keeps: the one home of this id, read by janitor/session_end_sweep.py and janitor/sweep.py
 NAMES_OWNER = re.compile(r"\bowner\b", re.IGNORECASE)  # matches the word "owner" alone, so every wording of the owner needs owner_picked
 # Phrases that name a lane, a session or a self-pick as the one who picked the number. They match picker wording only,
 # never the bare words, because an outside source may say "session transcripts" and a note may say "this lane".
@@ -170,12 +171,13 @@ def field_cap(field, path=None):
     return min(caps) if caps else None
 
 
-def hook_budget(reserve_id):
-    """Seconds a command hook may use: the command-hook-timeout row less the row `reserve_id`, which holds what the hook still
-    needs after its last read. None when either row cannot be read (a missing id, a malformed row or file) or the result is
-    not above 0, so a caller that cannot read its budget refuses (decision guard-hooks-fail-closed)."""
+def hook_budget(reserve_id, base_id=COMMAND_HOOK_ROW):
+    """Seconds a hook may use: the row `base_id` (the command-hook-timeout row unless the caller names the row of its own
+    event) less the row `reserve_id`, which holds what the hook still needs after its last read. None when either row cannot
+    be read (a missing id, a malformed row or file) or the result is not above 0, so a caller that cannot read its budget
+    refuses (decision guard-hooks-fail-closed)."""
     try:
-        budget = float(limit(COMMAND_HOOK_ROW)) - float(limit(reserve_id))
+        budget = float(limit(base_id)) - float(limit(reserve_id))
     except Exception:
         return None
     return budget if budget > 0 else None

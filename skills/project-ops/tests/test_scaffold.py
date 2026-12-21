@@ -240,11 +240,15 @@ class Scaffold(TempDest):
             with self.subTest(stale=stale):
                 self.assertNotIn(stale, flat.lower(), f"the rotation section still names {stale!r}")
 
-    def test_roster_has_no_exemptions_line(self):
-        # session-tiers (owner): no usage limit, so the roster has no exemption line.
+    def test_roster_has_no_exemptions_line_and_no_hand_rows(self):
+        # session-tiers (owner): no usage limit, so the roster has no exemption line. decision lease: a standing session
+        # appears by taking its hat lease, so the roster template names no hand row. A hatless role keeps none.
         text = tree(SKILL)["templates/roster.md"]
         self.assertIn("## Standing sessions", text, "the roster has no standing sessions section")
         self.assertNotRegex(text, r"(?m)^Exemptions:", "the roster still has an Exemptions line")
+        self.assertRegex(text, r"(?i)takes? (its|a) hat lease", "the roster does not say a standing session takes its hat lease to appear")
+        self.assertNotRegex(text, r"(?m)^- (Coordinator|Triage|Batch runner|Arbiter|Consultant)\b",
+                            "the roster template still holds a hand row for a standing role")
 
     def test_skill_names_no_usage_tally(self):
         # session-tiers (owner): rotation runs until autocompact, not by a usage tally.

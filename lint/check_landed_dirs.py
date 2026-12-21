@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Checks that landed-dirs.txt, install.sh, install.ps1, and the guard's
+"""Checks that landed-dirs.txt, install.sh, and the guard's
 CONFIG_FROZEN_DIRS (in hooks/guard*.py or a hooks/guard_*.py sibling) agree on the set of directories that land under ~/.claude.
 
-One manifest, landed-dirs.txt at the repo root, holds this set. install.sh and both lists in install.ps1 read it at their own
-runtime, so they cannot drift from it by construction; this check instead confirms each site is
+One manifest, landed-dirs.txt at the repo root, holds this set. install.sh reads it at its own
+runtime, so it cannot drift from it by construction; this check instead confirms each site is
 still wired to the manifest and has not quietly reverted to a hardcoded list. hooks/guard*.py
 keeps CONFIG_FROZEN_DIRS as a literal on purpose (see the comment beside it there), so this
 check parses that literal and compares it against the manifest directly, `state` excepted as a
@@ -28,7 +28,6 @@ REPO_ROOT = os.path.dirname(HERE)
 
 MANIFEST_PATH = os.path.join(REPO_ROOT, "landed-dirs.txt")
 INSTALL_SH_PATH = os.path.join(REPO_ROOT, "install.sh")
-INSTALL_PS1_PATH = os.path.join(REPO_ROOT, "install.ps1")
 # Every guard module: the frozen-dir literals may live in guard.py or in a guard_*.py sibling.
 GUARD_GLOB = os.path.join(REPO_ROOT, "hooks", "guard*.py")
 
@@ -162,39 +161,6 @@ def repo_skills(repo_root):
     }
 
 
-TOOL_CACHE_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
-
-# A subfolder of a landed folder whose own top-level files need not reach ~/.claude, and why. Only the
-# files directly in the folder are excepted; a deeper subfolder or any other subfolder stays refused.
-NESTED_NEEDS_NO_LANDING = {
-    "hooks/mutants": "mutant row files are read only by hooks/mutate_guard.py in CI, from the repo checkout, "
-                     "and a missing folder leaves the table unchanged (decision mutants-one-file-per-rule)",
-}
-
-
-def nested_files(repo_root, manifest_dirs):
-    """Files in a subfolder of a landed folder, repo-relative. install.sh's land_dir lands only the
-    top-level files of a landed folder, so these never reach ~/.claude there (install.ps1 lands a
-    folder whole on Windows, so the two installers would differ). Reads the disk, so a file a lane
-    has not committed yet is refused too. `skills` is excepted (land_skills_dir links each skill
-    folder whole); a tool cache (TOOL_CACHE_DIRS) is a build leftover, not a shipped file; a folder in
-    NESTED_NEEDS_NO_LANDING is read only in CI, so its direct files are excepted."""
-    found = []
-    for sub in manifest_dirs:
-        if sub in KNOWN_MANIFEST_ONLY_PARTIAL_FREEZE:
-            continue
-        base = os.path.join(repo_root, *sub.split("/"))
-        for dirpath, dirnames, filenames in os.walk(base):
-            dirnames[:] = [d for d in dirnames if d not in TOOL_CACHE_DIRS]
-            if dirpath != base:
-                rel_dir = os.path.relpath(dirpath, repo_root).replace(os.sep, "/")
-                if rel_dir in NESTED_NEEDS_NO_LANDING:
-                    continue
-                for name in filenames:
-                    found.append(rel_dir + "/" + name)
-    return sorted(found)
-
-
 def check_install_sh(text, manifest_dirs):
     if "landed-dirs.txt" not in text:
         fail("install.sh: no reference to landed-dirs.txt found; it must read the manifest")
@@ -211,31 +177,6 @@ def check_install_sh(text, manifest_dirs):
             "install.sh: found hardcoded land_dir call(s) for %s outside the manifest loop; "
             "install.sh must land directories only by reading landed-dirs.txt" % stale
         )
-
-
-def check_install_ps1(text):
-    occurrences = text.count("landed-dirs.txt")
-    if occurrences < 2:
-        fail(
-            "install.ps1: expected landed-dirs.txt to be read twice (the main script's own "
-            "foreach, and the embedded post-merge hook it writes), found %d reference(s)"
-            % occurrences
-        )
-    if "Join-Path $FromRepoDir 'landed-dirs.txt'" not in text and "Join-Path $RepoDir 'landed-dirs.txt'" not in text:
-        fail(
-            "install.ps1: the main script's directory list no longer reads landed-dirs.txt via "
-            "Get-Content; it looks hardcoded again"
-        )
-    if "done < \"`$repo/landed-dirs.txt\"" not in text:
-        fail(
-            "install.ps1: the embedded post-merge hook's directory list no longer reads "
-            "landed-dirs.txt; it looks hardcoded again"
-        )
-    # The old hardcoded shapes this fix removed. If either comes back, something reverted.
-    if re.search(r"foreach\s*\(\s*\$sub\s+in\s+@\(\s*'[a-zA-Z]+'", text):
-        fail("install.ps1: found a hardcoded @('...') directory list on the main foreach again")
-    if re.search(r"for sub in [a-zA-Z]+( [a-zA-Z]+)*;\s*do", text):
-        fail("install.ps1: found a hardcoded 'for sub in ...; do' directory list in the embedded hook again")
 
 
 def main():
@@ -283,15 +224,7 @@ def main():
                 )
             fail("; ".join(detail))
 
-    nested = nested_files(REPO_ROOT, manifest_dirs)
-    if nested:
-        fail(
-            "file(s) in a subfolder of a landed folder: install.sh's land_dir lands only "
-            "top-level files, so they never reach ~/.claude there: %s" % ", ".join(nested)
-        )
-
     check_install_sh(read(INSTALL_SH_PATH), manifest_dirs)
-    check_install_ps1(read(INSTALL_PS1_PATH))
 
     print(
         "check_landed_dirs: ok, %d directories agree (%s)"

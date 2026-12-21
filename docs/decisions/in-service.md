@@ -28,7 +28,7 @@ What is ruled:
 - Reach: every session by default, as pick 84b (inbox entry fb-2157-4) already said. This session only when the owner asks.
 - It ends on an end word only (pick 84b, inbox entry fb-2157-4, as relayed).
 - It is always in the owner's view (pick 84b, inbox entry fb-2157-4, as relayed). The form of the note is a plan pick of the Roles lane, not an owner ruling.
-- The in service state is an exception to the line "An override covers only the session where the owner typed it" in decision `owner-override`, by the 18:27 CST ruling's "every session by default".
+- The in service state reaches every session by default, by the 18:27 CST ruling's "every session by default". A timed override reaches the session where the owner typed it, its agents, and a session that receives a relay of his words (decision `owner-override`, section "The owner's words only").
 
 Plan picks of the Roles lane, not owner words. The owner has not confirmed them.
 
@@ -37,6 +37,7 @@ Plan picks of the Roles lane, not owner words. The owner has not confirmed them.
 - A name is one guard rule id or one hook file name.
 - Veto. The names that never go in service are the ones in `SERVICE_NEVER`, in the override hook. That constant is the one list. The veto runs at grant time on the name, and again at lift time on the refusal's rule id. Its names include `load-brake` (the load brake), `guard-crash` (the refusal after a guard crash), `local_time.py` (the clock and prompt hook) and `rm_prompt_answer.py` (the hook that answers guarded delete prompts), and the pre-compact handoff family below. A hook grants only when it lifts through `refuse()`. Any other hook grants nothing.
 - Pre-compact handoff family. Plan pick of the Roles lane, not an owner word. The family never goes in service, by hook file or by rule id. The family is the handoff rules that `SERVICE_NEVER` lists: `compaction-audit` and the `handoff-` ids it holds (`handoff-unread` is the refusal for an unread handoff after compaction). It also holds the hook files `swlshiv_precompaction.py` (the hook that builds the handoff before compaction), its old-path shim `precompact_handoff.py` and `reread_check.py` (the hook that checks the handoff is re-read). A new `handoff-` rule joins the family only when it is added to that constant. A `guard.py` grant lifts none of them. The constant decides; this bullet only names the family.
+  The constant also lists `agent-handoff-brief` (the guard rule for an agent's write of its parent's handoff). It is neither `compaction-audit` nor a `handoff-` id, and it is in the family too.
 - A rule id grants only when a guard emits it. A hook name grants only when settings.json wires it.
 - No recent refusal is needed to grant. Unlike the one-act `override <rule-id>`, which needs one in the last 10 minutes (decision `owner-override`).
 - Only refusals made through `refuse()` are covered. A hook that blocks without it gets no lift. The follow-up step `in-service-hooks-without-refuse` covers those hooks.

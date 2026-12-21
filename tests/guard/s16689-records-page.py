@@ -2,7 +2,7 @@
 FAMILY = "records-page"
 #
 # `records-page`. Owner ruling 2026-10-16 10:28 CDT ("Also add a guard"), decision records-index-at-merge.
-# The page docs/records.md is rebuilt only at merge, by the merge tool. A lane never commits a change
+# Where the repo tracks the page docs/records.md, the merge tool rebuilds it at merge. A lane never commits a change
 # to it. Incident 2026-10-16: each lane rebuilt the page, and three batches conflicted on it. The guard
 # refuses a lane commit whose page differs from the page on the lane's base. A merge of the base into
 # the lane brings the base's page, so that commit is allowed.
@@ -40,6 +40,7 @@ REC_LANES = {name: os.path.join(RECROOT, "lane-" + name) for name in (
 REC_NOPAGE = os.path.join(RECROOT, "nopage")   # a repository that has no page at all
 REC_NOBASE = os.path.join(RECROOT, "nobase")   # a page change staged, and no origin, main or master
 REC_GITSTUB = os.path.join(RECROOT, "gitstub")   # a one-folder PATH whose git fails one .gitignore read (POSIX only)
+REC_GITSTUB_BASE = os.path.join(RECROOT, "gitstub-base")   # the same, for the base's .gitignore read a merge commit makes (POSIX only)
 
 
 def _rec_run(where, *args):
@@ -190,25 +191,36 @@ def _build_records_page():
 lazy_fixture([RECMAIN, REC_NOPAGE, REC_NOBASE, *REC_LANES.values()], _build_records_page)
 
 
-def _build_records_gitstub():
-    """A `git` on a one-folder PATH that fails the one .gitignore read a `-a` commit makes (`ls-files -- .gitignore`,
-    exit 128) and passes every other call to the real git, at the absolute path it had at build time. make_blind_git
-    answers no status read at all, so it cannot stand for this read: every other call must still be answered, or the
-    guard never reaches the read. A POSIX stand-in does not run under CreateProcess, so this builds only on POSIX."""
+def _stub_git(folder, pattern, what):
+    """A `git` on a one-folder PATH that fails the call `pattern` matches (a sh case pattern over the call's arguments, `" $* "`)
+    and passes every other call to the real git, at the absolute path it had at build time. make_blind_git answers no status
+    read at all, so it cannot stand for these reads: every other call must still be answered, or the guard never reaches the read.
+    A POSIX stand-in does not run under CreateProcess, so this builds only on POSIX."""
     import shutil
     real = shutil.which("git")
     _rec_need(real is not None, "no git on PATH to delegate the records-page stub to")
-    os.makedirs(REC_GITSTUB, exist_ok=True)
-    script = os.path.join(REC_GITSTUB, "git")
+    os.makedirs(folder, exist_ok=True)
+    script = os.path.join(folder, "git")
     write(script, "#!/bin/sh\n"
                   "case \" $* \" in\n"
-                  "  *\" ls-files \"*\" .gitignore \"*) echo 'stub git: the .gitignore read fails' >&2; exit 128 ;;\n"
+                  "  %s) echo 'stub git: %s fails' >&2; exit 128 ;;\n"
                   "esac\n"
-                  "exec '%s' \"$@\"\n" % real)
+                  "exec '%s' \"$@\"\n" % (pattern, what, real))
     os.chmod(script, 0o755)
 
 
+def _build_records_gitstub():
+    """The one .gitignore read a `-a` commit makes (`ls-files -- .gitignore`, exit 128)."""
+    _stub_git(REC_GITSTUB, "*\" ls-files \"*\" .gitignore \"*", "the .gitignore read")
+
+
+def _build_records_gitstub_base():
+    """The base's .gitignore read that the guard makes on a merge commit (`cat-file -p <base>:.gitignore`, exit 128)."""
+    _stub_git(REC_GITSTUB_BASE, "*\" cat-file \"*\":.gitignore \"*", "the base .gitignore read")
+
+
 lazy_fixture([REC_GITSTUB], _build_records_gitstub)
+lazy_fixture([REC_GITSTUB_BASE], _build_records_gitstub_base)
 
 # Three more repositories. The base is a property of the repository
 # (origin/HEAD, local main, origin/main), so each needs its own, not a worktree of RECMAIN.
@@ -259,6 +271,25 @@ REC_NOORIGIN_LANE = os.path.join(RECMORE, "noorigin-lane")
 # The base's .gitignore lists the page; the lane's own commit has no such line. The line lives in another commit.
 REC_IGN = os.path.join(RECMORE, "ignore-elsewhere")
 REC_IGN_LANE = os.path.join(RECMORE, "ignore-elsewhere-lane")
+# A base that lists the page in its .gitignore and holds none: origin/main after the page left the tree. The lanes cut from
+# origin/main hold no page at HEAD; the lanes cut from main, which still tracks it, are the lanes cut before the removal.
+REC_GONE = os.path.join(RECMORE, "gone")
+REC_GONE_LANES = {name: os.path.join(RECMORE, "gone-" + name) for name in (
+    "add-f", "add-fA", "add-f-dot", "staged-force", "before-edit", "rm", "merge", "ignored-add", "ignored-src",
+    "absent", "absent-tracked")}
+# A page no file backs yet: `absent` is cut from origin/main with nothing written, and `absent-tracked` is cut from main,
+# which still tracks the page, with the page removed from disk and nothing staged.
+REC_ADOPT_ABSENT = os.path.join(RECMORE, "adopt-absent")   # the first adoption, cut from main with no page on disk
+# A base that lists both generated pages and holds neither (origin/main after both left the tree). Each lane is cut from main, which
+# tracks both, commits an edit of the pages it names, then merges origin/main: a modify/delete conflict on each page it edited.
+REC_DROP = os.path.join(RECMORE, "drop")
+REC_DROP_LANES = {name: os.path.join(RECMORE, "drop-" + name) for name in (
+    "rec", "cat", "both", "rec-added", "both-added", "old", "keep")}
+# The same merge into a base with no .gitignore: the page is removed there, and nothing lists it.
+REC_NOIGN = os.path.join(RECMORE, "noignore")
+REC_NOIGN_LANE = os.path.join(RECMORE, "noignore-lane")
+REC_CAT_V0 = "# Hook catalog\ncatalog v0, as the lane was cut\n"
+REC_CAT_LANE = "# Hook catalog\ncatalog edited by the lane\n"
 
 
 def _build_records_more():
@@ -268,7 +299,10 @@ def _build_records_more():
         # origin/main moves on after the lane's cut; local main stays at the cut
         run(where, "checkout", "-q", "-b", "advance", start)
         for rel, text in files.items():
-            write(os.path.join(where, rel), text)
+            if text is None:   # a None value removes the file from the moved branch
+                run(where, "rm", "-q", "--", rel)
+            else:
+                write(os.path.join(where, rel), text)
         run(where, "add", "-A")
         if when is None:
             run(where, "commit", "-q", "-m", "main moves the page")
@@ -316,6 +350,11 @@ def _build_records_more():
     need(run(REC_ADOPT_LANE, "ls-tree", "main", "--", "docs/records.md") == ""
          and run(REC_ADOPT_LANE, "diff", "--cached", "--name-only") == "docs/records.md",
          "the adopt lane is not 'base has no page, page staged as new'")
+    run(REC_ADOPT, "worktree", "add", "-q", "-b", "lane-adopt-absent", REC_ADOPT_ABSENT, "main")
+    need(run(REC_ADOPT_ABSENT, "ls-tree", "main", "--", "docs/records.md") == ""
+         and run(REC_ADOPT_ABSENT, "ls-tree", "main", "--", ".gitignore") == ""
+         and not os.path.exists(page(REC_ADOPT_ABSENT)),
+         "the adopt-absent lane is not 'base has no page and no .gitignore, no page on disk'")
 
     make_repo(REC_PLAIN, {"docs/records.md": "hand-written page v0\n", "src/app.py": "x = 1\n"})
     advance(REC_PLAIN, {"docs/records.md": "hand-written page v1\n"}, "refs/remotes/origin/main")
@@ -599,17 +638,119 @@ def _build_records_more():
          and run(REC_IGN_LANE, "diff", "--cached", "--name-only") == "docs/records.md",
          "the ignore-elsewhere fixture is not 'base lists the page in .gitignore, the lane has no .gitignore and stages the removal'")
 
+    # A base that lists the page and holds none. Each lane's state is set here, so a case runs only its command.
+    make_repo(REC_GONE, {"docs/records.md": REC_V0, "src/app.py": "x = 1\n"})
+    advance(REC_GONE, {"docs/records.md": None, ".gitignore": "docs/records.md\n"}, "refs/remotes/origin/main")
+    need(run(REC_GONE, "show", "origin/main:.gitignore") == "docs/records.md"
+         and run_vcs(REC_GONE, "cat-file", "-e", "origin/main:docs/records.md").returncode != 0,
+         "the gone fixture is not 'origin/main lists the page in .gitignore and holds no page'")
+    for name in ("add-f", "add-fA", "add-f-dot", "staged-force", "ignored-add", "ignored-src", "absent"):
+        run(REC_GONE, "worktree", "add", "-q", "-b", "lane-gone-" + name, REC_GONE_LANES[name], "origin/main")
+    for name in ("before-edit", "rm", "merge", "absent-tracked"):
+        run(REC_GONE, "worktree", "add", "-q", "-b", "lane-gone-" + name, REC_GONE_LANES[name], "main")
+    for name in ("add-f", "add-fA", "add-f-dot", "staged-force", "ignored-add", "ignored-src", "before-edit"):
+        write(page(REC_GONE_LANES[name]), REC_LANE)   # the generator wrote the page: on disk, ignored
+    write(os.path.join(REC_GONE_LANES["ignored-src"], "src", "app.py"), "x = 2\n")
+    run(REC_GONE_LANES["staged-force"], "add", "-f", "docs/records.md")
+    run(REC_GONE_LANES["rm"], "rm", "-q", "--", "docs/records.md")
+    run(REC_GONE_LANES["merge"], "merge", "-q", "--no-commit", "--no-ff", "origin/main")
+    for name in ("add-f", "add-fA", "add-f-dot", "ignored-add", "ignored-src"):
+        need(run(REC_GONE_LANES[name], "ls-tree", "HEAD", "--", "docs/records.md") == ""
+             and run(REC_GONE_LANES[name], "ls-files", "--others", "--ignored", "--exclude-standard") == "docs/records.md",
+             "the gone lane %r is not 'no page at HEAD, an ignored page on disk'" % name)
+    need(run(REC_GONE_LANES["staged-force"], "ls-files", "--", "docs/records.md") == "docs/records.md"
+         and run(REC_GONE_LANES["staged-force"], "diff", "--cached", "--name-only") == "docs/records.md",
+         "the gone staged-force lane does not stage the page by force")
+    need(run(REC_GONE_LANES["before-edit"], "ls-files", "--", "docs/records.md") == "docs/records.md"
+         and run(REC_GONE_LANES["before-edit"], "diff", "--name-only") == "docs/records.md",
+         "the gone before-edit lane is not 'tracks the page, the page changed on disk'")
+    need(run(REC_GONE_LANES["rm"], "diff", "--cached", "--name-only") == "docs/records.md"
+         and run(REC_GONE_LANES["rm"], "ls-files", "--", "docs/records.md") == "",
+         "the gone rm lane does not stage the page's removal")
+    need(run(REC_GONE_LANES["merge"], "rev-parse", "--verify", "-q", "MERGE_HEAD")
+         and run(REC_GONE_LANES["merge"], "ls-files", "--", "docs/records.md") == "",
+         "the gone merge lane is not 'a merge of origin/main is in progress and the page is gone'")
+    need(run(REC_GONE_LANES["absent"], "ls-tree", "HEAD", "--", "docs/records.md") == ""
+         and not os.path.exists(page(REC_GONE_LANES["absent"]))
+         and run(REC_GONE_LANES["absent"], "diff", "--cached", "--name-only") == "",
+         "the gone absent lane is not 'no page at HEAD, no page on disk, nothing staged'")
+    os.remove(page(REC_GONE_LANES["absent-tracked"]))   # os.remove, not git rm: the removal stays unstaged
+    need(run(REC_GONE_LANES["absent-tracked"], "ls-files", "--", "docs/records.md") == "docs/records.md"
+         and not os.path.exists(page(REC_GONE_LANES["absent-tracked"]))
+         and run(REC_GONE_LANES["absent-tracked"], "diff", "--cached", "--name-only") == "",
+         "the gone absent-tracked lane is not 'tracks the page, the page removed from disk, nothing staged'")
+
+    make_repo(REC_DROP, {"docs/records.md": REC_V0, "docs/catalog.md": REC_CAT_V0, "src/app.py": "x = 1\n"})
+    advance(REC_DROP, {"docs/records.md": None, "docs/catalog.md": None,
+                       ".gitignore": "docs/records.md\ndocs/catalog.md\n"}, "refs/remotes/origin/main")
+    need(run(REC_DROP, "show", "origin/main:.gitignore") == "docs/records.md\ndocs/catalog.md"
+         and run_vcs(REC_DROP, "cat-file", "-e", "origin/main:docs/records.md").returncode != 0
+         and run_vcs(REC_DROP, "cat-file", "-e", "origin/main:docs/catalog.md").returncode != 0,
+         "the drop fixture is not 'origin/main lists both pages in .gitignore and holds neither'")
+    for name, where in REC_DROP_LANES.items():
+        run(REC_DROP, "worktree", "add", "-q", "-b", "lane-drop-" + name, where, "main")
+
+    def drop_lane(where, edits, merge=True):
+        """The lane at `where` writes each page of `edits` (path -> text), commits them, then merges origin/main when `merge`:
+        the merge conflicts (exit 1 is the state under test), and MERGE_HEAD is set."""
+        for rel, text in edits.items():
+            write(os.path.join(where, rel), text)
+        run(where, "add", *edits)
+        run(where, "commit", "-q", "-m", "lane edits the pages")
+        if merge:
+            run_vcs(where, *IDENT, "merge", "-q", "--no-commit", "--no-ff", "origin/main")
+            need(run_vcs(where, "rev-parse", "--verify", "-q", "MERGE_HEAD").returncode == 0,
+                 "no merge is in progress in the drop lane %r" % where)
+
+    drop_lane(REC_DROP_LANES["rec"], {"docs/records.md": REC_LANE})                 # the page conflicts, unresolved
+    drop_lane(REC_DROP_LANES["cat"], {"docs/catalog.md": REC_CAT_LANE})             # the catalog conflicts, unresolved
+    drop_lane(REC_DROP_LANES["both"], {"docs/records.md": REC_LANE, "docs/catalog.md": REC_CAT_LANE})
+    drop_lane(REC_DROP_LANES["rec-added"], {"docs/records.md": REC_LANE})
+    run(REC_DROP_LANES["rec-added"], "add", "docs/records.md")                     # resolved in an earlier call
+    drop_lane(REC_DROP_LANES["both-added"], {"docs/records.md": REC_LANE, "docs/catalog.md": REC_CAT_LANE})
+    run(REC_DROP_LANES["both-added"], "add", "docs/records.md", "docs/catalog.md")
+    drop_lane(REC_DROP_LANES["old"], {"docs/records.md": REC_LANE}, merge=False)  # an old lane: the edit is its own, no merge
+    write(os.path.join(REC_DROP_LANES["old"], "src", "app.py"), "x = 2\n")
+    need(run(REC_DROP_LANES["rec"], "ls-files", "-u", "--", "docs/records.md") != ""
+         and run(REC_DROP_LANES["rec"], "ls-files", "--", "docs/catalog.md") == ""
+         and run(REC_DROP_LANES["both"], "ls-files", "-u", "--", "docs/catalog.md") != "",
+         "the drop lanes are not 'a modify/delete conflict on each page the lane edited, the other page removed cleanly'")
+    need(run(REC_DROP_LANES["rec-added"], "show", ":docs/records.md") == REC_LANE.strip()
+         and run(REC_DROP_LANES["both-added"], "show", ":docs/catalog.md") == REC_CAT_LANE.strip()
+         and run_vcs(REC_DROP_LANES["old"], "rev-parse", "--verify", "-q", "MERGE_HEAD").returncode != 0,
+         "the resolved or old drop lanes are not in the state their rows name")
+    # MERGE_HEAD still holds the page: `keep-drop` is a commit on main's cut, so its tree holds the page the base later removes. The lane edits
+    # the page and merges `keep-drop` in, a clean merge that keeps the page the merge brings (the base's removal is not in MERGE_HEAD).
+    keep = run(REC_DROP, "commit-tree", "main^{tree}", "-p", "main", "-m", "keep-drop holds the page")
+    run(REC_DROP, "update-ref", "refs/heads/keep-drop", keep)
+    drop_lane(REC_DROP_LANES["keep"], {"docs/records.md": REC_LANE}, merge=False)
+    run_vcs(REC_DROP_LANES["keep"], *IDENT, "merge", "-q", "--no-ff", "--no-commit", "keep-drop")
+    need(run(REC_DROP_LANES["keep"], "rev-parse", "--verify", "-q", "MERGE_HEAD") == keep
+         and run(REC_DROP_LANES["keep"], "ls-files", "-u", "--", "docs/records.md") == ""
+         and run(REC_DROP_LANES["keep"], "ls-tree", "MERGE_HEAD", "--", "docs/records.md") != "",
+         "the keep lane is not 'a clean merge in progress, whose MERGE_HEAD still holds the page'")
+
+    make_repo(REC_NOIGN, {"docs/records.md": REC_V0, "src/app.py": "x = 1\n"})
+    advance(REC_NOIGN, {"docs/records.md": None}, "refs/remotes/origin/main")
+    need(run_vcs(REC_NOIGN, "cat-file", "-e", "origin/main:.gitignore").returncode != 0
+         and run_vcs(REC_NOIGN, "cat-file", "-e", "origin/main:docs/records.md").returncode != 0,
+         "the noignore fixture is not 'origin/main has no .gitignore and holds no page'")
+    run(REC_NOIGN, "worktree", "add", "-q", "-b", "lane-noignore", REC_NOIGN_LANE, "main")
+    drop_lane(REC_NOIGN_LANE, {"docs/records.md": REC_LANE})
+
 
 lazy_fixture([REC_DANGLE, REC_NEW, REC_ADOPT, REC_PLAIN, *REC_DANGLE_LANES.values(), REC_NEW_LANE,
-              REC_ADOPT_LANE, *REC_PLAIN_LANES.values(), REC_MOVED, *REC_MOVED_LANES.values(),
+              REC_ADOPT_LANE, REC_ADOPT_ABSENT, *REC_PLAIN_LANES.values(), REC_MOVED, *REC_MOVED_LANES.values(),
               REC_ANC, REC_ANC_LANE, REC_STACK, *REC_STACK_LANES.values(),
               REC_CRISS, *REC_CRISS_LANES.values(), REC_UNREL, REC_UNREL_LANE,
-              REC_NOORIGIN, REC_NOORIGIN_LANE, REC_IGN, REC_IGN_LANE], _build_records_more)
+              REC_NOORIGIN, REC_NOORIGIN_LANE, REC_IGN, REC_IGN_LANE,
+              REC_GONE, *REC_GONE_LANES.values(), REC_DROP, *REC_DROP_LANES.values(), REC_NOIGN, REC_NOIGN_LANE],
+            _build_records_more)
 
 
-def records_refuse(name, command, lane, **kw):
+def records_refuse(name, command, lane, carries=RECORDS_SAYS, **kw):
     sh("records-page: %s is refused" % name, command, "deny", RECORDS_RULE, cwd=REC_LANES.get(lane, lane),
-       carries=RECORDS_SAYS, lacks=RECORDS_NEVER, **kw)
+       carries=carries, lacks=RECORDS_NEVER, **kw)
 
 
 def records_allow(name, command, cwd, **kw):
@@ -731,7 +872,7 @@ else:
 
 # 5. Text that only names the page is no commit of it.
 for _name, _command in (
-    ("a message that names the page", VCS + ' commit -m "docs/records.md is rebuilt only at merge"'),
+    ("a message that names the page", VCS + ' commit -m "docs/records.md is rebuilt at merge, or by CI where .gitignore lists it"'),
     ("a message that names the page, in a -F heredoc",
      VCS + " commit -F - <<'EOF'\nthe page docs/records.md is not mine to rebuild\nEOF"),
     ("an echo of a commit of the page", "echo '" + VCS + " commit -m x docs/records.md'"),
@@ -840,7 +981,7 @@ records_allow("a commit of a staged page edit where the base page is hand-writte
 records_allow("a chain that runs the generator, then add -A and commit, where the base page is hand-written",
               GEN + " --records-only && " + ADD_A + " && " + COMMIT_X, REC_PLAIN_LANES["product"])
 
-# ---- a merge commit's own page (decision records-index-at-merge: the page is rebuilt only at merge)
+# ---- a merge commit's own page (decision records-index-at-merge: where the page is tracked, it is rebuilt only at merge)
 #
 # A merge of origin/main brings the page of the base tip it merged, MERGE_HEAD's page. When origin/main
 # holds a newer page, that page is neither HEAD's, the base tip's nor origin/<base>'s, and the merge commit
@@ -925,6 +1066,106 @@ records_refuse("a lane's merge of an unrelated unmerged branch, whose merge base
 # read that answered.
 records_refuse("a lane's merge of a feature page, with no origin/main, so the is-ancestor read fails",
                VCS + " commit -m x", REC_NOORIGIN_LANE)
+
+# A base that lists the page in its .gitignore and holds none. A commit is refused when it would hold a page git stages:
+# one `add -f` reaches (by `-f docs/records.md`, `-fA`, or `-f .`), a page forced in an earlier call, or `commit -a` over a
+# tracked page. A commit that holds no page, or an ignored page that `add -A` skips, is allowed.
+REC_GONE_SAYS = "a base that lists the page and holds none: "
+records_refuse(REC_GONE_SAYS + "add -f of the page, then commit", VCS + " add -f docs/records.md && " + COMMIT_X,
+               REC_GONE_LANES["add-f"])
+records_refuse(REC_GONE_SAYS + "add -fA, then commit", VCS + " add -fA && " + COMMIT_X, REC_GONE_LANES["add-fA"])
+records_refuse(REC_GONE_SAYS + "add -f ., then commit", VCS + " add -f . && " + COMMIT_X, REC_GONE_LANES["add-f-dot"])
+records_refuse(REC_GONE_SAYS + "a page staged by force in an earlier call, then a plain commit", COMMIT_X,
+               REC_GONE_LANES["staged-force"])
+records_refuse(REC_GONE_SAYS + "a page staged by force in an earlier call, then commit -a", VCS + " commit -a -m x",
+               REC_GONE_LANES["staged-force"])
+records_refuse(REC_GONE_SAYS + "commit -a on a lane cut before the removal, whose HEAD tracks the page, with the page changed",
+               VCS + " commit -a -m x", REC_GONE_LANES["before-edit"])
+records_allow(REC_GONE_SAYS + "add -A with an ignored page on disk", ADD_A + " && " + COMMIT_X,
+              REC_GONE_LANES["ignored-add"])
+records_allow(REC_GONE_SAYS + "add -f src, with an ignored page on disk", VCS + " add -f src && " + COMMIT_X,
+              REC_GONE_LANES["ignored-src"])
+records_allow(REC_GONE_SAYS + "git rm of the page", COMMIT_X, REC_GONE_LANES["rm"])
+records_allow(REC_GONE_SAYS + "a lane that tracks the page and merges the base that drops it", COMMIT_X,
+              REC_GONE_LANES["merge"])
+
+# A forced add of a page no file backs yet, in the same call as a commit. The hook reads the tree before the chain runs, so
+# the generator that would write the page is not on disk when the guard looks. Refused: the generator then add -f, add -f,
+# and add -f . Allowed: add -A and add -f src (no forced add reaches the page), a tracked page removed from disk (its forced
+# add stages the removal), and a first adoption with no ignore line. The last two are the green controls for the new branch.
+records_refuse(REC_GONE_SAYS + "no file on disk yet, generator, then add -f of the page, then commit",
+               GEN + " && " + VCS + " add -f docs/records.md && " + COMMIT_X, REC_GONE_LANES["absent"])
+records_refuse(REC_GONE_SAYS + "no file on disk yet, add -f of the page, then commit",
+               VCS + " add -f docs/records.md && " + COMMIT_X, REC_GONE_LANES["absent"])
+records_refuse(REC_GONE_SAYS + "no file on disk yet, add -f ., then commit", VCS + " add -f . && " + COMMIT_X,
+               REC_GONE_LANES["absent"])
+records_allow(REC_GONE_SAYS + "no file on disk yet, add -A, then commit", ADD_A + " && " + COMMIT_X,
+              REC_GONE_LANES["absent"])
+records_allow(REC_GONE_SAYS + "no file on disk yet, add -f src, then commit", VCS + " add -f src && " + COMMIT_X,
+              REC_GONE_LANES["absent"])
+records_allow(REC_GONE_SAYS + "tracked page removed from disk, add -f of the page, then commit",
+              VCS + " add -f docs/records.md && " + COMMIT_X, REC_GONE_LANES["absent-tracked"])
+records_allow("first adoption with no ignore line, add -f of an absent page, then commit",
+              VCS + " add -f docs/records.md && " + COMMIT_X, REC_ADOPT_ABSENT)
+
+# A merge of a base that lists a generated page and holds none conflicts with a lane that edited the page (a modify/delete).
+# The page is then kept by a commit that resolves it with `add`, and the guard refuses that commit: the remedy is `git rm`.
+DROP_SAYS = "a base that lists the page and drops it, after a merge that conflicts on it: "
+DROP_CARRIES = RECORDS_SAYS + ("git rm",)
+DROP_CAT_CARRIES = DROP_CARRIES + ("docs/catalog.md",)   # the catalog page is the one the hit names
+records_refuse(DROP_SAYS + "records: add of the page, then commit", VCS + " add docs/records.md && " + COMMIT_X,
+               REC_DROP_LANES["rec"], carries=DROP_CARRIES)
+records_refuse(DROP_SAYS + "records: add -A, then commit", ADD_A + " && " + COMMIT_X, REC_DROP_LANES["rec"],
+               carries=DROP_CARRIES)
+records_refuse(DROP_SAYS + "catalog: add of the page, then commit", VCS + " add docs/catalog.md && " + COMMIT_X,
+               REC_DROP_LANES["cat"], carries=DROP_CAT_CARRIES)
+records_refuse(DROP_SAYS + "catalog: add -A, then commit", ADD_A + " && " + COMMIT_X, REC_DROP_LANES["cat"],
+               carries=DROP_CAT_CARRIES)
+records_refuse(DROP_SAYS + "both: add of both pages, then commit",
+               VCS + " add docs/records.md docs/catalog.md && " + COMMIT_X, REC_DROP_LANES["both"], carries=DROP_CARRIES)
+records_refuse(DROP_SAYS + "both: add -A, then commit", ADD_A + " && " + COMMIT_X, REC_DROP_LANES["both"],
+               carries=DROP_CARRIES)
+records_refuse(DROP_SAYS + "records: resolved by an earlier add, then a bare commit", COMMIT_X, REC_DROP_LANES["rec-added"],
+               carries=DROP_CARRIES)
+records_refuse(DROP_SAYS + "both: resolved by an earlier add, then a bare commit", COMMIT_X, REC_DROP_LANES["both-added"],
+               carries=DROP_CARRIES)
+# The base's .gitignore read fails: the guard cannot tell the base lists the page, and it refuses rather than let the page through.
+if os.name != "nt":
+    records_refuse(DROP_SAYS + "records: the base's .gitignore read fails, then add and commit",
+                   VCS + " add docs/records.md && " + COMMIT_X, REC_DROP_LANES["rec"], carries=DROP_CARRIES,
+                   env_path=REC_GITSTUB_BASE)
+else:
+    skip_case(DROP_SAYS + "records: the base's .gitignore read fails, then add and commit is refused", NO_STAND_IN)
+# `git rm` of the conflicted pages passes, with or without -f: the commit then holds no page.
+for _after, _chain in (("commit", COMMIT_X), ("add -A and commit", ADD_A + " && " + COMMIT_X)):
+    records_allow(DROP_SAYS + "both: git rm of both pages, then " + _after, VCS + " rm docs/records.md docs/catalog.md && " + _chain,
+                  REC_DROP_LANES["both"])
+records_allow(DROP_SAYS + "both: git rm -f of both pages, then commit", VCS + " rm -f docs/records.md docs/catalog.md && " + COMMIT_X,
+              REC_DROP_LANES["both"])
+# A `git rm` of a page is no add of it: the commit after it holds no page, and so does one that a later `add -A` reaches. A later add of
+# the page, forced or not, or a generator run that writes it again, puts it back, so the commit is refused.
+records_refuse(DROP_SAYS + "both: git rm of records, then add of records, then commit",
+               VCS + " rm docs/records.md && " + VCS + " add docs/records.md && " + COMMIT_X, REC_DROP_LANES["both"],
+               carries=DROP_CARRIES)
+records_refuse(DROP_SAYS + "both: git rm of records, then add -f of records, then commit",
+               VCS + " rm docs/records.md && " + VCS + " add -f docs/records.md && " + COMMIT_X, REC_DROP_LANES["both"],
+               carries=DROP_CARRIES)
+records_refuse(DROP_SAYS + "both: git rm of records, then the generator, then add -A and commit",
+               VCS + " rm docs/records.md && " + GEN + " && " + ADD_A + " && " + COMMIT_X, REC_DROP_LANES["both"],
+               carries=DROP_CARRIES)
+records_refuse(DROP_SAYS + "both: git rm of records, then add of catalog, then commit",
+               VCS + " rm docs/records.md && " + VCS + " add docs/catalog.md && " + COMMIT_X, REC_DROP_LANES["both"],
+               carries=DROP_CAT_CARRIES)
+# MERGE_HEAD still holds the page: the merge removes nothing, so the commit keeps the page it merged, and the rule allows it.
+records_allow("a base that lists the page and drops it, and a clean merge whose MERGE_HEAD still holds the page: add of it, then commit",
+              VCS + " add docs/records.md && " + COMMIT_X,
+              REC_DROP_LANES["keep"])
+# An old lane's plain commit: its own page edit is not in the index, and the lane merges nothing.
+records_allow(DROP_SAYS + "an old lane's plain commit of a source file", VCS + " add src/app.py && " + COMMIT_X,
+              REC_DROP_LANES["old"])
+# A base with no .gitignore lists no page, so the same conflict and the same add pass.
+records_allow(DROP_SAYS + "a base with no .gitignore: add of the page, then commit", VCS + " add docs/records.md && " + COMMIT_X,
+              REC_NOIGN_LANE)
 
 # =========================================================================== 5d. conflict markers
 #

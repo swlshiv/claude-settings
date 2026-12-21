@@ -73,7 +73,7 @@ export function register(on) {
 
     const rows = [h(Text, { bold: true }, headerLine(r))]
     if (r.hiddenFiles > 0) {
-      rows.push(h(Text, { dimColor: true }, `Showing the first ${MAX_FILES} files. ${r.hiddenFiles} more not shown.`))
+      rows.push(h(Text, { dimColor: true }, `showing ${r.entries.length} of ${r.entries.length + r.hiddenFiles} files`))
     }
     r.entries.forEach((f, i) => {
       rows.push(h(Box, { marginTop: 1 }, h(Text, { bold: true }, `${f.label}  `), h(Text, { dimColor: true }, `+${f.add} -${f.del}`)))

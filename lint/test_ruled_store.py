@@ -8,16 +8,23 @@ The store is roadmap/rulings/<id>.json on origin/roadmap. Each case builds a rea
 the module's functions or runs its CLI. RULED_STORE_UNDER_TEST overrides the module path, as a mutant run needs.
 hooks/test_session_start.py and hooks/test_question_form.py import this file as `fixture` for the same helpers.
 """
+import ast
+import contextlib
 import errno
+import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
+import threading
 import unittest
 from datetime import datetime
 from unittest import mock
@@ -30,6 +37,8 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
+import test_nowindow  # noqa: E402  the one walker of the repo's Python files (hooks/test_nowindow.py repo_python_files)
+import check_red_run  # noqa: E402  the one reader of a commit range's messages (lint/check_red_run.py commits)
 
 # The store helpers. A store is the folder roadmap/rulings on origin/roadmap, one JSON file per ruling. The helpers
 # point refs with git plumbing only (hash-object, update-index on a temp index, write-tree, commit-tree, update-ref),
@@ -55,7 +64,9 @@ def remove_loose_object(path):
 def git(repo, *args, text=None, env=None):
     """stdout of one git start in `repo`. A failure raises: a fixture that cannot be built is an error, not a case result."""
     # Bytes, not text mode: Windows text mode writes each LF as CRLF, and a blob or tree entry would keep the CR.
-    answer = _nowindow.run([VCS, "-C", repo, *IDENT, *args], input=None if text is None else text.encode("utf-8"),
+    # A bytes value goes in as it is, so a case can store a file that is not UTF-8.
+    data = text if isinstance(text, bytes) or text is None else text.encode("utf-8")
+    answer = _nowindow.run([VCS, "-C", repo, *IDENT, *args], input=data,
                            capture_output=True, env=env or ENV, timeout=60)
     if answer.returncode != 0:
         raise RuntimeError("fixture: %s %s failed: %s"
@@ -75,9 +86,12 @@ def git_time(iso):
     return "%d +0000" % int(datetime.fromisoformat(iso).timestamp())
 
 
-def point_ref(repo, ref, files, scratch, parents=(), when=None):
+def point_ref(repo, ref, files, scratch, parents=(), when=None, message=None, gitlinks=None, author=None):
     """Points `ref` at a new commit whose whole tree is `files` ({path: text}). `parents` (shas) make the commit a child
-    of those, the first one its first parent; `when` (an ISO time with a zone) sets its committer date. Returns it."""
+    of those, the first one its first parent; `when` (an ISO time with a zone) sets its committer date; `author` (an ISO
+    time with a zone) sets its author date, which `git log --format=%aI` reads; `message` sets
+    its message, which a trailer can ride on. `gitlinks` ({path: sha}) adds a submodule entry (mode 160000) at each path,
+    whose commit need not be in the repo. Returns it."""
     index = os.path.join(scratch, "index-" + ref.replace("/", "_"))
     if os.path.exists(index):
         os.remove(index)
@@ -85,11 +99,17 @@ def point_ref(repo, ref, files, scratch, parents=(), when=None):
     for path, text in sorted(files.items()):
         blob = git(repo, "hash-object", "-w", "--stdin", text=text, env=env)
         git(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, path), env=env)
+    for path, sha in sorted((gitlinks or {}).items()):
+        git(repo, "update-index", "--add", "--cacheinfo", "160000,%s,%s" % (sha, path), env=env)
     tree = git(repo, "write-tree", env=env)
-    args = ["commit-tree", tree, "-m", "fixture for " + ref]
+    args = ["commit-tree", tree, "-m", message or "fixture for " + ref]
     for parent in parents:
         args += ["-p", parent]
-    commit_env = dict(env, GIT_COMMITTER_DATE=git_time(when)) if when else env
+    commit_env = dict(env)
+    if when:
+        commit_env["GIT_COMMITTER_DATE"] = git_time(when)
+    if author:
+        commit_env["GIT_AUTHOR_DATE"] = git_time(author)
     commit = git(repo, *args, env=commit_env)
     git(repo, "update-ref", ref, commit, env=env)
     return commit
@@ -207,12 +227,18 @@ class RepoCase(unittest.TestCase):
         self.root = tempfile.mkdtemp(prefix="ruled_store_", dir=run_folder())
         self.addCleanup(shutil.rmtree, self.root, True)
 
-    def make_repo(self, name, store=None, main=None, when=None):
+    def make_repo(self, name, store=None, main=None, when=None, record_branch=None, gitlinks=None):
         """A repo under this case's folder. `store` and `main` are {path: text} trees, pointed at origin/roadmap
-        and origin/main. A tree left as None gives a repo with no such ref. `when` dates the store commit."""
+        and origin/main. A tree left as None gives a repo with no such ref. `when` dates the store commit.
+        `record_branch` writes the layout extras key of that name, the fork record branch lint/layout.py reads.
+        `gitlinks` ({path: sha}) adds submodule entries to the store tree (see point_ref)."""
         repo = fixture.init_repo(os.path.join(self.root, name))
+        if record_branch is not None:
+            os.makedirs(os.path.join(repo, ".claude"), exist_ok=True)
+            with open(os.path.join(repo, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+                json.dump({"kinds": {}, "record-branch": record_branch}, handle)
         if store is not None:
-            fixture.point_ref(repo, fixture.STORE_REF, store, self.root, when=when)
+            fixture.point_ref(repo, fixture.STORE_REF, store, self.root, when=when, gitlinks=gitlinks)
         if main is not None:
             fixture.point_ref(repo, fixture.MAIN_REF, main, self.root)
         return repo
@@ -714,7 +740,7 @@ CUT_REFS = 11
 CUT_REF = "lint/test_ruled_store.py::case_" + "x" * 70  # 101 characters: shown as REF_CUT characters and "..."
 CUT_AT = "2026-11-%02dT09:00:00-06:00"
 PRINTED = "p" * 2100  # text the session start printed before this block, as its ss_seen holds it
-POINTER = re.compile(r"^\[(\d+) more not shown: the command below\]$")
+POINTER = re.compile(r"^showing (\d+) of (\d+): the command below$")  # the cut block's last list line: shown of total
 
 
 class SessionLineCapTests(RepoCase):
@@ -753,8 +779,9 @@ class SessionLineCapTests(RepoCase):
         kept = [line.split()[0] for line in lines[1:-2]]
         self.assertGreaterEqual(len(kept), 1, "%s: no entry line was kept: %r" % (cause, lines))
         self.assertEqual(kept, newest[:len(kept)], "%s: the kept entries are not the newest ones, first: %r" % (cause, kept))
-        self.assertEqual(len(kept) + int(found.group(1)), ruled_store.SESSION_ENTRIES,
-                         "%s: the kept and not-shown entries do not add up to the five the block shows" % cause)
+        self.assertEqual(len(kept), int(found.group(1)), "%s: the pointer does not count the entries kept" % cause)
+        self.assertEqual(int(found.group(2)), ruled_store.SESSION_ENTRIES,
+                         "%s: the pointer does not give the five entries the block shows as its total" % cause)
 
     def test_a_block_over_its_room_is_cut_and_keeps_the_first_entries(self):
         repo = self.make_repo("cut", store=fixture.ruling_files({
@@ -789,7 +816,7 @@ class SessionLineCapTests(RepoCase):
         self.assertEqual(len(lines), 4, "control: two entries did not print whole: %r" % lines)
         self.assertEqual([line.split()[0] for line in lines[1:3]], ["pair-2", "pair-1"],
                          "control: the two entries are not newest first: %r" % lines)
-        self.assertFalse(any("more not shown" in line for line in lines), "control: a pointer line printed: %r" % lines)
+        self.assertFalse(any(POINTER.match(line) for line in lines), "control: a pointer line printed: %r" % lines)
 
 
 def step_file(slug, status):
@@ -1791,10 +1818,1609 @@ class LongPathListTests(RepoCase):
                          "read %r, want (None, 'unreadable')" % (LONG_LIST, listed))
 
 
+class RulingPathTests(unittest.TestCase):
+    def test_ruling_path_is_the_store_folder_then_the_id_and_json(self):
+        ruling_path = getattr(ruled_store, "ruling_path", None)
+        self.assertIsNotNone(ruling_path, "lint/ruled_store.py has no ruling_path, so a ruling file's path has no one home")
+        self.assertEqual(ruling_path("own-12"), ruled_store.STORE_DIR + "own-12.json",
+                         "ruling_path('own-12') is not STORE_DIR, the id and .json joined")
+
+
+class HasRulingTests(unittest.TestCase):
+    def home_has_ruling(self):
+        has_ruling = getattr(ruled_store, "has_ruling", None)
+        self.assertIsNotNone(has_ruling, "lint/ruled_store.py has no has_ruling, so a ruling file's presence has no one home")
+        return has_ruling
+
+    def test_has_ruling_is_true_when_cat_file_exits_0(self):
+        has_ruling = self.home_has_ruling()
+
+        def answer(argv):
+            return (0, "")
+
+        self.assertTrue(has_ruling("c0ffee", "own-12", answer), "has_ruling is not True when cat-file -e exits 0")
+
+    def test_has_ruling_is_false_when_cat_file_exits_nonzero(self):
+        has_ruling = self.home_has_ruling()
+
+        def answer(argv):
+            return (128, "fatal: path not in tree")
+
+        self.assertFalse(has_ruling("c0ffee", "own-12", answer), "has_ruling is not False when cat-file -e exits nonzero")
+
+    def test_has_ruling_asks_cat_file_for_the_commit_and_the_ruling_path(self):
+        has_ruling = self.home_has_ruling()
+        asked = []
+
+        def answer(argv):
+            asked.append(argv)
+            return (0, "")
+
+        has_ruling("c0ffee", "own-12", answer)
+        want = [["cat-file", "-e", "c0ffee:" + ruled_store.ruling_path("own-12")]]
+        self.assertEqual(asked, want, "has_ruling hands run %r, not cat-file -e of the commit and the home's ruling_path" % asked)
+
+
+class ExpressRefusalTests(unittest.TestCase):
+    def test_express_refusal_calls_has_ruling_and_builds_no_cat_file_read(self):
+        with open(os.path.join(REPO, "merge", "merge.py"), encoding="utf-8") as source:
+            tree = ast.parse(source.read())
+        found = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "express_refusal"]
+        self.assertEqual(len(found), 1, "scope: merge/merge.py does not hold one express_refusal to read")
+        attrs = {(node.func.value.id, node.func.attr) for node in ast.walk(found[0])
+                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)}
+        self.assertIn(("ruled_store", "has_ruling"), attrs, "express_refusal does not call ruled_store.has_ruling")
+        strings = {node.value for node in ast.walk(found[0]) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+        self.assertNotIn("cat-file", strings, "express_refusal still builds its own git cat-file read of a ruling file")
+
+
+# StepReadersOneHome: the roadmap step folder and the ruled store are read in one home, lint/ruled_store.py. Which
+# files count, and what a read is, is in reader_hits. Reads are keyed by (file, function), so a second reader inside a
+# kept file still fails. KEPT holds today's readers; a kept reader names the later item that moves it, or why it stays.
+REPO = os.path.abspath(os.path.join(HERE, ".."))
+SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+STEP_TEXT = ("data/steps", "roadmap/rulings")  # a string literal that holds one of these reads a step or ruled-store folder
+REF_TEXT = ("origin/roadmap", "refs/remotes/origin/roadmap")  # a string literal equal to one of these names the record branch
+ENV_TEXT = ("ROADMAP_STEPS_FOLDER",)  # an env name whose value is the step folder; a literal equal to it reads that folder
+DATA_ROOT = "roadmap/data"  # the folder the step, topic and meta folders sit in; a join that ends here with an unnamed folder reads one
+FOLDER_NAMES = ("STEP_DIR", "STEP_REF", "STORE_REF", "STORE_DIR")  # the constants that hold those folders and refs
+HOME = "lint/ruled_store.py"  # the one home; the scan does not read it
+INCIDENTS = (  # two readers found out of line once; each replay test checks that the scan flags its reader at its commit
+    ("e4ff6cd98c9ec315754aa4d6c700ec4ced2e383d", "hooks/question_form.py"),  # the question form's _read_steps
+    ("82506320ffea0b7ec577949ad2196eb7352037b2", "hooks/feedback_guard.py"),  # the feedback guard's roadmap_candidates
+)
+KEPT = {
+    ("skills/project-ops/scripts/check_runner_state.py", "<module>"): "HOME, the runner-state file on origin/roadmap that the runner check reads; the callers item moves it",
+    ("skills/project-ops/scripts/check_runner_state.py", "handoff_problems"): "names the runner-state file on origin/roadmap in a message that asks for a pointer line; the callers item moves it",
+    ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
+    ("skills/project-ops/scripts/scaffold.py", "plan"): "lists the folders a new record branch gets; it makes folders and reads none; stays",
+    ("skills/waiting-page/stale_pages.py", "<module>"): "RECORD_REF, the ref a page stamp is read from; the callers item moves it",
+    ("skills/waiting-page/stale_pages.py", "read_record_stamp"): "reads the page stamp from RECORD_REF; the callers item moves it",
+    ("skills/waiting-page/stale_pages.py", "turn_line"): "stats the ref file RECORD_REF names, among the files it watches, to know whether the page-version check must rerun; the callers item moves it",
+}
+
+
+def _is_text(stmt):
+    """True for a bare string statement, which is a docstring when it opens a module, a class or a def."""
+    return isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str)
+
+
+def reader_hits(src, name="<source>"):
+    """-> sorted [(line, function, what)], one per read of a step or ruled-store folder in `src`. `function` is the scope:
+    Class.method for a method, <module> outside any def. A docstring is text, and a comment is not in the tree at all."""
+    tree = ast.parse(src, filename=name)
+    docstrings = {id(node.body[0].value) for node in ast.walk(tree)
+                  if isinstance(node, (ast.Module,) + SCOPES) and node.body and _is_text(node.body[0])}
+
+    consts = {}  # a module-level name bound to a string the file spells out in full, so a use of the name reads that string
+
+    def reads_text(text):
+        bare = text.strip("/")  # a join's "/" pieces sit at the edge of a run whose other end is unknown
+        return bare in REF_TEXT or bare in ENV_TEXT or any(part in text for part in STEP_TEXT) \
+            or any(text.startswith(ref + ":") for ref in REF_TEXT)  # a ref prefix that begins a run: `git show origin/roadmap:<path>`
+
+    def is_join(func):
+        if isinstance(func, ast.Attribute):
+            return func.attr in ("join", "joinpath")
+        return isinstance(func, ast.Name) and func.id in ("Path", "PurePath")
+
+    def is_format(func):
+        return isinstance(func, ast.Attribute) and func.attr == "format"
+
+    def pieces(node):
+        """The pieces of a string-valued expression: a str where the text is known, None where it is not. A join or a `/`
+        puts a "/" between its parts, so a folder spelled across arguments reads as one run."""
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return [node.value]
+        if isinstance(node, ast.Name) and node.id in consts:
+            return [consts[node.id]]
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return pieces(node.left) + pieces(node.right)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            return pieces(node.left) + ["/"] + pieces(node.right)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+            return format_pieces(node)
+        if isinstance(node, ast.JoinedStr):
+            out = []
+            for part in node.values:
+                out += pieces(part.value) if isinstance(part, ast.FormattedValue) else pieces(part)
+            return out
+        if isinstance(node, ast.Call) and is_format(node.func):
+            return format_call_pieces(node)
+        if isinstance(node, ast.Call) and is_join(node.func):
+            out = []
+            for i, arg in enumerate(node.args):
+                out += (["/"] if i else []) + pieces(arg)
+            return out
+        return [None]
+
+    def filled(template, args, mark):
+        """`template` with each `mark` replaced by the pieces of the argument that takes its place, in order."""
+        parts = template.split(mark)
+        if len(args) != len(parts) - 1:
+            return [template]
+        out = [parts[0]]
+        for arg, part in zip(args, parts[1:]):
+            out += pieces(arg) + [part]
+        return out
+
+    def format_pieces(node):
+        """`"%s/%s" % (a, b)`: the template's text between its %s marks, with each argument's pieces between them."""
+        template = pieces(node.left)
+        if len(template) != 1 or template[0] is None:
+            return [None]
+        return filled(template[0], node.right.elts if isinstance(node.right, ast.Tuple) else [node.right], "%s")
+
+    def format_call_pieces(node):
+        """`"roadmap/data/{}".format(folder)`: the same fill as `%`, with each {} mark taking one positional argument."""
+        template = pieces(node.func.value)
+        if len(template) != 1 or template[0] is None:
+            return [None]
+        return filled(template[0], node.args, "{}")
+
+    def hits_of(parts):
+        """The `what` of each read in one string expression. The known text between two unknown pieces is one run: a run that
+        names a folder is a read, and a run that ends at the data root with an unknown piece after it reads an unnamed folder."""
+        runs = [""]
+        for part in parts:
+            if part is None:
+                runs.append("")
+            else:
+                runs[-1] += part
+        out = ["text %r" % run[:40] for run in runs if reads_text(run)]
+        out += ["data root joined with an unnamed folder" for run in runs[:-1] if run.rstrip("/").endswith(DATA_ROOT)]
+        return out
+
+    def names_folder(node, tainted):
+        if isinstance(node, ast.Name):
+            return node.id in FOLDER_NAMES or node.id in tainted
+        return isinstance(node, ast.Attribute) and node.attr in FOLDER_NAMES
+
+    tainted = set()  # a module-level name bound to a read holds it too, so a function that uses that name is a reader
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign):
+            value, names = pieces(stmt.value), [t.id for t in stmt.targets if isinstance(t, ast.Name)]
+            if len(names) == 1 and None not in value:
+                consts[names[0]] = "".join(value)
+            # A tuple or a call (`re.compile(...)`) is not a piece-wise string, so each string it spells is judged as well.
+            spelled = [n.value for n in ast.walk(stmt.value) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+            if hits_of(value) or any(reads_text(text) for text in spelled) \
+                    or any(names_folder(n, tainted) for n in ast.walk(stmt.value)):
+                tainted.update(names)
+    found = []
+
+    def builds(node):
+        """A string expression built from pieces: a join, a `/`, a `+`, a `%`, a `.format` or an f-string, or a module name
+        bound to a string."""
+        if isinstance(node, ast.Name):
+            return node.id in consts
+        if isinstance(node, ast.BinOp):
+            return isinstance(node.op, (ast.Add, ast.Div, ast.Mod))
+        if isinstance(node, ast.Call):
+            return is_join(node.func) or is_format(node.func)
+        return isinstance(node, ast.JoinedStr)
+
+    def visit(node, scope):
+        if isinstance(node, SCOPES):
+            scope = scope + [node.name]
+        where = ".".join(scope) or "<module>"
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if id(node) not in docstrings and reads_text(node.value):
+                found.append((node.lineno, where, "text %r" % node.value[:40]))
+        elif builds(node):
+            # A run can hold a read that no one constant holds, so each builder is judged on its pieces. A nested builder
+            # is judged again, on a part of the same text: the set below keeps one hit per read.
+            found.extend((node.lineno, where, what) for what in hits_of(pieces(node)))
+        if names_folder(node, tainted):
+            found.append((node.lineno, where, "name %s" % (node.id if isinstance(node, ast.Name) else node.attr)))
+        elif isinstance(node, ast.ImportFrom) and any(alias.name in FOLDER_NAMES for alias in node.names):
+            found.append((node.lineno, where, "import"))
+        for child in ast.iter_child_nodes(node):
+            visit(child, scope)
+
+    visit(tree, [])
+    return sorted(set(found))
+
+
+_FOUND = {}  # reader_hits by file name and source digest: a text that two trees share is parsed once per run
+
+
+def found_in(rel, src):
+    """reader_hits(src, rel), memoized on the text. A replay's two trees and the live tree share most files."""
+    key = (rel, hashlib.sha256(src.encode("utf-8")).digest())
+    if key not in _FOUND:
+        _FOUND[key] = reader_hits(src, rel)
+    return _FOUND[key]
+
+
+def scan(sources):
+    """-> ({(file, function): [(line, what), ...]}, [file:line of each file that does not parse]) for {file: source}."""
+    hits, unread = {}, []
+    for rel in sorted(sources):
+        if rel == HOME:
+            continue
+        try:
+            found = found_in(rel, sources[rel])
+        except SyntaxError as err:
+            unread.append("%s:%s" % (rel, err.lineno))
+            continue
+        for line, function, what in found:
+            hits.setdefault((rel, function), []).append((line, what))
+    return hits, unread
+
+
+def live_sources():
+    """-> {file: source} for the repo's non-test .py files, each read once from disk."""
+    sources = {}
+    for rel in test_nowindow.repo_python_files(REPO):
+        with open(os.path.join(REPO, rel), encoding="utf-8") as handle:
+            sources[rel] = handle.read()
+    return sources
+
+
+def tree_sources(rev):
+    """-> {file: source} for the non-test .py files of commit `rev`, from one `git archive` held in memory. None when git
+    cannot give that commit (a shallow clone has none of the older ones)."""
+    answer = _nowindow.run([VCS, "-C", REPO, "archive", "--format=tar", rev], capture_output=True, env=ENV, timeout=60)
+    if answer.returncode != 0:
+        return None
+    sources = {}
+    with tarfile.open(fileobj=io.BytesIO(answer.stdout)) as tar:
+        members = {m.name: m for m in tar.getmembers() if m.isfile()}
+        for rel in test_nowindow.repo_python_paths(list(members)):
+            sources[rel] = tar.extractfile(members[rel]).read().decode("utf-8")
+    return sources
+
+
+RULED_FILE = "lint/test_ruled_store.py"  # the file whose KEPT a growth check compares, at each rev
+
+
+def git_show(root, rev, path):
+    """The text of `path` at `rev` in `root`, or None when git cannot give it. The growth check takes its base ref from its
+    caller: a test never names origin/main."""
+    try:
+        return git(root, "show", "%s:%s" % (rev, path))
+    except (RuntimeError, OSError):
+        return None
+
+
+class KeptUnreadable(ValueError):
+    """A test file whose KEPT cannot be read: it does not parse, or its KEPT is not a literal dict."""
+
+
+def kept_of(src):
+    """The KEPT dict in a test file's source, read with ast and never imported. None when the file has no KEPT statement;
+    KeptUnreadable when the file does not parse or its KEPT is not a literal dict."""
+    try:
+        body = ast.parse(src).body
+    except SyntaxError as err:
+        raise KeptUnreadable("the file does not parse at line %s" % err.lineno)
+    for stmt in body:
+        if isinstance(stmt, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "KEPT" for t in stmt.targets):
+            value = stmt.value
+        elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.target.id == "KEPT":
+            value = stmt.value
+        else:
+            continue
+        try:
+            kept = ast.literal_eval(value)
+        except (ValueError, TypeError):  # a non-literal node, or a bare `KEPT: dict` with no value
+            kept = None
+        if not isinstance(kept, dict):
+            raise KeptUnreadable("KEPT is not a literal dict")
+        return kept
+    return None
+
+
+def growth_verdict(base_src, messages, kept):
+    """-> ("unknown", why) when git gave no base copy of the file or no range messages; else ("checked", [the pairs in
+    `kept` that the base lacks and that no `Reader-added: <file>::<function>` line of any message names])."""
+    if base_src is None or messages is None:
+        return "unknown", "git cannot read the base's copy of this file or the commits of the range, so KEPT growth is not checked"
+    try:
+        base = kept_of(base_src) or {}  # no KEPT in the base is a base with no list, so every pair counts as added
+    except KeptUnreadable as err:
+        return "unknown", "KEPT in the base's copy of this file is unreadable (%s), so KEPT growth is not checked" % err
+    named = set()
+    for message in messages:
+        named.update(re.findall(r"^Reader-added: (\S+?)::(\S+)\s*$", message, re.M))
+    return "checked", sorted(pair for pair in kept if pair not in base and pair not in named)
+
+
+def growth_check(root, base, head="HEAD"):
+    """The growth verdict for base..head in `root`: the KEPT pairs that head's copy of this file adds over base's, and that no
+    commit of the range names. The range is read by check_red_run.commits, the read the commit checks use. It leaves out
+    merge commits, so a trailer on a merge names nothing: a pair a merge adds needs a Reader-added line on another commit."""
+    try:
+        messages = [row[3] for row in check_red_run.commits(root, base, head, "", lambda rel: False)]
+    except check_red_run.Unknown as err:
+        return "unknown", str(err)
+    head_src = git_show(root, head, RULED_FILE)
+    if head_src is None:
+        return "unknown", "git cannot read %s at %s, so KEPT growth is not checked" % (RULED_FILE, head)
+    try:
+        kept = kept_of(head_src)
+    except KeptUnreadable as err:
+        return "unknown", "KEPT in %s at %s is unreadable (%s), so KEPT growth is not checked" % (RULED_FILE, head, err)
+    if kept is None:
+        return "unknown", "%s at %s has no KEPT statement, so KEPT growth is not checked" % (RULED_FILE, head)
+    return growth_verdict(git_show(root, base, RULED_FILE), messages, kept)
+
+
+def kept_source(pairs):
+    """A test file's source whose KEPT holds `pairs`, each with the reason 'r'."""
+    return "KEPT = {%s}\n" % ", ".join("(%r, %r): 'r'" % pair for pair in pairs)
+
+
+def growth_repo(name):
+    """-> (repo, scratch): a repo for one growth case under this run's folder. Its .git folder is point_ref's scratch."""
+    root = init_repo(os.path.join(run_folder(), name))
+    return root, os.path.join(root, ".git")
+
+
+class StepReadersOneHome(unittest.TestCase):
+    """Cost: runs only inside a test run. Reads each repo .py file from disk once per live scan, and parses each distinct
+    text once per run (found_in), so the two live scans and the replays share their parses. The replay parses only the
+    files its commit changed. Starts git for the replay (one `git archive` for each incident commit and for its parent,
+    four in all, only when present) and for each growth case (its own repo under the run folder). Starts one Python
+    process, this file under `--base` with an unreadable ref, in the exit-2 subtest of the unreadable-base case. Writes
+    only into the run folder, which teardown removes. Adds no timer. The growth check takes its base ref from its caller: a test never
+    reads origin/main."""
+
+    def test_no_read_of_a_step_or_ruled_store_folder_outside_kept(self):
+        hits, unread = scan(live_sources())
+        self.assertEqual(unread, [], "scope: these files do not parse, so the scan cannot read them: " + ", ".join(unread))
+        self.assertIn(("skills/waiting-page/stale_pages.py", "read_record_stamp"), hits, "scope: the scan did not reach skills/waiting-page/stale_pages.py, which reads the page stamp in read_record_stamp")
+        stray = ["%s::%s line %d" % (rel, function, min(line for line, _ in lines))
+                 for (rel, function), lines in sorted(hits.items()) if (rel, function) not in KEPT]
+        self.assertEqual(stray, [], "a read of a step or ruled-store folder in code, outside KEPT: " + ", ".join(stray))
+
+    def test_every_kept_entry_matches_a_read(self):
+        hits, _ = scan(live_sources())
+        dead = ["%s::%s" % pair for pair in sorted(KEPT) if pair not in hits]
+        self.assertEqual(dead, [], "KEPT holds an entry with no read of a step or ruled-store folder: " + ", ".join(dead))
+
+    def test_kept_grows_only_with_a_reader_added_trailer(self):
+        """KEPT growth is judged over base..head. A pair that a commit of the range adds with no Reader-added line is flagged,
+        on any commit of the range; the same range with the line is clear. A merge of a base that already holds the pair
+        adds nothing over that base, so its message needs no line."""
+        root, scratch = growth_repo("grows")
+        pair = ("skills/x.py", "read_it")
+        base = point_ref(root, "refs/heads/main", {RULED_FILE: kept_source([])}, scratch, message="base")
+        bare = point_ref(root, "refs/heads/pr-bare", {RULED_FILE: kept_source([pair])}, scratch, parents=[base],
+                         message="Test: add a reader")
+        point_ref(root, "refs/heads/pr-bare", {RULED_FILE: kept_source([pair])}, scratch, parents=[bare], message="Test: tidy")
+        with self.subTest("an unnamed pair on an earlier commit of the range"):
+            self.assertEqual(growth_check(root, "refs/heads/main", "refs/heads/pr-bare"), ("checked", [pair]))
+        named = point_ref(root, "refs/heads/pr-named", {RULED_FILE: kept_source([pair])}, scratch, parents=[base],
+                          message="Test: add a reader\n\nReader-added: %s::%s" % pair)
+        point_ref(root, "refs/heads/pr-named", {RULED_FILE: kept_source([pair])}, scratch, parents=[named], message="Test: tidy")
+        with self.subTest("the same range with the line on the commit that adds the pair"):
+            self.assertEqual(growth_check(root, "refs/heads/main", "refs/heads/pr-named"), ("checked", []))
+        ahead = point_ref(root, "refs/heads/base-ahead", {RULED_FILE: kept_source([pair])}, scratch, parents=[base],
+                          message="Test: a reader on the base\n\nReader-added: %s::%s" % pair)
+        branch = point_ref(root, "refs/heads/pr-merge", {RULED_FILE: kept_source([])}, scratch, parents=[base],
+                           message="Test: unrelated")
+        point_ref(root, "refs/heads/pr-merge", {RULED_FILE: kept_source([pair])}, scratch, parents=[branch, ahead],
+                  message="Merge the base into pr-merge")
+        with self.subTest("a merge of a base that already holds the pair"):
+            self.assertEqual(growth_check(root, "refs/heads/base-ahead", "refs/heads/pr-merge"), ("checked", []))
+
+    def test_growth_names_each_added_pair_that_no_trailer_names(self):
+        base = "KEPT = {('a.py', 'f'): 'r'}\n"
+        kept = {("a.py", "f"): "r", ("b.py", "g"): "r", ("c.py", "h"): "r"}
+        self.assertEqual(growth_verdict(base, ["Subject\n\nReader-added: c.py::h\n"], kept), ("checked", [("b.py", "g")]))
+
+    def test_growth_trailer_must_name_the_pair_exactly(self):
+        kept = {("c.py", "h"): "r"}
+        self.assertEqual(growth_verdict("KEPT = {}\n", ["Reader-added: c.py::hh\n"], kept), ("checked", [("c.py", "h")]))
+        self.assertEqual(growth_verdict("KEPT = {}\n", ["Reader-added: c.py::h\n"], kept), ("checked", []))
+
+    def test_growth_with_no_base_copy_or_no_range_is_unknown_not_clear(self):
+        kept = {("c.py", "h"): "r"}
+        self.assertEqual(growth_verdict(None, ["Reader-added: c.py::h\n"], kept)[0], "unknown")
+        self.assertEqual(growth_verdict("KEPT = {}\n", None, kept)[0], "unknown")
+        with self.subTest("the --base mode, run as the CI step runs it, exits 2 and says unknown"):
+            proc = subprocess.run([sys.executable, os.path.abspath(__file__), "--base", "refs/heads/no-such-base-ref"],
+                                  capture_output=True, text=True, timeout=120)
+            self.assertEqual(proc.returncode, 2, "--base with a ref git cannot read exited %d, not 2; stdout %r; stderr %r"
+                             % (proc.returncode, proc.stdout, proc.stderr))
+            self.assertTrue(proc.stdout.startswith("unknown:"), "--base with a ref git cannot read printed no unknown line: %r" % proc.stdout)
+        root, scratch = growth_repo("unreadable-kept")
+        base = point_ref(root, "refs/heads/main", {RULED_FILE: "KEPT = {}\n"}, scratch, message="base")
+        shapes = (
+            ("an annotated KEPT counts its pairs", 'KEPT: dict = {("c.py", "h"): "r"}\n', ("checked", [("c.py", "h")])),
+            ("no KEPT statement", "x = 1\n", "unknown"),
+            ("a KEPT that is not a literal", "KEPT = dict(c=1)\n", "unknown"),
+        )
+        for n, (label, src, want) in enumerate(shapes):
+            with self.subTest(label):
+                point_ref(root, "refs/heads/pr-%d" % n, {RULED_FILE: src}, scratch, parents=[base], message="Test: an unnamed pair")
+                try:
+                    got = growth_check(root, "refs/heads/main", "refs/heads/pr-%d" % n)
+                except Exception as err:  # the red names the cause: the check raised where it should answer
+                    got = "raised %s" % type(err).__name__
+                if want == "unknown":
+                    self.assertEqual(got[0] if isinstance(got, tuple) else got, "unknown", "KEPT as %s gives %r" % (label, got))
+                else:
+                    self.assertEqual(got, want, "KEPT as %s gives %r" % (label, got))
+
+    def test_a_base_with_no_kept_list_counts_every_pair_as_added(self):
+        kept = {("c.py", "h"): "r", ("d.py", "i"): "r"}
+        self.assertEqual(growth_verdict("x = 1\n", [], kept), ("checked", [("c.py", "h"), ("d.py", "i")]))
+
+    def assertReplayFlags(self, rev, rel):
+        parent, commit = tree_sources(rev + "^"), tree_sources(rev)
+        if parent is None or commit is None:
+            self.skipTest("unknown: git cannot give %s or its parent here (a shallow clone has none of the older commits)" % rev[:10])
+        # A reader is judged from its own file's text, so a file the commit did not change flags the same pairs in both trees:
+        # only the changed files can add a pair over the parent. Scanning them alone keeps the replay's flagged set the same.
+        changed = [name for name in sorted(set(parent) | set(commit)) if parent.get(name) != commit.get(name)]
+        parent_hits, parent_unread = scan({name: parent[name] for name in changed if name in parent})
+        commit_hits, commit_unread = scan({name: commit[name] for name in changed if name in commit})
+        if parent_unread or commit_unread:
+            self.skipTest("unknown: a file of %s does not parse: %s" % (rev[:10], ", ".join(parent_unread + commit_unread)))
+        flagged = sorted(pair for pair in commit_hits if pair not in parent_hits)  # KEPT as the parent's readers were
+        self.assertTrue(any(pair[0] == rel for pair in flagged),
+                        "the replay of %s, with KEPT from its parent's readers, did not flag %s; it flagged %s"
+                        % (rev[:10], rel, flagged))
+
+    def test_replay_of_the_question_form_incident_flags_its_file(self):
+        self.assertReplayFlags(*INCIDENTS[0])
+
+    def test_replay_of_the_feedback_guard_incident_flags_its_file(self):
+        self.assertReplayFlags(*INCIDENTS[1])
+
+    def test_a_second_reader_in_a_kept_file_is_flagged_under_its_own_function(self):
+        src = 'STEP_DIR = "roadmap/data/steps"\n\n\ndef _again():\n    return "roadmap/data/steps/x.json"\n'
+        hits, _ = scan({"skills/project-ops/scripts/scaffold.py": src})
+        self.assertEqual([pair for pair in hits if pair not in KEPT], [("skills/project-ops/scripts/scaffold.py", "_again")])
+
+    def test_a_reader_through_build_load_with_a_bare_origin_roadmap_is_flagged(self):
+        src = 'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/roadmap"))\n'
+        hits, _ = scan({"hooks/new_sync.py": src})
+        self.assertEqual(sorted(hits), [("hooks/new_sync.py", "sync")])
+
+    def test_text_that_is_a_docstring_or_a_comment_is_not_a_read(self):
+        cases = (
+            ("a module docstring", '"""Reads roadmap/data/steps and origin/roadmap."""\n'),
+            ("a function docstring", 'def f():\n    """Reads roadmap/data/steps."""\n    return 1\n'),
+            ("a class docstring", 'class C:\n    """Holds STEP_DIR and roadmap/rulings."""\n'),
+            ("a comment", "x = 1  # roadmap/data/steps and origin/roadmap\n"),
+        )
+        for label, src in cases:
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                self.assertEqual(hits, {}, "%s is text, so it is no read: %s" % (label, hits))
+
+    def test_a_read_after_a_comment_opener_a_lone_quote_or_a_line_break_is_found(self):
+        cases = (
+            ("a comment opener inside a string, then a read", 'X = "# not a comment"; Y = "roadmap/data/steps"\n', 1),
+            ("a read inside a multi-line string", 'DOC = """\nsee the list\nroadmap/rulings\n"""\n', 1),
+            ("a lone quote in a comment, then a read", "# don't read it\nP = 'data/steps'\n", 2),
+        )
+        for label, src, line in cases:
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                self.assertEqual(sorted({at for at, _ in hits.get(("hooks/x.py", "<module>"), [])}), [line],
+                                 "the read at line %d was not found: %s" % (line, hits))
+
+    def test_a_module_level_name_bound_to_a_read_is_a_read_in_each_function_that_uses_it(self):
+        """A name bound to a string that spells a read, to a tuple that holds one, or to a call (re.compile) that holds one
+        is a read in each function that uses it."""
+        sources = {
+            "a string": 'PATH = "roadmap/data/steps/%s.json"\n\n\ndef who(slug):\n    return PATH % slug\n',
+            "a tuple": 'FOLDERS = ("roadmap/data/steps", "briefs")\n\n\ndef who():\n    return FOLDERS\n',
+            "a call": 'import re\nSTEP = re.compile(r"roadmap/data/steps/[^/]+")\n\n\ndef who(text):\n    return STEP.search(text)\n',
+        }
+        for label, src in sources.items():
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                self.assertEqual(sorted(hits), [("hooks/x.py", "<module>"), ("hooks/x.py", "who")])
+
+    def test_an_attribute_or_an_import_of_a_folder_constant_is_a_read(self):
+        src = 'from override import STEP_REF\n\n\ndef g():\n    return override.STEP_DIR\n'
+        hits, _ = scan({"hooks/x.py": src})
+        self.assertEqual(sorted(hits), [("hooks/x.py", "<module>"), ("hooks/x.py", "g")])
+
+    def test_a_path_join_that_spells_a_step_folder_across_its_arguments_is_a_read(self):
+        cases = (
+            ("os.path.join across its arguments",
+             'import os\n\n\ndef f(root):\n    return os.path.join(root, "roadmap", "data", "steps")\n', "f"),
+            ("pathlib.Path across its arguments",
+             'from pathlib import Path\n\n\ndef g(root):\n    return Path(root, "roadmap", "data", "steps")\n', "g"),
+            ("control: a join of roadmap and briefs",
+             'import os\n\n\ndef h(root):\n    return os.path.join(root, "roadmap", "briefs", "x.md")\n', None),
+        )
+        for label, src, function in cases:
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                want = [("hooks/x.py", function)] if function else []
+                self.assertEqual(sorted(hits), want, ("the scan misses a read of the step folder in %s: %s" if function
+                                                      else "the scan flags a control, %s: %s") % (label, hits))
+
+    def test_a_data_root_joined_with_an_unnamed_folder_is_a_read(self):
+        cases = (
+            ("a path division",
+             'DATA = "roadmap/data"\n\n\ndef sync(repo, folder):\n    return (repo / DATA / folder).glob("*.json")\n', "sync"),
+            ("a percent format",
+             'DATA = "roadmap/data"\n\n\ndef names(repo, folder):\n    return "%s/%s/" % (DATA, folder)\n', "names"),
+            ("os.path.join with a folder taken from a tuple",
+             'import os\n\nDATA = "roadmap/data"\n\n\ndef load_all(repo):\n    for folder in ("steps", "topics"):\n'
+             '        yield os.path.join(repo, DATA, folder)\n', "load_all"),
+            ("an f-string",
+             'def sync(folder):\n    return f"roadmap/data/{folder}"\n', "sync"),
+            ("a format call",
+             'DATA = "roadmap/data"\n\n\ndef names(folder):\n    return "{}/{}/".format(DATA, folder)\n', "names"),
+            ("control: the data root with a meta folder",
+             'DATA = "roadmap/data"\n\n\ndef meta(repo):\n    return repo / DATA / "meta" / "page-built.json"\n', None),
+        )
+        for label, src, function in cases:
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                want = [("hooks/x.py", function)] if function else []
+                self.assertEqual(sorted(hits), want, ("the scan misses a data-root read with an unnamed folder in %s: %s"
+                                                      if function else "the scan flags a control, %s: %s") % (label, hits))
+
+    def test_a_ref_or_a_step_folder_built_by_plus_percent_fstring_or_format_is_a_read(self):
+        cases = (
+            ("a plus that spells the ref",
+             'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/" + "roadmap"))\n', "sync"),
+            ("a plus that spells the step folder",
+             'DATA = "roadmap/data"\n\n\ndef steps():\n    return DATA + "/steps"\n', "steps"),
+            ("adjacent literals that spell the ref",
+             'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/" "roadmap"))\n', "sync"),
+            ("an f-string that spells the step folder",
+             'DATA = "roadmap/data"\n\n\ndef steps(slug):\n    return f"{DATA}/steps/{slug}.json"\n', "steps"),
+            ("a format call that passes the step folder as an argument",
+             'def steps(slug):\n    return "roadmap/data/{}/{}.json".format("steps", slug)\n', "steps"),
+            ("a plus that begins with the ref prefix",
+             'def show(p):\n    return git("show", "origin/roadmap:" + p)\n', "show"),
+            ("a percent format that begins with the ref prefix",
+             'def show(p):\n    return git("show", "origin/roadmap:%s" % p)\n', "show"),
+            ("an f-string that begins with the ref prefix",
+             'def show(p):\n    return git("show", f"origin/roadmap:{p}")\n', "show"),
+            ("control: the ref prefix of another ref",
+             'def show(p):\n    return git("show", "origin/main:" + p)\n', None),
+            ("control: a plus of the data root and meta",
+             'DATA = "roadmap/data"\n\n\ndef m():\n    return DATA + "/meta"\n', None),
+        )
+        for label, src, function in cases:
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                want = [("hooks/x.py", function)] if function else []
+                self.assertEqual(sorted(hits), want, ("the scan misses a read spelled by a plus or adjacent literals in %s: %s"
+                                                      if function else "the scan flags a control, %s: %s") % (label, hits))
+
+STEP_FOLDER = "roadmap/data/steps"  # the record branch's folder of step files, one JSON object each
+STEP_FILE = STEP_FOLDER + "/%s.json"
+
+
+def step_tree(*slugs):
+    """{path: text} for a steps folder holding one valid step per slug: its note is "n-<slug>", its why "w-<slug>"."""
+    return {STEP_FILE % slug: json.dumps({"note": "n-" + slug, "why": "w-" + slug}) for slug in slugs}
+
+
+DEEP = 1000000  # levels of nesting: json parses 1000 levels on Python 3.12 and 3.15, and raises at 100000 on 3.12 and at 150000 on 3.15
+
+
+@contextlib.contextmanager
+def git_starts_recorded():
+    """Yields the argv of each git start that ruled_store makes through _nowindow in the block. Each start still runs."""
+    starts = []
+    real_popen, real_run = ruled_store._nowindow.Popen, ruled_store._nowindow.run
+
+    def popen(argv, *args, **kwargs):
+        starts.append(list(argv))
+        return real_popen(argv, *args, **kwargs)
+
+    def run(argv, *args, **kwargs):
+        starts.append(list(argv))
+        return real_run(argv, *args, **kwargs)
+
+    with mock.patch.object(ruled_store._nowindow, "Popen", new=popen), \
+            mock.patch.object(ruled_store._nowindow, "run", new=run):
+        yield starts
+
+
+class TimeoutSpy:
+    """Wraps one Popen object. Each communicate and wait records the timeout it was given, by keyword or position, so a
+    case can check the timeout reached the git process; every other attribute is the wrapped object's."""
+
+    def __init__(self, proc):
+        self.proc = proc
+        self.timeouts = []
+
+    def __getattr__(self, name):
+        return getattr(self.proc, name)
+
+    def communicate(self, *args, **kwargs):
+        self.timeouts.append(kwargs.get("timeout", args[1] if len(args) > 1 else None))
+        return self.proc.communicate(*args, **kwargs)
+
+    def wait(self, *args, **kwargs):
+        self.timeouts.append(kwargs.get("timeout", args[0] if args else None))
+        return self.proc.wait(*args, **kwargs)
+
+
+class StepRecordsTests(RepoCase):
+    """step_records in lint/ruled_store.py, the one reader of the step folder: (records, state, bad). Cost: each case
+    starts git through _nowindow in its own repo under this run's folder; the spy cases start it once more at most.
+    Writes only into that folder, which teardown removes. Adds no timer."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "step_records", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no step_records, the one reader of the step folder")
+        return fn
+
+    def test_reads_each_step_file_on_the_record_branch(self):
+        repo = self.make_repo("ok", store=step_tree("alpha", "beta"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
+        self.assertEqual(self.reader()(repo), ({"alpha": {"note": "n-alpha", "why": "w-alpha"},
+                                                "beta": {"note": "n-beta", "why": "w-beta"}}, "ok", []))
+
+    def test_a_steps_folder_with_no_step_file_reads_as_ok_with_no_records(self):
+        repo = self.make_repo("empty", store={STEP_FOLDER + "/README.txt": "no steps yet\n"})
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FOLDER), "tree")
+        self.assertEqual(self.reader()(repo), ({}, "ok", []))
+
+    def test_a_folder_that_is_no_repository_reads_as_absent(self):
+        folder = os.path.join(self.root, "plain")
+        os.makedirs(folder)
+        self.assertFalse(os.path.exists(os.path.join(folder, ".git")), "scope: the folder holds no .git entry")
+        self.assertEqual(self.reader()(folder), ({}, "absent", []))
+
+    def test_a_missing_default_ref_reads_as_absent_though_a_local_roadmap_branch_holds_steps(self):
+        repo = self.make_repo("no-default")
+        fixture.point_ref(repo, "refs/heads/roadmap", step_tree("local"), self.root)
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", "refs/heads/roadmap:" + STEP_FILE % "local"), "blob")
+        self.assertEqual(fixture.git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/"), "",
+                         "scope: the repo holds no origin ref")
+        self.assertEqual(self.reader()(repo), ({}, "absent", []))
+
+    def test_a_missing_fork_ref_reads_as_absent_and_never_falls_back_to_the_default_ref(self):
+        repo = self.make_repo("no-fork", store=step_tree("old"), record_branch="roadmap-fork")
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "old"), "blob")
+        self.assertEqual(fixture.git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/roadmap-fork"), "",
+                         "scope: the fork ref is missing")
+        self.assertEqual(self.reader()(repo), ({}, "absent", []))
+
+    def test_a_ref_with_no_steps_folder_reads_as_absent(self):
+        repo = self.make_repo("no-steps", store=fixture.ruling_files({"alpha": entry("alpha")}))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + RULINGS_DIR), "tree")
+        self.assertEqual(self.reader()(repo), ({}, "absent", []))
+
+    def test_the_fork_ref_is_read_when_the_extras_name_it(self):
+        repo = self.make_repo("fork", store=step_tree("old"), record_branch="roadmap-fork")
+        fixture.point_ref(repo, "refs/remotes/origin/roadmap-fork", step_tree("fork-only"), self.root)
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", "refs/remotes/origin/roadmap-fork:" + STEP_FILE % "fork-only"),
+                         "blob")
+        records, state, bad = self.reader()(repo)
+        self.assertEqual((sorted(records), state, bad), (["fork-only"], "ok", []))
+
+    def test_a_step_file_that_is_no_json_object_is_named_in_bad_and_left_out_of_records(self):
+        store = step_tree("good")
+        store[STEP_FILE % "list"] = "[1, 2]\n"
+        store[STEP_FILE % "broken"] = "{not json\n"
+        store[STEP_FILE % "bytes"] = b'{"note": "caf\xe9"}'  # not UTF-8: strict decoding names it bad, it is no record
+        repo = self.make_repo("bad", store=store)
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "list"), "blob")
+        records, state, bad = self.reader()(repo)
+        self.assertEqual(state, "ok")
+        self.assertEqual(sorted(bad), ["broken.json", "bytes.json", "list.json"])
+        self.assertEqual(sorted(records), ["good"])
+
+    def test_a_step_nested_past_the_parser_stack_is_named_in_bad_and_the_others_are_read(self):
+        """json.loads raises RecursionError, which is no ValueError, on a file nested past the parser's stack guard. The
+        read must name that file in bad, leave it out of records, and still read the other step, with state "ok"."""
+        store = step_tree("good")
+        store[STEP_FILE % "deep"] = "[" * DEEP + "]" * DEEP
+        repo = self.make_repo("deep", store=store)
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "deep"), "blob")
+        try:
+            records, state, bad = self.reader()(repo)
+        except Exception as exc:  # the red: a failed assert that names the raise, not a crash
+            self.fail("step_records raised %s on a step nested %d levels deep: %s" % (type(exc).__name__, DEEP, exc))
+        self.assertEqual(state, "ok")
+        self.assertEqual(bad, ["deep.json"])
+        self.assertEqual(sorted(records), ["good"])
+
+    def test_a_submodule_entry_at_a_step_path_is_skipped_and_the_read_is_ok(self):
+        """A submodule (a gitlink, mode 160000) at a step path is no blob. The read skips it, as the old ls-tree blob
+        filter did, and reads the other step with state ok. Its commit is not in the repo, as for a submodule not fetched."""
+        repo = self.make_repo("gitlink", store=step_tree("good"), gitlinks={STEP_FILE % "sub": "ab" * 20})
+        listed = fixture.git(repo, "ls-tree", STORE_REF, STEP_FILE % "sub")
+        self.assertTrue(listed.startswith("160000 commit "), "scope: the step path is no gitlink: %r" % (listed,))
+        self.assertEqual(self.reader()(repo), ({"good": {"note": "n-good", "why": "w-good"}}, "ok", []))
+
+    def test_a_git_start_that_fails_reads_as_unreadable(self):
+        repo = self.make_repo("refused", store=step_tree("alpha"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
+        with mock.patch.object(ruled_store._nowindow, "Popen", side_effect=OSError("no git")), \
+                mock.patch.object(ruled_store._nowindow, "run", side_effect=OSError("no git")):
+            records, state, bad = self.reader()(repo)
+        self.assertTrue(state.startswith("unreadable: "), "the state of a failed git start: %r" % state)
+        self.assertEqual((records, bad), ({}, []))
+
+    def test_one_git_start_reads_every_step(self):
+        repo = self.make_repo("one-start", store=step_tree("alpha", "beta", "gamma"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "gamma"), "blob")
+        with git_starts_recorded() as starts:
+            records, state, bad = self.reader()(repo)
+        self.assertEqual((sorted(records), state), (["alpha", "beta", "gamma"], "ok"))
+        self.assertEqual(len(starts), 1, "git starts: %r" % starts)
+        self.assertIn("cat-file", starts[0])
+
+    def test_a_record_branch_key_that_is_no_branch_name_reads_as_unreadable_with_no_git_start(self):
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        repo = self.make_repo("bad-key", store=step_tree("alpha"), record_branch="roadmap fork")
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob",
+                         "scope: the default ref holds a step, so a read that ignores the key would say ok")
+        with self.assertRaises(layout.BranchNameError, msg="scope: layout.record_branch must reject the key"):
+            layout.record_branch(repo)
+        with git_starts_recorded() as starts:
+            records, state, bad = self.reader()(repo)
+        self.assertTrue(state.startswith("unreadable"), "the state of a rejected record-branch key: %r" % state)
+        self.assertEqual((records, bad), ({}, []))
+        self.assertEqual(starts, [], "git starts for a rejected record-branch key: %r" % starts)
+
+    def test_a_git_that_stalls_before_its_header_is_cut_off_by_the_timeout(self):
+        """timeout bounds the whole read, not only the last communicate and the early-exit wait. A git that prints
+        nothing before its tree header, here a child that sleeps 5 s, ends at the timeout of 1 s as "unreadable: git
+        timed out" and leaves no child running. Without that bound the read waits out the sleep and answers "unreadable:
+        git gave no tree", so the state names the timer. No clock is read: the answer is the state."""
+        reader = self.reader()
+        repo = self.make_repo("stalled", store=step_tree("alpha"))
+        started, box = [], {}
+        real_popen = ruled_store._nowindow.Popen
+
+        def stalled(argv, *args, **kwargs):
+            # The stub git: a child that prints nothing and sleeps, in place of a git that stalls before its header.
+            proc = real_popen([sys.executable, "-c", "import time; time.sleep(5)"], *args, **kwargs)
+            started.append((argv, proc))
+            return proc
+
+        worker = threading.Thread(target=lambda: box.update(out=reader(repo, timeout=1)), daemon=True)
+        try:
+            with mock.patch.object(ruled_store._nowindow, "Popen", new=stalled):
+                worker.start()
+                worker.join(30)  # a hang guard, well above the stub's 5 s sleep; the state below is the answer
+            self.assertTrue(started, "scope: step_records started no git process")
+            self.assertIn("cat-file", started[0][0], "scope: the stalled start is the step read: %r" % (started[0][0],))
+            self.assertFalse(worker.is_alive(), "step_records still blocked 30 s after timeout=1, on the header line")
+            _records, state, _bad = box["out"]
+            self.assertEqual(state, "unreadable: git timed out", "the state of a stalled read with timeout=1")
+            self.assertEqual([proc.pid for _argv, proc in started if proc.poll() is None], [],
+                             "child processes still running after the read")
+        finally:
+            for _argv, proc in started:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+            worker.join(5)
+
+    def test_a_grandchild_that_holds_the_pipes_does_not_hold_the_read_past_its_timeout(self):
+        """timeout ends the whole read when a child of git holds git's stdout and stderr open. The timer ends git and
+        every process below it, so the read answers "unreadable: git timed out" at the timeout, and the grandchild is
+        gone when the call returns. The stub git starts that grandchild, which inherits the pipes and blocks on a pipe
+        this test holds, then blocks on the grandchild. No clock is read: the answer is the state and the thread's join."""
+        if os.name == "nt":
+            self.skipTest("POSIX only: the stub passes a pipe to its grandchild with pass_fds, which has no Windows form")
+        reader = self.reader()
+        repo = self.make_repo("pipe-holder", store=step_tree("alpha"))
+        stub = (
+            "import os, subprocess, sys\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import sys; sys.stdin.read()'], stdin=int(sys.argv[1]))\n"
+            "os.write(int(sys.argv[2]), str(child.pid).encode() + b'\\n')\n"
+            "child.wait()\n"
+        )
+        hold_read, hold_write = os.pipe()  # the grandchild's stdin; only this test holds hold_write, so the grandchild blocks on it
+        ready_read, ready_write = os.pipe()  # the stub writes its grandchild's pid here, once the grandchild holds the pipes
+        started, holders, box = [], [], {}
+        real_popen = ruled_store._nowindow.Popen
+
+        def stalled(argv, *args, **kwargs):
+            proc = real_popen([sys.executable, "-c", stub, str(hold_read), str(ready_write)], *args,
+                              pass_fds=(hold_read, ready_write), **kwargs)
+            started.append(proc)
+            # The timer starts after this call returns, so it starts only once the grandchild holds the pipes.
+            holders.extend(int(pid) for pid in os.read(ready_read, 32).split())
+            return proc
+
+        def read():
+            try:
+                box["out"] = reader(repo, timeout=1)
+            except Exception as exc:  # a raise fails the case by name, not as an unhandled error in the thread
+                box["raised"] = exc
+
+        worker = threading.Thread(target=read, daemon=True)
+        try:
+            with mock.patch.object(ruled_store._nowindow, "Popen", new=stalled):
+                worker.start()
+                worker.join(10)  # a hang cap, far above timeout=1: only a read that never returns reaches it
+            self.assertTrue(started and holders, "scope: the stub git did not start its grandchild")
+            self.assertFalse(worker.is_alive(), "step_records still blocked 10 s after timeout=1: the timer ended git, "
+                                                "and the grandchild that holds git's pipes outlived it")
+            self.assertNotIn("raised", box, "step_records raised: %r" % (box.get("raised"),))
+            _records, state, _bad = box["out"]
+            self.assertTrue(state.startswith("unreadable"), "the state of a read whose git timed out: %r" % (state,))
+        finally:
+            os.close(hold_write)  # the grandchild reads EOF here and exits
+            for pid in holders:
+                with contextlib.suppress(OSError):
+                    os.kill(pid, signal.SIGKILL)  # reap the grandchild, whatever the read did
+            for proc in started:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+            os.close(ready_write)  # with the stub ended, this is the last write end: a read still waiting for a pid ends
+            worker.join(10)
+            os.close(ready_read)
+            os.close(hold_read)
+
+    def test_an_extras_file_that_is_no_utf8_reads_as_unreadable_not_a_raise(self):
+        """layout.record_branch reads the extras file as UTF-8. A file that is not UTF-8 raises UnicodeDecodeError, which
+        is no LayoutError, so step_records must answer with an "unreadable" state and not raise."""
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        reader = self.reader()
+        repo = self.make_repo("bad-utf8", store=step_tree("alpha"))
+        extras = os.path.join(repo, ".claude", "layout-extras.json")
+        os.makedirs(os.path.dirname(extras), exist_ok=True)
+        with open(extras, "wb") as handle:
+            handle.write(b'{"kinds": {}, "record-branch": "\xff\xfe"}')
+        with self.assertRaises(UnicodeDecodeError, msg="scope: layout.record_branch must raise on this file"):
+            layout.record_branch(repo)
+        try:
+            records, state, bad = reader(repo)
+        except Exception as exc:  # the red: a failed assert that names the raise, not a crash
+            self.fail("step_records raised %s on a non-UTF-8 extras file: %s" % (type(exc).__name__, exc))
+        self.assertTrue(state.startswith("unreadable"), "state of a non-UTF-8 extras file: %r" % state)
+        self.assertEqual((records, bad), ({}, []))
+
+    def test_the_timeout_given_reaches_the_git_process(self):
+        repo = self.make_repo("timeout", store=step_tree("alpha"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
+        spies = []
+        real_popen = ruled_store._nowindow.Popen
+
+        def popen(argv, *args, **kwargs):
+            spy = TimeoutSpy(real_popen(argv, *args, **kwargs))
+            spies.append(spy)
+            return spy
+
+        with mock.patch.object(ruled_store._nowindow, "Popen", new=popen):
+            records, state, bad = self.reader()(repo, timeout=7)
+        self.assertEqual(state, "ok")
+        timed = [t for spy in spies for t in spy.timeouts if t is not None]
+        self.assertTrue(timed, "no communicate or wait of the git process took a timeout")
+        self.assertEqual(set(timed), {7}, "timeouts given to the git process: %r" % timed)
+
+
+class StepTextsTests(RepoCase):
+    """step_texts in lint/ruled_store.py, the raw view of the step folder: ({git path: text}, state). It reads through the
+    reader step_records uses, so a file that does not parse is kept as its text. Cost: one git start in each case's repo
+    under this run's folder. Writes only into that folder, which teardown removes. Adds no timer of its own."""
+
+    def reader(self):
+        """The home's raw reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "step_texts", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no step_texts, the raw reader of the step folder")
+        return fn
+
+    def test_each_step_file_comes_back_as_its_text_under_its_git_path(self):
+        store = step_tree("alpha", "beta")
+        repo = self.make_repo("texts", store=store)
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
+        texts, state = self.reader()(repo)
+        self.assertEqual(state, "ok")
+        self.assertEqual(texts, {STEP_FILE % "alpha": store[STEP_FILE % "alpha"],
+                                 STEP_FILE % "beta": store[STEP_FILE % "beta"]},
+                         "step_texts did not return each step's text under its git path: %r" % (texts,))
+
+    def test_a_step_that_does_not_parse_comes_back_as_its_raw_text(self):
+        store = step_tree("good")
+        broken = '{"note": "raw-marker", "why": '  # not closed, so it is no JSON object; the text is still the step
+        store[STEP_FILE % "broken"] = broken
+        repo = self.make_repo("raw", store=store)
+        texts, state = self.reader()(repo)
+        self.assertEqual(state, "ok")
+        self.assertEqual(texts, {STEP_FILE % "good": store[STEP_FILE % "good"], STEP_FILE % "broken": broken},
+                         "a step that does not parse was not returned as its raw text: %r" % (texts,))
+
+    def test_a_non_utf8_step_comes_back_with_replacement_characters(self):
+        raw = b'{"note": "caf\xe9"}'  # the e-acute of latin-1: not UTF-8
+        repo = self.make_repo("latin1", store={STEP_FILE % "legacy": raw})
+        texts, state = self.reader()(repo)
+        self.assertEqual(state, "ok")
+        self.assertEqual(texts, {STEP_FILE % "legacy": '{"note": "caf\ufffd"}'},
+                         "a non-UTF-8 step was not decoded with replacement characters: %r" % (texts,))
+
+    def test_a_step_nested_past_the_parser_stack_comes_back_as_its_raw_text(self):
+        """step_texts parses nothing, so a file nested past the parser's stack guard comes back as its text, under its git
+        path, with state ok and no raise: the view a check scans as text."""
+        deep = "[" * DEEP + "]" * DEEP
+        store = step_tree("good")
+        store[STEP_FILE % "deep"] = deep
+        repo = self.make_repo("deep-text", store=store)
+        try:
+            texts, state = self.reader()(repo)
+        except Exception as exc:  # the red: a failed assert that names the raise, not a crash
+            self.fail("step_texts raised %s on a step nested %d levels deep: %s" % (type(exc).__name__, DEEP, exc))
+        self.assertEqual(state, "ok")
+        self.assertEqual(sorted(texts), [STEP_FILE % "deep", STEP_FILE % "good"])
+        self.assertTrue(texts[STEP_FILE % "deep"] == deep,
+                        "step_texts did not return the deep step's text as it is: %d characters back, %d sent"
+                        % (len(texts[STEP_FILE % "deep"]), len(deep)))
+        self.assertEqual(texts[STEP_FILE % "good"], store[STEP_FILE % "good"])
+
+    def test_a_missing_ref_folder_or_repo_reads_as_absent(self):
+        plain = os.path.join(self.root, "plain")
+        os.makedirs(plain)
+        no_ref = self.make_repo("no-ref")
+        no_folder = self.make_repo("no-folder", store=fixture.ruling_files({"alpha": entry("alpha")}))
+        self.assertEqual(self.reader()(no_ref), ({}, "absent"), "step_texts with no origin ref did not read as absent")
+        self.assertEqual(self.reader()(no_folder), ({}, "absent"), "step_texts with no steps folder did not read as absent")
+        self.assertEqual(self.reader()(plain), ({}, "absent"), "step_texts with no repository did not read as absent")
+
+    def test_one_git_start_reads_every_step(self):
+        repo = self.make_repo("one-start", store=step_tree("alpha", "beta", "gamma"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "gamma"), "blob")
+        with git_starts_recorded() as starts:
+            texts, state = self.reader()(repo)
+        self.assertEqual((sorted(texts), state), (sorted(STEP_FILE % slug for slug in ("alpha", "beta", "gamma")), "ok"))
+        self.assertEqual(len(starts), 1, "git starts: %r" % starts)
+        self.assertIn("cat-file", starts[0])
+
+
+class RecordRefsTests(RepoCase):
+    """record_refs in lint/ruled_store.py: ((origin ref, local ref), None) for the record branch lint/layout.py reads, or
+    ((), "unreadable: <ExcType>") when its key is no branch name. Cost: reads the layout extras file of its repo, no git
+    start. Writes only into that repo under this run's folder, which teardown removes."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "record_refs", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no record_refs, the one place the record-branch refs are made")
+        return fn
+
+    def test_the_default_record_branch_gives_its_origin_and_local_refs(self):
+        repo = self.make_repo("default")
+        self.assertEqual(self.reader()(repo), (("refs/remotes/origin/roadmap", "refs/heads/roadmap"), None))
+
+    def test_a_fork_record_branch_key_gives_the_fork_refs(self):
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        repo = self.make_repo("fork", record_branch="roadmap-fork")
+        self.assertEqual(layout.record_branch(repo), "roadmap-fork", "scope: the extras file does not name the fork")
+        self.assertEqual(self.reader()(repo), (("refs/remotes/origin/roadmap-fork", "refs/heads/roadmap-fork"), None))
+
+    def test_a_record_branch_key_that_is_no_branch_name_gives_a_reason_and_no_refs(self):
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        repo = self.make_repo("bad-key", record_branch="roadmap fork")
+        with self.assertRaises(layout.BranchNameError, msg="scope: layout.record_branch must reject the key"):
+            layout.record_branch(repo)
+        self.assertEqual(self.reader()(repo), ((), "unreadable: BranchNameError"))
+
+
+FORK_BRANCH = "records-fork"  # a fork's record branch: the layout extras key names it, and its origin ref holds the store and steps
+FORK_REF = "refs/remotes/origin/" + FORK_BRANCH
+
+
+class StoreRefTests(RepoCase):
+    """store_ref in lint/ruled_store.py: ("origin/<branch>", None) for the record branch lint/layout.py reads, or
+    (None, "unreadable: <ExcType>") when its key is no branch name. It is the one place the store ref is derived. Cost: reads
+    the layout extras file of its repo, no git start. Writes only into that repo under this run's folder, which teardown removes."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "store_ref", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no store_ref, the one place the store ref is derived")
+        return fn
+
+    def test_the_default_record_branch_gives_its_origin_ref(self):
+        repo = self.make_repo("default")
+        self.assertEqual(self.reader()(repo), ("origin/roadmap", None))
+
+    def test_a_fork_record_branch_key_gives_the_fork_origin_ref(self):
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        repo = self.make_repo("fork", record_branch=FORK_BRANCH)
+        self.assertEqual(layout.record_branch(repo), FORK_BRANCH, "scope: the extras file does not name the fork")
+        self.assertEqual(self.reader()(repo), ("origin/" + FORK_BRANCH, None))
+
+    def test_a_record_branch_key_that_is_no_branch_name_gives_a_reason_and_no_ref(self):
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        repo = self.make_repo("bad-key", record_branch="records fork")
+        with self.assertRaises(layout.BranchNameError, msg="scope: layout.record_branch must reject the key"):
+            layout.record_branch(repo)
+        self.assertEqual(self.reader()(repo), (None, "unreadable: BranchNameError"))
+
+    def test_the_store_ref_constant_is_gone(self):
+        self.assertFalse(hasattr(ruled_store, "STORE_REF"),
+                         "lint/ruled_store.py still holds STORE_REF: the store ref comes from the record branch key")
+
+
+class ForkRecordBranchReadTests(RepoCase):
+    """The readers that take no ref read the record branch the layout extras key names: read_store, store_commit and
+    step_statuses. Each repo holds a decoy on the default ref and the real content on the fork's origin ref, so a read of
+    the default answers differently. Cost: git starts in its own repo under this run's folder. Writes only there."""
+
+    def test_read_store_with_no_ref_reads_the_fork_store(self):
+        repo = self.make_repo("read", store=fixture.ruling_files({"default-only": fixture.entry("default-only")}),
+                              record_branch=FORK_BRANCH)
+        fixture.point_ref(repo, FORK_REF, fixture.ruling_files({"fork-only": fixture.entry("fork-only")}), self.root)
+        self.assertEqual(ids(ruled_store.read_store(repo, FORK_REF)[0]), ["fork-only"],
+                         "control: the fork ref does not hold fork-only")
+        self.assertEqual(ids(ruled_store.read_store(repo)[0]), ["fork-only"],
+                         "read_store with no ref read the default store, not the record branch the key names")
+
+    def test_store_commit_with_no_ref_names_the_fork_store_commit(self):
+        repo = self.make_repo("commit", store=fixture.ruling_files({"default-only": fixture.entry("default-only")}),
+                              record_branch=FORK_BRANCH)
+        fork = fixture.point_ref(repo, FORK_REF, fixture.ruling_files({"fork-only": fixture.entry("fork-only")}), self.root)
+        self.assertEqual(ruled_store.store_commit(repo, FORK_REF), fork, "control: the fork ref does not name its commit")
+        self.assertEqual(ruled_store.store_commit(repo), fork,
+                         "store_commit with no ref named the default store's commit, not the record branch the key names")
+
+    def test_step_statuses_with_no_ref_reads_the_fork_steps(self):
+        repo = self.make_repo("steps", store=step_file("alpha", "open"), record_branch=FORK_BRANCH)
+        fixture.point_ref(repo, FORK_REF, step_file("alpha", "done"), self.root)
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", FORK_REF + ":" + STEP_FILE % "alpha"), "blob",
+                         "control: the fork ref does not hold the step alpha")
+        self.assertEqual(ruled_store.step_statuses(repo, ["alpha"]), {"alpha": "done"},
+                         "step_statuses with no ref read the default ref's steps, not the record branch the key names")
+
+
+class BadRecordBranchKeyReadTests(RepoCase):
+    """A record-branch key that is no branch name (lint/layout.py BranchNameError) gives each reader that takes no ref its
+    unreadable answer, though the default ref holds a readable store and a done step. Cost: the repo's own git starts only.
+    Writes only under this run's folder."""
+
+    def bad_repo(self, name):
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        store = {**fixture.ruling_files({"default-only": fixture.entry("default-only")}), **step_file("alpha", "done")}
+        repo = self.make_repo(name, store=store, record_branch="records fork")
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", fixture.STORE_REF + ":" + RULINGS_DIR + "/default-only.json"),
+                         "blob", "control: the default ref does not hold the ruling")
+        with self.assertRaises(layout.BranchNameError, msg="scope: layout.record_branch must reject the key"):
+            layout.record_branch(repo)
+        return repo
+
+    def test_store_commit_with_no_ref_is_none(self):
+        repo = self.bad_repo("commit")
+        self.assertIsNone(ruled_store.store_commit(repo), "a rejected record-branch key still named the default store's commit")
+
+    def test_read_store_with_no_ref_is_unreadable(self):
+        repo = self.bad_repo("read")
+        self.assertEqual(ruled_store.read_store(repo), ([], "unreadable"),
+                         "a rejected record-branch key still read the default store")
+
+    def test_ruled_entries_with_no_ref_is_empty(self):
+        repo = self.bad_repo("entries")
+        self.assertEqual(ruled_store.ruled_entries(repo), [], "a rejected record-branch key still returned the default store's rulings")
+
+    def test_step_statuses_with_no_ref_is_empty(self):
+        repo = self.bad_repo("steps")
+        self.assertEqual(ruled_store.step_statuses(repo, ["alpha"]), {},
+                         "a rejected record-branch key still read the default ref's step statuses")
+
+
+RULINGS_FULL = 40  # a full-size ruling folder: the count reads every file, not a first page of names
+
+
+def store_ref_of(repo):
+    """The store ref that lint/ruled_store.py derives for this repo. A home with no such name fails as an assert that names it."""
+    fn = getattr(ruled_store, "store_ref", None)
+    if not callable(fn):
+        raise AssertionError("scope: lint/ruled_store.py holds no store_ref, the one place the store ref is derived")
+    return fn(repo)[0]
+
+
+class StepBlobTests(RepoCase):
+    """step_blob in lint/ruled_store.py: the bytes of one step file at a ref, or None when the file or the ref is missing.
+    Cost: one git start (_batch_blobs) in its own repo under this run's folder. Writes only there, which teardown removes."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "step_blob", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no step_blob, the one reader of a step file at a ref")
+        return fn
+
+    def test_returns_the_step_file_bytes_at_the_ref(self):
+        repo = self.make_repo("present", store=step_tree("alpha"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
+        self.assertEqual(self.reader()(repo, store_ref_of(repo), "alpha"),
+                         step_tree("alpha")[STEP_FILE % "alpha"].encode("utf-8"))
+
+    def test_a_step_missing_at_the_ref_gives_none(self):
+        repo = self.make_repo("missing-step", store=step_tree("alpha"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob",
+                         "control: the ref does not hold the step that is present")
+        self.assertIsNone(self.reader()(repo, store_ref_of(repo), "beta"))
+
+    def test_a_ref_that_is_missing_gives_none(self):
+        repo = self.make_repo("no-ref", store=None)
+        self.assertEqual(fixture.git(repo, "for-each-ref", "--format=%(refname)", STORE_REF), "",
+                         "control: the repo holds the store ref")
+        self.assertIsNone(self.reader()(repo, store_ref_of(repo), "alpha"))
+
+
+class RulingFileCountTests(RepoCase):
+    """ruling_file_count in lint/ruled_store.py: the `*.json` names in the ruling folder at a ref, 0 when git fails.
+    Cost: one git start (ls-tree) in its own repo under this run's folder. Writes only there, which teardown removes."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "ruling_file_count", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no ruling_file_count, the one count of the ruling folder")
+        return fn
+
+    def test_counts_each_json_ruling_file_and_no_other_name(self):
+        store = fixture.ruling_files({"alpha": entry("alpha"), "beta": entry("beta")})
+        store[RULINGS_DIR + "/README.txt"] = "not a ruling\n"
+        repo = self.make_repo("json-and-other", store=store)
+        listing = fixture.git(repo, "ls-tree", "--name-only", STORE_REF, ruled_store.STORE_DIR)
+        self.assertEqual(len(listing.splitlines()), 3, "control: the ruling folder does not list three names: %r" % listing)
+        self.assertEqual(self.reader()(repo, store_ref_of(repo)), 2)
+
+    def test_a_folder_with_no_json_name_counts_zero(self):
+        repo = self.make_repo("no-json", store={RULINGS_DIR + "/README.txt": "no rulings yet\n"})
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + RULINGS_DIR), "tree",
+                         "control: the ruling folder is not at the ref")
+        self.assertEqual(self.reader()(repo, store_ref_of(repo)), 0)
+
+    def test_a_ref_that_is_missing_counts_zero(self):
+        repo = self.make_repo("no-ref", store=None)
+        self.assertEqual(fixture.git(repo, "for-each-ref", "--format=%(refname)", STORE_REF), "",
+                         "control: the repo holds the store ref")
+        self.assertEqual(self.reader()(repo, store_ref_of(repo)), 0)
+
+    def test_a_full_size_store_counts_every_json_ruling_file(self):
+        store = fixture.ruling_files({"r%02d" % n: entry("r%02d" % n) for n in range(RULINGS_FULL)})
+        store[RULINGS_DIR + "/README.txt"] = "not a ruling\n"
+        repo = self.make_repo("full", store=store)
+        self.assertEqual(self.reader()(repo, store_ref_of(repo)), RULINGS_FULL)
+
+
+class RecordLinesTests(RepoCase):
+    """record_lines in lint/ruled_store.py: the rows of a git grep of the step folder and the ruled store at one commit, as
+    ([path, line number, stripped text] rows, None), or (None, reason) when the run failed. The run is the caller's. The
+    cases pass one that starts git in the repo and answers a non-zero exit as its reason, as lint/search_claims.py _child
+    does. Cost: one git grep in each case's repo under this run's folder. Writes only into that folder, which teardown removes."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "record_lines", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no record_lines, the one place the record-branch lines are read")
+        return fn
+
+    def runner(self, repo, argvs):
+        """A run for record_lines: it records each argv in `argvs`, then starts git in `repo`. A non-zero exit answers the reason."""
+        def run(argv):
+            argvs.append(list(argv))
+            done = subprocess.run(argv, cwd=repo, capture_output=True, text=True, env=ENV)
+            return "git exited %d" % done.returncode if done.returncode else done
+        return run
+
+    def test_each_line_of_the_steps_and_the_rulings_is_one_row_with_its_number(self):
+        store = {
+            STEP_FILE % "alpha": '{\n  "why": "Prune: the alpha step."\n}\n',
+            "roadmap/rulings/own-ruling.json": '{"words": "Prune: the ruling."}\n',
+            "roadmap/other/note.txt": "prune outside both folders\n",
+        }
+        repo = self.make_repo("rows", store=store)
+        sha = fixture.git(repo, "rev-parse", STORE_REF)
+        argvs = []
+        rows, reason = self.reader()(sha, self.runner(repo, argvs))
+        self.assertEqual(argvs, [["git", "grep", "-n", "-e", "", sha, "--", "roadmap/data/steps", "roadmap/rulings/"]],
+                         "the git grep argv of the one read")
+        self.assertIsNone(reason, "a read that holds lines gave a reason: %r" % reason)
+        self.assertEqual(sorted(rows), sorted([
+            ["roadmap/data/steps/alpha.json", "1", "{"],
+            ["roadmap/data/steps/alpha.json", "2", '"why": "Prune: the alpha step."'],
+            ["roadmap/data/steps/alpha.json", "3", "}"],
+            ["roadmap/rulings/own-ruling.json", "1", '{"words": "Prune: the ruling."}'],
+        ]), "the rows of the two folders, numbered and stripped; the note outside both folders is no row")
+
+    def test_a_commit_with_no_line_in_either_folder_reads_as_no_row_and_no_reason(self):
+        repo = self.make_repo("empty", store={"roadmap/other/note.txt": "prune outside both folders\n"})
+        sha = fixture.git(repo, "rev-parse", STORE_REF)
+        self.assertEqual(self.reader()(sha, self.runner(repo, [])), ([], None))
+
+    def test_a_run_that_fails_gives_its_reason_and_no_rows(self):
+        reason = "git exited 128: fatal: bad object"
+        self.assertEqual(self.reader()("a" * 40, lambda argv: reason), (None, reason))
+
+
+class RulingRefLinesTests(RepoCase):
+    """ruling_ref_lines in lint/ruled_store.py: the `"ref":` lines of the ruled store, one git grep over the refs the caller
+    names, as ([(ruling id, line text), ...], None). A line text is what git prints after `<ref>:roadmap/rulings/<id>.json:`,
+    unstripped. The run is the caller's: it returns a CompletedProcess (returncode, stdout, stderr), or a reason string when
+    git cannot start. Cost: one git grep in each case's repo under this run's folder. Writes only into that folder, which
+    teardown removes."""
+
+    REFS = ("refs/heads/roadmap", "refs/remotes/origin/roadmap")  # local first, as the hook lists them today
+    LINE = '  "ref": "docs/decisions/one.md"'
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "ruling_ref_lines", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no ruling_ref_lines, the one place the ruled store's ref lines are read")
+        return fn
+
+    def runner(self, repo, argvs):
+        """A run for ruling_ref_lines: it records each argv in `argvs`, then starts git in `repo` and returns the CompletedProcess."""
+        def run(argv):
+            argvs.append(list(argv))
+            return subprocess.run(argv, cwd=repo, capture_output=True, encoding="utf-8", errors="replace", env=ENV)
+        return run
+
+    def ref_repo(self, name, refs):
+        """A repo whose refs each hold the ruled store files in `refs` ({ref: {path: text}})."""
+        repo = fixture.init_repo(os.path.join(self.root, name))
+        for ref, files in refs.items():
+            fixture.point_ref(repo, ref, files, self.root)
+        return repo
+
+    def test_each_ref_line_on_each_ref_is_one_row_with_its_ruling_id(self):
+        local = {"roadmap/rulings/r1.json": '{\n%s\n}\n' % self.LINE}
+        origin = {"roadmap/rulings/r1.json": '{\n%s\n}\n' % self.LINE,
+                  "roadmap/rulings/r2.json": '{\n  "ref": "docs/decisions/two.md"\n}\n'}
+        repo = self.ref_repo("two-refs", {self.REFS[0]: local, self.REFS[1]: origin})
+        argvs = []
+        rows, reason = self.reader()(self.REFS, self.runner(repo, argvs))
+        # copy-of: lint/ruled_store.py: the test pins the exact git grep argv
+        self.assertEqual(argvs, [["git", "grep", "-I", "--no-color", "-e", '"ref":', *self.REFS, "--", ruled_store.STORE_DIR.rstrip("/")]],
+                         "the git grep argv of the one read")
+        self.assertIsNone(reason, "a read that holds ref lines gave a reason: %r" % reason)
+        self.assertEqual(sorted(rows), sorted([("r1", self.LINE), ("r1", self.LINE),
+                                               ("r2", '  "ref": "docs/decisions/two.md"')]),
+                         "one row per ref line on each ref: the local r1, the origin r1 and the origin r2")
+
+    def test_a_ref_with_no_ref_line_gives_no_row_and_no_reason(self):
+        repo = self.ref_repo("no-line", {self.REFS[0]: {"roadmap/rulings/r1.json": '{\n  "id": "r1"\n}\n'}})
+        with self.subTest("a ruling file with no ref line"):
+            self.assertEqual(self.reader()(self.REFS[:1], self.runner(repo, [])), ([], None))
+        repo = self.ref_repo("no-folder", {self.REFS[0]: {"roadmap/other/note.txt": "ref outside the folder\n"}})
+        with self.subTest("no rulings folder on the ref"):
+            self.assertEqual(self.reader()(self.REFS[:1], self.runner(repo, [])), ([], None))
+
+    def test_an_error_exit_or_stderr_gives_the_reason_with_stderr_on_one_line_and_cut_at_120(self):
+        cases = (
+            (128, "fatal: bad object\n", "unreadable: git grep exit 128: fatal: bad object"),
+            (1, "error: could not read blob\n", "unreadable: git grep exit 1: error: could not read blob"),
+            (0, "warning:  split\n   lines\n", "unreadable: git grep exit 0: warning: split lines"),
+            (128, "e" * 200 + "\n", "unreadable: git grep exit 128: " + "e" * 120),
+        )
+        for code, err, reason in cases:
+            with self.subTest(exit=code, stderr=err[:24]):
+                done = subprocess.CompletedProcess(["git"], code, "", err)
+                self.assertEqual(self.reader()(self.REFS, lambda argv: done), (None, reason))
+
+    def test_a_reason_string_from_run_comes_back_as_the_reason(self):
+        self.assertEqual(self.reader()(self.REFS, lambda argv: "git exited 1"), (None, "git exited 1"))
+
+    def test_a_line_outside_the_ruled_store_folder_or_with_no_ref_is_odd(self):
+        odd = (
+            'refs/heads/roadmap:roadmap/rulings/sub/r1.json:  "ref": "docs/decisions/one.md"\n',
+            'roadmap/rulings/r1.json:  "ref": "docs/decisions/one.md"\n',
+        )
+        for line in odd:
+            with self.subTest(line=line[:40]):
+                done = subprocess.CompletedProcess(["git"], 0, line, "")
+                self.assertEqual(self.reader()(self.REFS, lambda argv: done), (None, "unreadable: odd git grep line"))
+
+
+class StepSlugTests(unittest.TestCase):
+    """step_slug in lint/ruled_store.py: the file name without its extension for a path under the step folder, else None.
+    The ids are those lint/search_claims.py gave a step before the move: any file under the folder. No git, no file."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "step_slug", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no step_slug, the one place a step's id is made")
+        return fn
+
+    def test_a_step_file_gives_its_name_without_the_last_extension(self):
+        self.assertEqual(self.reader()(STEP_FOLDER + "/alpha.v2.json"), "alpha.v2")
+
+    def test_a_file_in_a_subfolder_of_the_steps_folder_gives_its_own_name(self):
+        self.assertEqual(self.reader()(STEP_FOLDER + "/sub/beta.json"), "beta")
+
+    def test_a_ruling_gives_none(self):
+        self.assertIsNone(self.reader()("roadmap/rulings/own-ruling.json"))
+
+    def test_a_folder_that_only_starts_with_the_steps_name_gives_none(self):
+        self.assertIsNone(self.reader()(STEP_FOLDER + "X/alpha.json"))
+
+
 def tearDownModule():
     for folder in _RUN:
         shutil.rmtree(folder, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
 
+def growth_cli(argv):
+    """`--base REF`: the KEPT growth check of REF..HEAD in this repo, which CI runs on a pull request with REF = origin/<base>.
+    Exit 0 when clear, 1 when a pair is added that no commit of the range names, 2 when git cannot read the range.
+    Cost: 1 git log and 2 git show, no file written, once per pull request."""
+    if len(argv) != 2 or argv[0] != "--base":
+        print("usage: test_ruled_store.py --base REF", file=sys.stderr)
+        return 2
+    state, detail = growth_check(REPO, argv[1])
+    if state == "unknown":
+        print("unknown: " + detail)
+        return 2
+    if detail:
+        print("KEPT adds a pair that no Reader-added line in %s..HEAD names: %s"
+              % (argv[1], ", ".join("%s::%s" % pair for pair in detail)))
+        return 1
+    print("KEPT growth is clear for %s..HEAD" % argv[1])
+    return 0
+
+
+class StepPathTests(unittest.TestCase):
+    """step_path in lint/ruled_store.py: the repo path of a step file, STEP_DIR plus the slug plus `.json`. It is the one
+    place a hook makes a step file's path, and a hook calls it at each read. No git, no file."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "step_path", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no step_path, the one place a step file's path is made")
+        return fn
+
+    def test_a_slug_gives_its_json_file_under_the_step_folder(self):
+        self.assertEqual(self.reader()("alpha"), "roadmap/data/steps/alpha.json")
+
+    def test_step_dir_is_the_roadmap_data_steps_folder(self):
+        self.assertEqual(ruled_store.STEP_DIR, "roadmap/data/steps/",
+                         "lint/ruled_store.py moved STEP_DIR off the record branch's step folder")
+
+
+class StepFileTests(unittest.TestCase):
+    """is_step_file in lint/ruled_store.py: True when a path, slash-normalised, ends in the step folder and one name with
+    `.json`, at the string start or after a `/`. The expected answers are written out row by row. No git, no file."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "is_step_file", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no is_step_file, the one test of a path as a step file")
+        return fn
+
+    def test_a_step_file_path_is_judged_a_step_file(self):
+        fn = self.reader()
+        for path in ("roadmap/data/steps/alpha.json",
+                     "/home/user/repo/roadmap/data/steps/alpha.json",  # absolute
+                     "roadmap/data/steps/a.b.json",                     # a name with a dot
+                     "roadmap\\data\\steps\\alpha.json"):               # a Windows path, slash-normalised first
+            with self.subTest(path=path):
+                self.assertIs(fn(path), True, "%r is a step file, but is_step_file says no" % path)
+
+    def test_a_path_outside_the_step_file_shape_is_not_judged_one(self):
+        fn = self.reader()
+        for path in ("roadmap/data/steps/sub/alpha.json",  # a folder under the step folder
+                     "roadmap/data/topics/alpha.json",     # another folder
+                     "roadmap/data/steps/alpha.txt",       # another extension
+                     "roadmap/data/steps/alpha.json.bak",  # .json is not the end of the name
+                     "xroadmap/data/steps/alpha.json",     # the folder name begins inside a word
+                     "roadmap/data/steps/.json",           # no name before .json
+                     ""):                                  # the empty path
+            with self.subTest(path=path):
+                self.assertIs(fn(path), False, "%r is not a step file, but is_step_file says yes" % path)
+
+
+class StepNamesGoneTests(unittest.TestCase):
+    """The step names the hooks held before step_path: hooks/override.py's STEP_REF and STEP_DIR, hooks/feedback_guard.py's
+    STEP_PATH, and hooks/guard_merge.py's _STEP_FILE. Each spells a path that lint/ruled_store.py now makes or judges, so none
+    may stay as a module name. The hooks load as modules from hooks/ on the path this file sets. skills/roadmap/build.py
+    loads by its path, so no import path is needed for it. No git, no file."""
+
+    def test_override_holds_no_step_ref(self):
+        override = importlib.import_module("override")
+        self.assertFalse(hasattr(override, "STEP_REF"), "hooks/override.py still holds STEP_REF, a second spelling of the record ref")
+
+    def test_override_holds_no_step_dir(self):
+        override = importlib.import_module("override")
+        self.assertFalse(hasattr(override, "STEP_DIR"), "hooks/override.py still holds STEP_DIR, a second spelling of the step folder")
+
+    def test_feedback_guard_holds_no_step_path(self):
+        guard = importlib.import_module("feedback_guard")
+        self.assertFalse(hasattr(guard, "STEP_PATH"), "hooks/feedback_guard.py still holds STEP_PATH, a second spelling of the step file path")
+
+    def test_guard_merge_holds_no_step_file(self):
+        guard = importlib.import_module("guard_merge")
+        self.assertFalse(hasattr(guard, "_STEP_FILE"),
+                         "hooks/guard_merge.py still holds _STEP_FILE, a second spelling of the step file pattern")
+
+    def test_build_holds_no_data_constant(self):
+        spec = importlib.util.spec_from_file_location("roadmap_build_under_test", os.path.join(REPO, "skills", "roadmap", "build.py"))
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+        self.assertFalse(hasattr(build, "DATA"),
+                         "skills/roadmap/build.py still holds DATA, a second spelling of the roadmap data folder")
+
+
+class StepFolderHomeTests(RepoCase):
+    """step_folder and folder_step_files in lint/ruled_store.py: the step folder that the ROADMAP_STEPS_FOLDER variable names,
+    and each `*.json` file of a folder as (slug, parsed value, error text), in file-name order. Each case gets the reader and
+    the variable's name from the home inside the case, so a home with no such name fails as an assert, not at import.
+    Cost: no process. Writes only under this case's folder, which teardown removes."""
+
+    def reader(self, name):
+        fn = getattr(ruled_store, name, None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no %s, so the step folder is not read through the home" % name)
+        return fn
+
+    def env_name(self):
+        name = getattr(ruled_store, "STEP_FOLDER_ENV", None)
+        self.assertIsInstance(name, str, "lint/ruled_store.py holds no STEP_FOLDER_ENV, the name of the step folder variable")
+        return name
+
+    def steps_folder(self):
+        folder = os.path.join(self.root, "steps")
+        os.makedirs(folder)
+        return folder
+
+    def write(self, folder, name, text):
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def test_step_folder_gives_the_env_folder_when_set(self):
+        fn = self.reader("step_folder")
+        folder = self.steps_folder()
+        with mock.patch.dict(os.environ, {self.env_name(): folder}):
+            self.assertEqual(fn(), folder, "step_folder did not give the folder the variable names")
+
+    def test_step_folder_is_none_when_the_env_is_unset_or_empty(self):
+        fn = self.reader("step_folder")
+        env = self.env_name()
+        with mock.patch.dict(os.environ):
+            os.environ.pop(env, None)
+            self.assertIsNone(fn(), "step_folder gave a folder with the variable unset")
+            os.environ[env] = ""
+            self.assertIsNone(fn(), "step_folder gave a folder with the variable empty")
+
+    def test_folder_step_files_orders_by_file_name_so_a_dash_file_comes_before_its_plain_file(self):
+        fn = self.reader("folder_step_files")
+        folder = self.steps_folder()
+        self.write(folder, "a.json", '{"status": "open"}')
+        self.write(folder, "a-b.json", '{"status": "done"}')
+        self.assertEqual(fn(folder), [("a-b", {"status": "done"}, None), ("a", {"status": "open"}, None)],
+                         "folder_step_files did not list the files in file-name order")
+
+    def test_an_unreadable_or_non_json_file_gives_its_error_text_and_no_value(self):
+        fn = self.reader("folder_step_files")
+        folder = self.steps_folder()
+        self.write(folder, "good.json", '{"status": "open"}')
+        self.write(folder, "broken.json", "{not json")
+        os.makedirs(os.path.join(folder, "gone.json"))  # a folder under a .json name: opening it fails
+        got = {slug: (value, error) for slug, value, error in fn(folder)}
+        self.assertEqual(got.get("good"), ({"status": "open"}, None), "a readable file lost its value beside a bad one")
+        for slug in ("broken", "gone"):
+            self.assertIn(slug, got, "folder_step_files left out %s.json" % slug)
+            value, error = got[slug]
+            self.assertIsNone(value, "%s.json gave a parsed value" % slug)
+            self.assertTrue(error, "%s.json gave no error text" % slug)
+
+    def test_a_missing_folder_or_a_file_in_its_place_raises_oserror(self):
+        fn = self.reader("folder_step_files")
+        with self.assertRaises(OSError, msg="a missing folder gave no OSError"):
+            fn(os.path.join(self.root, "no-such-steps"))
+        self.write(self.root, "a-file", "x")
+        with self.assertRaises(OSError, msg="a file in place of the folder gave no OSError"):
+            fn(os.path.join(self.root, "a-file"))
+
+    def test_has_step_is_os_path_exists_of_the_slugs_json_file(self):
+        fn = self.reader("has_step")
+        folder = self.steps_folder()
+        self.write(folder, "foo.json", '{"status": "open"}')
+        self.assertTrue(fn(folder, "foo"), "has_step did not find foo.json for the slug foo")
+        self.assertFalse(fn(folder, "bar"), "has_step found bar.json, which the folder does not hold")
+        self.assertEqual(fn(folder, "Foo"), os.path.exists(os.path.join(folder, "Foo.json")),
+                         "has_step(folder, 'Foo') is not os.path.exists of Foo.json on this disk")
+
+
+class RoadmapDataFolderTests(RepoCase):
+    """data_names, data_files and has_data_dir in lint/ruled_store.py: the `*.json` files directly under a roadmap data folder,
+    read from a git ref or from a checkout, and whether a checkout holds the data folder. Each case builds its files under
+    this case's folder. Starts git only for data_names. Writes only under this case's folder, which teardown removes."""
+
+    def write(self, root, rel, text):
+        path = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def test_data_names_skips_nested_folders_and_files_that_are_not_json(self):
+        repo = self.make_repo("nested", store={
+            "roadmap/data/steps/a.json": "{}\n",
+            "roadmap/data/steps/sub/b.json": "{}\n",
+            "roadmap/data/steps/c.txt": "x\n",
+        })
+        self.assertEqual(ruled_store.data_names(repo, fixture.STORE_REF, "steps"), ["roadmap/data/steps/a.json"],
+                         "data_names listed a file in a nested folder, or a file that is not `*.json`")
+
+    def test_data_names_is_none_when_git_cannot_read_the_ref(self):
+        repo = self.make_repo("bad-ref", store={"roadmap/data/steps/a.json": "{}\n"})
+        self.assertIsNone(ruled_store.data_names(repo, "refs/remotes/origin/no-such-ref", "steps"),
+                          "data_names gave a list for a ref git cannot read, not None")
+
+    def test_data_names_comes_back_sorted(self):
+        repo = self.make_repo("sorted", store={
+            "roadmap/data/steps/b.json": "{}\n",
+            "roadmap/data/steps/c.json": "{}\n",
+            "roadmap/data/steps/a.json": "{}\n",
+        })
+        self.assertEqual(ruled_store.data_names(repo, fixture.STORE_REF, "steps"),
+                         ["roadmap/data/steps/a.json", "roadmap/data/steps/b.json", "roadmap/data/steps/c.json"],
+                         "data_names did not return the file names in sorted order")
+
+    def test_data_files_lists_the_json_files_of_the_folder_sorted(self):
+        checkout = os.path.join(self.root, "checkout")
+        self.write(checkout, "roadmap/data/steps/b.json", "{}\n")
+        self.write(checkout, "roadmap/data/steps/a.json", "{}\n")
+        self.write(checkout, "roadmap/data/steps/notes.txt", "x\n")
+        self.assertEqual(ruled_store.data_files(checkout, "steps"),
+                         ["roadmap/data/steps/a.json", "roadmap/data/steps/b.json"],
+                         "data_files did not list the folder's json files in sorted order as repo-relative paths")
+
+    def test_data_files_is_empty_for_a_folder_the_checkout_does_not_hold(self):
+        checkout = os.path.join(self.root, "empty-checkout")
+        os.makedirs(checkout)
+        self.assertEqual(ruled_store.data_files(checkout, "topics"), [],
+                         "data_files gave files for a folder the checkout does not hold, not []")
+
+    def test_has_data_dir_is_true_only_where_the_data_folder_is(self):
+        with_data = os.path.join(self.root, "with-data")
+        self.write(with_data, "roadmap/data/steps/a.json", "{}\n")
+        without = os.path.join(self.root, "without-data")
+        os.makedirs(without)
+        self.assertTrue(ruled_store.has_data_dir(with_data),
+                        "has_data_dir is False for a checkout that holds roadmap/data")
+        self.assertFalse(ruled_store.has_data_dir(without),
+                         "has_data_dir is True for a checkout that holds no roadmap/data")
+
+
+class StepFirstCommitsTests(RepoCase):
+    """step_first_commits in lint/ruled_store.py: each step file's first-add time on a ref, which is the author date, as a
+    tz-aware datetime, of the commit that first added it. The fixture gives each commit its author date. Starts git only.
+    Writes only under this case's folder, which teardown removes."""
+
+    def test_the_first_add_time_wins_over_a_later_edit(self):
+        repo = self.make_repo("first-add")
+        first = fixture.point_ref(repo, "refs/heads/rec", {"roadmap/data/steps/alpha.json": '{"status": "open"}\n'},
+                                  self.root, author="2026-11-10T09:00:00+00:00")
+        fixture.point_ref(repo, "refs/heads/rec", {"roadmap/data/steps/alpha.json": '{"status": "done"}\n'}, self.root,
+                          parents=(first,), author="2026-11-12T09:00:00+00:00")
+        self.assertEqual(ruled_store.step_first_commits(repo, "refs/heads/rec"),
+                         {"alpha": datetime.fromisoformat("2026-11-10T09:00:00+00:00")},
+                         "step_first_commits did not give the author time of the commit that first added alpha.json")
+
+    def test_a_ref_git_cannot_read_gives_none(self):
+        repo = self.make_repo("bad-ref")
+        self.assertIsNone(ruled_store.step_first_commits(repo, "refs/heads/no-such-ref"),
+                          "step_first_commits gave a dict for a ref git cannot read, not None")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--base"]:
+        sys.exit(growth_cli(sys.argv[1:]))
     unittest.main(verbosity=2)

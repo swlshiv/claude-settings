@@ -18,8 +18,9 @@ The layout:
 
 - Core, every repo: `CLAUDE.md`; `AGENTS.md`, a symlink to `CLAUDE.md`; `.claude/rules/`;
   `docs/decisions/`; `docs/debts/` with `README.md` and `notes.md`; `docs/plans/`, each plan deleted
-  when its work ships; `docs/specs/`, how a shipped feature works now; `docs/records.md`, generated.
+  when its work ships; `docs/specs/`, how a shipped feature works now.
   Also `docs/todo.md`, the tasks a session catches. (Owner, 17:57 CST Dec 6 2026, relayed by the session that started the lane: he approved retiring claude-settings' todo items. Its open items were ported to roadmap steps; the done ones landed on main. The parent lane's pick, not the owner's: the file stays as an empty stub and the `todo` kind stays in the layout for repos that keep a todo file.)
+- Optional (`records-index` in `lint/layout.json`): `docs/records.md`, generated where a repo keeps records. A repo that lists it in `.gitignore` does not track it (claude-settings does, ruling 111c, the generated pages leave main, Dec 4, 2026).
 - Repos with screens add: `docs/design/` (`DESIGN.md`, `mockups/`, `reference/`); `tokens/tokens.json`;
   `shots/`, ignored by git.
 - Repos with a `map.config.json` add `docs/map/`, the plain-English map that skill plain-english-map writes.
@@ -50,7 +51,7 @@ Sim Manager's reading, not the owner's words: a repo's `waiting-page` entry in i
   before. Home's roll-out (home PR 370) landed with the mark on 2026-10-28.
 - Owner ruling, 2026-11-25 10:19 CST: "it should be a more outcomes based plan as well ie any repo that pulls in claude settings ought to be able to know how to properly be using files yanno rather than just keeping it all in one area".
 - Owner ruling, 2026-12-06 12:31 CST (typed in the Sim Manager's chat, relayed by the Sim Manager): "it's more like there'll be a list of addresses that need to be tried because acounts will have access to different pages at any given time, and yet currently sessions just replace the link with their account's page rather than having like 2-3 links - make sense?"
-- Owner ruling, 2026-12-11 15:59 to 16:12 CST (answer to the question box of lane `layout-newest-link`): picked "Parts 1 and 2", knowing the Worker move (decision `page-moves-off-claude-artifacts`) may make part 2 unneeded. Part 1, PR 4636 (merged as commit d3b9996c9): `live_pages` reads every link, and `stale_pages` judges per repo with an other-account verdict. Part 2, PR 4638: the session picks its own link by account UUID, mapped to a label in a private file. The owner's words of 2026-12-07 20:04 CST and 2026-12-11 led to it.
+- Owner ruling, 2026-12-11 15:59 to 16:12 CST (answer to the question box of lane `layout-newest-link`): picked "Parts 1 and 2", knowing the Worker move (decision `page-moves-off-claude-artifacts`) may make part 2 unneeded. Part 1, PR 4636 (merged as commit d3b9996c93): `lint/layout.py` `live_pages` reads every link, and `skills/waiting-page/stale_pages.py` `main` judges per repo with an other-account verdict. Part 2, PR 4638 (merged as commit 7af7a1d02b): the session picks its own link by account UUID (`lint/layout.py` `session_account`), mapped to a label in a private file. The owner's words of 2026-12-07 20:04 CST and 2026-12-11 led to it.
 - Files that many lanes edit: where they go is in this record; how their lines are shaped is in `lists-one-line-per-item`.
 - A move keeps each file name. No record is renumbered or renamed (one-shared-record-stamp).
 

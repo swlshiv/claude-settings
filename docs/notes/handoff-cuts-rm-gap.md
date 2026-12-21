@@ -1,0 +1,1 @@
+- handoff-cuts-rm-gap: a delete or move of the handoff that the guard does not read (`rm -r` of the folder, `find -delete`, a script, a glob that takes another session's handoff) and then a fresh Write records no cut line (decision `precompact-handoff`, item 22); only the text stored at the last PreCompact still catches it. Seen: 2026-12-13 x1

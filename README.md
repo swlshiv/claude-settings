@@ -30,13 +30,13 @@ stays in the clone. The mods install from the marketplace instead (decision
 | `testing/` | A shared test helper, `skip-locally-fail-in-ci.mjs`. |
 | `tools/` | `mem-monitor.ps1`, a manual Windows memory monitor. No installer lands it, and no hook runs it. |
 | `docs/decisions/`, `docs/debts/`, `docs/plans/` | The records: one file per ruling, known gap or deferred item, and plan. See `docs/debts/README.md`. |
-| `docs/` | The generated pages: `records.md` indexes the records, `catalog.md` lists hooks, mods and skills. |
+| `docs/` | `records.md` indexes the records and `catalog.md` lists hooks, mods and skills. CI writes both to the `pages` branch, so main holds neither: `git show origin/pages:docs/records.md`. The pages in `docs/concepts/` keep the rulings list on that branch too: `git show origin/pages:docs/concepts/<name>.md`. Compare the page's line 3 (`Built from commit <sha>`) with `git rev-parse origin/main`; where they differ, prefer a local build: `python3 lint/hook_catalog.py --out <scratch>`; `--concepts --out <scratch>` writes the concept pages. <!-- ste-disable-line STALE001 --> |
 | `.github/` | `checks.yml`, the CI that checks this repo, and this repo's stamp config. |
 | `.claude/` | Instructions that load only in sessions on this repo. |
 | `.gitattributes`, `.gitignore` | The line-ending rules, and the files that git leaves out. |
 | `.ste-lint-exclude` | The pathspecs that the STE lint leaves out, such as pinned third-party prose. |
 | `renovate.json` | The Renovate config that updates pinned versions. |
-| `install.sh`, `install.ps1` | The installers. The `install*.test.ps1` files test them. |
+| `install.sh`, `install.ps1` | The installer, and its Windows start: `install.ps1` runs `install.sh` under Git Bash. |
 
 ## Quick start
 
@@ -49,8 +49,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 Needs Windows Developer Mode (Settings > System > For developers), or an admin shell, for real
-symlinks. Without it, the script copies the files and installs a git `post-merge` hook that
-re-copies them after every pull on `main`.
+symlinks. Without it, the script copies the files. No installer writes a git `post-merge` hook;
+the session-start refresh re-runs `install.sh` to update the copies.
 
 ### macOS, Linux
 
@@ -91,16 +91,23 @@ rm -f "$f"
 exit 0
 ```
 
-Also set these as environment variables in the same cloud environment menu. They are
+Also paste these as environment variables in the same cloud environment menu. They are
 the `env` keys of `settings.json` (read `settings.json` `env`; decision `agent-model-cap`),
 but a session can start without them. Measured in another session: the SessionStart refresh
 rewrites `settings.json` after Claude Code reads it.
 
-* `CLAUDE_CODE_SUBAGENT_MODEL=sonnet`
-* `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL=sonnet`
-* `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`
-* `PLAYWRIGHT_SKIP_BROWSER_GC=1` (decision `playwright-install-once`)
-* `MAILBOX_REPO=https://github.com/swlshiv/session-mailbox.git` (decision `session-messages`)
+```text
+CLAUDE_CODE_SUBAGENT_MODEL=sonnet
+CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL=sonnet
+CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1
+PLAYWRIGHT_SKIP_BROWSER_GC=1
+MAILBOX_REPO=https://github.com/swlshiv/session-mailbox.git
+CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=85
+```
+
+The last three belong to decisions `playwright-install-once`, `session-messages` and
+`idle-resume-compacts`. Cloud sessions set `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` themselves;
+the value set here generally wins (the owner, 14:34 CST Dec 13, 2026).
 
 The cloud image already has Playwright's Chromium in `/opt/pw-browsers`. Sessions set
 `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`. A setup
@@ -116,7 +123,11 @@ install.sh also writes a `SessionStart` hook that re-runs it, so each new or res
 re-fetches the files, from `stable` as well. To install `main` instead, the recovery when `stable`
 is stuck, set `CLAUDE_SETTINGS_REF=main` as an environment variable. The setup script, `install.sh`
 and the `SessionStart` hook read it, and it stays silent where a missing `stable` would print a `WARN`.
-Any other branch name works the same way.
+Any other branch name works the same way. The hook reads the variable each time it runs, so setting it
+needs no new install. When `stable` has been deleted, `install.sh` reads origin once with `git ls-remote`
+and installs `main` with one `WARN`. When that read fails, nothing falls back: the install keeps the
+copy it has and warns that origin could not be reached. When the hook cannot fetch its `install.sh`,
+it prints one `WARN` and runs nothing.
 
 A repo's own `.claude/settings.json` hooks, deny rules, and `SessionStart` hooks do not run in a
 project's cloud thread. The docs say repo hooks run "outside a project thread" in
@@ -134,13 +145,14 @@ threads is not measured.
 * `/status` shows the `shiv-stylisms` output style.
 * In a cloud session, ask Claude to run `echo $CLAUDE_CODE_SUBAGENT_MODEL`. Expect `sonnet`. If
   it prints nothing, set the variable as an environment variable, as above.
-* On Windows in copy mode, check `~\.claude\claude-settings-install.log` for a dated line from
-  the last run.
-  The line reads `settings.json=<mode> agents/lint=<mode>`. `settings.json` is `file` (written in place) or `kept`; agents/lint is `symlink`, `copy`, or `kept`.
-  `kept` means that a replace failed (a file lock, say) and nothing was copied, so the old files
-  stay in place. `copy+failed` (agents/lint only) means that some files were copied and at least
-  one replace failed; that file keeps its old copy. The run prints why. Run `install.ps1` again
-  after you close the lock.
+* On Windows, check `~\.claude\claude-settings-install.log` for the last run. Each run writes a
+  time-stamped `install.sh: start` line and an `install.sh: end exit=<code>` line, each with the
+  run's `id` and `pid`. `exit=0` means the run exited without error; any other code means it failed.
+  A run that stops for a reason writes `install.sh: refused: <why>`, and that line names the
+  reason. A session-start refresh writes `install_from_main.sh:` lines to the same log.
+  The run's own output, not this log, says whether it made links or copies. A copy run prints
+  `no symlink right here (Developer Mode or an administrator is needed), so this run lands copies`.
+  If a refusal names the lock, another install holds it: run `install.ps1` again when that install ends.
 
 ## How a change reaches you
 
@@ -154,9 +166,9 @@ Once merged:
   fast-forwards local `main` and the live pin to `origin/main` when it can. It works in a
   detached child, so the session that starts it can load before the move ends. A session that
   starts after the child ends sees the move.
-* Local (copy mode, Windows without Developer Mode): the `post-merge` git hook copies the
-  changed files after your next `git pull` on `main`, and re-runs `install.ps1` itself if
-  `install.ps1` changed.
+* Local (copy mode, Windows without Developer Mode): the session-start refresh re-runs
+  `install.sh` once per new head of the pin, and that run copies the changed files. No git hook
+  is involved. A `post-merge` hook that an older `install.ps1` wrote is removed on its next run.
 * Cloud: the next new session runs the setup script, and each new or resumed session runs the `SessionStart` refresh hook; both pick up the change.
 
 ## The `merge` command
@@ -175,9 +187,10 @@ merge <pr> --confirm [--session NAME]   lock, claim, rebuild the records page, p
 merge <pr> --ready      mark a lane's draft ready after its review, and again after any return to draft: on the default branch, the records step and the repo's ready checks (a head that lacks main's tip but merges cleanly is kept, and no merge of main is made), then at most one push (none when its page is current) and the mark. Merges no PR, takes no lock.
 merge --unlock [BRANCH] remove the merge lock on BRANCH (default: the default branch). Never checks the holder. A cloud run reads the lock first and skips one already released.
 merge -C PATH <pr> ...  act in the checkout at PATH, not the one the process stands in. Works with every form above and with --lane-lint. The last -C wins.
-merge <pr> --review-record --head SHA --kind K --guard yes|no [--round N:ROLE:MODEL:VERDICT ...] [--net-value V]
+~/.claude/bin/merge <pr> --review-record --head SHA [--kind docs-only] [--round N:ROLE:MODEL:VERDICT ...] [--net-value V] [--post]
                         print the review record for the head SHA that was reviewed. Exit 1 when the PR's live head is another sha.
-                        Posts nothing: the lane posts it as a PR comment.
+                        --post posts it as a PR comment by REST, unless the PR's newest review log already matches it.
+                        Without --post it posts nothing.
 merge --reviewed        one line per open PR: its review state (bad when the newest record does not parse; no record when it has none), its next act with owner and age, and live CI. A next act of none, or a batch or batch run over its limit, is red.
                         Then the PRs with no record. Then two number lines: the longest wait from a done record, and the count of open PRs with no next act.
 merge --reviewed --root DIR [--root DIR ...]
@@ -228,14 +241,13 @@ A flag prefix is an error, not the flag it starts (`merge 5 --conf` fails; write
   16:56 CST in a cloud auto-mode session: the foreground call matched the allow rule and ran. The
   same call in the background went to the auto-mode classifier, which refused it. In a cloud
   session the guard reads the checkout from the flag, else the `cd`, else the working directory
-  (read `hooks/guard_merge.py` `_merge_target_repo`). It allows `--confirm` when a `cs-repo`
-  tag of the session's own newest `get_session` record names that checkout's repo, and no
-  `set_session_tags` call follows that record (read `hooks/guard_merge.py` `repo_proof_hit`; its
-  tag reader is `hooks/shared_names.py` `repo_tag_names`). In a cloud session it also allows
-  `--confirm` when the session holds `lease/batch-runner` on that checkout's origin (read
-  `hooks/guard_merge.py` `_unproved_confirm`, its lease arm). Guard rule `merge-confirm-repo` (read
+  (read `hooks/guard_merge.py` `_merge_target_dir`). It allows `--confirm` on two arms, and no
+  tag proves either (read `hooks/guard_merge.py` `_unproved_confirm`). The lane arm: the checkout
+  is on one of its step's lane branches in `swlshiv/claude-settings` (`_lane_branch_proves`). The
+  lease arm: the session holds a live hat lease on that checkout's origin. Guard rule
+  `merge-confirm-repo` (read
   `hooks/guard.py` `judge_shell`) refuses a merge that fails the check. Decision
-  `merge-confirm-repo`: a cloud merge confirm acts only in a repo its own record names. A `-C`
+  `merge-confirm-repo`: a cloud merge confirm acts only from a checkout that proves the session. A `-C`
   value that names no folder stops the merge tool before any read. A `-C` value that is no git
   checkout stops it before its lock and any pull request read (read `merge/merge.py` `main`: the
   stops say `-C names no folder` and `not in a git checkout`).

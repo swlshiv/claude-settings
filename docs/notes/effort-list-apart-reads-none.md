@@ -1,0 +1,1 @@
+- effort-list-apart-reads-none: An --effort list built apart from --model reads as no effort (#4725 review). Seen: 2026-12-12 x1

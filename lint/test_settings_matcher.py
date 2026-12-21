@@ -9,6 +9,7 @@ and ArtifactComments posts visible text, so it stays asking.
 """
 import ast, fnmatch, glob, json, os, re, sys, unittest
 from unittest import mock
+from _transcript import SEND_TOOLS  # the one list of send tools (lint/_transcript.py), read, never copied
 
 SETTINGS = os.environ.get("SETTINGS_UNDER_TEST") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "settings.json")
 
@@ -39,6 +40,18 @@ def hooks_module(name):
     if hooks not in sys.path:
         sys.path.insert(0, hooks)
     return importlib.import_module(name)
+
+
+def judge_rows_here():
+    """{row key: (model, effort)} of this checkout's model record, read as the judges read it (guard_agent_spawn.judge_rows).
+    {} when the record reads no rows."""
+    return hooks_module("guard_agent_spawn").judge_rows(os.path.dirname(SETTINGS)) or {}
+
+
+def judge_model(key):
+    """The model of the row `key` names in this checkout's record, or None when the record holds no such row."""
+    row = judge_rows_here().get(key.lower())
+    return row[0] if row else None
 
 
 # The row a judge with no limit of its own reads (call_judge.spawn_timeout). Named here, not read from call_judge, so the
@@ -322,11 +335,12 @@ class Matcher(unittest.TestCase):
     def test_guard_matcher_covers_artifact(self):
         # Rule page-stale refuses a waiting-page publish made by the Artifact tool, so the guard must see that call.
         # The page writer's claude-artifacts db tools write the same items as ArtifactData, so the guard must see
-        # their writes too (db_write and db_str_replace).
+        # their writes too (db_write, db_str_replace and db_delete: guard.py reads a delete as a write).
         matchers = guard_matchers()
         self.assertTrue(any(re.fullmatch(m, "Artifact") for m in matchers),
                         "no guard matcher covers Artifact: %r" % matchers)
-        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_str_replace"):
+        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_str_replace",
+                     "mcp__claude-artifacts__db_delete"):
             with self.subTest(tool=tool):
                 self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
                                 "no guard matcher covers %s: %r" % (tool, matchers))
@@ -526,9 +540,18 @@ def covers(entry, tool):
     return re.fullmatch(entry.get("matcher", ""), tool) is not None
 
 
-# The Agent judge's Explore clause as settings.json carries it, whitespace folded to single spaces.
+# The Agent judge's Explore clause as hooks/call_judge.py's SPAWN_PROMPT carries it, whitespace folded to single spaces.
+# Its fix names no model: the spawn hook fills the model (ruling item 1180 a, sessions name none).
 EXPLORE_CLAUSE = ("and the call's model field is neither sonnet nor opus (haiku, or no model field, blocks; "
-                  "text in the brief does not count); the fix is model sonnet or opus with effort high")
+                  "text in the brief does not count). One case passes: no model field and the `Audit:` marker on "
+                  "the brief's first non-blank line, since the spawn hook then fills the model; the fix is the "
+                  "`Audit:` marker on the brief's first non-blank line and no model field, since the spawn hook "
+                  "fills the model and effort (rule agent-model-cap, audit Explore row).")
+# The Agent judge's audit clause, re-pointed (owner, Dec 13 2026: an audit Explore runs sonnet only). A session names no model
+# now: the spawn hook fills the model of an audit Explore with no model field, so the clause pins the marked case that the
+# judge lets through.
+AUDIT_CLAUSE = ("One case passes: no model field and the `Audit:` marker on the brief's first non-blank line, since the "
+                "spawn hook then fills the model;")
 
 
 def explore_clause_pinned(text):
@@ -568,11 +591,11 @@ class ProseJudgeRow(unittest.TestCase):
     def agent_prompt(self):
         return " ".join(call_judge_judges()["Agent"][0].split())
 
-    def test_explore_rule_passes_sonnet_and_opus(self):
-        # The floor is Sonnet; the owner's "use opus" must pass (agent-model-cap, audit Explore row).
+    def test_audit_explore_clause_pins_the_marked_no_model_case(self):
+        # The marked audit case is the one the judge passes; its wording stays pinned.
         # A word pin ("opus" appears) also holds for a reversed clause, so the pin is the whole clause.
-        self.assertIn(EXPLORE_CLAUSE, self.agent_prompt(),
-                      "the Agent judge's Explore clause is not the pinned text: opus or sonnet may block")
+        self.assertIn(AUDIT_CLAUSE, self.agent_prompt(),
+                      "the Agent judge's audit Explore clause is not the pinned text: the audit Explore clause changed")
 
     def test_explore_rule_still_blocks_haiku_or_unset(self):
         self.assertTrue(explore_clause_pinned(self.agent_prompt()),
@@ -584,7 +607,7 @@ class ProseJudgeRow(unittest.TestCase):
         self.assertTrue(explore_clause_pinned(text), "no pinned clause in the row: nothing to mutate")
         mutants = {
             "reversed": "and the call sets model opus (a haiku or no model passes; text in the brief does not "
-                        "count); the fix is model sonnet or opus with effort high",
+                        "count). One case passes: none.",
             "haiku passes": EXPLORE_CLAUSE.replace("(haiku, or no model field, blocks;",
                                                    "(haiku passes, no model field blocks;"),
             "brief text counts": EXPLORE_CLAUSE.replace("; text in the brief does not count", ""),
@@ -620,14 +643,14 @@ def judge_hooks():
 
 class JudgeModelIds(unittest.TestCase):
     def test_every_judge_names_a_full_model_id(self):
-        # The judges' models live in hooks/call_judge.py now. Any prompt or agent hook that comes back to
-        # settings.json is held to the same rule.
+        # Each call_judge.py judge names its row's key, and the row's model is the judge's model. Any prompt or agent
+        # hook that comes back to settings.json is held to the same rule.
         found, bad = 0, []
         for tool, judge in call_judge_judges().items():
             found += 1
-            model = judge[1]
+            model = judge_model(judge[1])
             if not (isinstance(model, str) and model.startswith("claude-")):
-                bad.append("call_judge.py %s model=%r" % (tool, model))
+                bad.append("call_judge.py %s row=%r model=%r" % (tool, judge[1], model))
         for label, hook in judge_hooks():
             model = hook.get("model")
             if not (isinstance(model, str) and model.startswith("claude-")):
@@ -638,7 +661,9 @@ class JudgeModelIds(unittest.TestCase):
             self.fail("model is not a full id (must start claude-): " + "; ".join(bad))
 
     def test_the_agent_judge_runs_sonnet(self):
-        model = call_judge_judges()["Agent"][1]
+        key = call_judge_judges()["Agent"][1]
+        model = judge_model(key)
+        self.assertIsNotNone(model, "the Agent judge's row %r is not in the model record" % key)
         self.assertTrue(model.startswith("claude-sonnet-"), "the Agent spawn judge runs %r, want Sonnet" % model)
 
 
@@ -795,8 +820,10 @@ class QuestionReviewer(unittest.TestCase):
         self.assertEqual(bad, [], "a prompt or agent hook runs on ArtifactData: %s" % bad)
 
     def test_the_reviewer_runs_an_opus_id(self):
-        model = call_judge_judges()["AskUserQuestion"][1]
-        self.assertTrue(isinstance(model, str) and model.startswith(OPUS_PREFIX),
+        key = call_judge_judges()["AskUserQuestion"][1]
+        model = judge_model(key)
+        self.assertIsNotNone(model, "the question reviewer's row %r is not in the model record" % key)
+        self.assertTrue(model.startswith(OPUS_PREFIX),
                         "the question reviewer model is %r, want a full id starting %s" % (model, OPUS_PREFIX))
 
     def test_call_judge_hook_uses_only_command_hook_keys(self):
@@ -974,8 +1001,27 @@ class SendMessageJudge(unittest.TestCase):
                         "SendMessage has only prompt hooks, which cannot read the Standing sessions roster or the sender's transcript")
 
 
-# Every judge in hooks/call_judge.py must have a row in the model-per-role table
-# (docs/decisions/agent-model-cap.md), and that row's model must equal the module's model.
+class SendFillRow(unittest.TestCase):
+    """The PreToolUse row that runs hooks/send_fill.py covers every send tool, so each send call reaches the clock fill.
+    The send tools are SEND_TOOLS (lint/_transcript.py), read here and never copied into this file."""
+
+    def fill_rows(self):
+        return [e for e in pre_tool_entries() if "send_fill.py" in script_names(" ".join(command_rows([e])))]
+
+    def test_a_pretooluse_row_runs_send_fill(self):
+        self.assertTrue(self.fill_rows(), "no PreToolUse row in settings.json runs hooks/send_fill.py, so no send call is filled")
+
+    def test_the_send_fill_row_covers_every_send_tool(self):
+        rows = self.fill_rows()
+        self.assertTrue(rows, "no PreToolUse row runs hooks/send_fill.py, so no send tool reaches the fill")
+        for tool in SEND_TOOLS:
+            with self.subTest(tool=tool):
+                self.assertTrue(any(covers(e, tool) for e in rows),
+                                "the send_fill.py row's matcher %r does not cover %s" % ([e.get("matcher") for e in rows], tool))
+
+
+# Every judge in hooks/call_judge.py names a row of the model-per-role table (docs/decisions/agent-model-cap.md) by its key,
+# and the judge's model is that row's model (guard_agent_spawn.judge_rows reads both).
 RECORD = os.path.join(os.path.dirname(SETTINGS), "docs", "decisions", "agent-model-cap.md")
 ROW_NAMES = {"Agent": "Agent spawn judge", "AskUserQuestion": "question reviewer",
              "ArtifactData": "question reviewer"}  # first-cell words of each row; the question reviewer row covers both
@@ -987,29 +1033,23 @@ def table_rows(text):
             if line.startswith("|")]
 
 
-def table_gaps(text, judges):
-    """One line per judge the table does not name, or names with another model. judges: tool -> judge tuple."""
-    rows = table_rows(text)
-    gaps = []
-    for tool, judge in judges.items():
-        named = [r for r in rows if len(r) >= 2 and ROW_NAMES.get(tool, tool) in r[0]]
-        model = judge[1] or ""
-        if not named:
-            gaps.append("%s: no model-table row names it" % tool)
-        elif not any(model and model in r[1] for r in named):
-            gaps.append("%s: table model is not %s" % (tool, model))
-    return gaps
+def table_gaps(rows, judges):
+    """One line per judge whose row key the record does not hold. rows: judge_rows() of the record; judges: tool -> judge tuple,
+    whose [1] is the row key."""
+    return ["%s: no model-table row for key %r" % (tool, judge[1]) for tool, judge in judges.items()
+            if judge[1].lower() not in rows]
 
 
 class JudgeModelRows(unittest.TestCase):
     def setUp(self):
         with open(RECORD, encoding="utf-8") as f:
             self.text = f.read()
+        self.rows = judge_rows_here()
 
     def test_every_call_judge_judge_has_a_row_with_its_model(self):
         judges = call_judge_judges()
         self.assertEqual(sorted(judges), sorted(ROW_NAMES), "call_judge.py judges changed; update ROW_NAMES")
-        self.assertEqual(table_gaps(self.text, judges), [])
+        self.assertEqual(table_gaps(self.rows, judges), [])
 
     def test_the_question_row_names_the_standing_grant(self):
         # The reviewer runs Opus under the owner's class-level standing grant (decision question-reviewer-agent-hook).
@@ -1017,23 +1057,24 @@ class JudgeModelRows(unittest.TestCase):
         self.assertTrue(row and "standing grant" in row[0][1], "the question reviewer row does not name its standing grant")
 
     def test_check_goes_red_when_the_agent_row_is_missing(self):
-        # Mutation: take the Agent row's name out. The check must name it.
-        self.assertTrue(any(ROW_NAMES["Agent"] in r[0] for r in table_rows(self.text)),
-                        "the judge row changed; update this mutation")
-        mutated = self.text.replace(ROW_NAMES["Agent"], "")
-        gaps = table_gaps(mutated, call_judge_judges())
-        self.assertTrue(any(g.startswith("Agent:") for g in gaps), gaps)
-
-    def test_check_goes_red_when_the_table_model_differs(self):
+        # Mutation: the record holds no row under the Agent judge's key. The check must name that judge and key.
         judges = call_judge_judges()
-        wrong = dict(judges, Agent=(judges["Agent"][0], "claude-haiku-9-9") + tuple(judges["Agent"][2:]))
-        self.assertTrue(any(g.startswith("Agent: table model") for g in table_gaps(self.text, wrong)))
+        key = judges["Agent"][1].lower()
+        self.assertIn(key, self.rows, "the Agent judge's row is gone; update this mutation")
+        mutated = {k: v for k, v in self.rows.items() if k != key}
+        self.assertEqual(table_gaps(mutated, judges), ["Agent: no model-table row for key %r" % judges["Agent"][1]])
+
+    def test_check_goes_red_when_the_row_key_is_unknown(self):
+        # Mutation: a judge names a row key the record does not hold. The check must name that judge and key.
+        judges = call_judge_judges()
+        wrong = dict(judges, Agent=(judges["Agent"][0], "no such row") + tuple(judges["Agent"][2:]))
+        self.assertEqual(table_gaps(self.rows, wrong), ["Agent: no model-table row for key 'no such row'"])
 
 
 class PermissionsAllow(unittest.TestCase):
     """permissions.allow in settings.json holds the page-tool names that cloud page writes need, so the writes do
-    not ask. ArtifactComments posts visible text, so it stays off the list. Each name is a literal here. The list
-    itself is read from SETTINGS, never copied."""
+    not ask. ArtifactComments posts visible text, so it stays off the list. The desktop archive tool stays off it too.
+    Each name is a literal here. The list itself is read from SETTINGS, never copied."""
 
     def allow_list(self):
         # Scope first: a moved key or an empty list must fail here, or the absence case would pass on nothing.
@@ -1056,6 +1097,12 @@ class PermissionsAllow(unittest.TestCase):
     def test_read_artifact_is_allowed(self):
         self.assertIn("mcp__claude-artifacts__read_artifact", self.allow_list(),
                       "read_artifact is missing from permissions.allow, so its page write would ask")
+
+    def test_desktop_archive_session_is_not_allowed(self):
+        # The owner's allow entry covers the remote archive tool only. The desktop tool is judged by the archive guard, so
+        # its name stays off the silent-allow list: a listed name would let its calls through without the guard's checks.
+        self.assertNotIn("mcp__ccd_session_mgmt__archive_session", self.allow_list(),
+                         "the desktop archive tool is in permissions.allow, so its calls pass without the archive guard's checks")
 
     def test_artifactcomments_is_not_allowed(self):
         # ArtifactComments posts visible text, so it stays asking. A scoped form such as ArtifactComments(...)
@@ -1091,6 +1138,7 @@ class PermissionsAllow(unittest.TestCase):
 # mcp__* instead (decision agent-no-remote-tools). start_session stays off every PreToolUse matcher (StartSessionNotPreToolUse).
 MCP_TOOLS = (
     "mcp__claude-code-remote__create_session",
+    "mcp__ccd_session_mgmt__archive_session",  # the desktop app's archive tool: lane-closes-after-records judges it too
 )
 
 
@@ -1101,7 +1149,7 @@ class McpToolMatcher(unittest.TestCase):
         for tool in MCP_TOOLS:
             with self.subTest(tool=tool):
                 self.assertTrue(any(pre_tool_covers(matcher, tool) for matcher in matchers),
-                                "no guard matcher covers %s, so an agent's call to it is never judged" % tool)
+                                "no guard matcher covers %s, so the guard never judges its calls" % tool)
 
     def test_guard_matcher_still_leaves_start_session_out(self):
         # A control for the exception: the guard entry's matcher must not cover start_session.
@@ -1172,8 +1220,8 @@ RULE = re.compile(r"([A-Za-z]+)\((.*)\)", re.S)
 
 # The most handler runs one call may start, read from settings.json as it stands: Edit 2 (guard, prose_judge), Read 0,
 # Bash 5 (guard, stall_watch, sim_boot_record x2, config_watch). ci_wake starts none of these: its Bash and PowerShell rows
-# run only when the command names a gh pr ready or a merge --confirm (their if filters). A handler run is one hook start;
-# each start costs about three OS process starts, which is unmeasured.
+# run only when the command names a gh pr ready, a merge --confirm, a push or a create (their if filters). A handler run
+# is one hook start; each start costs about three OS process starts, which is unmeasured.
 COUNT_CALLS = (
     ("Edit", "C:\\work\\proj\\src\\app.py", 2),
     ("Read", "C:\\work\\proj\\src\\app.py", 0),
@@ -1394,8 +1442,8 @@ class ConfigWatchFilter(unittest.TestCase):
 
 
 class CiWakeFilter(unittest.TestCase):
-    """ci_wake runs on Bash and PowerShell through handlers filtered by READY_WORD (hooks/ci_wake.py). The MCP
-    ready route stays unfiltered."""
+    """ci_wake runs on Bash and PowerShell through handlers filtered by the four words of hooks/ci_wake.py (READY_WORD,
+    CONFIRM_WORD, PUSH_WORD, CREATE_WORD). The MCP ready route stays unfiltered."""
 
     @classmethod
     def setUpClass(cls):
@@ -1412,18 +1460,29 @@ class CiWakeFilter(unittest.TestCase):
         self.assertIsInstance(word, str, "hooks/ci_wake.py defines no CONFIRM_WORD string to build the merge filter from")
         return word
 
+    def push_word(self):
+        word = getattr(self.ci_wake, "PUSH_WORD", None)
+        self.assertIsInstance(word, str, "hooks/ci_wake.py defines no PUSH_WORD string to build the draft filter from")
+        return word
+
+    def create_word(self):
+        word = getattr(self.ci_wake, "CREATE_WORD", None)
+        self.assertIsInstance(word, str, "hooks/ci_wake.py defines no CREATE_WORD string to build the draft filter from")
+        return word
+
     def covering(self, tool):
         return [row for row in rows_running(self.settings, "ci_wake.py") if pre_tool_covers(row[2], tool)]
 
-    def test_ci_wake_runs_on_bash_and_powershell_only_through_the_ready_and_confirm_rows(self):
-        """Each shell tool runs ci_wake through exactly two handlers, the ready row and the confirm row, with these ifs and
-        no other. The confirm row starts the merge watch on `merge N --confirm`. A handler with no if, or any other if (such
-        as Bash(*gh*)), fails here, since it would run ci_wake on calls it must not."""
-        ready, confirm = self.ready_word(), self.confirm_word()
+    def test_ci_wake_runs_on_bash_and_powershell_only_through_the_four_word_rows(self):
+        """Each shell tool runs ci_wake through exactly four handlers, one per word: the ready, confirm, push and create rows,
+        with these ifs and no other. The confirm row starts the merge watch on `merge N --confirm`; the push and create rows
+        start the draft watch. A handler with no if, or any other if (such as Bash(*gh*)), fails here, since it would run
+        ci_wake on calls it must not."""
+        words = (self.ready_word(), self.confirm_word(), self.push_word(), self.create_word())
         for tool in ("Bash", "PowerShell"):
             with self.subTest(tool=tool):
                 got = sorted(str(row[3].get("if")) for row in self.covering(tool))
-                self.assertEqual(got, sorted(["%s(*%s*)" % (tool, ready), "%s(*%s*)" % (tool, confirm)]),
+                self.assertEqual(got, sorted("%s(*%s*)" % (tool, word) for word in words),
                                  "ci_wake runs on %s through handlers with if %s" % (tool, got))
 
     def test_the_confirm_filter_matches_a_merge_confirm_and_no_ordinary_call(self):
@@ -1649,6 +1708,7 @@ class GuardCodeNamesListed(unittest.TestCase):
 OUTWARD_MCP = (
     "mcp__ccd_session_mgmt__*", "mcp__ccd_session__*", "mcp__ccd_pr__*", "mcp__github__*", "mcp__claude-artifacts__*",
     "mcp__claude-in-chrome__*", "mcp__computer-use__*", "mcp__d724dd59-4596-4cc7-bfe7-4306516d07ce__*",
+    "mcp__start-lane__*",
 )
 # The built-in browser pane, and the cloud browser pane a linked cloud session reaches on the owner's computer
 # (mcp__remote-devices__Claude_Browser__*). The bare server name counts too, so a deny of the whole server is seen.
@@ -1867,6 +1927,49 @@ class PermissionRequestMatchers(unittest.TestCase):
         rows = [("Bash", 'g="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/rm_prompt_answer.py"; exec "$c" "$g"'),
                 ("Bash", 'g="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/other_hook.py"; exec "$c" "$g"')]
         self.assertEqual(rm_prompt_matchers(rows), ["Bash"])
+
+
+# The app's own limit for a command hook on the events that do not use command-hook-timeout: a UserPromptSubmit hook
+# with none is cut at 30 s, and SessionEnd hooks share 1.5 s unless one sets its own
+# (https://code.claude.com/docs/en/hooks.md, Timeouts).
+EVENT_DEFAULTS = {"UserPromptSubmit": 30, "SessionEnd": 1.5}
+SESSION_END_MOST_ROW = "session-end-hook-timeout-most"  # the most a SessionEnd hook's own timeout may reach: one row of hooks/limits.json
+
+
+def session_end_most():
+    """The value of row SESSION_END_MOST_ROW. A missing row fails the test as an assert, not as a KeyError."""
+    limits = hooks_module("limits")
+    if SESSION_END_MOST_ROW not in [row["id"] for row in limits.rows()]:
+        raise AssertionError("limits.json has no row %s" % SESSION_END_MOST_ROW)
+    return limits.limit(SESSION_END_MOST_ROW)
+
+
+def cut_short(settings):
+    """(event, limit) for each command hook that the app cuts before the most it allows that event."""
+    most = hooks_module("limits").limit(COMMAND_HOOK_ROW)
+    most_by_event = {"SessionEnd": session_end_most()}
+    found = []
+    for event, groups in settings.get("hooks", {}).items():
+        for group in groups:
+            for hook in group.get("hooks", []):
+                limit = hook.get("timeout", EVENT_DEFAULTS.get(event, most))
+                if limit < most_by_event.get(event, most):
+                    found.append((event, limit))
+    return found
+
+
+class NoLimitOfOurOwn(unittest.TestCase):
+    """A hook the app cuts is discarded: a guard stops guarding and a start loses its lines (decision hang-stop)."""
+
+    def test_no_hook_is_cut_before_the_most_the_app_allows(self):
+        with open(SETTINGS, encoding="utf-8") as handle:
+            self.assertEqual(cut_short(json.load(handle)), [])
+
+    def test_the_scan_reads_each_event_default(self):
+        entry = lambda **limit: [{"hooks": [dict(type="command", command="c", **limit)]}]
+        self.assertEqual(cut_short({"hooks": {"Stop": entry(timeout=10), "PreToolUse": entry(), "PostToolUse": entry(timeout=3600),
+                                             "UserPromptSubmit": entry(), "SessionEnd": entry(timeout=60) + entry(timeout=30) + entry()}}),
+                         [("Stop", 10), ("UserPromptSubmit", 30), ("SessionEnd", 30), ("SessionEnd", 1.5)])
 
 
 if __name__ == "__main__":

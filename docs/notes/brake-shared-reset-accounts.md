@@ -1,0 +1,1 @@
+- brake-shared-reset-accounts: `accountReading` (mods/session-board/hooks/lib.mjs) takes two accounts for one when their seven-day windows reset at the same time, so a lower reading from the other login can lift refusals. No test covers two logins with one reset time. Decision: usage-brake Fix: none — owner decides. Until: 2026-12-28 Seen: 2026-12-14 x1

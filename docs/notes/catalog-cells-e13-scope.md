@@ -1,0 +1,1 @@
+- catalog-cells-e13-scope: decision `catalog-cells-never-cut` (catalog cells keep their text) says test e13 goes red on any cut cell. The test compares only the "What it does" column. The generator caps the source cell at the same limit, so a cut source cell passes e13. The claim is wider than the test. Decision `catalog-cells-never-cut`. Seen: 2026-12-14 x1

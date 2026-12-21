@@ -21,6 +21,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -551,6 +552,29 @@ class TwoPathTests(ScratchCase):
         for path in (path_a, path_b):
             self.assertLessEqual(len(reads[path]), 1,
                                  "%s was read %d times" % (os.path.basename(path), len(reads[path])))
+
+
+class CutLineTests(ScratchCase):
+    def test_a_line_that_cuts_its_changes_ends_with_showing_k_of_n_before_the_tail(self):
+        cc_line = self.need("_cc_line")
+        tail = precompact_handoff.CC_TAIL
+        head = "Claude Code 2.1.316 -> 2.1.317 changed compaction facts: "
+        twelve = ["fact%02d 0.%d -> 0.%d" % (i, i, i + 1) for i in range(12)]
+        # (label, changes, what the line ends with before the tail). Two of the twelve fit beside the total: showing 2 of 12.
+        rows = [
+            ("twelve changes cut", twelve, re.escape("fact00 0.0 -> 0.1; fact01 0.1 -> 0.2; showing 2 of 12")),
+            ("first change cut beside the total", ["a" * 180, "b 1 -> 2"], r"a*\.\.\.; showing 1 of 2"),
+            ("first change 170 long, cut beside the total", ["a" * 170, "b 1 -> 2"], r"a*\.\.\.; showing 1 of 2"),
+            ("one change longer than the cap", ["a" * 400], r"a*\.\.\.; total: 1"),
+            ("a list that fits whole carries no total", ["x 1 -> 2", "y 1 -> 2"], re.escape("x 1 -> 2; y 1 -> 2")),
+        ]
+        for label, changes, ending in rows:
+            with self.subTest(label):
+                line = cc_line(head, changes)
+                self.assertLessEqual(len(line), precompact_handoff.CC_MAX_LINE, "over the line cap: %r" % line)
+                self.assertTrue(line.endswith(tail), "the tail is cut or missing: %r" % line[-160:])
+                self.assertRegex(line, "^" + re.escape(head) + ending + re.escape(tail) + "$",
+                                 "the line does not end as the row expects before the tail: %r" % line[-160:])
 
 
 def tearDownModule():

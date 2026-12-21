@@ -1,0 +1,1 @@
+- none-no-lint-step-reads-unknown: a repo set to requiredChecks "none" whose lane lint runs no lint CI step reads unknown and posts no PASS, and the join has no unknown override, so a local merge there would refuse; unmeasured, and cloud runs share it. Seen: 2026-12-17 x1

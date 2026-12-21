@@ -11,6 +11,14 @@ Run from the repository root:
 
 `--exit-cases` runs only the exit cases of main() and the PATH check of sweep_proof, with the self-test, the sweep
 proof, the fuzz, the fixture proof and the annotation proof stubbed (EXIT_STUBS). The PATH check stubs only the sweep itself.
+The `--modules` proof runs under it too, so the draft run holds it.
+
+`--modules <paths>` fuzzes only the checks that can use a named hook module (hooks/<name>.py). A check can use the modules its
+module closes over: the module it sits in, each module that one imports or loads by a literal name, and each of those
+modules' imports and loads, to the end. A closed-over load with no literal target (`import_module(name)`) lets the check
+use any module, so it runs for each named module. It prints each check it runs. The dispatch, the self-test and the fixture proofs still run whole. A run is
+whole when a path names guard.py or guard_core.py, names no hook module, or names a module no check reaches, and when no
+path is given: a narrowed run never holds zero checks.
 
 Standard library only. The checks are read from the dispatch in hooks/guard.py: each call that
 `judge_shell` and `judge` make, and each hook-module function that those callees call through an
@@ -76,6 +84,7 @@ import json
 import os
 import random
 import shutil
+import subprocess
 import sys
 import time
 import traceback
@@ -348,6 +357,12 @@ def value_for(fn, name, param, rng, text, env, state):
         return lane_start_hits_for(rng, text, env)
     if fn.__name__ == "role_write_hit" and name == "target":   # a builder's workflow edit reaches the workflow check
         return rng.choice((WORKFLOW_TARGET, text, env.cwd))
+    if fn.__name__ == "judge_handoff_write" and name == "result":   # False (the default) or the (before, after) pair, never a string
+        return rng.choice((False, (None, text), (text, text)))
+    if fn.__name__ == "too_big_estimate" and name == "result":   # the (before, after) pair judge_handoff_write passes it
+        return rng.choice(((None, text), (text, text)))
+    if name == "granted":   # a callable or None: role_model_one calls it, so a string here is a TypeError, not a verdict
+        return rng.choice((None, lambda model, role: False, lambda model, role: True))
     if name in CALLABLES:
         return CALLABLES[name]
     if name == "tool":
@@ -831,17 +846,170 @@ def dispatch():
     return set(direct), reads, missing, outside
 
 
+_REACH, _EDGES, _LOADS, _CLOSURE, _PARSED, _INDEX = {}, {}, {}, {}, {}, {}
+_FILE_LOADERS = ("spec_from_file_location", "SourceFileLoader", "run_path")   # a load by file path, not by module name
+
+
+def _refs(module, node, seen=frozenset()):
+    """The hook functions a body names without calling them: `fn = mod.f`, or a name imported from a hook module used as a
+    value. Each is an edge of the reach, so a function reached through a value is reached. A constant is no edge: the
+    import that binds it is read by `module_uses`. A module-level table a body reads (`TABLE[k]`, `mod.TABLE`) is followed
+    into its value, so the functions the table holds are reached too. `seen` holds the tables already followed."""
+    imported = _symbols(module)[1]
+    called = {id(call.func) for call in ast.walk(node) if isinstance(call, ast.Call)}
+    found = []
+    for ref in ast.walk(node):
+        if id(ref) in called:
+            continue
+        if isinstance(ref, ast.Attribute) and isinstance(ref.value, ast.Name):
+            source = imported.get(ref.value.id, (None, None))
+            if source[0] is not None and source[1] is None:
+                hit = _resolved(source[0], ref.attr)
+                if hit:
+                    found.append(hit)
+                else:
+                    found.extend(_table_refs(source[0], ref.attr, seen))
+        elif isinstance(ref, ast.Name) and isinstance(ref.ctx, ast.Load):
+            hit = _resolved(module, ref.id)
+            if hit:
+                found.append(hit)
+            else:
+                found.extend(_table_refs(module, ref.id, seen))
+    return found
+
+
+def _table_refs(module, name, seen):
+    """The hook functions the module-level table `name` names in `module` holds, each read the way `_refs` reads a body.
+    A name that is no table, or a table already followed, gives none."""
+    hit = _locate(module, name)
+    if hit is None or hit in seen:
+        return []
+    node = _symbols(hit[0])[0].get(hit[1])
+    if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+        return []
+    return _refs(hit[0], node, seen | {hit})
+
+
+def _node_edges(node):
+    """The hook functions one function calls or names without calling. Memoized per function."""
+    if node not in _EDGES:
+        body = _function_node(*node)
+        _EDGES[node] = frozenset(_edges(node[0], body)[0]) | frozenset(_refs(node[0], body))
+    return _EDGES[node]
+
+
+def reach_of(key):
+    """The (module, name) keys the hook function `key` reaches, itself included: the functions it calls or names, and the
+    ones those reach. Memoized, so each `--modules` list reads each key's reach once."""
+    if key not in _REACH:
+        queue, seen = [key], set()
+        while queue:
+            node = queue.pop()
+            if node not in seen:
+                seen.add(node)
+                queue.extend(_node_edges(node))
+        _REACH[key] = frozenset(seen)
+    return _REACH[key]
+
+
 def reaches(key, target):
-    """True when the hook function `key` calls `target`, directly or through the hook functions it calls."""
-    queue, seen = [key], set()
-    while queue:
-        node = queue.pop()
-        if node == target:
-            return True
-        if node not in seen:
-            seen.add(node)
-            queue.extend(_edges(node[0], _function_node(*node))[0])
-    return False
+    """True when the hook function `key` calls or names `target`, directly or through the hook functions it reaches."""
+    return target in reach_of(key)
+
+
+def _load_of(call):
+    """(stems, dynamic) of one call that loads code: `import_module` or `__import__` with a name, or a file loader
+    (`_FILE_LOADERS`) with a path. A literal name gives its module name. A load whose target is computed (a name, a call,
+    a sum of strings) is dynamic, so it may load any module. A file loader is literal only when every argument is a
+    constant and one of them names a .py file. A call that loads nothing gives (empty, False)."""
+    func = call.func
+    name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+    if name in ("import_module", "__import__"):
+        first = call.args[0] if call.args else None
+        if isinstance(first, ast.Constant) and isinstance(first.value, str):
+            return {first.value}, False
+        return set(), True
+    if name in _FILE_LOADERS:
+        args = [*call.args, *(keyword.value for keyword in call.keywords)]
+        paths = [arg.value for arg in args
+                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str) and arg.value.endswith(".py")]
+        if not paths or not all(isinstance(arg, ast.Constant) for arg in args):
+            return set(), True
+        return {os.path.splitext(os.path.basename(path))[0] for path in paths}, False
+    return set(), False
+
+
+def _repo_index():
+    """Each .py file of the repository, by its stem, so a name that an import or a load gives finds each file it may mean.
+    The .git, .claude and node_modules folders hold copies or packages, so they are left out. Read once per root."""
+    root = os.path.dirname(HERE)
+    if root not in _INDEX:
+        index = {}
+        for folder, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in (".git", ".claude", "node_modules")]
+            for name in files:
+                if name.endswith(".py"):
+                    index.setdefault(name[:-3], []).append(os.path.join(folder, name))
+        _INDEX[root] = index
+    return _INDEX[root]
+
+
+def _parsed(path):
+    """The AST of a repository file, read once. None when the file does not parse, since no import in it can run."""
+    if path not in _PARSED:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                _PARSED[path] = ast.parse(handle.read(), filename=path)
+        except (SyntaxError, UnicodeDecodeError):
+            _PARSED[path] = None
+    return _PARSED[path]
+
+
+def _loads_of(name):
+    """(stems, dynamic) of the module `name`: each name its imports give and each it loads by a literal target, and whether it
+    holds a load with a computed target. A name may be any repository file of that stem, so each one is read. An import of
+    `a.b` gives both `a` and `b`, since either may be a file. Every import and load counts wherever it stands in the file,
+    in a body, a table or a lambda, so none is hidden from the closure."""
+    key = (HERE, name)
+    if key not in _LOADS:
+        stems, computed = set(), False
+        for path in _repo_index().get(name, []):
+            tree = _parsed(path)
+            if tree is None:
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    stems.update(part for part in (node.module or "").split(".") if part)
+                    stems.update(alias.name for alias in node.names)
+                elif isinstance(node, ast.Import):
+                    stems.update(part for alias in node.names for part in alias.name.split("."))
+                elif isinstance(node, ast.Call):
+                    loaded, load_computed = _load_of(node)
+                    stems.update(part for item in loaded for part in item.split("."))
+                    computed = computed or load_computed
+        _LOADS[key] = (frozenset(stems), computed)
+    return _LOADS[key]
+
+
+def module_uses(key):
+    """(modules, dynamic) of the check `key`: the module it sits in, each module that module imports or loads by a literal
+    name, each of those modules' own imports and loads, and so on to the end of the closure. `dynamic` is True when a module
+    in that closure holds a load with a computed target, so the check can use any module. Each module's imports count for
+    the whole module, so a check reads a module table, a constant or a lambda the same way it reads a function. Memoized by
+    module, so each `--modules` list reads each closure once."""
+    module = key[0]
+    if (HERE, module) not in _CLOSURE:
+        seen, queue, dynamic = set(), [module], False
+        while queue:
+            name = queue.pop()
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            stems, computed = _loads_of(name)
+            dynamic = dynamic or computed
+            queue.extend(stems)
+        _CLOSURE[(HERE, module)] = (frozenset(seen), dynamic)
+    return _CLOSURE[(HERE, module)]
 
 
 def _callable(key):
@@ -896,6 +1064,154 @@ def family_list_is_whole():
     """True when every hooks/guard_*.py file other than guard_core is in guard's _FAMILY_MODULES."""
     files = {os.path.splitext(os.path.basename(path))[0] for path in glob.glob(os.path.join(HERE, "guard_*.py"))}
     return files - {"guard_core"} == set(guard._FAMILY_MODULES)
+
+
+# ------------------------------------------------------------------ --modules: the checks that reach named modules
+
+FAILSAFE_MODULES = ("guard", "guard_core")   # the dispatch and the shared code: a change to either runs every check
+MODULES_STUBS = ("self_test", "sweep_proof", "fixture_proof", "annotation_proof", "quoted_data_property", "run_checks")
+WHOLE_PATHS = (   # each list makes the run whole: a fail-safe module, a path no hook module holds, a path no check reaches
+    ["hooks/guard.py"], ["hooks/guard_core.py"], ["hooks/guard_kill.py", "hooks/guard.py"], ["hooks/no_such_module.py"],
+    ["README.md"], ["/elsewhere/hooks/guard_kill.py"], ["hooks/test_guard.py"], ["hooks/guard_kill.py", "hooks/test_guard.py"],
+    [],
+)
+
+
+def label_of(key):
+    """The label a check prints: `module.name`. judge is main's own row and keeps its own label."""
+    return "judge (end to end)" if key == (GUARD, "judge") else "%s.%s" % key
+
+
+def module_stem(path):
+    """The hook module a path names: the stem of a .py file directly in hooks/, or None. A relative path is read from the
+    repository root, so the answer does not depend on the folder the run starts in."""
+    folder, name = os.path.split(os.path.normpath(os.path.join(os.path.dirname(HERE), path)))
+    stem, ext = os.path.splitext(name)
+    if os.path.normcase(folder) != os.path.normcase(HERE) or ext != ".py" or stem not in HOOK_MODULES:
+        return None
+    return stem
+
+
+def select_checks(keys, paths):
+    """(keys to run, None) for a `--modules` list of `paths`, or (every key, why the run is whole). `keys` holds each
+    (module, name) the run reads, judge included. A check is picked when it can use a named module (`module_uses`): the
+    module closure of the check's module holds it, or the closure holds a load with no literal target, which may load any
+    module. A path no check reaches makes the run whole."""
+    stems = set()
+    for path in paths:
+        stem = module_stem(path)
+        if stem is None:
+            return keys, "%s is no hook module" % path
+        if stem in FAILSAFE_MODULES:
+            return keys, "%s runs every check" % path
+        stems.add(stem)
+    if not stems:
+        return keys, "no module path after --modules"
+    chosen = set()
+    for stem in sorted(stems):
+        if not any(stem in module_uses(key)[0] for key in keys):   # a computed load alone does not name a module
+            return keys, "no check reaches %s" % stem
+        chosen |= {key for key in keys if module_uses(key)[1] or stem in module_uses(key)[0]}
+    return chosen, None
+
+
+def modules_arg(argv):
+    """The words after `--modules`, up to the next `--` word; None when the flag is absent."""
+    if "--modules" not in argv:
+        return None
+    rest = argv[argv.index("--modules") + 1:]
+    return rest[:next((at for at, word in enumerate(rest) if word.startswith("--")), len(rest))]
+
+
+def fuzz_labels(paths):
+    """(labels, printed): the label of each check main(paths) hands to run_checks, over every call, and the text it prints.
+    The self-test and the other proofs are stubbed, as exit_proof stubs them."""
+    seen = set()
+
+    def fuzz_stub(checks, count, tools, shape=""):
+        seen.update(check[0] for check in checks)
+        return []
+
+    saved = {name: globals()[name] for name in MODULES_STUBS}
+    globals().update(self_test=lambda: True, sweep_proof=lambda: True, fixture_proof=lambda: [],
+                     annotation_proof=lambda: [], quoted_data_property=lambda: 0, run_checks=fuzz_stub)
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            main(paths)
+    finally:
+        globals().update(saved)
+    return seen, out.getvalue()
+
+
+def modules_proof():
+    """[problem] for each way `--modules` misreads its list: the selection, and the checks main hands to the fuzz. Each
+    problem names one cause (P4). Scope first (P7): the subject check must be in the dispatch before a case asserts on it."""
+    problems = []
+    paths = ["hooks/guard_kill.py", "hooks/guard_shared_tree.py"]
+    if modules_arg(["--modules", *paths, "--exit-cases"]) != paths:
+        problems.append("modules_arg does not read two paths before a trailing flag as both paths")
+    every = dispatch()[0] | {(GUARD, "judge")}
+    if ("guard_kill", "kill_hit") not in every:
+        problems.append("guard_kill.kill_hit is no check in the dispatch, so the narrowing proof has no subject")
+        return problems
+    labels, _ = fuzz_labels(None)   # the no-flag run: its check list holds every label
+    if labels != {label_of(key) for key in every}:
+        problems.append("the run with no --modules fuzzes %d of %d checks" % (len(labels), len(every)))
+    named = {key for key in every if key[0] == "guard_kill"}
+    kill, why = select_checks(every, ["hooks/guard_kill.py"])
+    if why is not None:
+        problems.append("--modules hooks/guard_kill.py is taken as a whole run (%s)" % why)
+    else:
+        problems.extend("--modules hooks/guard_kill.py skips %s" % label_of(key) for key in sorted(named - kill))
+        problems.extend("--modules hooks/guard_kill.py runs %s, which uses no guard_kill module" % label_of(key)
+                        for key in sorted(key for key in kill - named
+                                          if not module_uses(key)[1] and "guard_kill" not in module_uses(key)[0]))
+    pair = ["hooks/guard_kill.py", "hooks/guard_shared_tree.py"]
+    chosen, why = select_checks(every, pair)
+    one, _ = select_checks(every, ["hooks/guard_shared_tree.py"])
+    if why is not None or chosen != kill | one:
+        problems.append("--modules %s does not select the union of the two modules' checks" % " ".join(pair))
+    if ("guard_frozen", "is_frozen") not in every:
+        problems.append("guard_frozen.is_frozen is no check in the dispatch, so the shared-helper proof has no subject")
+    else:
+        chosen, why = select_checks(every, ["hooks/shared_names.py"])
+        if why is not None or ("guard_frozen", "is_frozen") not in chosen:
+            problems.append("--modules hooks/shared_names.py does not select guard_frozen.is_frozen, "
+                            "a check in another module that reaches a shared_names helper")
+    for paths in WHOLE_PATHS:
+        chosen, why = select_checks(every, paths)
+        if why is None or chosen != every:
+            problems.append("--modules %s is narrowed, not a whole run" % (" ".join(paths) or "(no path)"))
+    for paths, want in ((["hooks/guard_kill.py"], kill), (["hooks/guard.py"], every)):
+        labels, printed = fuzz_labels(paths)
+        shown, wanted, lines = " ".join(paths), {label_of(key) for key in want}, set(printed.splitlines())
+        missing, extra = sorted(wanted - labels), sorted(labels - wanted)
+        absent = sorted(label for label in wanted if "  " + label not in lines)
+        if missing:
+            problems.append("--modules %s: main does not fuzz %d checks, e.g. %s"
+                            % (shown, len(missing), ", ".join(missing[:3])))
+        if extra:
+            problems.append("--modules %s: main fuzzes %d checks outside the selection, e.g. %s"
+                            % (shown, len(extra), ", ".join(extra[:3])))
+        if absent:
+            problems.append("--modules %s: main prints no line for %d checks, e.g. %s"
+                            % (shown, len(absent), ", ".join(absent[:3])))
+    return problems
+
+
+REACH_CASES = os.path.join(HERE, "test_checks_never_raise_reach.py")   # the cases that pin module_uses and select_checks
+
+
+def reach_problems():
+    """[problem] from the reach cases, run in their own process: each case imports this suite, so the child reads it fresh.
+    A nonzero exit with no FAIL line is a problem too, so a child that crashes cannot read as a pass."""
+    run = subprocess.run([sys.executable, REACH_CASES], capture_output=True, text=True, encoding="utf-8",
+                         stdin=subprocess.DEVNULL)
+    if run.returncode == 0:
+        return []
+    rows = [line[len("FAIL reach: "):] for line in run.stdout.splitlines() if line.startswith("FAIL reach: ")]
+    return rows or ["the reach cases exit %d: %s" % (run.returncode, (run.stdout + run.stderr).strip()[-300:])]
 
 
 # ---- quoted text is data. A deny text inside the quotes of a data sink (echo, printf, grep -e, git commit -m) gets the verdict the same sink
@@ -1063,13 +1379,15 @@ def exit_proof():
     finally:
         globals().update(saved)
     failing.extend("path restore: " + problem for problem in path_restore_proof())
+    failing.extend("modules: " + problem for problem in modules_proof())
+    failing.extend("reach: " + problem for problem in reach_problems())
     for problem in failing:
         print("FAIL exit: %s" % problem)
     print("exit cases: %s (%d cases, the fuzz stubbed)" % ("FAILED" if failing else "ok", len(EXIT_CASES)))
     return not failing
 
 
-def main():
+def main(modules=None):
     started = time.monotonic()
     try:
         with pinned_env(SHAPES[0][1]):
@@ -1101,13 +1419,23 @@ def main():
             if required not in tools:
                 print("FAIL tool %s is not among the discovered tools: the branch reading is broken" % required)
                 return 1
-        keyed = [(key, "%s.%s" % key, _callable(key), "direct") for key in sorted(direct)]
-        keyed.append(((GUARD, "judge"), "judge (end to end)", guard.judge, "judge"))
-        checks = [check[1:] for check in keyed]
-        root_checks = [check[1:] for check in keyed if reaches(check[0], ROOT_READER)]
-        if not root_checks:
+        keyed = [(key, label_of(key), _callable(key), "direct") for key in sorted(direct)]
+        keyed.append(((GUARD, "judge"), label_of((GUARD, "judge")), guard.judge, "judge"))
+        root_keys = {row[0] for row in keyed if reaches(row[0], ROOT_READER)}
+        if not root_keys:
             print("FAIL no check reaches %s.%s: the root reading is broken" % ROOT_READER)
             return 1
+        run, narrowed = keyed, False
+        if modules is not None:
+            chosen, why = select_checks({row[0] for row in keyed}, modules)
+            narrowed = why is None
+            run = [row for row in keyed if row[0] in chosen]
+            head = "narrowed to the named modules" if narrowed else "whole run (%s)" % why
+            print("--modules: %s, %d of %d checks run:" % (head, len(run), len(keyed)))
+            for row in run:
+                print("  " + row[1])
+        checks = [row[1:] for row in run]
+        root_checks = [row[1:] for row in run if row[0] in root_keys]
         failing = 0
         for shape, values in SHAPES:
             with pinned_env(values):
@@ -1119,11 +1447,15 @@ def main():
                     failures = run_checks(root_checks, COUNT, tools, unpinned)
                 report(failures, unpinned)
                 failing += len(failures)
-        failing += quoted_data_property()
+        if narrowed:
+            print("quoted-data: not run under --modules (judge_shell is in guard.py, which a narrowed run never holds)")
+        else:
+            failing += quoted_data_property()
         elapsed = time.monotonic() - started
-        print("checks-never-raise: %d direct checks and judge, %d tools, %d env shapes, %d root-reading checks also run "
+        scope = "%d checks of the named modules" % len(run) if narrowed else "%d direct checks and judge" % len(direct)
+        print("checks-never-raise: %s, %d tools, %d env shapes, %d root-reading checks also run "
               "with the root unpinned, %d inputs each per pass (%d random + %d edge), %d failing rows, %.1f s"
-              % (len(direct), len(tools), len(SHAPES), len(root_checks), COUNT + len(EDGE), COUNT, len(EDGE),
+              % (scope, len(tools), len(SHAPES), len(root_checks), COUNT + len(EDGE), COUNT, len(EDGE),
                  failing, elapsed))
         print("not fuzzed directly: %s" % ", ".join("%s.%s (%s)" % (key[0], key[1], why)
                                                   for key, why in sorted(outside.items())))
@@ -1135,6 +1467,7 @@ def main():
 if __name__ == "__main__":
     if "--exit-cases" in sys.argv[1:]:
         sys.exit(0 if exit_proof() else 1)
-    code = main()   # the exit cases run after main(): main() removes the run folder that the real fixture proofs read
+    # the exit cases run after main(): main() removes the run folder that the real fixture proofs read
+    code = main(modules_arg(sys.argv[1:]))
     exit_ok = exit_proof()
     sys.exit(code if exit_ok else 1)

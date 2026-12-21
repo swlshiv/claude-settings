@@ -104,7 +104,7 @@
     "roles-brief-contents": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Judged by hooks/call_judge.py, a command hook on the Agent matcher that asks a model (claude-sonnet-5-5), for builder, reviewer and test-author briefs only. It passes a non-Explore brief under 60 words without judging it. Decision lane-brief-from-step covers every role's brief; record-writer, designer, design reviewer, refuter, Plan and Explore briefs have no brief-contents check. It moves to a mechanism after the hook makes a real catch."
+        "reason": "No spawn judge reads it now: the Agent judge in hooks/call_judge.py calls the model only for an Explore spawn on haiku or no model, or a brief that names the page (owner, 23:58 CST Dec 12, 2026: about 2 catches in 3,104 builder, reviewer and test-author spawns). Decision lane-brief-from-step covers every role's brief."
       }
     },
     "roles-third-round-steps-up": {
@@ -135,7 +135,7 @@
     "parallelism-no-mid-task-talk": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Judged by the SendMessage wording judge (model claude-sonnet-5-5, in hooks/sendmessage_state.py) for every send except a reply to a peer and a send to a standing session, which pass with no judge call, and no board state is read; it moves to a mechanism after the judge makes a real catch."
+        "reason": "Noted by the SendMessage wording judge (model claude-sonnet-5-5, in hooks/sendmessage_state.py) for every send except a reply to a peer, a send to a standing session, a send to an agent's id and a message that starts `Act:`, which pass with no judge call; no board state is read. A finding is a note and a guard.log line, never a refusal (owner, 23:58 CST Dec 12, 2026)."
       }
     },
     "parallelism-no-guessed-lane-cap": {
@@ -147,7 +147,7 @@
     "parallelism-keep-going": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "A check would need the queue at turn end, each item's open questions, and which follow-ups the session found; no file holds them. The owner deferred a Stop check that refuses an idle turn end until the gap repeats (step c59, Oct 26)."
+        "reason": "A check would need the queue at turn end, each item's open questions, and which follow-ups the session found; no file holds them. The owner deferred a Stop check that refuses an idle turn end until the gap repeats (step c59, Oct 26). The Stop reply judge (hooks/reply_judge.py, a model, never blocks) notes a reply that says it waits and names nothing it waits for, per reply-judge-samples-never-refuses."
       }
     },
     "parallelism-argue-max-parallelism": {
@@ -227,21 +227,14 @@
         "kind": "check",
         "ref": "hooks/stall_watch.py",
         "setting": {"file": "settings.json", "path": "hooks.Stop[*].hooks[*].command", "contains": "stall_watch.py"},
-        "reason": "The stall watch (hooks/stall_watch.py --stop) sees that a ready PR has a check-in. It does not read how long the wait is. The cap is a second mechanism, the guard rule ci-wait-cap (hooks/guard.py ci_wait_hit, decision ci-wait-cap-guard, test hooks/test_guard.py::ci-wait-cap: a CI check-in of 90 minutes is refused). It sees only the limit, not that each check-in is spaced wider than the last."
-      }
-    },
-    "git-ci-done-comment-wakes": {
-      "mechanism": {
-        "kind": "check",
-        "ref": "actions/ci-done-comment/comment.sh",
-        "test": "actions/ci-done-comment/test_comment.py::Body.test_failed_job_is_named"
+        "reason": "The stall watch (hooks/stall_watch.py --stop) demands a check-in for a wait the CI watcher does not cover. It does not read how long the wait is, and it does not see an app restart. The cap is a second mechanism, the guard rule ci-wait-cap (hooks/guard.py ci_wait_hit, decision ci-wait-cap-guard, test hooks/test_guard.py::ci-wait-cap: a CI check-in of 90 minutes is refused). It sees only the limit, not that each check-in is spaced wider than the last."
       }
     },
     "git-red-main-reverts": {
       "mechanism": {
         "kind": "check",
         "ref": "merge/merge.py",
-        "test": "merge/test_merge.py::RedMainBrake.test_a_revert_merged_with_its_tree_proven_lifts_a_red_main"
+        "test": "merge/test_merge_main_run.py::RedMainBrake.test_a_revert_merged_with_its_tree_proven_lifts_a_red_main"
       }
     },
     "git-never-discard-output": {
@@ -375,7 +368,7 @@
     "tokens-point-brief-at-files": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Judged by the Agent prompt hook (model claude-sonnet-5-5, in settings.json); it moves to a mechanism after the hook makes a real catch."
+        "reason": "No hook judges it now: the Agent judge in hooks/call_judge.py calls the model only for an Explore spawn on haiku or no model, or a brief that names the page (owner, 23:58 CST Dec 12, 2026)."
       }
     },
     "tokens-read-report-not-transcript": {
@@ -393,7 +386,7 @@
     "tokens-folder-rules-load-by-path": {
       "mechanism": {
         "kind": "judgment",
-        "reason": "Whether a section matters only under one folder, or is needed before the first file read, is a read of what the section governs. lint/check_claude_md_size.py warns past 200 lines, which prompts the move, but no check can judge which section moves."
+        "reason": "Whether a section matters only under one folder, or is needed before the first file read, is a read of what the section governs. No check can judge which section moves."
       }
     },
     "tokens-read-map-first": {
@@ -502,7 +495,15 @@
         "kind": "check",
         "ref": "lint/report_guard.py",
         "test": "lint/test_report_guard_relay.py::RelayTurnTests.test_rl_red_relay_turn_long_reply_blocks",
-        "reason": "The check covers the relay turn: one that began with a peer note, a task-notification or the app's side-sessions-event frame, landed nothing, and holds no broken-word or question for the owner, gets one line. A tracking turn the owner started, a turn a wake, ci-monitor-event or agent hand-back frame began, and a reply an AskUserQuestion box carries are not judged: no check tells them from a turn with something to report. \"Broken\" is a word list."
+        "reason": "The check covers the relay turn: one that began with a peer note or a frame of the two shared lists (MACHINE_TAGS and NOTICE_FRAMES, hooks/shared_names.py), except a ci-monitor-event and the bare system-reminder wrapper, landed nothing, and holds no broken-word or question for the owner, gets one line. A tracking turn the owner started, a turn a ci-monitor-event frame or a bare system-reminder wrapper began, and a reply an AskUserQuestion box carries are not judged: no check tells them from a turn with something to report. \"Broken\" is a word list."
+      }
+    },
+    "output-quiet-report-mark": {
+      "mechanism": {
+        "kind": "check",
+        "ref": "lint/report_guard.py",
+        "test": "lint/test_report_guard_quiet_mark.py::QuietMarkTests.test_red_marked_reply_on_a_landing_turn_is_refused",
+        "reason": "The check refuses the mark (QUIET_REPORT_MARK, hooks/shared_names.py) on a reply of a turn that landed something, that holds a broken word, a question or an Input Needed item, or that runs past one line. It cannot add the mark, and it cannot tell a parent with something to do from one with nothing: that is judgment. The parent's hook (hooks/start_check.py, test: hooks/test_start_check_quiet.py) drops a wake whose every report opens with the mark."
       }
     },
     "output-landing-turn-ends-with-report": {
@@ -631,7 +632,7 @@
     "questions-go-to-owner": {
       "mechanism": {
         "kind": "judgment",
-        "reason": "Whether a question names what the session does meanwhile, and whether the session kept working on what does not depend on the answer, are content judgments. Whether the question reached the page writer is a check, not a judgment: the Stop report guard (lint/report_guard.py) blocks an Input Needed pick or question that the same turn did not send to the page writer, write as a page item or open as the box, with no clock (decision questions-go-to-owner, same turn to the page). The session-board mod refuses a question box while this session's agents or background commands run, and once it has started another session (record session-board-mod-limits). The Stop reply judge (hooks/reply_judge.py, a model, never blocks) notes an Input Needed item whose pick rule parallelism-keep-going lets the session take with no question, and a reply that marks work blocked on, or an item as blocking, a question about a port or redesign of an existing app, or that asks such a question with no Departs from line. Code sends every Stop with the words blocked on to the judge off-sample. The page writer refuses a port item with no Departs from line or with holds (guard rule port-question, rule building-port-keeps-behaviour). It refuses a decision with no Problem line naming its stake (goal, money, risk, rule or cannot undo) unless the session's own pick stands (guard rule owner-judge, decision owner-judge-test), and one with no Goal or Based on line or an option with no gain or lose (guard rule question-form, decision question-form). It refuses an option key that is not the lowercase letter of its position, and item text that names an option by a letter-and-digit key (guard rule option-letter-keys, decision option-keys-are-letters). It refuses a write of an open decision's options that reorders, relabels or drops an option shown before, one with no `shown` list, and an option with no unique id (guard rule option-letters-frozen, decision option-keys-are-letters, owner ruling R60); it cannot see a str_replace on options or a write that rewrites `shown` itself. It refuses an open item whose text says it is being reworked (guard rule rework-off-page, decision rework-leaves-page). It refuses a decision, a chat question with options and an Input Needed pick with no valid Departs from line, or one whose change side restates main (guard rule question-departs, decision port-keeps-behaviour). It refuses an open decision or task with no `repo`, and one on a repo other than the page's whose `checked_with` is missing, not a session id, or the session in its `owner` (guard rule question-checked-with-repo, decision cross-repo-question-checked); it reads fields, so it cannot see whether the named session really checked. The feedback guard (hooks/feedback_guard.py, cases in hooks/test_feedback_inbox.py) blocks a `[page] -> page:<n>` inbox item with no send to the page writer, and a `[repo] -> repo:<owner>/<name>` item with no send naming that repo. A tool the auto-mode classifier refused is noted by hooks/refusal_note.py, and the Stop report guard (lint/report_guard.py) blocks until the reply raises it under Input Needed (decision refusals-reach-the-owner)."
+        "reason": "Whether a question names what the session does meanwhile, and whether the session kept working on what does not depend on the answer, are content judgments. Whether the question reached the page writer is a check, not a judgment: the Stop report guard (lint/report_guard.py) blocks an Input Needed pick or question that the same turn did not send to the page writer, write as a page item or open as the box, with no clock (decision questions-go-to-owner, same turn to the page). The session-board mod refuses a question box while this session's agents or background commands run, and once it has started another session (record session-board-mod-limits). The Stop reply judge (hooks/reply_judge.py, a model, never blocks) notes an Input Needed item whose pick rule parallelism-keep-going lets the session take with no question, and a reply that marks work blocked on, or an item as blocking, a question about a port or redesign of an existing app, or that asks such a question with no Departs from line. Code sends every Stop with the words blocked on to the judge off-sample. The page writer refuses a port item with no Departs from line or with holds (guard rule port-question, rule building-port-keeps-behaviour). It refuses a decision with no Problem line naming its stake (goal, money, risk, rule or cannot undo) unless the session's own pick stands (guard rule owner-judge, decision owner-judge-test), and one with no Goal or Based on line or an option with no gain or lose (guard rule question-form, decision question-form). It refuses an option key that is not the lowercase letter of its position, and item text that names an option by a letter-and-digit key (guard rule option-letter-keys, decision option-keys-are-letters). It refuses a write of an open decision's options that reorders, relabels or drops an option shown before, one with no `shown` list, and an option with no unique id (guard rule option-letters-frozen, decision option-keys-are-letters, owner ruling R60); it cannot see a str_replace on options or a write that rewrites `shown` itself. It refuses an open item whose text says it is being reworked (guard rule rework-off-page, decision rework-leaves-page). It refuses a decision, a chat question with options and an Input Needed pick with no valid Departs from line, or one whose change side restates main (guard rule question-departs, decision port-keeps-behaviour). It refuses an open decision or task with no `repo`, and one on a repo other than the page's whose `checked_with` is missing, not a session id, or the session in its `owner` (guard rule question-checked-with-repo, decision cross-repo-question-checked); it reads fields, so it cannot see whether the named session really checked. The feedback guard (hooks/feedback_guard.py, cases in hooks/test_feedback_inbox.py) blocks a `[page] -> page:<n>` inbox item with no send to the page writer, and a `[repo] -> repo:<owner>/<name>` item with no send naming that repo. A tool the auto-mode classifier refused is noted by hooks/refusal_note.py, and the Stop report guard (lint/report_guard.py) blocks until the reply raises it under Input Needed (decision refusals-reach-the-owner). The pick guard (hooks/guard_pick_cite.py, rule pick-cites-ruling, decision pick-cites-ruling-before-send) refuses a coordinator's send that states a pick or hold with no ruling cite and no `no ruling found:` line, with no model call; it reads the cite's form only, so whether the cited ruling says what the pick claims stays a judgment."
       }
     },
     "style-cut-narration": {
@@ -649,7 +650,7 @@
     "style-simple-answer-short": {
       "mechanism": {
         "kind": "judgment",
-        "reason": "Whether a question was simple, and whether the answer held to 1 to 3 sentences, is a content judgment."
+        "reason": "Whether an answer is in proportion to what was asked is a content judgment."
       }
     },
     "style-full-detail-on-request": {
@@ -680,7 +681,7 @@
       "mechanism": {
         "kind": "guard",
         "ref": "question-form",
-        "reason": "The one form check, hooks/question_form.py (decision question-form), refuses a chat question box (through hooks/call_judge.py, before any model call) and a waiting-page decision that lacks the Goal, Problem or Based on lines, a valid Departs from line (guard rule question-departs), an option's gain or loss, or marks a widening option as the pick or the recommendation. It reads words, so an unmarked widening option and a false stake pass; the question judge model reads what code cannot (a plain gain and lose, unexplained ids, a pointer outside the box); the reply judge (hooks/reply_judge.py, a model, never blocks) notes a reply whose recommended option widens what a shared tool accepts, and a finding writes one guard.log line."
+        "reason": "The one form check, hooks/question_form.py (decision question-form), refuses a chat question box (through hooks/call_judge.py, before any model call) and a waiting-page decision that lacks the Goal, Problem or Based on lines, a valid Departs from line (guard rule question-departs), an option's gain or loss, or marks a widening option as the pick or the recommendation. It also refuses a form line, a `why`, or an option's how, gain or lose that holds more than one sentence (a set added before 20:55 CST Dec 11, 2026 is exempt), and a chat question line with no form label other than an Unvetted line or a Sheet check line; code spans, paired quotes, ellipses, abbreviations and the widening mark sentence hide a break. The Stop hook (lint/report_guard.py) also refuses a reply's Input Needed pick whose Goal, Problem or Based on lines break the form, and a `Based on (read)` or `(measured)` line that names no source or one this session did not read since its last compaction. It reads words, so an unmarked widening option and a false stake pass; it also refuses a bare `item N` or `feature N` pointer and a chat box with no recommended option (owner, 23:58 CST Dec 12, 2026); the question judge model reads what code cannot (a plain gain and lose, unexplained ids, any other pointer outside the box); the reply judge (hooks/reply_judge.py, a model, never blocks) notes a reply whose recommended option widens what a shared tool accepts, and a finding writes one guard.log line."
       },
       "test": "hooks/test_question_form.py::guard.data_tool_hit gives item 92 the verdict question_form.item_hit gives (one home)"
     },
@@ -712,7 +713,7 @@
       "mechanism": {
         "kind": "guard",
         "ref": "gh-login-switch",
-        "reason": "Guard rule gh-login-switch refuses a waiting-page task whose command runs gh with no gh auth switch to a known login before it (decision act-in-place). In a chat reply the Stop reply judge (hooks/reply_judge.py, a model, never blocks) flags a block that hands the owner a gh command with no such switch, and files the finding under the id output-never-hand-off-doable-step, because JUDGED_RULES and its prompt name only that id."
+        "reason": "Guard rule gh-login-switch refuses a waiting-page task whose command runs gh with no GH_TOKEN from gh auth token -u <known login> before it, or with no check before gh that stops when the token is empty, or runs gh auth switch, or prints the token (decision act-in-place). In a chat reply the Stop reply judge (hooks/reply_judge.py, a model, never blocks) flags a block that hands the owner a gh command with no such login or no stop on an empty token, and files the finding under the id output-never-hand-off-doable-step, because JUDGED_RULES and its prompt name only that id."
       }
     },
     "style-hand-off-one-shell": {
@@ -804,7 +805,7 @@
         "test": "lint/test_report_guard.py::MistakeNamesGuardTests.test_mg_red_inbox_admission_blocks"
       }
     },
-    "building-guard-needs-incident": {
+    "building-guard-needs-mistake-or-grant": {
       "mechanism": {
         "kind": "judgment",
         "reason": "Whether a record names a mistake Claude has made or is likely to make in normal work, and the harm the guard stops, is a human read of the record. Whether a guard's false alarms cost more than that harm at a cull is a human read too (owner, 2026-10-21)."
@@ -813,13 +814,13 @@
     "roles-review-cap-three": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Round counts live in briefs and reviewer reports. No check reads how many rounds a PR had. The hold rests on the round-3 reviewer's 'Net safety value:' line in agents/reviewer.md, which the orchestrator reads. No check blocks the merge of a held lane."
+        "reason": "Round counts live in briefs and reviewer reports. No check reads how many rounds a PR had. Which part may land rests on the round-3 reviewer's 'Net value:' line in agents/reviewer.md, which the orchestrator reads. The merge tool reads a record whose Net value is negative as open, never done (review_state in merge/merge.py)."
       }
     },
     "roles-findings-are-debts-or-notes": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "A prose rule. No check reads the debt store yet; one would have to find each open finding in the repo and check that it has a debt."
+        "reason": "A prose rule. No check reads the debt store yet; one would have to find each open finding in the repo and check that it has a debt. The Stop reply judge (hooks/reply_judge.py, a model, never blocks) notes a reply that names a finding and gives it no home, per reply-judge-samples-never-refuses."
       }
     },
     "building-comments-say-why": {

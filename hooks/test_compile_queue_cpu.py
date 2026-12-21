@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Cases for the CPU each compile-queue run logs (CPU queue plan, Step 1): `--work LABEL` sets `work=`, and the log line gains
-`cpu_s=` and `wall_s=` after `exit=`. The CPU counts the run's whole process tree, a grandchild too. A nested run logs it as well.
+`cpu_s=` and `wall_s=` after `exit=`, and `prog=` (the program the run was) last. The CPU counts the run's whole process tree, a grandchild
+too. A nested run logs it as well.
 A CI or GITHUB_ACTIONS run takes no slot and loads no sim-lease. Without --work the label is `compile`, and `kind=` keeps its
 grant meaning. Stdlib and unittest, on Windows and POSIX. The `sh -c` cases run where Git for Windows puts sh on PATH.
 
@@ -9,9 +10,11 @@ grant meaning. Stdlib and unittest, on Windows and POSIX. The `sh -c` cases run 
 Each run is bin/compile-queue in a child process, with CLAUDE_CONFIG_DIR at a folder under this run's folder, so the log and the
 state never reach the real ~/.claude. The granted path runs on a Mac, and on Windows when COMPILE_SLOTS is set: its one case runs on both.
 """
+import argparse
 import collections
 import contextlib
 import datetime
+import functools
 import glob
 import importlib.util
 import json
@@ -31,12 +34,15 @@ sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait, and its Recorder (testing/cpu_wait.py)
+import disk_floor  # noqa: E402  the one stand-in for the drive reads, and LAUNCHER for a child process (testing/disk_floor.py)
+import proc_fixture  # noqa: E402  the one home of the signal-test helpers: the TERM probe's tree, wait_gone (testing/proc_fixture.py)
 
 ROOT = os.path.dirname(HERE)
 QUEUE_CMD = os.path.join(ROOT, "bin", "compile-queue")
 QUEUE_MODULE = os.path.join(HERE, "compile_queue.py")
 RUN_FOLDER = _test_temp.run_folder()
 HANG_S = 120  # a hang guard well above one run; each run here burns about 0.5 s of CPU
+GONE_CAP = 30  # a tree that a disk stop ends is gone at once; 30 s sits well above one poll of wait_gone
 BUSY_SRC = "import time\nwhile time.process_time() < 0.5: pass\n"  # a busy loop: this process reaches 0.5 s of CPU
 CPU_FLOOR_S = 0.2  # a run's cpu_s must be above this: a child's own start is far below it, the busy loop is 0.5 s
 GRANT_KINDS = ("taken", "takeover", "unread", "nested", "skip", "timeout", "refused", "stopped", "error")
@@ -80,6 +86,10 @@ def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)
 
 
+PROG_PYTHON = r"^python[\d.]*[tw]?$"  # `python -c CODE`: the interpreter's file name alone, never its path or its -c text
+PROG_SCRIPT = r"^python[\d.]*[tw]?:prog_probe\.py$"  # the same interpreter on a script: program, then the script's file name
+
+
 class CompileCpuCase(unittest.TestCase):
     """A config folder per case, under the run folder, and helpers that run the queue and read its last log line."""
 
@@ -91,15 +101,26 @@ class CompileCpuCase(unittest.TestCase):
         return subprocess.run([sys.executable, QUEUE_CMD, "run", *args, "--", *cmd], env=clean_env(self.config, **extra),
                               stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
 
-    def last_run(self, label):
-        """The fields of the last compile-queue log line, as a dict. The case fails when the run wrote no line."""
+    def last_line(self, label):
+        """The last compile-queue log line, as text. The case fails when the run wrote no line."""
         try:
             with open(os.path.join(self.config, "state", "compile-queue.log"), encoding="utf-8") as handle:
                 lines = handle.read().splitlines()
         except FileNotFoundError:
             lines = []
         self.assertTrue(lines, "%s: the run wrote no compile-queue log line" % label)
-        return dict(re.findall(r"(\w+)=(\S+)", lines[-1]))
+        return lines[-1]
+
+    def last_run(self, label):
+        """The fields of the last compile-queue log line, as a dict. The case fails when the run wrote no line."""
+        return dict(re.findall(r"(\w+)=(\S+)", self.last_line(label)))
+
+    def assert_prog_logged(self, line, pattern, what):
+        """The line ends with `prog=`, and the name after it matches PATTERN: the program `what` ran, named from its command."""
+        fields = line.split()
+        last = fields[-1] if fields else ""
+        self.assertTrue(last.startswith("prog="), "the last field of the log line is not prog=: %s" % line)
+        self.assertRegex(last[len("prog="):], pattern, "%s: %s is not the program name the spec gives" % (what, last))
 
     def assert_exit(self, proc, want=0):
         self.assertEqual(proc.returncode, want, "exit %s, want %s: %s" % (proc.returncode, want, proc.stderr.strip()))
@@ -131,6 +152,9 @@ class CpuLogTest(CompileCpuCase):
         fields = self.last_run("--work lint")
         self.assertEqual(fields.get("work"), "lint", "work=%s: --work lint did not name the run" % fields.get("work"))
         self.assert_cpu_logged(fields, "the busy loop of the direct child")
+        line = self.last_line("--work lint")
+        self.assertIn("work=lint cpu_s=", line, "work= is not directly followed by cpu_s=: %s" % line)
+        self.assert_prog_logged(line, PROG_PYTHON, "the busy loop of the direct child")
 
     def test_cpu_logged_without_the_work_flag(self):
         proc = self.run_queue([], busy_cmd())
@@ -154,6 +178,13 @@ class CpuLogTest(CompileCpuCase):
         self.assertEqual(fields.get("work"), "compile", "work=%s: a run with no --work is logged as compile" % fields.get("work"))
         self.assertIn(fields.get("kind"), GRANT_KINDS,
                       "kind=%s is not a grant result: kind= names the grant, not the work type" % fields.get("kind"))
+        self.assert_prog_logged(self.last_line("no --work"), PROG_PYTHON, "python -c pass")
+        script = os.path.join(self.config, "prog_probe.py")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write("pass\n")
+        proc = self.run_queue([], [sys.executable, script])
+        self.assert_exit(proc)
+        self.assert_prog_logged(self.last_line("a script run"), PROG_SCRIPT, "python on prog_probe.py")
 
     def test_control_exit_code_passes_through(self):
         """The run returns CMD's exit code. A control: it proves the harness reaches the queue and its result."""
@@ -230,10 +261,12 @@ STOP_IN_POPEN = ('import signal; real = q.subprocess.Popen; '
                  'q.acquire = lambda *a, **k: q.Grant("compile-abcd1234-1", "taken"); '
                  'import argparse; sys.exit(q.queued(argparse.Namespace(repo_dir=None, remote=None, work="lint"), sys.argv[1:], 5))')
 UNREAD_CPU = "q.CpuMeter.close = lambda self, _c=q.CpuMeter.close: dict(_c(self), cpu=None, src=''); "  # the meter reads no CPU
-SAMPLE_LOG = ("t=2026-01-01T00:00:00Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"
+# Lines 1 and 4 carry prog=make:test (the new shape, under two work labels); lines 2 and 3 are the old shape, with no prog. `waits`
+# counts the old lines in the work lines only, so the prog line for make:test holds just lines 1 and 4.
+SAMPLE_LOG = ("t=2026-01-01T00:00:00Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00 prog=make:test\n"
               "t=2026-01-01T00:00:01Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"
               "t=2026-01-01T00:00:02Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=- wall_s=0.00\n"
-              "t=2026-01-01T00:00:03Z slot=- waited=0 kind=skip exit=0 work=compile cpu_s=2.00 wall_s=1.00\n")
+              "t=2026-01-01T00:00:03Z slot=- waited=0 kind=skip exit=0 work=compile cpu_s=2.00 wall_s=1.00 prog=make:test\n")
 # A floor run's CPU is a lower bound that `waits` keeps out of the totals: its 3.00 s would move lint's CPU and max cores if it counted.
 FLOOR_LOG = SAMPLE_LOG + ("t=2026-01-01T00:00:04Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=3.00 wall_s=1.00 cpu_src=floor\n")
 
@@ -347,6 +380,11 @@ class WaitsAndWorkTest(CompileCpuCase):
         lines = self.waits_lines(SAMPLE_LOG)
         self.assertIn("work compile: runs 1, CPU 2.0 s, median cores 2.00, max cores 2.00", lines, "no per-work line for compile: %s" % lines)
         self.assertIn("work lint: runs 3, CPU 1.0 s, median cores 0.50, max cores 0.50", lines, "no per-work line for lint: %s" % lines)
+        prog = [line for line in lines if line.startswith("prog ")]
+        self.assertEqual(prog, ["prog make:test: runs 2, CPU 2.5 s, median cores 1.25, max cores 2.00"],
+                         "want one prog line, for make:test over its two new lines, and none for the old lines: %s" % lines)
+        work_at = max(i for i, line in enumerate(lines) if line.startswith("work "))
+        self.assertGreater(lines.index(prog[0]), work_at, "the prog line is not after the work lines: %s" % lines)
 
     def test_a_floor_run_is_left_out_of_the_cpu_and_cores_and_counted_apart(self):
         lines = self.waits_lines(FLOOR_LOG)
@@ -367,6 +405,109 @@ class WaitsAndWorkTest(CompileCpuCase):
         self.assertEqual(proc.returncode, 2, "exit %s for a bad --work label, want 2" % proc.returncode)
         self.assertIn("--work takes letters", proc.stderr, "the refusal does not name the label rule: %s" % proc.stderr.strip())
         self.assertFalse(os.path.exists(os.path.join(self.config, "state", "compile-queue.log")), "a refused --work label wrote a log line")
+
+
+# prog_name(argv) over the spec's examples. `cmd` is an argv list, as queued receives it, so each row is one. A tuple lists the answers
+# the spec allows; None pins only the 120-byte cut. The names are literal, so no path of this machine enters the table.
+PROG_ROWS = [
+    (["bash", "-c", "cd hooks && make test && pytest -q"], "make:test,pytest"),
+    (["sh", "script.sh"], "sh:script.sh"),
+    (["python3", "-m", "pytest", "-q"], "python3:pytest"),
+    (["python3", "-W", "ignore", "x.py"], "python3:x.py"),
+    (["python3", "-c", "print(1)"], "python3"),
+    (["sh", "-o", "pipefail", "s.sh"], "sh:s.sh"),
+    (["env", "X=1", "make", "test"], "make:test"),
+    (["make", "-C", "web", "-j", "8", "test", "V=1"], "make:test"),
+    (["xcodebuild", "-scheme", "A", "test"], "xcodebuild:test"),
+    (["swift", "build"], "swift:build"),
+    (["npm", "run", "test"], "npm:test"),
+    (["npm", "--otp", "abc123", "publish"], ("npm:publish", "npm")),
+    (["npm", "--prefix", "web", "test"], ("npm:test", "npm")),
+    (["/Users/x/bin/sim-test", "--udid", "U"], "sim-test"),
+    (["curl", "-H", "Auth: k", "u"], "curl"),
+    (["timeout", "300", "make"], "make"),
+    (["bash", "-c", 'echo "# x /* y // z" && make test'], "make:test"),
+    (["bash", "-c", "echo Don't && make test"], "bash"),
+    (["bash", "-c", "make test\npytest -q"], "make:test,pytest"),
+    (["cd", "x"], "-"),
+    ([], "-"),
+    (["p" * 300, "test"], None),
+    (["bash", "-c", " && ".join(["make test"] * 20)], "make:test,make:test,make:test,+17"),
+]
+
+
+def name_of(module, argv):
+    """prog_name(argv) as text, or the exception it raised: a raise shows as a failed assert, never as an error."""
+    try:
+        return str(module.prog_name(argv))
+    except Exception as error:  # the spec says prog_name never raises, so a raise is the failure the assert names
+        return "raised %s: %s" % (type(error).__name__, error)
+
+
+class ProgNameTableTest(unittest.TestCase):
+    """prog_name over the spec's examples, in process: no shell runs, so the table holds on Windows too."""
+
+    def test_prog_name_gives_each_spec_example(self):
+        module = load_queue_module()
+        self.assertTrue(hasattr(module, "prog_name"), "compile_queue has no prog_name: the table cannot run")
+        for argv, want in PROG_ROWS:
+            with self.subTest(argv=argv):
+                got = name_of(module, argv)
+                self.assertLessEqual(len(got.encode("utf-8")), 120,
+                                     "prog_name(%r) is %d bytes: the field is cut at 120" % (argv, len(got.encode("utf-8"))))
+                if want is not None:
+                    allowed = (want,) if isinstance(want, str) else want
+                    self.assertIn(got, allowed, "prog_name(%r) gave %r, want %s" % (argv, got, " or ".join(allowed)))
+
+
+# A child that patches subprocess.Popen to refuse, loads the queue, and reports what prog_name did. The fault check patches
+# guard_core.split_segments, which prog_name reads the command through: a fault must give `-`, not a raise.
+PROG_CHILD = r'''
+import importlib.util, json, os, subprocess, sys
+queue, config = sys.argv[1], sys.argv[2]
+popens = []
+def popen_refused(*args, **kwargs):
+    popens.append(args)
+    raise OSError("subprocess.Popen is patched in this child: prog_name must start no process")
+subprocess.Popen = popen_refused
+spec = importlib.util.spec_from_file_location("compile_queue_prog_child", queue)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+def listing():
+    return sorted(os.path.join(d, f) for d, _, names in os.walk(config) for f in names)
+out = {"has_prog_name": hasattr(module, "prog_name")}
+if out["has_prog_name"]:
+    before = listing()
+    out["name"] = str(module.prog_name(["make", "test"]))
+    out["files_before"], out["files_after"] = before, listing()
+out["popen_calls"] = len(popens)
+out["loaded"] = sorted(name for name in ("guard_stream", "guard_simulator") if name in sys.modules)
+import guard_core
+def split_broken(*args, **kwargs):
+    raise RuntimeError("split_segments is patched to fail in this child")
+guard_core.split_segments = split_broken
+try:
+    out["fault"] = str(module.prog_name(["make", "test"])) if out["has_prog_name"] else None
+except Exception as error:
+    out["fault"] = "raised %s: %s" % (type(error).__name__, error)
+print(json.dumps(out))
+'''
+
+
+class ProgNameCostTest(CompileCpuCase):
+    """prog_name starts no process, writes no file, loads neither guard_stream nor guard_simulator, and gives `-` on a fault."""
+
+    def test_starts_no_process_writes_no_file_and_loads_no_guard_module(self):
+        proc = subprocess.run([sys.executable, "-c", PROG_CHILD, QUEUE_MODULE, self.config], env=clean_env(self.config),
+                              stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+        self.assert_exit(proc)
+        got = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertTrue(got["has_prog_name"], "compile_queue has no prog_name: the cost pin cannot run")
+        self.assertEqual(got["name"], "make:test", "prog_name(make test) gave %r with Popen patched: a process start or a fault" % got["name"])
+        self.assertEqual(got["popen_calls"], 0, "prog_name started %d process(es) with Popen patched to refuse" % got["popen_calls"])
+        self.assertEqual(got["loaded"], [], "prog_name loaded %s: it must load neither guard module" % got["loaded"])
+        self.assertEqual(got["files_after"], got["files_before"], "prog_name wrote files: %s" % got["files_after"])
+        self.assertEqual(got["fault"], "-", "with guard_core.split_segments failing, prog_name gave %r: a fault must give -" % got["fault"])
 
 
 class CpuWaitTest(CompileCpuCase):
@@ -998,6 +1139,67 @@ class DiskRefusalTest(unittest.TestCase):
         text = self.refusal((500.0, 926.0), (500.0, 100.0))
         self.assertEqual(text, "", "clear drives refused the take: %r" % text)
 
+    def test_a_drive_under_33_gb_refuses_at_its_15_percent_floor(self):
+        # The floor is min(15% of the drive, 5 GB): on a 30 GB drive the 15% line is the lesser, 4.5 GB.
+        text = self.refusal((500.0, 926.0), (4.0, 30.0))
+        self.assertIn("4.0 GB free of 30 GB", text, "a 30 GB drive at 4.0 GB free, under its 4.5 GB floor, did not refuse the take: %r" % text)
+
+    def test_control_a_drive_above_its_15_percent_floor_refuses_nothing(self):  # the control: 4.8 GB is above the 4.5 GB floor, and a flat 5 GB floor would refuse it
+        text = self.refusal((500.0, 926.0), (4.8, 30.0))
+        self.assertEqual(text, "", "a 30 GB drive at 4.8 GB free, above its 4.5 GB floor, refused the take: %r" % text)
+
+
+class DiskStopRunTest(CompileCpuCase):
+    """The queue run stops its child when a drive falls under the stop floor while the child runs: min(15% of the drive, 5 GB), the
+    same floor as the new-call refusal. The take reads a clear drive first, since a full drive refuses
+    the take, and then the drive falls. The drives are stood in (testing/disk_floor.py), so no case reads this host's disks."""
+
+    def run_stood_in(self, cmd, home=(), temp=(), extra=None):
+        """bin/compile-queue `run -- CMD` through the drive stand-in, in a child process. The CI variables and the nested marker are out
+        of its environment; `extra` is added after. -> the process."""
+        env = clean_env(self.config, **disk_floor.stand_in_env(home, temp, None))
+        for key in ("CI", "GITHUB_ACTIONS", disk_floor.NEST_ENV): env.pop(key, None)
+        env.update(extra or {})
+        return subprocess.run([sys.executable, "-c", disk_floor.LAUNCHER, QUEUE_CMD, "run", "--", *cmd], env=env,
+                              stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+
+    def test_a_fall_under_the_stop_floor_stops_the_child_with_exit_28(self):  # red on the old code: the run waits its child out and exits 0
+        cmd = [sys.executable, "-c", "import time\ntime.sleep(25)\nprint('END-MARK')"]
+        proc = self.run_stood_in(cmd, home=[(500.0, 926.0), (4.0, 100.0)])
+        disks = [line for line in proc.stdout.splitlines() if line.startswith("DISK ")]
+        self.assertEqual(proc.returncode, 28, "exit %s, want 28 for a disk stop under the floor: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertEqual(len(disks), 1, "want one DISK line on stdout, got %d: %s" % (len(disks), proc.stdout))
+        self.assertIn("4.0 GB free of 100 GB", disks[0], "the DISK line does not name the free and total GB: " + disks[0])
+        self.assertNotIn("END-MARK", proc.stdout, "the child ran to its end, so the run did not stop it")
+
+    @unittest.skipIf(os.name == "nt", proc_fixture.POSIX_SIGNAL_SKIP)
+    def test_a_stop_sends_the_tree_no_term_and_ends_it_at_once(self):  # red on the old code: the stop sends TERM, then KILL after the grace
+        """The disk stop sends no TERM to the child or to its grandchild: each has a TERM probe, and the marker stays absent. Both are
+        gone when the run exits 28. The first clear read is the take; the second is clear too, so the fall is read on the third."""
+        marker = os.path.join(self.config, "termed.txt")
+        pidfile = os.path.join(self.config, "pids.txt")
+        proc = self.run_stood_in([sys.executable, "-c", proc_fixture.tree_src(marker, pidfile)],
+                                 home=[(500.0, 926.0), (500.0, 926.0), (4.0, 100.0)])
+        self.assertTrue(os.path.exists(pidfile), "scope: the child never wrote its pids, so the stop did not reach a running tree: "
+                        + proc.stderr.strip())
+        child, grand = (int(pid) for pid in open(pidfile, encoding="utf-8").read().split())
+        self.assertEqual(proc.returncode, 28, "exit %s, want 28 for a disk stop: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertFalse(os.path.exists(marker), "the disk stop sent TERM to the tree: a TERM probe ran: "
+                         + (open(marker).read() if os.path.exists(marker) else ""))
+        self.assertTrue(proc_fixture.wait_gone(child, GONE_CAP), "the disk stop did not end the child %d" % child)
+        self.assertTrue(proc_fixture.wait_gone(grand, GONE_CAP), "the disk stop did not end the child's child %d" % grand)
+
+    def test_control_a_drive_that_stays_clear_runs_its_child_to_the_end(self):  # the control: no fall, so no stop
+        proc = self.run_stood_in([sys.executable, "-c", "import time\ntime.sleep(3)\nprint('END-MARK')"], home=[(500.0, 926.0)])
+        self.assertEqual(proc.returncode, 0, "exit %s for a clear drive: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertIn("END-MARK", proc.stdout, "the child was stopped on a clear drive")
+
+    def test_control_a_ci_run_is_never_stopped(self):  # the control: CI turns the watch off, so the falling drive stops nothing
+        proc = self.run_stood_in([sys.executable, "-c", "import time\ntime.sleep(3)\nprint('END-MARK')"],
+                                 home=[(500.0, 926.0), (4.0, 100.0)], extra={"CI": "true"})
+        self.assertEqual(proc.returncode, 0, "exit %s for a CI run under a falling drive: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertIn("END-MARK", proc.stdout, "the child of a CI run was stopped")
+
 
 class CompileQueueWaitHomeTest(unittest.TestCase):
     """The compile queue's CPU wait goes through the brake's one wait as the caller compile-queue (hooks/guard_load_brake.py
@@ -1011,6 +1213,45 @@ class CompileQueueWaitHomeTest(unittest.TestCase):
             queue.wait_for_cpu(1.0)
         self.assertEqual(recorder.callers, ["compile-queue"],
                          "the queue's CPU wait did not go through the brake's wait as compile-queue: %s" % (recorder.callers,))
+
+
+class CompileQueueDefaultWaitTest(unittest.TestCase):
+    """The default wait of `compile-queue run` is no cap, on the CPU wait too (decision machine-load-brake, the bullet "The compile
+    queue is required, and its wait has no cap"). With no --wait and no COMPILE_QUEUE_WAIT_S, a run waits while the CPU is over its
+    row, past the old 540 s. The brake's wait takes a fake sleep and the reading is a function of the fake clock, so no case waits on
+    the host's load or on real time."""
+
+    def test_a_run_with_no_wait_waits_past_fake_second_540_and_runs_once_the_cpu_falls(self):
+        import guard_load_brake
+        queue = load_queue_module()
+        clock = [0.0]
+        falls_at = 600  # fake second the CPU falls: past the old default of 540 s
+        real_wait = guard_load_brake.wait_for_cpu
+
+        def read():
+            return 9.0 if clock[0] < falls_at else 0.5
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        config = tempfile.mkdtemp(prefix="config-", dir=RUN_FOLDER)
+        marker = os.path.join(config, "ran")
+        cmd = [sys.executable, "-c", "import sys; open(sys.argv[1], 'w').close()", marker]
+        args = argparse.Namespace(cmd=cmd, wait=None, work="compile")
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.dict(os.environ))
+            for key in CALLER_VARS:
+                os.environ.pop(key, None)
+            os.environ.update(CLAUDE_CONFIG_DIR=config, COMPILE_QUEUE_PLATFORM=QUIET_PLATFORM)
+            stack.enter_context(mock.patch.object(queue, "queue_off", lambda: True))  # the no-store path: the CPU wait is all that runs
+            stack.enter_context(mock.patch.object(time, "monotonic", lambda: clock[0]))
+            stack.enter_context(mock.patch.object(guard_load_brake, "read_load_per_cpu", read))
+            stack.enter_context(mock.patch.object(guard_load_brake, "wait_for_cpu", functools.partial(real_wait, sleep=sleep)))
+            rc = queue.cmd_run(args)
+        self.assertEqual(rc, 0, "the run with no --wait gave up at fake second %d with exit %s, and its command did not run: the "
+                                "default wait is capped" % (clock[0], rc))
+        self.assertTrue(os.path.exists(marker), "the command did not run once the CPU fell")
+        self.assertGreaterEqual(clock[0], falls_at, "the run ran at fake second %d, before the CPU fell at %d" % (clock[0], falls_at))
 
 
 # The brake mode (decision machine-load-brake, the modes): the mode file is <config dir>/state/brake-mode.json. The opens of it are

@@ -194,12 +194,28 @@ class ChecksYmlTriggers(unittest.TestCase):
         names = [name for name, _ in self.on[0]]
         self.assertIn("workflow_dispatch", names, "checks.yml on: block lost the workflow_dispatch trigger")
 
+    # Named failure: no merge_group trigger, so the merge queue never starts checks.yml and its one required check, all-jobs-passed,
+    # has no run to read on a queued merge.
     def test_on_block_keeps_push_and_pull_request(self):
         self.assertIsNotNone(self.on, "checks.yml has no top-level on: block")
         names = [name for name, _ in self.on[0]]
-        for trigger in ("push", "pull_request"):
+        for trigger in ("push", "pull_request", "merge_group"):
             with self.subTest(trigger=trigger):
                 self.assertIn(trigger, names, f"checks.yml on: block lost the {trigger} trigger")
+
+    # Named failure: the pull_request types drop ready_for_review, so marking a draft ready starts no run. On a base with no merge queue
+    # the draft run passes nothing (owner, 18:49 CST Dec 13 2026), so the ready PR would have no check at all. The types keep opened,
+    # synchronize and reopened as well. The pull_request key is found first, and its types line is the line under it (scope before the subject).
+    def test_pull_request_types_keep_ready_for_review_and_the_other_three(self):
+        self.assertIsNotNone(self.on, "checks.yml has no top-level on: block")
+        rows = self.on[1]
+        at = [i for i, (_, text) in enumerate(rows) if text == "pull_request:"]
+        self.assertEqual(len(at), 1, f"checks.yml on: block has {len(at)} pull_request keys, want one")
+        types = rows[at[0] + 1][1] if at[0] + 1 < len(rows) else ""
+        self.assertTrue(types.startswith("types:"), f"the pull_request trigger has no types line under it: {types!r}")
+        listed = [t.strip() for t in types.split(":", 1)[1].strip().strip("[]").split(",") if t.strip()]
+        for kept in ("opened", "synchronize", "reopened", "ready_for_review"):
+            self.assertIn(kept, listed, f"checks.yml pull_request types lost {kept}, so marking a draft ready starts no run: {listed}")
 
 
 class ReadsTheOnBlock(OnBlockCase):

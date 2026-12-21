@@ -1,6 +1,6 @@
 """The one reader of a session's own get_session and create_session records in its transcript, and of the session
-roster: the Standing sessions rows of the repo's roadmap record, and the session ids a transcript's list_sessions,
-get_session and create_session results show (decision brief-ids-in-roster).
+roster: the live hat leases of the repo (refs/remotes/origin/lease/<hat>, decision lease), and the session ids a
+transcript's list_sessions, get_session and create_session results show (decision brief-ids-in-roster).
 
 hooks/guard_merge.py (merge role, trust card, archive proofs) and lint/report_guard.py (lane or
 owner-facing pick guard) both read it. It is its own small module so the Stop hook can import it
@@ -23,6 +23,47 @@ _LOCAL_ID = r"local_[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-
 _SESSION_ID = re.compile(r"session_[A-Za-z0-9_-]+")
 _CREATED_ID = re.compile(_SESSION_ID.pattern + "|" + _LOCAL_ID)
 _CREATED_LINE = re.compile(r"Created session (" + _CREATED_ID.pattern + ")")
+
+
+def local_session_id(env):
+    """The `local_<uuid>` the Claude desktop app gives its own session, which a lease's `local:` line and the roster name a
+    local session by, or None. The app sets lease.HOST_ID_ENV on the CLI process at launch, and the hooks and the Bash tool
+    inherit it. The hook payload's session_id is another value (the CLI's own uuid), so it names no roster row. A value of
+    another shape, and an unset one, is None. Cost: one regex."""
+    import lease  # lazy: lease imports this module at load
+    value = env.get(lease.HOST_ID_ENV)
+    return value if isinstance(value, str) and re.fullmatch(_LOCAL_ID, value) else None
+
+
+def own_body_id():
+    """The id a pull request body names this session by: the cloud `session_<x>` (override.remote_session_id), else the
+    desktop host's `local_<uuid>`, else None. A host id of another shape is no id. Cost: two env reads."""
+    from override import remote_session_id  # here, not at the top: the Stop hook imports this module without override
+    cloud = remote_session_id()
+    if cloud:
+        return cloud
+    host = os.environ.get("CLAUDE_CODE_HOST_SESSION_ID", "")
+    return host if re.fullmatch(_LOCAL_ID, host) else None
+
+
+def own_session_line():
+    """The line a pull request body holds to name this session, or None when the session has no id."""
+    own = own_body_id()
+    if not own:
+        return None
+    return "Session: " + ("" if own.startswith("local_") else "https://claude.ai/code/") + own
+
+
+def own_session_link(body):
+    """True when `body` names this session. A cloud session is named by its https://claude.ai/code/session_<x> link,
+    anywhere in the body. A desktop session is named by the line `Session: local_<uuid>`, on a line of its own. No
+    session id, a body that is no string, or a body that names another session only, is False."""
+    own = own_body_id()
+    if not own or not isinstance(body, str):
+        return False
+    if own.startswith("local_"):
+        return own_session_line() in (line.strip() for line in body.splitlines())
+    return own in re.findall(r"https://claude\.ai/code/(session_[A-Za-z0-9_-]+)", body, re.ASCII)
 
 
 def _created_session_id(body, is_error=False):
@@ -117,8 +158,10 @@ def own_record_and_created(transcript, own_id):
 
 
 def own_session_ccr(transcript, own_id):
-    """The whole `ccr` dict of the newest get_session result whose ccr.id is own_id, else None. The
-    branch and source fields of the record are read from it (lane-closes-after-records).
+    """The whole `ccr` dict of the newest get_session result whose ccr.id is own_id. The branch and source fields
+    of the record are read from it (lane-closes-after-records). With no such result, the newest desktop record of
+    own_id: a bare object with no `ccr` and `sessionId` equal to own_id, whole. Else None. A desktop record feeds
+    no tag reader: own_session_read never returns it.
 
     Never raises, because the guard's checks must not crash on any input. A transcript it cannot read
     (no path, a missing file, a folder, bad text) is None, the same as "no record"; a caller that needs
@@ -132,20 +175,46 @@ def own_session_ccr(transcript, own_id):
         return None
 
 
+def _brief_start_tags(call_input):
+    """The tags a create_session call with a brief line holds as a made session: its own tags, a cs-step tag for the step
+    of its brief line when it has no cs-step tag (a start's tag names the step when both are there), and a cs-repo tag for
+    the repo its source_url names when it has no cs-repo tag. None when the call has no brief line, so a call that never
+    named one is recorded as before. Only created_sessions reads it: the call's own record keeps the call's tags.
+    The import is here, not at the top: hooks/stall_watch.py imports this module with no guard and must run with
+    shared_names.py missing or stale (hooks/test_stall_watch_stop.py N4a, N4b); without it no brief line is read."""
+    try:
+        from shared_names import REPO_TAG, STEP_TAG, lane_brief_step, lane_source_repo, lane_tags
+    except ImportError:
+        return None
+    step = lane_brief_step(call_input) if isinstance(call_input, dict) else ""
+    if not step:
+        return None
+    tags = [str(t) for t in lane_tags(call_input)]
+    if not any(t.startswith(STEP_TAG) for t in tags):
+        tags.append(STEP_TAG + step)
+    repo = lane_source_repo(call_input)
+    if repo and not any(t.startswith(REPO_TAG) for t in tags):
+        tags.append(REPO_TAG + repo)
+    return tags
+
+
 def created_sessions(transcript):
     """{session id: tags} of the sessions the create_session calls of a transcript started, minus each one an
     archive_session call names after its create (an unarchive_session call after that restores it). A create whose
-    result names no session started none. Cost: one read of the transcript; no file written, no process."""
+    result names no session started none. A create with a brief line holds the tags of _brief_start_tags, so a start
+    with no tags is known by its step and repo. Cost: one read of the transcript; no file written, no process."""
     made = {}
     _scan(transcript, None, True, made)
     return made
 
 
 def _scan(transcript, own_id, created, made=None):
-    """(tags, tagged_after, parent, ccr): the one pass over the transcript behind both readers. With a `made` dict,
+    """(tags, tagged_after, parent, record): the one pass over the transcript behind both readers. With a `made` dict,
     it also fills it with the sessions the create results name (created_sessions)."""
     uses, newest, parent, tagged_after, newest_ccr = set(), None, None, False, None
+    newest_desktop = None
     creates = {}  # tool_use id -> (tags, parent) a create_session call set
+    briefed = {}  # tool_use id -> the made session's tags, for a create_session call with a brief line (_brief_start_tags)
     archived = {}  # session id -> tags of a created session an archive_session call named, for an unarchive
     with open(transcript, encoding="utf-8") as handle:
         for line in handle:
@@ -162,6 +231,9 @@ def _scan(transcript, own_id, created, made=None):
                     uses.add(block.get("id"))
                 elif created and block.get("type") == "tool_use" and str(block.get("name", "")).endswith("create_session"):
                     given = block.get("input", {}).get("tags") if isinstance(block.get("input"), dict) else None
+                    brief_tags = _brief_start_tags(block.get("input"))
+                    if brief_tags is not None:
+                        briefed[block.get("id")] = brief_tags
                     if isinstance(given, list):
                         named = block["input"].get("parent_session_id")
                         creates[block.get("id")] = ([str(t) for t in given], named if isinstance(named, str) and named else None)
@@ -179,85 +251,116 @@ def _scan(transcript, own_id, created, made=None):
                     ids = (block.get("input") or {}).get("session_ids") if isinstance(block.get("input"), dict) else None
                     if not isinstance(ids, list) or own_id in ids:
                         tagged_after = True
-                elif block.get("type") == "tool_result" and (block.get("tool_use_id") in uses or block.get("tool_use_id") in creates):
+                elif block.get("type") == "tool_result" and (block.get("tool_use_id") in uses or block.get("tool_use_id") in creates
+                                                                     or block.get("tool_use_id") in briefed):
                     body = block.get("content")
                     if isinstance(body, list):
                         body = "".join(b.get("text", "") for b in body if isinstance(b, dict))
-                    if block.get("tool_use_id") in creates:
+                    if block.get("tool_use_id") in creates or block.get("tool_use_id") in briefed:
                         made_id = _created_session_id(body, block.get("is_error") is True)
                         if made is not None and made_id:
-                            made[made_id] = creates[block.get("tool_use_id")][0]
-                        if made_id == own_id:
+                            made[made_id] = briefed.get(block.get("tool_use_id")) or creates[block.get("tool_use_id")][0]
+                        if made_id == own_id and block.get("tool_use_id") in creates:
                             (newest, parent), tagged_after, newest_ccr = creates[block.get("tool_use_id")], False, None
                         continue
                     if not isinstance(body, str):
                         continue
                     try:
-                        ccr = _record_json(body)["ccr"]
+                        record = _record_json(body)
+                        if own_id and isinstance(record, dict) and "ccr" not in record and record.get("sessionId") == own_id:
+                            newest_desktop = record
+                            continue
+                        ccr = record["ccr"]
                         if ccr["id"] == own_id and isinstance(ccr["tags"], list):
                             newest, tagged_after, newest_ccr = ccr["tags"], False, ccr
                             found = ccr.get("parent_session_id")
                             parent = found if isinstance(found, str) and found else None
                     except (ValueError, KeyError, TypeError):
                         continue
-    return newest, tagged_after, parent, newest_ccr
+    return newest, tagged_after, parent, newest_ccr if newest_ccr is not None else newest_desktop
 
 
-# ---- The session roster (decision brief-ids-in-roster). The roadmap record's Standing sessions section holds one bullet
-# per standing session. The ids a transcript shows from the sessions tools are the second source: a lane has no row, but
-# the session that started or listed it saw its id.
-ROSTER_REF = "refs/remotes/origin/roadmap"  # the record branch as the checkout last fetched it; never fetched here
-ROSTER_PATH = "CLAUDE.md"
-_ROSTER_HEADING = re.compile(r"##\s+Standing sessions\b")
-_ROSTER_END = re.compile(r"#{1,2}\s")  # the next section; a ### line inside the roster stays inside it
+# ---- The session roster (decision brief-ids-in-roster). Each hat lease on origin (decision lease) that is live is one row: the
+# session that holds the hat, and the id a send names. The ids a transcript shows from the sessions tools are the second source:
+# a lane has no row, but the session that started or listed it saw its id.
+LEASE_TRACKING = "refs/remotes/origin/lease/"  # the hat lease refs as the checkout last fetched them (hooks/session_start.sh); never fetched here
+LEASE_ROLE_WORDS = (("coordinator", "Coordinator"), ("triage", "Triage"), ("consultant", "Consultant"),
+                    ("batch-runner", "Batch runner"))  # the hats in the order the roster prints them, with the role word of each
 _ROSTER_ID = re.compile(r"(?<![A-Za-z0-9_])(?:session_[0-9][A-Za-z0-9]*|" + _LOCAL_ID + ")")
-_ROSTER_ROLE = re.compile(r"[^:(]+")
-_ROSTER_TITLE = re.compile(r'"([^"]+)"')
 
 
-def roster_record(where):
-    """The text of CLAUDE.md on the roadmap ref of the checkout `where`, else None (no ref, no file, no git, no
-    folder). One local git read, never a fetch."""
+def record_send_id(fields):
+    """The id a send names for the lease record whose fields are `fields`: its `local:` line when that fully matches the local id
+    shape, else its `holder:` line when that is a `session_<digit>...` id, else "" (the holder is a bare local uuid that no send
+    can name). The one reader of a lease record's send id: the roster rows and the guards that find a session by its lease."""
+    local, holder = fields.get("local", ""), fields.get("holder", "")
+    if re.fullmatch(_LOCAL_ID, local):
+        return local
+    if _ROSTER_ID.fullmatch(holder) and holder.startswith("session_"):
+        return holder
+    return ""
+
+
+def _lease_rows(where, hats=None):
+    """[(hat, role, title, id)] for each hat of `hats` (default every hat) whose lease ref in the checkout `where` holds a
+    live lease, in hat order. The id is the record's `local:` line when it fully matches the local id shape, else the
+    `holder:` line when that is a `session_<digit>...` id, else "" (the holder is a bare local uuid that no send can name). A
+    released record, a record that names an act's pid or child (an act's lease is no standing session), a hat with no ref, and a
+    record that cannot be judged (lease.Unknown) give no row. title is the `roster:` line, "" when the record has none.
+    None when the refs cannot be read (no folder, git did not start or failed), so a caller can tell that from no live lease.
+    Cost: one `git for-each-ref` start, local; no network, no file written."""
+    import lease
     if not isinstance(where, str) or not where or not os.path.isdir(where):
         return None
+    named = [(hat, role) for hat, role in LEASE_ROLE_WORDS if hats is None or hat in hats]
+    if not named:
+        return []
     from git_reads import _git
-    shown = _git(where, "cat-file", "blob", ROSTER_REF + ":" + ROSTER_PATH)
-    return shown.stdout if shown is not None and shown.returncode == 0 else None
-
-
-def roster_rows(text):
-    """[(role, title, id)] for each bullet of the Standing sessions section of `text` that holds a session id, in
-    order. A bullet may wrap onto indented lines. The id is the first one in the bullet; a bullet with none, such as the
-    template's `<session id>` placeholder, is no row. The title is "" when the bullet quotes none."""
-    bullets, current, inside = [], None, False
-    for line in text.splitlines():
-        if _ROSTER_HEADING.match(line):
-            inside = True
-            continue
-        if not inside:
-            continue
-        if _ROSTER_END.match(line):
-            break
-        if line.startswith("- "):
-            if current is not None:
-                bullets.append(current)
-            current = line[2:].strip()
-        elif current is not None and line[:1] in (" ", "\t") and line.strip():
-            current += " " + line.strip()
-        elif current is not None:
-            bullets.append(current)
-            current = None
-    if current is not None:
-        bullets.append(current)
+    shown = _git(where, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(contents)%00",
+                 *[LEASE_TRACKING + hat for hat, _role in named])
+    if shown is None or shown.returncode != 0:
+        return None
+    parts = shown.stdout.split("\x00")
+    records = {}
+    for at in range(0, len(parts) - 2, 3):
+        records[parts[at].strip()[len(LEASE_TRACKING):]] = (parts[at + 1], parts[at + 2])
     rows = []
-    for bullet in bullets:
-        found = _ROSTER_ID.search(bullet)
-        if not found:
+    for hat, role in named:
+        if hat not in records:
             continue
-        role = _ROSTER_ROLE.match(bullet)
-        title = _ROSTER_TITLE.search(bullet)
-        rows.append((role.group(0).strip() if role else "", title.group(1) if title else "", found.group(0)))
+        sha, message = records[hat]
+        record = lease._parse(sha, message)
+        if "pid" in record.fields or "child" in record.fields:
+            continue
+        try:
+            if not lease.live(record, hat):
+                continue
+        except lease.Unknown:
+            continue
+        rows.append((hat, role, record.fields.get("roster", ""), record_send_id(record.fields)))
     return rows
+
+
+def lease_rows_read(where):
+    """lease_roster_rows, but None when the lease refs of the checkout `where` cannot be read, so a caller can tell an
+    unreadable roster from one with no live lease."""
+    found = _lease_rows(where)
+    return None if found is None else [(role, title, sid) for _hat, role, title, sid in found]
+
+
+def lease_roster_rows(where):
+    """[(role, title, id)] for each hat with a live lease in the checkout `where`, in hat order (coordinator, triage,
+    consultant, batch-runner). id is "" when the lease records no id a send can name. [] when none is live or the refs cannot
+    be read. One local git read (_lease_rows)."""
+    return lease_rows_read(where) or []
+
+
+def lease_send_id(where, hat):
+    """The send id (`local_<uuid>` from the lease's `local:` line, else a `session_<digit>...` holder) of the live lease on
+    `hat` in the checkout `where`, else None: no ref, a released or unreadable lease, or no usable id. One local git read."""
+    for _hat, _role, _title, sid in _lease_rows(where, (hat,)) or ():
+        return sid or None
+    return None
 
 
 def _listed_rows(parsed):
@@ -388,23 +491,31 @@ def sessions_seen(transcript):
 
 def roster_session_lines(where, printed="", share=1):
     """The lines SessionStart prints for the roster of the checkout `where`, a list of strings. Rows come from
-    roster_rows; the source and the status words say the roster is the record's, not live.
+    lease_roster_rows; the source and the status words say the roster is the lease records', not live. A hat whose lease
+    records no usable id prints its role and says the id is not recorded.
     Rows are the part that grows. Plain stdout has one cap for the whole start (the stdout row of hooks/limits.json), so
     hook_text.fit cuts them to the room PRINTED leaves, one SHARE of it: the header and status lines stay, then the first
     rows, then a last line naming list_sessions. The status line comes before the rows so the cut cannot lose it.
     Without hook_text the lines print whole."""
     from git_reads import github_repo
-    text = roster_record(where)
-    rows = roster_rows(text) if text is not None else []
+    rows = lease_roster_rows(where)
     if not rows:
-        return ["roster: no roster record with standing session rows on the roadmap ref (read from CLAUDE.md, "
-                "Standing sessions); ask the coordinator or run list_sessions for the ids, and never type an id by hand."]
+        return ["roster: no live hat lease on origin (read from refs/remotes/origin/lease/<hat>); a standing session takes "
+                "its hat lease with `lease take <hat>` to appear here; run list_sessions for the ids, and never type an "
+                "id by hand."]
     repo = github_repo(where) or "unknown repo"
-    head = ["standing sessions of %s, from the Standing sessions section of CLAUDE.md on the roadmap ref:" % repo,
-            "Status is from the record, not live: run list_sessions for live status (tag cs-repo:%s). A brief names "
+    head = ["standing sessions of %s, from the live hat leases on origin (refs/heads/lease/<hat>):" % repo,
+            "Status is from the lease records, not live: run list_sessions for live status (tag cs-repo:%s). A brief names "
             "a role or a slug, never an id typed by hand; send_message takes the id from a row below or from "
-            "your own list_sessions read." % repo]
-    lines = ["  %s%s, %s, repo %s" % (role, ' "%s"' % title if title else "", sid, repo) for role, title, sid in rows]
+            "your own list_sessions read. A standing session takes its hat lease with `lease take <hat>` to appear here." % repo]
+    lines = []
+    for role, title, sid in rows:
+        named = "%s%s" % (role, ' "%s"' % title if title else "")
+        if sid:
+            lines.append("  %s, %s, repo %s" % (named, sid, repo))
+        else:
+            lines.append("  %s: lease held, id not recorded: the holder gives back and takes once to show its id, repo %s"
+                         % (named, repo))
     try:
         import hook_text
         # print() ends the block with a newline, which counts as printed too.
@@ -412,59 +523,6 @@ def roster_session_lines(where, printed="", share=1):
                              "stdout", printed=printed + "\n", share=share).split("\n")
     except Exception:  # a cut that cannot run must not hide the roster
         return head + lines
-
-
-# The roster rows whose session holds the standing merge role (decision session-tiers): the coordinator, triage and the
-# consultant. A batch runner or the arbiter row holds none. The match is the row's whole role word, case-insensitive.
-STANDING_ROSTER_ROLES = frozenset({"coordinator", "triage", "consultant"})
-STANDING_MERGE_ROLE = "standing"  # the role word merge/merge.py (STANDING_ROLE) reads from the role file
-
-
-def sync_standing_merge_role(where):
-    """Make this cloud session's merge role file agree with the roster of the checkout `where`. Returns "written",
-    "removed" or "" (nothing changed). Cloud sessions only (CLAUDE_CODE_REMOTE is "true", with a cse_ record id in
-    CLAUDE_CODE_REMOTE_SESSION_ID, read by hooks/override.py remote_session_id). The roster is the roadmap ref the checkout
-    last fetched, so a ref older than a new row gives no role until it is fetched: it fails closed. Writes
-    <config dir>/state/merge-role.json with the env value as the session, the form merge/merge.py read_merge_record compares.
-    Removes that file only when it names this session as standing and the roster, read, no longer does; any other role's
-    file (a batch runner's, a lane's) and an unreadable roster leave it alone. No network. Cost: one local git read, at
-    most one small file write or delete."""
-    if os.environ.get("CLAUDE_CODE_REMOTE") != "true":
-        return ""
-    from override import remote_session_id
-    own, raw = remote_session_id(), os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
-    text = roster_record(where)
-    if not own or not raw or text is None:
-        return ""
-    standing = any(sid == own and role.casefold() in STANDING_ROSTER_ROLES for role, _title, sid in roster_rows(text))
-    path = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"),
-                        "state", "merge-role.json")
-    if standing:
-        tmp = "%s.%d.tmp" % (path, os.getpid())  # replace, so a reader never sees half a file
-        try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(tmp, "w", encoding="utf-8") as handle:
-                json.dump({"session": raw, "role": STANDING_MERGE_ROLE}, handle)
-            os.replace(tmp, path)
-        except OSError:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-            return ""
-        return "written"
-    try:
-        with open(path, encoding="utf-8") as handle:
-            data = json.load(handle)
-    except (OSError, ValueError):
-        return ""
-    if isinstance(data, dict) and data.get("session") == raw and data.get("role") == STANDING_MERGE_ROLE:
-        try:
-            os.remove(path)
-        except OSError:
-            return ""
-        return "removed"
-    return ""
 
 
 if __name__ == "__main__":
@@ -477,11 +535,5 @@ if __name__ == "__main__":
                 print("\n".join(roster_session_lines(sys.argv[2], seen, int(sys.argv[3]))))
             else:
                 print("\n".join(roster_session_lines(sys.argv[2])))
-        except Exception:
-            pass
-    # `own_session.py merge-role <checkout>`: the SessionStart standing merge role write. Prints nothing; silent on any failure.
-    elif len(sys.argv) == 3 and sys.argv[1] == "merge-role":
-        try:
-            sync_standing_merge_role(sys.argv[2])
         except Exception:
             pass

@@ -84,8 +84,9 @@ def tearDownModule():
 
 
 def mentions(text, pid):
-    """True when `text` holds `pid` as a whole number, so pid 12 does not match 123."""
-    return re.search(r"(?<!\d)%d(?!\d)" % pid, text) is not None
+    """True when `text` names `pid` as `pid N`, the form status and the refusals print. A bare number does not count: a
+    UDID holds digit runs such as 4000, so a pid of 4000 must not match a device's UDID."""
+    return re.search(r"(?<!\w)pid %d(?!\d)" % pid, text) is not None
 
 
 def grant(r):
@@ -212,6 +213,12 @@ class LeaseCase(unittest.TestCase):
         lines = [line for line in r.stderr.splitlines() if line.strip()]
         self.assertEqual(len(lines), 1, "the refusal of a %s take is not one stderr line" % device)
         self.assertIn(needle, lines[0], "the refusal of a %s take does not name the load" % device)
+
+    def set_start(self, pid, text="Mon Dec 14 00:00:00 2026"):
+        """The start time the ps shim gives pid. A pid with one reads as alive with that start, so a case picks the pid
+        and starts no process for it."""
+        with open(os.path.join(self.ps_dir, str(pid)), "w") as f:
+            f.write(text + "\n")
 
     def spawn(self):
         """A live holder: a child process that stays alive until the case ends."""
@@ -396,8 +403,7 @@ class Queue(LeaseCase):
         holder = self.spawn()
         self.assertEqual(grant(self.take("duo", holder.pid)), (0, "1"), "the first duo take is not granted slot 1")
         # The pid now names another process: its start time differs from the one recorded for the holder.
-        with open(os.path.join(self.ps_dir, str(holder.pid)), "w") as f:
-            f.write("Thu Jan  1 00:00:00 1970\n")
+        self.set_start(holder.pid, "Thu Jan  1 00:00:00 1970")
         later = self.spawn()
         self.assertEqual(grant(self.take("duo", later.pid)), (0, "1"),
                          "a reused pid still holds slot 1: its start time differs from the recorded one")
@@ -607,17 +613,27 @@ class Usage(LeaseCase):
 
 class Status(LeaseCase):
     def test_status_lists_each_lease_and_waiter_on_its_own_line_with_the_load(self):
+        # The pids are the case's own: the ps shim reports each alive. 4000 is a digit run of the fleet's UDIDs, so a
+        # bare-number match would find the waiter on the duo and pro lease lines too.
+        duo, pro, head = 77777, 12345, 4000
+        for pid in (duo, pro, head):
+            self.set_start(pid)
         self.set_load("1.23", "4.56", "7.89")
-        holder, head = self.spawn(), self.spawn()
-        self.assertEqual(grant(self.take("duo", holder.pid)), (0, "1"), "the first duo take is not granted slot 1")
-        self.queue_waiter("pro", head.pid)
+        self.assertEqual(grant(self.take("duo", duo)), (0, "1"), "the duo take is not granted slot 1")
+        self.assertEqual(grant(self.take("pro", pro)), (0, "pro"), "the pro holder take is not granted pro")
+        # The pro slot is held, so the head take waits: a real waiter, not a second lease.
+        self.queue_waiter("pro", head)
         r = self.status()
         self.assertEqual(r.returncode, 0, "status exits non-zero")
         lines = r.stdout.splitlines()
-        self.assertEqual(sum(mentions(line, holder.pid) for line in lines), 1,
-                         "the lease is not on exactly one status line")
-        self.assertEqual(sum(mentions(line, head.pid) for line in lines), 1,
+        self.assertEqual(sum(mentions(line, duo) for line in lines), 1,
+                         "the duo lease is not on exactly one status line")
+        self.assertEqual(sum(mentions(line, pro) for line in lines), 1,
+                         "the pro lease is not on exactly one status line")
+        self.assertEqual(sum(mentions(line, head) for line in lines), 1,
                          "the waiter is not on exactly one status line")
+        self.assertTrue(any(line.startswith("waiter pid %d " % head) for line in lines),
+                        "the queued pro take is not a waiter line: it is on the status as a lease")
         self.assertIn("4.56", r.stdout, "status does not show the 5-minute load")
 
 

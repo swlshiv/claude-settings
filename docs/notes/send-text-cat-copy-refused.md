@@ -1,0 +1,1 @@
+- send-text-cat-copy-refused: `cat src > f` and `... | tee f` then `mail send --body-file f` are marked unreadable, though the reader could read the source. The relay-grant-words rule refuses the send, and the way round is to write the file in an earlier call. Anchor: `_written_text` in hooks/send_text.py. Seen: 2026-12-20 x1

@@ -1,0 +1,1 @@
+- combine-rare-no-reminder: Combining pull requests is rare (18 of 110 merges in the week of Nov 9; 0 of 156 in the week of Dec 7), and nothing reminds a session to combine. Seen: 2026-12-12 x1

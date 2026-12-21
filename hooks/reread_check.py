@@ -15,7 +15,8 @@ Modes:
   handoff exists, refuses once per turn and names the handoff path. With that flag cleared
   and the audit flag still set, it refuses once per turn and names the Audit: remedy. With the audit
   flag cleared and the rewrite flag set, it runs the rewrite check: the rewritten handoff must still hold
-  the ids it held at PreCompact, the audit's MISSING items and each running job or agent.
+  the ids it held at PreCompact, the audit's MISSING items, each running job or agent, and each pull request the
+  session opened that GitHub does not show merged or closed.
 
 Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per session,
 <config dir>/state/handoff/<session_id>.reread, .audit, .rewrite and .gone. Three modes, JSON on stdin:
@@ -39,13 +40,18 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per 
       audit_clear does); the guard's main() calls it when judge() returns, or when a later rule crashes after the spawn
       was marked. audit_held(payload) is the hold: while the flag reads `sent` it reads the transcript once and either
       opens (audit_clear drops the flag and sets the rewrite flag, <sid>.rewrite), re-owes a denied spawn, or holds the
-      call until the agent's report, its own end notice or AUDIT_HOLD_CAP_SECONDS. A Stop while it holds prints nothing.
+      call until the agent's report or its `completed` notice. It pauses (the flag reads `paused`) when the agent is silent
+      for AUDIT_SILENCE_SECONDS, a TaskStop of it is in the transcript, its notice ends failed, killed or stopped with no
+      report, the transcript cannot be read, or the flag refuses a write. A later `Audit:` spawn undoes no stop and no
+      such end. No path ends a pause: the owner's override lifts
+      one refusal and the flag stays `paused`. A Stop while it holds prints nothing; while paused it prints a systemMessage.
   --stop (Stop), with the audit flag cleared and the rewrite flag set: judges the rewritten handoff (rewrite_check).
       Required: each `#N`, `fb-`, `step:` and `lane:` id the handoff held at PreCompact (the baseline in the state file),
       each token the audit's MISSING list names, and each job or agent that still runs (stall_watch.scan_jobs). A token
       the audit's DONE or STALE list names may go, and so may a `#N` or `fb-` id the guard proved done at the write
       (<sid>.gone: gather_proofs; REST shows the PR merged or closed, the owner-feedback inbox marks the id closed). It stays quiet while the audit agent
-      itself still runs. A passing check, or a baseline that is unreadable, clears the rewrite flag. It makes no REST call.
+      itself still runs. A passing check, or a baseline that is unreadable, clears the rewrite flag. Its one REST read is
+      of each opened pull request the handoff does not name (open_opened).
   --stop (Stop)  with the flag set and the handoff file present, prints
       {"decision": "block", "reason": ...} naming the handoff path. Exits quietly on
       stop_hook_active, so it cannot loop. The flag stays set until the handoff is read,
@@ -63,7 +69,7 @@ import re
 import shlex
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 try:
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -289,20 +295,42 @@ def unread_handoff(payload):
 
 
 # The audit flag's text once an Audit: spawn passed: the audit agent may still run (decision precompact-handoff, item 16).
-# Any other text, `1` as PostCompact writes it, is an owed audit.
+# Any other text, `1` as PostCompact writes it, is an owed audit. A paused hold is ph.AUDIT_PAUSED (item 21).
 AUDIT_SENT = "sent"
-# How long a sent audit may hold the session with no report and no end notice, in seconds. Basis: one measured run of
-# 6 min 45 s (decision precompact-handoff, item 16). Reset it from more runs.
-AUDIT_HOLD_CAP_SECONDS = 1200
+# How long the audit agent may write nothing before the hold pauses, in seconds. The owner ruled on Dec 9, 2026 that
+# ten minutes of silence pauses the hold (decision precompact-handoff, item 21). None, on a copy that cannot read the
+# row, is silent at once: the hold fails closed.
+try:
+    import limits  # the one home of the fixed limits (hooks/limits.json)
+    AUDIT_SILENCE_SECONDS = limits.limit("audit-silence-seconds")
+except Exception as e:
+    AUDIT_SILENCE_SECONDS = None
+    sys.stderr.write("reread_check: cannot read the audit silence window from limits: %s\n" % e)
+AUDIT_PAUSED_NOTICE = (
+    "The handoff audit is paused: its agent was silent, stopped or lost, and no release by time follows. The session "
+    "stays stopped until the owner acts. `override compaction-audit`, typed by the owner, lifts one refusal; the audit "
+    "stays paused. "
+    "(decision precompact-handoff, item 21)")
 
 
 def audit_flag_state(sid):
-    """"" with no audit flag, AUDIT_SENT when the flag reads `sent`, else "owed". Never raises."""
+    """"" with no audit flag, AUDIT_SENT when the flag reads `sent`, ph.AUDIT_PAUSED when it reads `paused`, else "owed".
+    Never raises."""
     try:
         with open(ph.audit_flag_path(sid), "r", encoding="utf-8") as f:
-            return AUDIT_SENT if f.read().strip() == AUDIT_SENT else "owed"
+            text = f.read().strip()
+        return text if text in (AUDIT_SENT, ph.AUDIT_PAUSED) else "owed"
     except Exception:
         return ""
+
+
+def audit_pause(sid):
+    """Write `paused` into the audit flag: the hold stops the session. Never raises."""
+    try:
+        with open(ph.audit_flag_path(sid), "w", encoding="utf-8") as f:
+            f.write(ph.AUDIT_PAUSED)
+    except Exception:
+        pass
 
 
 def audit_pending(payload):
@@ -316,6 +344,8 @@ def audit_pending(payload):
         sid = payload.get("session_id")
         if not sid or not isinstance(sid, str) or not os.path.isfile(ph.audit_flag_path(sid)):
             return ""
+        if audit_flag_state(sid) == ph.AUDIT_PAUSED:
+            return ""   # a paused audit is the hold's too
         if os.path.isfile(ph.reread_flag_path(sid)) or audit_flag_state(sid) == AUDIT_SENT:
             return ""   # a sent audit is the hold's to judge (audit_held), not an owed one
         return ph.handoff_path(sid)
@@ -376,40 +406,83 @@ def audit_mark_sent(payload):
         pass
 
 
+def audit_silent(payload, spawned, agent):
+    """True when the audit agent has written nothing for AUDIT_SILENCE_SECONDS: the clock (local_time.clock, which
+    LOCAL_TIME_NOW replaces in tests) against the later of the spawn time and the agent's own transcript mtime
+    (stall_watch.agent_transcripts; a foreground spawn or a missing file has the spawn time alone). A time that cannot
+    be read at all is silent: the hold fails closed."""
+    import local_time
+    last = spawned
+    if agent:
+        stall = importlib.import_module("stall_watch")   # by name, as _scan_audit does: the guard never runs it
+        for path in stall.agent_transcripts(payload.get("transcript_path"), agent, None):
+            try:
+                at = datetime.fromtimestamp(os.stat(path).st_mtime, timezone.utc)
+            except (OSError, ValueError, OverflowError):
+                continue
+            last = at if last is None else max(last, at)
+            break
+    return (AUDIT_SILENCE_SECONDS is None or last is None
+            or (local_time.clock() - last).total_seconds() >= AUDIT_SILENCE_SECONDS)
+
+
 def audit_held(payload):
-    """(state, handoff path, opens at) for the main session's call while its audit flag reads `sent`. It reads the
-    transcript once (audit_state) and acts on the outcome:
-      reported or gone (a reply, the agent's own end notice, a spawn older than AUDIT_HOLD_CAP_SECONDS, an unreadable
-        transcript, or no spawn after the last compact_boundary): audit_clear, and ("", "", None);
+    """(state, handoff path, audit agent id) for the main session's call while its audit flag reads `sent` or `paused`.
+    A paused flag reads no transcript. A sent one that is gone at the read-write open (a parallel check cleared it) gives
+    ("", "", None) and writes nothing. Else it reads the transcript once (audit_state) and acts on the outcome:
+      reported or gone (a reply, the agent's `completed` notice, or no spawn after the last compact_boundary):
+        audit_clear, and ("", "", None);
       denied (the spawn's own result is an error): the flag is written back as owed, and ("owed", path, None);
-      running: ("held", path, the spawn time plus the cap). `opens at` is a timezone-aware datetime.
+      running: ("held", path, agent) while the agent has written within AUDIT_SILENCE_SECONDS (audit_silent), else the
+        flag is written `paused` and the state is ("paused", path, agent);
+      lost (stopped, or ended with no report), unreadable transcript, a `sent` flag that refuses a write (a pause could
+        not be recorded, so it is read as paused), or any failure here: paused (decision precompact-handoff, item 21).
+      The hold has no release by time: only a report or a `completed` notice ends a running one. Nothing ends a paused
+      one: an owner override lifts one refusal.
     An agent's call, a bad payload and any other flag text give ("", "", None) before any transcript open. Never raises."""
     none = ("", "", None)
+    sid = None
     try:
         if ph is None or not isinstance(payload, dict) or payload.get("agent_id"):
             return none
         sid = payload.get("session_id")
-        if not sid or not isinstance(sid, str) or audit_flag_state(sid) != AUDIT_SENT:
+        state = audit_flag_state(sid) if sid and isinstance(sid, str) else ""
+        if state == ph.AUDIT_PAUSED:
+            return ("paused", ph.handoff_path(sid), None)
+        if state != AUDIT_SENT:
             return none
+        try:
+            with open(ph.audit_flag_path(sid), "r+b"):
+                pass   # raises on a flag that refuses a write: audit_pause could not record a pause there, so fail closed
+        except FileNotFoundError:
+            return none   # a parallel check cleared the flag, so there is no hold: a pause write would recreate it
         path = payload.get("transcript_path")
-        outcome, spawned = audit_state(path) if isinstance(path, str) and path else ("gone", None)
+        outcome, spawned, agent = audit_state(path) if isinstance(path, str) and path else ("unreadable", None, None)
         if outcome == "denied":
             with open(ph.audit_flag_path(sid), "w", encoding="utf-8") as f:
                 f.write("1")
             return ("owed", ph.handoff_path(sid), None)
-        if outcome == "running" and spawned is not None:
-            import local_time   # the hook's own clock: LOCAL_TIME_NOW replaces it in tests
-            opens = spawned + timedelta(seconds=AUDIT_HOLD_CAP_SECONDS)
-            if local_time.clock() < opens:
-                return ("held", ph.handoff_path(sid), opens)
+        if outcome == "running" and not audit_silent(payload, spawned, agent):
+            return ("held", ph.handoff_path(sid), agent)
+        if outcome in ("running", "lost", "unreadable"):
+            audit_pause(sid)
+            return ("paused", ph.handoff_path(sid), agent)
         audit_clear(payload)
         return none
     except Exception:
-        try:
-            audit_clear(payload)   # a hold that cannot be read opens: it must never lock the session
-        except Exception:
-            pass
+        if isinstance(sid, str) and sid:
+            audit_pause(sid)   # a hold that cannot be read stops the session: it must never release itself
+            return ("paused", ph.handoff_path(sid), None)
         return none
+
+
+def audit_agent(payload):
+    """The background audit agent's id, read from the session transcript, else None. One transcript read. Never raises."""
+    try:
+        path = payload.get("transcript_path")
+        return audit_state(path)[2] if isinstance(path, str) and path else None
+    except Exception:
+        return None
 
 
 def _esc(text):
@@ -496,25 +569,62 @@ def _item_tokens(heading, line):
     return tokens[:1] if heading == "MISSING" else tokens
 
 
-def parse_audit(text):
-    """{heading: [backticked tokens]} for the audit's reply: a line that is a MISSING, STALE or DONE heading (see
-    _HEADING) starts a list, and each token in backticks after it, on the heading line or the lines below, joins that
-    list (a MISSING line adds its first token only). None when the text has no heading."""
-    lists, cur = {}, None
+def _walk(text):
+    """(heading, line, tokens) for each heading line and each line under one, in the audit's reply `text`."""
+    cur = None
     for line in text.splitlines():
         found = _HEADING.match(line)
         if found:
             cur = found.group(1).upper()
-            lists.setdefault(cur, [])
-            lists[cur] += _item_tokens(cur, found.group("inline") or "")
+            yield cur, line, _item_tokens(cur, found.group("inline") or "")
         elif cur:
-            lists[cur] += _item_tokens(cur, line)
+            yield cur, line, _item_tokens(cur, line)
+
+
+def parse_audit(text):
+    """{heading: [backticked tokens]} for the audit's reply: a line that is a MISSING, STALE or DONE heading (see
+    _HEADING) starts a list, and each token in backticks after it, on the heading line or the lines below, joins that
+    list (a MISSING line adds its first token only). None when the text has no heading."""
+    lists = {}
+    for heading, _line, tokens in _walk(text):
+        lists.setdefault(heading, []).extend(tokens)
     return lists or None
+
+
+# A word that shows the work ended, and the same word after a negation in its clause, such as `never landed`.
+_LANDING = r"\b(?:merged|landed|closed|answered|withdr[ae]wn?)\b"
+_LANDING_WORDS = re.compile(_LANDING, re.IGNORECASE)
+_NOT_LANDED = re.compile(r"(?:\b(?:never|not|no|nothing|nor|without)\b|n't\b)[^,.;:()]*?" + _LANDING, re.IGNORECASE)
+
+
+_LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)])\s")
+_PR_NAMED = re.compile(r"(?:#|\bPR\s*#?|\bpull request\s*#?|/pull/)(\d+)", re.IGNORECASE)
+
+
+def _names_other_pr(line, token):
+    """True when `line` names a PR number that `token` does not. A backticked token with a landing word right after it is
+    its own claim, not a number this line's landing names."""
+    rest = re.sub(r"`[^`]*`(?=\s+%s)" % _LANDING, " ", line, flags=re.IGNORECASE)
+    return bool(set(_PR_NAMED.findall(rest)) - set(_PR_NAMED.findall(token)))
+
+
+def done_landed(text):
+    """The first token of each of the reply's DONE list items that says in words, outside its backticks, that the work
+    landed, and names no PR number but the token's own. A prose line, a heading line, a STALE line, a PR number alone, a
+    negated landing word and a later token on the line count for nothing. Only such a token frees a line that quotes the
+    owner (quote_freed)."""
+    out = set()
+    for heading, line, tokens in _walk(text):
+        if heading == "DONE" and tokens and _LIST_ITEM.match(line) and not _names_other_pr(line, tokens[0]):
+            rest = fold(re.sub(r"`[^`]*`", " ", line))
+            if _LANDING_WORDS.search(rest) and not _NOT_LANDED.search(rest):
+                out.update(tokens[:1])
+    return out
 
 
 def _new_scan(tu=None, spawned=None):
     return {"tu": tu, "agent": None, "texts": [], "spawned": spawned, "error": False, "answered": False,
-            "noticed": False}
+            "noticed": False, "lost": False, "agents": set(), "stops": set(), "stopped": False}
 
 
 def _parse_time(value):
@@ -526,22 +636,47 @@ def _parse_time(value):
         return None
 
 
-def _scan_audit(transcript, by_path):
+def last_compaction(transcript):
+    """The time of the last compact_boundary record in `transcript`, None when there is none or it cannot be read.
+    Reads only the lines that name the record type. Never raises."""
+    found = None
+    try:
+        with open(transcript, "r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if "compact_boundary" not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(rec, dict) and rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
+                    found = _parse_time(rec.get("timestamp"))
+    except (OSError, TypeError):
+        return None
+    return found
+
+
+def _scan_audit(transcript, by_path, start=0):
     """One pass over `transcript`: the facts about the session's newest audit spawn after the last compact_boundary.
-    {tu, agent, texts, spawned, error, answered, noticed}: the spawn's tool_use id, the background agent's id (None
-    for a foreground spawn), the reply texts, the spawn record's time, whether its own result is an error, whether a
-    result arrived, and whether the agent's own terminal notice arrived (stall_watch.closed_by_notice, loaded by name
-    only once a line names the agent). `by_path` keeps audit_spawn's path test; off, the marker alone finds the spawn.
-    None when the transcript cannot be read. Never raises."""
+    {tu, agent, texts, spawned, error, answered, noticed, lost, agents, stops, stopped}: the spawn's tool_use id, the
+    background agent's id (None for a foreground spawn), the reply texts, the spawn record's time, whether its own
+    result is an error, whether a result arrived, and whether the agent's own first terminal notice reads `completed`
+    (noticed) or not (lost; stall_watch.closed_by_notice). The last three span every audit spawn since that boundary, so
+    a later spawn erases none: the background agent ids, the session's TaskStop call ids, and `stopped`, true once a
+    TaskStop stopped one of those agents (stall_watch.stopped_ids) or a spawn that a later one replaced had ended lost
+    with no reply. stall_watch is loaded by name, only once a line names an agent.
+    `by_path` keeps audit_spawn's path test; off, the marker alone finds the spawn. None when the transcript cannot be
+    read. The pass starts at byte `start`. Never raises."""
     seen = _new_scan()
     stall = None
     try:
         with open(transcript, "rb") as f:
+            f.seek(start)
             for line in f:
-                tu, agent = seen["tu"], seen["agent"]
+                tu = seen["tu"]
                 call = b"tool_use" in line and any(b'"%s"' % name.encode() in line for name in SPAWN_NAMES)
                 if not call and b"compact_boundary" not in line \
-                        and not (tu and (tu.encode() in line or (agent and agent.encode() in line))):
+                        and not (tu and (tu.encode() in line or any(a.encode() in line for a in seen["agents"]))):
                     continue
                 try:
                     rec = json.loads(line)
@@ -559,7 +694,17 @@ def _scan_audit(transcript, by_path):
                     if b.get("type") == "tool_use" and audit_spawn(
                             {"tool_name": b.get("name"), "tool_input": b.get("input"),
                              "transcript_path": transcript if by_path else None}, SPAWN_NAMES):
+                        earlier = seen
                         seen = _new_scan(b.get("id"), _parse_time(rec.get("timestamp")))
+                        seen["agents"], seen["stops"] = earlier["agents"], earlier["stops"]
+                        seen["stopped"] = earlier["stopped"] or (earlier["lost"] and not _parsed_reply(earlier["texts"]))
+                    elif seen["agents"] and b.get("type") == "tool_use" and b.get("name") == "TaskStop":
+                        seen["stops"].add(b.get("id"))
+                    elif b.get("type") == "tool_result" and b.get("tool_use_id") in seen["stops"]:
+                        # Only the result says the stop worked. By name, as below.
+                        stall = stall or importlib.import_module("stall_watch")
+                        if seen["agents"].intersection(stall.stopped_ids(b.get("content"))):
+                            seen["stopped"] = True
                     elif seen["tu"] and b.get("type") == "tool_result" and b.get("tool_use_id") == seen["tu"]:
                         answered = True
                         seen["answered"] = True
@@ -569,17 +714,19 @@ def _scan_audit(transcript, by_path):
                         if isinstance(result, dict) and result.get("isAsync") is True \
                                 and isinstance(result.get("agentId"), str):
                             seen["agent"] = result["agentId"]
+                            seen["agents"].add(result["agentId"])
                 agent = seen["agent"]
                 if agent and not answered and agent.encode() in line:   # the background agent's own report
                     note = rec.get("attachment")
                     text = _text(content) or (note.get("prompt") if isinstance(note, dict) else "")
                     seen["texts"].append(text)
-                    if isinstance(text, str) and text and not seen["noticed"]:
+                    if isinstance(text, str) and text and not (seen["noticed"] or seen["lost"]):
                         try:
                             # By name, not an import statement (see rewrite_check): the guard that imports this file
                             # never runs stall_watch.
                             stall = stall or importlib.import_module("stall_watch")
-                            seen["noticed"] = agent in stall.closed_by_notice(text)
+                            seen["noticed"] = agent in stall.closed_by_notice(text, ends=("completed",))
+                            seen["lost"] = not seen["noticed"] and agent in stall.closed_by_notice(text)
                         except Exception:
                             pass
         return seen
@@ -587,51 +734,96 @@ def _scan_audit(transcript, by_path):
         return None
 
 
+def _reply_text(texts):
+    """The newest of `texts` that parses as an audit reply, else ""."""
+    return next((t for t in reversed(texts) if isinstance(t, str) and parse_audit(t)), "")
+
+
 def _parsed_reply(texts):
-    return next((p for p in (parse_audit(t) for t in reversed(texts) if isinstance(t, str)) if p), None)
+    return parse_audit(_reply_text(texts))
 
 
-def audit_reply(transcript):
-    """(agent id, parsed lists) for the session's newest audit spawn in `transcript` after its last compact_boundary:
-    the agent id when that spawn launched a background agent (else None), and parse_audit of its reply, taken from the
-    spawn's own tool result or, for a background agent, from a later record that names the agent id. (None, None) when
-    the transcript holds no such spawn or its reply cannot be read. Never raises."""
-    seen = _scan_audit(transcript, True)
+def _audit_read(transcript, start=0):
+    """(agent id, reply text) for the session's newest audit spawn in `transcript` after its last compact_boundary:
+    the agent id when that spawn launched a background agent (else None), and its reply, taken from the spawn's own tool
+    result or, for a background agent, from a later record that names the agent id. (None, "") when the transcript holds
+    no such spawn or its reply cannot be read. Never raises."""
+    seen = _scan_audit(transcript, True, start)
     if not seen:
-        return None, None
-    return seen["agent"], _parsed_reply(seen["texts"])
+        return None, ""
+    return seen["agent"], _reply_text(seen["texts"])
+
+
+def audit_reply(transcript, start=0):
+    """(agent id, parsed lists) of _audit_read: parse_audit of the reply, None when there is none. `start` is the byte
+    the read begins at, so a spawn or a reply ahead of it does not count."""
+    agent, text = _audit_read(transcript, start)
+    return agent, parse_audit(text)
 
 
 def audit_state(transcript):
-    """(outcome, spawn time) for the hold, from one read of `transcript`: its newest `Audit:` spawn after the last
-    compact_boundary, found by the marker alone. Outcomes:
-      denied   the spawn's own result is an error;
-      reported the reply parses;
-      gone     the agent's own end notice arrived, a foreground spawn ended with no report, the transcript cannot be
-               read, or no spawn follows the boundary;
-      running  none of those. A background agent's launch result (`isAsync`) is not an end: only its own notice is.
-    The spawn time is a timezone-aware datetime, None when the record has no usable timestamp. Never raises."""
+    """(outcome, spawn time, agent id) for the hold, from one read of `transcript`: its newest `Audit:` spawn after the
+    last compact_boundary, found by the marker alone. Outcomes:
+      denied     the spawn's own result is an error;
+      lost       a TaskStop stopped an audit agent, whatever follows it, a later spawn too; or an end notice reads
+                 failed, killed or stopped and no reply parses, a later spawn after it too;
+      reported   the reply parses;
+      gone       the agent's `completed` notice arrived, a foreground spawn ended with no report, or no spawn follows
+                 the boundary;
+      unreadable the transcript cannot be read;
+      running    none of those. A background agent's launch result (`isAsync`) is not an end: only its own notice is.
+    The spawn time is a timezone-aware datetime, None when the record has no usable timestamp. The agent id is the
+    background agent's, None for a foreground spawn. Never raises."""
     seen = _scan_audit(transcript, False)
-    if not seen or not seen["tu"]:
-        return "gone", None
+    if not seen:
+        return "unreadable", None, None
+    if not seen["tu"]:
+        return "gone", None, None
+    if seen["stopped"]:
+        return "lost", seen["spawned"], seen["agent"]
     if seen["error"]:
-        return "denied", seen["spawned"]
+        return "denied", seen["spawned"], seen["agent"]
     if _parsed_reply(seen["texts"]):
-        return "reported", seen["spawned"]
+        return "reported", seen["spawned"], seen["agent"]
+    if seen["lost"]:
+        return "lost", seen["spawned"], seen["agent"]
     if seen["noticed"] or (seen["answered"] and not seen["agent"]):
-        return "gone", seen["spawned"]
-    return "running", seen["spawned"]
+        return "gone", seen["spawned"], seen["agent"]
+    return "running", seen["spawned"], seen["agent"]
+
+
+_FOLD = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-",
+                       "\u2011": "-", "\u2212": "-", "\u00a0": " "})
+_ID_PREFIXES = ("step:", "lane:", "plan:")
+
+
+def fold(text):
+    """`text` as two readers of it would compare it: curly quotes straight, dashes plain, and every run of white space
+    one space."""
+    return " ".join(text.translate(_FOLD).split())
+
+
+def _places(text, token):
+    """Each place where `text` holds `token` as a whole word: `#38731` does not hold `#3873`. A `step:`, `lane:` or `plan:`
+    token also ends and starts at a hyphen, so `step:foo-bar` does not hold `step:foo` and `cs-step:foo` does not hold it
+    either. Every other token reads as it always did (a hyphen beside it still holds it: `lease-brake` holds `lease`), on
+    the folded text (fold), so a quote, a dash or a line break that differs does not hide it."""
+    if token.startswith(_ID_PREFIXES):
+        lead, end = r"(?<![\w-])", r"(?![\w-])"
+    else:
+        text, token = fold(text), fold(token)
+        lead, end = "(?<!&)" if token.startswith("#") else r"(?<!\w)", r"(?!\w)"
+    return re.finditer(lead + re.escape(token) + end, text)
 
 
 def _held(text, token):
-    """True when `text` holds `token` as a whole word: `#38731` does not hold `#3873`. A `step:`, `lane:` or `plan:` token
-    also ends and starts at a hyphen, so `step:foo-bar` does not hold `step:foo` and `cs-step:foo` does not hold it either.
-    Every other token reads as it always did: a hyphen beside it still holds it (`lease-brake` holds `lease`)."""
-    if token.startswith(("step:", "lane:", "plan:")):
-        lead, end = r"(?<![\w-])", r"(?![\w-])"
-    else:
-        lead, end = "(?<!&)" if token.startswith("#") else r"(?<!\w)", r"(?!\w)"
-    return re.search(lead + re.escape(token) + end, text) is not None
+    """True when `text` holds `token` as a whole word (_places)."""
+    return any(_places(text, token))
+
+
+def _count(text, token):
+    """How many times `text` holds `token` as a whole word (_places)."""
+    return sum(1 for _ in _places(text, token))
 
 
 # The rewrite flag holds `blocked:` and a digest of the text the last Stop block judged ("1" before any).
@@ -643,8 +835,8 @@ def rewrite_state(flag):
 
 
 REWRITE_WHY = {"base": "in the handoff at compaction", "missing": "the audit lists it MISSING",
-               "live": "a job or agent that still runs"}
-REWRITE_SHOWN = 12
+               "live": "a job or agent that still runs", "quote": "a quote of the owner's words",
+               "opened": "a pull request this session opened, not shown merged or closed"}
 
 # The drop proofs the guard gathers at a rewrite write (gather_proofs). One REST read per distinct dropped `#N`, run
 # PROOF_WORKERS at a time, at most PROOF_MAX_IDS ids per write (an id past the cap is UNKNOWN and stays), all within
@@ -676,6 +868,40 @@ def baseline(sid):
         return None if base is None else (base, foreign, words)
     except Exception:
         return None
+
+
+def stored_quotes(sid):
+    """(quoted spans, handoff text) that PreCompact stored: the quoted spans of the old handoff that are the owner's whole
+    words, and that handoff. A part that cannot be read is empty, and says so on stderr."""
+    try:
+        with open(ph.state_path(sid), "r", encoding="utf-8") as f:
+            state = json.load(f)
+        text, quotes = state.get("text"), state.get("quotes", [])
+    except (OSError, ValueError, AttributeError) as e:
+        sys.stderr.write("reread_check: the stored owner quotes are unreadable, so no quote is judged: %s\n" % e)
+        return [], ""
+    spans = [q[0] for q in quotes if isinstance(q, list) and q and isinstance(q[0], str)] \
+        if isinstance(quotes, list) else []
+    if not isinstance(quotes, list) or len(spans) != len(quotes):
+        sys.stderr.write("reread_check: the stored owner quotes are unreadable in part or in whole; "
+                         "an unreadable quote is not judged\n")
+    return spans, text if isinstance(text, str) else ""
+
+
+def quote_freed(span, landed, old_text):
+    """True when the rewrite may lose `span`, a quote of the owner: a token of `landed` (done_landed) occurs once in
+    `old_text`, the handoff at compaction, and that one place is inside the quote."""
+    return any(_count(old_text, t) == 1 and _held(span, t) for t in landed)
+
+
+def newly_quoted(token, old_text, new_text):
+    """True when a double-quoted span of `new_text` that `old_text` does not hold holds `token`. A token with a double
+    quote of its own cannot sit inside a span, so it must stand whole between a new pair of quotes."""
+    if '"' in fold(token):
+        whole = '"%s"' % fold(token)
+        return whole in fold(new_text) and whole not in fold(old_text)
+    spans = importlib.import_module("handoff_extract").quoted_spans   # by name: the guard never runs it
+    return any(_held(span, token) for span in spans(new_text) - spans(old_text))
 
 
 def absent_items(base, after_text, gone=()):
@@ -713,11 +939,12 @@ def write_proofs(sid, tokens):
     os.replace(tmp, path)
 
 
-def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, budget=PROOF_BUDGET, repo=None):
+def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, budget=PROOF_BUDGET, repo=None, deadline=None):
     """{number: OPEN, CLOSED, MERGED, NOTPR or None (unknown)} from one REST read of each number, run PROOF_WORKERS at a
     time and within `budget` seconds, by swlshiv_precompaction's one PR read with a cache of its own (no state file). A
     number past `max_ids` is None. `repo` ("OWNER/NAME") names the repo to read; with none, gh fills it from GH_REPO or the
-    checkout. Never raises."""
+    checkout. `deadline` (time.monotonic) replaces `budget`, so a caller with more than one call shares one budget.
+    Never raises."""
     numbers = list(dict.fromkeys(numbers))
     out = {n: None for n in numbers}
     todo = numbers[:max_ids]
@@ -726,11 +953,11 @@ def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, budget=PROOF_BUDGET, rep
     try:
         importlib.import_module("ci_wake")   # by name, and before the threads: one import, no race
         from concurrent.futures import ThreadPoolExecutor
-        cache, now, deadline = {}, time.time(), time.monotonic() + budget
+        cache, now, until = {}, time.time(), time.monotonic() + budget if deadline is None else deadline
 
         def read(number):
             try:
-                return number, ph._goal_pr_state(number, cwd, cache, now, deadline, repo)
+                return number, ph._goal_pr_state(number, cwd, cache, now, until, repo)
             except Exception:
                 return number, None
 
@@ -839,6 +1066,49 @@ def gather_proofs(sid, after_text, cwd):
         return []
 
 
+# An owner/name pair right before a `#N`: the `#N` is that repository's.
+_REPO_BEFORE = re.compile(r"[\w.-]+/[\w.-]+$")
+
+
+def _names_opened(text, number, repo, ours):
+    """True when `text` names pull request `number` (a string) of `repo` ("OWNER/NAME" or None): by its full URL, or as
+    OWNER/NAME#N. One of this repo's (`ours`) is named by `#N` too, one with no owner/name pair right before it."""
+    stall = importlib.import_module("stall_watch")   # by name, as in rewrite_check
+    want, text = stall.repo_key(repo), fold(text)
+    if any(m.group(4) == number and (want is None or stall.repo_key("%s/%s" % m.group(2, 3)) == want)
+           for m in stall.PR_FULL_URL.finditer(text)):
+        return True
+    if want and any(stall.repo_key(m.group(1)) == want
+                    for m in re.finditer(r"(?<![\w./-])([\w.-]+/[\w.-]+)#%s(?!\w)" % number, text)):
+        return True
+    return ours and any(not _REPO_BEFORE.search(text[:m.start()].rpartition(" ")[2])
+                        for m in _places(text, "#" + number))
+
+
+def open_opened(opened, text, required, cwd):
+    """The token of each pull request of `opened` ((number, repo) pairs, stall_watch.OpenedPRs.made) that `text` does not
+    name (_names_opened) and that GitHub does not show merged or closed: `#N` for one of this repo's, OWNER/NAME#N for
+    another's. An unknown own repo makes each named repo another's, which only keeps more. A failed or unknown read keeps
+    it. One REST read per such pull request, in its own repo, and none for one `text` names or `required` already holds.
+    Every one is read, with no count cap, and all repos share one PROOF_BUDGET."""
+    if not opened:
+        return []
+    stall = importlib.import_module("stall_watch")
+    pair = ph.own_repo(cwd)
+    own = stall.repo_key("%s/%s" % pair) if pair else None
+    by_repo = {}
+    for number, repo in opened:
+        ours = stall.repo_key(repo) in (None, own)
+        token = "#" + number if ours else "%s#%s" % (repo, number)
+        if token not in required and not _names_opened(text, number, repo, ours):
+            by_repo.setdefault(repo, []).append((int(number), token))
+    found, deadline = [], time.monotonic() + PROOF_BUDGET
+    for repo, rows in by_repo.items():   # one call per repo: read_pr_states keys its answers by number alone
+        states = read_pr_states([n for n, _ in rows], cwd, max_ids=len(rows), repo=repo, deadline=deadline)
+        found += [token for n, token in rows if states.get(n) not in ("MERGED", "CLOSED")]
+    return found
+
+
 def _remove(path):
     """Delete one file; a file that is already gone, or cannot be removed, is no error here."""
     try:
@@ -850,15 +1120,19 @@ def _remove(path):
 def rewrite_check(payload):
     """Judge the rewritten handoff once the audit spawn has set the rewrite flag. Returns the Stop block's reason, or
     "" to pass. Required in the handoff: the `#N`, `fb-`, `step:`, `lane:` and `plan:` ids it held at PreCompact (the
-    state file's baseline), the tokens the audit's MISSING list names, and the jobs and agents that still run
-    (stall_watch.scan_jobs). A baseline token may go when the audit's DONE or STALE list names it, when the guard's proof
+    state file's baseline), the tokens the audit's MISSING list names, the jobs and agents that still run
+    (stall_watch.scan_jobs), each quote of the owner's words the old handoff held (stored_quotes; quote_freed says
+    when one may go), and each pull request the session opened that GitHub does not show merged or closed
+    (stall_watch.OpenedPRs, filled by the scan_jobs pass; open_opened): no audit list frees one. A quote is met only inside a double-quoted span. A MISSING token is met only inside a new double-quoted span (newly_quoted) when it
+    holds white space (the owner's words), or when the old handoff held it and it is no id (ph.kept_tokens, a running job or
+    an agent id). Any other MISSING token is met only when the rewrite holds it, and more times than the old handoff did. A baseline token may go when the audit's DONE or STALE list names it, when the guard's proof
     at the write frees it (the .gone file; judge_items is the one judge), or, for a `plan:` id, when the record branch no
     longer gives the plan. An audit reply the transcript cannot give leaves the baseline and the
     live jobs, and no token may go on the audit's word. It stays quiet while the audit agent itself runs. A state file with no usable
     baseline passes and clears the flag, with one line on stderr. A pass clears the flag and the .gone file. A block stamps the flag with
     the handoff's hash, and a Stop with stop_hook_active true on that same text passes. So it blocks once per Stop
-    chain: a Stop without stop_hook_active judges the text again, and a changed text blocks again. Makes no REST call.
-    Never raises."""
+    chain: a Stop without stop_hook_active judges the text again, and a changed text blocks again. Its only REST reads
+    are open_opened's. Never raises."""
     try:
         sid = payload["session_id"]
         flag = ph.rewrite_flag_path(sid)
@@ -882,40 +1156,86 @@ def rewrite_check(payload):
             return ""
         base = found[0]
         path = payload.get("transcript_path")
-        agent, parsed, live = None, None, []
+        agent, reply, live, agent_id, opened = None, "", [], None, []
+        jobs = {}
         if isinstance(path, str) and path:
-            agent, parsed = audit_reply(path)
+            agent, reply = _audit_read(path)
             try:
                 # By name, not an import statement: only this Stop process reads the jobs, and the guard that imports
                 # this file never runs stall_watch (hooks/test_guard.py's macOS arm check follows import statements).
-                live = list(importlib.import_module("stall_watch").scan_jobs(path)[0])
+                stall = importlib.import_module("stall_watch")
+                prs = stall.OpenedPRs()
+                agent_id, jobs = stall.AGENT_ID, stall.scan_jobs(path, prs=prs)[0]
+                live = list(jobs)
+                opened = [(number, repo) for (number, _), repo in prs.made.items()]
+                try:
+                    written = os.path.getmtime(ph.handoff_path(sid))
+                except OSError:
+                    written = None
+                # An agent that began after the rewrite was written was not there to keep. Only a write after the last
+                # compaction is a rewrite. The audit agent stays, so the quiet rule below still sees it.
+                compacted = last_compaction(path)
+                rewritten = written is not None and compacted is not None and written > compacted.timestamp()
+                live = [j for j, info in jobs.items()
+                        if j == agent or not info[4] or not rewritten or info[3] is None or info[3] <= written]
             except Exception as e:
-                sys.stderr.write("reread_check: cannot read the running jobs: %s\n" % e)
+                sys.stderr.write("reread_check: cannot read the running jobs and opened pull requests: %s\n" % e)
         if agent and agent in live:
             return ""   # the audit has not reported: nothing to judge against yet
+        parsed = parse_audit(reply)
         audit_gone = {t for key in ("DONE", "STALE") for t in (parsed or {}).get(key, [])}
         need = [(t, "base") for t in judge_items(
             base, text, audit_gone, lambda absent: read_proofs(sid) | gone_plans(absent, payload.get("cwd")))]
-        need += [(t, "missing") for t in (parsed or {}).get("MISSING", [])]
+        later = set(jobs) - set(live)   # running agents that began after the handoff was written; an ended one is not here
+        need += [(t, "missing") for t in (parsed or {}).get("MISSING", []) if t not in later]
         need += [(t, "live") for t in live if t != agent]
-        lacking = list(dict.fromkeys((t, REWRITE_WHY[why]) for t, why in need if not _held(text, t)))
+        quotes, old_text = stored_quotes(sid)
+        landed = done_landed(reply)
+        need += [(q, "quote") for q in quotes if not quote_freed(q, landed, old_text)]
+        new_spans = importlib.import_module("handoff_extract").quoted_spans(text)   # by name: the guard never runs it
+        lacking = {}
+        for t, kind in need:
+            why = REWRITE_WHY[kind]
+            if kind == "quote":   # his words outside double quotes are no quote
+                if not any(_held(span, fold(t)) for span in new_spans):
+                    lacking[(t, why)] = None
+                continue
+            is_id = t in live or ph.kept_tokens(t) == [t] or bool(agent_id and agent_id.fullmatch(t))
+            if kind == "missing" and (" " in fold(t) or (not is_id and _held(old_text, t))):
+                if not newly_quoted(t, old_text, text):
+                    why += "; put it inside double quotes that the handoff at compaction did not hold"
+                    lacking[(t, why)] = None
+                continue
+            old = _count(old_text, t) if kind == "missing" else 0
+            if _count(text, t) <= old:
+                if old:
+                    why += "; the handoff at compaction held it %d time(s), so write it %d time(s)" % (old, old + 1)
+                lacking[(t, why)] = None
+        lacking = list(lacking)
+        unnamed = open_opened(opened, text, {t for t, _ in lacking}, payload.get("cwd"))
+        lacking += [(t, REWRITE_WHY["opened"]) for t in unnamed]
         if not lacking:
             os.remove(flag)
             _remove(ph.gone_path(sid))
             return ""
         with open(flag, "w", encoding="utf-8") as f:
             f.write(seen)
-        shown = "; ".join("`%s` (%s)" % pair for pair in lacking[:REWRITE_SHOWN])
-        more = " and %d more" % (len(lacking) - REWRITE_SHOWN) if len(lacking) > REWRITE_SHOWN else ""
+        shown = "; ".join("`%s` (%s)" % pair for pair in lacking)   # every one: a hidden token cannot be kept
         why_none = "" if parsed else " (the audit's reply could not be read, so none may go on its account)"
-        return ("The handoff you rewrote after compaction leaves out %d item(s) that must stay: %s%s. "
+        quoted = (" A quote of the owner stays in his words inside double quotes, never cut or reworded. It may go only when a list item "
+                  "under the audit's DONE list says its work landed, names no other PR, and has as its first token one "
+                  "that the old handoff held once, inside that quote."
+                  ) if any(why == REWRITE_WHY["quote"] for _, why in lacking) else ""
+        ours = (" A pull request this session opened goes only when GitHub shows it merged or closed: no DONE or STALE "
+                "line frees it.") if unnamed else ""
+        return ("The handoff you rewrote after compaction leaves out %d item(s) that must stay: %s. "
                 "Remedy: write the whole handoff again and keep each token, in a few words on its line. A token may go "
                 "only when the audit's DONE or STALE list names it%s, when the guard proved it done at your write (GitHub "
                 "shows its pull request merged or closed, or the owner-feedback inbox marks it closed), when it is a "
                 "`plan:` pointer whose plan the record branch no longer holds, or when it is a job that no longer runs. "
                 "If none of that holds, keep the token for this one rewrite. If the size limit leaves no room, summarize "
-                "text, never drop a token. (decision precompact-handoff)"
-                % (len(lacking), shown, more, why_none))
+                "text, never drop a token.%s%s (decision precompact-handoff)"
+                % (len(lacking), shown, why_none, quoted, ours))
     except Exception as e:
         sys.stderr.write("reread_check: rewrite check: %s\n" % e)
         return ""
@@ -1081,8 +1401,9 @@ def main():
             os.makedirs(os.path.dirname(flag), exist_ok=True)
             with open(flag, "w", encoding="utf-8") as f:
                 f.write("1")
-            with open(audit_flag, "w", encoding="utf-8") as f:
-                f.write("1")
+            if audit_flag_state(sid) != ph.AUDIT_PAUSED:   # PostCompact keeps a pause
+                with open(audit_flag, "w", encoding="utf-8") as f:
+                    f.write("1")
             with open(ph.plans_flag_path(sid), "w", encoding="utf-8") as f:
                 f.write("1")
             for stale in (ph.rewrite_flag_path(sid), ph.gone_path(sid)):
@@ -1111,9 +1432,11 @@ def main():
             elif not from_agent(payload):
                 # A sent audit: the turn may end while its agent runs (its end wakes the session). A report or an end
                 # notice opens the hold and the rewrite check below judges the rewrite; a denied spawn owes the audit again.
-                state, handoff, _opens = audit_held(payload)
+                state, handoff, _agent = audit_held(payload)
                 if state == "owed":
                     print(json.dumps({"decision": "block", "reason": audit_reason(handoff)}))
+                elif state == "paused":
+                    print(json.dumps({"systemMessage": AUDIT_PAUSED_NOTICE}))
                 elif state != "held" and os.path.isfile(ph.rewrite_flag_path(sid)):
                     reason = rewrite_check(payload)
                     if reason:

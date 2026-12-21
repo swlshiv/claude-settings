@@ -58,29 +58,73 @@ def lt_lease():
 LT_CLOUD_HOLDER = lt_lease().holder_id(ROLE_ENV)  # the cloud id cse_ROLEOWN01 as a lease holder: session_ROLEOWN01
 
 
-def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE_NAME, repo="r", lifted=False):
+def lt_take(home, clone, lease, holder, local=None, topic=None):
+    """`home.take` with CLAUDE_CODE_HOST_SESSION_ID set to `local` for the take, or cleared when `local` is None, so the
+    record's `local:` line is what the case names and never the run's own host id. The variable is put back after."""
+    key = home.HOST_ID_ENV
+    saved = os.environ.pop(key, None)
+    if local:
+        os.environ[key] = local
+    try:
+        return home.take(clone, "origin", lease, holder, topic=topic)
+    finally:
+        os.environ.pop(key, None)
+        if saved is not None:
+            os.environ[key] = saved
+
+
+def _lt_clear_read_only(func, path, _exc):
+    """rmtree's error handler: git's object files are read-only on Windows, so the unlink fails. Clear the read-only bit and run the
+    failed call again."""
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
+def lt_rm_tree(folder):
+    """shutil.rmtree that clears read-only files on the way (Python 3.12 renamed the handler's keyword to onexc)."""
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(folder, onexc=_lt_clear_read_only)
+    else:
+        shutil.rmtree(folder, onerror=_lt_clear_read_only)
+
+
+def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE_NAME, repo="r", lifted=False, page=None,
+                   artifacts=None, local=None, topic=None):
     """A checkout of this run named `name`, with origin set to its own bare repo at <run>/lt-origin-<name>/o/<repo>.git. The bare
     holds lease `lease` (lease/triage by default) taken by `holder`, then given back when `given` or lifted when `lifted`, or no
-    ref when `holder` is None. `missing` sets an origin path that is not there, so the lease read fails. `repo` names the bare, so a
-    lease can sit in another repo's checkout. The state `held-self` also gets an agent worktree, the way an agent of the holder runs."""
+    ref when `holder` is None. `local` (a `local_<uuid>`) is the host id the take runs under, so the record names it on its `local:`
+    line; None takes under no host id. `topic` is the take's topic, the record's `topic:` line. `missing` leaves the origin path
+    absent, so the lease read fails: the bare is built and the lease taken, then its folder is removed. `repo` names the bare, so a
+    lease can sit in another repo's checkout. The state `held-self` also gets an agent worktree, the way an agent of the holder runs.
+    `page`, a waiting-page URL, writes the checkout's layout extras (`.claude/layout-extras.json`, untracked), so an ArtifactData
+    write to that page is judged as this repo's item write (rule page-writer-only). `artifacts`, a list of registry entries,
+    joins those layout extras, so a registered artifact of the page's repo is named there too."""
     clone = os.path.join(ROOT, "lt-lease-" + name)
     bare = os.path.join(ROOT, "lt-origin-" + name, "o", repo + ".git")
-    origin = os.path.join(ROOT, "lt-no-such-remote.git") if missing else bare
     agent = os.path.join(clone, ".claude", "worktrees", "agent-" + LT_LEASE_AGENT)
 
     def build():
-        if not missing:
+        if not missing or holder:
             os.makedirs(bare, exist_ok=True)
             run_vcs(bare, "init", "-q", "--bare")
         make_repo(clone, {"README.md": "triage lease fixture\n"})
-        run_vcs(clone, "remote", "add", "origin", origin)
+        run_vcs(clone, "remote", "add", "origin", bare)
         if holder:
             home = lt_lease()
-            home.take(clone, "origin", lease, holder)
+            lt_take(home, clone, lease, holder, local=local, topic=topic)
             if given:
                 home.give(clone, "origin", lease, holder)
             if lifted:
                 home.lift(clone, "origin", lease)
+        if missing and holder:
+            lt_rm_tree(bare)  # the origin path is gone: the lease read of this checkout fails
+        if page:
+            extras = {"kinds": {}, "waiting-page": page}
+            if artifacts:
+                extras["artifacts"] = artifacts
+            os.makedirs(os.path.join(clone, ".claude"), exist_ok=True)
+            with open(os.path.join(clone, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+                json.dump(extras, handle)
         if name == "held-self":
             run_vcs(clone, "worktree", "add", "-q", "-b", "worktree-agent-" + LT_LEASE_AGENT, agent)
     paths = [clone, agent] if name == "held-self" else [clone]
@@ -469,10 +513,13 @@ hat_case("a cloud batch runner whose tag names batch-runner is refused the role 
          HAT_RUNNER_CMD, HB_FREE, rule=ROLE_RULE, transcript=HAT_RUNNER_TAG)
 hat_case("a cloud batch runner whose tag names batch-runner is refused the role flag with another session's lease (ruling 992a)", "deny",
          HAT_RUNNER_CMD, HB_OTHER, rule=ROLE_RULE, transcript=HAT_RUNNER_TAG)
-# CONTROL, green on the old code and after: a cs-repo tag that names the checkout still proves the confirm (the cs-repo arm stays
-# until part 3b-2, for lanes; ruling 992a's tag removal reaches the lane and cs-repo arms in that part).
-hat_case("a cloud batch runner whose cs-repo tag names the checkout is allowed to confirm with no lease", "allow",
-         HAT_CONFIRM, HB_FREE, transcript=HAT_RUNNER_TAG)
+# RED on the old code, ruling 992a: a cs-repo tag that names the checkout proves no confirm. The tag arm is gone (part 3b-2), so with no lease
+# held on the checkout's origin the confirm is refused. Cause: the confirm's proof reads no tag.
+hat_case("a cloud batch runner whose cs-repo tag names the checkout is refused the confirm with no lease (ruling 992a)", "deny",
+         HAT_CONFIRM, HB_FREE, rule=HAT_CONFIRM_RULE, transcript=HAT_RUNNER_TAG)
+# The same tag, with the batch-runner lease held on the checkout's origin, is allowed: the lease proves the confirm, not the tag.
+hat_case("a cloud batch runner whose cs-repo tag names the checkout is allowed to confirm while it holds lease/batch-runner (ruling 992a)",
+         "allow", HAT_CONFIRM, HB_HELD, transcript=HAT_RUNNER_TAG)
 
 # =========================================================================== the lease read's git starts (decision lease)
 #
@@ -603,10 +650,10 @@ SKIP_ROWS.append((LT_COST_LABEL, lt_cost_check))
 FIXTURELESS_CHECKS.add(lt_cost_check)  # it builds only the clones it reads, through materialize
 
 # The role lease's git starts (decision lease), modelled on lt_cost_check: a cloud holder of lease/batch-runner with no tag starts
-# at most LT_COST_BOUND lease git processes on `--role batch-runner` and on a `--confirm`, and a cs-build or cs-repo tag that
-# proves the call starts none. Each call is allowed, so each count comes from an allowed call.
+# at most LT_COST_BOUND lease git processes on `--role batch-runner` and on a `--confirm`, and a cs-build or cs-repo tag proves nothing, so
+# its call reads the lease too (ruling 992a). Each call is allowed, so each count comes from an allowed call.
 HAT_COST_LABEL = ("hat-lease cost: a cloud holder's `--confirm` starts at most 4 lease git processes for a batch-runner lease and at most "
-                  "13 for a coordinator's (the standing read of four leases), and a cs-repo tag that proves the call starts none")
+                  "13 for a coordinator's (the standing read of four leases), and a cs-repo tag proves nothing, so its call reads the lease too")
 HAT_REFUSAL_COST_LABEL = ("hat-lease cost: a `--role batch-runner` call is refused before any lease read, whatever lease is held "
                           "(ruling 992a: the flag is no proof)")
 HAT_STANDING_BOUND = 13  # the standing read: one ls-remote, then three git starts for each present lease of the four
@@ -621,8 +668,8 @@ def hat_cost_check():
          LT_COST_BOUND, HAT_CONFIRM),
         ("--confirm, coordinator lease held, no cs-repo tag", HS_HELD, LT_CLOUD_HOLDER, LT_EMPTY, HAT_CLOUD_ENV, HAT_NO_RECORD,
          HAT_STANDING_BOUND, HAT_CONFIRM),
-        ("--confirm, cs-repo tag proves it", HB_HELD, LT_CLOUD_HOLDER, LT_EMPTY, HAT_CLOUD_ENV, HAT_RUNNER_TAG, 0,
-         HAT_CONFIRM),
+        ("--confirm, cs-repo tag proves nothing: the lease is read", HB_HELD, LT_CLOUD_HOLDER, LT_EMPTY, HAT_CLOUD_ENV, HAT_RUNNER_TAG,
+         LT_COST_BOUND, HAT_CONFIRM),
     ))
 
 

@@ -15,7 +15,8 @@ the hook prints one JSON object on stdout and exits 0:
     {"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": "<text>"}}
 - additionalContext holds the standing rules: a scope line that follows `agent_type` from the hook
   input (builder, test-author, reviewer, Explore, record-writer, designer, design-reviewer, refuter), the general scope
-  line for any other or missing type, and fewer than 20 lines in all. Each scope line is pinned in full.
+  line for any other or missing type, fewer than 20 lines in all, and under the enforced additionalContext cap
+  (hooks/limits.json, read by limits.field_cap). Each scope line is pinned in full.
   The two standing git lines are pinned in full, and they are the same for every type. One bans git stash, with no
   worktree condition. The other bans git reset with one of the discard flags in RESET_DISCARD_FLAGS (guard_shared_tree),
   git checkout of a path and git restore, only outside the agent's own worktree: a folder under .claude/worktrees
@@ -31,6 +32,11 @@ the hook prints one JSON object on stdout and exits 0:
 - The commit-evidence line (`Commit the test evidence ...`) appears once, word for word, in the brief of each writer
   role: builder, test-author, record-writer and designer, and of a general or missing type, which the hook treats
   as a writer. No read-only type gets it.
+- Three habit lines, each naming the guard rule that refuses its act: pipe-hides-git-failure, two-worktrees-one-branch
+  and readonly-shell-write. Every type's brief holds exactly one line naming pipe-hides-git-failure. A writing type's
+  brief holds exactly one line naming two-worktrees-one-branch, and a read-only type's brief holds none. A read-only
+  type's brief holds exactly one line naming readonly-shell-write, and a writing type's brief holds none. The line-set
+  cases check them, and leave them out of the exact line sets.
 - The code-reading line appears once in the brief of each read-only role that reads code to decide: Plan, Explore and the
   refuter. It holds how code is read (a fetch of origin, `git show`, `git grep`, origin/stable, the head's diff against
   origin/main, the SHA read, and that the cwd may be behind). No other type gets it, and the hook starts no git to print it.
@@ -43,7 +49,7 @@ the hook prints one JSON object on stdout and exits 0:
   old notes file line says it takes deletes only. A changed or added rule in that list reaches the brief
   with no edit to the hook.
 - A notes list past the enforced cap of additionalContext (hooks/limits.json, cut by hooks/hook_text.py fit) keeps the
-  standing rules whole and first and the first notes in order, and ends with an "N more" line and a pointer. A brief
+  standing rules whole and first and the first notes in order, and ends with a "showing K of N" line and a pointer. A brief
   under the cap is not cut.
 - The brief holds one `Local time: ...` line, the line `local_time.py --agent` prints for the same clock, so the
   SubagentStart event starts this hook alone. The clock is pinned by LOCAL_TIME_NOW (TIME_ENV). A local_time that fails
@@ -79,6 +85,16 @@ import limits  # noqa: E402  the one reader of the caps (hooks/limits.py field_c
 sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))  # appended: a module already in sys.modules wins
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
+import agent_brief  # noqa: E402  the one home of the split line (COMMON in hooks/agent_brief.py), read here and never typed here
+# The split line is one constant, SPLIT_RULE, holding the whole brief line with its "- " bullet. A missing constant is None,
+# and the set and copy cases below then fail by name instead of crashing.
+SPLIT_RULE = getattr(agent_brief, "SPLIT_RULE", None)
+SPLIT_LINE = SPLIT_RULE if SPLIT_RULE is not None else "- (agent_brief has no SPLIT_RULE constant)"  # no brief holds it
+SPLIT_COPY_KEY = "When worktree isolation refuses a"  # the opening both wordings of the split sentence share, so either copy fails
+# The measured shapes the constant must carry, each a stable fragment: the avoid list, literal absolute paths, hiding git, and
+# the two phrases that say a shell call holding git avoids a loop and that each git command runs in its own shell call.
+SPLIT_SHAPES = ("loop", "heredoc", "$(", "backtick", "subshell", "$VAR", "absolute path", "hide git",
+                "In a shell call whose text holds git, avoid a loop", "each git command in its own shell call")
 
 CWD = "/tmp/agent-brief-test"
 MISSING = object()  # payload() leaves agent_type out of the JSON when this is passed
@@ -127,6 +143,7 @@ WRITER_RULES = [
     "Standing rules for this agent:",
     STASH_LINE,
     RESET_LINE,
+    SPLIT_LINE,
     "- Push only with: git push origin HEAD:<branch>.",
     "- Make no gh call unless your brief names it.",
     REPORT_LINE,
@@ -138,6 +155,7 @@ READER_RULES = [
     "Standing rules for this agent:",
     STASH_LINE,
     RESET_LINE,
+    SPLIT_LINE,
     "- Make no gh call unless your brief names it.",
     REPORT_LINE,
 ]
@@ -157,6 +175,15 @@ EVIDENCE_WRITERS = [
     ("a missing agent type", MISSING),
 ]
 EVIDENCE_NONWRITERS = ["reviewer", "Explore", "Plan", "claude-code-guide", "design-reviewer", REFUTER]
+# HABIT LINES: three one-line habits, each naming the guard rule that refuses its act. Each rule id is the string the guard
+# passes to refuse (hooks/guard.py, hooks/guard_readonly.py, hooks/guard_stream.py). None is a constant to read, so the ids
+# are typed here. A habit line is found by its id, whatever its wording.
+HABIT_EVERY = "pipe-hides-git-failure"  # every type: never pipe a git write
+HABIT_WRITERS = "two-worktrees-one-branch"  # writing types only: never check out a branch another worktree holds
+HABIT_READERS = "readonly-shell-write"  # read-only types only: no shell write
+HABIT_KEYS = (HABIT_EVERY, HABIT_WRITERS, HABIT_READERS)
+WRITER_HABITS = {HABIT_EVERY: True, HABIT_WRITERS: True, HABIT_READERS: False}  # what a writing type's brief holds
+READER_HABITS = {HABIT_EVERY: True, HABIT_WRITERS: False, HABIT_READERS: True}  # what a read-only type's brief holds
 PUSH_KEY = "Push only with"
 TRAILER_KEY = "End each commit message with"
 RECORD_KEY = "Name no record path"
@@ -440,11 +467,31 @@ def code_read_without_git_check():
     return code_read_problem(text, True)
 
 
-def line_set_check(expected, staged=False, code_read=None):
+def habit_problem(text, habit):
+    """None when, for each rule id in `habit`, the brief holds exactly one line naming it (True) or none (False)."""
+    for rule_id, want in habit.items():
+        hits = [line for line in text.split("\n") if rule_id in line]
+        if want and len(hits) != 1:
+            return "want one line that names %s, got %d" % (rule_id, len(hits))
+        if not want and hits:
+            return "a line names %s, want none: %r" % (rule_id, hits[0][:90])
+    return None
+
+
+def line_set_check(expected, staged=False, code_read=None, role=None, habit=None):
     """Build a check: the non-scope lines equal `expected`, in order. With `staged`, the staged-diff line is
     left out first: its place in the brief is not pinned here, and staged_check pins that it appears once.
-    With `code_read` (True or False), the code-reading line is checked by code_read_problem and left out of the set."""
+    With `code_read` (True or False), the code-reading line is checked by code_read_problem and left out of the set.
+    With `habit` (WRITER_HABITS or READER_HABITS), the scope line must be `role`'s first (scope before the subject), then
+    habit_problem checks the habit lines; the habit lines are left out of the set."""
     def check(text):
+        if habit is not None:
+            problem = scope_check(role)(text)
+            if problem:
+                return problem
+            problem = habit_problem(text, habit)
+            if problem:
+                return problem
         if code_read is not None:
             problem = code_read_problem(text, code_read)
             if problem:
@@ -453,6 +500,7 @@ def line_set_check(expected, staged=False, code_read=None):
         if staged:
             rules = [line for line in rules if STAGED_KEY not in line]
         rules = [line for line in rules if not any(key in line for key in EVIDENCE_KEYS)]  # its own cases: commit evidence
+        rules = [line for line in rules if not any(key in line for key in HABIT_KEYS)]  # its own check: habit_problem
         rules = [line for line in rules if TIME_KEY not in line]  # its own cases: the local time line
         rules = [line for line in rules if CODE_READ_KEY not in line]  # its own check: code_read_problem
         noted = rendered_rules()  # the note rules have their own cases below, so a line that holds one is left out here
@@ -472,24 +520,29 @@ def line_set_check(expected, staged=False, code_read=None):
 
 for _t in ["builder", "test-author", "record-writer", "designer"]:
     add("line set: %s gets the writer set, and no code-reading line" % _t, "context", payload(_t),
-        line_set_check(WRITER_RULES, staged=True, code_read=False))
+        line_set_check(WRITER_RULES, staged=True, code_read=False, role=_t, habit=WRITER_HABITS))
+# The two general types the brief names: a short list, so no copy of another list (lint/check_copied_lists.py FLOOR is 5).
+for _t in ["general-purpose", "claude"]:
+    add("line set: %s gets the writer set, and no code-reading line" % _t, "context", payload(_t),
+        line_set_check(WRITER_RULES, staged=True, code_read=False, role=_t, habit=WRITER_HABITS))
 add("line set: a general (unknown) type gets the writer set, and no code-reading line", "context",
-    payload("some-new-agent"), line_set_check(WRITER_RULES, staged=True, code_read=False))
+    payload("some-new-agent"),
+    line_set_check(WRITER_RULES, staged=True, code_read=False, role="some-new-agent", habit=WRITER_HABITS))
 add("line set: a missing agent type gets the writer set, and no code-reading line", "context", payload(),
-    line_set_check(WRITER_RULES, staged=True, code_read=False))
+    line_set_check(WRITER_RULES, staged=True, code_read=False, role=MISSING, habit=WRITER_HABITS))
 for _t in CODE_READ_NONROLES:
     add("line set: %s gets the six-line set, and no code-reading line" % _t, "context", payload(_t),
-        line_set_check(READER_RULES, code_read=False))
+        line_set_check(READER_RULES, code_read=False, role=_t, habit=READER_HABITS))
 # The read-only roles that read code to decide get the six-line set and the one code-reading line (decision plan-refuter
 # names the refuter). Failure class: a read-only role given the writer set, or a role that reads code with no line about it.
 for _t in CODE_READ_ROLES:
     add("line set: %s gets the six-line set and the one code-reading line" % _t, "context", payload(_t),
-        line_set_check(READER_RULES, code_read=True))
+        line_set_check(READER_RULES, code_read=True, role=_t, habit=READER_HABITS))
 # Plugin-prefixed read-only types take the reader set too (the prefix split must reach them).
 add("line set: plugin-prefixed my-plugin:reviewer gets the six-line set, and no code-reading line", "context",
-    payload("my-plugin:reviewer"), line_set_check(READER_RULES, code_read=False))
+    payload("my-plugin:reviewer"), line_set_check(READER_RULES, code_read=False, role="reviewer", habit=READER_HABITS))
 add("line set: plugin-prefixed ns:Explore gets the six-line set and the one code-reading line", "context",
-    payload("ns:Explore"), line_set_check(READER_RULES, code_read=True))
+    payload("ns:Explore"), line_set_check(READER_RULES, code_read=True, role="Explore", habit=READER_HABITS))
 # The code-reading line prints with no git on PATH: the hook makes no git call at agent start.
 add("code-reading line: an Explore brief holds it with no git on PATH, so the hook starts no git", "custom",
     fn=code_read_without_git_check)
@@ -676,6 +729,9 @@ add("rules: with RESET_DISCARD_FLAGS patched, a rebuilt context names the patche
 
 
 def length_check():
+    cap = limits.field_cap("additionalContext")
+    if cap is None:
+        return "limits.field_cap('additionalContext') is None: no enforced row caps the brief"
     for agent_type in TYPES + ["Plan", MISSING]:
         text, problem = context_for(payload(agent_type))
         if problem:
@@ -683,10 +739,13 @@ def length_check():
         lines = len(text.split("\n"))
         if lines >= 20:
             return "agent type %r context is %d lines, want fewer than 20" % (agent_type, lines)
+        size = hook_text._size(text)
+        if size > cap:
+            return "agent type %r context is %d characters, over the cap of %d" % (agent_type, size, cap)
     return None
 
 
-add("length: the context stays under 20 lines for every agent type", "custom", fn=length_check)
+add("length: the context stays under 20 lines and the additionalContext cap for every agent type", "custom", fn=length_check)
 
 # SCOPE: each type gets its own full scope line, and only that one.
 for _t in TYPES:
@@ -722,7 +781,8 @@ add("general: %d odd-input rows each get the general scope line" % len(GENERAL_C
 # Explore scope, so it gets none of the push, trailer and record-path lines.
 add("case: Builder gets the builder scope line", "context", payload("Builder"), scope_check("builder"))
 add("case: explore gets the Explore scope line", "context", payload("explore"), scope_check("Explore"))
-add("case: explore gets the six-line set", "context", payload("explore"), line_set_check(READER_RULES))
+add("case: explore gets the six-line set", "context", payload("explore"),
+    line_set_check(READER_RULES, role="Explore", habit=READER_HABITS))
 
 # The push, trailer and record-path lines are for the write-capable types and the general
 # case, and never for reviewer or Explore.
@@ -838,7 +898,7 @@ def guard_core_control_check():
     return line_set_check(READER_RULES)(text)
 
 
-add("control: with guard_core working, the refuter gets the six-line set through the same runner", "custom",
+add("control: with guard_core working, the refuter gets the reader set through the same runner", "custom",
     fn=guard_core_control_check)
 
 # SHARED-TREE FAILS ON IMPORT: the hook imports guard_shared_tree in its own try block, so a failed import drops only
@@ -1111,19 +1171,29 @@ def agent_list_check():
     return None
 
 
-def copies_check():
-    """No agent file carries its own copy of the staged-diff step."""
+def copies_check(key=STAGED_KEY):
+    """No agent file carries its own copy of the line that holds `key`: the staged-diff step by default."""
     copies = []
     try:
         for name in sorted(os.listdir(AGENTS_DIR)):
             if name.endswith(".md"):
                 with open(os.path.join(AGENTS_DIR, name), encoding="utf-8") as handle:
-                    if STAGED_KEY in handle.read():
+                    if key in handle.read():
                         copies.append("agents/" + name)
     except OSError as exc:
         return "agents/ cannot be read: %s" % exc
     if copies:
-        return "own copy of %r in %s; the one home is agent_brief's COMMON" % (STAGED_KEY, ", ".join(copies))
+        return "own copy of %r in %s; the one home is agent_brief's COMMON" % (key, ", ".join(copies))
+    return None
+
+
+def split_shapes_check():
+    """The split constant exists and carries each measured shape, so a brief that drops one fails by name."""
+    if SPLIT_RULE is None:
+        return "agent_brief has no SPLIT_RULE constant"
+    for shape in SPLIT_SHAPES:
+        if shape not in SPLIT_RULE:
+            return "the split constant lacks the measured shape %r" % shape
     return None
 
 
@@ -1133,6 +1203,9 @@ for _name, _writes in AGENT_ENTRIES:
     add("staged-diff step, agent %s: one line if it commits, none if it is read-only" % _name,
         "custom", fn=staged_check(_name, _writes))
 add("staged-diff step: no agents/*.md file carries its own copy of it", "custom", fn=copies_check)
+add("split line: no agents/*.md file carries its own copy of the split sentence", "custom",
+    fn=lambda: copies_check(SPLIT_COPY_KEY))
+add("split line: the split constant holds each measured shape", "custom", fn=split_shapes_check)
 
 
 def staged_once_check(agent_type):
@@ -1467,15 +1540,15 @@ add("note rules unread: a check_record_slugs that will not import leaves the bri
 
 
 # HOOK TEXT CAP: additionalContext goes through hook_text.fit, so a notes list past the enforced cap is cut. The standing
-# rules stay whole and first, the first notes stay in order, and the brief ends with an "N more" line and a pointer.
+# rules stay whole and first, the first notes stay in order, and the brief ends with a "showing K of N" line and a pointer.
 CUT_RULES = ["SENTINEL cut rule %04d, a note line that the cut may drop" % i for i in range(220)]  # past the cap
 SHORT_RULES = ["SENTINEL short rule %d, kept whole" % i for i in range(3)]  # under the cap
-MORE_LINE = re.compile(r"(\d+) more\b.*?: (.*?)\]?$")  # the count and the pointer, when a line is a more line
+SHOWING_LINE = re.compile(r"^showing (\d+) of (\d+)\b.*?: (.*?)\]?$")  # the shown count, the total and the pointer, when a line is one
 
 
 def cut_check():
     """A notes list past the cap: the brief is no larger than the cap, its first line is the standing rules, its
-    standing lines are whole, its last line is hook_text's more line with a pointer, the notes it keeps are the first,
+    standing lines are whole, its last line is hook_text's showing line with a pointer, the notes it keeps are the first,
     and the time line survives the cut once, word for word."""
     text, problem = stand_in_context(CUT_RULES, extra_env=TIME_ENV)
     if problem:
@@ -1496,21 +1569,22 @@ def cut_check():
     for rule in WRITER_RULES:
         if rule not in have:
             return "the cut drops a standing line: %r" % rule[:90]
-    found = MORE_LINE.search(lines[-1])
+    found = SHOWING_LINE.search(lines[-1])
     if not found:
-        return "the last line is not an 'N more' line: %r" % lines[-1][:90]
-    count, pointer = int(found.group(1)), found.group(2)
+        return "the last line is not a 'showing K of N' line: %r" % lines[-1][:90]
+    shown, total, pointer = int(found.group(1)), int(found.group(2)), found.group(3)
     if not pointer.strip():
-        return "the 'N more' line names no pointer: %r" % lines[-1][:90]
-    if lines[-1] != hook_text._more(count, pointer):
-        return "the 'N more' line is not hook_text's form: %r" % lines[-1][:90]
+        return "the showing line names no pointer: %r" % lines[-1][:90]
+    if lines[-1] != hook_text._total(shown, total, pointer):
+        return "the showing line is not hook_text's form: %r" % lines[-1][:90]
     kept = [rule for rule in CUT_RULES if "- " + rule in have]
     if not kept:
         return "the cut keeps no note"
     if kept != CUT_RULES[:len(kept)]:
         return "the notes kept are not the first ones, in order"
-    if len(kept) + count != len(CUT_RULES):
-        return "the brief keeps %d notes and says %d more, want %d in all" % (len(kept), count, len(CUT_RULES))
+    if len(kept) != shown or total != len(CUT_RULES):
+        return "the brief keeps %d notes and says showing %d of %d, want showing %d of %d" % (
+            len(kept), shown, total, len(kept), len(CUT_RULES))
     want, problem = reference_line()
     if problem:
         return problem
@@ -1524,7 +1598,7 @@ def cut_check():
 
 def short_check():
     """Control, green on the old code: a short notes list stays whole, every rule in order, the last line the last rule,
-    and no more line."""
+    and no showing line."""
     text, problem = stand_in_context(SHORT_RULES)
     if problem:
         return problem
@@ -1532,8 +1606,8 @@ def short_check():
     if scope:
         return scope
     lines = without_time(text.split("\n"))  # the time line has its own cases
-    if any(MORE_LINE.search(line) for line in lines):
-        return "a short notes list holds an 'N more' line"
+    if any(SHOWING_LINE.search(line) for line in lines):
+        return "a short notes list holds a showing line"
     for rule in SHORT_RULES:
         if "- " + rule not in lines:
             return "a short notes list lacks its rule %r" % rule[:90]
@@ -1542,9 +1616,9 @@ def short_check():
     return None
 
 
-add("cut: a notes list past the enforced cap keeps the standing rules first, the first notes, and an N more line with a pointer",
+add("cut: a notes list past the enforced cap keeps the standing rules first, the first notes, and a showing K of N line with a pointer",
     "custom", fn=cut_check)
-add("cut control: a short notes list stays whole, with every rule and no more line", "custom", fn=short_check)
+add("cut control: a short notes list stays whole, with every rule and no showing line", "custom", fn=short_check)
 
 
 # LOCAL TIME: the brief carries the line that `local_time.py --agent` prints, so the SubagentStart event runs this hook

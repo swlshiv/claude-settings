@@ -14,22 +14,24 @@ import re
 import sys
 
 
-def _db_prefix():
-    """CLAUDE_ARTIFACTS_DB of hooks/shared_names.py beside this file, its one home; None when it cannot be read. Loaded by
-    path under a private name, with no sys.path entry: a `shared_names` this import registered would win over the stamped
-    guard.d copy that report_guard puts on the path after it imports this module."""
+def _shared_names():
+    """hooks/shared_names.py beside this file, the one home of CLAUDE_ARTIFACTS_DB and `checkin_tool`; None when it cannot
+    be read. Loaded by path under a private name, with no sys.path entry: a `shared_names` this import registered would win
+    over the stamped guard.d copy that report_guard puts on the path after it imports this module."""
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks", "shared_names.py")
     try:
         spec = importlib.util.spec_from_file_location("_transcript_shared_names", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        return module.CLAUDE_ARTIFACTS_DB
-    except Exception as error:  # an older or missing copy: every reader here still loads, and reads no claude-artifacts db call
-        sys.stderr.write("_transcript: cannot read the claude-artifacts db prefix: %s\n" % error)
+        return module
+    except Exception as error:  # an older or missing copy: every reader here still loads, and reads no claude-artifacts db call and no check-in
+        sys.stderr.write("_transcript: cannot read hooks/shared_names.py: %s\n" % error)
         return None
 
 
-CLAUDE_ARTIFACTS_DB = _db_prefix()
+_SHARED_NAMES = _shared_names()
+CLAUDE_ARTIFACTS_DB = getattr(_SHARED_NAMES, "CLAUDE_ARTIFACTS_DB", None)
+_checkin_tool = getattr(_SHARED_NAMES, "checkin_tool", lambda name: None)
 
 SEND_TOOLS = ("mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__send_message", "SendMessage")
 
@@ -47,10 +49,12 @@ DESKTOP_QUEUED = DESKTOP_DELIVERY + "queued;"  # the state that means its sessio
 ARTIFACT_DATA = tuple(p for p in ("ArtifactData", "mcp__ArtifactData", CLAUDE_ARTIFACTS_DB) if p)
 WRITE_VERBS = ("set", "update", "merge", "batch", "str_replace")
 TOOL_WRITE_VERBS = ("write", "str_replace")  # the claude-artifacts tool-name verbs that write: db_write stands for set, update and batch
+SHAPED_TOOL_VERBS = TOOL_WRITE_VERBS + ("delete",)  # the verbs as_artifact_data reads as an ArtifactData call: db_delete stands for delete, which is no WRITE_VERBS write
 
 
-def read_transcript(path):
-    records = []
+def read_transcript_counted(path):
+    """(records, bad): the transcript's records, and the number of non-blank lines that did not parse as a JSON object."""
+    records, bad = [], 0
     with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
@@ -59,10 +63,85 @@ def read_transcript(path):
             try:
                 rec = json.loads(line)
             except Exception:
+                bad += 1
                 continue
             if isinstance(rec, dict):
                 records.append(rec)
-    return records
+            else:
+                bad += 1
+    return records, bad
+
+
+def read_transcript(path):
+    return read_transcript_counted(path)[0]
+
+
+_BOUNDARY_MARK = b"compact_boundary"
+TAIL_CHUNK = 1024 * 1024
+
+
+def _is_boundary(line):
+    """True when the bytes `line` are a JSON `compact_boundary` system record."""
+    try:
+        rec = json.loads(line)
+    except ValueError:
+        return False
+    return isinstance(rec, dict) and rec.get("type") == "system" and rec.get("subtype") == "compact_boundary"
+
+
+def read_transcript_tail_counted(path, max_bytes):
+    """(records, bad, cut): the records from the newest `compact_boundary` record (itself the first one) to the end of the
+    transcript, read from the end back in chunks so a long transcript is never loaded whole. With no boundary, the whole
+    file, but never more than the last `max_bytes` bytes. `bad` counts the non-blank lines that did not parse, as
+    read_transcript_counted does. `cut` is true when the bytes cap stopped the walk before a boundary or the file's
+    start: the first, partial line is then dropped, and the caller must treat what it holds as a partial read."""
+    with open(path, "rb") as f:
+        pos = f.seek(0, os.SEEK_END)
+        buf = b""
+        hi = 0  # buf[hi:] holds no boundary mark that still needs a look
+        start = None  # the offset in buf of the boundary line, once found
+        while pos > 0 and start is None:
+            step = min(TAIL_CHUNK, pos, max_bytes - len(buf))
+            if step <= 0:
+                break
+            pos -= step
+            f.seek(pos)
+            buf = f.read(step) + buf
+            hi += step
+            while start is None:
+                at = buf.rfind(_BOUNDARY_MARK, 0, hi)
+                if at < 0:
+                    hi = len(_BOUNDARY_MARK) - 1  # a mark may straddle the start of what the next chunk adds
+                    break
+                line_start = buf.rfind(b"\n", 0, at) + 1
+                if line_start == 0 and pos > 0:
+                    hi = at + len(_BOUNDARY_MARK)  # the line's start is in the next chunk: look again then
+                    break
+                end = buf.find(b"\n", at)
+                if _is_boundary(buf[line_start:end if end >= 0 else len(buf)]):
+                    start = line_start
+                else:
+                    hi = at
+    cut = start is None and pos > 0
+    if start is not None:
+        buf = buf[start:]
+    elif cut:
+        buf = buf[buf.find(b"\n") + 1:] if b"\n" in buf else b""
+    records, bad = [], 0
+    for line in buf.decode("utf-8").split("\n"):  # bytes that are not UTF-8 raise, as read_transcript_counted does
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            bad += 1
+            continue
+        if isinstance(rec, dict):
+            records.append(rec)
+        else:
+            bad += 1
+    return records, bad, cut
 
 
 def _is_peer(origin):
@@ -154,6 +233,19 @@ def opens_with_frame(rec, frames):
     if note is not None:
         text = text[note.end():]
     return text.lstrip().startswith(tuple(frames))
+
+
+# The app's element for an artifact the owner has open: app-written JSON that follows the app blocks, closed by a blank
+# line ahead of the typed words, or by the end of the prompt.
+VIEW_NOTE = re.compile(r"\s*<artifact-view-context(?=[\s>])(?:(?!<artifact-view-context).)*?</artifact-view-context>[ \t]*"
+                       r"(?:(?:\r?\n[ \t]*){2,}|\s*\Z)", re.S)
+
+
+def strip_view_note(text):
+    """`text` without the view element (VIEW_NOTE) at its start. A caller passes text that strip_app_notes cut a block
+    from: with no app block ahead of it, the element is read as it stands."""
+    note = VIEW_NOTE.match(text)
+    return text if note is None else text[note.end():]
 
 
 def owner_text(rec, notice_tags=(), app_notes=None):
@@ -448,7 +540,7 @@ def one_time_checkin(use, failed, checkin_tools):
     """True for a check-in call (a tool named in `checkin_tools`, shared_names.CI_CHECKIN_TOOLS) that did not fail and
     fires once. CronCreate repeats unless its `recurring` input is false (the tool's default is true); another
     check-in tool is one-shot unless `recurring` is true."""
-    name = str(use.get("name", "")).rsplit("__", 1)[-1]
+    name = _checkin_tool(str(use.get("name", "")))
     inp = use.get("input")
     if name not in checkin_tools or use.get("id") in failed or not isinstance(inp, dict):
         return False
@@ -529,19 +621,24 @@ def cron_fire_time(rec, pending):
     return None
 
 
-def queued_send_cleared(records, use_id, failed, checkin_tools):
+def queued_send_cleared(records, use_id, failed, checkin_tools, aliases=None):
     """True when the queued desktop send `use_id` is shown to have reached a live session: a later record is a peer
     message from the send's target; or a one-time check-in set after the send has fired (a later record whose time is the
     check-in's time plus its own delay) and, in a record after that, a send that did not fail goes to a session other than
     the target and its message names the target (the escalation). A target is a session id the send's `to` or `session_id`
     names. A one-time CronCreate fires at the nextFireAt its result gives; a recurring one, or one whose result gives none,
-    never fires. One forward pass over the records; the caller asks only for a queued send."""
+    never fires. `aliases` maps a target that names a session by alias (@parent) to that session's id, the id its peer
+    message carries. A check-in counts by its tool name (`one_time_checkin`), never by a part of it. One forward pass over
+    the records; the caller asks only for a queued send."""
+    def named(use):
+        return {(aliases or {}).get(t, t) for t in send_targets(use)}
+
     targets, fire_times, fired, crons = None, [], False, set()
     for rec in records:
         if targets is None:
             send = next((u for u in tool_uses(rec) if u.get("id") == use_id), None)
             if send is not None:
-                targets = send_targets(send)
+                targets = named(send)
                 if not targets:
                     return False
             continue
@@ -554,12 +651,12 @@ def queued_send_cleared(records, use_id, failed, checkin_tools):
         # The record's own time can fire a check-in set earlier, so a send in this record can be the escalation; a check-in
         # set in this record is added below, after the test, and never fires for itself.
         fired = fired or (at is not None and any(at >= t for t in fire_times))
-        if fired and any(send_targets(u) and not send_targets(u) & targets and u.get("id") not in failed
+        if fired and any(named(u) and not named(u) & targets and u.get("id") not in failed
                          and any(t in str((u.get("input") or {}).get("message") or "") for t in targets)
                          for u in uses):
             return True
         for use in uses:
-            if str(use.get("name", "")).rsplit("__", 1)[-1] == "CronCreate" and one_time_checkin(use, failed, checkin_tools):
+            if _checkin_tool(str(use.get("name", ""))) == "CronCreate" and one_time_checkin(use, failed, checkin_tools):
                 crons.add(use.get("id"))
         cron_at = cron_fire_time(rec, crons)
         if cron_at is not None:
@@ -573,17 +670,38 @@ def queued_send_cleared(records, use_id, failed, checkin_tools):
     return False
 
 
-def last_incoming_index(records, acks=None, queued=False):
+def _is_notice(rec, notice_frames=()):
+    """True for a queued message that is a machine's or a peer's, never the owner's typed words: a peer note, or text that opens
+    with one of `notice_frames` (shared_names MACHINE_TAGS and NOTICE_FRAMES, which the caller passes), past the app blocks at
+    its start."""
+    return is_peer(rec) or (bool(notice_frames) and opens_with_frame(rec, tuple(notice_frames)))
+
+
+def _holds_tool_result(rec):
+    """True when the user record `rec` carries a tool_result block."""
+    content = (rec.get("message") or {}).get("content")
+    return isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content)
+
+
+def last_incoming_index(records, acks=None, queued=False, after_reply=False, notice_frames=()):
     """Index of the last incoming message (is_incoming), or None when the transcript has none. With `queued` true, a
     queued_command attachment (queued_prompt) counts as incoming too: the message that reached the session while it ran.
+    With `after_reply` true, a queued notice or peer note (_is_notice, which reads `notice_frames`) counts only when it follows an
+    assistant's closing reply: one that arrives between two tool calls (the last main-session assistant or user record before it holds a tool call
+    or a tool result) joins the turn it arrives in and starts none. The owner's queued prompt always starts a turn. A user
+    message record starts a turn as before, except a Stop hook's feedback record, which starts none: the correction answers
+    the turn the hook refused.
 
     `acks` maps a sender id to the send targets that reach it. A peer message from that sender, after a
     send of the same turn to one of those targets, is the ack of that send: it starts no turn, and the
     sends before it stay in the turn. The ack uses up that sender's targets, so only its first reply is an
     ack; a later message from it starts a turn."""
-    found, sent = None, set()
+    found, sent, between_calls = None, set(), False
     for i, rec in enumerate(records):
-        if is_incoming(rec) or (queued and queued_prompt(rec) is not None):
+        queued_here = queued and queued_prompt(rec) is not None
+        if is_incoming(rec) or queued_here:
+            if after_reply and ((queued_here and between_calls and _is_notice(rec, notice_frames)) or is_stop_feedback(rec)):
+                continue
             reach = acks.get(peer_sender(rec), set()) if acks else set()
             if reach & sent:
                 sent -= reach
@@ -592,6 +710,12 @@ def last_incoming_index(records, acks=None, queued=False):
         elif acks and not rec.get("isSidechain"):
             for use in tool_uses(rec):
                 sent |= send_targets(use)
+        if rec.get("isSidechain") or rec.get("type") == BLOB_TYPE:
+            continue
+        if rec.get("type") == "assistant":
+            between_calls = any(True for _ in tool_uses(rec))
+        elif rec.get("type") == "user":
+            between_calls = _holds_tool_result(rec)
     return found
 
 
@@ -614,11 +738,11 @@ def as_artifact_data(name, inp):
     a tool call. A claude-artifacts db_write (`slug` and `ops`, each op `{op, path, data, ifVersion}`) is the batch of those
     ops, each split into collection and doc_id from its `path` (`collection/doc_id`); an op `merge` reads as `update`, the
     write it does to an item's fields. A db_str_replace (`slug`, `path`,
-    `field`, `old_str`, `new_str`, `ifVersion`) is a str_replace on that doc. The page's url comes from the slug, and the
+    `field`, `old_str`, `new_str`, `ifVersion`) is a str_replace on that doc; a db_delete (`slug`, `path`) is a delete of that doc. The page's url comes from the slug, and the
     slug stays in the input, which marks a call that named its page by id alone. The returned name is ArtifactData; tool_uses keeps the call's own name, whose verb the readers use. Any other
     call, a db_get included, and a call that already carries a url or an action, comes back as it is."""
     verb = tool_verb(name)
-    if (verb not in TOOL_WRITE_VERBS or not isinstance(inp, dict) or not isinstance(inp.get("slug"), str)
+    if (verb not in SHAPED_TOOL_VERBS or not isinstance(inp, dict) or not isinstance(inp.get("slug"), str)
             or "url" in inp or "action" in inp):
         return name, inp
     import layout  # lazy: only a db call needs it
@@ -632,8 +756,8 @@ def as_artifact_data(name, inp):
             if write.get("op") == "merge":  # the server's merge writes fields as an update does: readers know update
                 write["op"] = "update"
     else:
-        shaped.update({k: v for k, v in inp.items() if k not in ("slug", "path")}, action="str_replace",
-                      **_split_path(inp.get("path")))
+        shaped.update({k: v for k, v in inp.items() if k not in ("slug", "path")},
+                      action="str_replace" if verb == "str_replace" else "delete", **_split_path(inp.get("path")))
     return ARTIFACT_DATA[0], shaped
 
 

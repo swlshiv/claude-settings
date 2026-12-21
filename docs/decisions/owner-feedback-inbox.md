@@ -14,7 +14,8 @@ store: cloud sessions share no `~/.claude`, so a file under it would not reach t
 
 Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (skill `project-ops`). Whether it stays the place for rulings is open. See decision `outbox-ruling-home-check`.
 
-- **Capture.** The UserPromptSubmit hook appends each owner message verbatim, with its Central time,
+- **Capture.** The UserPromptSubmit hook appends each owner message verbatim, less any app block ahead of
+  the typed words, with its Central time,
   to `~/.claude/handoffs/<session_id>.inbox.md`. The file is outside git. A note typed on a
   waiting-page card is captured the same way. A PostToolUse
   hook on `ArtifactData` (`local_time.py --page-note`) acts on a `get` of `answers` only: the routing
@@ -33,7 +34,12 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   quoted in owner words, or owner words beside a record, keep the whole prompt. A session's own
   cron-fired check-in is not saved either (see Notices).
 - **Notices.** A message that starts with a tag in `shared_names.MACHINE_TAGS` is agent or system
-  text. It is never captured, and it does not count toward a burst. Hand-backs and the
+  text. It is never captured, and it does not count toward a burst. An app block ahead of the typed
+  words is the one exception: capture saves the words without the block (`override._typed`) and without
+  the artifact view element after it (`_transcript.strip_view_note`). It saves nothing when none are left
+  or they start with a head in `shared_names.BEHIND_BLOCK_HEADS`: a notice tag, an app frame, a reminder
+  with attributes, or the brief a host writes for a started session (`Background` or `Task` head). The Stop
+  check reads owner records the same way. Hand-backs and the
   `<cross-session-message` frame are skipped. That skip is a bandaid (owner ruling 2026-11-01
   04:29 CST, covering this skip only; debt `inbox-saves-other-notices`, which tracks other notices
   the inbox saves). Other peer messages are skipped by a tag, or by their own transcript record
@@ -77,7 +83,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   (30 records). Without this rule, 44 of 68 saved inbox blocks of that session were its own check-in
   prompts. Each made the Stop check demand a filing item: a chore, not a false grant.
   Cost: at most one transcript tail read per prompt, in `capture`. A prompt that starts with a
-  MACHINE_TAGS entry, or is a bash-input echo, reads none. An ordinary typed prompt opens the transcript once,
+  MACHINE_TAGS entry, or is a bash-input echo, reads none. An app-led prompt is judged by the words behind its
+  block, so one with typed words that pass those skips reads at most once. An ordinary typed prompt opens the transcript once,
   and a tag or echo skip opens none: `case_early_skips_read_no_transcript` in `hooks/test_feedback_inbox.py` pins both.
   The read is `override._tail_scan`, which opens the file at most once and reads its last 1 MiB. It gives the prompt
   records and the offset of the last `user` or `assistant` record. `override._tail_prompts` returns the first of
@@ -86,9 +93,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   same read and adds a `type` field check per record; its timing is unmeasured. The read is not shared with the
   grant reader, which reads only after a word gate. No new file, process or timer.
   Pre-existing, not new: on main, `override._typed` already loads guard_core, through `_transcript_module`,
-  on every prompt, because `grant()` calls it in the same hook process. So the comment on the MACHINE_TAGS
-  import in `capture` (`hooks/local_time.py`), which says the hook loads no guard module, is stale; no test pins that comment.
-  `case_local_time_loads_no_guard_module` (`hooks/test_shared_names.py`) is named for that claim, but its `python -c`
+  on every prompt, because `grant()` calls it in the same hook process.
+  `case_local_time_loads_no_guard_module` (`hooks/test_shared_names.py`) is named for the hook loading no guard module, but its `python -c`
   probe cannot import `override` from the repo root, so the grant path, which loads guard_core, never runs.
   The new check adds a second caller of that load, not a new load.
   Measured 2026-12-06 in one session transcript, over 69 scheduled-prompt records: in 68 of 69, the records
@@ -97,17 +103,39 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   Not measured: whether the own record is on disk when the hook starts or ends. When it is not yet on disk, a
   recurring check-in with identical text matches an older check-in that has assistant records after it, so it is
   saved, and the skip does nothing there. Also unmeasured: whether the hook payload carries an origin field.
-  Open, not ruled: the tag test is a text prefix. A prompt that starts with an app block is dropped
-  whatever its record says, so owner words after the block are not saved. The test author shows this
-  in a fixture; whether the real payload carries the block is unmeasured. Step
-  inbox-capture-app-block-drop holds it, routed to triage.
 - **Burst.** A turn's messages are the ones captured since the last Stop. They are a burst when there
   are two or more, or when one message has three or more non-blank lines or two or more bullet lines.
-  Only a burst's messages need items. A lone message of one or two plain lines never triggers the guard.
+  Only a burst's messages need items. A lone message of one or two plain lines never triggers the guard,
+  except a message the owner typed while the session ran (owner, 16:17 CST Dec 12, 2026, ruling relayed
+  through the handoff-audit lane). Capture sees it as a `queued_command` attachment
+  that `override._owner_text` accepts, and leaves its key (`local_time.mid_key`: the stamp and a hash of its
+  words) in `<session_id>.inbox.mid`. The guard adds each message whose key is there to the burst
+  (`feedback_guard.burst_indexes`, argument `mid`). Cause of the old gap, read Dec 12, 2026 in one
+  session's transcript: capture was never the loss. Of its 54 saved messages, 2 owner messages and 3 saved check-ins had no item. Each of 29 queued owner messages in it has an inbox block,
+  and each one's UserPromptSubmit hook record follows the attachment. The loss was the burst test. A Stop
+  between two messages leaves each alone in its own window, and a lone short message needs no item. Cost: no
+  added read, since the record comes from the tail read the check-in skip makes. At most one line is written per mid-turn
+  message. At most one read of the small file per Stop that has an inbox. No timer, no process, no new hook.
+  Known limits: a record not on disk when the hook runs leaves no key, and the message is judged as before.
+  A typed message that opens a turn and stands alone is still a lone message (Departs from: the owner named
+  mid-turn messages only).
+  Owner, 16:02 CST Dec 12: "i think just hte logging needs to get fixed". At 18:00 CST Dec 12 he approved merging that fix ahead of the parked messaging change (PR #4442): "Approved".
   The guard keeps its turn count in `<session_id>.inbox.turns`, beside the inbox. A missing or damaged
   count makes every saved message this turn's, so it fails toward asking.
 - **Jot, not solve.** For each burst message, the session writes one or more items: an id, one kind,
   and a home. The work can wait. The jotting cannot.
+- **Spare items.** An item appended later sits under a later heading. A burst message with no items
+  takes one spare item from below it: an item whose id minute (`fb-HHMM-`) is the message's heading
+  minute. Its heading is of another minute, not before the message, and its date and local clock time are
+  before the message's clock minute on the next calendar day. The id holds no date, so from that minute on
+  "2341" could mean either message (owner, 12:58 CST Dec 13 2026, "approved": a late line for a 23:41
+  message counts until 23:41 the next day; no chosen number). A later heading of the same minute keeps all
+  its items. One item covers one message. An item
+  above its message never counts. The guard judges a spare item as the covered message's own item, so its
+  home, send and grant checks apply. A heading that loses its only item to an earlier message then has
+  none. A message outside a burst takes no spare. Cost: in memory, it copies each block's item list once
+  per Stop. For each burst message with no items, it then reads the heading of each later block, and the
+  item lines of those that qualify, until it takes one.
 - **Kinds and homes.** `ruling` (a decision on a question): a decision record or a rule. `task`: the
   repo's todo or debt store. Each of the two names its file path first. The handoff and memory hold only
   in-flight notes, so they are never the home of a ruling or a task (owner, 2026-10-26, "re-point it").
@@ -128,7 +156,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   or scope word (merge, push, delete, deploy, release, publish, always, standing, "from now on", and
   all, any or every right before repo, repos, PR, PRs, branch or branches), fenced text left out, needs one of four
   homes: a `ruling` item whose home passes, an open `page` item with its send, a `note` item `-> not-a-grant`, or an
-  open `note` item `-> once:<act>` for a one-shot approval. A once: home is barred when the message holds a standing
+  open `note` item `-> once:<act>` for a one-shot approval. A closed `page` item is none of them:
+  `grant_problem` in `hooks/feedback_guard.py` reads only open items. A once: home is barred when the message holds a standing
   word (the guard's STANDING list, such as "whenever", "going forward", "each time", "until withdrawn", "any open").
   A grant's ruling home may also be `settings.json` or `.claude/CLAUDE.md` at the repo root, if some
   branch tracks it. A plain ruling there still blocks. A lone short message counts. Risk kind: named
@@ -136,7 +165,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   owner-feedback audit (claude-settings draft PR #1008, `docs/plans/owner-feedback-audit.md`). Landed
   2026-11-02. Cost: two regexes on text in memory.
 - **The guard.** A Stop check refuses to end a turn in four base cases, and in the Pages, grant and
-  closed-note cases below. A burst's message has no items. An
+  closed-note cases below. A burst's message has no item and no spare item. An
   item has no kind or home. A ruling or task, open or closed, names a home that is not a file under its
   kind's layout paths that some branch's tree holds. An open standing item id is missing from the
   handoff. It reads ids, so a whole-file handoff rewrite that drops a standing item goes red. A message
@@ -150,8 +179,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   in one line. Cost: the homes of one Stop (ruling, task and closed note) take, per repo, at most 3 git
   starts for a Stop whose reads all complete, however many items, plus one `git rev-parse` per distinct folder an
   absolute home names. The Stop's root reads (one per folder, up to 2) come first. A `git cat-file` reads every home on
-  `refs/heads/main` and `refs/remotes/origin/main` at once (a `step:<slug>` reads the record branch ref,
-  `override.STEP_REF`). Only the homes that miss there cost a `git for-each-ref` and a `git cat-file` over every
+  `refs/heads/main` and `refs/remotes/origin/main` at once (a `step:<slug>` reads origin's record branch ref,
+  `ruled_store.record_refs`). Only the homes that miss there cost a `git for-each-ref` and a `git cat-file` over every
   ref, shared by all misses; its time limit grows with the misses, up to `ruling_home.SLOW_BATCH_TIMEOUT_CAP`. A process keeps
   each answer a successful read gave; a failed read keeps nothing. When a repo's read fails (a timeout or a
   missing git), the Stop remembers it: each home of that repo that needs a git answer stands the check down
@@ -181,7 +210,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   answer, and `1 y, 2 n` is none. Risk kind: named incident. F46 (the answer "143 b" never reached the
   page writer) and F43 ("99 a (done)", the same shape), same audit. Landed 2026-11-02. Cost: for each
   such block, one `git rev-parse` and one transcript read, inside the Stop process (unmeasured). The transcript is
-  read only for such a block in a repo with a waiting page, or for an open page item. No file written (a
+  read only for such a block in a repo with a waiting page, or for an open page item or an open answered question. No file written (a
   case proves it). Known gap: an answer
   to a page item inside a longer message, or in prose, is not caught: the guard cannot know which prose
   answers a page item.
@@ -296,6 +325,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   (a closed item with no step, record or answer behind it) is the related incident, not a measured one.
   Landed 2026-11-02. Cost: the home reads of the guard bullet above, inside the Stop process. No file written. When the folder is in no repo, the check
   passes and a systemMessage names the closed note homes.
+- **An answered question needs a reply.** An open `[question] -> answered` item blocks the Stop when the transcript shows no assistant text after the owner's message that holds it. Any text counts: no model judges whether it answers. The Stop payload's last reply counts too. A closed item is not checked. A missing or unreadable transcript passes. Mistake: a session marks a question answered and sends no answer, so the owner never gets it. Risk kind: likely risk (roadmap step `answered-mark-needs-sent-reply`, relayed and not measured). Cost: one transcript read per Stop that holds such an item, shared with the page check's, not pinned. No process, file or timer.
 - **The audit hold defers the block.** While the compaction-audit hold reads held (`reread_check.audit_held`), the Stop prints the reasons as a systemMessage that says it defers them and blocks nothing, because the hold refuses the Edits and sends that would file the items (owner, 11:26 CST Dec 1, 2026, on "The better route: during the hold, the Stop check prints a reminder and does not block. No guard opens at all. The cost is that items get filed up to 20 minutes later.": "yes thats fine approved"). The burst set stays in the turns file, so the first Stop after the hold opens blocks. Cost: at most one flag-file read per Stop, and a transcript read only while the flag reads sent.
 - **No silent loss.** A malformed item line is a block reason, never a crash. If capture cannot write a
   message, the hook tells the session, so it jots the message by hand.

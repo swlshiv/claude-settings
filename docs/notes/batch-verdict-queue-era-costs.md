@@ -1,0 +1,1 @@
+- batch-verdict-queue-era-costs: batch_verdict in merge/combine_train.py counts queue-era costs with no lane lint. Seen: 2026-12-12 x1

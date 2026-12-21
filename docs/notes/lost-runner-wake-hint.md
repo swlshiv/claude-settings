@@ -1,0 +1,1 @@
+- lost-runner-wake-hint: Optional: the red line in hooks/ci_wake.py could name a lost runner and the re-queue command, merge N --confirm (1 lost runner in 15 queue runs). Owner, 2026-12-12 22:01 CST: keep ALLGREEN and no automatic re-queue of a dropped entry. Seen: 2026-12-12 x1

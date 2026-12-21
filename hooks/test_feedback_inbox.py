@@ -93,6 +93,9 @@ Guard: hooks/feedback_guard.py (env FEEDBACK_GUARD_UNDER_TEST overrides the path
     at later turn ends until it is jotted. The guard keeps its turn state beside the inbox, in
     <session_id>.inbox.turns. With no state file, every captured message counts as this turn's.
   - stop_hook_active true: exit 0, nothing on stdout. It still counts the turn's messages.
+  - A repeated heading is one message. Two blocks with the same stamp and the same text count as
+    one: an item under either copy counts, and a block's reason names the message once. The same
+    text under another stamp, or other text under the same stamp, is another message.
   - No inbox, or an empty inbox: nothing on stdout.
   - A block is {"decision": "block", "reason": ...}. The reason names each offending id, or the
     message by its Central stamp or the start of its text. Offences: a burst message with no
@@ -237,6 +240,8 @@ for _name in ("MAILBOX_REPO", "MAILBOX_CACHE"):
     os.environ.pop(_name, None)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+from app_notice_fixture import (  # noqa: E402  the one app block (testing/app_notice_fixture.py)
+    app_owner_content, app_prompt, app_view_content, app_view_prompt)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 import shared_names  # noqa: E402  the one home of the audit marker (EXPLORE_AUDIT_MARKER, hooks/shared_names.py)
 import limits  # noqa: E402  the one reader of hooks/limits.json (field_cap: the per-field rows)
@@ -378,15 +383,18 @@ def capture_counted(cfg, sid, prompt, cwd, env):
     return run(probe_path(), payload(obj), cfg, args=(HERE, LT_PATH), extra_env=env)
 
 
-def guard(cfg, sid, stop_active=False, cwd=None, transcript=None, extra_env=None):
+def guard(cfg, sid, stop_active=False, cwd=None, transcript=None, extra_env=None, last_message=None):
     """Runs the guard, as the Stop hook does, through the probe: its model call is stubbed to answer
     that nothing repeats, so no case reaches a real model. `cwd` is the session's folder in the
     payload: the shared fixture repo unless a case names another. `transcript` is the payload's
-    transcript_path, left out when None. `extra_env` adds variables for this run, such as GIT_START_LOG."""
+    transcript_path, left out when None. `extra_env` adds variables for this run, such as GIT_START_LOG.
+    `last_message` is the payload's last_assistant_message, left out when None."""
     obj = {"hook_event_name": "Stop", "session_id": sid, "stop_hook_active": stop_active,
            "cwd": cwd or fixture_repo()}
     if transcript is not None:
         obj["transcript_path"] = transcript
+    if last_message is not None:
+        obj["last_assistant_message"] = last_message
     log = os.path.join(os.path.dirname(cfg), "model-calls-guard.log")
     env = {"FG_STUB_LOG": log}
     env.update(extra_env or {})
@@ -546,8 +554,15 @@ def append_file(path, text):
 
 
 def ran_central(p):
-    """The hook ran: exit 0 and one Central line on stdout. Every negative case needs this."""
+    """The hook ran: exit 0 and one Central line on stdout. Every negative case needs this. On a turn where a judge call
+    failed (a prompt that names a model, on a machine with no `claude`), the hook prints one JSON object and the line
+    is its additionalContext (decision judge-fail-alert)."""
     line = p.out.strip()
+    if line.startswith("{"):
+        try:
+            line = json.loads(line)["hookSpecificOutput"]["additionalContext"].strip()
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return False
     return p.code == 0 and "\n" not in line and CENTRAL_PRINTED.fullmatch(line) is not None
 
 
@@ -583,6 +598,11 @@ def read_blocks(text):
 
 def captured_texts(cfg, sid):
     return [b["text"] for b in read_blocks(read_or_empty(inbox_of(cfg, sid)))]
+
+
+def mid_keys_of(cfg, sid):
+    """The lines of a session's mid-turn key file (local_time.mid_turn_path), [] when the file is absent."""
+    return [ln for ln in read_or_empty(os.path.join(cfg, "handoffs", sid + ".inbox.mid")).splitlines() if ln.strip()]
 
 
 def guard_json(p):
@@ -761,6 +781,31 @@ def case_guard_all_jotted_passes_silently():
                                                 items=JOTTED_ITEMS))
     write_file(handoff_of(cfg, sid), JOTTED_HANDOFF)
     expect_silent("guard: all jotted, open ids in the handoff, passes silently", guard(cfg, sid))
+    # answered-mark-needs-sent-reply: an open `[question] -> answered` item needs a reply after the owner's message
+    # that holds the answer. No transcript keeps the silent pass above. The rows below run the guard on a transcript.
+    jotted_text = "fb: a jotted burst\nsecond line"
+    # The Stop payload's last_assistant_message is the reply the transcript may not hold yet (feedback_guard.py Pages.replied):
+    # a new one counts as the reply, and one equal to the reply before the owner's message does not.
+    for n, (label, records, last, blocks) in enumerate((
+            ("a reply after the owner's message", [owner_rec(jotted_text), said_rec("Answer: keep it.")], None, False),
+            ("no reply after the owner's message", [owner_rec(jotted_text),
+                                                    used_rec("Read", {"file_path": "a-ruling.md"})], None, True),
+            ("a reply only before the owner's message", [said_rec("Answer: keep it."), owner_rec(jotted_text),
+                                                        used_rec("Read", {"file_path": "a-ruling.md"})], None, True),
+            ("a new reply in the Stop payload", [owner_rec(jotted_text),
+                                                 used_rec("Read", {"file_path": "a-ruling.md"})], "Answer: keep it.", False),
+            ("a Stop payload reply equal to the reply before the owner's message",
+             [said_rec("Answer: keep it."), owner_rec(jotted_text),
+              used_rec("Read", {"file_path": "a-ruling.md"})], "Answer: keep it.", True))):
+        cfg2, sid2 = new_cfg(), "jotted-reply-%d" % n
+        write_file(inbox_of(cfg2, sid2), render_block(jotted_text, items=JOTTED_ITEMS))
+        write_file(handoff_of(cfg2, sid2), JOTTED_HANDOFF)
+        write_transcript(cfg2, sid2, records)
+        p = guard(cfg2, sid2, transcript=transcript_of(cfg2, sid2), last_message=last)
+        if blocks:
+            expect_block("guard: answered question, %s" % label, p, named=("fb-0958-3",))
+        else:
+            expect_silent("guard: answered question, %s, passes silently" % label, p)
 
 
 def case_guard_message_without_items_blocks_and_names_it():
@@ -1142,6 +1187,464 @@ def case_guard_router_home_names_the_tracked_ruling_homes():
           FIXTURE_RULING_HOME in reason, reason)
 
 
+# --------------------------------------------------------------------------- spare items (minute match)
+# An empty burst message counts as covered by an item whose id minute (fb-HHMM-N) is its heading's minute, when the
+# item sits lower in the file, under a later message. An item under a later message of the same minute never covers
+# it, and one item covers one message only. The heading that holds the item must not be before the message, and must
+# be earlier than the message's same clock minute on the next calendar day (its own date and time, by the clock).
+# The covering cases are red on the old code; the controls beside them pass on it.
+
+SPARE_DAY = "2026-12-12 %s CST (UTC-06:00)"  # a message heading's stamp, by its HH:MM
+
+
+def spare_header(hhmm):
+    return SPARE_DAY % hhmm
+
+
+def spare_stop(cfg, sid, rows):
+    """Writes the inbox from (HH:MM, text, items) rows and an empty handoff, then runs the guard. Two or more rows make
+    a burst, so a row with no items is an empty burst message."""
+    write_inbox(cfg, sid, [(spare_header(hhmm), text, items) for hhmm, text, items in rows])
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    return guard(cfg, sid)
+
+
+def no_items_for(reason, hhmm):
+    """How many reasons say the message stamped `hhmm` has no items. Each such reason opens with that stamp."""
+    return reason.count("the message at %s (" % spare_header(hhmm))
+
+
+def dated_header(when):
+    """The heading stamp for `when`: 'YYYY-MM-DD HH:MM' in CST, or a full stamp with its own zone, taken as given."""
+    return when if "(UTC" in when else "%s CST (UTC-06:00)" % when
+
+
+def dated_stop(cfg, sid, rows):
+    """Writes the inbox from (when, text, items) rows, `when` as dated_header reads it, and an empty handoff, then runs the
+    guard. Use it where the rows span more than one day, or a zone change."""
+    write_inbox(cfg, sid, [(dated_header(when), text, items) for when, text, items in rows])
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    return guard(cfg, sid)
+
+
+def no_items_at(reason, when):
+    """How many reasons say the message stamped `when` (as dated_header reads it) has no items."""
+    return reason.count("the message at %s (" % dated_header(when))
+
+
+def case_spare_item_below_covers_its_empty_message():
+    """An empty burst message stamped 10:09 is covered by a `fb-1009-N` item under the later 10:20 message, so the Stop
+    passes. Controls, green on the old code too: an item of another minute does not cover it, and an item above it
+    never counts."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-below", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_silent("spare below: an item of the empty message's minute under a later message passes", p)
+    check("spare below: the 10:09 message is covered, so it is not reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-other-minute", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted", "- fb-1015-1 [note] -> noted")),
+    ))
+    expect_block("spare control: an item of another minute does not cover the 10:09 message", p)
+    check("spare control: the 10:09 message is still reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-above", (
+        ("10:05", "earlier message", ("- fb-1009-1 [note] -> noted",)),
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted",)),
+    ))
+    expect_block("spare control: an item above its message, of the message's minute, does not cover it", p)
+    check("spare control: the 10:09 message is still reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+
+
+def case_spare_items_cover_one_empty_message_each():
+    """Two empty burst messages stamped 10:09 need two items of that minute below them. One item covers one of the
+    two, so one is still reported. Two items cover both, and the Stop passes."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-pair-one", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09, no items", ()),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_block("spare pair, one item: blocks", p)
+    check("spare pair, one item: one of the two 10:09 messages is still reported",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-pair-two", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09, no items", ()),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [note] -> noted",
+                                   "- fb-1009-2 [note] -> noted")),
+    ))
+    expect_silent("spare pair, two items: both 10:09 messages are covered, so the Stop passes", p)
+    check("spare pair, two items: no 10:09 message is reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+
+
+def case_same_minute_block_keeps_its_own_item():
+    """Items under a later message of the same minute never cover an empty message, however many it holds. An empty
+    10:09 message above a 10:09 message with two items still blocks, and a 10:09 item under a 10:20 message covers it.
+    Control, green on the old code: one same-minute item does not cover it either."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "keeps-own-two", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09", ("- fb-1009-1 [note] -> noted", "- fb-1009-2 [note] -> noted")),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted",)),
+    ))
+    expect_block("same minute, two items: the items of a later 10:09 message do not cover the empty 10:09 message", p)
+    check("same minute, two items: the empty 10:09 message is still reported",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "keeps-own-one", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09", ("- fb-1009-1 [note] -> noted",)),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted",)),
+    ))
+    expect_block("same minute, one item: a later 10:09 item does not cover the empty 10:09 message", p)
+    check("same minute, one item: the empty 10:09 message is still reported",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "keeps-own-spare", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09", ("- fb-1009-1 [note] -> noted", "- fb-1009-2 [note] -> noted")),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted", "- fb-1009-3 [note] -> noted")),
+    ))
+    expect_silent("same minute, spare: a 10:09 item under the 10:20 message covers the empty 10:09 message", p)
+    check("same minute, spare: the empty 10:09 message is covered, so it is not reported",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+
+
+def case_spare_covers_until_the_same_minute_next_day():
+    """A spare covers an empty message while its block's heading is earlier than the message's same clock minute on the
+    next calendar day, and not before the message. Each heading is judged by its own date and time, on the clock.
+    Covers, red on the old code, which takes 12 hours: an empty 12-12 10:09 message, from under a 12-13 10:08 heading
+    (23 h 59 min later); and across the fall back, an empty 10-31 23:41 CDT message, from under an 11-01 23:30 CST
+    heading (earlier by the clock, 24 h 49 min later in instants). Blocks, controls green on the old code too: a 12-13
+    10:11 heading and a 12-13 10:09 heading (the same minute); an earlier heading, 12-12 10:05, lower in the file; and
+    across the spring forward, a 03-08 23:45 CDT heading after a 03-07 23:41 CST message (later by the clock). A 12-12
+    23:59 message covered from under a 12-13 00:01 heading is a control too: no window may cut a midnight short."""
+    cfg = new_cfg()
+    p = dated_stop(cfg, "until-covered", (
+        ("2026-12-12 10:09", "first message, no items", ()),
+        ("2026-12-13 10:08", "second message", ("- fb-1008-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_silent("until minute: a spare 23 h 59 min after the message covers it, so the Stop passes", p)
+    check("until minute: the 12-12 10:09 message is not reported as having no items",
+          no_items_at(block_reason(p) or "", "2026-12-12 10:09") == 0, block_reason(p))
+    cfg = new_cfg()
+    p = dated_stop(cfg, "until-late", (
+        ("2026-12-12 10:09", "first message, no items", ()),
+        ("2026-12-13 10:11", "second message", ("- fb-1011-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_block("until minute: a spare under a 12-13 10:11 heading, after the same minute, blocks", p)
+    check("until minute: the 12-12 10:09 message is still reported as having no items",
+          no_items_at(block_reason(p) or "", "2026-12-12 10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = dated_stop(cfg, "until-same", (
+        ("2026-12-12 10:09", "first message, no items", ()),
+        ("2026-12-13 10:09", "second message", ("- fb-1009-1 [note] -> noted",)),
+    ))
+    expect_block("until minute: a spare under a 12-13 10:09 heading, the same minute, blocks", p)
+    check("until minute: the 12-12 10:09 message is still reported as having no items, same minute next day",
+          no_items_at(block_reason(p) or "", "2026-12-12 10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = dated_stop(cfg, "until-earlier", (
+        ("2026-12-12 10:09", "first message, no items", ()),
+        ("2026-12-12 10:05", "second message", ("- fb-1009-1 [note] -> noted",)),
+    ))
+    expect_block("until minute: a spare under a 10:05 heading, before the message, blocks", p)
+    check("until minute: the 12-12 10:09 message is still reported as having no items, heading before it",
+          no_items_at(block_reason(p) or "", "2026-12-12 10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = dated_stop(cfg, "until-midnight", (
+        ("2026-12-12 23:59", "first message, no items", ()),
+        ("2026-12-13 00:01", "second message", ("- fb-0001-1 [note] -> noted", "- fb-2359-1 [note] -> noted")),
+    ))
+    expect_silent("until minute: a 23:59 message is covered from under a 00:01 heading, so it passes", p)
+    check("until minute: the 12-12 23:59 message is not reported as having no items",
+          no_items_at(block_reason(p) or "", "2026-12-12 23:59") == 0, block_reason(p))
+    cfg = new_cfg()
+    p = dated_stop(cfg, "until-fall-back", (
+        ("2026-10-31 23:41 CDT (UTC-05:00)", "first message, no items", ()),
+        ("2026-11-01 23:30 CST (UTC-06:00)", "second message",
+         ("- fb-2330-1 [note] -> noted", "- fb-2341-1 [note] -> noted")),
+    ))
+    expect_silent("until minute, fall back: a spare under an 11-01 23:30 heading covers a 10-31 23:41 message", p)
+    check("until minute, fall back: the 10-31 23:41 message is not reported as having no items",
+          no_items_at(block_reason(p) or "", "2026-10-31 23:41 CDT (UTC-05:00)") == 0, block_reason(p))
+    cfg = new_cfg()
+    p = dated_stop(cfg, "until-spring-forward", (
+        ("2026-03-07 23:41 CST (UTC-06:00)", "first message, no items", ()),
+        ("2026-03-08 23:45 CDT (UTC-05:00)", "second message",
+         ("- fb-2345-1 [note] -> noted", "- fb-2341-1 [note] -> noted")),
+    ))
+    expect_block("until minute, spring forward: a spare under a 03-08 23:45 heading blocks a 03-07 23:41 message", p)
+    check("until minute, spring forward: the 03-07 23:41 message is still reported as having no items",
+          no_items_at(block_reason(p) or "", "2026-03-07 23:41 CST (UTC-06:00)") == 1, block_reason(p))
+
+
+def case_spare_item_keeps_its_home_check():
+    """A spare item is checked as any item is. A ruling homed to a tracked decision covers the empty 10:09 message,
+    and the Stop passes. A ruling homed to README.md, no ruling home, still blocks and names its id. The 10:09 message
+    it would cover is then not reported as having no items."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-home-ok", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [ruling] -> decisions/a-ruling.md")),
+    ))
+    expect_silent("spare home: a spare ruling homed to a tracked decision passes", p)
+    check("spare home: the tracked-decision spare covers the 10:09 message, so it is not reported",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-home-bad", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [ruling] -> README.md")),
+    ))
+    expect_block("spare home: a spare ruling homed to README.md blocks", p, named=("fb-1009-1",))
+    check("spare home: the 10:09 message is covered, so it is not reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+
+
+def case_spare_item_covers_only_its_own_empty_message():
+    """Two empty burst messages, at 10:09 and 10:20. An item of 10:09 under the later 10:30 message covers the 10:09
+    message only, so the 10:20 message is still reported."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-only-own", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message, no items", ()),
+        ("10:30", "third message", ("- fb-1030-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_block("spare only own: blocks", p)
+    reason = block_reason(p) or ""
+    check("spare only own: the 10:20 message is still reported as having no items",
+          no_items_for(reason, "10:20") == 1, reason)
+    check("spare only own: the 10:09 message is covered, so it is not reported",
+          no_items_for(reason, "10:09") == 0, reason)
+
+
+# --------------------------------------------------------------------------- repeated heading cases
+
+DUP_TIME = "2026-11-10 16:16 CST (UTC-06:00)"
+DUP_LATER = "2026-11-10 16:18 CST (UTC-06:00)"  # a second message, under another time
+DUP_TEXT = ("Two notes for the handoff:\n"
+            "the heading came out twice,\n"
+            "and the item went under the second copy.")
+DUP_OTHER = "A different note\nwith its own second line\nand a third line."
+DUP_ITEM = "- fb-1616-1 [note] -> noted"
+DUP_LATER_ITEM = "- fb-1618-1 [note] -> noted"  # its id carries DUP_LATER's minute, so a spare item does not move it up
+DUP_GRANT = "You have my go-ahead to merge the batch."  # a grant word and an act word: a message that needs a home
+DUP_NOT_A_GRANT_ITEM = "- fb-1616-2 [note] -> not-a-grant"
+DUP_PAGE_ANSWER_ITEM = "- fb-1616-3 [page] -> page:143"  # the page item a chat answer "143 b" is for
+DUP_NOT_PAGE_FORM_ITEM = "- fb-1616-4 [note] -> not-page-form"
+DUP_PAGE_ITEM = "- fb-1616-6 [page] -> page:98"  # sent by DUP_PAGE_SEND, which names 98
+DUP_REPO_ITEM = "- fb-1616-7 [repo] -> repo:acme/widgets"  # sent by DUP_REPO_SEND, which names the repo
+DUP_PAGE_SEND = "Ruling on page item 98: a"
+DUP_REPO_SEND = "Filed the rename in `acme/widgets`"
+
+
+def dup_copies(first_items=(), second_items=(), text=DUP_TEXT):
+    """One message written twice under the same heading and quote. Each copy holds the items under it."""
+    return (render_block(text, header=DUP_TIME, items=first_items)
+            + render_block(text, header=DUP_TIME, items=second_items))
+
+
+def case_guard_repeated_heading_item_under_second_copy_passes():
+    """The item is under the second copy. The first copy is the same message, so it needs no item."""
+    cfg, sid = new_cfg(), "dup-second"
+    write_file(inbox_of(cfg, sid), dup_copies(second_items=(DUP_ITEM,)))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    expect_silent("dup heading: an item under the second copy passes silently", guard(cfg, sid))
+
+
+def case_guard_repeated_heading_item_under_first_copy_passes():
+    """The item is under the first copy. The second copy is the same message, so it needs no item."""
+    cfg, sid = new_cfg(), "dup-first"
+    write_file(inbox_of(cfg, sid), dup_copies(first_items=(DUP_ITEM,)))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    expect_silent("dup heading: an item under the first copy passes silently", guard(cfg, sid))
+
+
+def case_guard_repeated_heading_with_no_items_is_one_message():
+    """Two copies and no items: one message, so the reason names it once."""
+    cfg, sid = new_cfg(), "dup-none"
+    write_file(inbox_of(cfg, sid), dup_copies())
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    p = guard(cfg, sid)
+    expect_block("dup heading: two copies with no items", p)
+    reason = block_reason(p) or ""
+    check("dup heading: the reason names the one message once", reason.count("has no items") == 1, reason)
+
+
+def case_guard_repeated_heading_second_copy_clears_the_next_stop():
+    """The first Stop blocks on the copy with no items. The item then goes under a second copy of the
+    same heading and quote, and the next Stop passes without a second block."""
+    cfg, sid = new_cfg(), "dup-stop"
+    write_file(inbox_of(cfg, sid), render_block(DUP_TEXT, header=DUP_TIME))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    expect_block("dup stop: the copy with no items blocks at the first Stop", guard(cfg, sid))
+    append_file(inbox_of(cfg, sid), render_block(DUP_TEXT, header=DUP_TIME, items=(DUP_ITEM,)))
+    expect_silent("dup stop: the next Stop passes once the second copy holds the item", guard(cfg, sid))
+
+
+def case_guard_same_heading_different_quote_is_two_messages():
+    """Control: the same stamp over other text is another message. Its item does not cover the first."""
+    cfg, sid = new_cfg(), "dup-quote"
+    write_file(inbox_of(cfg, sid),
+               render_block(DUP_TEXT, header=DUP_TIME)
+               + render_block(DUP_OTHER, header=DUP_TIME, items=(DUP_ITEM,)))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    p = guard(cfg, sid)
+    expect_block("dup quote: the same stamp over other text blocks", p)
+    reason = block_reason(p) or ""
+    check("dup quote: the reason names the first message, which has no items",
+          "Two notes for the handoff" in reason, reason)
+
+
+def case_guard_same_quote_different_time_is_two_messages():
+    """Control: the same text at another stamp is another message. Its item does not cover the first."""
+    cfg, sid = new_cfg(), "dup-time"
+    write_file(inbox_of(cfg, sid),
+               render_block(DUP_TEXT, header=DUP_TIME)
+               + render_block(DUP_TEXT, header=DUP_LATER, items=(DUP_LATER_ITEM,)))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    p = guard(cfg, sid)
+    expect_block("dup time: the same text at another stamp blocks", p)
+    reason = block_reason(p) or ""
+    check("dup time: the reason names the first stamp, which has no items", DUP_TIME in reason, reason)
+
+
+def case_guard_repeated_grant_item_under_second_copy_passes():
+    """A grant repeated under one heading and quote, with its not-a-grant item under the second copy. The first copy
+    is the same message, so the item gives it a home too."""
+    cfg, sid = new_cfg(), "dup-grant-second"
+    write_file(inbox_of(cfg, sid), dup_copies(second_items=(DUP_NOT_A_GRANT_ITEM,), text=DUP_GRANT))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    expect_silent("dup grant: a not-a-grant item under the second copy passes silently", guard(cfg, sid))
+
+
+def case_guard_repeated_grant_item_under_first_copy_passes():
+    """The same grant with its not-a-grant item under the first copy. The second copy is the same message."""
+    cfg, sid = new_cfg(), "dup-grant-first"
+    write_file(inbox_of(cfg, sid), dup_copies(first_items=(DUP_NOT_A_GRANT_ITEM,), text=DUP_GRANT))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    expect_silent("dup grant: a not-a-grant item under the first copy passes silently", guard(cfg, sid))
+
+
+def dup_page_comment_run(cfg, sid, first_items=(), second_items=()):
+    """Two copies of one waiting-page comment under one heading, the items under each copy, this session as the page
+    writer, and the guard run at a Stop in the claude-settings repo. Returns (root, Proc)."""
+    root = claude_settings_repo()
+    comment = PAGE_COMMENT.format(url=PAGE_CODE_URL, wake=ASKED_WAKE)
+    write_file(inbox_of(cfg, sid), render_block(comment, header=DUP_TIME, items=first_items)
+               + render_block(comment, header=DUP_TIME, items=second_items))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    write_transcript(cfg, sid, writer_records(sid))
+    return root, guard(cfg, sid, cwd=root, transcript=transcript_of(cfg, sid))
+
+
+def case_page_form_repeated_comment_not_page_form_under_second_copy_passes():
+    """A waiting-page comment repeated under one heading, with its `[note] -> not-page-form` opt-out under the
+    second copy. The first copy is the same comment, so the opt-out covers it."""
+    cfg, sid = new_cfg(), "dup-pform-second"
+    root, p = dup_page_comment_run(cfg, sid, second_items=(DUP_NOT_PAGE_FORM_ITEM,))
+    name = "dup page form: the not-page-form opt-out under the second copy"
+    if expect_facts(name, page_comment_facts(cfg, sid, root, PAGE_CODE_URL, ASKED_WAKE), SCOPE_IN):
+        expect_silent(name + " passes silently", p)
+
+
+def case_page_form_repeated_comment_not_page_form_under_first_copy_passes():
+    """The same repeated comment, with the opt-out under the first copy. The second copy is the same comment."""
+    cfg, sid = new_cfg(), "dup-pform-first"
+    root, p = dup_page_comment_run(cfg, sid, first_items=(DUP_NOT_PAGE_FORM_ITEM,))
+    name = "dup page form: the not-page-form opt-out under the first copy"
+    if expect_facts(name, page_comment_facts(cfg, sid, root, PAGE_CODE_URL, ASKED_WAKE), SCOPE_IN):
+        expect_silent(name + " passes silently", p)
+
+
+def case_chat_answer_repeated_heading_with_page_item_under_second_copy_is_not_blocked():
+    """Control: the chat answer "143 b" repeated under one heading, its page item under the second copy, and a send
+    naming 143 after the owner's record. The send proves the answer, so no copy is blocked."""
+    cfg, sid = new_cfg(), "dup-answer"
+    repo = waiting_repo()
+    write_file(inbox_of(cfg, sid), dup_copies(second_items=(DUP_PAGE_ANSWER_ITEM,), text="143 b"))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    write_transcript(cfg, sid, [owner_rec("143 b"), send_rec("Ruling on page 143: b")])
+    p = guard(cfg, sid, cwd=repo, transcript=transcript_of(cfg, sid))
+    check("dup answer control: a repeated chat answer with its send is not blocked", block_reason(p) is None, p.desc())
+
+
+def dup_send_run(cfg, sid, first_items=(), second_items=(), text=DUP_TEXT, send=None):
+    """Two copies of one message under one heading and quote, the items under each copy. The transcript holds the
+    owner's one record of the message and, when `send` is given, that send after it. Returns the guard's Proc."""
+    write_file(inbox_of(cfg, sid), dup_copies(first_items, second_items, text=text))
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    write_transcript(cfg, sid, [owner_rec(text), said_rec("Noted.")] + ([send] if send else []))
+    return guard(cfg, sid, transcript=transcript_of(cfg, sid))
+
+
+def case_dup_page_item_under_second_copy_blocks_without_a_send():
+    """One owner record, no send, and a [page] item under the second copy of a repeated heading. The item belongs to
+    the message, so its send check runs and blocks. On the head the second copy's index is 2, the transcript has one
+    owner record, and the check stands down."""
+    p = dup_send_run(new_cfg(), "dup-send-page-second", second_items=(DUP_PAGE_ITEM,))
+    expect_block("dup send: a page item under the second copy blocks for the missing send", p, named=("fb-1616-6",))
+
+
+def case_dup_repo_item_under_second_copy_blocks_without_a_send():
+    """One owner record, no send, and a [repo] item under the second copy of a repeated heading. Its send check
+    runs and blocks, as the same item under the first copy does."""
+    p = dup_send_run(new_cfg(), "dup-send-repo-second", second_items=(DUP_REPO_ITEM,))
+    expect_block("dup send: a repo item under the second copy blocks for the missing send", p, named=("fb-1616-7",))
+
+
+def case_dup_grant_page_item_under_second_copy_blocks_without_a_send():
+    """A grant with its [page] item under the second copy of a repeated heading, one owner record, no send. The grant
+    has a home in the item, so the block is the page item's missing send."""
+    p = dup_send_run(new_cfg(), "dup-send-grant-second", second_items=(DUP_PAGE_ITEM,), text=DUP_GRANT)
+    expect_block("dup send: a grant with its page item under the second copy blocks for the missing send", p,
+                 named=("fb-1616-6",))
+
+
+def case_dup_page_item_under_first_copy_blocks_without_a_send():
+    """Control: the same [page] item under the first copy blocks for the missing send, with the same record and no send."""
+    p = dup_send_run(new_cfg(), "dup-send-page-first", first_items=(DUP_PAGE_ITEM,))
+    expect_block("dup send control: a page item under the first copy blocks for the missing send", p,
+                 named=("fb-1616-6",))
+
+
+def case_dup_repo_item_under_first_copy_blocks_without_a_send():
+    """Control: the same [repo] item under the first copy blocks for the missing send."""
+    p = dup_send_run(new_cfg(), "dup-send-repo-first", first_items=(DUP_REPO_ITEM,))
+    expect_block("dup send control: a repo item under the first copy blocks for the missing send", p,
+                 named=("fb-1616-7",))
+
+
+def case_dup_grant_page_item_under_first_copy_blocks_without_a_send():
+    """Control: the grant with its [page] item under the first copy blocks for the missing send."""
+    p = dup_send_run(new_cfg(), "dup-send-grant-first", first_items=(DUP_PAGE_ITEM,), text=DUP_GRANT)
+    expect_block("dup send control: a grant with its page item under the first copy blocks for the missing send", p,
+                 named=("fb-1616-6",))
+
+
+def case_dup_items_under_either_copy_are_not_blocked_once_sent():
+    """Control: each item under the second copy, with its send after the owner's record, is not blocked. The head
+    passes this only because the second copy's send check stands down, so the case asserts no block alone."""
+    for label, kwargs, send in (
+            ("a page item", {"second_items": (DUP_PAGE_ITEM,)}, send_rec(DUP_PAGE_SEND)),
+            ("a repo item", {"second_items": (DUP_REPO_ITEM,)}, send_rec(DUP_REPO_SEND)),
+            ("a grant with its page item", {"second_items": (DUP_PAGE_ITEM,), "text": DUP_GRANT},
+             send_rec(DUP_PAGE_SEND))):
+        p = dup_send_run(new_cfg(), "dup-send-sent", send=send, **kwargs)
+        check("dup send control: %s under the second copy, with its send, is not blocked" % label,
+              block_reason(p) is None, p.desc())
+
+
 # --------------------------------------------------------------------------- page cases
 
 def transcript_of(cfg, sid):
@@ -1158,6 +1661,34 @@ def owner_rec(text, at=None):
     if at is not None:
         rec["timestamp"] = at
     return rec
+
+
+def owner_content_rec(content):
+    """An owner prompt as the transcript holds it: a typed user record with the message content given."""
+    return {"type": "user", "origin": {"kind": "human"}, "promptSource": "sdk", "turnOrigin": "human",
+            "message": {"role": "user", "content": content}}
+
+
+def app_owner_rec(text):
+    """An owner prompt an app block leads, as the transcript holds it: a typed user record whose content is the block and
+    the typed words as two text blocks (app_owner_content). The hook strips the block, so the typed words are the text."""
+    return owner_content_rec(app_owner_content(text))
+
+
+# A started session's seed: the brief the host writes as that session's first prompt. The host opens it with one of two
+# heads, Background or Task. Each head is cased below, so a head the guard misses fails its own check.
+SEED_BRIEF = ("Background (from the session that started this one):\n"
+              "Run the page check on the open item, then reply with the result.")
+TASK_SEED_BRIEF = ("Task (from the session that started this one):\n"
+                   "Run the page check on the open item, then reply with the result.")
+SEED_BRIEFS = (("background head", SEED_BRIEF), ("task head", TASK_SEED_BRIEF))
+
+
+def seed_app_rec(text):
+    """A started session's seed as the transcript holds it behind an app block: the host's record (turnOrigin
+    host_synthetic), not the owner's."""
+    return {"type": "user", "promptSource": "sdk", "turnOrigin": "host_synthetic",
+            "message": {"role": "user", "content": app_owner_content(text)}}
 
 
 def peer_rec(text, sender=None, shape="top"):
@@ -1575,6 +2106,13 @@ def case_page_each_identical_block_needs_its_own_send():
                         p, "fb-0958-8", "98")
     check("page: the first identical block passes, so its item is not named",
           "fb-0958-7" not in (block_reason(p) or ""), p.desc())
+    # The second owner record is an app-led prompt: it is a turn of its own, so it anchors the second block (debt
+    # feedback-guard-skips-app-strip). A send after the first record does not prove the second block.
+    p = page_run(new_cfg(), "page-kth-app",
+                 [("98: a", (PAGE_ITEM,)), ("98: a", ("- fb-0958-8 [page] -> page:98",))],
+                 [owner_rec("98: a"), send_rec("98: a"), app_owner_rec("98: a")])
+    expect_send_missing("page: the second identical block, its owner prompt app-led, has no send after it",
+                        p, "fb-0958-8", "98")
 
 
 def case_page_artifactdata_other_actions_block():
@@ -1643,13 +2181,42 @@ def case_page_owner_after_peer_passes():
                   p)
 
 
-def case_page_queued_owner_record_anchors():
-    """An owner message typed while the session runs is an attachment, not a user record. It anchors."""
+def case_page_queued_and_app_led_owner_records_anchor():
+    """An owner message typed while the session runs is an attachment, not a user record. It anchors. An owner prompt
+    that an app block leads anchors too (debt feedback-guard-skips-app-strip): its block is stripped, so its typed words
+    are the anchor's text, and a send before it does not count, as for any owner record."""
     p = page_run(new_cfg(), "page-queued", [("98: a", (PAGE_ITEM,))], [queued_rec("98: a")])
     expect_send_missing("page: a queued owner record with no send blocks", p, "fb-0958-7", "98")
     p = page_run(new_cfg(), "page-queued-send", [("98: a", (PAGE_ITEM,))],
                  [queued_rec("98: a"), send_rec("98: a")])
     expect_silent("page: a queued owner record with a later send passes", p)
+    p = page_run(new_cfg(), "page-app", [("98: a", (PAGE_ITEM,))], [app_owner_rec("98: a")])
+    expect_send_missing("page: an owner prompt an app block leads, with no send, blocks", p, "fb-0958-7", "98")
+    p = page_run(new_cfg(), "page-app-send", [("98: a", (PAGE_ITEM,))],
+                 [app_owner_rec("98: a"), send_rec("98: a")])
+    expect_silent("page: an owner prompt an app block leads, with a later send, passes", p)
+    p = page_run(new_cfg(), "page-app-early", [("98: a", (PAGE_ITEM,))],
+                 [send_rec("98: a"), app_owner_rec("98: a"), said_rec("Noted.")])
+    expect_send_missing("page: a send before an owner prompt an app block leads blocks", p, "fb-0958-7", "98")
+
+
+def expect_seed_anchors_nothing(name, p, item_id):
+    """No block names the item. The seed is no owner message, so the page check finds no owner record for its text and
+    stands down with a systemMessage that names the owner (expect_stand_down)."""
+    reason = block_reason(p) or ""
+    check("%s: does not block on %s" % (name, item_id), item_id not in reason, reason)
+    expect_stand_down(name, p, "owner")
+
+
+def case_app_led_seed_anchors_no_page_item():
+    """A started session's seed behind an app block is the session that started it speaking, not the owner, under either
+    head. An inbox block with the seed's text anchors no item: its record is on disk, and the page check reads it as no
+    owner message. Control: the owner's own prompt that an app block leads, with no send, still blocks."""
+    p = page_run(new_cfg(), "page-seed-control", [("98: a", (PAGE_ITEM,))], [app_owner_rec("98: a")])
+    expect_send_missing("page: control, an owner prompt an app block leads, with no send, blocks", p, "fb-0958-7", "98")
+    for head, brief in SEED_BRIEFS:
+        p = page_run(new_cfg(), "page-seed-" + head.split()[0], [(brief, (PAGE_ITEM,))], [seed_app_rec(brief)])
+        expect_seed_anchors_nothing("page: a %s seed behind an app block anchors no item" % head, p, "fb-0958-7")
 
 
 # --------------------------------------------------------------------------- page filing (the waiting copy)
@@ -2533,6 +3100,12 @@ def case_repo_send_before_the_owner_record_blocks():
                  [send_rec("acme/widgets rename"), owner_rec("rename"), said_rec("Noted.")])
     expect_repo_unsent("repo: a send naming the repo before the owner record", p, "fb-0958-21",
                        REPO_SLUG)
+    p = page_run(new_cfg(), "repo-app", [("rename", (REPO_ITEM,))], [app_owner_rec("rename")])
+    expect_repo_unsent("repo: an owner prompt an app block leads, with no send, blocks", p, "fb-0958-21", REPO_SLUG)
+    p = page_run(new_cfg(), "repo-app-early", [("rename", (REPO_ITEM,))],
+                 [send_rec("acme/widgets rename"), app_owner_rec("rename"), said_rec("Noted.")])
+    expect_repo_unsent("repo: a send before an owner prompt an app block leads does not prove the repo", p,
+                       "fb-0958-21", REPO_SLUG)
 
 
 def case_repo_send_naming_another_repo_blocks():
@@ -3609,16 +4182,25 @@ def starts_with(lines, word):
     return sum(1 for ln in lines if word in ln.split())
 
 
+def step_starts(lines):
+    """The logged starts that read the step folder: lint/ruled_store.py's one `git -C <repo> cat-file --batch`. It takes
+    no --literal-pathspecs prefix, which every read of the items takes through ruling_home."""
+    return [ln for ln in lines if "cat-file" in ln.split() and "--literal-pathspecs" not in ln.split()]
+
+
 def copy_starts(lines):
-    """The logged starts that read the waiting copy's items: a git grep, a git log on them, or a git cat-file."""
-    return [ln for ln in lines if "waiting/items/" in ln.split() or "cat-file" in ln.split()]
+    """The logged starts that read the waiting copy's items: a git grep or git log on waiting/items/, or the history
+    read's git cat-file. The step read is left out here; step_starts counts it on its own."""
+    steps = step_starts(lines)
+    return [ln for ln in lines if ln not in steps and ("waiting/items/" in ln.split() or "cat-file" in ln.split())]
 
 
 def case_held_refusal_git_starts_match_the_docs():
     """The git starts that read the waiting copy on a held send, as the guard's docs state them. A tip that holds item 98
     unanswered starts one git grep of the items. A deleted answer that the history read reaches starts that grep, one git
-    log and one git cat-file: three in all. A read-back that answers first starts none. The repo-root and roadmap starts
-    of a Stop are not counted here. Red under the mutant that starts a second git cat-file in the history read."""
+    log and one git cat-file: three in all. A read-back that answers first starts none. The repo-root start of a Stop is
+    not counted here; the step read is counted apart, as one git cat-file. Red under the mutant that starts a second git
+    cat-file in the history read."""
     send_name, send_input = desktop_sends(SENT)[0]
     p, lines = starts_of("cost-held-tip", [(NEUTRAL, (PAGE_ITEM,))],
                          [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input),
@@ -3627,6 +4209,7 @@ def case_held_refusal_git_starts_match_the_docs():
     tip = copy_starts(lines)
     check("cost, tip holds item 98: one git grep of the items, no history read", len(tip) == 1
           and starts_with(tip, "grep") == 1, repr(lines))
+    check("cost, tip holds item 98: the step read is one git cat-file", len(step_starts(lines)) == 1, repr(lines))
     p, lines = starts_of("cost-held-deleted", [(NEUTRAL, (PAGE_ITEM,))],
                          [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input),
                          record_repo("cost-held-deleted", {}, history=closed_then_deleted_history(
@@ -3636,6 +4219,7 @@ def case_held_refusal_git_starts_match_the_docs():
     check("cost, deleted answer: one git grep, one git log and one git cat-file, three in all", len(deleted) == 3
           and starts_with(deleted, "grep") == 1 and starts_with(deleted, "log") == 1
           and starts_with(deleted, "cat-file") == 1, repr(lines))
+    check("cost, deleted answer: the step read is one git cat-file", len(step_starts(lines)) == 1, repr(lines))
     answered = answer_doc("disk-cleanup", 98, status="closed", reply="Keep it.", closed="2026-10-13T15:12:00Z")
     p, lines = starts_of("cost-read-back", [(NEUTRAL, (PAGE_ITEM,))],
                          [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input)
@@ -3645,6 +4229,7 @@ def case_held_refusal_git_starts_match_the_docs():
                          record_repo("unfiled", copy_files(UNFILED)))
     expect_silent("cost, read-back answers first: the send clears", p)
     check("cost, read-back answers first: no git start reads the items", copy_starts(lines) == [], repr(lines))
+    check("cost, read-back answers first: the step read is one git cat-file", len(step_starts(lines)) == 1, repr(lines))
 
 
 def case_chat_multi_pick_partial_send_blocks():
@@ -4225,6 +4810,59 @@ def case_one_line_messages_never_trigger_the_guard():
                       turn(cfg, sid, "one-line message %d" % n))
 
 
+def case_capture_leaves_a_mid_turn_key_only_for_a_queued_message():
+    """A queued_command own record leaves one key in the mid-turn file. A typed prompt, a notice, a harness record, a
+    prompt with no own record and a capture with no transcript leave none. A missing key file reads as none."""
+    cfg, sid = new_cfg(), "mid-key-queued"
+    text = "a message typed while the turn ran"
+    write_transcript(cfg, sid, [queued_rec(text)])
+    capture_from(cfg, sid, text, transcript=transcript_of(cfg, sid))
+    check("mid-turn key: a queued_command prompt leaves one key", len(mid_keys_of(cfg, sid)) == 1,
+          repr(mid_keys_of(cfg, sid)))
+    controls = (
+        ("typed", "a typed turn at the prompt", [owner_rec("a typed turn at the prompt")]),
+        ("notice", "<system-reminder>a queued notice</system-reminder>",
+         [queued_rec("<system-reminder>a queued notice</system-reminder>")]),
+        ("harness", "a timed check-in", [{"type": "user", "isMeta": True, "message": {"content": "a timed check-in"}}]),
+        ("no own record", "a prompt with no record", [owner_rec("some other turn")]),
+    )
+    for label, prompt, records in controls:
+        ctl = "mid-key-" + label.replace(" ", "-")
+        write_transcript(cfg, ctl, records)
+        capture_from(cfg, ctl, prompt, transcript=transcript_of(cfg, ctl))
+        check("mid-turn key: %s leaves no key" % label, mid_keys_of(cfg, ctl) == [], repr(mid_keys_of(cfg, ctl)))
+    ctl = "mid-key-no-transcript"
+    capture_from(cfg, ctl, "a typed prompt with no transcript path")
+    check("mid-turn key: a capture with no transcript leaves no key", mid_keys_of(cfg, ctl) == [],
+          repr(mid_keys_of(cfg, ctl)))
+
+
+def case_app_led_queued_message_keys_its_saved_words():
+    """An app-led prompt (an app block, then the owner's typed words) whose own record is a queued_command attachment
+    leaves its mid-turn key on the saved words. The Stop guard then blocks on that lone message, as it does on a plain
+    queued one: a key on the whole prompt would match no saved block, and the guard would pass."""
+    cfg, sid = new_cfg(), "mid-key-app-led"
+    queued = {"type": "attachment", "isSidechain": False,
+              "attachment": {"type": "queued_command", "prompt": app_owner_content(TYPED_NOTE)}}
+    p = capture_from(cfg, sid, app_prompt(TYPED_NOTE), transcript_lines(cfg, queued))
+    check("app-led queued: hook ran", ran_central(p), p.desc())
+    check("app-led queued: the typed words are saved once", captured_texts(cfg, sid) == [TYPED_NOTE],
+          captured_texts(cfg, sid))
+    check("app-led queued: its own queued record leaves one mid-turn key", len(mid_keys_of(cfg, sid)) == 1,
+          repr(mid_keys_of(cfg, sid)))
+    expect_block("app-led queued: the lone message needs an item", guard(cfg, sid), named=(TYPED_NOTE,))
+
+
+def case_lone_mid_turn_message_needs_an_item():
+    """A message typed while the turn ran is an inbox item like any other: a lone one blocks the Stop until the session
+    files it. A lone typed one- or two-line message does not (case_one_line_messages_never_trigger_the_guard)."""
+    cfg, sid = new_cfg(), "mid-lone"
+    text = "a lone message typed mid-turn"
+    write_transcript(cfg, sid, [queued_rec(text)])
+    capture_from(cfg, sid, text, transcript=transcript_of(cfg, sid))
+    expect_block("mid-turn: a lone queued message needs an item", guard(cfg, sid), named=(text,))
+
+
 def case_two_messages_in_a_turn_are_a_burst():
     cfg, sid = new_cfg(), "burst-two"
     p = turn(cfg, sid, "first short note", "second short note")
@@ -4802,8 +5440,42 @@ def case_typed_check_in_words_are_saved():
               captured_texts(cfg, sid))
 
 
-# Unruled, no ruling claimed: capture's prefix test drops any prompt that starts with an app block, whatever its record says.
-# So no case here pins an app-block prompt either way.
+def case_app_led_seed_is_not_saved():
+    """A started session's seed behind an app block is no typed word, under either head. With no transcript record on disk
+    to read, capture saves nothing. Control: the owner's typed words behind an app block, with no record, are saved once."""
+    for head, brief in SEED_BRIEFS:
+        for label, transcript in (("no transcript path", None), ("an empty transcript", "empty")):
+            cfg, sid = new_cfg(), "seed-capture"
+            path = None if transcript is None else transcript_lines(cfg)
+            p = capture_from(cfg, sid, app_prompt(brief), path)
+            check("app-led seed, %s, %s: hook ran" % (head, label), ran_central(p), p.desc())
+            check("app-led seed, %s, %s: not saved" % (head, label), captured_texts(cfg, sid) == [],
+                  captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "seed-capture-control"
+    p = capture_from(cfg, sid, app_prompt(TYPED_NOTE))
+    check("app-led typed words, no record: hook ran", ran_central(p), p.desc())
+    check("app-led typed words, no record: saved once", captured_texts(cfg, sid) == [TYPED_NOTE],
+          captured_texts(cfg, sid))
+
+
+def case_app_view_element_is_cut_with_its_block():
+    """An app block, the artifact view element, then the owner's words: capture saves the words alone, because the element
+    is cut with the block (_transcript.strip_view_note). The element with no words saves nothing. Each prompt's typed
+    record is on disk. Control: an app block then words, with no element, saves the words."""
+    for label, prompt, content, want in (
+            ("control, an app block then words", app_prompt(TYPED_NOTE), app_owner_content(TYPED_NOTE), [TYPED_NOTE]),
+            ("an app block, the view element, then words", app_view_prompt(TYPED_NOTE),
+             app_view_content(TYPED_NOTE), [TYPED_NOTE]),
+            ("an app block and the view element alone", app_view_prompt(), app_view_content(), [])):
+        cfg, sid = new_cfg(), "view-element"
+        p = capture_from(cfg, sid, prompt, transcript_lines(cfg, owner_content_rec(content)))
+        check("view element, %s: hook ran" % label, ran_central(p), p.desc())
+        check("view element, %s: saves %r" % (label, want), captured_texts(cfg, sid) == want, captured_texts(cfg, sid))
+
+
+# An app-led prompt's capture (the block stripped, nothing saved for an empty or notice rest) is pinned in
+# hooks/test_local_time.py (check_app_led_capture, check_nothing_saved). The app-led owner records of the Stop check are
+# in case_page_queued_and_app_led_owner_records_anchor and case_page_each_identical_block_needs_its_own_send.
 
 
 def case_unknown_check_saves_the_prompt():
@@ -5604,8 +6276,9 @@ def git_lines(env, since=0):
     return read_or_empty(env["GIT_START_LOG"]).splitlines()[since:]
 
 
-def grep_starts(lines):
-    return sum(1 for ln in lines if "grep" in ln.split())
+def cat_file_starts(lines):
+    """The git starts that read the step folder: one `git cat-file --batch` per step read (lint/ruled_store.py step_records)."""
+    return sum(1 for ln in lines if "cat-file" in ln.split())
 
 
 def plain_folder(base):
@@ -5819,7 +6492,7 @@ def case_repeat_cost_one_call_one_grep_and_two_files():
     check("cost: one model call covers both new items",
           len(calls1) == 1 and ITEM_ID in prompt and ITEM_ID_2 in prompt
           and MSG_ONE.split("\n")[0] in prompt and MSG_TWO.split("\n")[0] in prompt, len(calls1))
-    check("cost: the judging Stop starts exactly one git grep", grep_starts(lines1) == 1, lines1)
+    check("cost: the judging Stop starts exactly one git cat-file, the step read", cat_file_starts(lines1) == 1, lines1)
     files1 = written_between(before, snapshot(cfg))
     check("cost: a flagged judging Stop writes the turn state and the inbox, nothing else",
           files1 == {turns_rel(sid), inbox_rel(sid)}, sorted(files1))
@@ -5827,12 +6500,12 @@ def case_repeat_cost_one_call_one_grep_and_two_files():
     p2, calls2 = stop(cfg, sid, root, answer=repeat_answer(ITEM_ID), extra_env=env)
     lines2 = git_lines(env, mid_start)
     check("cost: a Stop with no new item makes zero model calls", calls2 == [], len(calls2))
-    check("cost: a Stop with no new item starts no git grep", grep_starts(lines2) == 0, lines2)
+    check("cost: a Stop with no new item starts no git cat-file", cat_file_starts(lines2) == 0, lines2)
     check("cost: a Stop with no new item writes the turn state only",
           written_between(mid, snapshot(cfg)) <= {turns_rel(sid)}, sorted(written_between(mid, snapshot(cfg))))
-    extra = len(lines1) - len(lines2) - grep_starts(lines1)
-    check("cost: the judging Stop starts at most one non-grep git process beyond a Stop with nothing to judge",
-          extra <= 1, "judging=%d quiet=%d grep=%d" % (len(lines1), len(lines2), grep_starts(lines1)))
+    extra = len(lines1) - len(lines2) - cat_file_starts(lines1)
+    check("cost: the judging Stop starts at most one non-cat-file git process beyond a Stop with nothing to judge",
+          extra <= 1, "judging=%d quiet=%d cat-file=%d" % (len(lines1), len(lines2), cat_file_starts(lines1)))
 
 
 def candidates_part(prompt):
@@ -6011,6 +6684,17 @@ def case_repeat_cap_keeps_the_newest_notes_lines():
           cap_counts(prompt))
     check("notes: the backlog stays at its share of 100", cap_counts(prompt)["backlog"] == 100,
           cap_counts(prompt))
+
+
+def case_roadmap_candidates_sort_by_file_path():
+    """roadmap_candidates lists the steps in file-path order, as main did: by slug + ".json". So a-b.json, a.b.json and
+    a.json sort as a-b, a.b, a. Sorting by slug alone gives a, a-b, a.b."""
+    root = repeat_repo("roadmap-sort")
+    put_ref(root, STEP_REF, {STEP_DIR + slug + ".json": json.dumps(
+        {"title": "Step " + slug, "why": "Why " + slug, "note": "Note " + slug}) + "\n" for slug in ("a", "a-b", "a.b")})
+    refs = [ref for ref, _label, _text in guard_module().roadmap_candidates(root)]
+    check("roadmap sort: the steps come in file-path order, a-b then a.b then a",
+          refs == ["roadmap:a-b", "roadmap:a.b", "roadmap:a"], refs)
 
 
 def case_repeat_cap_keeps_the_open_roadmap_steps():
@@ -6448,20 +7132,46 @@ def case_guard_ruling_home_is_judged_in_the_repo_the_session_worked_in():
                   guard(cfg, sid, cwd=elsewhere))
 
 
-def case_step_path_is_derived_from_override_step_dir():
-    """feedback_guard takes the step file template from override.STEP_DIR, not a second spelling (debt
-    step-dir-spelled-twice). With the folder moved, a fresh load of the guard takes the new folder."""
-    override = importlib.import_module("override")
-    saved = override.STEP_DIR
-    try:
-        override.STEP_DIR = "elsewhere/steps/"
-        moved = guard_module().STEP_PATH
-    finally:
-        override.STEP_DIR = saved
-    check("step path: feedback_guard.STEP_PATH follows override.STEP_DIR",
-          moved == "elsewhere/steps/%s.json", "STEP_PATH is %r with STEP_DIR moved" % (moved,))
-    check("step path: the default still names roadmap/data/steps/<slug>.json",
-          guard_module().STEP_PATH == "roadmap/data/steps/%s.json", guard_module().STEP_PATH)
+def case_step_path_is_read_through_ruled_store_at_call_time():
+    """The step file path of a step:<slug> home comes from ruled_store.step_path, read at each call, in both readers:
+    feedback_guard's step_names_template and guard_handoff's handoff_item_desc_lines (debt step-dir-spelled-twice).
+    A step_path that the case patches moves the path each reader asks git for."""
+    from unittest import mock  # patches the module attribute that the readers read at call time
+    store = importlib.import_module("ruled_store")  # lint/ruled_store.py, the module the hooks import
+    ruling = importlib.import_module("ruling_home")
+    moved = lambda slug: "elsewhere/steps/%s.json" % slug  # noqa: E731
+    with mock.patch.object(store, "step_path", moved, create=True):
+        asked = []
+
+        def ask_git(cwd, args, input_text=None, timeout=None):
+            asked.append(list(args))
+            return subprocess.CompletedProcess(args, 1, "", "")
+
+        with mock.patch.object(ruling, "_run_git", ask_git):
+            guard_module().Homes(ROOT).step_names_template(ROOT, "roadmap", "wheel-speed")
+        check("step path: feedback_guard asks git for the file at the path ruled_store.step_path gives",
+              bool(asked) and "refs/remotes/origin/roadmap:elsewhere/steps/wheel-speed.json" in asked[0], asked)
+
+        seen = []
+
+        def resolve(values, cwd):
+            seen.extend(values)
+            return {value: True for value in values}
+
+        with mock.patch.object(ruling, "resolve_values", resolve):
+            importlib.import_module("guard_handoff").handoff_item_desc_lines("- step:wheel-speed", ROOT)
+        check("step path: guard_handoff resolves the file at the path ruled_store.step_path gives",
+              seen == ["elsewhere/steps/wheel-speed.json"], seen)
+
+
+def case_guard_handoff_has_no_step_folder_constants():
+    """guard_handoff holds no step or ruling folder of its own. RULING_ROADMAP_FILES and RULING_ROADMAP_PREFIXES are gone,
+    and handoff_ruling_hit reads both paths from ruled_store. A constant left in the module is a second spelling of the
+    folder list, which the step path case above does not see."""
+    mod = importlib.import_module("guard_handoff")
+    for name in ("RULING_ROADMAP_FILES", "RULING_ROADMAP_PREFIXES"):
+        check("ruling step folders: guard_handoff has no %s constant" % name, not hasattr(mod, name),
+              "%s is still defined, a second spelling of the step folder list" % name)
 
 
 def case_one_shot_home_does_not_pass_a_standing_grant():
@@ -7037,6 +7747,8 @@ CASES = (
     case_bash_tags_in_owner_text_are_filed,
     case_scheduled_check_in_is_not_saved,
     case_typed_check_in_words_are_saved,
+    case_app_led_seed_is_not_saved,
+    case_app_view_element_is_cut_with_its_block,
     case_unknown_check_saves_the_prompt,
     case_other_harness_records_are_not_saved,
     case_check_in_record_not_last_still_decides,
@@ -7049,6 +7761,9 @@ CASES = (
     case_command_record_is_skipped,
     case_non_string_transcript_path_saves,
     case_one_line_messages_never_trigger_the_guard,
+    case_capture_leaves_a_mid_turn_key_only_for_a_queued_message,
+    case_app_led_queued_message_keys_its_saved_words,
+    case_lone_mid_turn_message_needs_an_item,
     case_two_messages_in_a_turn_are_a_burst,
     case_long_or_bulleted_message_is_a_burst,
     case_burst_jotted_passes,
@@ -7084,6 +7799,30 @@ CASES = (
     case_guard_apple_tv_burst_names_where_items_go,
     case_guard_burst_heading_after_a_jotted_message_names_its_line,
     case_guard_router_home_names_the_tracked_ruling_homes,
+    case_guard_repeated_heading_item_under_second_copy_passes,
+    case_guard_repeated_heading_item_under_first_copy_passes,
+    case_guard_repeated_heading_with_no_items_is_one_message,
+    case_guard_repeated_heading_second_copy_clears_the_next_stop,
+    case_guard_same_heading_different_quote_is_two_messages,
+    case_guard_same_quote_different_time_is_two_messages,
+    case_guard_repeated_grant_item_under_second_copy_passes,
+    case_guard_repeated_grant_item_under_first_copy_passes,
+    case_page_form_repeated_comment_not_page_form_under_second_copy_passes,
+    case_page_form_repeated_comment_not_page_form_under_first_copy_passes,
+    case_chat_answer_repeated_heading_with_page_item_under_second_copy_is_not_blocked,
+    case_dup_page_item_under_second_copy_blocks_without_a_send,
+    case_dup_repo_item_under_second_copy_blocks_without_a_send,
+    case_dup_grant_page_item_under_second_copy_blocks_without_a_send,
+    case_dup_page_item_under_first_copy_blocks_without_a_send,
+    case_dup_repo_item_under_first_copy_blocks_without_a_send,
+    case_dup_grant_page_item_under_first_copy_blocks_without_a_send,
+    case_dup_items_under_either_copy_are_not_blocked_once_sent,
+    case_spare_item_below_covers_its_empty_message,
+    case_spare_items_cover_one_empty_message_each,
+    case_same_minute_block_keeps_its_own_item,
+    case_spare_item_keeps_its_home_check,
+    case_spare_item_covers_only_its_own_empty_message,
+    case_spare_covers_until_the_same_minute_next_day,
     case_page_send_message_proof_passes,
     case_page_sendmessage_proof_passes,
     case_page_send_with_error_result_does_not_count,
@@ -7104,7 +7843,8 @@ CASES = (
     case_page_each_block_is_checked_in_its_turn,
     case_page_stand_down_does_not_turn_off_later_blocks,
     case_page_owner_after_peer_passes,
-    case_page_queued_owner_record_anchors,
+    case_page_queued_and_app_led_owner_records_anchor,
+    case_app_led_seed_anchors_no_page_item,
     case_page_each_identical_block_needs_its_own_send,
     case_page_artifactdata_other_actions_block,
     case_page_closed_item_is_never_checked,
@@ -7279,6 +8019,7 @@ CASES = (
     case_repeat_unplaced_mark_is_reported_as_not_marked,
     case_repeat_word_repeats_in_an_item_still_gets_the_mark,
     case_repeat_cap_keeps_the_newest_notes_lines,
+    case_roadmap_candidates_sort_by_file_path,
     case_repeat_cap_keeps_the_open_roadmap_steps,
     case_fixture_git_has_no_wall_clock_bound,
     case_repeat_list_ids_and_refs_do_not_cost_the_valid_hit,
@@ -7299,7 +8040,8 @@ CASES = (
     case_task_homes_drop_the_frozen_notes_file_and_keep_the_notes_folder,
     case_one_shot_grant_passes_with_its_home_and_blocks_without_one,
     case_guard_ruling_home_is_judged_in_the_repo_the_session_worked_in,
-    case_step_path_is_derived_from_override_step_dir,
+    case_step_path_is_read_through_ruled_store_at_call_time,
+    case_guard_handoff_has_no_step_folder_constants,
     case_one_shot_home_does_not_pass_a_standing_grant,
     case_closed_once_note_is_no_home_for_a_grant,
     case_guard_home_tracked_in_the_stop_repo_passes_when_the_sidecar_names_another,
@@ -7357,12 +8099,12 @@ class CostTests(unittest.TestCase):
         changed = bytes_written(before, snapshot(cfg))
         return (captured.code, stopped.code), calls, git_lines(env, start), changed
 
-    def test_the_judging_stop_starts_one_grep_and_one_other_git_process(self):
+    def test_the_judging_stop_starts_one_cat_file_and_one_other_git_process(self):
         codes, calls, lines, _ = self.judging_stop("cost-argv")
         self.assertEqual(codes, (0, 0), "the capture and the judging Stop both exit 0; got %r" % (codes,))
         self.assertEqual(len(calls), 1, "the judging Stop makes one model call; got %d" % len(calls))
-        self.assertEqual(grep_starts(lines), 1, "the judging Stop starts one git grep; got %r" % lines)
-        others = [ln for ln in lines if "grep" not in ln.split()]
+        self.assertEqual(cat_file_starts(lines), 1, "the judging Stop starts one git cat-file, the step read; got %r" % lines)
+        others = [ln for ln in lines if "cat-file" not in ln.split()]
         self.assertEqual(len(others), 1, "one other git start; got %r" % others)
         self.assertIn("rev-parse", others[0].split(), "the other start reads the repo root: %r" % others)
         self.assertIn("--show-toplevel", others[0].split(), "the other start reads the repo root: %r" % others)

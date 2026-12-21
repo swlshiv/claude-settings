@@ -1,19 +1,28 @@
 #!/usr/bin/env python3
-"""Cancels the CI runs of a pull request that was closed or went back to draft, for .github/workflows/cancel-on-close.yml.
+"""Cancels CI runs nobody needs, for .github/workflows/cancel-on-close.yml: the runs of a pull request that was closed or
+went back to draft, and the run of a merge queue group whose branch the queue deleted unmerged.
 
-Usage: cancel_closed_pr_runs.py PR_NUMBER OWNER/REPO      (env: GH_TOKEN, read by the gh CLI)
+Usage: cancel_closed_pr_runs.py PR_NUMBER OWNER/REPO         (env: GH_TOKEN, read by the gh CLI)
+       cancel_closed_pr_runs.py --deleted-queue OWNER/REPO   (env: GH_TOKEN, DELETED_REF, DELETED_REF_TYPE)
 
-It re-reads the PR from the API instead of trusting the event, lists the repo's runs that have not finished, and cancels
+With a PR number it re-reads the PR from the API instead of trusting the event, lists the repo's runs that have not finished, and cancels
 each one select_runs picks. A closed PR loses every unfinished run of its head branch. An open draft PR loses only the
 `checks` runs created before its newest converted_to_draft event (select_draft_runs): the PR left review, so the full run
 that review started has no reader, while a lane-touched-tests run, which draft starts, keeps going. An open ready PR loses
 nothing. It fails safe: any other state, another open PR on the same head branch, a read it cannot parse or a gh call that
 fails cancels nothing, and an unreadable input exits non-zero so the run shows red; the draft path names such a read
-"unknown". Stdlib only, hooks/_nowindow.py included.
+"unknown".
+
+GitHub does not cancel a queue run when the queue replaces its group. The queue deletes a group's branch when the group
+merges or is replaced, and that delete event is the signal. With --deleted-queue it cancels the unfinished `checks` queue
+runs of the deleted branch, less each run the base branch already holds (the group merged) and the run at the head of a
+live branch of the same name (the group was rebuilt). It makes every read before the first cancel, so a failed read cancels
+nothing and exits non-zero. Stdlib only, hooks/_nowindow.py included.
 """
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -25,8 +34,13 @@ except ImportError:  # the cancel still runs without the helper, and gh then sta
 
 # The run statuses GitHub lists as not finished. A completed run has nothing left to cancel.
 ACTIVE_STATUSES = ("queued", "in_progress", "waiting", "pending", "requested")
-# The workflow whose full run a PR's return to draft cancels (the `name:` of .github/workflows/checks.yml).
+# The workflow whose full run a PR's return to draft, or a deleted queue group, cancels (the `name:` of
+# .github/workflows/checks.yml).
 CHECKS_WORKFLOW = "checks"
+QUEUE_ARG = "--deleted-queue"
+QUEUE_PREFIX = "gh-readonly-queue/"
+# The branch of a merge queue group: gh-readonly-queue/<base branch>/pr-<number>-<base sha>.
+QUEUE_BRANCH = re.compile(QUEUE_PREFIX + r"(.+)/pr-[0-9]+-[0-9a-f]+")
 DRAFT_EVENT = "converted_to_draft"
 TIME_FORM = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -151,6 +165,20 @@ def count_other_pr_runs(runs, pr, repo, default_branch):
                and not _lists_this_pr(run, pr.get("number")))
 
 
+def deleted_group_runs(runs, branch, repo):
+    """{run id: head sha} of the unfinished merge_group `checks` runs of this repo on the queue branch."""
+    heads = {}  # by run id: a run that changed status between two list reads is listed twice
+    for run in runs:
+        if not isinstance(run, dict) or run.get("event") != "merge_group" or run.get("head_branch") != branch:
+            continue
+        if run.get("name") != CHECKS_WORKFLOW or run.get("status") not in ACTIVE_STATUSES:
+            continue
+        head_repo = run.get("head_repository")
+        if isinstance(head_repo, dict) and head_repo.get("full_name") == repo and type(run.get("id")) is int:
+            heads[run["id"]] = run.get("head_sha")
+    return heads
+
+
 class ReadError(Exception):
     pass
 
@@ -212,9 +240,74 @@ def list_open_prs_on_head(repo, pr):
                         "-f", f"head={owner}:{pr['head']['ref']}", "-f", "per_page=100", "--jq", ".[]"])
 
 
+def live_queue_heads(repo):
+    """{branch: head sha} of the merge queue group branches that exist now."""
+    heads = {}
+    for ref in _json_lines(["-X", "GET", "--paginate", f"repos/{repo}/git/matching-refs/heads/{QUEUE_PREFIX}",
+                            "--jq", ".[]"]):
+        name = ref.get("ref") if isinstance(ref, dict) else None
+        target = ref.get("object") if isinstance(ref, dict) else None
+        sha = target.get("sha") if isinstance(target, dict) else None
+        if not (isinstance(name, str) and name.startswith("refs/heads/") and sha):
+            raise ReadError("a live queue ref names no branch or commit")
+        heads[name.removeprefix("refs/heads/")] = sha
+    return heads
+
+
+def base_holds(repo, base, sha):
+    """True when the base branch already holds sha, so its group merged."""
+    status = read_text(["-X", "GET", f"repos/{repo}/compare/{base}...{sha}", "--jq", ".status"]).strip()
+    if status not in ("ahead", "behind", "identical", "diverged"):
+        raise ReadError(f"the compare of {base}...{sha} gave no status")
+    return status in ("behind", "identical")
+
+
+def cancel_runs(repo, ids):
+    """Asks GitHub to cancel each run and returns how many could not be."""
+    failed = 0
+    for run_id in ids:
+        done = gh_api(["-X", "POST", f"repos/{repo}/actions/runs/{run_id}/cancel"])
+        # A run that finished since the list answers 409; there was nothing left to cancel.
+        if done.returncode == 0 or "HTTP 409" in done.stderr:
+            print(f"cancelled run {run_id}")
+        else:
+            failed += 1
+            print(f"could not cancel run {run_id}: {done.stderr.strip()}", file=sys.stderr)
+    return failed
+
+
+def cancel_deleted_queue_runs(repo, ref, ref_type):
+    """Cancels the unmerged runs of a deleted merge queue branch and returns the exit code. ref is the delete event's ref,
+    bare or under refs/heads/."""
+    if not ref or not ref_type:
+        print("nothing cancelled: unknown: the deleted ref or its type is empty", file=sys.stderr)
+        return 1
+    branch = ref.removeprefix("refs/heads/")
+    if ref_type != "branch" or not branch.startswith(QUEUE_PREFIX):
+        print(f"the deleted {ref_type} {branch} is no merge queue branch: nothing cancelled")
+        return 0
+    try:
+        named = QUEUE_BRANCH.fullmatch(branch)
+        if not named:
+            raise ReadError(f"the branch {branch} names no merge queue group")
+        runs = deleted_group_runs(list_active_runs(repo), branch, repo)
+        # Read after the run list: a group rebuilt during the list is then among the live branches.
+        live = live_queue_heads(repo).get(branch)
+        ids = [run_id for run_id, sha in runs.items()
+               if sha and sha != live and not base_holds(repo, named.group(1), sha)]
+        failed = cancel_runs(repo, ids)
+    except ReadError as e:
+        print(f"nothing cancelled: unknown: {e}", file=sys.stderr)
+        return 1
+    print(f"{len(ids)} run(s) selected for {branch}, {failed} failed")
+    return 1 if failed else 0
+
+
 def main(argv):
+    if len(argv) == 3 and argv[1] == QUEUE_ARG and "/" in argv[2]:
+        return cancel_deleted_queue_runs(argv[2], os.environ.get("DELETED_REF", ""), os.environ.get("DELETED_REF_TYPE", ""))
     if len(argv) != 3 or not argv[1].isdigit() or "/" not in argv[2]:
-        print("usage: cancel_closed_pr_runs.py PR_NUMBER OWNER/REPO", file=sys.stderr)
+        print(f"usage: cancel_closed_pr_runs.py PR_NUMBER|{QUEUE_ARG} OWNER/REPO", file=sys.stderr)
         return 2
     pr_number, repo = int(argv[1]), argv[2]
     # Read before any gh call: an unreadable id cannot be left out of the cancel, so nothing may be cancelled.
@@ -268,15 +361,7 @@ def main(argv):
     except ReadError as e:
         print(f"nothing cancelled: {'unknown: ' if draft_mode else ''}{e}", file=sys.stderr)
         return 1
-    failed = 0
-    for run_id in ids:
-        done = gh_api(["-X", "POST", f"repos/{repo}/actions/runs/{run_id}/cancel"])
-        # A run that finished since the list answers 409; there was nothing left to cancel.
-        if done.returncode == 0 or "HTTP 409" in done.stderr:
-            print(f"cancelled run {run_id}")
-        else:
-            failed += 1
-            print(f"could not cancel run {run_id}: {done.stderr.strip()}", file=sys.stderr)
+    failed = cancel_runs(repo, ids)
     print(f"{len(ids)} run(s) selected for PR {pr_number}, {failed} failed")
     return 1 if failed else 0
 

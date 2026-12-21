@@ -41,7 +41,7 @@ def wp_write(name, expected, rule, item, action="set", doc_id=WP_DOC, **extra):
     if item is not None:
         kw["data"] = with_shown(item)
     kw.update(extra)
-    add(name, expected, rule if expected == "deny" else None, tool="ArtifactData", cwd=PQ_REPO,
+    add(name, expected, rule if expected == "deny" else None, tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER,
         **{"url": PQ_URL, **kw})
 
 
@@ -110,10 +110,10 @@ pl("an update that carries a press step with a wrong link is denied", "deny",
    {"steps": ["Press Merge on home#374"], "links": PL_WRONG}, action="update")
 pl("an items set to another artifact is allowed", "allow", pl_item(), url="https://claude.ai/artifact/other")
 add("press link: a batch with the press item among the sets is denied", "deny", "press-link",
-    tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch",
+    tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch",
     writes=[{"op": "set", "collection": "answers", "doc_id": "a", "data": {"note": "x"}},
             {"op": "set", "collection": "items", "doc_id": WP_DOC, "data": pl_item()}])
-add("press link: a batch of linked sets is allowed", "allow", tool="ArtifactData", cwd=PQ_REPO,
+add("press link: a batch of linked sets is allowed", "allow", tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER,
     url=PQ_URL, action="batch",
     writes=[{"op": "set", "collection": "items", "doc_id": WP_DOC,
              "data": pl_item(options=[dict(PL_BAD_OPT, links=PL_LINK), PL_KEEP_OPT])}])

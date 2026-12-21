@@ -22,7 +22,7 @@ The test is a before-and-after measure, not a fixed limit. It sets no time targe
 
 ## Scope
 
-- No probe or check is added. No incident names a needless container. Rule `building-guard-needs-incident` builds a guard against a mistake Claude has made or is likely to make, so it gives no basis for one yet.
+- No probe or check is added. No incident names a needless container. Rule `building-guard-needs-mistake-or-grant` builds a guard against a mistake Claude has made or is likely to make, so it gives no basis for one yet.
 - The checkout cut is a separate question. This record does not decide it.
 
 Why: the owner ruled 73c after the plan found no claude-settings job that passes, and found one banchi job that is unmeasured. A container adds a pull to every run it touches, so each job has to pay for it.

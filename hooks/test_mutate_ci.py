@@ -43,6 +43,9 @@ The modes, as the builder implements them. This file is their interface.
   of `hooks/test_guard.py`, which is printed in its place. The section file itself is never printed.
 - `--lint-suites BASE`. It prints each suite that tests a file of `git diff BASE...HEAD`, and each changed suite. A suite
   reaches a changed file through a module it loads, followed through the imports of that module (LintSuitesChainTests).
+- `MUTATE_SINCE=<full sha>`, an env word beside MUTATE_ONLY. It runs only the MUTATIONS rows that the commit lacks, or lists
+  with another replacement (MutateSinceTests). An unreadable commit is an error, never no new rows. With no such row, it
+  prints `0 mutations added since <sha>` and exits 0.
 
 Each mode is dispatched from main() in hooks/mutate_guard.py and has an entry point beside `report_main` and
 `replay_main`: `changed_main`, `known_defects_main`, `tests_for_main`, `lint_suites_main`. A case checks for its entry point first and
@@ -2159,6 +2162,50 @@ class ScriptRunSuites(unittest.TestCase):
         self.assertIn(self.NAMER, found, "suites_for_paths does not pick %s, which names %s by path" % (self.NAMER, self.SCRIPT))
 
 
+MUTATE_GUARD_PATH = os.path.join(HERE, "mutate_guard.py")
+
+
+def lint_suites_picks(repo, base):
+    """The suites `--lint-suites base` prints for the diff base...HEAD of the fixture repo: the real selector, run as CI runs it."""
+    done = subprocess.run([sys.executable, MUTATE_GUARD_PATH, "--lint-suites", base], cwd=repo, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise AssertionError("--lint-suites exits %d: %s" % (done.returncode, done.stderr))
+    return set(done.stdout.split())
+
+
+class ChangedNonPySuites(unittest.TestCase):
+    """The lint selector (`--lint-suites BASE`) picks test_*.py suites only. A `.sh` or `.mjs` file is not picked, even when a
+    suite step runs it: such a step has no suites term and runs on every run that is not records-only. The control: a shell
+    helper that no suite name is not a suite, so it is not picked."""
+
+    SHELL_SUITE = "actions/all-jobs-passed/test_action.sh"
+    MJS_SUITE = "actions/stamp/test_stamp.mjs"
+    SHELL_HELPER = "actions/all-jobs-passed/run.sh"
+
+    def base_repo(self):
+        repo = new_repo()
+        put(repo, {self.SHELL_SUITE: "exit 0\n", self.MJS_SUITE: "export {};\n", self.SHELL_HELPER: "exit 0\n"})
+        return repo, commit(repo, "base").strip()
+
+    def test_a_changed_shell_helper_that_no_suite_is_named_by_is_not_picked(self):  # the control
+        repo, base = self.base_repo()
+        put(repo, {self.SHELL_HELPER: "exit 1\n"})
+        commit(repo, "head")
+        self.assertNotIn(self.SHELL_HELPER, lint_suites_picks(repo, base),
+                         "--lint-suites picks %s, which is no suite (its name is not test_*)" % self.SHELL_HELPER)
+
+    def test_a_changed_shell_or_mjs_file_named_like_a_suite_is_not_picked(self):
+        # Named failure: a diff that changes a test_*.sh or test_*.mjs file picks it as a suite, so the lint selector names a file that
+        # no Python suite step runs. The selector maps Python suites only, so a shell or Node file is never a pick.
+        repo, base = self.base_repo()
+        put(repo, {self.SHELL_SUITE: "exit 1\n", self.MJS_SUITE: "throw new Error('changed');\n"})
+        commit(repo, "head")
+        picks = lint_suites_picks(repo, base)
+        for name in (self.SHELL_SUITE, self.MJS_SUITE):
+            with self.subTest(name=name):
+                self.assertNotIn(name, picks, "--lint-suites picks %s, which no Python suite step runs" % name)
+
+
 class AddedFileSuites(unittest.TestCase):
     """The lint selector (`--lint-suites BASE`) picks each suite that reads .github/scripts/ci-scope.sh for a file the diff ADDS
     (git status A): the scope lists the script holds name every file, so a new file changes what those suites see. The suite
@@ -2373,10 +2420,12 @@ class GuardModuleFamilyTests(unittest.TestCase):
 
     def test_guard_handoff_has_a_row_that_names_the_handoff_families(self):
         """The handoff rules moved to hooks/guard_handoff.py, so its mutants meet the compaction-audit, handoff-too-big,
-        scratchpad-owner, handoff-item-desc and handoff-plan-unread sections from its own row. The other three handoff families have no mutant
-        in that module."""
+        scratchpad-owner, handoff-item-desc, handoff-plan-unread and handoff-lost-ask sections from its own row. The other
+        handoff families have no mutant in that module."""
         families = guard_table().get("hooks/guard_handoff.py") or []
-        for family in ("compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-plan-unread"):
+        # copy-of: hooks/mutate_guard.py: this pin names each family the handoff row must hold, so a row that drops one fails here
+        for family in ("compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-plan-unread",
+                       "handoff-lost-ask"):
             with self.subTest(family=family):
                 self.assertIn(family, families, "hooks/guard_handoff.py needs a GUARD_MODULE_FAMILIES row that names the "
                                                 "%s family, the family of one of its mutants" % family)
@@ -2861,9 +2910,12 @@ class TestsForSectionScanTests(unittest.TestCase):
 
 
 class GuardSearchClaimRowTests(unittest.TestCase):
-    """The GUARD_MODULE_FAMILIES rows that name the families of the commit and search guards. hooks/guard_search_claim.py holds
-    the send-time Sheet check, the gripe check and the case-new-searched check, so its mutants meet all three families.
-    hooks/guard_merge.py reads the commit message that the case-new-searched check reads, so its mutants meet that family too.
+    """The GUARD_MODULE_FAMILIES rows that name the families of the commit and search guards, and of the header-stamp and lane
+    SendMessage readers. hooks/guard_search_claim.py holds the send-time Sheet check, the gripe check, the case-new-searched
+    check and the refuter-line-unread check, so its mutants meet all four families. hooks/guard_merge.py reads the commit
+    message that the case-new-searched check reads, the refuter-line-unread check reads its commit's plans, and it holds the
+    header-stamp reader (message-time-matches-clock) and the lane SendMessage reader (sendmessage-session-id), so its mutants
+    meet those families too.
     No git call here: the case runs in a copy that has no .git."""
 
     PAIRS = (
@@ -2871,6 +2923,10 @@ class GuardSearchClaimRowTests(unittest.TestCase):
         ("hooks/guard_search_claim.py", "search-claim-matches-search"),
         ("hooks/guard_search_claim.py", "case-new-searched"),
         ("hooks/guard_merge.py", "case-new-searched"),
+        ("hooks/guard_search_claim.py", "refuter-line-unread"),
+        ("hooks/guard_merge.py", "refuter-line-unread"),
+        ("hooks/guard_merge.py", "message-time-matches-clock"),
+        ("hooks/guard_merge.py", "sendmessage-session-id"),
     )
 
     def test_each_row_names_its_family(self):
@@ -3099,6 +3155,165 @@ REACH_DECORATOR_SRC = "\n".join([
     "        self.assertTrue(True)",
     "",
 ])
+
+
+# `MUTATE_SINCE=<full sha>`: main runs only the MUTATIONS rows that a base commit lacks, or lists with another replacement.
+# The base is read with git show, so each case names a base that is a commit of a fixture repository of its own. The
+# cases stop at the selection: a child's run_mutants call records its rows and runs none, so a red run never spends a suite.
+PROBE_PATH = os.path.join("hooks", "mutants", "mutate-since-probe.py")
+PROBE_LABEL = "probe: a MUTATE_SINCE case row, no case runs it"
+PROBE_OLD = "def _usable_row("  # one hit, in hooks/guard_stream.py
+PROBE_FIRST = "# probe: the first replacement"
+PROBE_SECOND = "# probe: the second replacement"
+ABSENT_SHA = "f" * 40  # a full sha that no fixture holds, so the base cannot be read
+
+PROBE_DRIVER = textwrap.dedent("""\
+    import json
+    import sys
+    sys.path.insert(0, sys.argv[1])  # the fixture's hooks folder
+    import mutate_guard
+    import mutate_shared
+    calls = []
+
+    def record(entries, *args, **kwargs):  # the selection, recorded and never run
+        calls.append([mutate_guard.mutation_parts(entry)[0] for entry in entries])
+        return 0
+
+    mutate_guard.run_controls = lambda *args: {}
+    mutate_shared.run_mutants = record
+    sys.argv = ["mutate_guard.py"]
+    try:
+        code = mutate_guard.main()
+    except SystemExit as stop:
+        code = stop.code
+    print("PROBE " + json.dumps({"code": code, "calls": calls}))
+""")
+
+
+PROBE_REQUIRED = "MUTATE_SINCE probe case"
+# Each base variant changes one field of the probe row. The HEAD row keeps replacement SECOND, guard target and no only_on.
+PROBE_VARIANTS = {
+    "target": {"target": "watch"},
+    "only_on": {"only_on": "posix"},
+    "old": {"old": "def _usable_row_other("},
+    "required": {"required": "another probe case"},
+}
+
+
+def probe_text(new, old=PROBE_OLD, target="guard", required=PROBE_REQUIRED, only_on=None):
+    """The probe row's file: one row, with replacement `new` and the other fields as given. No case runs the row."""
+    fields = (PROBE_LABEL, old, new, target, required) + (() if only_on is None else (only_on,))
+    return ("# Probe row for the MUTATE_SINCE cases in hooks/test_mutate_ci.py. No case runs it.\n"
+            "ROWS = [\n"
+            "    %r,\n"
+            "]\n" % (fields,))
+
+
+def mutate_since_repo():
+    """One git repository per run, built once in CACHE. It holds a copy of the guard tree at `no_probe`, the probe row's
+    file added at `first` (replacement FIRST), and the same row with replacement SECOND at HEAD, the working tree.
+    `variants` holds one commit per PROBE_VARIANTS field: its probe row differs from HEAD's in that field alone."""
+    if "mutate_since" not in CACHE:
+        repo = fresh()
+        for folder in ("hooks",) + mutate_guard.GUARD_READ_FOLDERS:
+            shutil.copytree(os.path.join(REPO, folder), os.path.join(repo, folder),
+                            ignore=shutil.ignore_patterns("__pycache__"))
+        for rel in mutate_guard.GUARD_READ_FILES:
+            os.makedirs(os.path.dirname(os.path.join(repo, rel)), exist_ok=True)
+            shutil.copyfile(os.path.join(REPO, rel), os.path.join(repo, rel))
+        git(repo, "init", "-q")
+        no_probe = commit(repo, "guard tree, no probe row")
+        put(repo, {PROBE_PATH: probe_text(PROBE_FIRST)})
+        first = commit(repo, "probe row, first replacement")
+        variants = {}
+        for field, change in PROBE_VARIANTS.items():
+            put(repo, {PROBE_PATH: probe_text(PROBE_SECOND, **change)})
+            variants[field] = commit(repo, "probe row, base differs only in %s" % field)
+        put(repo, {PROBE_PATH: probe_text(PROBE_SECOND)})
+        head = commit(repo, "probe row, second replacement")
+        CACHE["mutate_since"] = {"repo": repo, "no_probe": no_probe, "first": first, "head": head, "variants": variants}
+    return CACHE["mutate_since"]
+
+
+def probe_child(repo, **words):
+    """`mutate_guard.main()` in a child on `repo`'s guard tree, with the env words given (MUTATE_SINCE or MUTATE_ONLY).
+    Return the child's exit code, the labels of the rows its run_mutants call received (it records them and never runs them),
+    and the child's stdout."""
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "GUARD_", "MUTATE_"))}
+    env.update(words, PYTHONDONTWRITEBYTECODE="1", TMPDIR=fresh())
+    done = subprocess.run([PY, "-c", PROBE_DRIVER, os.path.join(repo, "hooks")], cwd=repo, env=env,
+                          capture_output=True, text=True, timeout=CLI_LIMIT)
+    lines = [line for line in done.stdout.splitlines() if line.startswith("PROBE ")]
+    if len(lines) != 1:
+        raise AssertionError("the probe child printed no result line:\n" + done.stdout + done.stderr)
+    probe = json.loads(lines[0][len("PROBE "):])
+    return probe["code"], [label for call in probe["calls"] for label in call], done.stdout
+
+
+def probe_run(repo, **words):
+    """The exit code and the row labels that probe_child returns, without its stdout."""
+    code, ran, _ = probe_child(repo, **words)
+    return code, ran
+
+
+class MutateSinceTests(unittest.TestCase):
+    """`MUTATE_SINCE=<full sha>` runs only the rows a base lacks or lists with another replacement, an unreadable base is an error,
+    and a base with no such row prints `0 mutations added since <sha>` and exits 0.
+    The control is MUTATE_ONLY, which main already has: it runs the one row it names, so the mutation test is shown to work on main."""
+
+    def test_a_row_the_base_lacks_is_the_one_row_run(self):
+        fixture = mutate_since_repo()
+        code, ran = probe_run(fixture["repo"], MUTATE_SINCE=fixture["no_probe"])
+        self.assertEqual(len(ran), 1, "MUTATE_SINCE, with a base that lacks the probe row, ran %d rows, not the one row" % len(ran))
+        self.assertEqual(ran, [PROBE_LABEL], "MUTATE_SINCE ran a row that the base also lists")
+
+    def test_a_row_whose_replacement_changed_is_the_one_row_run(self):
+        fixture = mutate_since_repo()
+        code, ran = probe_run(fixture["repo"], MUTATE_SINCE=fixture["first"])
+        self.assertEqual(len(ran), 1, "MUTATE_SINCE, with a base whose probe row has another replacement, ran %d rows, not the one row" % len(ran))
+        self.assertEqual(ran, [PROBE_LABEL], "MUTATE_SINCE ran a row whose replacement the base shares")
+
+    def assert_one_row_run_against(self, field):
+        """The base holds the probe row with only `field` changed. The whole row differs, so the mode runs the probe row."""
+        fixture = mutate_since_repo()
+        code, ran = probe_run(fixture["repo"], MUTATE_SINCE=fixture["variants"][field])
+        self.assertEqual(len(ran), 1, "MUTATE_SINCE, with a base whose probe row differs only in %s, ran %d rows, not the one row"
+                         % (field, len(ran)))
+        self.assertEqual(ran, [PROBE_LABEL], "MUTATE_SINCE, with a base whose probe row differs only in %s, ran a row other than the probe row"
+                         % field)
+
+    def test_a_base_row_that_differs_only_in_target_is_the_one_row_run(self):
+        self.assert_one_row_run_against("target")
+
+    def test_a_base_row_that_differs_only_in_only_on_is_the_one_row_run(self):
+        self.assert_one_row_run_against("only_on")
+
+    def test_a_base_row_that_differs_only_in_old_is_the_one_row_run(self):
+        self.assert_one_row_run_against("old")
+
+    def test_a_base_row_that_differs_only_in_required_is_the_one_row_run(self):
+        self.assert_one_row_run_against("required")
+
+    def test_an_unreadable_base_is_an_error_and_runs_no_row(self):
+        fixture = mutate_since_repo()
+        code, ran, out = probe_child(fixture["repo"], MUTATE_SINCE=ABSENT_SHA)
+        self.assertNotEqual(code, 0, "MUTATE_SINCE with a base that cannot be read exited 0, which reads as no new mutant")
+        self.assertEqual(len(ran), 0, "MUTATE_SINCE with a base that cannot be read ran %d rows" % len(ran))
+        self.assertIn("ERROR MUTATE_SINCE", out, "MUTATE_SINCE with a base that cannot be read printed no `ERROR MUTATE_SINCE` line")
+
+    def test_a_base_with_every_row_runs_none_and_exits_zero(self):
+        fixture = mutate_since_repo()
+        code, ran, out = probe_child(fixture["repo"], MUTATE_SINCE=fixture["head"])
+        self.assertEqual(ran, [], "MUTATE_SINCE, with a base that holds every row the tree has, ran %d rows, not none" % len(ran))
+        self.assertIn("0 mutations added since %s" % fixture["head"], out,
+                      "MUTATE_SINCE, with no new row, did not print `0 mutations added since <sha>`")
+        self.assertEqual(code, 0, "MUTATE_SINCE, with no new row, exited %r, not 0" % (code,))
+
+    def test_mutate_only_runs_the_one_row_it_names(self):  # the control: MUTATE_ONLY is the filter that main has, so the mutation test is checked against it
+        fixture = mutate_since_repo()
+        code, ran = probe_run(fixture["repo"], MUTATE_ONLY=PROBE_LABEL)
+        self.assertEqual(len(ran), 1, "MUTATE_ONLY ran %d rows, not the one row it names" % len(ran))
+        self.assertEqual(ran, [PROBE_LABEL], "MUTATE_ONLY ran a row other than the one it names")
 
 
 if __name__ == "__main__":

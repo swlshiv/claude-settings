@@ -1,0 +1,1 @@
+- hook-catalog-weak-scanner: `lint/hook_catalog.py` `calls_invoke_model` does not fit the judge coverage test's `ast` scanner, so a second, weaker scanner remains. Seen: 2026-12-17 x1

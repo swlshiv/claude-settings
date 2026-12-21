@@ -1,0 +1,1 @@
+- lock-case-could-be-row: One lock test case could be a fixture row (#4728 review). Seen: 2026-12-12 x1

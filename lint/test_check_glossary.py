@@ -299,6 +299,16 @@ class CodeNameTests(Fixture):
         self.green("hooks/y.py", 'import os\nos.environ["CLAUDE_CODE_SUBAGENT_MODEL"] = "x"\n')
         self.red("hooks/z.py", "sub" "agent_count = 1\n", "hooks/z.py:1")
 
+    def test_a_name_that_is_an_existing_file_path_passes(self):
+        # Tracked before the change, so the change adds only the line that names it.
+        self.put("docs/handover/notes.md", "# Notes\n")
+        self.green("hooks/x.py", 'NOTES = "docs/handover/notes.md"\n')
+        self.green("lint/x.json", '{"docs/handover/notes.md": {"kind": "check"}}\n')
+
+    def test_a_name_with_no_such_file_is_still_a_finding(self):
+        self.red("hooks/x.py", 'NOTES = "docs/handover/none.md"\n', "hooks/x.py:1")
+        self.red("lint/x.json", '{"docs/handover/none.md": {"kind": "check"}}\n', "lint/x.json:1")
+
     def test_this_sense_word_is_left_out_of_code_names(self):
         self.green("hooks/x.py", 'deny = 1\nblock_it = 2\nMSG = "The guard will deny it."\n')
         self.green("actions/x.mjs", "const renderBlock = 1;\n")

@@ -1,0 +1,1 @@
+- read-tool-row-cannot-go-red: The row 'the Read tool on another file' in lint/test_report_guard.py cannot go red (#4721 review). Seen: 2026-12-12 x1

@@ -1,0 +1,1 @@
+- recovery-act-heredoc-body: `recovery_act` (hooks/guard_stream.py) reads a heredoc body as a shell command. A job whose heredoc body names git is spared the disk stop, though the job is not a recovery act. Decision: machine-load-brake. Seen: 2026-12-13 x1

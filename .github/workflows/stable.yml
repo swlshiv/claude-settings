@@ -5,7 +5,9 @@ name: stable
 # own. Only a push or a schedule run on main counts: a pull request run never moves stable. Stable
 # follows each green push run of main, and the green daily schedule run moves it too (owner, 12:59 CST
 # Nov 16, "for now"). A schedule run that nightly-skip skipped runs no check job (only nightly-skip
-# and push-skip start; scope is skipped), and stable still moves on it.
+# and push-skip start; scope is skipped), and stable still moves on it. So it does on a schedule run whose head a merge queue run proved
+# (nightly-skip's queue_proven, owner, 23:21 CST Dec 12, 2026): the heavy jobs skip, the rest run, and a job skipped by `if` leaves the run a success. A job no queue
+# run proved still runs, and a red one fails the run.
 # zizmor flags workflow_run as dangerous because it can run with a pull request's code or secrets.
 # It is safe here: the job's `if:` passes only a push or schedule run on main of this repository, no
 # step checks out pull request code (checkout takes a main sha), and the run's values reach the
@@ -16,6 +18,12 @@ on:
     types: [completed]
 
 permissions: {}
+
+# Every run step goes through bin/hang-shell, which stops it only on a hang (decision hang-stop). A step with its own
+# shell: names that shell in the same line. No job and no step sets timeout-minutes (decision time-limits-end-hangs-only).
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
 
 jobs:
   move:
@@ -30,7 +38,6 @@ jobs:
       && github.event.workflow_run.head_branch == 'main'
       && github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       contents: write
     steps:

@@ -1504,10 +1504,11 @@ class Unknown(unittest.TestCase):
         return code, out.getvalue()
 
     def test_unknown_exit_codes(self):
+        # Exit 2 is the repo's unknown code (a read that could not run, never a finding). A ready row reads exit 1 as fail.
         self.assertEqual(self.run_main(False)[0], 0)
-        self.assertEqual(self.run_main(True)[0], 1)
+        self.assertEqual(self.run_main(True)[0], 2, "CI=1 with an unknown read did not exit 2, the unknown code")
         code, out = self.run_main(False, "--strict")
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 2, "--strict with an unknown read did not exit 2, the unknown code")
         self.assertIn("UNKNOWN", out)
 
 
@@ -3405,8 +3406,38 @@ class ConceptBlock(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn(self.path, out, out)
 
+    def test_a_deleted_records_quote_held_in_a_concept_page_hand_line_with_an_empty_block_is_no_finding(self):
+        """The concept page is a place a lost quote may survive in: its hand text counts and its generated block does not.
+        The branch deletes a record whose owner quote the page holds in a hand line, with the block empty: no finding for the record."""
+        r = base_repo()
+        quote = "Keep the pilot small, and gate the merge on a green run."
+        record_path = "docs/decisions/pilot-small.md"
+        hand_line = '- owner, 2026-11-20 14:46 CST: "%s"' % quote
+        old = record("Pilot small", "rule:speak-plainly", hand_line)
+        page = ("# Concept: merging\n\nPurpose: keep the merge pilot small.\n\n" + hand_line + "\n\n## Members\n\n"
+                + self.gen.CONCEPT_BEGIN + "\n" + self.gen.CONCEPT_END + "\n")
+        r.put(record_path, old)
+        r.put(self.path, page)
+        r.commit("the record and the concept page on main")
+        r.put("fork.txt", "fork point\n")  # the fork commit: the reversal read takes it, so it never reads the commit that added the record
+        r.commit("fork point after the record and the concept page")
+        r.push()
+        r.sh("checkout", "-q", "-b", "oops")
+        r.sh("rm", "-q", record_path)
+        r.commit("drop the record")
+        self.assertEqual(r.sh("diff", "--name-status", "origin/main", "HEAD", "--", record_path), "D\t" + record_path,
+                         "scope: the range must delete the record")
+        self.assertTrue([u for u in units(old) if quote in u and owner_dated(u)],
+                        "scope: the record's old text must hold the quote as one dated unit")
+        block = page.partition(self.gen.CONCEPT_BEGIN)[2].partition(self.gen.CONCEPT_END)[0]
+        self.assertEqual(block.strip(), "", "scope: the page's generated block must be empty")
+        got = r.verdict()
+        self.assertEqual([p for p in got if p.startswith(record_path + ":")], [],
+                         "the quote survives in the page's hand text, so the deleted record loses nothing: verdict %r, notes %r"
+                         % (got, r.notes))
 
-NO_EXCUSE = "check() takes no run_state: a Retire-run cite cannot excuse a debt close (decision debt-close-runs-retire)"
+
+NO_EXCUSE ="check() takes no run_state: a Retire-run cite cannot excuse a debt close (decision debt-close-runs-retire)"
 
 
 class RetireCite(unittest.TestCase):

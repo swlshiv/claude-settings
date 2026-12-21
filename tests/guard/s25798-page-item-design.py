@@ -47,17 +47,24 @@ elif not PD_NODE:
 
 
 def pd_repo(name, stamp, origin=None):
-    """A real checkout for one case: the waiting page's layout extras and one commit. `stamp` is the path the
-    stamp file holds, or None for no stamp. The stamp resolves as the stamp does: <git common dir>/PD_STAMP.
-    `origin` is a remote URL to add, for a case whose machine home is named by the repo's origin."""
+    """A real checkout for one case: the waiting page's layout extras, one commit, and the page writer's lease (rule
+    page-writer-only: lease/triage on the origin, held by PQ_HOLDER). `stamp` is the path the stamp file holds, or None
+    for no stamp. The stamp resolves as the stamp does: <git common dir>/PD_STAMP. The lease's origin is a local bare of
+    this run, so no read leaves this machine. `origin` is a remote URL the checkout keeps, for a case whose machine home is
+    named by the repo's origin: git reads that URL through an insteadOf rewrite to the bare, so the lease read stays local."""
     where = os.path.join(ROOT, "pd", name)
+    bare = os.path.join(ROOT, "pd", "origin-" + name, "o", "r.git")
+    os.makedirs(bare, exist_ok=True)
+    wp_git(bare, "init", "-q", "--bare")
     wp_put(os.path.join(where, ".claude", "layout-extras.json"), json.dumps({"kinds": {}, "waiting-page": PQ_URL}))
     wp_put(os.path.join(where, "README.md"), "a checkout of the waiting-page fixture\n")
     wp_git(where, "init", "-q")
+    wp_git(where, "remote", "add", "origin", origin or bare)
     if origin:
-        wp_git(where, "remote", "add", "origin", origin)
+        wp_git(where, "config", "url.%s.insteadOf" % bare, origin)
     wp_git(where, "add", "-A")
     wp_git(where, *IDENT, "commit", "-q", "-m", "fixture: waiting page")
+    lt_lease().take(where, "origin", "triage", PQ_HOLDER)
     if stamp is not None:
         wp_put(os.path.join(where, ".git", PD_STAMP), stamp + "\n")
     return where
@@ -93,7 +100,7 @@ def pd_plain():
 
 
 def pd_body(repo, data, action="set"):
-    return {"tool_name": "ArtifactData", "cwd": repo,
+    return {"tool_name": "ArtifactData", "cwd": repo, "session_id": PQ_HOLDER,
             "tool_input": {"url": PQ_URL, "action": action, "collection": "items", "doc_id": PD_DOC,
                            "data": with_shown(data)}}
 
@@ -374,7 +381,7 @@ def pd_budget_case():
     repo = pd_repo("budget", PD_PAGE)
     writes = [{"op": "set", "collection": "items", "doc_id": "budget-%d" % i, "data": pd_item(id="budget-%d" % i)}
               for i in range(3)]
-    payload = {"tool_name": "ArtifactData", "cwd": repo,
+    payload = {"tool_name": "ArtifactData", "cwd": repo, "session_id": PQ_HOLDER,
                "tool_input": {"url": PQ_URL, "action": "batch", "writes": writes}}
     calls, out, rows = pd_judged(payload, "budget", seam=slow, patches={"PAGE_ITEM_DESIGN_BATCH_SECONDS": 1.0})
     noted = pd_noted(rows)
@@ -408,7 +415,7 @@ def pd_batch_miss_case():
         return 0, ""
     repo = pd_repo("batch-miss", PD_PAGE)
     writes = [{"op": "set", "collection": "items", "doc_id": doc, "data": pd_item(id=doc)} for doc in ids]
-    payload = {"tool_name": "ArtifactData", "cwd": repo,
+    payload = {"tool_name": "ArtifactData", "cwd": repo, "session_id": PQ_HOLDER,
                "tool_input": {"url": PQ_URL, "action": "batch", "writes": writes}}
     _calls, out, rows = pd_judged(payload, "batch-miss", seam=stand_in)
     decision, reason = read_decision(out)

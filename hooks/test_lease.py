@@ -4,7 +4,7 @@
     python3 hooks/test_lease.py
 
 A lease is the ref refs/heads/lease/NAME on the repo's remote. Its record is a commit with an empty tree, whose message
-lines are `lease NAME`, `holder:`, `repo:`, `taken:` and `roster:`. Give back and lift push a released record, one with an
+lines are `lease NAME`, `holder:`, `repo:`, `taken:`, `roster:` and `topic:`. Give back and lift push a released record, one with an
 `expires: 0` line, and never delete the ref. Each case builds a bare remote and a clone under this run's folder, with no
 network. Roster removal is not built.
 """
@@ -12,6 +12,7 @@ import argparse
 import getpass
 import hashlib
 import importlib.util
+import inspect
 import json
 import math
 import os
@@ -40,13 +41,20 @@ try:
 except Exception:  # a missing or broken module: the cases that read it fail on need_override()'s assert
     override = None
 
+try:
+    import shared_names  # noqa: E402  the one home of the names the guard and the config watch share (hooks/shared_names.py)
+except Exception:  # a missing or broken module: the case that reads step_lease_name fails on its own assert
+    shared_names = None
+
 LEASE_CMD = os.path.join(HERE, "lease.py")
 MISSING = "hooks/lease.py is missing: the lease module does not exist yet"
 REAL_GIT = shutil.which("git")
 NAME = "triage"
 ALPHA = "session_alpha"
 BETA = "session_beta"
-CALLER_VARS = ("CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID")  # the caller variables lease reads: stripped per case
+CALLER_VARS = ("CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID")  # the caller variables lease reads: stripped per case
+HOST_UUID = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a desktop session's bare uuid: the holder a local session takes a hat as
+HOST_LOCAL_ID = "local_" + HOST_UUID  # the same session's local id, as the host gives it in CLAUDE_CODE_HOST_SESSION_ID
 GIT_OPTS = ["-c", "gc.auto=0", "-c", "user.name=lease-test", "-c", "user.email=lease-test@localhost"]
 RUN_FOLDER = _test_temp.run_folder()
 
@@ -202,6 +210,15 @@ class LeaseBase(unittest.TestCase):
         """The first line of a case that reads the cloud id through hooks/override.py."""
         self.assertIsNotNone(override, "hooks/override.py did not import, so the cloud id cannot be compared with it")
 
+    def need_topic_arg(self):
+        """The first line of a case that takes a topic in Python: lease.take must name a topic argument, or the case fails here, by name."""
+        self.assertIn("topic", inspect.signature(lease.take).parameters, "lease.take takes no topic argument: a take cannot record a topic")
+
+    def need_topic_flag(self):
+        """The first line of a case that takes a topic on the command line: lease must offer --topic, or the case fails here, by name."""
+        done = subprocess.run([sys.executable, LEASE_CMD, "--help"], capture_output=True, text=True, timeout=60)
+        self.assertIn("--topic", done.stdout, "hooks/lease.py has no --topic option: the command cannot record a topic")
+
 
 class LeaseCase(LeaseBase):
     """A bare remote and a clone of it under this run's folder. The caller's lease variables are stripped for the case."""
@@ -305,6 +322,72 @@ class LeaseTakeTest(LeaseCase):
         self.need()
         lease.take(self.repo, "origin", NAME, ALPHA, roster="triage")
         self.assertEqual(lease.read(self.repo, "origin", NAME).fields.get("roster"), "triage", "the roster line was not stored")
+
+    def test_a_take_with_a_topic_stores_the_topic_line(self):
+        self.need()
+        self.need_topic_arg()
+        lease.take(self.repo, "origin", NAME, ALPHA, topic="fix the guard")
+        self.assertEqual(lease.read(self.repo, "origin", NAME).fields.get("topic"), "fix the guard", "the topic line was not stored")
+
+    def test_a_retake_with_the_recorded_topic_is_own_and_pushes_nothing(self):
+        self.need()
+        self.need_topic_arg()
+        lease.take(self.repo, "origin", NAME, ALPHA, topic="fix the guard")
+        before = self.ref_sha()
+        self.assertTrue(before, "control: the first take left no ref")
+        result = lease.take(self.repo, "origin", NAME, ALPHA, topic="fix the guard")
+        self.assertEqual(result.status, "own", "the holder's retake with the recorded topic did not read own")
+        self.assertEqual(self.ref_sha(), before, "the holder's retake with the recorded topic pushed a new record")
+
+    def test_a_retake_with_no_topic_on_a_recorded_topic_is_own_and_pushes_nothing(self):
+        self.need()
+        self.need_topic_arg()
+        lease.take(self.repo, "origin", NAME, ALPHA, topic="fix the guard")
+        before = self.ref_sha()
+        self.assertTrue(before, "control: the first take left no ref")
+        result = lease.take(self.repo, "origin", NAME, ALPHA)
+        self.assertEqual(result.status, "own", "the holder's retake with no topic, on a recorded topic, did not read own")
+        self.assertEqual(self.ref_sha(), before, "the holder's retake with no topic, on a recorded topic, pushed a new record")
+
+    def test_a_topic_is_capped_and_read_like_the_roster_line_and_adds_no_line(self):
+        self.need()
+        self.need_topic_arg()
+        text = "fix the guard\nholder: %s %s" % (BETA, "x" * 500)
+        lease.take(self.repo, "origin", NAME, ALPHA, roster=text, topic=text)
+        fields = lease.read(self.repo, "origin", NAME).fields
+        self.assertIn("topic", fields, "the take stored no topic line")
+        self.assertEqual(fields["topic"], fields.get("roster"), "the topic line is not capped and cleaned the way the roster line is")
+        self.assertEqual(fields.get("holder"), ALPHA, "a topic with a holder line inside it changed the holder")
+
+
+class LeaseLocalLineTest(LeaseCase):
+    """A take writes a `local:` line when the host names the session by a valid local id (CLAUDE_CODE_HOST_SESSION_ID), so the
+    roster can print the id a desktop session answers to. The `holder:` line stays the bare uuid, as it was."""
+
+    def test_a_take_with_a_valid_host_id_writes_it_as_a_local_line_and_keeps_the_holder(self):
+        self.need()
+        os.environ["CLAUDE_CODE_HOST_SESSION_ID"] = HOST_LOCAL_ID
+        lease.take(self.repo, "origin", NAME, HOST_UUID)
+        record = lease.read(self.repo, "origin", NAME)
+        self.assertIsNotNone(record, "control: the take left no record")
+        self.assertEqual(record.fields.get("holder"), HOST_UUID, "control: the holder line is not the bare uuid the take named")
+        self.assertEqual(record.fields.get("local"), HOST_LOCAL_ID,
+                         "the take wrote no local line with the host's valid local id")
+
+    def test_a_take_with_no_host_id_writes_no_local_line(self):
+        self.need()
+        lease.take(self.repo, "origin", NAME, HOST_UUID)
+        record = lease.read(self.repo, "origin", NAME)
+        self.assertIsNotNone(record, "control: the take left no record")
+        self.assertIsNone(record.fields.get("local"), "a take with no host id wrote a local line")
+
+    def test_a_malformed_host_id_writes_no_local_line(self):
+        self.need()
+        os.environ["CLAUDE_CODE_HOST_SESSION_ID"] = "local_foo"
+        lease.take(self.repo, "origin", NAME, HOST_UUID)
+        record = lease.read(self.repo, "origin", NAME)
+        self.assertIsNotNone(record, "control: the take left no record")
+        self.assertIsNone(record.fields.get("local"), "a take with a malformed host id wrote a local line: %r" % record.fields)
 
 
 class LeaseConcurrentTakeTest(LeaseCase):
@@ -697,6 +780,59 @@ class LeaseReadCost(LeaseCase):
         self.assertLessEqual(second, 2, "a second holds call for the same sha started git %d times" % second)
 
 
+class LeaseStepNameTest(LeaseBase):
+    def test_the_step_lease_name_is_step_dash_slug(self):
+        self.need()
+        self.assertIsNotNone(shared_names, "hooks/shared_names.py did not import, so step_lease_name cannot be read from it")
+        helper = getattr(shared_names, "step_lease_name", lambda slug: None)
+        self.assertEqual(helper("build-x"), "step-build-x", "hooks/shared_names.py has no step_lease_name(slug) that gives step-<slug>")
+
+
+class LeaseTipsTest(LeaseCase):
+    """tips is the one read of a prefix: the live leases under it, each with its record, in git starts that do not grow with the leases."""
+
+    def test_tips_lists_only_the_live_leases_under_the_prefix(self):
+        self.need()
+        self.assertEqual(lease.tips(self.repo, "origin", "step-"), {}, "control: a prefix with no lease under it listed one")
+        for name in ("step-a", "step-b", "step-c", "stepx", "triage"):
+            lease.take(self.repo, "origin", name, ALPHA)
+        lease.give(self.repo, "origin", "step-c", ALPHA)
+        self.assertEqual(sorted(lease.tips(self.repo, "origin", "step-")), ["step-a", "step-b"],
+                         "tips did not list exactly the live leases under step-")
+
+    def test_tips_gives_each_live_lease_its_record(self):
+        self.need()
+        lease.take(self.repo, "origin", "step-a", ALPHA)
+        found = lease.tips(self.repo, "origin", "step-")
+        self.assertIsInstance(found.get("step-a"), lease.Record, "tips gives no record for step-a: %r" % (found.get("step-a"),))
+        self.assertEqual(found["step-a"].fields.get("holder"), ALPHA, "the record tips gives for step-a does not name its holder")
+
+    @unittest.skipIf(os.name == "nt", "the counting git is a POSIX shell shim on PATH")
+    def test_tips_starts_git_as_often_for_five_live_leases_as_for_one(self):
+        self.need()
+        one_reader = self.clone("one-reader")  # cloned before any take: no record is in the clone, so each read must fetch
+        many_reader = self.clone("many-reader")  # and each reader is its own path, so no record is cached from another read
+        folder = write_shim(os.path.join(self.base, "count"), COUNT_SHIM)
+        log = os.path.join(folder, "starts.log")
+        env = {"PATH": folder + os.pathsep + os.environ.get("PATH", ""), "REAL_GIT": REAL_GIT, "COUNT_LOG": log}
+        lease.take(self.repo, "origin", "step-a", ALPHA)
+        with mock.patch.dict(os.environ, env):
+            before = count_starts(log)
+            found = lease.tips(one_reader, "origin", "step-")
+            one = count_starts(log) - before
+        self.assertIsInstance(found.get("step-a"), lease.Record, "tips gives no record for step-a, so the read of one lease proves nothing")
+        created = ["step-a", "step-b", "step-c", "step-d", "step-e"]
+        for name in created[1:]:
+            lease.take(self.repo, "origin", name, ALPHA)
+        with mock.patch.dict(os.environ, env):
+            before = count_starts(log)
+            found = lease.tips(many_reader, "origin", "step-")
+            many = count_starts(log) - before
+        self.assertGreaterEqual(one, 1, "the counting shim saw no git start on the read of one lease, so the count proves nothing")
+        self.assertEqual(sorted(found), created, "the read of five live leases did not list all five")
+        self.assertEqual(many, one, "a tips read started git %d times for five live leases and %d times for one" % (many, one))
+
+
 class LeaseRefsWrittenTest(LeaseCase):
     """Which refs the lease calls write in a clone: a read writes its local ref and no remote-tracking ref, and a take's push
     writes no remote-tracking ref in the taker's clone."""
@@ -812,6 +948,16 @@ class LeaseCommandTest(LeaseCase):
         brief = os.path.join(templates, "brief-%s.md" % hat)
         self.assertEqual(lines[1], "brief: " + brief, "%s: the brief line does not name %s: %r" % (cause, brief, lines[1]))
 
+    def delegate_lines(self, run):
+        """The lines a take printed that say delegate and are not role lines."""
+        return [line for line in run.stdout.splitlines() if "delegat" in line.lower() and line not in self.role_lines(run)]
+
+    def delegate_first_text(self):
+        """The delegate-first text hooks/lease.py holds. A missing or empty one fails here, by name."""
+        text = getattr(lease, "DELEGATE_FIRST", None)
+        self.assertTrue(isinstance(text, str) and text, "hooks/lease.py has no DELEGATE_FIRST text: %r" % (text,))
+        return text
+
     def test_a_take_of_a_hat_that_is_taken_prints_the_role_text_and_brief_paths(self):
         self.need()
         run = self.command("take", NAME, "--holder", ALPHA)
@@ -842,6 +988,38 @@ class LeaseCommandTest(LeaseCase):
         self.assertEqual(run.returncode, 0, "a take of a free name did not exit 0: " + run.stdout + run.stderr)
         self.assertIn("lease merge: taken by %s" % ALPHA, run.stdout, "control: the take did not read taken")
         self.assertEqual(self.role_lines(run), [], "a take of a name that is no hat printed role lines: %r" % run.stdout)
+
+    def test_a_take_of_the_coordinator_hat_prints_one_delegate_first_line(self):
+        self.need()
+        run = self.command("take", "coordinator", "--holder", ALPHA)
+        self.assertEqual(run.returncode, 0, "a take of the free coordinator hat did not exit 0: " + run.stdout + run.stderr)
+        self.assertIn("lease coordinator: taken by %s" % ALPHA, run.stdout, "control: the take did not read taken")
+        self.assert_role_lines(run, "coordinator", "control: a take of the coordinator hat prints the role lines")
+        lines = self.delegate_lines(run)
+        self.assertEqual(len(lines), 1, "a take of the coordinator hat did not print one delegate-first line: %r" % run.stdout)
+        line = lines[0].lower()
+        self.assertIn("agent", line, "the delegate-first line does not name agents: %r" % lines[0])
+        self.assertRegex(line, r"\breads\b", "the delegate-first line does not name reads: %r" % lines[0])
+        self.assertIn("check", line, "the delegate-first line does not name checks: %r" % lines[0])
+        self.assertIn(self.delegate_first_text(), lines[0], "the delegate-first line is not lease.DELEGATE_FIRST: %r" % lines[0])
+
+    def test_a_take_of_another_hat_prints_no_delegate_first_line(self):
+        self.need()
+        for hat in ("triage", "consultant", "batch-runner"):
+            with self.subTest(hat=hat):
+                run = self.command("take", hat, "--holder", ALPHA)
+                self.assertEqual(run.returncode, 0, "a take of the free hat %s did not exit 0: %s%s" % (hat, run.stdout, run.stderr))
+                self.assertIn("lease %s: taken by %s" % (hat, ALPHA), run.stdout, "control: the take of %s did not read taken" % hat)
+                self.assertEqual(len(self.role_lines(run)), 2, "control: a take of the hat %s did not print its role lines: %r" % (hat, run.stdout))
+                self.assertEqual(self.delegate_lines(run), [], "a take of the hat %s printed a delegate-first line: %r" % (hat, run.stdout))
+
+    def test_an_own_retake_of_the_coordinator_hat_prints_one_delegate_first_line(self):
+        self.need()
+        self.assertEqual(self.command("take", "coordinator", "--holder", ALPHA).returncode, 0, "control: the first take of the coordinator hat did not exit 0")
+        run = self.command("take", "coordinator", "--holder", ALPHA)
+        self.assertEqual(run.returncode, 0, "the holder's own re-take of the coordinator hat did not exit 0: " + run.stdout + run.stderr)
+        self.assertIn("lease coordinator: own by %s" % ALPHA, run.stdout, "control: the re-take did not read own")
+        self.assertEqual(self.delegate_lines(run), [self.delegate_first_text()], "the holder's own re-take of the coordinator hat did not print one delegate-first line: %r" % run.stdout)
 
     def test_give_back_exits_0_for_the_holder_and_1_for_another(self):
         self.need()
@@ -877,6 +1055,27 @@ class LeaseCommandTest(LeaseCase):
         self.assertEqual(run.returncode, 0, "show did not exit 0: " + run.stdout + run.stderr)
         self.assertIn(ALPHA, run.stdout + run.stderr, "show did not name the holder")
 
+    def test_show_names_the_topic_of_a_taken_lease(self):
+        self.need()
+        self.put_record("lease %s\nholder: %s\ntopic: fix the guard" % (NAME, ALPHA))
+        run = self.command("show", NAME)
+        self.assertEqual(run.returncode, 0, "show did not exit 0: " + run.stdout + run.stderr)
+        self.assertIn(ALPHA, run.stdout + run.stderr, "control: show did not name the holder of the planted record")
+        self.assertIn("fix the guard", run.stdout + run.stderr, "show did not print the topic of the lease")
+
+    def test_a_take_by_the_holder_with_a_different_topic_exits_1_and_names_both_topics(self):
+        self.need()
+        self.need_topic_flag()
+        first = self.command("take", NAME, "--holder", ALPHA, "--topic", "fix the guard")
+        self.assertEqual(first.returncode, 0, "control: the first take with a topic did not exit 0: " + first.stdout + first.stderr)
+        before = self.ref_sha()
+        run = self.command("take", NAME, "--holder", ALPHA, "--topic", "write the docs")
+        text = run.stdout + run.stderr
+        self.assertEqual(run.returncode, 1, "a take by the holder with a different topic did not exit 1: " + text)
+        self.assertIn("fix the guard", text, "the refusal did not name the recorded topic")
+        self.assertIn("write the docs", text, "the refusal did not name the topic it was given")
+        self.assertEqual(self.ref_sha(), before, "the refused take changed the record")
+
     def test_give_back_with_no_name_is_a_usage_error(self):
         self.need()
         run = self.command("give", "back", "--holder", ALPHA)
@@ -900,7 +1099,8 @@ class LeaseCommandTest(LeaseCase):
 # Store: --repo-dir or --remote names a git remote. With neither named, a run that is not a no-op takes a cell in the default store, the
 # GitStore over a local bare repo at ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.git. Log: $CLAUDE_CONFIG_DIR/state/
 # compile-queue.log, one line per run: `t=<UTC> slot=<name> waited=<whole seconds> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped> exit=<code>`
-# then `work=<label> cpu_s=<CPU seconds of CMD and its tree, or -> wall_s=<seconds CMD ran>`, and on Windows `cpu_src=<job|child|floor>`.
+# then `work=<label> cpu_s=<CPU seconds of CMD and its tree, or -> wall_s=<seconds CMD ran>`, and on Windows `cpu_src=<job|child|floor>`,
+# and last `prog=<program>`: CMD's program name, or `-` when none can be named (at most 120 bytes).
 # Env: COMPILE_SLOTS (a positive integer; the count is floored at 3 and never above the CPU count), COMPILE_SLOT_HELD (set by a run
 # for its CMD), COMPILE_QUEUE_HOST (the host id the queue hashes; the test seam for a second host), COMPILE_QUEUE_CPUS (the CPU count
 # the queue reads in place of os.cpu_count(); the test seam for a small count), CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_REMOTE (cloud),
@@ -920,7 +1120,8 @@ QUEUE_MODULE = os.path.join(ROOT, "hooks", "compile_queue.py")
 STAND_IN = None  # the __main__ block sets it from --stand-in PATH (a path from the repo root); the caller's environment is never read
 QUEUE_MISSING = "hooks/compile_queue.py is missing: the compile queue does not exist yet"
 COMPILE_VARS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS", "COMPILE_SLOT_HELD", "COMPILE_QUEUE_HOME",
-                "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_CPUS", "COMPILE_QUEUE_FROM_SIM_TEST", "CI", "GITHUB_ACTIONS")
+                "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_CPUS", "COMPILE_QUEUE_FROM_SIM_TEST", "CI", "GITHUB_ACTIONS",
+                "COMPILE_QUEUE_WAIT_S", "COMPILE_QUEUE_LOAD_PER_CPU", "COMPILE_QUEUE_PLATFORM")
 HANG_S = 20  # a hang guard well above one case's run; each poll ends the moment its state holds, so no case waits on a clock
 SLOT_WAIT_CAP_S = 60  # a hang guard for a run that waits behind a holder or one store poll (5 s): well above that
 POLL_S = 0.05
@@ -931,7 +1132,7 @@ GC_EXPIRY = "2001-01-01"  # gc.pruneExpire for the gc case: a fixed date, so git
 MID_MTIME = 1009843200  # a fixed mtime after GC_EXPIRY, so git's gc keeps it; a day older than any run, so the one-day prune drops it
 DEAD_START = "Thu Jan  1 00:00:00 1970"  # a start time no live process has: a dead pid's record, or a reused pid's
 RUN_STARTS_BASE = 13  # git starts of one take and its give back, with no record read (hooks/compile_queue.py module docstring)
-RUN_WAIT_S = 540  # the default --wait (hooks/compile_queue.py DEFAULT_WAIT_S), for a queued run given none
+RUN_WAIT_S = 540  # the explicit wait the harness passes a queued run given no --wait (the queue has no default wait)
 ITEM7_POLL_S = 5.0  # item 7 of the CPU queue's plan: a waiting run polls the store once per 5 s (pinned here, not read from the queue)
 SIM_BOOT_SKIP = "the case's xcrun, xcodebuild and swift stand-ins are POSIX shell scripts (RAN_SHIM), so the case runs on POSIX only"
 TERM_SKIP = "POSIX only: the command kills itself with TERM, which Windows reports as exit 15, not 143"
@@ -1049,6 +1250,14 @@ CLOCK_BODY = ("import time as _time\n"
               "_clock = [0.0]\n"
               "_time.monotonic = lambda: _clock[0]\n"
               "_time.sleep = lambda seconds: _clock.__setitem__(0, _clock[0] + seconds)\n")
+# CLOCK_NOTE_BODY goes after CLOCK_BODY, with the events file's path (%r). Each fake sleep appends one `clock-<s>` event, so a case reads the
+# fake second from the run's events (CompileCase.clock_at) and no case reads a real clock.
+CLOCK_NOTE_BODY = ("_note_inner_sleep = _time.sleep\n"
+                   "def _note_sleep(seconds):\n"
+                   "    _note_inner_sleep(seconds)\n"
+                   "    with open(%r, 'a', encoding='utf-8') as handle:\n"
+                   "        handle.write('clock-%%d\\n' %% int(_clock[0]))\n"
+                   "_time.sleep = _note_sleep\n")
 # SCRIPTED_STORE_BODY runs one acquire() on a store whose takes are scripted: a take of a slot named by LOSE_N loses, and a live rival
 # (this child's own pid) holds that cell after it, as a take another run won does. Each read, take, sleep and give back is logged in
 # order. The call prints the events, then the grant or the timeout, as one JSON line. The prelude sets SLOTS, LOSE_N and WAIT_S first.
@@ -1332,6 +1541,11 @@ class CompileCase(LeaseCase):
     def events_list(self):
         return read_text(self.events).split()
 
+    def clock_at(self):
+        """The largest fake second a run's events name (`clock-<s>`, one per fake sleep), 0 when none is named yet."""
+        seconds = [int(word[len("clock-"):]) for word in self.events_list() if word.startswith("clock-")]
+        return max(seconds, default=0)
+
     def wait_for(self, event):
         self.wait_until(lambda: event in self.events_list(), "%s never happened: %s" % (event, self.events_list()))
 
@@ -1485,18 +1699,20 @@ class CompileSlotsTest(CompileCase):
 
 class CompileWaitTest(CompileCase):
     def test_a_wait_past_wait_exits_1_names_each_holder_and_slot_and_never_runs_the_command(self):
-        """Both slots held by live runs; C waits 1 s and gives up. C exits 1, its stderr names each holder's pid and each slot, and
-        its command never runs."""
+        """Both slots held by live runs; C gives --wait 1 and gives up at fake second 1: not at the default wait, and not never. C exits
+        1, its stderr names each holder's pid and each slot, and its command never runs."""
         self.need_queue()
         self.slots(2)
-        a = self.spawn("A", [], self.latch_cmd("A"))
+        quiet = {"COMPILE_QUEUE_LOAD_PER_CPU": "0.5", "COMPILE_QUEUE_PLATFORM": "darwin"}
+        a = self.spawn("A", [], self.latch_cmd("A"), env=quiet)
         self.wait_for("A-start")
-        b = self.spawn("B", [], self.latch_cmd("B"))
+        b = self.spawn("B", [], self.latch_cmd("B"), env=quiet)
         self.wait_for("B-start")
-        c = self.spawn("C", ["--wait", "1"], self.touch_cmd("C"))
+        c = self.spawn("C", ["--wait", "1"], self.touch_cmd("C"), env=quiet, via="main", body=CLOCK_BODY + CLOCK_NOTE_BODY % self.events)
         rc = self.finish(c)
         err = self.text("C")
         self.assertEqual(rc, 1, "a wait past --wait did not exit 1: rc=%s %s" % (rc, err))
+        self.assertEqual(self.clock_at(), 1, "an explicit --wait 1 gave up at fake second %d, not at 1: %s" % (self.clock_at(), err))
         self.assertFalse(os.path.exists(self.mark("C")), "the command ran while every slot was held")
         for holder in (a, b):
             self.assertIn(str(holder.pid), err, "stderr does not name the holder pid %d: %s" % (holder.pid, err))
@@ -1506,6 +1722,28 @@ class CompileWaitTest(CompileCase):
         self.open_latch("B")
         self.finish(a)
         self.finish(b)
+
+    def test_a_queued_run_with_no_wait_is_still_waiting_at_fake_second_600_and_runs_once_its_slot_frees(self):
+        """One slot held by live run A. Run C gives no --wait and COMPILE_QUEUE_WAIT_S is unset, so its wait is the default. The
+        default is no cap (decision machine-load-brake): C is still waiting at fake second 600, past the old 540 s, and runs its
+        command once A has given its slot back. The CPU is pinned quiet, so only the slot holds C."""
+        self.need_queue()
+        quiet = self.queue_env(COMPILE_QUEUE_LOAD_PER_CPU="0.5", COMPILE_QUEUE_PLATFORM="darwin")
+        a = self.spawn("A", [], self.latch_cmd("A"), env=quiet)
+        self.wait_for("A-start")
+        c = self.spawn("C", [], self.touch_cmd("C"), env=quiet, via="main", body=CLOCK_BODY + CLOCK_NOTE_BODY % self.events)
+        self.wait_until(lambda: "waiting:" in self.text("C"), "C never printed its waiting: line")
+        self.wait_until(lambda: self.clock_at() >= 600 or c.poll() is not None,
+                        "C neither reached fake second 600 nor ended", SLOT_WAIT_CAP_S)
+        ended = c.poll()
+        self.assertIsNone(ended, "the queued run with no --wait ended at fake second %d, exit %s, while its slot was still held: "
+                                 "the default wait is capped" % (self.clock_at(), ended))
+        self.assertFalse(os.path.exists(self.mark("C")), "the command ran while its slot was still held")
+        self.open_latch("A")
+        self.finish(a)
+        rc = self.finish(c, SLOT_WAIT_CAP_S)
+        self.assertEqual(rc, 0, "the queued run did not exit 0 once its slot freed: rc=%s %s" % (rc, self.text("C")))
+        self.assertTrue(os.path.exists(self.mark("C")), "the command did not run once its slot freed")
 
 
 class CompileLostTakeTest(CompileCase):
@@ -3204,6 +3442,28 @@ class LeaseActLeaseTest(LeaseCase):
         kill_quiet(act_pid)
         proc.wait(timeout=HANG_S)
         self.assertTrue(self.is_free(), "the lease was not given back when its killed act ended")
+
+
+class LeaseGitEnvTest(LeaseBase):
+    def test_a_lease_git_read_sets_gcm_interactive_never_as_well_as_a_prompt_off(self):
+        """The git child that a lease read starts gets GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never. A prompt switched
+        off alone does not stop Git Credential Manager on Windows (a probe waited to its 25 s timeout), so a read needs both.
+        The child start is patched, so no git runs and no network is used."""
+        self.need()
+        patch = mock.patch.dict(os.environ)
+        patch.start()
+        self.addCleanup(patch.stop)
+        os.environ.pop("GCM_INTERACTIVE", None)
+        os.environ.pop("GIT_TERMINAL_PROMPT", None)
+        done = subprocess.CompletedProcess(["git"], 0, stdout="", stderr="")
+        with mock.patch.object(lease._nowindow, "run", return_value=done) as run:
+            lease._git(HERE, ["ls-remote", "--heads", "origin"], 5)
+        self.assertTrue(run.called, "scope: the lease read started no git child")
+        env = run.call_args.kwargs.get("env") or {}
+        self.assertEqual(env.get("GIT_TERMINAL_PROMPT"), "0", "scope: the lease read's git child has no prompt switched off")
+        self.assertEqual(env.get("GCM_INTERACTIVE"), "never",
+                         "the lease read's git child can still open a Git Credential Manager window: GCM_INTERACTIVE is %r"
+                         % env.get("GCM_INTERACTIVE"))
 
 
 if __name__ == "__main__":

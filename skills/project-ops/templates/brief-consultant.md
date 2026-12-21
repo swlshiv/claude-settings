@@ -1,4 +1,4 @@
-Grant: <owner words that started the consultant>, <time>
+Grant: "<exact words>" (owner, <time>) covers <act>
 Consultant brief: {{topic}}. Plan file: {{plan_file}}.
 
 The owner starts the consultant on demand, in claude-settings. The consultant is not a tier: the owner starts it, and no coordinator sets its tag. The guard reads the tag `cs-build:consultant`.
@@ -14,7 +14,7 @@ Keep one plan file, {{plan_file}}, and rewrite it in place. Keep only what is tr
 
 Send each ruling to triage. A finding about another repo goes to that repo's triage.
 
-It builds, merges and decides nothing. An arbiter decides. A consultant helps the owner decide.
+It builds what the owner asks of it and merges its own pull request under the standing merge role. It decides nothing. An arbiter decides. A consultant helps the owner decide.
 
 It ends when its plan lands.
 

@@ -18,22 +18,30 @@ Modes:
   read its hook list before that change.
 - --page-note: After an ArtifactData read of one waiting-page answer, saves the owner's note and each message added to it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line.
 
-Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
+Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central. In a send_message, SendMessage or `mail send` write `@@NOW@@` and the clock fills it; elsewhere use `now-central --fill`. Never from memory."
 The pointer follows the time line on the same line. The inbox stamp and `line()` carry no pointer. The helper bin/now-central prints later times from this module's clock.
 Plain stdout is context for UserPromptSubmit. SubagentStart takes context only as JSON, so
 `--agent` prints `hookSpecificOutput` with `additionalContext` (Claude Code hooks reference).
+A prompt turn holds all its output until the run ends (`Printed`). When a judge call failed in this process, the output is
+instead one JSON object: the held text as `additionalContext`, the shared alert as `systemMessage` (decision judge-fail-alert;
+decision_watch.emit_judge_alert). The object is the whole of stdout, so no line follows it.
 The US rule is coded here, not read from zoneinfo: Windows Python often has no tz database.
 Advisory, fail-open: any error prints one stderr line and exits 0.
 
 This hook is also the owner feedback inbox's capture (decision owner-feedback-inbox). Each UserPromptSubmit prompt that
-passes the skips below is appended verbatim to <config dir>/handoffs/<session_id>.inbox.md, with its Central time, in a
+passes the skips below is appended verbatim, less any app block ahead of the typed words, to <config dir>/handoffs/<session_id>.inbox.md, with its Central time, in a
 backtick fence longer than any backtick run in the text. No word opens or closes capture. Three prompts are never saved.
-A notice or an agent hand-back (a prompt that starts with a shared_names.MACHINE_TAGS entry). A prompt that is only a
+A notice or an agent hand-back (a prompt that starts with a shared_names.MACHINE_TAGS entry; an app block ahead of typed
+words is cut and the words are saved, unless they are a notice or a started session's seed, _past_app_blocks). A prompt that is only a
 bash-input echo (`<bash-input>`, `<bash-stdout>` and `<bash-stderr>` records, the trace a `!` command leaves): it holds no
 word of the owner's own. A session's own timed check-in (is_harness_prompt): its own transcript record (payload
 transcript_path) is not an owner's typed turn, and no user or assistant record follows it. A paste-only prompt is saved,
 since the owner may send a paste as the message. A tag quoted in owner words, or owner words beside a record, keep the whole
 prompt (decision owner-feedback-inbox). A prompt whose record cannot be found or read is saved.
+A prompt that reached the session while it ran (its own record is a `queued_command` attachment, the owner's words
+typed mid-turn) leaves one key in `<session_id>.inbox.mid` (mid_key). The Stop guard reads the file and asks for an item
+for each such message, burst or not (decision owner-feedback-inbox, "Burst"). It adds no read: the record comes from the
+tail read the check-in skip already makes. A record not on disk yet leaves no key.
 After a save, capture writes `<session_id>.inbox.repo` once, when the payload cwd is inside a git
 repo (a `.git` found by walking up; no process starts): the real path of the cwd. The Stop guard reads
 it to find other sessions' inboxes of the same repo (decision owner-feedback-inbox, "Repeats"). Cost:
@@ -58,7 +66,19 @@ text's first line, so it adds no line. A read with `out_dir` returns file paths 
 save prints a PostToolUse `additionalContext` saying the note was not saved. Cost: one process start
 per ArtifactData call. Files are written only when a read of `answers` returns a new note: the inbox
 and the pagenotes file.
+
+Each UserPromptSubmit in a repo with a waiting page also prints the page-behind or freshness-unknown line, once per session
+per version of main's page.html (decision page-stale-publish; stale_pages.turn_line). A checkout with no extras file reads the
+default branch's file. Cost per prompt, git starts measured: a repo with no extras file and no origin/HEAD ref, origin/main ref
+or packed-refs takes a walk up to `.git` and a few file checks, with no git and no import of the page tool. A repo whose extras
+file names no page returns after that file read. Any other repo with nothing changed imports the page tool and takes a few stats, with no git. git runs, read-only, only when the session first
+checks or the settings clone's origin/main ref or FETCH_HEAD, the repo's origin/roadmap, origin/HEAD or origin/main ref, a
+packed-refs file, the local page stamp or the url in the repo's extras file changed since: 2 starts with an extras file that
+names a page (TURN_GIT_BOUND, the test's bound), 3 with no extras file and origin/HEAD set, 4 with no origin/HEAD, at most 2
+in a repo whose default branch names no page. <session_id>.pagecheck is then rewritten. <session_id>.pageshown, the mark, gets
+one line when the line prints; if the mark cannot be written, the line prints and no check file is written. No fetch, no timer.
 """
+import hashlib
 import json
 import os
 import re
@@ -135,7 +155,8 @@ def central_iso(at, seconds=True):
         return ""
 
 
-# The fill marks and the Central form each one stands for. bin/now-central --fill is the caller.
+# The fill marks and the Central form each one stands for. bin/now-central --fill, bin/mail send and
+# hooks/send_fill.py are the callers.
 FILL_TOKENS = (("@@NOW@@", central_hhmm), ("@@NOW:full@@", central_full), ("@@NOW:iso@@", central_iso))
 
 
@@ -224,6 +245,13 @@ def report_marker_path(session_id):
     return None if base is None else base + ".report-block"
 
 
+def notification_marker_path(session_id):
+    """The file report_guard.py writes when its notification-markup check blocks, or None. It holds nothing:
+    the file's existence arms one re-check of the next stop_hook_active rewrite. Beside report_marker_path."""
+    base = _session_base(session_id)
+    return None if base is None else base + ".notification-block"
+
+
 def repo_marker_path(session_id):
     """The sidecar that binds a session's inbox to the repo it worked in, or None. Beside the inbox:
     feedback_guard.py reads it to find other sessions' inboxes of the same repo."""
@@ -255,6 +283,19 @@ def bind_repo(session_id, cwd):
             f.write(os.path.realpath(cwd).encode("utf-8", "replace"))
     except FileExistsError:
         pass
+
+
+def mid_turn_path(session_id):
+    """The file of mid-turn message keys of a session, or None. Beside the inbox: feedback_guard.py reads it."""
+    base = _session_base(session_id)
+    return None if base is None else base + ".inbox.mid"
+
+
+def mid_key(stamp, text):
+    """The key of one saved message in the mid-turn file: its stamp and a hash of its words with white space folded, so
+    the writer's text and the guard's parsed block text give the same key. The one home of the key."""
+    words = re.sub(r"\s+", " ", re.sub("[\ud800-\udfff]", "\ufffd", text or "")).strip()
+    return "%s %s" % (stamp, hashlib.sha1(words.encode("utf-8", "replace")).hexdigest()[:16])
 
 
 def page_notes_path(session_id):
@@ -311,23 +352,78 @@ def is_bash_input_echo(prompt):
     return _only_blocks("bash-input|bash-stdout|bash-stderr", prompt)
 
 
-def is_harness_prompt(prompt, transcript):
-    """True when the prompt is a session's own timed check-in (or other harness turn): its own record in the transcript at
-    path `transcript` is not an owner's typed turn (override._owner_text: isMeta, promptSource "system", turnOrigin
-    "scheduled"), and no user or assistant record follows it. The record is the last one in the transcript's tail whose
-    words equal the prompt (override._own_record). A later conversation record means the hook is running for another
-    prompt whose own record is not on disk yet, and the match is an old record: that prompt is the owner's, so it is saved.
-    Attachment, queue-operation and hook records after the check-in do not count. Unknown is False, so the owner's words
-    are saved: no path, an unreadable transcript, no matching record, or any error. Cost: one read of the transcript's
-    last MiB (override._tail_scan gives the records and the last conversation offset from that one read)."""
+def own_prompt_record(prompt, transcript):
+    """(the prompt's own record, whether it is the last user or assistant record in the transcript's tail), or
+    (None, False) when none is found. The record is the last one in the transcript's tail whose words equal the prompt
+    (override._own_record). Unknown is (None, False): no path, an unreadable transcript, no matching record, or any error.
+    Cost: one read of the transcript's last MiB (override._tail_scan gives the records and the last conversation offset
+    from that one read)."""
     try:
         import override  # imported here, as grant_override does: the module loads only for an ordinary prompt
         found, last = override._tail_scan(transcript)
         at = override._own_record(found, override._typed(prompt))
         rec = next((r for pos, r in found if pos == at), None) if at is not None else None
-        return rec is not None and last == at and override._owner_text(rec) is None
+        return rec, rec is not None and last == at
+    except Exception:
+        return None, False
+
+
+def is_harness_record(rec, is_last):
+    """True when the prompt's own record (own_prompt_record) is a session's own timed check-in or other harness turn: it
+    is not an owner's typed turn (override._owner_text: isMeta, promptSource "system", turnOrigin "scheduled"), and no user
+    or assistant record follows it. A later conversation record means the hook is running for another prompt whose own
+    record is not on disk yet, and the match is an old record: that prompt is the owner's, so it is saved. Attachment,
+    queue-operation and hook records after the check-in do not count. Unknown is False, so the owner's words are saved."""
+    try:
+        import override
+        return rec is not None and is_last and override._owner_text(rec) is None
     except Exception:
         return False
+
+
+def is_harness_prompt(prompt, transcript):
+    """True when the prompt is a session's own timed check-in (or other harness turn): see is_harness_record."""
+    return is_harness_record(*own_prompt_record(prompt, transcript))
+
+
+def is_mid_turn_record(rec):
+    """True when the prompt's own record is the owner's words that reached the session while it ran: a queued_command
+    attachment (lint/_transcript.py queued_prompt) that override._owner_text accepts, so a notice or a peer's note is not
+    one. Unknown is False."""
+    try:
+        import override
+        return isinstance(rec, dict) and rec.get("type") == "attachment" and override._owner_text(rec) is not None
+    except Exception:
+        return False
+
+
+def mark_mid_turn(session_id, stamp, text):
+    """Leaves the key of a saved mid-turn message in the mid-turn file. A failure goes to stderr: the message stays
+    saved, and the guard then treats it as an ordinary one."""
+    path = mid_turn_path(session_id)
+    if path is None:
+        return
+    try:
+        with open(path, "ab") as f:
+            f.write((mid_key(stamp, text) + "\n").encode("utf-8"))
+    except OSError as e:
+        print("local_time: mid-turn key not saved: %s" % e, file=sys.stderr)
+
+
+def _past_app_blocks(prompt):
+    """(words, heads) for a prompt that an app block leads: what follows its app blocks (override._typed) and view
+    element (_transcript.strip_view_note), so the owner's words behind them are saved, and the heads that mark that rest
+    as no typed word (shared_names.BEHIND_BLOCK_HEADS). (prompt, None) when no block leads it, or when a helper cannot
+    load: the notice skip then holds."""
+    try:
+        import override
+        from shared_names import BEHIND_BLOCK_HEADS
+        typed = override._typed(prompt)
+        if typed == prompt:
+            return prompt, None
+        return override._transcript_module().strip_view_note(typed), BEHIND_BLOCK_HEADS
+    except Exception:
+        return prompt, None
 
 
 def capture(raw, stamp):
@@ -338,19 +434,29 @@ def capture(raw, stamp):
     if paths is None or not isinstance(prompt, str):
         return
     try:
-        from shared_names import MACHINE_TAGS  # stdlib only: this hook loads no guard module
+        from shared_names import MACHINE_TAGS  # stdlib only
     except ImportError:  # missing or stale helper: only the notice check degrades; capture and the grant run on
         MACHINE_TAGS = ()
+    words, heads = prompt, MACHINE_TAGS
     if MACHINE_TAGS and prompt.strip().startswith(MACHINE_TAGS):
+        words, behind = _past_app_blocks(prompt)
+        if behind:
+            heads = behind
+            if not words.strip():
+                return
+    if heads and words.strip().startswith(heads):
         return  # a notice is not an owner message
-    if is_bash_input_echo(prompt):
+    if is_bash_input_echo(words):
         return
-    if is_harness_prompt(prompt, hook.get("transcript_path")):
+    rec, is_last = own_prompt_record(prompt, hook.get("transcript_path"))
+    if is_harness_record(rec, is_last):
         return  # a session's own timed check-in is no owner message
-    err = save_message(paths[0], stamp, prompt)
+    err = save_message(paths[0], stamp, words)
     if err is not None:
         print(not_saved("message", err))
         return
+    if is_mid_turn_record(rec):
+        mark_mid_turn(hook.get("session_id"), stamp, words)
     try:
         bind_repo(hook.get("session_id"), hook.get("cwd"))
     except (OSError, ValueError) as e:  # the message is saved; only the repeat check loses this inbox
@@ -474,6 +580,7 @@ def grant_override(raw, at):
     settings.json row has "timeout": 600 (limits row `local-time-hook-timeout`): the judge asks (up to 28 s) and then the
     mail check (up to 30 s: bounds 10, 10, 5, 5) run in one hook, and fit under it with room for process starts. 600 s is
     the owner's pick for now.
+    A judge call that times out or fails gives no grant. It adds the alert to the turn's output (`Printed.release`).
     Any failure is one stderr line, no override."""
     try:
         hook = json.loads(raw.decode("utf-8"))
@@ -494,6 +601,9 @@ def grant_override(raw, at):
             result = override.grant_override_ask(hook.get("session_id"), hook.get("prompt"), at,
                                                  transcript=hook.get("transcript_path"),
                                                  source=hook.get("source"))
+        if result is None:  # a relayed grant: only a quote that equals one whole record the owner typed in the sender's chat
+            result = override.grant_relayed(hook.get("session_id"), hook.get("prompt"), at,
+                                            transcript=hook.get("transcript_path"))
         if result:
             print(override_line(result))
     except (ValueError, AttributeError):
@@ -506,22 +616,41 @@ MAIL_POINTER = "run `mail read` to list them all"
 
 
 class Printed:
-    """Wraps stdout and keeps the text written to it, so the mail list can count what the turn already printed."""
+    """Stands in for stdout and holds what the turn prints until main ends. The mail list counts the held text, and main
+    prints it as plain text, or inside one JSON object when a judge call failed (`release`)."""
 
     def __init__(self, out):
         self.out = out
         self.written = []
 
     def write(self, text):
-        count = self.out.write(text)
-        self.written.append(text)  # after the write: text that stdout refused was never printed
-        return count
+        self.written.append(text)
+        return len(text)
 
     def __getattr__(self, name):
         return getattr(self.out, name)
 
     def text(self):
         return "".join(self.written)
+
+    def release(self):
+        """Prints the held text to the real stdout once, after main has put it back. A judge call that failed this process
+        (decision_watch.JUDGE_FAILURES, read from sys.modules only: this hook never imports it) turns the whole of stdout into
+        one JSON object: the held text as `additionalContext`, the shared alert as `systemMessage` (decision judge-fail-alert).
+        Otherwise each chunk goes out in its own try, so a chunk stdout cannot encode becomes one stderr line and the rest still print."""
+        dw = sys.modules.get("decision_watch")
+        try:
+            if dw is not None and dw.judge_alert():
+                dw.emit_judge_alert({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                                                            "additionalContext": self.text().rstrip("\n")}})
+                return
+        except Exception as e:  # the alert is advisory: the plain text still goes out
+            print("local_time: judge alert: %s" % e, file=sys.stderr)
+        for chunk in self.written:
+            try:
+                self.out.write(chunk)
+            except Exception as e:
+                print("local_time: print: %s" % (" ".join(str(e).split())[:120] or type(e).__name__), file=sys.stderr)
 
 
 def mail_lines(raw, printed=""):
@@ -553,6 +682,51 @@ def mail_lines(raw, printed=""):
     print(text)
 
 
+def _has_default_branch(root):
+    """True when the files of `root` can name a remote default branch, whose extras file can name a page. No process."""
+    import git_reads  # its file-only reader: a linked worktree's refs sit in the common git dir
+    common = git_reads._common_dir_from_files(root)
+    return common is not None and any(os.path.exists(os.path.join(common, name))
+                                      for name in ("refs/remotes/origin/HEAD", "refs/remotes/origin/main", "packed-refs"))
+
+
+def page_behind_line(raw):
+    """Prints the page-behind line of the repo the payload's cwd is in (stale_pages.turn_line); the module docstring states
+    the cost. The page tool and lint/layout.py load from this hook's own path, with no realpath, so an install's own
+    folders are read. A copy of the hooks folder alone, a payload with no session id, or a repo with no page prints
+    nothing. A checkout with no extras file prints from the default branch's extras."""
+    saved = list(sys.path)
+    try:
+        hook = json.loads(raw.decode("utf-8"))
+        cwd, base = hook.get("cwd"), _session_base(hook.get("session_id"))
+        root = repo_root(cwd) if base and isinstance(cwd, str) and cwd else None
+        if root is None:
+            return
+        own = os.path.isfile(os.path.join(root, ".claude", "layout-extras.json"))
+        if not own and not _has_default_branch(root):
+            return
+        top = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        lint, tool = os.path.join(top, "lint"), os.path.join(top, "skills", "waiting-page")
+        if not (os.path.isfile(os.path.join(lint, "layout.py")) and os.path.isfile(os.path.join(tool, "stale_pages.py"))):
+            return
+        sys.path.insert(0, lint)
+        url = None  # no extras file: turn_line reads the default branch's, which runs git, only after a watched file changed
+        if own:
+            import layout
+            url = layout.waiting_page(root)
+            if url == "unknown":
+                return
+        sys.path.insert(0, tool)  # stale_pages imports splice from its own folder
+        import stale_pages
+        text = stale_pages.turn_line(root, url, base)
+        if text:
+            print(text)
+    except Exception as e:  # advisory: the time line, the capture and the mail still run
+        print("local_time: page line: %s" % (" ".join(str(e).split())[:120] or type(e).__name__), file=sys.stderr)
+    finally:
+        sys.path[:] = saved  # stale_pages puts lint folders first; no later import of this hook may resolve there
+
+
 def cwd_gone_line(raw):
     """Prints one line when the payload's cwd no longer exists: the session's worktree was removed under it.
     A regular file is no folder a session stands in, so it counts as gone. A newline in the path shows as a
@@ -582,7 +756,8 @@ def cwd_gone_line(raw):
 
 OLD_FLAG_ENDS = "2026-11-09"
 # Printed after the time line only, never in the capture stamp. The helper is bin/now-central.
-NOW_CENTRAL_POINTER = " Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
+NOW_CENTRAL_POINTER = (" Later times: run ~/.claude/bin/now-central. In a send_message, SendMessage or `mail send` write `@@NOW@@` "
+                       "and the clock fills it; elsewhere use `now-central --fill`. Never from memory.")
 
 
 def agent_context(clock=clock):
@@ -592,6 +767,7 @@ def agent_context(clock=clock):
 
 def main(argv):
     out = sys.stdout
+    seen = None  # the held stdout of a prompt turn; `--agent` and `--page-note` never hold any
     try:
         if "--page-note" in argv:
             page_note(sys.stdin.buffer.read())
@@ -619,11 +795,14 @@ def main(argv):
             except Exception as e:  # a print error here (a path stdout cannot encode) never skips the later lines
                 print("local_time: cwd gone: %s" % e, file=sys.stderr)
             grant_override(raw, now)
+            page_behind_line(raw)  # before the mail list, so its cut counts this line
             mail_lines(raw, seen.text())
     except Exception as e:  # advisory hook: fail open; one stderr line shows in --debug
         print("local_time: %s" % e, file=sys.stderr)
     finally:
         sys.stdout = out
+        if seen is not None:
+            seen.release()
     return 0
 
 

@@ -19,7 +19,7 @@ A bad `if` never runs its hook and prints nothing (probe (a)), so each filter sh
 |---|---|---|---|---|
 | `config_watch` | `^Edit$` | `Edit(*.json)`, `Edit(*.JSON)` | the extension of each name in `WATCHED_NAMES` (`hooks/config_watch.py`), in both cases | Bash, PowerShell and MultiEdit: a script or `cp` changes a watched file without naming it |
 | `config_watch` | `^Write$` | `Write(*.json)`, `Write(*.JSON)` | the same | the same |
-| `ci_wake` | `Bash` | `Bash(*ready*)` | `READY_WORD` (`hooks/ci_wake.py`), which `ready_call` and the hook's own text check read | the MCP route (`mcp__github__update_pull_request`) |
+| `ci_wake` | `Bash` | `Bash(*ready*)` | `READY_WORD` (`hooks/ci_wake.py`), which `ready_call`, `merge_ready_calls` and the hook's own text check read | the MCP route (`mcp__github__update_pull_request`) |
 | `ci_wake` | `PowerShell` | `PowerShell(*ready*)` | the same | the same |
 | `ci_wake` | `Bash` | `Bash(*confirm*)` | `CONFIRM_WORD` (`hooks/ci_wake.py`), which the hook's own text check reads | none: a merge is a shell call, and the MCP route covers `ready` only |
 | `ci_wake` | `PowerShell` | `PowerShell(*confirm*)` | the same | the same |

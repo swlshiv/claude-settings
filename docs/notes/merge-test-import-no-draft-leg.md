@@ -1,0 +1,1 @@
+- merge-test-import-no-draft-leg: PR 4809 (draft runs edited tests, merged): an edit to the import line or the `__main__` block of `merge/test_merge.py` reaches no class, so no draft leg runs it. The queue still runs the whole file. Seen: 2026-12-14 x1

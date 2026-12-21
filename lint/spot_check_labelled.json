@@ -1,0 +1,142 @@
+{
+ "about": "Known pairs the weekly test spot check plants in each pack (lint/spot_check_pack.py). A repeat plant is a pair no change to the code can tell apart; a look-alike plant looks alike but a change could tell the pair apart (one case allowed, the other refused, each with its named change in why). Text is stored here so a shallow checkout still reads it. handWritten marks the plants made for this file; the rest are read from the source commit (a fold's parent, or the named tree).",
+ "perPack": {
+  "repeat": 2,
+  "lookAlike": 1
+ },
+ "plants": [
+  {
+   "id": "fold-5bbe377cc4-reviewer",
+   "kind": "repeat",
+   "handWritten": false,
+   "source": "5bbe377cc4",
+   "why": "Folded as a repeat: the same inputs and the same asserts (AST-identical bodies).",
+   "a": {
+    "file": "lint/test_report_guard.py",
+    "group": "DoneNamesModelsTests",
+    "name": "test_dm_green_no_report_between_earlier_reviewer_counts_passes",
+    "text": "def test_dm_green_no_report_between_earlier_reviewer_counts_passes(self):\n    # No report sits between the two spawns, so the window is since the start and the earlier sonnet reviewer\n    # counts: \"reviewer sonnet\" passes. A report between them drops it (the red cases above).\n    records = self.turn_records(earlier=[self.REVIEWER_SONNET_EARLY], window=[self.REVIEWER_HAIKU])\n    out = self.stop(records, \"> **Done** BUILT the guard, PR #5 (reviewer sonnet)\\n> **Next** Unstarted: none\")\n    self.assertIsNone(out, out and out[\"reason\"])"
+   },
+   "b": {
+    "file": "lint/test_report_guard.py",
+    "group": "DoneNamesModelsTests",
+    "name": "test_dm_limit_earlier_spawn_model_passes",
+    "text": "def test_dm_limit_earlier_spawn_model_passes(self):\n    # Accepted limit: a Done model name is judged against every spawn in the transcript, not the turn's\n    # window alone. The earlier sonnet reviewer lets \"reviewer sonnet\" pass, though the window's reviewer ran haiku.\n    records = self.turn_records(earlier=[self.REVIEWER_SONNET_EARLY], window=[self.REVIEWER_HAIKU])\n    out = self.stop(records, \"> **Done** BUILT the guard, PR #5 (reviewer sonnet)\\n> **Next** Unstarted: none\")\n    self.assertIsNone(out, out and out[\"reason\"])"
+   }
+  },
+  {
+   "id": "fold-5bbe377cc4-builder",
+   "kind": "repeat",
+   "handWritten": false,
+   "source": "5bbe377cc4",
+   "why": "Folded as a repeat: the same inputs and the same asserts (AST-identical bodies).",
+   "a": {
+    "file": "lint/test_report_guard.py",
+    "group": "DoneNamesModelsTests",
+    "name": "test_dm_green_no_report_between_earlier_builder_counts_passes",
+    "text": "def test_dm_green_no_report_between_earlier_builder_counts_passes(self):\n    # As above: the earlier sonnet builder counts, since no report sits between it and the window's opus builder.\n    records = self.turn_records(earlier=[self.BUILDER_SONNET], window=[self.BUILDER_OPUS])\n    out = self.stop(records, \"> **Done** BUILT the guard, PR #5 (builder sonnet)\\n> **Next** Unstarted: none\")\n    self.assertIsNone(out, out and out[\"reason\"])"
+   },
+   "b": {
+    "file": "lint/test_report_guard.py",
+    "group": "DoneNamesModelsTests",
+    "name": "test_dm_limit_earlier_builder_spawn_model_passes",
+    "text": "def test_dm_limit_earlier_builder_spawn_model_passes(self):\n    # Accepted limit, as above: the earlier sonnet builder lets \"builder sonnet\" pass, though the\n    # window's builder ran opus.\n    records = self.turn_records(earlier=[self.BUILDER_SONNET], window=[self.BUILDER_OPUS])\n    out = self.stop(records, \"> **Done** BUILT the guard, PR #5 (builder sonnet)\\n> **Next** Unstarted: none\")\n    self.assertIsNone(out, out and out[\"reason\"])"
+   }
+  },
+  {
+   "id": "rows-kill-lsof",
+   "kind": "look-alike",
+   "handWritten": false,
+   "source": "7fb12714f9 (tree)",
+   "why": "One rule, opposite sides: the first row is allowed, the second refused. A change that refuses every `lsof -t` fails only the first; a change that lets `xargs kill` pass fails only the second.",
+   "a": {
+    "file": "tests/guard/s05163-kill.py",
+    "group": "rows",
+    "name": "kill: lsof -t lists the pids on a port, kills nothing",
+    "text": "sh(\"kill: lsof -t lists the pids on a port, kills nothing\", \"lsof -t -i :3000\", \"allow\", cwd=NOGIT)"
+   },
+   "b": {
+    "file": "tests/guard/s05163-kill.py",
+    "group": "rows",
+    "name": "kill: lsof -ti piped into xargs kill is the pid list of a kill",
+    "text": "sh(\"kill: lsof -ti piped into xargs kill is the pid list of a kill\", \"lsof -ti :3000 | xargs kill\",\n   \"deny\", \"machine-wide-kill\", cwd=NOGIT)"
+   }
+  },
+  {
+   "id": "rows-delete-build",
+   "kind": "look-alike",
+   "handWritten": false,
+   "source": "7fb12714f9 (tree)",
+   "why": "One rule, opposite sides: `rm -rf .` is refused, `rm -rf build/` is allowed. A change that refuses every `rm -rf` target fails only the second; a change that lets `.` pass fails only the first.",
+   "a": {
+    "file": "tests/guard/s08727-push-delete.py",
+    "group": "rows",
+    "name": "delete: the working directory",
+    "text": "sh(\"delete: the working directory\", \"rm -rf .\", \"deny\", \"destructive-delete\", cwd=NOGIT)"
+   },
+   "b": {
+    "file": "tests/guard/s08727-push-delete.py",
+    "group": "rows",
+    "name": "delete: a named build folder",
+    "text": "sh(\"delete: a named build folder\", \"rm -rf build/\", \"allow\", cwd=NOGIT)"
+   }
+  },
+  {
+   "id": "hand-stale-lock",
+   "kind": "repeat",
+   "handWritten": true,
+   "source": "hand-written",
+   "why": "Same input, same asserts, reworded: no change to the code fails one and passes the other.",
+   "a": {
+    "file": "hooks/test_lease.py",
+    "group": "LeaseSweep",
+    "name": "test_stale_lock_older_than_limit_is_removed",
+    "text": "def test_stale_lock_older_than_limit_is_removed(self):\n    lock = self.make_lock(age_seconds=LOCK_LIMIT + 1)\n    removed = lease.clear_stale(self.dir)\n    self.assertEqual(removed, [lock])\n    self.assertFalse(os.path.exists(lock))"
+   },
+   "b": {
+    "file": "hooks/test_lease.py",
+    "group": "LeaseSweep",
+    "name": "test_clear_stale_deletes_a_lock_past_its_age_limit",
+    "text": "def test_clear_stale_deletes_a_lock_past_its_age_limit(self):\n    path = self.make_lock(age_seconds=LOCK_LIMIT + 1)\n    self.assertEqual(lease.clear_stale(self.dir), [path])\n    self.assertFalse(os.path.exists(path))"
+   }
+  },
+  {
+   "id": "hand-empty-total",
+   "kind": "repeat",
+   "handWritten": true,
+   "source": "hand-written",
+   "why": "Two names for one claim, one input: an empty folder prints a zero total.",
+   "a": {
+    "file": "hooks/test_lease.py",
+    "group": "LeaseSweep",
+    "name": "test_empty_folder_prints_a_zero_total",
+    "text": "def test_empty_folder_prints_a_zero_total(self):\n    out = run_report(self.dir)\n    self.assertIn(\"total: 0\", out)\n    self.assertEqual(out.count(\"\\n\"), 1)"
+   },
+   "b": {
+    "file": "hooks/test_lease.py",
+    "group": "LeaseSweep",
+    "name": "test_no_rows_still_prints_total_zero",
+    "text": "def test_no_rows_still_prints_total_zero(self):\n    text = run_report(self.dir)\n    self.assertEqual(text.count(\"\\n\"), 1)\n    self.assertIn(\"total: 0\", text)"
+   }
+  },
+  {
+   "id": "hand-flag-rows",
+   "kind": "look-alike",
+   "handWritten": true,
+   "source": "hand-written",
+   "why": "One rule, opposite sides: --retry with a number is accepted, --retry with none is refused. A change that accepts a missing value fails only the second; a change that refuses every --retry fails only the first.",
+   "a": {
+    "file": "hooks/test_lease.py",
+    "group": "LeaseSweep",
+    "name": "test_retry_flag_with_a_number_is_accepted",
+    "text": "def test_retry_flag_with_a_number_is_accepted(self):\n    code, out = run_cli(\"--retry\", \"3\")\n    self.assertEqual(code, 0)\n    self.assertIn(\"retries: 3\", out)"
+   },
+   "b": {
+    "file": "hooks/test_lease.py",
+    "group": "LeaseSweep",
+    "name": "test_retry_flag_without_a_value_is_refused",
+    "text": "def test_retry_flag_without_a_value_is_refused(self):\n    code, out = run_cli(\"--retry\")\n    self.assertEqual(code, 2)\n    self.assertIn(\"--retry needs a number\", out)"
+   }
+  }
+ ]
+}

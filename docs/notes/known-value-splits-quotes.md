@@ -1,0 +1,1 @@
+- known-value-splits-quotes: bin/ci-job known_value splits an expression on every "||", including one inside a quoted string, so a quoted "||" reads as a chain. Found by code reading; not run. Seen: 2026-12-20 x1

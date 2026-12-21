@@ -1,0 +1,1 @@
+- merge-group-pr-only-steps: On a merge group these steps stay PR-only: eight lint steps, the Windows slice steps, the Code check base checks, the aligned probe, and the mutation report (off). Seen: 2026-12-12 x1

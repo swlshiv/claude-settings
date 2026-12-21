@@ -8,11 +8,12 @@ Usage:
 run    takes a slot, runs CMD with COMPILE_SLOT_HELD=<slot>, gives the slot back on every exit the process can catch, and exits with
        CMD's code (128+N when CMD dies of signal N; the run ends 128+N too when it takes INT, TERM or HUP: CMD gets TERM, then KILL
        after a grace, and the slot goes back). Exit 1: no slot within the wait; stderr names each holder's pid and slot. Exit 2: refused
-       (a push the store refused, a full disk, a bad argument). A run that waits prints one stderr line
+       (a push the store refused, a full disk, a bad argument). Exit 28: the disk stop ended CMD (see Disk). A run that waits prints one stderr line
        starting `waiting:`.
 waits  reads the log and prints the runs, the runs that waited, the median wait and the longest wait, then one line per work type:
        its runs, its total CPU seconds, and the median and the largest cores one run used (CPU seconds over wall seconds). A run logged
-       `cpu_src=floor` has a lower bound for CPU, so it is left out of both and named as `floor runs N`.
+       `cpu_src=floor` has a lower bound for CPU, so it is left out of both and named as `floor runs N`. After the work lines, the same
+       totals for each program name, one line `prog <name>: ...`. A line with no `prog=` counts in the work lines only.
 --work LABEL names the kind of work (default `compile`; letters, digits, `.`, `_` and `-`). It reaches only the log: `kind=` still
        names the grant.
 
@@ -37,6 +38,9 @@ reads one (hooks/guard_simulator.py): through prefix words (`env`, `nice`, `time
 `( ... )` and `$(...)`; a comment or a quoted text boots nothing. A command with no word `simctl` or `xcodebuild` is no boot, so a skip
 run (the no-op modes) loads no guard_simulator; the refusal still comes before the skip check.
 Disk: before a take, the brake's own disk floor (hooks/guard_load_brake.py disk_floor). A full disk refuses (exit 2), unread grants too.
+While CMD runs, the run reads the same floor every second (hooks/_nowindow.py DiskWatch; row disk-watch-seconds): a drive under it whose
+free space fell kills CMD's tree at once (no TERM, no grace), prints one `DISK ...` line on stdout and exits 28. Off in CI and inside a
+wrapper that can stop; a recovery act (merge, git, `ci-job --lint` or `--plan`, the janitor sweep) is never stopped.
 Unread: when the store cannot be read, the run takes no slot, prints one stderr line, runs CMD and logs kind=unread, at the first failed
 read (decision lease, unknown reads; compile kind only). A store that cannot be made on first use reads so for that run, and so does a push the store refused
 while a young `.lock` (younger than PUSH_TIMEOUT_S) sits on the cell's ref in a local bare repo. A refused push with no such lock still refuses. A lost take (another run took the cell first) never refuses: the run tries the next free or dead
@@ -50,10 +54,10 @@ with remote `.`, never pushed anywhere. First use is `git init --bare` with gc.p
 `unread` for that run. A `.lock` on a cell's ref older than PUSH_TIMEOUT_S is taken as a dead writer's leftover, though the margin past PUSH_TIMEOUT_S is unmeasured: a taker renames it
 away, and only the run whose rename won deletes it, and only when the moved file is the one it saw. After a give back, a run starts `git gc --auto` in a local bare store, in the foreground (`-c gc.autoDetach=false`), with no timeout; it never raises, and a hang costs only that
 run's exit, after its slot is given back. --repo-dir or --remote names another git store, which is read the same way.
-Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call). The store is read again every 5 s.
+Wait: no default wait, so a run waits as long as the CPU and the slots need (decision machine-load-brake). --wait, else COMPILE_QUEUE_WAIT_S, is a caller's own cap in seconds. The store is read again every 5 s.
 CPU wait: before it asks for a slot, a queued run waits while the load brake judges the CPU over (hooks/guard_load_brake.py wait_for_cpu,
 this queue's word is `wait`; its limit is the Busy row load-per-cpu-darwin of hooks/limits.json, not the Full row load-per-cpu-full-darwin; decision machine-load-brake),
-re-reading every 5 s inside the same wait. A host with no slots (Linux, Windows with no COMPILE_SLOTS) waits the same way, though its own platform has no row, so only the platform stand-in makes it wait; CI and cloud runs never wait. Past the wait: one stderr line with the reading, kind=timeout, exit 1, and CMD never starts.
+re-reading every 5 s inside the same wait. A host with no slots (Linux, Windows with no COMPILE_SLOTS) waits the same way, though its own platform has no row, so only the platform stand-in makes it wait; CI and cloud runs never wait. Past a caller's cap: one stderr line with the reading, kind=timeout, exit 1, and CMD never starts.
 COMPILE_QUEUE_LOAD_PER_CPU stands in for the 5-minute load per CPU and COMPILE_QUEUE_PLATFORM for the platform whose row judges it.
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
@@ -62,6 +66,9 @@ work=<label> cpu_s=<CPU seconds of CMD and its process tree, or -> wall_s=<secon
 and no process outside the job was seen), `cpu_src=child` (the direct child only: the join failed, or CMD sits outside the job) or
 `cpu_src=floor` (a descendant ran outside the job, as the WindowsApps `python3` alias's program does; its CPU is added as far as the run
 saw it, so the number is a lower bound). `waits` leaves the `floor` lines out of its CPU and cores and counts them apart.
+Every line ends with `prog=<name>`, what CMD was (`prog_name`): each program's file name, with the script, module, target or action word it
+ran (`make:test,pytest`), at most 3 of a chain and then `,+N`, at most 120 bytes, `-` when none can be named. No other argument is recorded,
+because an argument can hold a secret.
 A run whose CMD never started logs cpu_s=0.00 wall_s=0.00; a stop during the start logs cpu_s=-.
 CPU: timed around CMD alone, on every path, so the queue's own git and `ps` starts never count. Mac: getrusage(RUSAGE_CHILDREN) before
 and after (each child the run waited for, grandchildren included). Windows: the run joins a Job Object before it starts CMD; the CPU is the
@@ -75,7 +82,7 @@ id and one `ps` per live holder it reads; a Windows run starts no such process. 
 5 s). A lost take adds one take push (6 starts) for each further free cell of the same read, and no sleep. First use of the default store adds 3 starts (`git init`, two `git config`);
 each give back of a local bare store adds one `git gc --auto` start, outside the take's count, with no stat and no marker.
 The CPU log adds no process start: two getrusage calls on a Mac, a Job Object create and join plus about five ctypes calls on Windows, and
-one log line about 37 bytes longer. A stop (INT, TERM, HUP to the run) reads the process list once with `ps -A` on POSIX, to TERM CMD's whole tree, and once more
+one log line about 37 bytes longer, and `prog=`, at most 120 bytes; no process start, no file. A stop (INT, TERM, HUP to the run) reads the process list once with `ps -A` on POSIX, to TERM CMD's whole tree, and once more
 for the KILL after the grace; a run that is not stopped starts no such process. On Windows the wait also reads the process list (one ctypes snapshot) every 0.25 s.
 Files written: the log line (on Windows too, under a byte lock); per take and per give back one loose commit object and the cell's ref (through its
 `.lock`); whatever `git gc --auto` writes when git's thresholds say so. The read's fetch writes no FETCH_HEAD. No daemon and no timer.
@@ -100,7 +107,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 
 SLOT_FLOOR = 3
 WAITER_CELLS = 16
-DEFAULT_WAIT_S = 540  # inside one 600 s foreground call
+DEFAULT_WAIT_S = float("inf")  # no cap: a queued run waits as long as it needs (decision machine-load-brake); only a caller's --wait or COMPILE_QUEUE_WAIT_S times out
 GIT_POLL_S = 5.0
 KILL_GRACE_S = 8  # CMD gets TERM, then KILL this long after; bin/sim-test's stop_child gives the queue 10 s
 LOG_MAX = 2000
@@ -270,15 +277,210 @@ def unlock_log(fd):
             msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
 
 
-def log_line(slot, waited, kind, code, work, cost):
+# ---------------------------------------------------------------- what a run was: the log's prog= field
+
+PROG_VERBS = frozenset("test build ci install lint check run start dev clean archive analyze publish deploy bench fmt format typecheck "
+                       "e2e all verify package release build-for-testing test-without-building".split())
+PROG_TARGET = re.compile(r"[A-Za-z0-9_:.-]{1,40}")  # a make target or `run` script name that is not on PROG_VERBS
+PROG_BYTES, PROG_COMMANDS = 120, 3
+PROG_DEPTH = 2  # how far `-c` text inside `-c` text is read
+PROG_SKIP = ("export", "set", "unset", "true", ":", "echo", "printf", "tee", "for", "case", "select", "function", "done", "fi", "esac")
+PROG_REDIRECT = re.compile(r"(\d*|&)[<>]")
+PROG_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(\[[^]]*\])?\+?=")
+# A script runner's flags: (short letters after which no script follows, short letters that take a value, long flags that take a value).
+PROG_SHELL_FLAGS = ("cs", "oO", ("--rcfile", "--init-file"))
+PROG_RUNNERS = {
+    "python": ("c", "", ()),  # python's and node's value flags are read from their home (`_prog_script`)
+    "node": ("cep", "", ()),
+    "ruby": ("e", "IrCEFKi", ("--require", "--encoding")),
+    "perl": ("eE", "IMmi", ()),
+    "deno": ("", "cL", ("--config", "--import-map", "--lock", "--cert", "--log-level")),
+}
+
+
+def _prog_clean(word):
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", word)
+
+
+def _prog_script(family, args):
+    """The script's file name, or python's `-m` module, that a shell or interpreter runs; "" for `-c`/`-e` code, stdin or an unsure read."""
+    no_script, valued, long_valued = PROG_RUNNERS.get(family, PROG_SHELL_FLAGS)
+    if family in ("python", "node"):
+        import guard_frozen  # the one home of python's and node's flags that take a value
+        flags = guard_frozen._PY_VALUE_FLAGS if family == "python" else guard_frozen._NODE_VALUE_FLAGS
+        valued = "".join(flag[1] for flag in flags if len(flag) == 2)
+        long_valued = tuple(flag for flag in flags if flag.startswith("--"))
+    rest, running = iter(args), False
+    for word in rest:
+        if word == "--":
+            word = next(rest, "")
+        elif word == "-":
+            return ""
+        elif word.startswith("--"):
+            flag, glued, _ = word.partition("=")
+            if flag in long_valued:
+                if not glued:
+                    next(rest, None)
+            elif not glued and family in ("node", "ruby", "perl", "deno"):
+                return ""  # an unlisted flag may take the next word as its value
+            continue
+        elif word[:1] in ("-", "+"):
+            for at, letter in enumerate(word[1:], 1):
+                if family == "python" and letter == "m":
+                    return _prog_clean(word[at + 1:] or next(rest, ""))
+                if letter in no_script:
+                    return ""
+                if letter in valued:
+                    if at == len(word) - 1 and letter != "i":  # perl's and ruby's `-i` takes only a glued suffix
+                        next(rest, None)
+                    break
+            continue
+        if family == "deno" and not running:
+            if word != "run":
+                return word if word in PROG_VERBS else ""
+            running = True  # its script comes next
+            continue
+        return "" if "$" in word or "=" in word else _prog_clean(re.split(r"[/\\]", word.rstrip(")`"))[-1])
+    return ""
+
+
+def _prog_target(args):
+    """make's target: the first word after `make`, else the first target on PROG_VERBS."""
+    words, rest = [], iter(enumerate(args))
+    for at, word in rest:
+        if word.startswith("--"):
+            if word in ("--directory", "--file", "--makefile", "--include-dir", "--old-file", "--assume-old", "--what-if", "--new-file",
+                        "--assume-new", "--eval"):
+                next(rest, None)
+            elif word in ("--jobs", "--load-average", "--max-load") and args[at + 1:at + 2] and args[at + 1].replace(".", "").isdigit():
+                next(rest, None)
+        elif word.startswith("-"):
+            for spot, letter in enumerate(word[1:], 1):
+                if letter in "CfIoWEjl":
+                    takes_next = letter not in "jl" or (args[at + 1:at + 2] and args[at + 1].replace(".", "").isdigit())
+                    if spot == len(word) - 1 and takes_next:
+                        next(rest, None)
+                    break
+        elif "=" not in word:
+            words.append(word.rstrip(")"))
+    first = args[0].rstrip(")") if args else ""
+    if words and first == words[0] and PROG_TARGET.fullmatch(first) and not first.isdigit():
+        return first
+    return next((word for word in words if word in PROG_VERBS), "")
+
+
+def _prog_package(args):
+    """npm's, pnpm's, yarn's and bun's script: the word after `run`, else a first plain word on PROG_VERBS."""
+    args = [word.rstrip(")") for word in args]
+    for at, word in enumerate(args):
+        if word in ("run", "run-script"):
+            name = next((after for after in args[at + 1:] if not after.startswith("-")), "")
+            if name in PROG_VERBS:
+                return name
+            direct = at == 0 and args[1:2] == [name] and PROG_TARGET.fullmatch(name) and not name.isdigit()
+            return name if direct else ""
+    first = next((word for word in args if not word.startswith("-")), "")
+    return first if first in PROG_VERBS else ""
+
+
+def _prog_action(args, value_flags=frozenset()):
+    """xcodebuild's, swift's, cargo's and go's action: the first word on PROG_VERBS that is no flag's value."""
+    for at, word in enumerate(args):
+        if word == "--":
+            break
+        if word.rstrip(")") in PROG_VERBS and not (at and args[at - 1] in value_flags):
+            return word.rstrip(")")
+    return ""
+
+
+def _prog_one(guard_core, words):
+    """`program` or `program:operand` for the command words[0] with its arguments, "" for a command that is not named."""
+    word = words[0]
+    if "=" in word or PROG_REDIRECT.match(word):
+        return ""
+    program = guard_core.basename(word).rstrip(")`")
+    program = re.sub(r"\.(exe|cmd|bat)$", "", program)
+    if program in PROG_SKIP + guard_core.CD_WORDS + guard_core.POP_WORDS or not re.search(r"[A-Za-z0-9]", program):
+        return ""
+    args = words[1:]
+    args = args[:next((at for at, arg in enumerate(args) if PROG_REDIRECT.match(arg)), len(args))]
+    if program == "xcrun" and "xcodebuild" in args:
+        program, args = "xcodebuild", args[args.index("xcodebuild") + 1:]
+    family = "python" if re.fullmatch(guard_core.PYTHON_WORDS + "[tw]?", program) else program
+    if family in PROG_RUNNERS or family in guard_core.INLINE_SCRIPT_SHELLS:
+        operand = _prog_script(family, args)
+    elif program == "make":
+        operand = _prog_target(args)
+    elif program in ("npm", "pnpm", "yarn", "bun"):
+        operand = _prog_package(args)
+    elif program in ("xcodebuild", "swift", "cargo", "go"):
+        operand = _prog_action(args, XCODEBUILD_VALUE_FLAGS if program == "xcodebuild" else frozenset())
+    else:
+        operand = ""
+    return _prog_clean(program) + (":" + operand if operand else "")
+
+
+def _prog_open(word):
+    """True for an assignment whose `(`, `$(` or backtick is still open: the words after it are its value."""
+    return PROG_ASSIGNMENT.match(word) and (word.count("(") > word.count(")") or word.count("`") % 2 == 1)
+
+
+def _prog_names(guard_core, text, depth):
+    """The name of each command in the shell text TEXT, in order, or None when a part of it cannot be read. The walk is the outer
+    guard's (hooks/guard_core.py): segments, the command word past wrappers, and the text a shell is handed (`nested_script`)."""
+    names = []
+    for segment in guard_core.split_segments(text):
+        tokens = guard_core.segment_tokens(segment)
+        if tokens is None:
+            return None
+        if any(_prog_open(word) for word in tokens):
+            joined = []
+            for word in tokens:  # `KEY=$(echo VALUE)` is one word, so VALUE is never read as a program
+                if joined and _prog_open(joined[-1]):
+                    joined[-1] += " " + word
+                else:
+                    joined.append(word)
+            tokens = joined
+        starts = guard_core.command_indexes(tokens)
+        whole = guard_core.nested_script(tokens)  # asked of the whole segment too: `env -S STRING` has no command word
+        for at in starts or ([0] if whole else []):
+            script = whole if at == (starts[0] if starts else 0) else guard_core.nested_script(tokens[at:])
+            inner = None
+            if script and depth < PROG_DEPTH:
+                if "<<" in script:  # a heredoc body is data, never a command
+                    script = type(script)(guard_core._strip_heredoc_bodies_unconditionally(script))
+                inner = _prog_names(guard_core, script, depth + 1)
+            if inner is not None:
+                names += inner
+            elif tokens:
+                name = _prog_one(guard_core, tokens[at:])
+                names += [name] if name else []
+    return names
+
+
+def prog_name(cmd):
+    """What the run of CMD (an argv list) was, for the log: each program's file name and, for the few kinds named above, its script, module,
+    target or action word. No other argument. Starts no process, writes no file and never raises: a fault gives `-`."""
+    try:
+        import guard_core
+        names = _prog_names(guard_core, shlex.join(cmd), 0) or []
+        if len(names) > PROG_COMMANDS:
+            names = names[:PROG_COMMANDS] + ["+%d" % (len(names) - PROG_COMMANDS)]
+        return ",".join(names)[:PROG_BYTES] or "-"  # every part is ASCII, so a character is a byte
+    except Exception:  # the log line matters more than the name
+        return "-"
+
+
+def log_line(slot, waited, kind, code, work, cost, cmd=()):
     cpu = "-" if cost["cpu"] is None else "%.2f" % cost["cpu"]
-    return "t=%s slot=%s waited=%d kind=%s exit=%d work=%s cpu_s=%s wall_s=%.2f%s\n" % (
-        now_utc(), slot or "-", waited, kind, code, work, cpu, cost["wall"], " cpu_src=%s" % cost["src"] if cost["src"] else "")
+    return "t=%s slot=%s waited=%d kind=%s exit=%d work=%s cpu_s=%s wall_s=%.2f%s prog=%s\n" % (
+        now_utc(), slot or "-", waited, kind, code, work, cpu, cost["wall"], " cpu_src=%s" % cost["src"] if cost["src"] else "",
+        prog_name(cmd))
 
 
-def write_log(slot, waited, kind, code, work="compile", cost=NO_COST):
+def write_log(slot, waited, kind, code, work="compile", cost=NO_COST, cmd=()):
     """Append this run's line and keep the last LOG_MAX lines. A log that cannot be written never changes the run's exit."""
-    line = log_line(slot, waited, kind, code, work, cost)
+    line = log_line(slot, waited, kind, code, work, cost, cmd)
     try:
         path = log_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -303,8 +505,24 @@ def write_log(slot, waited, kind, code, work="compile", cost=NO_COST):
         pass
 
 
+def totals_line(title, runs):
+    """One `waits` line for RUNS, each (cpu_s, wall_s, floor) as the log wrote them."""
+    cpu_total, cores = 0.0, []
+    for cpu, wall, floor in runs:
+        if floor:
+            continue
+        if re.fullmatch(r"[0-9]+(\.[0-9]+)?", cpu):
+            cpu_total += float(cpu)
+            if re.fullmatch(r"[0-9]+(\.[0-9]+)?", wall) and float(wall) > 0:
+                cores.append(float(cpu) / float(wall))
+    floors = sum(1 for _, _, floor in runs if floor)
+    return "%s: runs %d, CPU %.1f s, median cores %s, max cores %s%s" % (
+        title, len(runs), cpu_total, "%.2f" % statistics.median(cores) if cores else "-", "%.2f" % max(cores) if cores else "-",
+        ", floor runs %d (not in the CPU or cores)" % floors if floors else "")
+
+
 def cmd_waits():
-    waited, skipped, work = [], 0, {}
+    waited, skipped, work, progs = [], 0, {}, {}
     try:
         with open(log_path(), encoding="utf-8") as handle:
             for line in handle:
@@ -318,7 +536,11 @@ def cmd_waits():
                 label = re.search(r"\bwork=([\w.-]+) cpu_s=(\S+) wall_s=(\S+)", line)
                 if label:
                     floor = re.search(r"\bcpu_src=floor\b", line) is not None
-                    work.setdefault(label.group(1), []).append((*label.groups()[1:], floor))
+                    run = (*label.groups()[1:], floor)
+                    work.setdefault(label.group(1), []).append(run)
+                    prog = re.search(r"\bprog=(\S+)", line)
+                    if prog:
+                        progs.setdefault(prog.group(1), []).append(run)
     except OSError:
         pass
     print("runs: %d" % len(waited))
@@ -326,19 +548,9 @@ def cmd_waits():
     print("median wait: %s s" % ("%g" % statistics.median(waited) if waited else "0"))
     print("longest wait: %d s" % (max(waited) if waited else 0))
     print("skipped (no queue on this host): %d" % skipped)
-    for label in sorted(work):
-        runs, cpu_total, cores = work[label], 0.0, []
-        for cpu, wall, floor in runs:
-            if floor:
-                continue
-            if re.fullmatch(r"[0-9]+(\.[0-9]+)?", cpu):
-                cpu_total += float(cpu)
-                if re.fullmatch(r"[0-9]+(\.[0-9]+)?", wall) and float(wall) > 0:
-                    cores.append(float(cpu) / float(wall))
-        floors = sum(1 for _, _, floor in runs if floor)
-        print("work %s: runs %d, CPU %.1f s, median cores %s, max cores %s%s" % (
-            label, len(runs), cpu_total, "%.2f" % statistics.median(cores) if cores else "-", "%.2f" % max(cores) if cores else "-",
-            ", floor runs %d (not in the CPU or cores)" % floors if floors else ""))
+    for kind, totals in (("work", work), ("prog", progs)):
+        for name in sorted(totals):
+            print(totals_line("%s %s" % (kind, name), totals[name]))
     return 0
 
 
@@ -444,7 +656,7 @@ class GitStore:
         lease = self.lease
         try:
             cells = {}
-            for name, sha in lease.tips(self.repo, self.remote, cell_name(host, "")).items():
+            for name, sha in lease.listed(self.repo, self.remote, cell_name(host, "")).items():
                 record = lease.record_of(self.repo, self.remote, name, sha)
                 fields = record.fields
                 entry = None
@@ -833,10 +1045,13 @@ class _WinTimes:
                 self.k.CloseHandle(handle)
 
 
-def run_cmd(cmd, slot, cost=None):
+def run_cmd(cmd, slot, cost=None, watch=None):
     """Run CMD to its end. -> its exit code; 128+N when it died of signal N or the run took a stop signal. 127 when it cannot start.
-    `cost`, when given, is filled with CpuMeter's CPU and wall seconds of CMD."""
-    env = dict(os.environ)
+    `cost`, when given, is filled with CpuMeter's CPU and wall seconds of CMD. `watch` is the run's disk watch (hooks/_nowindow.py
+    DiskWatch), else one is made: a stop by it kills CMD's tree at once, prints its DISK line on stdout and returns DISK_EXIT."""
+    watch = watch or _nowindow.DiskWatch(cmd)
+    disk = None
+    env = watch.child_env(dict(os.environ))
     if slot:
         env["COMPILE_SLOT_HELD"] = slot
     meter = CpuMeter()
@@ -858,12 +1073,23 @@ def run_cmd(cmd, slot, cost=None):
     if _child["got"]:  # a signal landed between the grant and the start
         _signal_child(proc, signal.SIGTERM)
         _child["kill_at"] = time.monotonic() + KILL_GRACE_S
+    step = meter.TICK_S if on_windows() else 0.5  # the look and the stop's grace; the drives have their own deadline
+    next_read = time.monotonic() + watch.tick_s if watch.on else None
     while True:
         try:
-            code = proc.wait(timeout=meter.TICK_S if on_windows() else 0.5)
+            code = proc.wait(timeout=step if next_read is None else min(step, max(0.0, next_read - time.monotonic())))
             break
         except subprocess.TimeoutExpired:
             meter.look()
+            if next_read is not None and time.monotonic() >= next_read:
+                next_read = time.monotonic() + watch.tick_s
+                if _child["kill_at"] is None:  # no stop is under way
+                    disk = watch.tick()
+                    if disk and proc.poll() is None:  # a CMD that finished first keeps its real rc
+                        _nowindow.kill_tree_now(proc)
+                        code = proc.wait()
+                        break
+                    disk = None
             if _child["kill_at"] is not None and time.monotonic() >= _child["kill_at"]:
                 with contextlib.suppress(OSError):
                     _signal_child(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
@@ -874,6 +1100,9 @@ def run_cmd(cmd, slot, cost=None):
     _child["proc"] = None
     if _child["got"]:
         return 128 + _child["got"]
+    if disk:
+        print(disk, flush=True)
+        return _nowindow.DISK_EXIT
     return 128 - code if code < 0 else code
 
 
@@ -898,11 +1127,12 @@ def wait_for_cpu(wait_s):
     return max(0.0, deadline - time.monotonic())
 
 
-def disk_refusal():
-    """The brake's own disk floor (hooks/guard_load_brake.py disk_floor: the home drive and the temp drive), as text when a drive is full, else ''. An unread disk counts as normal. It runs no sweep: the refusal tells the caller to free space."""
+def disk_refusal(watch=None):
+    """The brake's own disk floor (hooks/guard_load_brake.py disk_floor: the home drive and the temp drive), as text when a drive is full, else ''. An unread disk counts as normal. It runs no sweep: the refusal tells the caller to free space.
+    `watch`, the run's disk watch, takes this read as its first, so a drive that falls under the floor later has fallen."""
     try:
         import guard_load_brake
-        return ", ".join(guard_load_brake.disk_floor().full)
+        return ", ".join((watch.read()[0] if watch else guard_load_brake.disk_floor()).full)
     except Exception:  # the brake's rule: a reading that fails reads as normal
         return ""
 
@@ -969,7 +1199,7 @@ def cmd_run(args):
     held = os.environ.get("COMPILE_SLOT_HELD")
     if os.environ.get(SIM_MARKER) != "1" and may_boot_a_simulator(cmd) and boots_a_simulator(cmd):
         say("refused: this command boots a simulator; run it with sim-test, the one path that boots one")
-        write_log("", 0, "refused", 2, args.work)
+        write_log("", 0, "refused", 2, args.work, cmd=cmd)
         return 2
     with handling_signals():
         # Windows queues only when COMPILE_SLOTS names a count: it has no guessed cap, so with none the run takes the skip path.
@@ -985,22 +1215,23 @@ def cmd_run(args):
                 wait_for_cpu(wait_s)
             except Timeout as err:
                 say("no slot within %ds: %s" % (wait_s, err.text))
-                write_log("", int(wait_s), "timeout", 1, args.work)
+                write_log("", int(wait_s), "timeout", 1, args.work, cmd=cmd)
                 return 1
+        watch = _nowindow.DiskWatch(cmd)
         if kind:
             cost = dict(NO_COST)
-            code = run_cmd(cmd, held if kind == "nested" else None, cost)
-            write_log(held if kind == "nested" else "", 0, kind, code, args.work, cost)
+            code = run_cmd(cmd, held if kind == "nested" else None, cost, watch)
+            write_log(held if kind == "nested" else "", 0, kind, code, args.work, cost, cmd)
             return code
-        full = disk_refusal()
+        full = disk_refusal(watch)
         if full:
             say("refused: the disk is full (%s). Free space (the machine load brake reads the same floor), then retry." % full)
-            write_log("", 0, "refused", 2, args.work)
+            write_log("", 0, "refused", 2, args.work, cmd=cmd)
             return 2
-        return queued(args, cmd, wait_s)
+        return queued(args, cmd, wait_s, watch)
 
 
-def queued(args, cmd, wait_s):
+def queued(args, cmd, wait_s, watch=None):
     try:
         host = host_hash()
         nslots = slot_count(os.environ, cpu_count(os.environ))
@@ -1014,7 +1245,7 @@ def queued(args, cmd, wait_s):
         entry = {"holder": "run-%s-%d-%s" % (host, os.getpid(), hashlib.sha1(start.encode("utf-8")).hexdigest()[:6]),
                  "pid": os.getpid(), "start": start, "at": now_utc()}
     except Exception:  # a fault before the grant: logged as an error, never run as if granted; the traceback reaches stderr, exit 1
-        write_log("", 0, "error", 1, args.work)
+        write_log("", 0, "error", 1, args.work, cmd=cmd)
         raise
     slot, kind, code, waited, owned, cost = None, None, 0, 0, False, dict(NO_COST)
     asked = time.monotonic()
@@ -1037,7 +1268,7 @@ def queued(args, cmd, wait_s):
             code, kind = 2, "refused"
         waited = int(time.monotonic() - asked)
         if code == 0:
-            code = run_cmd(cmd, slot, cost)
+            code = run_cmd(cmd, slot, cost, watch)
     except Stopped as err:
         waited = int(time.monotonic() - asked)
         code, kind = 128 + err.signum, kind or "stopped"
@@ -1049,7 +1280,7 @@ def queued(args, cmd, wait_s):
         if owned:
             with contextlib.suppress(StoreUnread, Refused):
                 store.give(slot, entry["holder"])
-        write_log(slot or "", waited, kind or "stopped", code, args.work, cost)
+        write_log(slot or "", waited, kind or "stopped", code, args.work, cost, cmd)
         if owned and hasattr(store, "gc_after_give"):
             store.gc_after_give()
     return code

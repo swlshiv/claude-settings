@@ -119,14 +119,39 @@ Stop: stall_watch.py --stop
   except a desktop session's: CI_REMEDY_DESKTOP names Auto-fix first, then CronCreate (recurring false), or ScheduleWakeup where
   CronCreate is not there, as the green check-in (DESKTOP_CHECKIN_TOOLS). A check-in is a bare tool name or one on the
   claude-code-remote server (checkin_tool); another MCP server's create_trigger is none.
-  A desktop session (records with "entrypoint": "claude-desktop") whose app has Auto-fix on for the waited PR gets the
-  block too, for the green check-in: Auto-fix wakes on failures, conflicts and comments, and green comes from that
-  check-in (owner, 00:36 CST Dec 8, 2026, option a). Its reason says Auto-fix covers red (CI_REMEDY_DESKTOP_WATCHED).
+  A covered wait needs no check-in in a local or desktop session (owner, 15:06 CST Dec 19, 2026, changing the Dec 8 ruling):
+  hooks/ci_wake.py wakes the session on every verdict of a run that it watches, that of a ready call or a draft create or
+  push (the wait's kind 'ready' or 'draft', or 'coveredread': a running read that replaced its own PR's draft wait). A wait is
+  covered only when ci_wake really watches that head, so these are not covered: a ready, create or push call whose result is an
+  error (a PostToolUse hook does not run on it), a push to a PR this session marked ready, by gh, MCP or `merge N --ready` (no
+  watch starts), a ready call after such a push while the first ready watch (a background `merge N --ready`'s too) has given no verdict (it holds the PR's lock), a `merge N --ready` that failed after its mark or ran in the background, and a ready or create call that
+  settings.json starts no watch for (CI_WAKE_READY, CI_WAKE_DRAFT, mcp_watched), a ready call that names its PR by a shell variable
+  (variable_ready), and a page commit that `merge N --ready` pushes. A `merge N --ready` run in the background is read as
+  not covered even so: ci_wake watches it once the PR reads ready, and the launch result cannot show that it will. A verdict that
+  names a commit the transcript shows as another head is ignored; one that names a commit it never shows counts (with another
+  opened PR, its green closes nothing), as does one that names a PR or no commit. The Stop prints nothing for a covered wait, and in a desktop session with no Auto-fix on it
+  asks for Auto-fix instead (CI_REMEDY_DESKTOP_AUTOFIX), with no check-in needed first. The block above stays for a cloud
+  session (guard_core.is_cloud), for a wait that wait[5] marks uncovered, and for a wait that a running
+  read opened with no draft wait of its PR open before it (kind 'read'). A desktop session (records with "entrypoint": "claude-desktop") whose app has Auto-fix on for the
+  waited PR gets the block in those cases too, for the green check-in: Auto-fix wakes on failures, conflicts and comments, and
+  green comes from that check-in (CI_REMEDY_DESKTOP_WATCHED). A Stop reads the transcript alone, except for pr_state reads (gh calls, at most
+  two; see stop()), added only for a numbered wait that holds an unfired check-in, or that a desktop Auto-fix ask would name (a
+  wait with a check-in, a parked ready wait included, or ask_now: a covered wait with Auto-fix off). A PR merged or closed by
+  hand drops its ask, which may leave the Stop printing nothing. open_ci_wait reads as a cloud session.
   Auto-fix is on by a non-error mcp__ccd_pr__set_monitor whose input turns auto_fix on for that PR, or a non-error
   mcp__ccd_pr__get_status that reports it bound with monitor.auto_fix on, the last such call of the PR winning
   (a get_status that reports nothing bound clears them all). The PR is its repo and its number. bind_pr alone,
   auto_fix off, an errored call and another PR (or the same number in another repo) change nothing; a wait that
   names no repo matches the number in any repo.
+  A desktop ready wait that holds a check-in but whose PR has no Auto-fix on blocks too, asking for Auto-fix
+  (CI_REMEDY_DESKTOP_AUTOFIX; owner, 19:37 CST Dec 16, 2026): a timer does not turn Auto-fix on. So does a desktop draft
+  wait that holds its own check-in (owner, 19:17 CST Dec 13, 2026), and a desktop read wait that holds one, on a ready PR too
+  (a session pick, 04:12 CST Dec 20, 2026). The ask of a ready wait that a draft wait replaced comes first, unless its PR is
+  merged or closed by hand: the open wait's own ask then stands. The ask stays silent when the app
+  refused set_monitor for that PR as one whose repository does not match the session's folders (AUTO_FIX_REFUSAL), since the
+  block could never clear. A get_status error is read as no call: the block stays. A desktop wait with no check-in that names
+  a PR number whose PR got that refusal prints nothing too (owner, 10:13 CST Dec 17, 2026: "Print nothing in that case").
+  A wait with no number that is not covered keeps the block.
   Second anchor: a read that shows a run of a PR this session opened still going also opens a wait (anchored at the read; a
   check-in set between its call and its result covers it), but only when no wait is open: a running read never closes or
   replaces an open wait. A read of the PR it names keeps it and its check-ins, and a read of another PR changes nothing. A
@@ -141,15 +166,17 @@ Stop: stall_watch.py --stop
   branch's head (a `gh pr view N --json headRefOid` result, a `git rev-parse origin/<branch>` result, a push result
   `old..new <branch>`), by a prefix of at least 7 characters. Lose: a sha never seen as the branch head stays untied. Closers: a
   later read of the same PR showing completed (it closes a wait a read opened, not a ready wait); a ready call (it opens its own
-  wait); a merge, a close, an undo; any check-in. The block names no process and reads no network or file: the transcript only.
+  wait); a merge, a close, an undo; any check-in. The block that asks for a check-in names no process and reads
+  no network or file: the transcript only.
   Cancel line: a merge of the waited PR (bin/merge N --confirm, gh pr merge N without --auto, MCP merge_pull_request)
   in the current turn, or a PR that one `gh api` read at Stop shows merged by hand, with an unfired check-in left whose
   result gave an id or a fire time (CronCreate, ScheduleWakeup), prints one {"hookSpecificOutput": {"hookEventName":
   "Stop", "additionalContext": ...}} line that names the PR, the tool and the id, and tells the session to delete it. It
   does not block. A gh pr close, a return to draft, a bin/merge with no --confirm and a PR closed by hand print none;
   a CronDelete of the id ends it. Cost: one more read of the transcript at Stop, zero timers, zero files written. A
-  numbered wait left open with a check-in not yet fired costs one `gh api` read of the PR's state, at most
-  PR_STATE_TIMEOUT (2 s), which with BUSY_BUDGET (6 s) stays under the Stop's 10 s; any other Stop starts no process
+  numbered wait left open with a check-in not yet fired, or with a desktop Auto-fix ask, costs one `gh api` read of the PR's
+  state, and a numbered ready wait that a draft wait replaced and that still owes its ask costs one more. Each takes at most
+  PR_STATE_TIMEOUT (2 s), which with BUSY_BUDGET (6 s) is a bound of our own: settings.json gives the Stop entry no timeout, so the app's command-hook limit applies; any other Stop starts no process
   and makes no network call. Any error prints nothing.
   A shell job about to be listed is dropped when a process under it burns CPU, the watcher's rule (posix with
   lsof only). The job has no pid at Stop, so its processes are the ones that hold its output file as stdout or
@@ -208,6 +235,11 @@ except ImportError:  # without it a heredoc body may name a log: at worst a stal
     def strip_heredoc_bodies(cmd, shells_only=False) -> str:
         return cmd
 try:
+    from guard_core import is_cloud  # the one home of the cloud check
+except ImportError:  # without it every session reads as cloud: the Stop demands the check-in as it did before the CI watcher covered a wait
+    def is_cloud() -> bool:
+        return True
+try:
     from guard_core import resolve_command  # the one unwrapper: env, verdict, sudo and the rest carry a command, they are not it
 except ImportError:  # without it a wrapped merge reads as the wrapper and closes nothing: the wait stays open, and Stop asks for a check-in the merge made needless (a false block, never a missed one)
     def resolve_command(tokens):
@@ -227,6 +259,10 @@ try:
     from shared_names import AGENT_WAITING_TEXT  # the one home of the waiting notice's text
 except ImportError:  # without the text no notice says waiting: an agent's notice closes it, as before
     AGENT_WAITING_TEXT = None
+try:
+    from shared_names import MERGE_ENQUEUED_LINE  # the one home of the enqueue line's first sentence (merge/merge_queue.py builds QUEUED_LINE from it)
+except ImportError:  # without it an enqueue reads as a merge, as before: a cancel line may list a check-in of a PR still open
+    MERGE_ENQUEUED_LINE = None
 # The pre-filter's bytes key: the tag's bare name, so a line with the name in any form passes.
 NOTICE_KEY = (TASK_NOTIFICATION_TAG.strip("<>").encode(),) if TASK_NOTIFICATION_TAG else ()
 
@@ -500,7 +536,7 @@ def job_state(pid):
 
 
 CPU_SAMPLE = 1.5  # seconds between the two ps reads at Stop: whole-second CPU time must tick in between
-BUSY_BUDGET = 6.0  # seconds for the whole busy check at Stop; the Stop hook is killed at 10 s (settings.json)
+BUSY_BUDGET = 6.0  # seconds for the whole busy check at Stop; settings.json gives the Stop entry no timeout, so the app's command-hook limit applies and this budget is our own bound
 
 
 def busy_outputs(paths):
@@ -914,7 +950,7 @@ def parse_time(text):
     return whole + (float("0." + m.group(7)) if m.group(7) else 0.0)
 
 
-def scan_jobs(transcript, keep_waiting=False, extra=None):
+def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None):
     """Return ({job id: (output path or None, until note or '', (named logs, cwd, unresolved logs),
     start time or None, is an agent, seconds of its planned pause)}, previous Stop time or None) for every job with no terminal task notice and no TaskStop
     result, unless an agent was resumed after that close (a user record whose toolUseResult.resumedAgentId names it):
@@ -933,7 +969,9 @@ def scan_jobs(transcript, keep_waiting=False, extra=None):
     extra (a dict, filled in place) is what job_running reads: extra["commands"] maps each returned job id to the
     command of its starting call (None for an agent, or when the call is not found), and extra["newest"] is the
     newest timestamp of any record in the file (None when none reads), so an age is measured against the transcript,
-    never the wall clock. It adds one pattern search per line, only for a caller that passes it."""
+    never the wall clock. It adds one pattern search per line, only for a caller that passes it.
+    prs (an OpenedPRs, filled in place) takes the PRs the session opened from the same pass (OpenedPRs.take). It is no
+    part of extra, so its caller pays no timestamp search."""
     jobs, done, stops, notes, job_call, logs, began, agents = {}, {}, set(), {}, {}, {}, {}, set()
     cmds, newest = {}, None
     pauses, descs, waits, checkins = {}, {}, {}, {}  # waits: id -> record number of its latest waiting notice
@@ -981,6 +1019,11 @@ def scan_jobs(transcript, keep_waiting=False, extra=None):
                 text = text_of(content)
             except Exception:  # a bad or half-written line is skipped
                 continue
+            if prs is not None:
+                try:
+                    prs.take(rec, line)
+                except Exception:  # a record ci_events cannot read holds no create
+                    pass
             tur = rec.get("toolUseResult")
             jid = None
             if kind == "user" and isinstance(tur, dict) and isinstance(tur.get("resumedAgentId"), str):
@@ -1109,26 +1152,26 @@ def says_waiting(note):
     return summary is not None and summary.rstrip().endswith(AGENT_WAITING_TEXT)
 
 
-def closed_by_notice(text, keep_waiting=False):
+def closed_by_notice(text, keep_waiting=False, ends=TERMINAL):
     """The ids that text closes. A <task-notification> block with a terminal status closes its <task-id>.
     A terminal block with no <task-id> is a restart notice: it closes each '(task <id>)' it names. A
     reminder that says the background tasks 'are now stopped' closes each '(task <id>)' after that text.
     A non-terminal status closes nothing. With keep_waiting, a terminal notice whose summary ends with the waiting text
     (AGENT_WAITING_TEXT) closes nothing: the agent ended its turn but its own background work runs. Each test is a substring check before any regex, because the
-    scan runs on every tool call."""
+    scan runs on every tool call. ends names the statuses that count: a restart's stop is `stopped`."""
     ids = []
-    if RESTART_REMINDER in text:
+    if "stopped" in ends and RESTART_REMINDER in text:
         ids += RESTART_TASK.findall(text[text.index(RESTART_REMINDER):])
     if not TASK_NOTIFICATION_TAG:
         return ids
     for note in text.split(TASK_NOTIFICATION_TAG)[1:]:
         tid, st = TASK_ID.search(note), TASK_STATUS.search(note)
-        if st and st.group(1).strip().lower() in TERMINAL:
+        if st and st.group(1).strip().lower() in ends:
             if keep_waiting and says_waiting(note):
                 continue
             if tid:
                 ids.append(tid.group(1).strip())
-            else:
+            elif "stopped" in ends:
                 ids += RESTART_TASK.findall(note)
     return ids
 
@@ -1158,7 +1201,8 @@ def stopped_ids(content):
     return [m.group(1)] if m else []
 
 # "finished" is the word actions/ci-done-comment/comment.sh puts in its red line; test CI94 runs that script, so the pattern follows it.
-CI_VERDICT = re.compile(r"^CI (?:finished )?(green|red|cancelled|unknown|none) on \S", re.M)
+CI_VERDICT = re.compile(r"^CI (?:finished )?(green|red|cancelled|unknown|none) on ([^\s:]+)", re.M)
+VERDICT_SHA = re.compile(r"[0-9a-f]{7,40}")  # a verdict that names a commit; `?` and a PR number name none
 CI_KEYS = ((b"ready", b"pull_request", b"merge") + tuple(t.encode() for t in CI_CHECKIN_TOOLS)
            + (b"CI ", b"close", b'"is_error":true', b'"is_error": true')
            + (b"CronDelete", b"nextFireAt", b"scheduledFor", b"ccd_pr")  # these four mark the cancel line's and the app watcher's reads
@@ -1166,12 +1210,23 @@ CI_KEYS = ((b"ready", b"pull_request", b"merge") + tuple(t.encode() for t in CI_
 # The bytes that mark a line as a possible check-in call or an error result, for scan_jobs's keep_waiting read.
 CHECKIN_KEYS = tuple(t.encode() for t in CI_CHECKIN_TOOLS) + (b'"is_error":true', b'"is_error": true')
 CI_SEGMENT = re.compile(r"[;&|\n]+")
+# Which calls hooks/ci_wake.py is started for; a call that settings.json rejects has no watch. The two patterns are the
+# shell prefilters of its PostToolUse rows, copied because the Stop reads only the transcript. mcp_watched reads its MCP
+# matchers.
+CI_WAKE_READY = re.compile(r"[gG][hH].{0,16}pr.{0,16}ready|--confirm|--ready")
+CI_WAKE_DRAFT = re.compile(r"git.{0,200} push|[gG][hH].{0,16}pr.{0,16}create")
+# What `merge N --ready` prints (merge/merge_ready_pass.py draft_step): the mark it made or found, the mark it did not make, and the sha of
+# a page commit it pushed (READY_RECORDS_PUSHED_FMT, READY_PAGE_FIRST_FMT), which bin/verdict keeps.
+TOOL_PUSHED_PAGE = re.compile(r"records page (?:pushed|was pushed,) to (\S+) at ([0-9a-f]{7,40})")
+TOOL_CURRENT_PAGE = re.compile(r"records page on (\S+) at ([0-9a-f]{7,40}) is current")
+TOOL_MARKED_READY = re.compile(r"#[0-9]+ is ready (?:now|already)")
+TOOL_KEPT_DRAFT = "stays a draft"
 PR_NUMBER = re.compile(r"[0-9]+\Z")
 REPO_SLUG = re.compile(r"[\w.-]+/[\w.-]+\Z")
 PR_URL = re.compile(r"/pull/([0-9]+)")
 CI_VALUE_FLAGS = frozenset(("-R", "--repo", "--hostname", "-C", "--session", "-b", "--body", "-F", "--body-file",
                             "-t", "--subject", "-A", "--author-email", "--match-head-commit", "-c", "--comment"))
-CI_REMEDY = ("The CI watcher wakes this session on red or green. As the fallback, set one one-time check-in "
+CI_REMEDY = ("This run has no measured CI watcher to wake on. Set one one-time check-in "
              "(%s) at the run's expected end (rule git-ci-wait-checks-in), then stop. Set the next one after each red CI "
              "verdict, never past 55 minutes." % ", ".join(CI_CHECKIN_TOOLS))
 # The remedy for a desktop session. A CronCreate or ScheduleWakeup timer makes the app refuse start_session, so Auto-fix is named
@@ -1181,8 +1236,9 @@ CI_REMEDY = ("The CI watcher wakes this session on red or green. As the fallback
 # clause names the delete: a ScheduleWakeup returns no id to delete.
 DESKTOP_TIMER = "%s with recurring false (a live timer makes the app refuse start_session: delete it with %s before you start a session), or %s where %s is not there" % (
     DESKTOP_CHECKIN_TOOLS[0], CHECKIN_DELETE_TOOL, DESKTOP_CHECKIN_TOOLS[1], DESKTOP_CHECKIN_TOOLS[0])
-DESKTOP_TIMER_CAUTION = ("The app's own advice not to schedule CI checks assumes a watcher that wakes on green, which "
-                         "Auto-fix did not.")
+DESKTOP_TIMER_CAUTION = ("The app's own advice not to schedule CI checks assumes a watcher that wakes on green. Auto-fix "
+                         "does not, and the CI watcher's wake is not counted on for this wait, so the timer is the green "
+                         "fallback.")
 CI_REMEDY_DESKTOP = ("This session runs in the desktop app. First turn on Auto-fix for this PR: call mcp__ccd_pr__set_monitor "
                      "with auto_fix true. It arms no timer, so the app still takes start_session, and it wakes this session on "
                      "a red check, a merge conflict or a review comment. It did not wake on green in a draft run (probe, "
@@ -1191,7 +1247,8 @@ CI_REMEDY_DESKTOP = ("This session runs in the desktop app. First turn on Auto-f
                      "fix verifier and counts toward the three-round review cap. Set the next check-in after each red CI "
                      "verdict, never past 55 minutes." % (DESKTOP_TIMER, DESKTOP_TIMER_CAUTION))
 # The same, for a desktop session whose app has Auto-fix on for the waited PR. Auto-fix covers red, so the one thing left
-# to ask is the green check-in (owner, 00:36 CST Dec 8, 2026, option a; decision ci-wait-reads-run-status).
+# to ask is the green check-in, for a wait the CI watcher does not cover (owner, 00:36 CST Dec 8, 2026, option a, narrowed by owner,
+# 15:06 CST Dec 19, 2026; decision ci-wait-reads-run-status).
 CI_REMEDY_DESKTOP_WATCHED = ("Auto-fix is on for this PR: it covers red CI, merge conflicts and review comments, with no "
                              "timer. It did not wake on green in a draft run (probe, 2026-12-07), so set one one-time "
                              "check-in for green at the run's expected end (rule git-ci-wait-checks-in): %s. Then stop. %s "
@@ -1200,11 +1257,25 @@ CI_REMEDY_DESKTOP_WATCHED = ("Auto-fix is on for this PR: it covers red CI, merg
                              "minutes." % (DESKTOP_TIMER, DESKTOP_TIMER_CAUTION))
 
 
-def unquoted(command, keep_quoted=False):
+# A desktop session's ready or draft wait that holds a check-in, or a covered wait, whose PR has no Auto-fix on: a timer does not
+# turn Auto-fix on, so the Stop asks for it (owner: ready waits, 19:37 CST Dec 16, 2026; draft waits, 19:17 CST Dec 13, 2026). The
+# app's own refusal (AUTO_FIX_REFUSAL) means it cannot be set: the block is not printed then, and neither is the block of a desktop
+# wait with no check-in that names a PR number.
+CI_REMEDY_DESKTOP_AUTOFIX = ("Turn on Auto-fix for PR %s: call mcp__ccd_pr__set_monitor with auto_fix true. It arms no timer, so "
+                             "the app still takes start_session, and it wakes this session on a red check, a merge conflict "
+                             "or a review comment, which no check-in covers. Then stop. If set_monitor "
+                             "refuses because the repository could not be matched to this session's folders, Auto-fix cannot "
+                             "be set for this PR: the Stop then passes.")
+AUTO_FIX_REFUSAL = re.compile(r"could not be matched to this session's folders")
+
+
+def unquoted(command, keep_quoted=False, powershell=False):
     """The command with quoted text, `#` comments and heredoc bodies dropped, so only shell words remain.
     A quote with no closer is a plain character (an apostrophe in a word), so it hides nothing after it.
     keep_quoted keeps a quoted run as part of its word, its spaces and `;&|` turned to `_` so it splits no word and
-    no segment: a URL in quotes stays one word, and `echo "gh pr checks 5"` is still one word after echo."""
+    no segment: a URL in quotes stays one word, and `echo "gh pr checks 5"` is still one word after echo.
+    A POSIX backslash-newline is dropped, so a continued line is one call (guard_core split_segments does the same); in
+    PowerShell a trailing backslash ends a path, so the newline stays."""
     text = strip_heredoc_bodies(command)
     out, i, n = [], 0, len(text)
     while i < n:
@@ -1218,7 +1289,8 @@ def unquoted(command, keep_quoted=False):
                 i = j + 1
                 continue
         elif c == "\\":
-            out.append(text[i:i + 2])
+            if powershell or text[i + 1:i + 2] != "\n":
+                out.append(text[i:i + 2])
             i += 2
             continue
         elif c == "#" and (not out or out[-1][-1] in " \t\n;&|("):
@@ -1230,10 +1302,10 @@ def unquoted(command, keep_quoted=False):
     return "".join(out)
 
 
-def shell_calls(command, keep_quoted=False):
+def shell_calls(command, keep_quoted=False, powershell=False):
     """The word lists of each simple command in a shell command line, quoted text and comments gone (kept inside its
-    word with keep_quoted, see unquoted)."""
-    return [seg.split() for seg in CI_SEGMENT.split(unquoted(command, keep_quoted)) if seg.strip()]
+    word with keep_quoted, see unquoted). powershell names the tool that ran the line."""
+    return [seg.split() for seg in CI_SEGMENT.split(unquoted(command, keep_quoted, powershell)) if seg.strip()]
 
 
 def pr_ref(words, extra_flags=()):
@@ -1267,6 +1339,11 @@ def merge_can_merge(args):
         elif merge_options.MERGE_OPTIONS is not None and (w == "-h" or not w.startswith("-C")):
             return False
     return True
+
+
+def merge_word(word):
+    """True when a command word runs the merge tool: the shim `merge`, by name or by path."""
+    return word == "merge" or word.replace("\\", "/").endswith("bin/merge")
 
 
 def lookup_prefix(prefix):
@@ -1346,12 +1423,38 @@ def repo_flag(words):
 READ_VALUE_FLAGS = ("--json", "--jq", "-q", "--head", "-H", "--base", "-B", "--title", "--template")
 SHA_WORD = re.compile(r"\b[0-9a-f]{40}\b")
 CHECK_RUNS_REF = re.compile(r"repos/([^/\s]+)/([^/\s]+)/commits/([^\s?]+?)/check-runs")
-PUSHED_REF = re.compile(r"^\s*[+ ]?\s*[0-9a-f]{7,40}\.{2,3}([0-9a-f]{7,40})\s+\S+\s+->\s+(\S+)", re.M)
+PUSHED_REF = re.compile(r"^\s*[+ ]?\s*(?P<old>[0-9a-f]{7,40})\.{2,3}(?P<new>[0-9a-f]{7,40})\s+\S+\s+->\s+(?P<branch>\S+)")
+# The remote of a push's `To <url>` line that names a github.com repo.
+GITHUB_REMOTE = re.compile(r"(?:(?:https|ssh)://)?(?:[^@/\s]+@)?github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
 SWITCHED_TO = re.compile(r"(?:Switched to (?:a new )?branch|Already on) '([^']+)'")
 RUNNING_WORDS = frozenset(("in_progress", "queued", "waiting", "requested", "pending"))
 CHECKS_LINE = re.compile(r"^[^\t\n]*\t(pass|fail|pending|skipping|cancel)\t", re.M)
 STATUS_WORD = re.compile(r"\b(in_progress|queued|waiting|requested|pending|completed)\b")
 MIN_SHA = 7  # the shortest sha prefix that ties a read to a head
+
+
+def pushed_refs(text):
+    """-> [(repo, new sha, branch)] for each ref git's push output shows moved, `old..new branch -> branch`. repo is the
+    owner/name of the `To` line above when it is a github.com url, else None. A rejected or a new ref has no range, and the
+    lines under a fetch's `From` line are no push. The one reading of that output: ci_wake's draft watch calls it too."""
+    found, repo, fetched = [], None, False
+    for line in text.splitlines():
+        if line.startswith("From "):
+            fetched = True
+        elif line.startswith("To "):
+            url = GITHUB_REMOTE.match(line[3:].strip())
+            repo, fetched = url.group(1) if url else None, False
+        else:
+            ref = PUSHED_REF.match(line)
+            if ref and not fetched:
+                found.append((repo, ref.group("new"), ref.group("branch")))
+    return found
+
+
+def draft_flag(args):
+    """True when the words after `gh pr create` ask for a draft: --draft, or -d alone or in a cluster of flags that take no
+    value."""
+    return any(a in ("--draft", "--draft=true") or re.fullmatch(r"-[defw]*d[defw]*", a) for a in args)
 
 
 def head_flag(words):
@@ -1373,15 +1476,34 @@ def git_sub(words):
     return (words[i], words[i + 1:]) if i < len(words) else None
 
 
-def track_events(command, call_id, cwd):
+def variable_ready(command, powershell=False):
+    """'gh' for each `gh pr ready` and 'merge' for each `merge --ready` that names its PR by a shell variable or
+    substitution: hooks/ci_wake.py starts no watch for one. keep_quoted keeps "$n" a word, and a quoted number a number."""
+    for shell_words in shell_calls(command, keep_quoted=True, powershell=powershell):
+        start = resolve_command(shell_words)
+        if start is None:
+            continue
+        words = shell_words[start:]
+        gh = gh_pr_call(words)
+        if gh and gh[0] == "ready" and "--undo" not in gh[1]:
+            how, args = "gh", gh[1]
+        elif words and merge_word(words[0]) and "--ready" in words and not lookup_prefix(shell_words[:start]):
+            how, args = "merge", words[1:]
+        else:
+            continue
+        if not PR_NUMBER.match(pr_ref(args)) and any("$" in w or "`" in w for w in flag_free(args)):
+            yield how
+
+
+def track_events(command, call_id, cwd, powershell=False):
     """The ('track', call id, kind, data, cwd) events of a shell command: the calls whose result shows an opened PR, a
     status read, or the branch and head sha that tie a read to a PR. The kinds and their data: 'create' (head branch,
-    repo), 'checks' (the PR number, branch or '' it names, repo), 'check_runs' (repo, ref), 'run_view' (repo), 'headview'
+    repo, draft),'checks' (the PR number, branch or '' it names, repo), 'check_runs' (repo, ref), 'run_view' (repo), 'headview'
     (the PR number, branch or '' of a `gh pr view --json headRefOid`, repo), 'revparse' (the branch of `origin/<branch>`),
-    'push' and 'switch' (None). Quoted text, heredoc bodies and `#` comments are no call (shell_calls); a quoted URL is
+    'push' (true for a dry run) and 'switch' (None). Quoted text, heredoc bodies and `#` comments are no call (shell_calls); a quoted URL is
     read (keep_quoted)."""
     events = []
-    for shell_words in shell_calls(command, keep_quoted=True):
+    for shell_words in shell_calls(command, keep_quoted=True, powershell=powershell):
         start = resolve_command(shell_words)
         if start is None:
             continue
@@ -1390,7 +1512,7 @@ def track_events(command, call_id, cwd):
         pr_call = gh_sub(words, "pr", ("create", "checks", "view"))
         git = git_sub(words)
         if pr_call and pr_call[0] == "create":
-            events.append(("track", call_id, "create", (head_flag(pr_call[1]), repo), cwd))
+            events.append(("track", call_id, "create", (head_flag(pr_call[1]), repo, draft_flag(pr_call[1])), cwd))
         elif pr_call and pr_call[0] == "checks":
             events.append(("track", call_id, "checks", (pr_ref(pr_call[1], READ_VALUE_FLAGS), repo), cwd))
         elif pr_call and pr_call[0] == "view" and any("headRefOid" in w for w in pr_call[1]):
@@ -1406,7 +1528,8 @@ def track_events(command, call_id, cwd):
                                    (m.group(1) + "/" + m.group(2) if named else None, m.group(3).replace("%2F", "/").replace("%2f", "/")), cwd))
                     break
         elif git and git[0] in ("switch", "checkout", "push"):
-            events.append(("track", call_id, "push" if git[0] == "push" else "switch", None, cwd))
+            dry = bool({"-n", "--dry-run"} & set(git[1])) if git[0] == "push" else None
+            events.append(("track", call_id, "push" if git[0] == "push" else "switch", dry, cwd))
         elif git and git[0] == "rev-parse":
             refs = [w[7:] for w in git[1] if w.startswith("origin/") and len(w) > 7]
             if refs:
@@ -1439,20 +1562,86 @@ def read_state(kind, text):
 class OpenedPRs:
     """What the transcript shows of the PRs this session opened, and of the branches and head shas that tie a status read
     to one (decision ci-wait-reads-run-status). opened is {PR number: (head branch or None, repo or None)}, oldest
-    first. heads is [(kind, key, sha)]: kind 'pr' with a PR number, or kind 'branch' with a branch name. checked is
+    first. heads is [(kind, key, sha)]: kind 'pr' with a PR number, or kind 'branch' with a branch name, or kind 'guess'
+    with the ready call that an untied push was taken to be on (head_of alone reads it, since it ties nothing). checked is
     {folder: the branch the transcript shows checked out there}. folders is {folder: repo} for each folder where a
-    PR-create call with no -R ran: its PR is in that folder's own repo. Built from the transcript's records alone."""
+    PR-create call with no -R ran: its PR is in that folder's own repo. drafts is the numbers of the PRs that are
+    still drafts, and readied the numbers that a ready call marked ready (ci_wake starts no watch for a push to one).
+    branches is {PR number: head branch} for a PR this session did not open, where merge --ready's output or a push showed it.
+    ready_refs is {what a ready call named (a number, a branch or ''): the branch it can only be on, or None}, oldest first.
+    Built from the transcript's records alone."""
 
     def __init__(self):
-        self.opened, self.heads, self.checked, self.folders = {}, [], {}, {}
+        self.opened, self.heads, self.checked, self.folders, self.drafts = {}, [], {}, {}, set()
+        self.left_heads = []  # the old sha of each pushed range: a head its branch has left
+        self.readied, self.branches, self.ready_refs = set(), {}, {}
+        # made is {(PR number, repo key): repo}, every PR opened: opened keeps one repo per number for the ties, made
+        # keeps the same number in two repos apart. pending is {call id: its create events} until take reads the result.
+        self.made, self.pending = {}, {}
+
+    def take(self, rec, line):
+        """The creates of one transcript record, for a pass that reads no status (scan_jobs). ci_events, the one reader
+        of a create, parses only an assistant line that holds `create` and a line that answers a create call. A failed
+        create opens nothing (apply)."""
+        kind = rec.get("type")
+        if not (kind == "assistant" and b"create" in line
+                or kind == "user" and any(call.encode() in line for call in self.pending)):
+            return
+        for ev in ci_events(rec):
+            if ev[0] == "track" and ev[2] in ("create", "create_mcp") and isinstance(ev[1], str):
+                self.pending.setdefault(ev[1], []).append(ev[2:])
+            elif ev[0] == "result" and isinstance(ev[1], str):
+                for how, data, folder in self.pending.pop(ev[1], ()):
+                    self.apply(how, data, folder, ev[2], ev[3])
 
     def add_head(self, kind, key, sha):
         self.heads.append((kind, key, sha))
         del self.heads[:-500]
 
-    def opens(self, number, branch, repo):
+    def seen(self, sha):
+        """True when the transcript shows that sha as a head of any PR or branch, a head a push replaced included."""
+        return any(sha_ties(sha, found) for found in [h[2] for h in self.heads] + self.left_heads)
+
+    def mark(self, number, draft):
+        (self.drafts.add if draft else self.drafts.discard)(number)
+        (self.readied.discard if draft else self.readied.add)(number)
+        self.ready_refs.pop(number, None)
+        if not draft:
+            self.ready_refs[number] = None
+
+    def tied_push(self, repo, branch, old):
+        """True when a pushed ref is of a PR the transcript names, in any state: by its head branch, or by the head the
+        push left."""
+        return (any(b == branch and same_repo(repo, r) for b, r in self.opened.values()) or branch in self.branches.values()
+                or any(kind == "pr" and sha_ties(old, head) for kind, _, head in self.heads))
+
+    def unnamed_ready(self, branch):
+        """What the newest ready call named, of those whose PR's branch the transcript does not show and that may be on
+        this branch, else None."""
+        for ref, named in reversed(list(self.ready_refs.items())):
+            if PR_NUMBER.match(ref):
+                if ref in self.readied and self.branch_of(ref) is None:
+                    return ref
+            elif named in (None, branch):
+                return ref
+        return None
+
+    def merged(self, number):
+        """A merge or close took effect on number ('' or None when it names none). A ready call that named no number
+        ends at any of them, as its wait does."""
+        self.drafts.discard(number)
+        self.readied.discard(number)
+        self.ready_refs = {ref: named for ref, named in self.ready_refs.items() if PR_NUMBER.match(ref) and ref != number}
+
+    def opens(self, number, branch, repo, draft):
+        """Take in a PR this session opened. A draft gives the ('anchor', PR, repo, False) its CI wait opens on, else None."""
         self.opened.pop(number, None)
         self.opened[number] = (branch, repo)
+        self.made[(number, repo_key(repo))] = repo
+        (self.drafts.add if draft else self.drafts.discard)(number)
+        self.readied.discard(number)
+        self.ready_refs.pop(number, None)
+        return ("anchor", number, repo, False) if draft else None
 
     def newest(self, match):
         """The newest opened PR number for which match(number, branch, repo) holds, else None."""
@@ -1460,15 +1649,26 @@ class OpenedPRs:
 
     def ties_sha(self, number, sha):
         """True when a head the transcript shows for this PR, or for its branch, is that sha."""
-        branch = self.opened[number][0]
+        branch = self.branch_of(number)
         return any(sha_ties(sha, found) for kind, key, found in self.heads
                    if (kind == "pr" and key == number) or (kind == "branch" and branch is not None and key == branch))
+
+    def branch_of(self, number):
+        return self.opened[number][0] if number in self.opened else self.branches.get(number)
+
+    def head_of(self, ref, folder):
+        """The newest head sha the transcript shows for the PR a wait names (ref: a number, a branch, or '' for the branch
+        checked out in folder), else None."""
+        branch = self.branch_of(ref) if ref in self.opened or ref.isdigit() else ref or self.checked.get(folder)
+        return next((sha for kind, key, sha in reversed(self.heads)
+                     if (kind in ("pr", "guess") and key == ref)
+                     or (kind == "branch" and branch is not None and key == branch)), None)
 
     def names_wait(self, number, wait, folder):
         """True when a ready wait that names no number (a bare call, or a branch) is on this PR: a branch names the PR whose
         head branch it is; a bare call is on the PR of the branch checked out in its own folder, which the read's folder
         must be too."""
-        branch = self.opened[number][0]
+        branch = self.opened.get(number, (None, None))[0]  # a `merge N --ready` may name a PR this session did not open
         if branch is None:
             return False
         return self.checked.get(folder) == branch and wait[4] == folder if wait[0] == "" else wait[0] == branch
@@ -1499,13 +1699,35 @@ class OpenedPRs:
 
     def apply(self, kind, data, cwd, text, is_error):
         """Take in one tracked call's result. Returns ('open', PR, repo) for a status read that shows a PR of this session
-        running, ('done', PR) for one that shows it completed, else None. Only a status read may be an error result: gh pr
+        running, ('done', PR) for one that shows it completed, ('anchor', PR, repo, uncovered) for a draft PR's create or a push
+        to its branch, and for a push to a PR this session marked ready (uncovered true: no watch starts), else None. Only a status read may be an error result: gh pr
         checks exits 8 while checks run. A failed create opens nothing, though its error text may hold the URL of a PR that
-        already exists."""
+        already exists. A failed call that ran shows what it did: a create prints the new PR's URL on a line of its own, a push
+        its moved ref, a ready call gh's `is marked as "ready for review"` line. That is taken in, and an anchor it gives is
+        uncovered: a PostToolUse hook does not run on a failed call, so no watch started."""
+        if kind == "markready":  # a success that does not say the PR stays a draft may have marked it
+            pushed = TOOL_PUSHED_PAGE.search(text)
+            if pushed:  # the tool's page push moved the draft's head, and no watch starts for it
+                self.branches[data] = pushed.group(1)
+                self.add_head("pr", data, pushed.group(2))
+                return ("anchor", data, self.opened.get(data, (None, None))[1], True)
+            current = TOOL_CURRENT_PAGE.search(text)
+            if current:  # names the PR's branch and head, which ties a later push to a PR this session did not open
+                self.branches[data] = current.group(1)
+                self.add_head("pr", data, current.group(2))
+            if TOOL_MARKED_READY.search(text) if is_error else TOOL_KEPT_DRAFT not in text:
+                self.mark(data, False)
+                return ("marked", data)
+            return None
         if kind not in ("checks", "check_runs", "run_view"):
             if not is_error:
-                self.learn(kind, data, cwd, text)
-            return None
+                return self.learn(kind, data, cwd, text)
+            if kind == "create":  # gh's "already exists" URL names a PR this call did not make
+                text = "\n".join(created_urls(text))
+            ran = (kind == "push" or (kind == "draft" and not data[1] and READY_MARKED.search(text))
+                   or (kind == "create" and bool(text)))
+            act = self.learn(kind, data, cwd, text) if ran else None
+            return act[:3] + (True,) + act[4:] if act else None
         state = read_state(kind, text)
         number = self.tied(kind, data, cwd, text) if state else None
         if number is None:
@@ -1513,14 +1735,49 @@ class OpenedPRs:
         return ("open", number, self.opened[number][1]) if state == "running" else ("done", number)
 
     def learn(self, kind, data, cwd, text):
-        """Take in the result of a call that opened a PR or showed a branch or a head."""
+        """Take in the result of a call that opened a PR, changed its draft state, or showed a branch or a head. Returns
+        the ('anchor', PR, repo, uncovered) of a draft's create or push, or of a push to a PR marked ready, else None. A
+        push's anchor adds the head the push left. A push tied to no PR is taken to be on a ready call whose branch is
+        unknown (unnamed_ready): when unsure, the Stop blocks."""
         if kind == "switch":
             m = SWITCHED_TO.search(text)
             if m:
                 self.checked[cwd] = m.group(1)
         elif kind == "push":
-            for sha, branch in PUSHED_REF.findall(text):
+            anchor = None
+            moved = [m for m in map(PUSHED_REF.match, text.splitlines()) if m]
+            olds = {m.group("branch"): m.group("old") for m in moved}
+            self.left_heads += [m.group("old") for m in moved]
+            del self.left_heads[:-500]
+            for repo, sha, branch in pushed_refs(text):
                 self.add_head("branch", branch, sha)
+                number = self.newest(lambda n, b, r: b == branch and (n in self.drafts or n in self.readied) and same_repo(repo, r))
+                guessed = False
+                if number is None:  # a readied PR tied by the branch a call showed for it, or the head it left
+                    number = next((n for n in self.readied if (
+                        self.branches.get(n) == branch or any(kind == "pr" and key == n and sha_ties(olds.get(branch, ""), head)
+                                                              for kind, key, head in self.heads))), None)
+                    if number is not None and not data:
+                        self.branches[number] = branch
+                    elif number is None and anchor is None and not self.tied_push(repo, branch, olds.get(branch, "")):
+                        number = self.unnamed_ready(branch)
+                        guessed = number is not None
+                        if guessed and not data:  # never self.branches: a guess ties nothing
+                            self.add_head("guess", number, sha)
+                if number is not None and not data:  # a dry run moved nothing
+                    anchor = ("anchor", number, self.opened.get(number, (None, repo))[1], guessed or number in self.readied,
+                              olds.get(branch))
+            return anchor
+        elif kind == "draft":  # gh pr ready (and --undo), or MCP update_pull_request with a draft field
+            ref, draft = data
+            branch = ref or self.checked.get(cwd)
+            number = ref if ref.isdigit() else self.newest(lambda n, b, r: branch is not None and b == branch)
+            if number is not None and number.isdigit():
+                self.mark(number, draft)
+            else:  # a bare or branch call that names no PR the session opened
+                self.ready_refs.pop(ref, None)
+                if not draft:
+                    self.ready_refs[ref] = branch
         elif kind == "revparse":
             m = SHA_WORD.search(text)
             if m:
@@ -1534,16 +1791,20 @@ class OpenedPRs:
         elif kind == "create":  # gh pr create prints the PR's URL; its head is --head, else the branch checked out here
             found = list(PR_FULL_URL.finditer(text))
             if found:
+                # A call with two creates prints each PR's URL on its own line. opened takes the last one, for the ties.
+                for url in filter(None, (PR_FULL_URL.fullmatch(each.strip()) for each in text.splitlines())):
+                    self.made[(url.group(4), repo_key("%s/%s" % url.group(2, 3)))] = "%s/%s" % url.group(2, 3)
                 made = "%s/%s" % found[-1].group(2, 3)
-                self.opens(found[-1].group(4), data[0] or self.checked.get(cwd), made)
                 if repo_key(data[1]) is None:  # with -R the call's folder says nothing of the repo
                     self.folders[cwd] = made
+                return self.opens(found[-1].group(4), data[0] or self.checked.get(cwd), made, data[2])
         elif kind == "create_mcp":  # the result is the PR object: its number and head.ref
             try:
                 body = json.loads(text)
                 ref = (body.get("head") or {}).get("ref")
                 if body.get("number"):
-                    self.opens(str(body["number"]), data[0] or (ref if isinstance(ref, str) else None), data[1])
+                    return self.opens(str(body["number"]), data[0] or (ref if isinstance(ref, str) else None), data[1],
+                                      data[2])
             except Exception:
                 pass
 
@@ -1552,13 +1813,28 @@ APP_PREFIX = "mcp__ccd_pr__"  # the desktop app's PR watcher tools
 APP_TOOLS = ("set_monitor", "get_status")
 
 
+def mcp_watched(name, create):
+    """True when settings.json starts hooks/ci_wake.py for this MCP ready or create call: its matchers are the two names the
+    watcher takes. They are loaded here, not at the top, since this file also runs on every background shell call."""
+    try:
+        if create:
+            from guard_merge import CREATE_PR_MCP_TOOL as watched
+        else:
+            from ci_wake import MCP_READY_TOOL as watched
+    except ImportError:  # unsure, so not watched
+        return False
+    return name == watched
+
+
 def ci_events(rec):
     """The CI-wait events one transcript record holds, in order: ('ready', pr, call id, repo), ('checkin', call id, input
     text, tool), ('failed', call id, refused), ('merge', pr, call id, how, merged), ('mergeany', None, call id, how,
     merged), ('undo', pr, call id, 'now'), ('placed', check-in call id, returned id, fire time in epoch ms), ('delete',
     call id, the id it cancels), ('app', call id, tool, input text, desktop), ('appresult', call id, text),
-    ('verdict', word), ('track', call id, kind, data, folder) for a call that opens a PR or reads one's status or head (see
-    track_events; an MCP create_pull_request is kind 'create_mcp'), ('result', call id, text, is_error, refused) for every
+    ('verdict', word, what it names: a sha7, a PR or `?`), ('track', call id, kind, data, folder) for a call that opens a PR or reads one's status or head (see
+    track_events; an MCP create_pull_request is kind 'create_mcp', and a `merge N --ready` is kind 'markready' with data
+    N), ('blind', call id, 'ready' or 'draft') for a call that hooks/ci_wake.py is not started for on that route
+    (CI_WAKE_READY, CI_WAKE_DRAFT, mcp_watched), ('result', call id, text, is_error, refused) for every
     tool result. A user or queued message holds a verdict line; only an assistant call holds the rest. A tool result
     is no message, so a verdict it prints is not one, but its error flag voids the check-in it answers. refused is true
     when the error text is a PreToolUse hook refusal (HOOK_REFUSAL): the call never ran. ('merge', pr) is a merge or close
@@ -1574,7 +1850,7 @@ def ci_events(rec):
     if kind == "attachment":
         att = rec.get("attachment")
         text = att.get("prompt") if isinstance(att, dict) and att.get("type") == "queued_command" else None
-        return [("verdict", m.group(1)) for m in CI_VERDICT.finditer(text)] if isinstance(text, str) else []
+        return [("verdict", *m.groups()) for m in CI_VERDICT.finditer(text)] if isinstance(text, str) else []
     content = rec["message"]["content"]
     if kind == "user":
         blocks = [b for b in (content if isinstance(content, list) else ()) if isinstance(b, dict)]
@@ -1593,7 +1869,7 @@ def ci_events(rec):
             return failed + placed + answers + results
         if isinstance(content, list):
             content = "\n".join(b["text"] for b in blocks if b.get("type") == "text" and isinstance(b.get("text"), str))
-        return answers + results + ([("verdict", m.group(1)) for m in CI_VERDICT.finditer(content)] if isinstance(content, str) else [])
+        return answers + results + ([("verdict", *m.groups()) for m in CI_VERDICT.finditer(content)] if isinstance(content, str) else [])
     events = []
     for b in content if kind == "assistant" and isinstance(content, list) else ():
         if not (isinstance(b, dict) and b.get("type") == "tool_use" and isinstance(b.get("input"), dict)):
@@ -1612,24 +1888,41 @@ def ci_events(rec):
             if inp.get("pullNumber"):
                 events.append(("merge", str(inp["pullNumber"]), b.get("id"), "now", True))
         elif tool == "update_pull_request" and inp.get("draft") is False:
+            if not mcp_watched(name, create=False):
+                events.append(("blind", b.get("id"), "ready"))
             events.append(("ready", str(inp.get("pullNumber") or ""), b.get("id"),
                            "%s/%s" % (inp["owner"], inp["repo"]) if inp.get("owner") and inp.get("repo") else None,
                            rec.get("cwd")))
+            events.append(("track", b.get("id"), "draft", (str(inp.get("pullNumber") or ""), False), rec.get("cwd")))
         elif tool == "update_pull_request" and inp.get("draft") is True:
             events.append(("undo", str(inp.get("pullNumber") or ""), b.get("id"), "now"))
+            events.append(("track", b.get("id"), "draft", (str(inp.get("pullNumber") or ""), True), rec.get("cwd")))
         elif tool == "create_pull_request":
+            if not mcp_watched(name, create=True):
+                events.append(("blind", b.get("id"), "draft"))
             events.append(("track", b.get("id"), "create_mcp",
-                           (inp.get("head"), "%s/%s" % (inp["owner"], inp["repo"]) if inp.get("owner") and inp.get("repo") else None),
+                           (inp.get("head"), "%s/%s" % (inp["owner"], inp["repo"]) if inp.get("owner") and inp.get("repo") else None,
+                            inp.get("draft") is True),
                            rec.get("cwd")))
         elif isinstance(inp.get("command"), str) and name in ("Bash", "PowerShell"):
-            events += track_events(inp["command"], b.get("id"), rec.get("cwd"))
-            for shell_words in shell_calls(inp["command"]):
+            powershell = name == "PowerShell"
+            shown = json.dumps(inp, ensure_ascii=False)  # the text the settings.json prefilter matches
+            events += [("blind", b.get("id"), route) for route, watched_call in (("ready", CI_WAKE_READY), ("draft", CI_WAKE_DRAFT))
+                       if not watched_call.search(shown)]
+            events += track_events(inp["command"], b.get("id"), rec.get("cwd"), powershell)
+            for how in variable_ready(inp["command"], powershell):
+                events.append(("blind", b.get("id"), "ready"))
+                if how == "merge":  # it opens a wait as `gh pr ready "$n"` does, since no watch covers it
+                    events.append(("track", b.get("id"), "draft", ("", False), rec.get("cwd")))
+                    events.append(("ready", "", b.get("id"), None, rec.get("cwd")))
+            for shell_words in shell_calls(inp["command"], powershell=powershell):
                 start = resolve_command(shell_words)  # `env -u A verdict merge 5 --confirm` runs merge
                 if start is None:
                     continue
                 words = shell_words[start:]
                 gh = gh_pr_call(words)
                 if gh and gh[0] == "ready":
+                    events.append(("track", b.get("id"), "draft", (pr_ref(gh[1]), "--undo" in gh[1]), rec.get("cwd")))
                     events.append(("undo", pr_ref(gh[1]), b.get("id"), "now") if "--undo" in gh[1]
                                   else ("ready", pr_ref(gh[1]), b.get("id"), repo_flag(words), rec.get("cwd")))
                 elif gh:
@@ -1639,7 +1932,9 @@ def ci_events(rec):
                         merged = gh[0] == "merge"  # a close ends the wait but leaves its check-ins alone
                         events.append(("merge", pr, b.get("id"), "now", merged) if pr
                                       else ("mergeany", None, b.get("id"), "now", merged))
-                elif words[0] == "merge" or words[0].replace("\\", "/").endswith("bin/merge"):
+                elif merge_word(words[0]):
+                    if "--ready" in words and not lookup_prefix(shell_words[:start]) and pr_ref(words[1:]).isdigit():
+                        events.append(("track", b.get("id"), "markready", pr_ref(words[1:]), rec.get("cwd")))
                     if not merge_can_merge(words[1:]) or lookup_prefix(shell_words[:start]):  # a check mode, an unknown flag or a lookup merges nothing
                         continue
                     pr = pr_ref(words[1:])
@@ -1669,11 +1964,42 @@ def has_fired(fire, now):
 
 
 def names_pr(text, pr):
-    """True when text holds pr as a whole token."""
-    return re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(pr), text or "") is not None
+    """True when text holds pr as a whole number: no letter or digit before it (a hyphen or underscore may be, as in
+    "CI-4217"), and no word character or hyphen after it."""
+    return re.search(r"(?<![^\W_])%s(?![\w-])" % re.escape(pr), text or "") is not None
 
 
+# How a check-in's input text names a PR: "PR 12", "PR #12", "pull request 12", "/pull/12" or "#12", the letters glued to the
+# number ("PR12") or joined to it by a hyphen or underscore ("PR-12", "PR_12"). Group 1 holds the number, whole: "4525" is
+# no mention of PR 45. "PRs 12" and "PR: 12" are no form of it.
+CHECKIN_PR_REF = re.compile(r"(?:(?<![\w-])(?:pr|pull request|pull)(?:\s*|[-_])#?|/pull/|(?<![\w&])#)(\d+)(?![\w-])", re.I)
+
+
+def checkin_waits_on(text, pr, strict=False):
+    """True when a check-in whose input is text may wait on pr: it names pr, or the regex reads no PR in it. A check-in
+    that names only other PRs waits on them, so a merge of pr must not list it. A form the regex has no word for ("PRs 12",
+    "PR: 12", a bare "12") reads as no PR, so it is listed on any merge, as it is on a numbered wait.
+    strict (a wait that names no number) takes only a check-in that names pr. names_pr reads a bare number, and a number
+    after a hyphen or underscore, so "CI-12 and PR 34" is listed on a merge of 12."""
+    refs = CHECKIN_PR_REF.findall(text or "")
+    return pr in refs or names_pr(text, pr) or (not strict and not refs)
+
+
+READY_MARKED = re.compile(r'is marked as "ready for review"')  # gh pr ready's own line
 PR_FULL_URL = re.compile(r"https?://([^/\s]+)/([^/\s]+)/([^/\s]+)/pull/([0-9]+)")
+ALREADY_EXISTS = re.compile(r"already exists")  # gh pr create's line before the URL of the PR that was there first
+
+
+def created_urls(text):
+    """The lines of text that are a PR's URL alone, less one that follows gh's `already exists` line: that PR was not made
+    by this call."""
+    found, prev = [], ""
+    for line in text.splitlines():
+        if PR_FULL_URL.fullmatch(line.strip()) and not ALREADY_EXISTS.search(prev):
+            found.append(line)
+        if line.strip():
+            prev = line
+    return found
 
 
 def repo_key(repo):
@@ -1715,25 +2041,57 @@ def app_watch(watch, tool, inp_text, result):
 def app_watches(watch, number, repo):
     """True when the app's newest call for this PR turned its watch on. A wait that names its repo (repo) reads only that
     repo's PR. A wait that names none (a bare `gh pr ready N`) cannot tell the session's repo from another, so it
-    reads the newest call for that number in any repo (known gap, decision ci-wait-reads-run-status)."""
+    reads the newest call for that number in any repo (known gap, decision ci-wait-reads-run-status). A bare ready
+    wait has number '' and no PR to compare, so it reads the newest call for any PR; the caller passes only the calls
+    made since that ready call."""
     want = repo_key(repo)
     on = None
     for (r, n), v in watch.items():
-        if n == number and (want is None or r == want):
+        if (n == number or number == "") and (want is None or r == want):
             on = v
     return on is True
 
 
-def scan_ci_wait(transcript):
-    """(open_ci_wait's answer, cancels, live, desktop, autofix). desktop is true when a record read says the session is the
-    desktop app's (its remedy then names Auto-fix first, CI_REMEDY_DESKTOP). autofix is true when the app has Auto-fix on
+def app_refusal(refused, inp_text, result):
+    """Record in refused (a set of (repo key, PR number)) the PR a set_monitor call named when the app refused it as one whose
+    repository its session folders do not match: Auto-fix cannot be set for that PR (AUTO_FIX_REFUSAL). Any other error
+    changes nothing. A result or input that does not read changes nothing."""
+    try:
+        if AUTO_FIX_REFUSAL.search(result):
+            for m in PR_FULL_URL.finditer(str(json.loads(inp_text).get("url") or "")):
+                refused.add((repo_key("%s/%s/%s" % m.group(1, 2, 3)), m.group(4)))
+    except Exception:
+        pass
+
+
+def app_refused(refused, number, repo):
+    """True when the app refused Auto-fix for this PR (app_refusal). Same repo and bare-wait rules as app_watches."""
+    want = repo_key(repo)
+    return any((n == number or number == "") and (want is None or r == want) for r, n in refused)
+
+
+def scan_ci_wait(transcript, cloud=True):
+    """(open_ci_wait's answer, cancels, live, desktop, autofix, asks, ask_now). asks lists (PR, repo) for each desktop wait
+    (ready, draft, read or coveredread) that holds a check-in and has no Auto-fix on, unless the app refused Auto-fix for it
+    (app_refusal); PR is '' for a bare ready call. A ready wait that a draft wait replaced is listed first, then the open
+    draft or read wait with its own check-in. The caller asks for the first whose PR is not merged or closed by hand.
+    ask_now is the same ask
+    for a wait the CI watcher covers (see covered below) that holds no check-in. desktop is true when a record read says the session
+    is the desktop app's (its remedy then names Auto-fix first, CI_REMEDY_DESKTOP). autofix is true when the app has Auto-fix on
     for the open wait's PR (app_watches): the block then says Auto-fix covers red (CI_REMEDY_DESKTOP_WATCHED).
     cancels is the check-ins to delete, as (PR, tool, returned id, fire
     time in epoch ms) tuples. live is the wait still open at the end when its PR has a number, as (PR, repo, its
     check-ins in the same tuple form), else None: the caller reads that PR's state, for a PR merged by hand.
     The first is the PR of a CI wait that is open with no check-in, as a string ('' when the call named none), or
-    None. The newest ready call opens a wait. A green, cancelled or none verdict closes it; an unknown verdict
-    leaves it open. A merge or close closes a numbered wait only when it names that PR, or is a gh pr merge
+    None, which it also is in a desktop session when the wait names a PR number and the app refused Auto-fix for that PR.
+    The newest ready call opens
+    a wait. A draft PR this session opened opens one too, on its create and on each push
+    that moves its branch ('draft'), unless the open wait has no check-in and is a ready wait or another PR's. A running
+    read of its PR turns a draft wait into a read wait, which the watcher covers when it replaced that PR's own draft wait
+    (kind 'coveredread') and does not cover otherwise (kind 'read'). A green, cancelled or none verdict closes it; an unknown verdict
+    leaves it open. A verdict that names a commit other than the head the transcript shows for the wait's PR (OpenedPRs.head_of)
+    is ignored. A ready call whose result is an error, a push that moves a PR marked ready, and a ready call after such a push while the first ready watch has given no
+    verdict, leave the wait with no watch (wait[5]). A merge or close closes a numbered wait only when it names that PR, or is a gh pr merge
     or close that names no PR at all; it closes a wait whose ready call named no number (bare, a branch or
     a $var) when it names any PR or none. An undo (gh pr ready --undo, or MCP draft true) closes the wait on
     its PR the same way. A bin/merge call with no --confirm closes the wait for the ask too, though it merged nothing.
@@ -1741,7 +2099,8 @@ def scan_ci_wait(transcript):
     covers it, unless its result was an error. A ready call that a PreToolUse hook refused
     never marked anything: it opens no wait and leaves the wait it found. One streamed read, records in file order.
     A wait whose PR the desktop app has on Auto-fix (app_watches) is a wait with no check-in: Auto-fix wakes the
-    session on red, conflicts and comments, not on green.
+    session on red, conflicts and comments, not on green. For a covered wait (a local or desktop session, kind 'ready',
+    'draft' or 'coveredread', and no wait[5] mark) the CI watcher wakes it on green, so it is no open wait (cloud False only).
 
     A merge that took effect in the current turn (since the last user prompt) hands the check-ins its wait held to
     cancels, when their result gave a fire time, minus those a CronDelete cancelled. A close or a return to draft
@@ -1749,7 +2108,7 @@ def scan_ci_wait(transcript):
     call, so the real merge still finds it. A call that failed (an error or a refused call) hands over nothing. A wait
     that names no number takes only the check-ins whose own text names the merged PR, since another PR's merge says
     nothing about the PR a check-in waits on. The caller drops the fired ones: it holds the clock."""
-    wait = None  # [pr, ids of the check-ins since the anchor, repo, what opened it: 'ready' or 'read']
+    wait = None  # [pr, ids of the check-ins since the anchor, repo, what opened it: 'ready', 'read', 'coveredread' (a read that replaced its own PR's draft wait) or 'draft', folder, true when no watch covers it (a CI unknown or red line was read, its call failed, a push moved a ready PR's head, or a ready call followed such a push while the first watch still held the lock), the id of the ready call that opened it]
     last = None  # the wait a verdict or a dry run closed: a real merge after it still finds it
     marks = []  # [call id, the wait before that ready call] for each ready call not yet answered
     kinds = {}  # check-in call id -> its tool
@@ -1757,19 +2116,43 @@ def scan_ci_wait(transcript):
     placed = {}  # check-in call id -> (id its tool returned, fire time in epoch ms), from its result
     deleted = {}  # CronDelete call id -> the id it cancels
     pending = []  # [merge call id, PR, check-in call id] for each merge of a wait in this turn
+    stale = {}  # PR -> check-in ids a replaced draft wait held: its merge still cancels them
     watch = {}  # (repo key, PR number) -> true when the desktop app watches it
+    refused = set()  # (repo key, PR number) the app refused Auto-fix for: it cannot be set
+    bare_watch, bare_refused = {}, set()  # the same two, kept only since the newest ready call: a bare ready wait reads these
     apps = {}  # call id of a desktop app call -> (tool, input text), until its result is read
     id_marks = set()  # the ids of those calls, and of each tracked call, as bytes: a result line holds no CI word, only the id of its call
+    blind = {"ready": set(), "draft": set()}  # call ids hooks/ci_wake.py is not started for, per route
     prs = OpenedPRs()  # the PRs this session opened, and the branches and heads that tie a status read to one
     tracked = {}  # call id -> [its track events (kind, data, folder), the check-ins set since the call], until its result is read
     desktop = False  # true once a record says the session is the desktop app's
+    parked = None  # a ready wait that holds a check-in, replaced by a draft wait: it still owes its Auto-fix ask
+    # [ready wait, its PR number once a push moved the head, else None, the head the first such push left] for each ready
+    # watch with no verdict yet. It holds its PR's lock (hooks/ci_wake.py, lock_pr), so after such a push a second ready
+    # call starts no watch. The head left is the one that watch reads.
+    watching = []
+    asked = set()  # what each ready call named: a number, a branch or ''. Its watch can print a verdict, opened PR or not
 
     def hits(w, ev):  # does this merge, close or return to draft close the wait w?
         return ev[0] == "mergeany" or (ev[0] in ("merge", "undo") and (not w[0].isdigit() or w[0] == ev[1]))
 
+    def on_pr(w, number, folder):  # is the wait w on this PR? A wait that names no number is, when its branch is the PR's
+        return w is not None and (w[0] == number or (not w[0].isdigit() and prs.names_wait(number, w, folder)))
+
+    def replaced(w):  # a newer anchor takes this wait's place
+        if w is not None and w[3] == "draft":
+            stale.setdefault(w[0], set()).update(w[1])
+
+    def watched(w):  # does the CI watcher cover the wait w? See the comment on covered below.
+        return not cloud and w[3] != "read" and not w[5]
+
+    def held(w):  # the check-ins set for the wait w, the replaced draft waits of its PR included
+        return w[1] | stale.get(w[0], set())
+
     def owed(ev, w):  # the pending rows that merge ev leaves behind on the wait w
+        strict = not w[0].isdigit()  # a wait that names no number takes only the check-ins that name the merged PR
         return [[ev[2], ev[1] or w[0], c] for c in placed
-                if c in w[1] and (w[0].isdigit() or not ev[1] or names_pr(texts.get(c), ev[1]))]
+                if c in held(w) and ((not ev[1] and strict) or checkin_waits_on(texts.get(c), ev[1] or w[0], strict))]
 
     with open(transcript, "rb") as f:
         for line in f:
@@ -1789,6 +2172,9 @@ def scan_ci_wait(transcript):
                 if ev[0] == "placed":
                     placed[ev[1]] = (ev[2], ev[3])
                     continue
+                if ev[0] == "blind":
+                    blind[ev[2]].add(ev[1])
+                    continue
                 if ev[0] == "delete":
                     deleted[ev[1]] = ev[2]
                     continue
@@ -1803,26 +2189,80 @@ def scan_ci_wait(transcript):
                         id_marks.add(ev[1].encode())
                     continue
                 if ev[0] == "result":
+                    if ev[3] and ev[1] in apps:  # an errored app call: the app's refusal of set_monitor means Auto-fix cannot be set
+                        tool, inp_text = apps.pop(ev[1])
+                        if tool == "set_monitor":
+                            app_refusal(refused, inp_text, ev[2])
+                            app_refusal(bare_refused, inp_text, ev[2])
+                    if ev[3]:  # an errored or refused ready call started no watch
+                        watching = [hold for hold in watching if hold[0][6] != ev[1]]
+                    elif MERGE_ENQUEUED_LINE and MERGE_ENQUEUED_LINE in ev[2]:  # the merge tool enqueued the PR and merged nothing
+                        pending = [row for row in pending if row[0] != ev[1]]
                     entry = tracked.pop(ev[1], None) if isinstance(ev[1], str) else None
                     if entry is None or ev[4]:  # not tracked, or a refused call that never ran
                         continue
                     id_marks.discard(ev[1].encode())
                     for kind, data, folder in entry[0]:
+                        if ev[3] and kind == "draft" and not data[1] and wait is not None and wait[6] == ev[1]:
+                            wait[5] = True  # an errored ready call runs no PostToolUse hook, so no watch starts
+                        if kind == "markready":
+                            asked.add(data)
                         act = prs.apply(kind, data, folder, ev[2], ev[3])
-                        if act and act[0] == "open":
-                            if wait is None:  # a running read anchors a new wait; a check-in set since the call covers it
+                        if act and act[0] == "marked":
+                            # No watch starts for a `merge N --ready` that errored. One that runs in the background is uncovered:
+                            # its launch result shows no mark and no page push, and a page commit that leaves the PR a draft
+                            # gets no wake. hooks/ci_wake.py still watches it once the PR reads ready, and takes the PR's lock
+                            # then, so it holds the PR as a foreground call does.
+                            res = rec.get("toolUseResult")
+                            if not ev[3]:  # `merge N --ready` starts the same ready watch, with the same lock
+                                watching.append([[act[1], set(), None, "ready", folder, False, None], None, None])
+                            if ev[3] or (isinstance(res, dict) and res.get("backgroundTaskId")):
+                                if on_pr(wait, act[1], folder):
+                                    wait[5] = True
+                                else:
+                                    replaced(wait or last)
+                                    marks = []
+                                    wait, last = [act[1], set(entry[1]), None, "ready", folder, True, None], None
+                        elif act and act[0] == "anchor":
+                            for hold in watching:
+                                if act[3] and on_pr(hold[0], act[1], folder):
+                                    if hold[1] is None and len(act) > 4:
+                                        hold[2] = act[4]
+                                    hold[1] = act[1]
+                            # A push to a PR that a ready call marked ready moves a head no watch covers, even when that call has no result yet.
+                            unwatched = (act[3] or ev[1] in blind["draft"]
+                                         or (on_pr(wait or last, act[1], folder) and (wait or last)[3] == "ready"))
+                            # An unwatched head also takes the place of another PR's covered wait, which keeps the Stop silent.
+                            if (wait is None or wait[1] or (wait[0] == act[1] and wait[3] != "ready")
+                                    or (unwatched and watched(wait) and not on_pr(wait, act[1], folder))):
+                                if wait is not None and wait[3] == "ready" and wait[1]:
+                                    parked = wait
+                                replaced(wait or last)
                                 marks = []
-                                wait, last = [act[1], set(entry[1]), act[2], "read", folder], None
+                                wait, last = [act[1], set(entry[1]), act[2], "draft", folder, unwatched, None], None
+                            elif unwatched and on_pr(wait, act[1], folder):
+                                wait[5] = True
+                        elif act and act[0] == "open":
+                            # A running read is a draft wait's newer anchor: a check-in before it does not cover it.
+                            if wait is None or (wait[3] == "draft" and (wait[1] or wait[0] == act[1])):
+                                # A read of the PR whose draft wait the watcher covers keeps that cover, and a CI unknown or red line it read.
+                                kept = wait is not None and wait[3] == "draft" and wait[0] == act[1]
+                                kind, ended = ("coveredread", wait[5]) if kept else ("read", False)
+                                replaced(wait or last)
+                                marks = []
+                                wait, last = [act[1], set(entry[1]), act[2], kind, folder, ended, None], None
                             elif not wait[0].isdigit() and wait[3] == "ready" and prs.names_wait(act[1], wait, folder):
                                 wait[0], wait[2] = act[1], wait[2] or act[2]  # the read shows which PR the wait is on
                             # An open wait is kept: a read of its PR keeps its anchor and check-ins, and a read of another
                             # PR neither closes nor replaces it, since a wait ends only at its own closer.
-                        elif act and wait is not None and wait[0] == act[1] and wait[3] == "read":
+                        elif act and wait is not None and wait[0] == act[1] and wait[3] in ("read", "coveredread"):
                             wait, last = None, wait  # the run the read opened ended: a completed read closes it as a green verdict does
                     continue
                 if ev[0] == "appresult":
                     if ev[1] in apps:
-                        app_watch(watch, *apps.pop(ev[1]), ev[2])
+                        app_call = apps.pop(ev[1])
+                        app_watch(watch, *app_call, ev[2])
+                        app_watch(bare_watch, *app_call, ev[2])
                     continue
                 if ev[0] == "checkin":
                     kinds[ev[1]], texts[ev[1]] = ev[3], ev[2]
@@ -1834,8 +2274,16 @@ def scan_ci_wait(transcript):
                         entry[1] = [c for c in entry[1] if c != ev[1]]
                     pending = [c for c in pending if c[0] != ev[1]]
                 if ev[0] == "ready":
-                    marks.append([ev[2], wait and [wait[0], set(wait[1]), wait[2], wait[3], wait[4]]])
-                    wait, last = [ev[1], set(), ev[3], "ready", ev[4]], None
+                    asked.add(ev[1])
+                    marks.append([ev[2], wait and [wait[0], set(wait[1]), *wait[2:]]])
+                    replaced(wait or last)
+                    wait, last, parked = [ev[1], set(), ev[3], "ready", ev[4], ev[2] in blind["ready"], ev[2]], None, None
+                    if any(number is not None and on_pr(wait, number, ev[4]) for _, number, _ in watching):
+                        wait[5] = True  # the running watch holds the lock and reads the head the push left
+                    elif not wait[5]:
+                        watching.append([wait, None, None])
+                    bare_watch.clear()
+                    bare_refused.clear()
                     continue
                 if ev[0] == "failed" and ev[2]:
                     ids = [m[0] for m in marks]
@@ -1846,12 +2294,42 @@ def scan_ci_wait(transcript):
                         else:
                             marks[i + 1][1] = marks[i][1]  # a later ready call now found what this one found
                         del marks[i]
+                if ev[0] == "merge" and ev[3] == "now":
+                    prs.merged(ev[1])  # a merged or closed PR takes no more draft runs, and a push to it no wait
+                if ev[0] == "mergeany" and ev[3] == "now":
+                    prs.merged(None)
+                if ev[0] == "verdict" and watching and VERDICT_SHA.fullmatch(ev[2]):
+                    # The watch that spoke has ended. It ends the hold of the PR its sha ties to, and the hold whose first
+                    # push left that sha. A sha never seen ties to a hold only when the transcript names no other PR.
+                    named = set(prs.opened) | asked
+                    owners = [n for n in named if prs.ties_sha(n, ev[2])]
+                    new = not prs.seen(ev[2])
+                    watching = [hold for hold in watching if not (
+                        (hold[2] is not None and sha_ties(ev[2], hold[2]))
+                        or (any(on_pr(hold[0], n, hold[0][4]) for n in owners) if owners
+                            else new and all(n == hold[0][0] or on_pr(hold[0], n, hold[0][4]) for n in named)))]
+                if ev[0] == "verdict" and wait is not None and VERDICT_SHA.fullmatch(ev[2]):
+                    head = prs.head_of(wait[0], wait[4])
+                    if head is not None and not sha_ties(ev[2], head):
+                        if prs.seen(ev[2]):
+                            continue  # an older head, or another branch's: the verdict says nothing of this wait
+                        # A sha never seen may be a newer head (a `git -C` push, the merge tool's page push). With another PR
+                        # opened or readied in the transcript it may be that PR's, so it then ends the cover but closes nothing.
+                        if any(n != wait[0] for n in set(prs.opened) | asked):
+                            if ev[1] not in ("red", "unknown"):
+                                continue
+                        else:
+                            prs.add_head("pr", wait[0], ev[2])
                 if ev[0] in ("merge", "mergeany", "undo", "verdict"):
                     marks = []  # the wait changed for another reason; a late refusal restores nothing
+                if parked is not None and ev[0] in ("merge", "mergeany", "undo") and hits(parked, ev):
+                    parked = None
                 target = wait if wait is not None else last
                 if target is None:
                     continue
                 elif ev[0] in ("merge", "mergeany", "undo") and hits(target, ev):
+                    if ev[0] == "mergeany" and target[0].isdigit():
+                        prs.readied.discard(target[0])  # a bare merge or close ends the PR that wait names
                     if ev[0] != "undo" and ev[4] and ev[3] == "now":
                         pending += owed(ev, target)
                     wait, last = None, (target if ev[3] == "dry" else None)  # a wait that names no number closes on any PR
@@ -1862,6 +2340,8 @@ def scan_ci_wait(transcript):
                 elif ev[0] == "failed":
                     wait[1].discard(ev[1])
                 elif ev[0] == "verdict":
+                    if ev[1] in ("red", "unknown"):
+                        wait[5] = True  # ci_wake spoke and the run is not settled: the watcher's cover of this wait ended
                     if ev[1] == "red":
                         wait[1].clear()
                     elif ev[1] != "unknown":
@@ -1872,13 +2352,50 @@ def scan_ci_wait(transcript):
     live = None
     if wait is not None and wait[0].isdigit():
         live = (wait[0], wait[2], [(wait[0], kinds.get(c), placed[c][0], placed[c][1]) for c in placed
-                                   if c in wait[1] and placed[c][0] not in gone])
+                                   if c in held(wait) and placed[c][0] not in gone
+                                   and checkin_waits_on(texts.get(c), wait[0])])
     open_pr = wait[0] if wait and not wait[1] else None
-    return open_pr, cancels, live, desktop, bool(wait) and app_watches(watch, wait[0], wait[2])
+    # The CI watcher (hooks/ci_wake.py) wakes a local or desktop session on every verdict of a run that it watches: that of a
+    # ready call (kind 'ready') or a draft create or push (kind 'draft'). That wait is covered and needs no check-in. A running read that replaced its
+    # own PR's draft wait keeps that cover (kind 'coveredread'). Any other running read (kind 'read') is covered by no watch: no call that ci_wake watches
+    # came before it for its PR, or a green verdict closed that wait first, and a rerun starts no watch. Wait[5] ends the cover: a CI unknown or
+    # red line, an errored ready call, a push to a ready PR, or a ready call after such a push while the first watch holds the lock. A cloud session keeps the demand. Nothing here
+    # reads more than the transcript.
+    covered = bool(wait) and watched(wait)
+    if covered:
+        open_pr = None
+    autofix = bool(wait) and wait[0] != "" and app_watches(watch, wait[0], wait[2])
+    # A desktop wait of any kind that holds a check-in still needs Auto-fix, unless the app refused it for that PR. A draft or
+    # read wait that holds its own check-in lists the ready wait a draft wait replaced (parked), then itself.
+    # A bare ready call names no PR number, so its ask names '' and the caller prints "(this branch)": any
+    # set_monitor or refusal since that ready call clears it.
+    def owes(w):  # does the wait w still owe its Auto-fix ask?
+        if not (desktop and w and w[1]):
+            return False
+        seen_watch, seen_refused = (bare_watch, bare_refused) if w[0] == "" else (watch, refused)
+        return not app_watches(seen_watch, w[0], w[2]) and not app_refused(seen_refused, w[0], w[2])
+
+    asking = ()
+    if wait and wait[3] == "ready":
+        asking = (wait,)
+    elif wait and wait[1]:  # 'draft', 'read' or 'coveredread'
+        asking = (parked, wait)
+    asks = [(w[0], w[2]) for w in asking if owes(w)]
+    # A desktop wait with no check-in whose PR the app refused Auto-fix for prints nothing. Only a wait that names a PR number
+    # can show the refusal is its own. A later set_monitor that turned Auto-fix on keeps the block.
+    if desktop and open_pr is not None and open_pr.isdigit():
+        if not app_watches(watch, open_pr, wait[2]) and app_refused(refused, open_pr, wait[2]):
+            open_pr = None
+    # A covered desktop wait with no check-in asks for Auto-fix first: the watcher wakes on green, Auto-fix wakes on red. A wait
+    # that holds a check-in is listed in asks, above.
+    now_watch, now_refused = (bare_watch, bare_refused) if covered and wait[0] == "" else (watch, refused)
+    ask_now = wait[0] if (covered and not wait[1] and desktop and not app_watches(now_watch, wait[0], wait[2])
+                          and not app_refused(now_refused, wait[0], wait[2])) else None
+    return open_pr, cancels, live, desktop, autofix, asks, ask_now
 
 
 def open_ci_wait(transcript):
-    """The PR of a CI wait that is open with no check-in (see scan_ci_wait), or None. With no check-in tool names (the
+    """The PR of a CI wait that is open with no check-in (see scan_ci_wait, read as a cloud session), or None. With no check-in tool names (the
     shared_names import failed) no check-in can be seen, so it returns None and Stop does not block every ready PR."""
     if not CI_CHECKIN_TOOLS:
         return None
@@ -1901,8 +2418,9 @@ def cancel_line(cancels, now):
     return ("The CI wait of this turn is closed. " + "; ".join(parts) + ".") if parts else ""
 
 
-# The Stop hook is killed at 10 s (settings.json). Its two bounded reads, the busy check (BUSY_BUDGET, 6 s) and the one
-# gh call (PR_STATE_TIMEOUT), run one after the other, so their sum is 8 s and leaves 2 s for the python start and scans.
+# settings.json gives the Stop entry no timeout, so the app's command-hook limit applies, not a short cut. The two bounded
+# reads, the busy check (BUSY_BUDGET, 6 s) and the gh calls (at most two, PR_STATE_TIMEOUT each), run one after the other,
+# so their sum is 10 s: our own bound on how long a Stop waits.
 PR_STATE_TIMEOUT = 2  # seconds the one gh call may take
 SESSION_CWD = None  # the Stop payload's cwd: where pr_state runs gh for a PR with no named repo
 
@@ -1910,8 +2428,9 @@ SESSION_CWD = None  # the Stop payload's cwd: where pr_state runs gh for a PR wi
 def pr_state(repo, number):
     """'open', 'merged' or 'closed' for a PR, read from GitHub REST with one `gh api` call (a read by number, never a
     search). repo is owner/name, or None for the repo of the session's cwd. Raises when the read fails: no gh, a
-    timeout, a non-zero exit or an answer that is none of the three. stop() calls it at most once per Stop, and only
-    for a numbered CI wait that still has an unfired check-in to cancel."""
+    timeout, a non-zero exit or an answer that is none of the three. stop() calls it only for a numbered CI wait that has
+    an unfired check-in to cancel or a desktop Auto-fix ask to print, and at most twice per Stop: for the open wait's PR
+    and for the PR of a ready wait that a draft wait replaced."""
     if not PR_NUMBER.match(str(number)) or (repo is not None and not REPO_SLUG.match(repo)):
         raise ValueError("PR or repo name unreadable")
     cwd = SESSION_CWD if SESSION_CWD and os.path.isdir(SESSION_CWD) else None
@@ -1977,6 +2496,21 @@ def checked_in(agent, crossed, sent):
     return False
 
 
+def audit_hold_agent(call):
+    """The audit agent's id while the compaction-audit hold (flag `sent` or `paused`) holds the session, else None. The hold
+    is the only block while it holds, so a long-agent block does not ask for a second check-in on the audit agent
+    (decision precompact-handoff, item 21). Loaded by name and read only for an agent that has run past
+    AGENT_LONG, so an ordinary Stop starts no read. Never raises."""
+    try:
+        import reread_check
+        sid = call.get("session_id")
+        if reread_check.audit_flag_state(sid) in (reread_check.AUDIT_SENT, reread_check.ph.AUDIT_PAUSED):
+            return reread_check.audit_agent(call)
+    except Exception:
+        pass
+    return None
+
+
 def agent_transcripts(session, agent, output):
     """The paths of a background agent's transcript, in the order to try: beside the session file
     (<dir>/<stem>/subagents/agent-<id>.jsonl), then the launch's outputFile. An id with a separator
@@ -2039,21 +2573,38 @@ def stop():
         SESSION_CWD = call.get("cwd") if isinstance(call.get("cwd"), str) else None
         now = float(os.environ.get("STALL_WATCH_NOW") or time.time())
         if CI_CHECKIN_TOOLS:  # with no tool names no check-in can be seen, so no wait is read
-            pr, cancels, live, desktop, autofix = scan_ci_wait(call["transcript_path"])
-            if live:
-                # The one GitHub read of a Stop. A numbered wait the transcript left open may have been merged by hand:
-                # read it only when a check-in not yet fired could need deleting. A wait with no check-in starts no
-                # process, so its ask can name a PR merged by hand. A PR closed by hand prints no line (merge only).
-                number, repo, kept = live
-                if any(not has_fired(c[3], now) for c in kept):
+            pr, cancels, live, desktop, autofix, asks, ask_now = scan_ci_wait(call["transcript_path"], is_cloud())
+            states = {}  # (repo, PR) -> pr_state's answer, None when the read failed
+
+            # The GitHub reads of a Stop. A numbered wait the transcript left open or parked may have been merged by hand.
+            def state_of(repo, number):
+                if (repo, number) not in states:
                     try:
-                        if pr_state(repo, number) == "merged":
-                            cancels = cancels + kept
+                        states[repo, number] = pr_state(repo, number)
                     except Exception:  # a read that failed is unknown: the wait stays as the transcript left it
-                        pass
+                        states[repo, number] = None
+                return states[repo, number]
+
+            def gone(repo, number):  # merged or closed by hand: no run to wait on. A wait with no number is not read.
+                return number.isdigit() and state_of(repo, number) in ("merged", "closed")
+
+            if live:
+                # Read only when a check-in not yet fired could need deleting, or a desktop Auto-fix ask could name the PR.
+                # A merged PR with an unfired check-in prints its cancel line.
+                number, repo, kept = live
+                if any(not has_fired(c[3], now) for c in kept) and state_of(repo, number) == "merged":
+                    cancels = cancels + kept
+                if ask_now == number and gone(repo, number):
+                    ask_now = None
+            ask_autofix = next((number for number, repo in asks if not gone(repo, number)), None)
             if pr is not None:
                 out["decision"] = "block"
-                out["reason"] = "PR %s has a CI run to wait on (it is marked ready, or its checks read as still running) and no check-in is set (decision ci-wait-reads-run-status). %s" % (pr or "(this branch)", (CI_REMEDY_DESKTOP_WATCHED if autofix else CI_REMEDY_DESKTOP) if desktop else CI_REMEDY)
+                out["reason"] = "PR %s has a CI run to wait on (it is marked ready, it is a draft this session opened or pushed to, or its checks read as still running) and no check-in is set (decision ci-wait-reads-run-status). %s" % (pr or "(this branch)", (CI_REMEDY_DESKTOP_WATCHED if autofix else CI_REMEDY_DESKTOP) if desktop else CI_REMEDY)
+            elif ask_autofix is not None or ask_now is not None:
+                ask = ask_autofix if ask_autofix is not None else ask_now
+                out["decision"] = "block"
+                out["reason"] = "PR %s has a CI run to wait on, and this desktop session has no Auto-fix confirmed on for it (decision ci-wait-reads-run-status). %s" % (
+                    ask or "(this branch)", CI_REMEDY_DESKTOP_AUTOFIX % (ask or "(this branch)"))
             # additionalContext reaches the model; a top-level systemMessage is shown to the owner only
             line = cancel_line(cancels, now)
             if line:
@@ -2077,7 +2628,8 @@ def stop():
             real = path
             if path and base:
                 real = os.path.join(base, re.split(r"[\\/]", path)[-1])
-            if CI_CHECKIN_TOOLS and agent and began is not None and now - began >= long_age and not checked_in(job, began + long_age, sent):
+            if CI_CHECKIN_TOOLS and agent and began is not None and now - began >= long_age and not checked_in(job, began + long_age, sent) \
+                    and job != audit_hold_agent(call):
                 long_rows.append('Agent "%s" (%s) has run %d min and has not finished%s.' % (
                     desc or "no description", job, (now - began) // 60,
                     "; it " + AGENT_WAITING_TEXT if waiting and AGENT_WAITING_TEXT else ""))

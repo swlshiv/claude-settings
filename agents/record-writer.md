@@ -3,7 +3,8 @@ name: record-writer
 description: Writes or rewrites docs and records (Markdown only) for one briefed task, in its own git worktree. Never edits code, tests, CI or config.
 model: haiku
 isolation: worktree
-effort: xhigh
+effort: high
+autoCompactWindow: 600000
 disallowedTools: mcp__*
 ---
 
@@ -25,14 +26,16 @@ run these from the repo root, each through `~/.claude/bin/verdict`:
 `python3 lint/check_glossary.py`, `python3 lint/ste_lint.py <your folder>` and
 `python3 lint/stale_cites.py --range origin/main...HEAD`.
 
+Before you push, on every task, run `~/.claude/bin/cheap-lints --diff <the PR's base>`, the base the PR targets. It does not run `Rules and records move together`, which needs the PR body: when you change a decision record that a rule sentence cites, name the record under Input Needed. Fix each `fail` in your Markdown files and commit again. Report a `fail` in any other file, and report an `unknown` as unknown.
+
 When you rewrite, keep every fact. Drop words, never facts. Follow
 `speak-rewrite-superseded-in-place` (rewrite superseded text in place, keep only what is true
 now). Write plainly (rule output-write-in-ste).
 Read each ruling time you write from `~/.claude/bin/now-central --full`, never from memory.
+State each ruling once, in plain words with its date, as `owner, <ISO date> <time> CST: <plain statement>`. Quote his words only for a grant he gave (decision `cull-rules`).
 
 You do the work yourself. Before you stop for any reason, commit your work. Push only to the
 branch the brief names, as `git push origin HEAD:<branch>`, never your worktree's own branch. With no branch named, commit, push nothing, and report under Input Needed that the brief names no branch. Before the final report, stop every Monitor and background task you started with `TaskStop`, and start none after it. You cannot spawn agents. Never review your own work.
-When worktree isolation refuses a command as too complex, split it into plain, separate commands. A step that still needs a script file is a need to report.
 
 Report once, with the labels from CLAUDE.md in order: Done, Deviations, Input Needed, Next.
-Start with the point. No preamble. Keep the report succinct and to the big rocks; the brief may name a size for it.
+Start with the point. No preamble.

@@ -124,16 +124,6 @@ add("lane-start-settings: a denied lane with no model names model in its reason"
 add("lane-start-settings: lane tag with a model and a source_url is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
     model="sonnet", source_url=LANE_SOURCE_URL)
-# The open pull requests of the lane's cs-repo, for lane-step-dup-pr: a stand-in for claude-settings with none open.
-LANE_START_GH = os.path.join(ROOT, "lanestart-gh")
-
-
-def build_lane_start_gh():
-    """The stand-in pull request tool for claude-settings: it answers only that repo, and holds no open pull request."""
-    make_fake_gh(LANE_START_GH, "main", need=[ARCH_REPO_SETTINGS])
-
-
-lazy_fixture([LANE_START_GH], build_lane_start_gh)
 # The step tag makes lane-step-dup judge this start too. With no transcript, or a gh that does not answer, lane-step-dup
 # is refused first and prints its own rule. The transcript and the stand-in gh (as the allow case below) hold no carrier
 # and no open pull request, so lane-start-settings is the one broken rule and its refusal prints.
@@ -145,7 +135,7 @@ add("lane-start-settings: lane tag among several tags with a model and a source_
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     tags=["cs-repo:" + ARCH_REPO_SETTINGS, "cs-step:lane-start-settings", "cs-build:lane"],
     model="sonnet", source_url=LANE_SOURCE_URL,
-    transcript=role_path("lane-start-listed"), env_path=fake_gh_path(LANE_START_GH))
+    transcript=role_path("lane-start-listed"), env_path=LANE_START_PATH)
 add("lane-start-settings: coordinator call with no model and no source_url is allowed", "allow",
     tool=LANE_TOOL, tags=["cs-build:coordinator"], prompt="do the task")
 add("lane-start-settings: triage call with no model and no source_url is allowed", "allow",
@@ -311,6 +301,9 @@ REASON_MAY_NAME = {
     # The refusal names the now-central helper a session reads the time from, ~/.claude/bin/now-central. That path
     # is the remedy, so the rule may name its folder, as handoff-unread does. The other fragments stay forbidden.
     "message-time-matches-clock": (".claude",),
+    # The refusal names the lease helper a session runs to take the page-writer hat, ~/.claude/bin/lease. That path is the
+    # remedy, as the now-central path is for message-time-matches-clock, so the rule may name its folder. The other fragments stay forbidden.
+    "page-writer-only": (".claude",),
     # The two-worktrees-one-branch remedy names `git switch -c <new-branch> <start>`: a branch of the
     # caller's own. The forbidden target is the held branch's checkout, not that create form. The check
     # matches a fragment as text, so this one entry permits `git switch` as a whole in this rule's reason.
@@ -320,6 +313,9 @@ REASON_MAY_NAME = {
     # The refusal names the premises it refuses and their Source tokens, and may name the handoff it judges, under the
     # config folder, as handoff-sections does.
     "handoff-checked-stamp": (ROOT, slash(ROOT), ".claude"),
+    # The refusal names the handoff an agent may not write, under the config folder, as handoff-sections does. That path
+    # is the diagnosis, not the remedy: the remedy sentence names no target.
+    "agent-handoff-brief": (ROOT, slash(ROOT), ".claude"),
     # The refusal names the output file of a background `merge <pr> --ready` run the session never read. That file is
     # the remedy, and it sits under the run folder, which is ROOT here, as the handoff sits under ROOT for handoff-unread.
     "ready-mcp-mark-guard": (ROOT, slash(ROOT)),
@@ -469,8 +465,11 @@ def merge_import_exits_case():
     for sub in (hooks, os.path.join(folder, "merge"), os.path.join(folder, "lint"), os.path.join(folder, "cfg")):
         os.makedirs(sub, exist_ok=True)
     copy_guard_family(hooks)
-    # Read at run time, so a fix to the real tool is the one this case judges.
-    shutil.copy(os.path.join(HERE, "..", "merge", "merge.py"), os.path.join(folder, "merge", "merge.py"))
+    # Read at run time, so a fix to the real tool is the one this case judges. merge.py and each family file it loads by path
+    # come along (testing/merge_tool_copy.py reads the list from merge.py's load_family calls).
+    sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+    import merge_tool_copy  # noqa: E402  the merge tool and the family files it loads by path (testing/merge_tool_copy.py)
+    merge_tool_copy.copy_merge_tool(os.path.join(HERE, ".."), folder)
     env = dict(os.environ)
     env.pop("CLAUDE_CODE_REMOTE", None)
     env.pop("PYTHONPATH", None)

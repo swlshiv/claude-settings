@@ -49,6 +49,34 @@ def wait_gone(pid, cap):
     return True
 
 
+POSIX_SIGNAL_SKIP = "the case sends SIGTERM and probes it in the child, and alive and wait_gone are POSIX only"
+
+
+def term_probe_src(marker, label):
+    """Source for a child's TERM handler: when TERM reaches it, the handler appends `label` to the marker file. A stop that sends TERM
+    leaves a line there; a stop that sends none leaves the file absent. POSIX only: a caller skips it on Windows."""
+    return ("def on_term(*_):\n"
+            "    with open(%r, 'a') as h: h.write(%r)\n"
+            "signal.signal(signal.SIGTERM, on_term)\n") % (marker, label + "\n")
+
+
+def tree_src(marker, pidfile, writes=None):
+    """Source for a child that starts a grandchild, both with a TERM probe into `marker`, writes "<child pid> <grandchild pid>" to
+    `pidfile`, and sleeps 25 s. A caller that ends the tree must leave `marker` absent and both pids gone. With `writes` (a path), the
+    grandchild appends a line to it every 10 ms instead of sleeping, so a caller can count the writes a stop lets through."""
+    if writes is None:
+        tail = "time.sleep(25)\n"
+    else:
+        tail = ("while True:\n"
+                "    with open(%r, 'a') as h: h.write('w\\n')\n"
+                "    time.sleep(0.01)\n") % writes
+    grand = "import os, signal, time\n" + term_probe_src(marker, "grand") + tail
+    return ("import os, signal, subprocess, sys, time\n" + term_probe_src(marker, "child") +
+            "grand = subprocess.Popen([sys.executable, '-c', %r])\n" % grand +
+            "with open(%r, 'w') as h: h.write('%%d %%d' %% (os.getpid(), grand.pid))\n" % pidfile +
+            "time.sleep(25)\n")
+
+
 def wait_for(path, cap, proc=None):
     """True once `path` exists. False at `cap` seconds, or when `proc` ends first. A poll on the marker, never a fixed sleep."""
     end = time.monotonic() + cap

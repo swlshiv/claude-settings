@@ -1,0 +1,1 @@
+- post-compact-cost-two-flags: The Cost column of the `--post-compact` row in decision precompact-handoff says two flag files are written. Normally three are: the re-read flag, the audit flag and the plans flag. The audit flag is skipped only while paused. Seen: 2026-12-13 x1

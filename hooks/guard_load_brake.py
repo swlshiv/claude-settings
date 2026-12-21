@@ -33,7 +33,7 @@ from shared_names import LANE_TAG
 # explicit background Agent or Task call. An Agent or Task call passes at busy only when it leaves
 # run_in_background out or sets it false. (In the desktop harness a left-out call still runs in the background
 # and the field is not offered, so busy does not slow an Agent call there.) Full (memory over its Full point, row memory-full, disk free
-# under the smaller of 5% of the disk and 5 GB) refuses every start call. A reading that cannot be read counts as normal. Only an
+# under the smaller of 15% of the disk and 5 GB) refuses every start call. A reading that cannot be read counts as normal. Only an
 # agent's shell or file write also reads load (RUNNING_AGENT_TOOLS, below). A cloud session (CLAUDE_CODE_REMOTE
 # "true") brakes a start call at a full disk (read once from "/") or at memory over its Full point, and skips busy and every
 # running-agent call (decision machine-load-brake, "Cloud sessions").
@@ -42,7 +42,20 @@ from shared_names import LANE_TAG
 START_TOOLS = SPAWN_TOOLS + ("Workflow", SESSION_TOOL)
 MEMORY_BUSY_ROW, MEMORY_FULL_ROW = "memory-busy", "memory-full"   # the rows of hooks/limits.json that hold the two memory points (owner, 16:41 CST Dec 10 2026)
 LOAD_BUSY_DISK_SHARE, LOAD_BUSY_DISK_GB = 10.0, 15.0   # busy: free under the smaller of the two
-LOAD_FULL_DISK_SHARE, LOAD_FULL_DISK_GB = 5.0, 5.0
+
+
+def _full_disk_line():
+    """(percent of the drive, GB) from the rows disk-full-share and disk-full-gb of hooks/limits.json, in one read, or the shipped
+    line when they cannot be read: an unread line never counts as absent."""
+    try:
+        values = {row["id"]: row["value"] for row in limits.rows()}
+        return float(values["disk-full-share"]), float(values["disk-full-gb"])
+    except Exception:
+        return 15.0, 5.0
+
+
+# full: free under the smaller of the two; also the floor a running job stops at (owner, 19:34 CST Dec 13 2026).
+LOAD_FULL_DISK_SHARE, LOAD_FULL_DISK_GB = _full_disk_line()
 GIB = 2 ** 30
 LOAD_CITE = "(decision machine-load-brake, a busy or full machine starts no new lane or agent)"
 LOAD_LANE_CITE = "(decision machine-load-brake, a full machine stops a running agent at its next shell or file write)"
@@ -74,7 +87,7 @@ LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is f
 CPU_LIMIT_BASE = "load-per-cpu"
 CPU_FULL_LIMIT_BASE = "load-per-cpu-full"
 CPU_DEFAULT_ACTION = "wait"
-CPU_ACTIONS = {"agent": "refuse", "heavy-shell": "refuse", "combine": "merge alone", "session-start": "none"}
+CPU_ACTIONS = {"agent": "refuse", "heavy-shell": "refuse", "combine": "merge alone", "session-start": "none", "ready-rows": "ci"}
 CPU_NO_ACTION = "none"
 CPU_PUSH_OFFER = "Push and let GitHub CI run it, or wait."   # the line a wait or a refusal on the CPU gives for a run the web CI can do (owner, 17:05 CST Dec 10 2026)
 CPU_TURBO_OFFER = "To raise the limit, type `brake turbo 8h`."
@@ -427,12 +440,12 @@ def _read_disk(path=None):
 
 
 # THE DISK READ (owner, 22:58 CST Dec 6 2026, "oh it shudda been the same that's the whole point of living them in one ocnce[t"). The one home of
-# the drives a call writes to and of the full floor. A drive is read by `read_drive`, the floor is `load_full` (min(5% of the drive, 5 GB)), and
+# the drives a call writes to and of the full floor. A drive is read by `read_drive`, the floor is `load_full` (min(15% of the drive, 5 GB)), and
 # `disk_floor` is the whole read: the drives, the floor, one safe sweep before it says full. The guard's start calls and its agent and lane
 # brakes read the home drive through `read_load`; the lane lint, the ready checks, cheap-lints (all through merge.refuse_full_disk) and the
-# compile queue read through `disk_floor`. No caller holds a second copy of the floor or of the drive list.
+# compile queue read through `disk_floor`, and so does the running-job stop (hooks/_nowindow.py DiskWatch). No caller holds a second copy of the floor or of the drive list.
 DISK_DRIVES = ("home", "temp")   # the home folder's drive, and the temp folder's drive (where the lint tree and logs land)
-DiskFloor = collections.namedtuple("DiskFloor", "full unknown freed swept")
+DiskFloor = collections.namedtuple("DiskFloor", "full unknown freed swept reads", defaults=((),))
 
 
 def read_drive(name="home", start=False):
@@ -444,14 +457,16 @@ def read_drive(name="home", start=False):
 
 
 def disk_floor(drives=DISK_DRIVES, sweep=None) -> DiskFloor:
-    """The one read of the disk floor. -> DiskFloor(full, unknown, freed, swept): `full` the drives under the floor as text (a drive both
+    """The one read of the disk floor. -> DiskFloor(full, unknown, freed, swept, reads): `full` the drives under the floor as text (a drive both
     folders sit on is named once; [] when none is), `unknown` true when a drive could not be read (the others are still judged, and an
     unread drive counts as normal), `freed` the GiB the sweep freed on a drive that read full before it, and `swept` None when no sweep ran,
     else whether `sweep()` ran (a falsy return is a sweep that did not run or refused). A full drive runs `sweep` once, when one is passed,
-    reads the drives again, and names only the drives still under the floor. Memory and the CPU are never read here."""
+    reads the drives again, and names only the drives still under the floor. `reads` is (name, free, total, under the floor) for each drive
+    of the last read that could be read. Memory and the CPU are never read here."""
     def read_all():
-        """-> (the full drives as text, a drive was unread, each drive's free GiB or None, the positions of the full drives in that list)."""
-        full, unknown, frees, full_at = [], False, [], []
+        """-> (the full drives as text, a drive was unread, each drive's free GiB or None, the positions of the full drives in that list,
+        the `reads` of DiskFloor)."""
+        full, unknown, frees, full_at, reads = [], False, [], [], []
         for at, name in enumerate(drives):
             try:
                 free, total = read_drive(name)
@@ -461,18 +476,19 @@ def disk_floor(drives=DISK_DRIVES, sweep=None) -> DiskFloor:
                 continue
             frees.append(free)
             named = load_full({"disk_free_gb": free, "disk_total_gb": total}, disk_only=True)
+            reads.append((name, free, total, bool(named)))
             if named:
                 full_at.append(at)
             full += [t for t in named if t not in full]
-        return full, unknown, frees, full_at
-    full, unknown, before, full_at = read_all()
+        return full, unknown, frees, full_at, tuple(reads)
+    full, unknown, before, full_at, reads = read_all()
     freed, swept = 0.0, None
     if full and sweep is not None:
         swept = bool(sweep())
-        full, unknown, after, _ = read_all()
+        full, unknown, after, _, reads = read_all()
         # Only a drive that read full before the sweep counts: the other drive's free space moves with other work, not with this sweep.
         freed = max([after[i] - before[i] for i in full_at if after[i] is not None and before[i] is not None] + [0.0])
-    return DiskFloor(full, unknown, freed, swept)
+    return DiskFloor(full, unknown, freed, swept, reads)
 
 
 def read_load() -> dict:
@@ -683,10 +699,10 @@ def load_full(reading, disk_only=False) -> list:
 # A HEAVY SHELL COMMAND AT THE CPU BUSY LIMIT (owner, 22:05 CST Dec 6 2026; decision machine-load-brake). A heavy shell command (the
 # foreground long list, read by cpu_heavy_hit: a test run, a build, an installer) is refused while the CPU is at or over the Busy
 # limit, whoever runs it and in the foreground or the background: the orchestrator, a lane or an agent. Recovery commands are
-# never refused (cpu_heavy_hit), so the load can always be brought down. `compile-queue run` waits for the CPU itself (by default up to 540 s, then it exits 1 and the
-# command never starts) and then runs the command, so it is the remedy. The load is read only for a heavy command: any other call reads nothing.
+# never refused (cpu_heavy_hit), so the load can always be brought down. `compile-queue run` waits for the CPU itself, with no time limit unless the caller passes `--wait` or sets `COMPILE_QUEUE_WAIT_S`, and then runs the
+# command, so it is the remedy. A foreground call ends at the tool's own limit, so the reason says to start the queued run in the background. The load is read only for a heavy command: any other call reads nothing.
 LOAD_CPU_SHELL_REASON = ("the CPU is busy (%s) and this command is heavy (%s). Push and let GitHub CI run it, or wait for the load to drop, then retry. Or run it through "
-                         "`compile-queue run -- <command>`, which waits for the CPU to fall (by default up to 540 s; past that it exits 1 and the command never starts) and then runs it. "
+                         "`compile-queue run -- <command>`, which waits for the CPU to fall for as long as it needs and then runs it; a foreground call ends at the tool's own limit, so a run that may wait long belongs in the background (run_in_background). "
                          "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
 
 

@@ -15,8 +15,10 @@ The gate also prints the range line, `range: <green daily head>..<this head> (<N
 $GITHUB_STEP_SUMMARY, where N counts the push runs created after the green daily; `range: unknown (no green daily)`
 when there is none.
 
-RUNS_JSON is the stand-in for the runs read: a JSON list of run records in the shape of the Actions runs API. The gate
-reads no jobs. GITHUB_RUN_ID is this run; its own record does not block.
+RUNS_JSON is the stand-in for the runs read: a JSON list of run records in the shape of the Actions runs API. The skip
+decision reads no jobs (NoJobsRead). GITHUB_RUN_ID is this run; its own record does not block.
+The second output, queue_proven (QueueProven), reads the merge group runs of this head and one run's jobs, through the
+push-skip reader (queue_run_proves). Its wiring into checks.yml is in QueueProvenWiring.
 The test never reaches the network.
 
     python3 lint/test_nightly_skip.py
@@ -40,9 +42,12 @@ import uuid
 from unittest import mock
 
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
+import test_windows_split as windows  # noqa: E402  the one home of checks.yml's job names and the shard lists
+from workflow_steps import job_block, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP = os.path.join(ROOT, ".github", "scripts", "nightly-skip.py")
+CHECKS = os.path.join(ROOT, ".github", "workflows", "checks.yml")
 RUN_FOLDER = _test_temp.run_folder()  # one run folder per test run; teardown removes it
 
 WORKFLOW = ".github/workflows/checks.yml"
@@ -57,7 +62,8 @@ BEFORE = "2026-11-08T12:00:00Z"  # a push run before OLDER
 SELF_RUN = 9000  # this run's id, the GITHUB_RUN_ID the gate is given
 PAGE = 100  # the runs page size the gate reads
 SKIP_MISSING = "nightly-skip.py is missing at .github/scripts/nightly-skip.py, so no gate decides the nightly skip"
-STRIPPED = ("RUNS_JSON", "GH_TOKEN", "REPO", "HEAD_SHA", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "GITHUB_RUN_ID")
+STRIPPED = ("RUNS_JSON", "GH_TOKEN", "REPO", "HEAD_SHA", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "GITHUB_RUN_ID",
+            "GITHUB_WORKSPACE", "WORKFLOW")  # the queue proof reads the suite list from GITHUB_WORKSPACE, or this repo when unset
 _ids = itertools.count(100)
 
 
@@ -71,8 +77,8 @@ def run(event, sha=HEAD, conclusion="success", created=NEWER, status="completed"
 
 
 def job(name, conclusion="success", status="completed"):
-    """One job of a run, in the shape of the jobs API."""
-    return {"name": name, "status": status, "conclusion": conclusion if status == "completed" else None}
+    """One job of a run, in the shape of the jobs API. `name` is the name the job's check row carries (windows.check_row_name maps a job id)."""
+    return {"name": windows.check_row_name(name), "status": status, "conclusion": conclusion if status == "completed" else None}
 
 
 def proven(sha=HEAD, created=LATE, id_=None):
@@ -135,15 +141,18 @@ def run_skip(runs=None, raw=None, head=HEAD, token=None, run_id=None, api_get=No
         rc, text = done.returncode, done.stdout + done.stderr
     else:
         rc, text = run_in_process(env, api_get)
-    skips = []
+    skips, queued = [], []
     if os.path.isfile(out):
         with open(out, encoding="utf-8") as f:
-            skips = [line.strip()[len("skip="):] for line in f if line.startswith("skip=")]
+            lines = [line.strip() for line in f]
+        skips = [line[len("skip="):] for line in lines if line.startswith("skip=")]
+        queued = [line[len("queue_proven="):] for line in lines if line.startswith("queue_proven=")]
     text_summary = ""
     if os.path.isfile(summary):
         with open(summary, encoding="utf-8") as f:
             text_summary = f.read()
-    return {"rc": rc, "value": skips[0] if len(skips) == 1 else None, "text": text, "summary": text_summary}
+    return {"rc": rc, "value": skips[0] if len(skips) == 1 else None, "queued": queued[0] if len(queued) == 1 else None,
+            "text": text, "summary": text_summary}
 
 
 def pushes_since(count):
@@ -157,17 +166,20 @@ def pushes_since(count):
     return out
 
 
-def live_run_skip(pages, errors=None, head=HEAD):
+def live_run_skip(pages, errors=None, head=HEAD, jobs=None):
     """Run the skip's live read once. `pages` maps an event to its pages, each a list of run records: page n of an event is served
-    for `page=n`, and a page past the list is empty. `errors` maps `runs` (every runs read) or an event name (`schedule`, `push`) to
-    an exception that read raises. A jobs request gets a push skip that proved the run; it is recorded like any other request, so
-    NoJobsRead can name it. -> (result, the URLs requested)."""
+    for `page=n`, and a page past the list is empty. `errors` maps `runs` (every runs read) or an event name (`schedule`, `push`,
+    `merge_group`) to an exception that read raises. `jobs` maps a run id to its jobs (the jobs API's list); a run it does not name
+    has no jobs. Without `jobs`, a jobs request gets a push skip that proved the run. Every request is recorded, so NoJobsRead can
+    name a jobs request. -> (result, the URLs requested)."""
     urls = []
     errors = errors or {}
 
     def api_get(url, token):
         urls.append(url)
         if "/jobs?" in url:
+            if jobs is not None:
+                return {"jobs": jobs.get(int(urllib.parse.urlparse(url).path.split("/")[-2]), [])}
             return {"jobs": [job("push-skip"), job("scope", "skipped")]}
         if "runs" in errors:
             raise errors["runs"]
@@ -424,7 +436,7 @@ class NightlySkipNarrowedPush(unittest.TestCase):
         jobs = {j["name"]: j["conclusion"] for j in push["jobs"]}
         self.assertNotEqual(push["head_sha"], OTHER, "the push did not move main past the green daily")
         self.assertEqual(jobs.get("push-skip"), "success", "the push was not proven by the push skip: %s" % jobs)
-        self.assertEqual(jobs.get("checks-windows-merge-3"), "skipped", "the push ran the Windows merge shard: %s" % jobs)
+        self.assertEqual(jobs.get(windows.check_row_name("checks-windows-merge-3")), "skipped", "the push ran the Windows merge shard: %s" % jobs)
         got = run_skip(runs=runs, head=HEAD)
         self.assertEqual(got["rc"], 0, "the gate exits %d: %s" % (got["rc"], got["text"][-300:]))
         self.assertEqual(got["value"], "false", "the daily skips after main moved past a push that left a Windows shard out: %s"
@@ -516,6 +528,169 @@ class NightlySkipJobWiring(unittest.TestCase):
                          "nightly-skip must run on every event: a skipped job it leaves behind skips scope's descendants")
 
 
+QUEUE_RUN = 555001  # a merge group run's id, far from the ids of the other cases
+QUEUE_BRANCH = "gh-readonly-queue/main/pr-7-%s" % HEAD[:7]  # the head branch a merge queue names its group with
+
+
+def step(name, conclusion="success"):
+    """One step of a job, in the shape of the jobs API: the steps list a job carries, which the strict reader judges."""
+    return {"name": name, "status": "completed", "conclusion": conclusion}
+
+
+def queue_jobs(changes=None):
+    """The jobs of a green merge queue run of checks.yml, as the jobs API lists them, each with its steps: every job the queue starts
+    passed with one step that ran, and the macOS jobs and the Windows shards 2 to 10, which a merge group never starts, are skipped with
+    no steps (the nightly-skip docstring names them). `changes` maps a job id to the conclusion it gets instead, or to a
+    (conclusion, steps) pair for a job whose steps the case sets. Each job is named by its check row (job() maps the id)."""
+    names = sorted(windows.all_jobs(open(CHECKS, encoding="utf-8").read()))
+    off = set(windows.MACOS_JOBS) | set(windows.PUSH_OFF_SHARDS)
+    rows = {}
+    for name in names:
+        conclusion = "skipped" if name in off else "success"
+        rows[name] = (conclusion, [] if conclusion == "skipped" else [step("Run", "success")])
+    for name, change in (changes or {}).items():
+        if isinstance(change, tuple):
+            rows[name] = change
+        else:
+            rows[name] = (change, [] if change == "skipped" else [step("Run", change)])
+    return [dict(job(name, conclusion), steps=steps) for name, (conclusion, steps) in rows.items()]
+
+
+class QueueProven(unittest.TestCase):
+    """The daily's second output, queue_proven (owner, 23:21 CST Dec 12, 2026): true only when a merge queue run of this head passed in
+    full. The live read asks for the merge group runs of this head and judges the newest with push-skip's queue_run_proves: the run
+    concluded success, every suite job succeeded, and no suite job was skipped. Every other run, a missing or failed read, and a
+    stand-in read write false. Each live case asks for the merge group runs first, so a value is never read off a daily that did not ask."""
+
+    def queued(self, queue_runs, jobs=None, errors=None):
+        """The daily's live read with `queue_runs` as the merge group runs of this head, and a green daily at this head. -> the
+        queue_proven value, the whole result, and the URLs requested."""
+        pages = {"schedule": [[run("schedule", created=OLDER)]], "merge_group": [queue_runs]}
+        got, urls = live_run_skip(pages, errors=errors, jobs=jobs)
+        self.assertEqual(got["rc"], 0, "the daily exits %d, so the nightly job fails on the gate: %s" % (got["rc"], got["text"][-300:]))
+        return got["queued"], got, urls
+
+    def assert_queue_read(self, urls):
+        self.assertIn(1, requested_pages(urls, "merge_group"),
+                      "the daily never asked for the merge group runs of this head, so the case proves nothing")
+
+    def test_a_green_queue_run_of_this_head_gives_queue_proven_true(self):
+        queued, got, urls = self.queued([run("merge_group", created=LATE, id_=QUEUE_RUN, branch=QUEUE_BRANCH)],
+                                        jobs={QUEUE_RUN: queue_jobs()})
+        self.assert_queue_read(urls)
+        self.assertEqual(queued, "true", "a merge queue run of this head that passed every job the queue starts gives queue_proven=true: %s"
+                         % got["text"][-300:])
+
+    def test_a_red_suite_job_in_the_queue_run_gives_queue_proven_false(self):
+        queued, got, urls = self.queued([run("merge_group", created=LATE, id_=QUEUE_RUN, branch=QUEUE_BRANCH)],
+                                        jobs={QUEUE_RUN: queue_jobs({"checks-rest": "failure"})})
+        self.assert_queue_read(urls)
+        self.assertEqual(queued, "false", "a suite job that failed in the queue run gives queue_proven=false: %s" % got["text"][-300:])
+
+    def test_a_suite_job_the_queue_run_skipped_gives_queue_proven_false(self):
+        queued, got, urls = self.queued([run("merge_group", created=LATE, id_=QUEUE_RUN, branch=QUEUE_BRANCH)],
+                                        jobs={QUEUE_RUN: queue_jobs({"checks-rest": "skipped"})})
+        self.assert_queue_read(urls)
+        self.assertEqual(queued, "false", "a suite job the queue run skipped gives queue_proven=false, since the daily skips on it: %s"
+                         % got["text"][-300:])
+
+    def test_a_scope_job_the_queue_run_skipped_gives_queue_proven_false(self):
+        queued, got, urls = self.queued([run("merge_group", created=LATE, id_=QUEUE_RUN, branch=QUEUE_BRANCH)],
+                                        jobs={QUEUE_RUN: queue_jobs({"scope": "skipped"})})
+        self.assert_queue_read(urls)
+        self.assertEqual(queued, "false", "a queue run whose scope job did not succeed gives queue_proven=false: %s" % got["text"][-300:])
+
+    # Named failure: a suite job ends success with every step skipped, so it ran nothing, and the queue run would prove the daily a skip
+    # that no step of the job tested.
+    def test_a_suite_job_whose_every_step_skipped_gives_queue_proven_false(self):
+        queued, got, urls = self.queued([run("merge_group", created=LATE, id_=QUEUE_RUN, branch=QUEUE_BRANCH)],
+                                        jobs={QUEUE_RUN: queue_jobs({"checks-rest": ("success", [step("Run", "skipped")])})})
+        self.assert_queue_read(urls)
+        self.assertEqual(queued, "false", "a suite job that ended success with every step skipped ran nothing, so queue_proven=false: %s"
+                         % got["text"][-300:])
+
+    # Control, green on the old reader: the queue never runs mutation-report's steps (mutation_report is false on a merge group), so a
+    # success there with every step skipped is the queue's own shape, and the queue run still proves the daily.
+    def test_mutation_report_with_every_step_skipped_keeps_queue_proven_true(self):
+        queued, got, urls = self.queued([run("merge_group", created=LATE, id_=QUEUE_RUN, branch=QUEUE_BRANCH)],
+                                        jobs={QUEUE_RUN: queue_jobs({"mutation-report": ("success", [step("Run", "skipped")])})})
+        self.assert_queue_read(urls)
+        self.assertEqual(queued, "true", "mutation-report ran no step on the queue, which it never does, so queue_proven=true: %s"
+                         % got["text"][-300:])
+
+    # Named failure: a judged job whose steps list is missing or null shows no step of it ran, so the daily cannot skip on the run. The
+    # shape of a job's steps is not a proof in itself: no list, or a null one, is no step that ran.
+    def test_a_judged_job_with_no_steps_list_gives_queue_proven_false(self):
+        words = {"missing": "no steps list", "null": "a null steps list"}
+        for shape in ("missing", "null"):
+            with self.subTest(steps=shape):
+                rows = queue_jobs()
+                for row in rows:
+                    if row["name"] == windows.check_row_name("checks-rest"):
+                        if shape == "missing":
+                            del row["steps"]
+                        else:
+                            row["steps"] = None
+                queued, got, urls = self.queued([run("merge_group", created=LATE, id_=QUEUE_RUN, branch=QUEUE_BRANCH)], jobs={QUEUE_RUN: rows})
+                self.assert_queue_read(urls)
+                self.assertEqual(queued, "false", "checks-rest is judged by the daily with %s, so no step of it is proven to have run: "
+                                 "queue_proven=false: %s" % (words[shape], got["text"][-300:]))
+
+    # Control, green: a lint job the daily does not judge may end success on the runner's steps alone, and mutation-report may skip its steps.
+    # A queue run with both, the real shape, still proves the daily.
+    def test_a_lint_job_on_the_runner_steps_alone_with_mutation_report_skipped_keeps_queue_proven_true(self):
+        rows = queue_jobs({"checks-debt-retire": ("success", [step("Set up job"), step("Complete job")]),
+                           "mutation-report": ("success", [step("Run", "skipped")])})
+        queued, got, urls = self.queued([run("merge_group", created=LATE, id_=QUEUE_RUN, branch=QUEUE_BRANCH)], jobs={QUEUE_RUN: rows})
+        self.assert_queue_read(urls)
+        self.assertEqual(queued, "true", "checks-debt-retire is a lint job the daily does not judge, and mutation-report never runs its steps "
+                         "on a queue, so queue_proven=true: %s" % got["text"][-300:])
+
+    def test_a_cancelled_queue_run_gives_queue_proven_false(self):
+        queued, got, urls = self.queued([run("merge_group", created=LATE, id_=QUEUE_RUN, conclusion="cancelled", branch=QUEUE_BRANCH)],
+                                        jobs={QUEUE_RUN: queue_jobs()})
+        self.assert_queue_read(urls)
+        self.assertEqual(queued, "false", "a cancelled merge queue run proves nothing, so queue_proven=false: %s" % got["text"][-300:])
+
+    def test_no_queue_run_of_this_head_gives_queue_proven_false(self):
+        queued, got, urls = self.queued([])
+        self.assert_queue_read(urls)
+        self.assertEqual(queued, "false", "a head with no merge queue run gives queue_proven=false, so the daily runs everything: %s"
+                         % got["text"][-300:])
+
+    def test_a_read_error_on_the_queue_runs_gives_queue_proven_false(self):
+        queued, got, urls = self.queued([], errors={"merge_group": urllib.error.URLError("the merge group read failed")})
+        self.assert_queue_read(urls)
+        self.assertEqual(queued, "false", "a read error on the merge group runs gives queue_proven=false, not a crash: %s" % got["text"][-300:])
+
+    def test_a_stand_in_read_gives_queue_proven_false_and_names_the_stand_in(self):
+        got = run_skip(runs=[run("schedule", created=OLDER)])
+        self.assertEqual(got["rc"], 0, "the gate exits %d on a stand-in read: %s" % (got["rc"], got["text"][-300:]))
+        self.assertIn("stand-in", got["text"], "the stand-in read's queue_proven reason does not name the stand-in: %s" % got["text"][-300:])
+        self.assertEqual(got["queued"], "false", "a stand-in read holds no merge queue run, so queue_proven=false: %s" % got["text"][-300:])
+
+
+class QueueProvenWiring(unittest.TestCase):
+    """The daily's queue_proven reaches the scope step, which turns the fast-PR flag off on it (ci-scope.sh reads QUEUE_PROVEN). Read
+    from checks.yml by the one step parser (lint/workflow_steps.py)."""
+
+    def checks_text(self):
+        return open(CHECKS, encoding="utf-8").read()
+
+    def test_the_scope_step_takes_the_daily_queue_proof_as_queue_proven(self):
+        text = self.checks_text()
+        scope = [step for step in step_blocks(job_block(text, "scope")) if step_key(step, "id") == "scope"]
+        self.assertEqual(len(scope), 1, "checks.yml has no scope step with id scope, so the queue proof reaches no scope step")
+        self.assertEqual(step_env(scope[0]).get("QUEUE_PROVEN"), "${{ needs.nightly-skip.outputs.queue_proven }}",
+                         "the scope step does not take the daily's queue_proven output as QUEUE_PROVEN, so the daily never skips on a queue run")
+
+    def test_the_daily_job_exposes_queue_proven_from_its_decide_step(self):
+        text = self.checks_text()
+        outputs = windows.job_outputs_of(text, "nightly-skip")
+        self.assertEqual(outputs.get("queue_proven"), "${{ steps.decide.outputs.queue_proven }}",
+                         "the nightly-skip job does not expose queue_proven, so scope reads an empty QUEUE_PROVEN: %r" % outputs)
+
+
 class NightlySkipReadErrors(unittest.TestCase):
     """A read error on the live path is unknown, never a crash. The gate's contract (its docstring): it exits 0 on every path,
     writes skip=false and says unknown. The stand-in raises what a read can raise and urllib does not wrap:
@@ -602,9 +777,9 @@ def jobs_route_lines(tree):
 
 
 class NoJobsRead(unittest.TestCase):
-    """The gate reads no jobs and holds no copy of the push-skip proof: the skip decision needs neither. Each decision path runs on the
-    live read, with its push run served as the runs API serves it: no jobs key. The fake records every request, so a jobs request is
-    named."""
+    """The skip decision reads no jobs and holds no copy of the push-skip proof: it needs neither. Each decision path runs on the live
+    read, with its push run served as the runs API serves it: no jobs key. The fake records every request, so a jobs request is named.
+    The second output, queue_proven, is not a decision path: it reads one merge group run's jobs (QueueProven)."""
 
     def assert_reason(self, got, reason):
         self.assertEqual(got["rc"], 0, "the gate exits %d: %s" % (got["rc"], got["text"][-300:]))

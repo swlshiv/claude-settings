@@ -16,8 +16,8 @@ import guard_core
 from guard_core import HOOKS_HOME as _HERE
 from guard_mask_script import mask_script
 from shared_names import (
-    CREATE_SESSION_TOOL, LANE_EFFORT, LANE_TITLE_EXAMPLE_OPENING, LANE_TITLE_FORM, LANE_TITLE_OPENING, REPO_TAG,
-    grant_line_holds_words, is_lane_create_session, lane_tags, repo_tag_names,
+    CREATE_SESSION_TOOL, LANE_EFFORT, LANE_SOURCE_HOST, LANE_TITLE_EXAMPLE_OPENING, LANE_TITLE_FORM, LANE_TITLE_OPENING, REPO_TAG,
+    grant_line_holds_words, is_lane_create_session, lane_source_repo, lane_tags, repo_tag_names,
 )
 
 
@@ -124,10 +124,11 @@ LANE_EFFORT_REASON = (
     "effort field, and put the Grant line first in the prompt (decision agent-model-cap)." % LANE_EFFORT
 )
 # A template: %s is the tag the call must carry, `cs-repo:` plus the checkout's repo, or `cs-repo:<owner>/<name>`
-# when no repo reads.
+# when no repo reads. A start with no tags is judged by its source_url instead (lane_repo_tag_hit).
 LANE_REPO_TAG_REASON = (
     "A lane carries the full `cs-repo` tag of the checkout that starts it. Add `%s` to the lane's "  # glossary-ok: session-tiers is the decision's file name, and Tier tags its heading
-    "tags. A roll-out lane carries this repo's tag beside its target's (decision session-tiers, Tier tags)."
+    "tags. A roll-out lane carries this repo's tag beside its target's (decision session-tiers, Tier tags). "
+    "A lane start with no tags carries that repo in its `source_url` instead: `" + LANE_SOURCE_HOST + "<owner>/<name>` of the checkout that starts it."
 )
 # A lane start names the model and the repo it works in. The reason names both fields and says why.
 LANE_START_SETTINGS_REASON = (
@@ -146,7 +147,7 @@ LANE_TITLE_REASON = (
 # A repo tag with no origin to compare to: the full form, one owner and one name.
 FULL_REPO_TAG = re.compile(r"[^/\s]+/[^/\s]+")
 # The one list of roles that may run Haiku. lint/check_agent_models.py reads it from here.
-HAIKU_ROLES = ("Explore", "claude-code-guide", "test-author", "reviewer", "record-writer")
+HAIKU_ROLES = ("Explore", "record-writer")
 MODEL_FLOOR_REASON = (
     "Sonnet is the floor for this role. Start the agent or session with model sonnet, "
     "or name no model and let the default apply."
@@ -204,6 +205,41 @@ def script_group_end(text: str, i: int) -> int:
     return -1
 
 
+SCRIPT_IDENT = re.compile(r"[A-Za-z_$][\w$]*\Z")
+SCRIPT_BOUND = "bound:%s=%s"  # an `unseen` entry: the key's value is the bare name (a shorthand key or `key: name`); script_loop_roles reads the name
+SCRIPT_LOOP = r"\bfor\s*\(\s*(?:const|let|var)\s+%s\s+of\s*\[((?:\s*\x00\d+\x00\s*,?)*)\s*\]\s*\)"
+# The same literal list read through a callback: `[...].map((NAME) => ...)`, `.forEach(NAME => ...)`, `.flatMap(async function (NAME) ...)`.
+SCRIPT_LOOP_CALL = r"\[((?:\s*\x00\d+\x00\s*,?)*)\s*\]\s*\.\s*(?:map|forEach|flatMap)\s*\(\s*(?:async\b\s*)?(?:function\b\s*\w*\s*)?\(?\s*%s\s*[,)=]"
+
+
+def script_loop_hits(script: str, name: str):
+    """[(role, line)] of the string literals that a `for (const NAME of ['a', 'b'])` loop, or a `['a', 'b'].map((NAME) => ...)` or `.forEach`
+    call, of the script binds to NAME, each with the 1-based script line its loop starts on; None when no such loop holds only plain string
+    literals (a variable list, a template or a spread is no literal). With two such loops that bind NAME, None: a call cannot be
+    paired with its own loop from the text, so the hits of both would judge each call by the other's roles."""
+    text, strings = mask_script(script)
+    found = []
+    loops = sorted(list(re.finditer(SCRIPT_LOOP % re.escape(name), text)) + list(re.finditer(SCRIPT_LOOP_CALL % re.escape(name), text)),
+                   key=lambda hit: hit.start())
+    if len(loops) > 1:
+        return None
+    for loop in loops:
+        items = re.findall(r"\x00(\d+)\x00", loop.group(1))
+        if not items or not all(isinstance(strings[int(k)], str) for k in items):
+            return None
+        before = text[:loop.start()]  # a masked string holds its own newlines, which the masked text lost
+        inside = sum(strings[int(k)].count("\n") if isinstance(strings[int(k)], str) else script[strings[int(k)][0]:strings[int(k)][1]].count("\n")
+                     for k in re.findall(r"\x00(\d+)\x00", before))
+        found += [(strings[int(k)], 1 + before.count("\n") + inside) for k in items]
+    return found or None
+
+
+def script_loop_roles(script: str, name: str):
+    """The roles of script_loop_hits, or None."""
+    hits = script_loop_hits(script, name)
+    return [role for role, _ in hits] if hits else None
+
+
 def script_agent_calls(script: str):
     """Yield (prompt, bodies) for each agent() call in a Workflow script. `prompt` is the first argument when
     it is one string literal, or the `prompt` key of a first-argument options object; else None. A template's
@@ -211,7 +247,8 @@ def script_agent_calls(script: str):
     starts a line. `bodies` holds (keys, unseen, literals) per options object: `keys` maps each key to its
     string-literal value; `unseen` names each key whose value is not one plain string literal, plus "..." for
     a spread, shorthand, computed key or method; `literals` maps each key whose value is one string or
-    template literal to its masked entry."""
+    template literal to its masked entry. A key whose value is a bare name (a shorthand key or `key: name`) also adds
+    SCRIPT_BOUND % (key, name) to `unseen`, which script_loop_roles reads; every other reader tests `unseen` for a named key or "..." only."""
     text, strings = mask_script(script)
 
     def read(k):
@@ -233,12 +270,16 @@ def script_agent_calls(script: str):
                 token = pair and SCRIPT_TOKEN.match(pair.group(3))
                 if not pair:
                     unseen.add("...")
+                    if SCRIPT_IDENT.match(part):
+                        unseen.add(SCRIPT_BOUND % (part, part))
                     continue
                 key = pair.group(1) or read(pair.group(2))
                 if token:
                     literals[key] = strings[int(token.group(1))]
                 if not token or not isinstance(strings[int(token.group(1))], str):
                     unseen.add(key)
+                    if SCRIPT_IDENT.match(pair.group(3).strip()):
+                        unseen.add(SCRIPT_BOUND % (key, pair.group(3).strip()))
             bodies.append((keys, unseen, literals))
         first, prompt = SCRIPT_FIRST_ARG.match(text, call.end()), None
         if first:
@@ -310,10 +351,11 @@ def held_model(payload):
 
 
 def lane_effort_hit(tool: str, tool_input) -> str:
-    """What breaks the lane start of a create_session call that tags a lane, or "": the effort field when it
+    """What breaks the lane start of a create_session call that is a lane start (is_lane_create_session: it tags a lane,
+    or its prompt's first non-blank line after the Grant line is the Lane brief line), or "": the effort field when it
     is not exactly LANE_EFFORT, else the prompt's first non-blank line when it is not a Grant line
     (LANE_GRANT_MARKER, then the owner's words: grant_line_holds_words). A lane tag is any tag that, stripped and casefolded, is
-    LANE_TAG; `tags` may be one string. A call with no lane tag is not judged. A missing prompt has no
+    LANE_TAG; `tags` may be one string. A call that is no lane start is not judged. A missing prompt has no
     Grant line."""
     if not is_lane_create_session(tool, tool_input):
         return ""
@@ -330,12 +372,20 @@ def lane_effort_hit(tool: str, tool_input) -> str:
 def lane_repo_tag_hit(tool: str, tool_input, cwd: str):
     """(tags, repo) of a lane `create_session` call that carries no repo tag for the calling checkout's GitHub repo, or
     ("", None). The repo is git_reads.github_repo of cwd, the one reading the roadmap build shares: the extras' "github"
-    key first, then the origin's path. A lane tag is judged as in lane_effort_hit. With no readable repo, any full
-    `cs-repo:<owner>/<name>` tag passes. One read of the repo feeds both the verdict and the deny reason."""
+    key first, then the origin's path. A lane start is judged as in lane_effort_hit. With no readable repo, any full
+    `cs-repo:<owner>/<name>` tag passes. A start with no tags (a brief-line start) is judged by the repo its source_url
+    names (lane_source_repo) the same way, and a start with tags is judged by its tags alone, whatever its source_url
+    says. One read of the repo feeds both the verdict and the deny reason."""
     if not is_lane_create_session(tool, tool_input):
         return "", None
     tags = lane_tags(tool_input)
     repo = git_reads.github_repo(cwd) if isinstance(cwd, str) and cwd and os.path.isdir(cwd) else None
+    if not tags:
+        named = lane_source_repo(tool_input)
+        if named and (repo_tag_names(REPO_TAG + named, repo) if repo else FULL_REPO_TAG.fullmatch(named)):
+            return "", None
+        url = tool_input.get("source_url")
+        return "source_url: " + ((url.strip()[:80] if isinstance(url, str) else "") or "(none)"), repo
     # A tag is read as the roadmap reads it (repo_tag_names): exact prefix, no strip, owner/name without case.
     for tag in tags:
         if repo and repo_tag_names(tag, repo):
@@ -347,8 +397,8 @@ def lane_repo_tag_hit(tool: str, tool_input, cwd: str):
 
 def lane_start_settings_hit(tool: str, tool_input) -> str:
     """The settings a lane `create_session` call leaves out, as "model", "source_url" or "model, source_url", or "".
-    A lane tag is judged as in lane_effort_hit. A value counts as missing when it is not text or is empty once
-    stripped. A call with no lane tag is not judged."""
+    A lane start is judged as in lane_effort_hit. A value counts as missing when it is not text or is empty once
+    stripped. A call that is no lane start is not judged."""
     if not is_lane_create_session(tool, tool_input):
         return ""
     missing = [k for k in ("model", "source_url")
@@ -359,7 +409,7 @@ def lane_start_settings_hit(tool: str, tool_input) -> str:
 def lane_title_hit(tool: str, tool_input) -> str:
     """The title of a lane `create_session` call that does not open with LANE_TITLE_FORM, as "(none)" when it is not
     text or is empty, else its first 80 characters; "" when it opens right. The opening is read by
-    LANE_TITLE_OPENING, after leading blanks. A lane tag is judged as in lane_effort_hit; a call with no lane tag, and
+    LANE_TITLE_OPENING, after leading blanks. A lane start is judged as in lane_effort_hit; a call that is no lane start, and
     start_session (which has no tags), is not judged."""
     if not is_lane_create_session(tool, tool_input):
         return ""

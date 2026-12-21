@@ -1,0 +1,1 @@
+- in-process-check-misses-mutant: An in-process check cannot kill a guard-target mutant (#4732 review). Seen: 2026-12-12 x1

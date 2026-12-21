@@ -54,10 +54,14 @@ minutes or more) and the tree is clean and pushed. A process inside keeps the tr
 and a marked process in the tree descends from it (a background job's `( )` subshell is a fork, so
 unmarked). Another agent's marker, or an unmarked process no marked one descends from, keeps the tree.
 The unlock comes first (`sweep.unlock_for_removal`); a failed one stops nothing. Pids are signalled
-deepest first, the process table is read again until empty (`stop_and_settle`), and a pid still alive,
-or a failed read, puts the lock back (the row's `relocked` says whether it took) and keeps the tree,
-with the cause as the reason. A tree kept for another reason never has a process stopped. The stage stops at
-WORKTREE_SECONDS or HOOK_BUDGET, so the hook stays inside its 60 s timeout.
+deepest first, the process table is read again until it is empty or a read shows no pid of the first read gone
+since the read before; a new pid never counts as progress (`stop_and_settle`), and a pid still alive, or a failed read, puts the lock back (the row's `relocked`
+says whether it took) and keeps the tree, with the cause as the reason. A tree kept for another reason has no
+process stopped by this stage; `handle` may already have signalled `_decide`'s orphan pids in it. The stage sets no time limit of its own (decision `hang-stop`): it ends when the queue is
+done, and the app's own limit for a command hook (600 s, `hooks/limits.json` row `command-hook-timeout`; we set none) stops a hang.
+
+A SubagentStop with a readable agent transcript also appends one token line to `state/agent-end-tokens.jsonl`
+(`log_tokens`).
 
 Every run appends the raw payload and the decisions to
 `${CLAUDE_CONFIG_DIR:-~/.claude}/state/agent-end-payloads.jsonl`, so the payload fields the docs
@@ -66,6 +70,7 @@ leave unmeasured get measured. The file keeps the last 200 lines. Always exits 0
 import contextlib
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -84,14 +89,12 @@ except ImportError:  # a hook never dies for a missing helper (it lands a moment
 
 AGENT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 MAX_LOG_LINES = 200  # the payload log keeps the last 200 runs
-LOG_WAIT_SECONDS = 30  # one log() call waits at most this long for the lock, the read and the replace together
 LOG_RETRY_SECONDS = 0.02  # pause between two tries at the lock, the read or the replace
 CURSOR_MAX_CHARS = 4096  # the cursor file holds one path; a longer read is cut
-LOG_DONE_BY = 58  # seconds after the hook started by which the done row stops waiting; the hook's own limit is 60
 
 
 class LogWaitTimeout(OSError):
-    """A log() call waited past its deadline for the lock, the read or the replace."""
+    """A log() call waited past its give_up_at for the lock, the read or the replace."""
 
 
 def log_path() -> str:
@@ -185,23 +188,111 @@ def drops_path() -> str:
     return os.path.join(git_reads.config_dir(), "state", "agent-end-drops.jsonl")
 
 
+def append_bounded(path: str, line: str, max_bytes: int) -> None:
+    """Append LINE to PATH. At MAX_BYTES or more PATH first moves to `<path>.old`, replacing any old one.
+    A failed rename is swallowed and the file keeps growing until it works."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        if os.path.getsize(path) >= max_bytes:
+            os.replace(path, path + ".old")  # the one rotation: the next append starts a fresh file
+    except OSError:  # best effort: no file yet, or the rename is refused; the append still runs
+        pass
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(line + "\n")
+
+
+def tokens_path() -> str:
+    return os.path.join(git_reads.config_dir(), "state", "agent-end-tokens.jsonl")
+
+
+def brief_round(brief: str):
+    """"fix-verifier" for a brief with a fix verifier marker, else the N of its `Round N of 3` marker, else None.
+    A builder's `Try N of 3` is no round. The markers are the guard's own; the guard reads
+    `Round N of 3 (fix check)` as round N, so this reads the suffix behind the guard's line-start round row."""
+    # Imported here, so a missing hook costs the token line and nothing else.
+    from guard_agent_spawn import marker_scan
+    from shared_names import BRIEF_MARKERS, FIX_CHECK_MARKER  # glossary-ok: the name is the code's own
+    found = marker_scan(brief)
+    suffix = r"[ \t]*\(" + re.escape(FIX_CHECK_MARKER) + r"\)"  # glossary-ok: the name is the code's own
+    if any(kind == "fixcheck" for kind, _ in found) or any(  # glossary-ok: the name is the code's own
+            re.search(rx + suffix, brief) for kind, rx, position in BRIEF_MARKERS
+            if kind == "round" and position == "line-start"):
+        return "fix-verifier"
+    return next((int(n) for kind, n in found if kind == "round"), None)
+
+
+def transcript_usage(path: str):
+    """`(brief, model, new_tokens, peak_context)` from one pass over an agent transcript, or None when it
+    holds no usage. One message spans several lines that repeat its usage, so usage counts once per
+    message id."""
+    brief, model, usage = None, None, {}
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        for number, line in enumerate(handle):
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            message = entry.get("message") if isinstance(entry, dict) else None
+            if not isinstance(message, dict):
+                continue
+            if entry.get("type") == "user" and brief is None:
+                content = message.get("content")
+                if isinstance(content, list):
+                    content = "\n".join(str(block.get("text", "")) for block in content if isinstance(block, dict))
+                brief = content if isinstance(content, str) else ""
+            elif (entry.get("type") == "assistant" and message.get("model") != "<synthetic>"
+                    and isinstance(message.get("usage"), dict)):
+                usage[message.get("id") or number] = message["usage"]
+                model = message.get("model") or model
+    if not usage:
+        return None
+    new, peak = 0, 0
+    for counts in usage.values():
+        sent = (counts.get("input_tokens") or 0) + (counts.get("cache_creation_input_tokens") or 0)
+        new += sent + (counts.get("output_tokens") or 0)
+        peak = max(peak, sent + (counts.get("cache_read_input_tokens") or 0))
+    return brief or "", model, new, peak
+
+
+def log_tokens(raw: str) -> None:
+    """Append the token line of the ended agent: no brief text and no path. No transcript or no usage writes
+    nothing. Cost, record and reader: decision agent-end-reap-stops-what-a-finished-agent-left, The token log."""
+    payload = json.loads(raw)
+    if payload.get("hook_event_name") != "SubagentStop":
+        return
+    path = payload.get("agent_transcript_path")
+    read = transcript_usage(path) if isinstance(path, str) and path else None
+    if read is None:
+        return
+    brief, model, new, peak = read
+    log_path = tokens_path()
+    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+    with open(log_path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps({
+            "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "agent": payload.get("agent_id"),
+            "type": payload.get("agent_type"), "round": brief_round(brief), "model": model,
+            "new_tokens": new, "peak_context": peak}) + "\n")
+
+
 def log(record: dict, replace_run=None, give_up_at=None):
     """Append one line and keep only the last MAX_LOG_LINES. The log is the evidence for the hook
     fields the docs leave open (docs/decisions/agent-end-reap-stops-what-a-finished-agent-left.md).
     Parallel runs take turns on a lock file, because writers lost rows without it. The temp name
     carries the pid. The replace can raise PermissionError while the destination is held (seen on
     Windows), so it retries on every platform; a permanent refusal costs the whole wait.
-    The lock wait and the replace share one deadline: LOG_WAIT_SECONDS from now, or GIVE_UP_AT
-    (a `time.monotonic` time, the hook's own clock) when that is sooner.
+    The lock wait, the read and the replace share one deadline: GIVE_UP_AT (a `time.monotonic` time), or none
+    when the caller gives none. With none, a held lock or a refused read waits until the holder lets go; the
+    hook sets no time limit of its own, and the app's own limit for a command hook (row `command-hook-timeout`
+    of hooks/limits.json) is the hang stop (decision hang-stop).
     REPLACE_RUN names a start row written earlier by this run; the last line is replaced only
     when it carries that run id, so another agent's row is never dropped.
     Only the new row can drop, never a row the log holds. It drops when:
-    - the lock or the replace waits past the deadline (LogWaitTimeout)
-    - a read of the log is refused with PermissionError until the deadline (LogWaitTimeout)
+    - the lock or the replace waits past GIVE_UP_AT (LogWaitTimeout)
+    - a read of the log is refused with PermissionError until GIVE_UP_AT (LogWaitTimeout)
     - a read of the log fails with any other OSError but a missing file; the row drops at once
     - the folder, the lock file or the temp file cannot be written
     - the replace is refused with an OSError other than PermissionError
-    A read refused with PermissionError is retried every LOG_RETRY_SECONDS until that deadline, as the
+    A read refused with PermissionError is retried every LOG_RETRY_SECONDS until GIVE_UP_AT, as the
     replace is, so a refusal that passes lets the row land.
     A drop does not raise out of log(), so the hook's exit stays 0. A record that cannot be serialised
     raises before any write, and no drop row is written for it. A drop goes as one JSON line (`at`, `run`,
@@ -216,9 +307,7 @@ def log(record: dict, replace_run=None, give_up_at=None):
     A read that stays refused leaves the log as it is: the row is not written. A drop shows in the daily
     note's drops line, which reads the current drops file only, unless the `state/` folder cannot be
     written, or the row moved to `.old` before the note read the file."""
-    deadline = time.monotonic() + LOG_WAIT_SECONDS
-    if give_up_at is not None:
-        deadline = min(deadline, give_up_at)
+    deadline = math.inf if give_up_at is None else give_up_at
     path = log_path()
     at = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     line = json.dumps(dict(record, at=at)) + "\n"
@@ -255,15 +344,7 @@ def log(record: dict, replace_run=None, give_up_at=None):
         try:
             run = record.get("run")
             drop = json.dumps({"at": at, "run": run if isinstance(run, str) else None, "error": repr(exc)})
-            drops = drops_path()
-            os.makedirs(os.path.dirname(drops), exist_ok=True)
-            try:
-                if os.path.getsize(drops) >= DROPS_MAX_BYTES:
-                    os.replace(drops, drops + ".old")  # the one rotation: the next append starts a fresh file
-            except OSError:  # best effort: no file yet, or the rename is refused; the append still runs
-                pass
-            with open(drops, "a", encoding="utf-8") as handle:
-                handle.write(drop + "\n")
+            append_bounded(drops_path(), drop, DROPS_MAX_BYTES)
         except Exception:  # best effort: the stderr line below stays
             pass
         try:
@@ -294,9 +375,6 @@ def target_worktree(payload: dict):
     if not isinstance(path, str) or not is_agent_worktree_shape(path) or not os.path.isdir(path):
         return None
     return path
-
-
-BATCH_TIMEOUT = 30  # seconds for the one cwd batch read; the hook's own limit is 60
 
 
 def tree_root_orphaned(pid: int, target: str, cwd_of=None):
@@ -354,7 +432,7 @@ def decide(target: str, payload=None):
     return _decide(target, payload)
 
 
-def cwd_reader(timeout=BATCH_TIMEOUT):
+def cwd_reader():
     """`(pids, cwd_of)` for every process but this one, or None when the enumeration failed.
     CWD_OF(pid) is that pid's cwd, or None when its own read failed. The batch table is the run's
     shared read (`sweep.shared_process_table`)."""
@@ -363,18 +441,18 @@ def cwd_reader(timeout=BATCH_TIMEOUT):
         return None
     cwd_of = sweep.process_cwd
     if sys.platform == "darwin":
-        # One `lsof` for every pid: 1,300 per-pid reads at 27 ms overran the 60 s hook limit.
+        # One `lsof` for every pid: 1,300 per-pid reads at 27 ms add up to about 35 s.
         # A failed batch keeps everything; it never falls back to per-pid reads.
-        table = sweep._all_cwds_macos(timeout)
+        table = sweep._all_cwds_macos()
         if table is None:
             return None
         cwd_of = sweep._first_cwd_by_pid(table).get
     return [pid for pid in pids if pid != os.getpid()], cwd_of
 
 
-def all_cwds(timeout=BATCH_TIMEOUT):
+def all_cwds():
     """Every readable process cwd, or None when the enumeration failed."""
-    read = cwd_reader(timeout)
+    read = cwd_reader()
     if read is None:
         return None
     pids, cwd_of = read
@@ -429,7 +507,6 @@ def _decide(target: str, payload=None):
     return None, decisions
 
 
-BUILD_SCAN_SECONDS = 20  # the scan stops here and keeps the rest; the hook's own limit is 60
 # The check is inlined on purpose: the child runs after the rename, and `rmtree` refusing a
 # top-level junction is a stdlib promise, not ours. The child cannot import sweep.
 DELETE_CHILD = ("import os, shutil, stat, sys\n"
@@ -448,15 +525,14 @@ def reap_build_dirs(target: str, cwds, stop_at=None):
     """Rename each proven build folder in TARGET to a trash name, then start one detached child
     that deletes those and every leftover trash name. Returns the folders renamed. The caller has
     proven the worktree checks; this proves the folder checks: no link, no process cwd inside. The
-    scan stops at BUILD_SCAN_SECONDS or at STOP_AT (a `time.monotonic` time), whichever is first."""
+    scan runs to its end, or stops at STOP_AT (a `time.monotonic` time) when the caller passes one."""
     root = os.path.dirname(os.path.dirname(os.path.dirname(target)))
     names = sweep.build_dir_names(sweep.read_optout(root))
     if names is None:  # bad file: nothing, defaults included
         return []
     if sweep.is_link(target):  # a link as the worktree would send the rename and delete elsewhere
         return []
-    stop = time.monotonic() + BUILD_SCAN_SECONDS
-    builds, trash = sweep.scan_worktree(target, names, stop if stop_at is None else min(stop, stop_at))
+    builds, trash = sweep.scan_worktree(target, names, stop_at)
 
     def busy(folder):
         return any(sweep._cwd_under_checkout(c, folder) for c in cwds)
@@ -481,10 +557,6 @@ def reap_build_dirs(target: str, cwds, stop_at=None):
         except OSError:
             pass  # the trash stays; a later reap or the janitor deletes it
     return renamed
-
-
-WORKTREE_SECONDS = 15  # budget for the worktree stage; a tree not reached waits for the next agent end
-HOOK_BUDGET = 45  # the stage never runs past this many seconds after the hook started; the hook's own limit is 60
 
 
 OWN_TREE_REASON = "own tree: kept for 30 idle min"  # decision when-a-worktree-may-be-removed (own tree waits 30 idle min); a later agent end removes it
@@ -608,7 +680,7 @@ def build_keep(entry: dict, idle, deadline: float):
         return "unreadable-subject: edits", None
     if edited < sweep.AGENT_END_IDLE_SECONDS:
         return "recently-edited: newest uncommitted change %d minutes ago" % (edited // 60), None
-    cwds = all_cwds(max(1, min(BATCH_TIMEOUT, deadline - time.monotonic())))
+    cwds = all_cwds()
     if cwds is None:
         return "unreadable-subject: processes", None
     if any(sweep._cwd_under_checkout(c, path) for c in cwds):
@@ -616,7 +688,7 @@ def build_keep(entry: dict, idle, deadline: float):
     if sweep.table_is_shared():
         # The shared read may be old, and the caller renames folders next: read again, fresh.
         with sweep.fresh_process_reads():
-            again = all_cwds(max(1, min(BATCH_TIMEOUT, deadline - time.monotonic())))
+            again = all_cwds()
         if again is None:
             return "unreadable-subject: processes", None
         if any(sweep._cwd_under_checkout(c, path) for c in again):
@@ -717,13 +789,23 @@ SETTLE_POLL_SECONDS = 0.1  # pause between two reads of the process table while 
 
 def stop_and_settle(path: str, decision: dict, deadline: float):
     """Called only after the unlock succeeded (`sweep.unlock_for_removal`). Signal each pid in
-    DECISION["stop_pids"], deepest first, then re-read `sweep.processes_in` until it is empty or
-    DEADLINE (a `time.monotonic` time). Returns None when it came back empty, else the keep reason
-    that names the cause: a process still alive at the deadline, or a failed read of the process
-    table. The tree stays either way. Settling reads the process table, never `pid_alive`: a
-    stopped child nobody has waited on is a zombie, which `pid_alive` still reads as alive and
-    `processes_in` does not list."""
+    DECISION["stop_pids"], deepest first, then re-read `sweep.processes_in` until it is empty. The
+    settle ends on an event, never on a clock. It tracks only the pids of the first read. A re-read
+    where none of them has gone since the read before shows no progress, so a process that ignores
+    its stop ends the wait. A pid that first shows after the first read is never progress, so a
+    survivor that spawns fresh children cannot keep the settle going. The first read only sets the
+    baseline, because a signal takes a moment to land. Nothing is judged clear while any pid lives:
+    only an empty table returns None. DEADLINE (a
+    `time.monotonic` time) is the stage's own end, which the caller sets. Returns None when the table
+    came back empty, else the keep reason that names the cause: a process still alive after a read
+    with no progress or at the stage's end, or a failed read of the process table. The tree stays
+    either way, and the caller puts its lock back. A process that needs more than one poll to exit
+    keeps its tree for this run, and a later agent end tries again. Settling reads the process
+    table, never `pid_alive`: a stopped child nobody has waited on is a zombie, which `pid_alive`
+    still reads as alive and `processes_in` does not list."""
     decision["signalled"] = [sweep.send_signal(pid) for pid in decision["stop_pids"]]
+    tracked = None  # pids of the first read
+    before = None  # tracked pids alive at the read before
     while True:
         with sweep.fresh_process_reads():
             inside, _unreadable = sweep.processes_in(path)
@@ -731,9 +813,13 @@ def stop_and_settle(path: str, decision: dict, deadline: float):
             return None
         if inside is None:
             return "unreadable-subject: the process table after the stop"
-        if time.monotonic() >= deadline:
-            return "process-inside: pid %s still alive at the deadline" % ", ".join(
+        if tracked is None:
+            tracked = set(inside)
+        alive = tracked & set(inside)
+        if alive == before or time.monotonic() >= deadline:
+            return "process-inside: pid %s still alive after the stop" % ", ".join(
                 str(pid) for pid in sorted(inside))
+        before = alive
         time.sleep(SETTLE_POLL_SECONDS)
 
 
@@ -808,7 +894,7 @@ def reap_worktrees(target: str, deadline: float, payload=None):
     return rows
 
 
-def handle(raw: str, started=None):
+def handle(raw: str):
     try:
         payload = json.loads(raw)
     except Exception:
@@ -827,9 +913,8 @@ def handle(raw: str, started=None):
         # claudePid: whether the harness sets CLAUDE_PID in a SubagentStop hook's env is not measured.
         record.update(reason=reason, decisions=decisions, claudePid=os.environ.get("CLAUDE_PID"))
         if reason is None:
-            now = time.monotonic()
-            deadline = min(now + WORKTREE_SECONDS, (now if started is None else started) + HOOK_BUDGET)
-            record["worktrees"] = reap_worktrees(target, deadline, payload)
+            # No stage deadline: the stage ends when its queue is done (decision hang-stop).
+            record["worktrees"] = reap_worktrees(target, math.inf, payload)
     return record
 
 
@@ -838,17 +923,17 @@ def main() -> int:
         raw = sys.stdin.read()
     except Exception:
         raw = ""
-    started = time.monotonic()
     run = "%d-%d" % (os.getpid(), time.time_ns())
-    # One hook clock: the start row stops waiting where the worktree stage stops, the done row
-    # LOG_DONE_BY seconds in, so the hook ends inside its 60 s limit even when the log stays held.
-    log({"raw": raw, "run": run, "state": "started"},  # a run the hook timeout kills leaves this row
-        give_up_at=started + HOOK_BUDGET)
+    log({"raw": raw, "run": run, "state": "started"})  # a run the hook timeout kills leaves this row
     try:
-        record = handle(raw, started)
+        log_tokens(raw)  # before the reap, so a run the hook timeout kills there still has its line
+    except Exception:  # fail open: the line is lost, the reap and the hook's exit 0 are not
+        pass
+    try:
+        record = handle(raw)
     except Exception as exc:
         record = {"raw": raw, "error": repr(exc)}
-    log(dict(record, run=run, state="done"), replace_run=run, give_up_at=started + LOG_DONE_BY)
+    log(dict(record, run=run, state="done"), replace_run=run)
     return 0
 
 
