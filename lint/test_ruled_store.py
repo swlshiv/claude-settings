@@ -86,9 +86,10 @@ def git_time(iso):
     return "%d +0000" % int(datetime.fromisoformat(iso).timestamp())
 
 
-def point_ref(repo, ref, files, scratch, parents=(), when=None, message=None, gitlinks=None):
+def point_ref(repo, ref, files, scratch, parents=(), when=None, message=None, gitlinks=None, author=None):
     """Points `ref` at a new commit whose whole tree is `files` ({path: text}). `parents` (shas) make the commit a child
-    of those, the first one its first parent; `when` (an ISO time with a zone) sets its committer date; `message` sets
+    of those, the first one its first parent; `when` (an ISO time with a zone) sets its committer date; `author` (an ISO
+    time with a zone) sets its author date, which `git log --format=%aI` reads; `message` sets
     its message, which a trailer can ride on. `gitlinks` ({path: sha}) adds a submodule entry (mode 160000) at each path,
     whose commit need not be in the repo. Returns it."""
     index = os.path.join(scratch, "index-" + ref.replace("/", "_"))
@@ -104,7 +105,11 @@ def point_ref(repo, ref, files, scratch, parents=(), when=None, message=None, gi
     args = ["commit-tree", tree, "-m", message or "fixture for " + ref]
     for parent in parents:
         args += ["-p", parent]
-    commit_env = dict(env, GIT_COMMITTER_DATE=git_time(when)) if when else env
+    commit_env = dict(env)
+    if when:
+        commit_env["GIT_COMMITTER_DATE"] = git_time(when)
+    if author:
+        commit_env["GIT_AUTHOR_DATE"] = git_time(author)
     commit = git(repo, *args, env=commit_env)
     git(repo, "update-ref", ref, commit, env=env)
     return commit
@@ -3331,6 +3336,88 @@ class StepFolderHomeTests(RepoCase):
         self.assertFalse(fn(folder, "bar"), "has_step found bar.json, which the folder does not hold")
         self.assertEqual(fn(folder, "Foo"), os.path.exists(os.path.join(folder, "Foo.json")),
                          "has_step(folder, 'Foo') is not os.path.exists of Foo.json on this disk")
+
+
+class RoadmapDataFolderTests(RepoCase):
+    """data_names, data_files and has_data_dir in lint/ruled_store.py: the `*.json` files directly under a roadmap data folder,
+    read from a git ref or from a checkout, and whether a checkout holds the data folder. Each case builds its files under
+    this case's folder. Starts git only for data_names. Writes only under this case's folder, which teardown removes."""
+
+    def write(self, root, rel, text):
+        path = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def test_data_names_skips_nested_folders_and_files_that_are_not_json(self):
+        repo = self.make_repo("nested", store={
+            "roadmap/data/steps/a.json": "{}\n",
+            "roadmap/data/steps/sub/b.json": "{}\n",
+            "roadmap/data/steps/c.txt": "x\n",
+        })
+        self.assertEqual(ruled_store.data_names(repo, fixture.STORE_REF, "steps"), ["roadmap/data/steps/a.json"],
+                         "data_names listed a file in a nested folder, or a file that is not `*.json`")
+
+    def test_data_names_is_none_when_git_cannot_read_the_ref(self):
+        repo = self.make_repo("bad-ref", store={"roadmap/data/steps/a.json": "{}\n"})
+        self.assertIsNone(ruled_store.data_names(repo, "refs/remotes/origin/no-such-ref", "steps"),
+                          "data_names gave a list for a ref git cannot read, not None")
+
+    def test_data_names_comes_back_sorted(self):
+        repo = self.make_repo("sorted", store={
+            "roadmap/data/steps/b.json": "{}\n",
+            "roadmap/data/steps/c.json": "{}\n",
+            "roadmap/data/steps/a.json": "{}\n",
+        })
+        self.assertEqual(ruled_store.data_names(repo, fixture.STORE_REF, "steps"),
+                         ["roadmap/data/steps/a.json", "roadmap/data/steps/b.json", "roadmap/data/steps/c.json"],
+                         "data_names did not return the file names in sorted order")
+
+    def test_data_files_lists_the_json_files_of_the_folder_sorted(self):
+        checkout = os.path.join(self.root, "checkout")
+        self.write(checkout, "roadmap/data/steps/b.json", "{}\n")
+        self.write(checkout, "roadmap/data/steps/a.json", "{}\n")
+        self.write(checkout, "roadmap/data/steps/notes.txt", "x\n")
+        self.assertEqual(ruled_store.data_files(checkout, "steps"),
+                         ["roadmap/data/steps/a.json", "roadmap/data/steps/b.json"],
+                         "data_files did not list the folder's json files in sorted order as repo-relative paths")
+
+    def test_data_files_is_empty_for_a_folder_the_checkout_does_not_hold(self):
+        checkout = os.path.join(self.root, "empty-checkout")
+        os.makedirs(checkout)
+        self.assertEqual(ruled_store.data_files(checkout, "topics"), [],
+                         "data_files gave files for a folder the checkout does not hold, not []")
+
+    def test_has_data_dir_is_true_only_where_the_data_folder_is(self):
+        with_data = os.path.join(self.root, "with-data")
+        self.write(with_data, "roadmap/data/steps/a.json", "{}\n")
+        without = os.path.join(self.root, "without-data")
+        os.makedirs(without)
+        self.assertTrue(ruled_store.has_data_dir(with_data),
+                        "has_data_dir is False for a checkout that holds roadmap/data")
+        self.assertFalse(ruled_store.has_data_dir(without),
+                         "has_data_dir is True for a checkout that holds no roadmap/data")
+
+
+class StepFirstCommitsTests(RepoCase):
+    """step_first_commits in lint/ruled_store.py: each step file's first-add time on a ref, which is the author date, as a
+    tz-aware datetime, of the commit that first added it. The fixture gives each commit its author date. Starts git only.
+    Writes only under this case's folder, which teardown removes."""
+
+    def test_the_first_add_time_wins_over_a_later_edit(self):
+        repo = self.make_repo("first-add")
+        first = fixture.point_ref(repo, "refs/heads/rec", {"roadmap/data/steps/alpha.json": '{"status": "open"}\n'},
+                                  self.root, author="2026-11-10T09:00:00+00:00")
+        fixture.point_ref(repo, "refs/heads/rec", {"roadmap/data/steps/alpha.json": '{"status": "done"}\n'}, self.root,
+                          parents=(first,), author="2026-11-12T09:00:00+00:00")
+        self.assertEqual(ruled_store.step_first_commits(repo, "refs/heads/rec"),
+                         {"alpha": datetime.fromisoformat("2026-11-10T09:00:00+00:00")},
+                         "step_first_commits did not give the author time of the commit that first added alpha.json")
+
+    def test_a_ref_git_cannot_read_gives_none(self):
+        repo = self.make_repo("bad-ref")
+        self.assertIsNone(ruled_store.step_first_commits(repo, "refs/heads/no-such-ref"),
+                          "step_first_commits gave a dict for a ref git cannot read, not None")
 
 
 if __name__ == "__main__":
