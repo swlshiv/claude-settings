@@ -5,8 +5,8 @@
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-21T17:02:34-06:00",
+ "updatedAt": "2026-12-21T17:10:31-06:00",
  "why": "Lane ready-stage-in-ci, 15:01 CST Dec 21, relayed from the Windows-sharding session local_d8ecd140; its reads are its report, not checked by triage. Today hooks/mutate_guard.py --lint-suites picks suites per file, and classes come only from a test file's own changed lines (debt merge-only-no-class-units). A derived map would add the tests whose product code changed, which would change what draft runs run (the owner's Dec 13 ruling: draft runs take edited tests only). The session reports he said it is probably worth more than shard tuning. Whole-file suites such as test_merge_main_run.py (1932 s on Windows) stay unsplit without it. Pick taken by triage (15:01 CST Dec 21, a reversible pick, no card): start the DESIGN now. Nothing changes what draft runs run until the design comes back to him with its own review; adopting it is his call, since it changes his Dec 13 ruling.\n\nWidened 17:00 CST Dec 21 (ruling own-test-map-covers-all-tests, relayed): the design covers every test in this repo and in child repos, through ci-hygiene, so each new test is derived into the map; draft PR 5250 (the Windows-sharding session's report, not checked by triage).",
- "note": "Doing: design in draft PR 5250 (Windows-sharding session local_d8ecd140, its report). Scope widened by his 17:00 CST Dec 21 words to every test here and in child repos via ci-hygiene. Related: step q44-test-map-and-the-ready-mark.",
+ "note": "Doing: design in draft PR 5250 (Windows-sharding session local_d8ecd140, its report). Scope widened by his 17:00 CST Dec 21 words to every test here and in child repos via ci-hygiene. Related: step q44-test-map-and-the-ready-mark. 17:1x CST Dec 21: the Windows-sharding session asked whether to measure what a test map saves on single changes (a replay of recent changes through each repo's test picker). Triage told it to start: it only reads, so no card (weekly usage 34% at 17:1x).",
  "source": "lane ready-stage message to triage, 15:01 CST Dec 21"
 }
