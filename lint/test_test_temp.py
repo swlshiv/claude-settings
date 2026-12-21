@@ -389,7 +389,7 @@ class SweepStaleLinkedFolder(unittest.TestCase):
         self.assertRealWhole(*self.swept_with_link(force_junction=True))
 
 
-STALE_TOOL_SOURCE ="def held_by_live_process(path, owner=None):\n    return False\n"  # the merge tool before windows_settled_only
+STALE_TOOL_SOURCE = "def held_by_live_process(path, owner=None):\n    return False\n"  # the merge tool before windows_settled_only
 
 
 class LinkedHelper(unittest.TestCase):

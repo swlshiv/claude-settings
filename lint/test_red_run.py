@@ -438,6 +438,25 @@ class RedRunLinkCases(RedRunFixture):
     def test_a_failing_run_leaves_the_linked_folder_whole(self):
         self.run_to_end("fail")
 
+    def assertWriteUnderLinkRefused(self, write_flags, path):
+        """A --add or --replace (WRITE_FLAGS) of PATH, a path under the --link folder, exits 2 naming PATH, in either order of the two
+        flags, and the caller's real folder stays byte-identical: a write through the link would rewrite the caller's file."""
+        dep = self.make_dep()
+        before = self.snapshot(dep)
+        for order, flags in (("link first", ["--link", "node_modules", *write_flags]), ("link last", [*write_flags, "--link", "node_modules"])):
+            rc, out = self.red_run(self.old, *flags, "--", *self.probe("under.json"))
+            self.assertEqual(rc, 2, "%s of %s (%s) exited %d, want 2: %s" % (write_flags[0], path, order, rc, out))
+            self.assertIn(path, out, "the refusal (%s) names no %s: %s" % (order, path, out))
+            self.assertEqual(self.snapshot(dep), before, "%s of %s (%s) changed the caller's real folder" % (write_flags[0], path, order))
+
+    def test_a_replace_under_a_link_exits_2_and_leaves_the_real_folder_whole(self):
+        path = "node_modules/pkg/index.js"
+        self.assertWriteUnderLinkRefused(["--replace", path, "module.exports = 1", "module.exports = 9"], path)
+
+    def test_an_add_under_a_link_exits_2_and_leaves_the_real_folder_whole(self):
+        path = "node_modules/pkg"
+        self.assertWriteUnderLinkRefused(["--add", path], path)
+
     def test_the_copy_is_kept_and_its_path_printed_when_a_link_will_not_go(self):
         dep = self.make_dep()
         before = self.snapshot(dep)
