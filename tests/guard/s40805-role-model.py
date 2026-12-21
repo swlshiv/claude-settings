@@ -427,9 +427,6 @@ workflow_refuse("role-model: Workflow builder on opus with a template brief buil
 workflow_refuse("role-model: Workflow builder on opus with a spread before its literal keys is denied",
                 "const opts = {};\n"
                 + _step_flow("`Fix the failing case.`", "...opts, agentType: 'builder', model: 'opus'"))
-workflow_refuse("role-model: Workflow Explore on opus with a variable brief holding an Audit: marker is denied",
-                "const brief = 'Audit: check the glossary for meaning drift.';\n"
-                + _step_flow("brief", "agentType: 'Explore', model: 'opus'"))
 # The control: the same variable brief on the builder's own row is allowed.
 workflow_allow("role-model: Workflow builder on sonnet with a variable brief is allowed (at its row)",
                "const brief = 'Fix the failing case.';\n"
@@ -450,6 +447,13 @@ workflow_refuse("role-model: Workflow Builder on opus with a variable brief is d
                 "const brief = 'Fix the failing case.';\n"
                 + _step_flow("brief", "agentType: 'Builder', model: 'opus'"),
                 lacks=BRIEF_LITERAL_REMEDY)
+# An Explore on Opus gets no grant from its marker: the Audit marker lifts an Explore to Sonnet only. So its refusal names no
+# literal-brief remedy, which would tell the author that a readable marker lifts it. The refusal still names the remedy that
+# holds on every Opus refusal, dropping the model field.
+workflow_refuse("role-model: Workflow Explore on opus with a variable brief is denied and names no literal-brief remedy",
+                "const brief = 'Audit: check the glossary for meaning drift.';\n"
+                + _step_flow("brief", "agentType: 'Explore', model: 'opus'"),
+                carries=("drop the model field",), lacks=BRIEF_LITERAL_REMEDY)
 workflow_refuse("role-model: Workflow Explore on sonnet with a variable brief is denied under agent-role-model and names the literal-brief remedy",
                 "const brief = 'Audit: check the glossary for meaning drift.';\n"
                 + _step_flow("brief", "agentType: 'Explore', model: 'sonnet'"),
