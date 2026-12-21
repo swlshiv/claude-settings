@@ -20,7 +20,7 @@
 #     doc_glossary (GLOSSARY.md, README.md), doc_map (docs/map/), doc_other (the rest of docs/, and mods/<mod>/README.md),
 #     doc_any (every .md path, so a path in no group sets this flag only). A deleted or moved .md path counts through its old name (--no-renames).
 #   checks_windows_rest_2 repeats checks_windows_rest's value (R62). checks-windows-rest-2, -3 and -5 read it in their suite steps; checks-windows-rest and -4 read checks_windows_rest; the merge shards read checks_windows_merge. A ready pull request and a merge queue run run a merge or rest suite step only with its flag set; the scheduled and dispatched runs run them all (a push skips every Windows shard).
-#   windows_guard (the checks-windows-guard shards): a path that matches a glob of .github/guard-inputs.txt, an added file under a landed dir, or a change to this script, the workflow or that list; read in its own pass over the diff, so a .md input counts, and a path the table names nowhere does not set it.
+#   windows_guard (the checks-windows-guard shards): a path that matches a glob of .github/guard-inputs.txt, an added or deleted file under a landed dir, or a change to this script, the workflow or that list; read in its own pass over the diff, so a .md input counts, and a path the table names nowhere does not set it.
 # On a run that picks suites (the comment above the `suites=all` line), a picked suite that no step of checks.yml would run on the table's
 # flags also gets the flags that start one such step. A failed or hung picker turns every flag on. A diff whose every path is under docs/
 # gets no added flag.
@@ -330,8 +330,8 @@ if [ -n "$files" ]; then
     [ "$n" -gt 0 ] || on="$on windows_guard "
   fi
   fi
-  # A new file under a landed dir (landed-dirs.txt, the one list) changes what test_install_src and
-  # the guard suite see. An unreadable or empty list turns everything on. In SCOPE_FILES mode the added names come from the same range read
+  # A new or deleted file under a landed dir (landed-dirs.txt, the one list) changes what test_install_src and
+  # the guard suite see. An unreadable or empty list turns everything on. In SCOPE_FILES mode the added and deleted names come from the same range read
   # (the delta's commits: bin/ci-job passes EVENT and BASE_SHA); a range that does not read turns everything on, and whole_read stays 0,
   # since the records-only skip never applies there.
   dirs=$(sed 's/#.*//; s/[[:space:]]//g; s#/$##' landed-dirs.txt 2>/dev/null | grep -v '^$' | paste -sd'|' -)
@@ -340,17 +340,17 @@ if [ -n "$files" ]; then
   else
     if [ -n "${SCOPE_FILES:-}" ]; then
       # One NUL-separated read serves both flags, so the carry adds one git start, not two.
-      if added=$(set -o pipefail; git diff --name-only --diff-filter=A --no-renames -z "$range" 2>/dev/null | tr '\0' '\n'); then
+      if added=$(set -o pipefail; git diff --name-only --diff-filter=AD --no-renames -z "$range" 2>/dev/null | tr '\0' '\n'); then
         grep -Eq "^($dirs)/" <<< "$added" && on="$on $W $S code guard windows_guard "
       else
         on="$on $ALL windows_guard "
       fi
-    elif added=$(git diff --name-only --diff-filter=A --no-renames "$range" 2>/dev/null); then
+    elif added=$(git diff --name-only --diff-filter=AD --no-renames "$range" 2>/dev/null); then
       whole_read=1
       grep -Eq "^($dirs)/" <<< "$added" && on="$on $W $S code guard windows_guard "
-      # windows_guard alone reads the added names NUL-separated: the newline form quotes a non-ASCII name, which matches no
+      # windows_guard alone reads the added and deleted names NUL-separated: the newline form quotes a non-ASCII name, which matches no
       # landed dir. A failed read turns the flag on.
-      if added_z=$(set -o pipefail; git diff --name-only --diff-filter=A --no-renames -z "$range" 2>/dev/null | tr '\0' '\n'); then
+      if added_z=$(set -o pipefail; git diff --name-only --diff-filter=AD --no-renames -z "$range" 2>/dev/null | tr '\0' '\n'); then
         grep -Eq "^($dirs)/" <<< "$added_z" && on="$on windows_guard "
       else
         on="$on windows_guard "
