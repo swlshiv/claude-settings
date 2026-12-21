@@ -40,6 +40,33 @@ def manifest_add(dest, paths):
         handle.writelines(path + "\n" for path in new)
 
 
+def link_dir(target, link):
+    """Make `link` a link to the folder `target`, with no copy. A symlink first; on Windows without the symlink right, a junction (needs no right).
+    Raises OSError when neither can be made. The caller removes it with unlink_dir, never with a recursive delete."""
+    try:
+        os.symlink(target, link, target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            raise
+        import _winapi
+        _winapi.CreateJunction(target, link)  # the source comes first: `link` points at `target`
+
+
+def unlink_dir(link):
+    """Remove the link `link` made by link_dir, and nothing it points at. A symlink is unlinked; a junction takes rmdir, which removes only the
+    reparse point. Returns True when `link` is gone. A real folder is never removed: os.rmdir refuses a non-empty one, and an empty one is not a link."""
+    if not os.path.lexists(link):
+        return True
+    try:
+        if os.path.islink(link):
+            os.unlink(link)
+        elif os.name == "nt" and getattr(os.lstat(link), "st_reparse_tag", 0):
+            os.rmdir(link)
+    except OSError:
+        pass
+    return not os.path.lexists(link)
+
+
 ARCHIVE_CONFIG = (("core.autocrlf", "false"), ("core.eol", "lf"))  # keep the export byte-for-byte what the commit holds
 
 
