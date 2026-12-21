@@ -205,6 +205,9 @@ FG_LONG_ROSTER = (
     ("rspec", "rspec spec/"),
     ("deno test", "deno test"),
     ("docker build", "docker build -t app ."),
+    # A queued run waits for the compile queue, then runs its command: it is as long as that command, and the guard reads through it.
+    ("compile-queue run pytest", "compile-queue run -- pytest -q"),
+    ("compile-queue run with flags", "compile-queue run --wait 600 --work test -- python3 hooks/test_guard.py"),
     ("git clone", "git clone https://example.invalid/repo.git"),
 )
 FG_LONG_ALL = FG_LONG + FG_LONG_ROSTER
