@@ -191,7 +191,10 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        record carries cs-build:lane and that cs-repo tag, or an MCP update_pull_request with draft false from
                        one, except a lane's own: `merge --role lane --step <its step> <pr> --ready`, where the
                        step is a cs-step tag of that record and the pull request's head is that step's lane branch
-                       (a pull request read that fails refuses). A lane of another repo is not judged.
+                       (a pull request read that fails refuses). A lane of another repo is not judged. A session is also a
+                       lane, with no tag, when the call's folder is a claude-settings checkout on `lane/<x>` (unless the
+                       session holds the batch lease), whose role file's step proves, or when the session holds a live
+                       step lease (a lease read that fails refuses); the same judge covers SendMessage to a bare agent id.
   merge-bare-call      deny. A shell call whose command word is python, or `uv run`, on merge/merge.py: it runs this checkout's
                        own copy of the merge tool, old code in a lane worktree cut from an old base. The shims (`merge`,
                        `~/.claude/bin/merge`, `bin/merge`), `merge --dev`, merge/launch.py, the test files beside the script
@@ -1978,7 +1981,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
 
     # 6a1'. A cloud `merge --ready` from a session whose own record is a lane's (rule merge-role-proof): after the repo proof, which names
     # the repo first. Cost: one substring test per call, and a parse and a transcript read only on a ready flag.
-    matched = lane_ready_hit(stripped, transcript)
+    matched = lane_ready_hit(stripped, transcript, cwd)
     if matched:
         refuse(tool, "deny", "merge-role-proof", LANE_READY_REASON, matched)
 
@@ -2502,7 +2505,7 @@ def judge(payload) -> None:
     # The MCP update tool marks a pull request ready with draft false (rule records-page-ready).
     if tool == "mcp__github__update_pull_request":
         # A lane's own record never marks a pull request ready (rule merge-role-proof, as for `merge --ready`): judged before the page read.
-        matched = lane_mcp_ready_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "")
+        matched = lane_mcp_ready_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd)
         if matched:
             refuse(tool, "deny", "merge-role-proof", LANE_READY_REASON, matched)
         # A ready mark with no `merge <pr> --ready` run that stood for the head in this session's transcript (rule ready-mcp-mark-guard), judged first.
@@ -2535,7 +2538,7 @@ def judge(payload) -> None:
         target = tool_input.get("to")
         if isinstance(target, str) and target.startswith("session_"):
             refuse(tool, "deny", "sendmessage-session-id", SENDMESSAGE_REASON, target[:120])
-        agent_send = agent_send_hit(payload, tool, tool_input, payload.get("transcript_path"))
+        agent_send = agent_send_hit(payload, tool, tool_input, payload.get("transcript_path"), cwd)
         if agent_send and agent_send[0] == "deny":
             refuse(tool, "deny", "sendmessage-session-id", SENDMESSAGE_AGENT_REASON, agent_send[1])
 
