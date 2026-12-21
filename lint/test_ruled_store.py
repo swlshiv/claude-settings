@@ -3188,6 +3188,10 @@ class StepPathTests(unittest.TestCase):
     def test_a_slug_gives_its_json_file_under_the_step_folder(self):
         self.assertEqual(self.reader()("alpha"), "roadmap/data/steps/alpha.json")
 
+    def test_step_dir_is_the_roadmap_data_steps_folder(self):
+        self.assertEqual(ruled_store.STEP_DIR, "roadmap/data/steps/",
+                         "lint/ruled_store.py moved STEP_DIR off the record branch's step folder")
+
 
 class StepFileTests(unittest.TestCase):
     """is_step_file in lint/ruled_store.py: True when a path, slash-normalised, ends in the step folder and one name with
