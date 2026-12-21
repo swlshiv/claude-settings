@@ -5747,8 +5747,8 @@ def lint_suites_main(argv) -> int:
     names = suites_for_paths(changed, tracked, union=True, chain=True, cache=cache)
     if any(not (path.startswith("docs/") and path.endswith(".md")) for path in added):
         # An added file changes the scope lists the script holds, so each suite that reads the script is picked (scope_readers).
-        # An added `.md` under docs/ is new, so it is none of the five records the script names (ci-scope.sh:303), and the script's
-        # own docs/*.md arm (ci-scope.sh:304) reads it as mapped: it picks no scope reader.
+        # An added `.md` under docs/ is new, so it is none of the five records that ci-scope.sh's case arm names as unmapped, and that
+        # script's own `*.py|docs/*.md` arm reads it as mapped: it picks no scope reader.
         names |= scope_readers(tracked, os.curdir, cache)
     # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite.
     on_disk = set(tracked)
