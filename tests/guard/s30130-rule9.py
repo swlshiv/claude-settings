@@ -1389,11 +1389,13 @@ def _decide_full(tool, cwd, agent_id=None, process_cwd=None, session=None, temp=
     `env` names the guard run's environment variables, such as SCRATCH_BASE_ENV. `scratchpad_dir` is the payload's
     own scratchpad folder.
     """
-    return decide({
+    case = {
         "raw": None, "tool": tool, "cwd": cwd, "session": session, "env_path": None,
         "config": None, "agent_id": agent_id, "process_cwd": process_cwd, "temp": temp,
-        "env": env, "tool_input": tool_input, "scratchpad_dir": scratchpad_dir,
-    })
+        "env": env, "tool_input": tool_input,
+    }
+    case["scratchpad_dir"] = scratchpad_dir
+    return decide(case)
 
 
 def worktree_home_case():
