@@ -158,6 +158,11 @@ def stepdup_send(name, expected, transcript, message, target=STEPDUP_NEW, carrie
 # Refused: a live session carries the step. The refusal names that session.
 stepdup_create("a create_session tagged cs-step:dup-step-a is refused while a live session in the cs-repo carries it, and names that session",
                "deny", role_path("stepdup-create-carrier"), STEP_CREATE_TAGS, carries=STEPDUP_CARRIER)
+# Refused: a start with no step tag takes its step from its brief line. Its cs-topic matches the brief, so only the
+# step read decides it.
+stepdup_create("a create_session with a brief line for dup-step-a and no step tag is refused while a live session in the cs-repo carries it, and names that session",
+               "deny", role_path("stepdup-create-carrier"), ["cs-build:lane", "cs-topic:dup-topic", "cs-repo:o/r"],
+               prompt=LANE_GRANT + "\n" + STEPDUP_BRIEF, carries=STEPDUP_CARRIER)
 stepdup_send("a brief for dup-step-a to a new lane is refused while a live session carries the step, and names that session",
              "deny", role_path("stepdup-send-carrier"), STEPDUP_BRIEF, carries=STEPDUP_CARRIER)
 # Refused: the carrier is read from a chain's second page, so the chain is read to its end.
@@ -205,6 +210,10 @@ stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when a who
                "allow", role_path("stepdup-create-empty"), STEP_CREATE_TAGS)
 stepdup_create("a create_session tagged cs-step:dup-step-c is allowed when the live carrier holds only dup-step-a",
                "allow", role_path("stepdup-create-carrier"), ["cs-build:lane", "cs-step:dup-step-c", "cs-repo:o/r"])
+# Allowed: the start's cs-step tag names the step and its brief line names another. The tag wins, as it does on main.
+stepdup_create("a create_session tagged cs-step:dup-step-c with a brief line for dup-step-a is allowed when the live carrier holds only dup-step-a: the tag names the step",
+               "allow", role_path("stepdup-create-carrier"), ["cs-build:lane", "cs-step:dup-step-c", "cs-topic:dup-topic", "cs-repo:o/r"],
+               prompt=LANE_GRANT + "\n" + STEPDUP_BRIEF)
 stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when the live carrier holds only dup-step-ab: a step id is exact",
                "allow", role_path("stepdup-create-near"), STEP_CREATE_TAGS)
 stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when the live carrier is in another cs-repo",

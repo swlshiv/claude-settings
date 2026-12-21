@@ -230,6 +230,16 @@ LANE_MODEL = "sonnet"
 # The first non-blank line of a brief, after its Grant line, starts `Lane brief: <step>. Topic: <topic>.`
 LANE_BRIEF_MARKER = "Lane brief:"
 LANE_SOURCE_HOST = "https://github.com/"
+# The brief line as the guard reads it: a markdown lead (a heading, bold, a quote) may open it, and the marker has no case.
+# The one home of both patterns; guard_merge keeps them under its older names.
+MARKDOWN_LEAD = r"[#*_>\s]*"
+LANE_BRIEF_MARKER_LINE = re.compile(MARKDOWN_LEAD + re.escape(LANE_BRIEF_MARKER), re.IGNORECASE)
+LANE_BRIEF_LINE = re.compile(
+    MARKDOWN_LEAD + re.escape(LANE_BRIEF_MARKER) + r"[\s*_]*(?P<step>[A-Za-z0-9_-]+)\s*\.(?:\s*Topic:\s*(?P<topic>[A-Za-z0-9_-]+))?",
+    re.IGNORECASE)
+# The owner/name a start's source_url names: the host, then owner and name, then an optional `.git` and a path, query or
+# fragment (`.../tree/main`), then nothing.
+_SOURCE_REPO = re.compile(r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#].*)?")
 # The header fields every agent brief carries, in the order rule roles-brief-contents names them. The `## ` headings of
 # skills/project-ops/templates/brief.md are these names, and the brief generator's output keeps them in this order.
 BRIEF_FIELDS = ("Task", "Files", "Rulings", "Failure classes", "Done-check", "Report cap")
@@ -249,8 +259,40 @@ def is_lane_tagged(tool_input: dict[str, Any]) -> bool:
     return any(isinstance(t, str) and t.strip().casefold() == LANE_TAG for t in lane_tags(tool_input))
 
 
+def lane_brief_first_line(tool_input: dict[str, Any], field: str = "prompt") -> str:
+    """The first non-blank line of the call's `field` text (`prompt` for a start, `message` for a send), stripped, after
+    any Grant line, when it opens the Lane brief marker (LANE_BRIEF_MARKER_LINE); else "". Only that one line is read: a
+    marker on a later line, past a preamble line or inside a code fence reads as no brief line. Never raises."""
+    text = tool_input.get(field) if isinstance(tool_input, dict) else None
+    if not isinstance(text, str):
+        return ""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if lines and lines[0].startswith(LANE_GRANT_MARKER):
+        lines = lines[1:]
+    return lines[0] if lines and LANE_BRIEF_MARKER_LINE.match(lines[0]) else ""
+
+
+def lane_brief_step(tool_input: dict[str, Any]) -> str:
+    """The step slug, lower case, of a start's brief line (lane_brief_first_line); "" when it has no brief line or names no step."""
+    found = LANE_BRIEF_LINE.match(lane_brief_first_line(tool_input))
+    return found.group("step").lower() if found else ""
+
+
+def lane_source_repo(tool_input: dict[str, Any]) -> str:
+    """The `owner/name` a start's source_url names, as written (LANE_SOURCE_HOST, then the repo, with an optional `.git` or
+    a path after it); "" when source_url is missing, is no text, names another host or holds no owner and name. Never raises."""
+    url = tool_input.get("source_url") if isinstance(tool_input, dict) else None
+    if not isinstance(url, str) or not url.strip().lower().startswith(LANE_SOURCE_HOST):
+        return ""
+    found = _SOURCE_REPO.fullmatch(url.strip()[len(LANE_SOURCE_HOST):])
+    return found.group(1) if found else ""
+
+
 def is_lane_create_session(tool: str, tool_input: dict[str, Any]) -> bool:
-    """True for a create_session call that tags a lane (is_lane_tagged)."""
+    """True for a create_session call that is a lane start: it tags a lane (is_lane_tagged), or its prompt's first
+    non-blank line after the Grant line is the Lane brief line (lane_brief_first_line)."""
+    if tool == CREATE_SESSION_TOOL and lane_brief_first_line(tool_input):
+        return True
     return tool == CREATE_SESSION_TOOL and is_lane_tagged(tool_input)
 
 
