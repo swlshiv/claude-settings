@@ -81,7 +81,7 @@ Refuses a range that leaves a tracked Markdown line naming a name the range remo
             for one cite. A `file.test.mjs` `UPPER_SNAKE` cite is judged too: the file must declare the name (const, let, var,
             function or class), and a quoted test title after a .test.mjs path must match a test title (a `${...}`
             part is a wildcard). Any other .mjs name, and a cite of a .cjs, .js, .ts or .sh file, gives one unknown line
-            and no finding. A cited .py that does not parse at head is one unknown line, no finding. A line
+            and no finding, as does a constant cite on a line STALE010 does not judge. A cited .py that does not parse at head is one unknown line, no finding. A line
             marked `<!-- ste-disable-line STALE010 -->` is left out.
 A line left in place, for a name the range did not remove, never fires. A moved or reworded line is an added line,
 which STALE010 judges. Left out: docs/records.md,
@@ -679,6 +679,7 @@ class Range:
         self.base, self.head, self.removed, self.renamed, self.batch = base, head, removed, renamed, batch
         self.added_lines = lines or {}  # the .md lines the range adds, by path
         self.unknowns = []
+        self.judged_mjs = set()  # (page, line, path, name) of each .test.mjs constant cite STALE010 judged
         self.bound_names = {}  # path -> names bound at head (`head_names`), read once
         self.removed_names = {}  # file at base -> names the range unbound there (NameReader.prepare)
         self.tops = None  # the root folders at head (`BlobReader.root_folders`), read once by the first cite that needs them
@@ -760,21 +761,26 @@ class NameReader:
 
 class ForeignReader:
     """STALE002 unknown: a line that cites `file.mjs name` of a JavaScript or shell file the range touched. Those
-    names are not read, so the line is reported as unknown. Reports through `unknown`, and only when another
-    reader made the run read Markdown."""
+    names are not read, so the line is reported as unknown, except a .test.mjs constant cite STALE010 judged on that
+    line. Reports through `unknown`, and only when another reader made the run read Markdown."""
     code = "STALE002"
     unknown = True
 
     def prepare(self, rng):
-        return rng.foreign_files or None
+        return {"files": rng.foreign_files, "judged": rng.judged_mjs, "page": None} if rng.foreign_files else None
+
+    def begin(self, state, md, rng):
+        state["page"] = md
 
     def line(self, state, text, claimed):
         messages = []
         for pair in FOREIGN_PAIR_RES:
             for match in pair.finditer(text):
                 path, name = match.group(1), match.group(2)
+                if (state["page"], text, path, name) in state["judged"]:
+                    continue
                 text_ = "%s %s: JavaScript and shell names are not checked" % (path, name)
-                if path in state and path not in claimed and text_ not in messages:
+                if path in state["files"] and path not in claimed and text_ not in messages:
                     messages.append(text_)
         return messages
 
@@ -1598,6 +1604,8 @@ def dead_name_cites(rng):
                     what = "%s %s" % (path, name)
                 else:
                     names = head_js(rng, path)
+                    if kind == "name":
+                        rng.judged_mjs.add((md, line, path, name))
                     if names is not NO_FILE and (js_binds(names[0], name) if kind == "name"
                                                  else any(t.match(name) for t in names[1])):
                         continue
