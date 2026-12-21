@@ -2355,7 +2355,7 @@ def judge(payload) -> None:
     # An archive of a lane whose records pull request is still open, or whose record is unread (rule lane-closes-after-records).
     archive_agent = payload.get("agent_id")
     archived = archive_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "",
-                           archive_agent if isinstance(archive_agent, str) and AGENT_ID.match(archive_agent) else None)
+                           archive_agent if isinstance(archive_agent, str) and AGENT_ID.match(archive_agent) else None, cwd=cwd)
     if archived:
         refuse(tool, "deny", "lane-closes-after-records", archived[1], archived[0])
 
@@ -2368,14 +2368,14 @@ def judge(payload) -> None:
                                                 session_id=str(payload.get("session_id") or "")))
     else:
         # A lane brief for a topic the target lane does not hold (rule lane-one-topic).
-        briefed = brief_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "")
+        briefed = brief_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd=cwd)
         if briefed:
             refuse(tool, "deny", "lane-one-topic", briefed[1], briefed[0])
 
     # A brief naming a step another live session of the repo carries, or an open lane pull request holds (rule
     # lane-step-dup, both parts). A lane start is judged for both in the one pass above (lane_start_hits).
     if not lane_start:
-        doubled = step_dup_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "")
+        doubled = step_dup_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd=cwd)
         if doubled:
             refuse(tool, "deny", "lane-step-dup", doubled[1], doubled[0])
         held = step_pr_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "")

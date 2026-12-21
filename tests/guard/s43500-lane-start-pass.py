@@ -164,7 +164,7 @@ def _lsp_round_trip_check():
     # The start tags its step, so lane-step-dup reads this session's transcript: section 30130's lane-start-listed, a whole
     # list read with no carrier, proves no other lane holds the step. Its stand-in pull request tool answers for this repo.
     got, reason = ov_call(LANE_TOOL, fields, LANE_REPO, ov_config("lane-start-round-trip"), "session_LSPRT01", 0,
-                          env_path=fake_gh_path(LANE_START_GH), transcript=backed_transcript(role_path("lane-start-listed"), "Do the task in the brief file."))
+                          env_path=LANE_START_PATH, transcript=backed_transcript(role_path("lane-start-listed"), "Do the task in the brief file."))
     if got != "allow" or reason:
         return False, "the helper's start is refused: %s (%s)" % (got, reason[:120])
     return True, "the helper's start is allowed silently"
@@ -173,7 +173,7 @@ def _lsp_round_trip_check():
 # ---- One rule alone: today's refusal, under its own name, with no count line. Each rule has one, so a mutant that drops
 # a rule from the collection leaves its case allowed, and goes red.
 _lsp_one("lane-one-topic", "a lane brief for another topic alone is refused under lane-one-topic, with no count line",
-         transcript=role_path("lane-start-listed"), env_path=fake_gh_path(LANE_START_GH),
+         transcript=role_path("lane-start-listed"), env_path=LANE_START_PATH,
          tags=OWN_LANE_TAGS + [LSP_ONE_TOPIC], prompt=LANE_GRANT + "\n" + LSP_TOPIC_LINE + "\nDo the task.")
 _lsp_one("brief-ids-in-roster", "a lane start whose brief names a bare session id alone is refused under brief-ids-in-roster",
          prompt=LANE_GRANT + "\n" + LSP_BARE_ID_LINE)
@@ -243,7 +243,7 @@ add(LSP_TOKEN + ": a lane start that holds a step a live lane carries and breaks
     **_lsp_fields(tags=LSP_STEP_TAGS))
 add(LSP_TOKEN + ": a lane start that breaks lane-title-slug and holds no step a live lane carries is refused under that rule alone",
     "deny", LSP_ORDER[-1], tool=LANE_TOOL, cwd=LANE_REPO, transcript=role_path("lane-start-listed"),
-    env_path=fake_gh_path(LANE_START_GH), carries=(LSP_REMEDY[LSP_ORDER[-1]],),
+    env_path=LANE_START_PATH, carries=(LSP_REMEDY[LSP_ORDER[-1]],),
     lacks=("lane-step-dup:", LSP_COUNT_WORDS), **_lsp_fields(tags=LSP_STEP_TAGS, title=LSP_BAD_TITLE))
 
 # ---- The override. One liftable rule per refusal: the first lifted, the second still refused, then the first again.
