@@ -107,13 +107,13 @@ def main(argv):
         print("unknown cheap-lints: usage: cheap-lints [base] | cheap-lints --diff <base>")
         return 2
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
-    import utf8_streams
-    utf8_streams.force_utf8_streams()
     try:
         import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+        import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
     except ImportError as e:  # a copy install has no hooks/ beside it
         print("unknown cheap-lints: hooks/ is not beside this file (%s). Run the copy in the claude-settings checkout." % e)
         return 2
+    utf8_streams.force_utf8_streams()
     base = re.sub(r"^origin/", "", argv[0]) if argv else "main"
     top = _nowindow.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
     if not top:
