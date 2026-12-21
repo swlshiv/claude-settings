@@ -7317,7 +7317,8 @@ LOCAL_LEASE_REMOTE = "origin"  # the remote a hat lease lives on (hooks/lease.py
 
 
 def role_path():
-    return pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")) / "state" / "merge-role.json"
+    from shared_names import merge_role_file  # hooks/shared_names.py, the one home of the path, on sys.path from the top of this file
+    return pathlib.Path(merge_role_file())
 
 _lease_reads = None  # one run's cache of lease reads, keyed by the checkout's real path; main() sets it for the length of a run, and a call outside a run reads afresh
 

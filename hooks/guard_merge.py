@@ -27,7 +27,7 @@ from git_reads import github_repo, origin_slug  # the one home of a checkout's G
 import lease  # hooks/lease.py: the one home of a lease and its hat names
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import opens_fence, BUILD_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, step_lease_name  # the one home of the lane tags and head refs, shared with the roadmap build
+from shared_names import opens_fence, BUILD_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, merge_role_file, step_lease_name  # the one home of the lane tags and head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -3215,7 +3215,7 @@ def _checkout_is_lane(folder: str, own_id: str, read_lease: bool = True) -> bool
     """True when the checkout at `folder` shows this session is a claude-settings lane, whatever its record's tags say: its origin is LANE_MERGE_REPO and one of three holds.
     The branch is `lane/<x>`, unless this session holds the batch runner's lease (_lease_proves: a batch runner is no lane); or the lane role file's step proves by
     _lane_branch_proves (the step is the file's, never the branch name's); or the session holds a step lease (_own_step_lease_held), read last and only when `read_lease`.
-    No folder, no checkout (no `.git` above it), no GitHub origin and another repo are False; a checkout whose origin git cannot name is True (_lease_checkout). Cost: one origin read (none when the layout extras name the repo) and one `symbolic-ref`; a `lane/` branch adds
+    No folder, no checkout (no `.git` above it), no GitHub origin and another repo are False; a checkout whose origin git cannot name is True (_lease_checkout). Cost: one origin read (none when the layout extras name the repo) and one `symbolic-ref`; the merge tool loads only when the lane role file exists; a `lane/` branch adds
     one batch lease read; a lease read adds one `ls-remote`. A lease read that fails is True."""
     try:
         root, repo = _lease_checkout(folder)   # the one reader of a checkout and its origin: it raises when git cannot name the origin
@@ -3228,7 +3228,8 @@ def _checkout_is_lane(folder: str, own_id: str, read_lease: bool = True) -> bool
     branch = _lane_branch_of(root) or ""
     if branch.startswith(LANE_BRANCH_PREFIX) and not _lease_proves((LEASE_BATCH,), own_id, root):
         return True
-    module = merge_module()
+    # The role file exists only in a session that was given a lane role; without it the merge tool's load (a heavy import) would find no step.
+    module = merge_module() if os.path.isfile(merge_role_file()) else None
     step = ((module.lane_role_record() or {}).get("step") or "") if module is not None else ""
     if step and _lane_branch_proves(step, root):
         return True
@@ -3292,7 +3293,7 @@ def agent_send_hit(payload, tool: str, tool_input, transcript: str, folder: str 
     spawn with no name or a blank one (the SendMessage tool text prescribes the raw id for it, so no name can address it),
     the older of two spawns that took one name (the newer holds the name, so the raw id is the only route), a send from
     an agent, and a session that is not a lane or whose transcript cannot be read. A spawn with no name is not refused at
-    launch: the PreToolUse payload may strip `name`, unmeasured. Cost: a transcript read for each SendMessage; the lane judge (_own_record_is_lane) runs only
+    launch: the PreToolUse payload may strip `name`, unmeasured. Cost: a send with no remote id reads no transcript; any other SendMessage reads one; the lane judge (_own_record_is_lane) runs only
     for a send to a named spawn."""
     if tool != "SendMessage" or not isinstance(tool_input, dict) or (payload or {}).get("agent_id"):
         return None
@@ -3302,7 +3303,13 @@ def agent_send_hit(payload, tool: str, tool_input, transcript: str, folder: str 
     target = _AGENT_REF.sub("", target)
     if not target:
         return None
-    # The spawn kind is read first, so a send to anything but a named spawn pays no git start; the judge (tags, then checkout, then lease) runs only for a named one.
+    # No remote id is no lane (_own_record_is_lane), so such a send reads no transcript. Then the spawn kind is read, so a send to anything but a named spawn pays no git start; the judge (tags, then checkout, then lease) runs only for a named one.
+    try:
+        from override import remote_session_id
+        if not remote_session_id():
+            return None
+    except Exception:
+        return None
     if (spawn_kinds(transcript) or {}).get(target) != "named":
         return None
     if _own_record_is_lane(transcript, folder):
