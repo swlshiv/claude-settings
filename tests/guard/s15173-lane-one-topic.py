@@ -12,19 +12,20 @@ SEND_MESSAGE = "mcp__claude-code-remote__send_message"
 TOPIC_STEER = (("topic", "Topic"),)  # the refusal steers the sender to name the topic
 
 
-def step_refuse(name, transcript, message, target=ROLE_OTHER, carries=(), lacks=(), session=None, config=None):
+def step_refuse(name, transcript, message, target=ROLE_OTHER, carries=(), lacks=(), session=None, config=None, cwd=NOGIT):
     """A send_message the guard refuses. The reason names its rule, and the rule's own id. `lacks` names fragments
     the reason must not hold. `session` and `config` name the sender and its feedback folder, for a message whose
-    Grant line is a relay (section 15172 builds that folder)."""
-    add("lane-one-topic: " + name, "deny", rule=LANE_ONE_TOPIC, tool=SEND_MESSAGE, cwd=NOGIT, transcript=transcript,
+    Grant line is a relay (section 15172 builds that folder). `cwd` is the sender's checkout: a checkout with a lease on
+    the brief's step is the lease arm's read."""
+    add("lane-one-topic: " + name, "deny", rule=LANE_ONE_TOPIC, tool=SEND_MESSAGE, cwd=cwd, transcript=transcript,
         env=ROLE_ENV, session_id=target, message=message, carries=carries, lacks=lacks, session=session, config=config)
 
 
 def step_allow(name, transcript, message, target=ROLE_OTHER, env_path=fake_gh_path(ARCHCLOSED), session=None,
-               config=None):
+               config=None, cwd=NOGIT):
     """A send_message the guard lets through silently. A brief that names a step also reads the open pull requests
     (lane-step-dup-pr), so the default is a stand-in tool that holds none open. `session` and `config` as in step_refuse."""
-    add("lane-one-topic: " + name, "allow", tool=SEND_MESSAGE, cwd=NOGIT, silent=True, transcript=transcript,
+    add("lane-one-topic: " + name, "allow", tool=SEND_MESSAGE, cwd=cwd, silent=True, transcript=transcript,
         env=ROLE_ENV, session_id=target, message=message, env_path=env_path, session=session, config=config)
 
 
@@ -135,6 +136,68 @@ step_allow("a Grant line, then plain status text with no marker, is allowed",
 # placeholder can refuse it.
 step_refuse("a Grant line that holds a placeholder is refused, though the brief's topic matches the lane",
             role_path("step-topic-lane"), "Grant: <owner words>, <time>\nLane brief: icon-a. Topic: icons.")
+
+
+# The lease arm of a brief (decision lease, slice 3a). When the brief's step lease is live in the sender's checkout and its
+# holder's send id is the target, the brief's Topic must equal the lease's topic. The target's record below is an older lane
+# with no cs-topic tag, so the record's tags pass the brief and only the lease can refuse it. Holders are digit ids, so their
+# send id is read; the desktop holder's send id is its `local:` line, taken under its own host id.
+from shared_names import step_lease_name  # noqa: E402  the step lease name's one home (hooks/shared_names.py)
+
+LEASE_BRIEF_LANE = "session_1BRIEFLANE01"    # the target lane, a cloud lane that holds the step lease
+LEASE_BRIEF_OTHER = "session_1BRIEFOTHER01"  # another lane, which holds a lease on the step that the target does not
+LEASE_BRIEF_BARE = "0f3c2b1a-0000-4000-8000-00000000b701"  # a bare uuid holder: no send id names it
+LEASE_BRIEF_DESK = "local_6b2f1c20-0000-4000-8000-00000000e601"  # a desktop lane: its take runs under this host id
+LEASE_BRIEF_STEP = step_lease_name("icon-a")
+LEASE_BRIEF_OLD_TAGS = ["cs-build:lane", "cs-step:icon-a", "cs-step:icon-b", "cs-repo:o/r"]  # an older lane, no cs-topic
+LEASE_BRIEF_OTHER_REPO_TAGS = ["cs-build:lane", "cs-step:icon-a", "cs-repo:other/repo"]
+LEASE_BRIEF_LINES = {
+    "lease-old-lane": role_target_call("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_LANE, wrapped=True),
+    "lease-desk-lane": role_target_call("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_DESK, wrapped=True),
+    "lease-other-repo-lane": role_target_call("t0", LEASE_BRIEF_OTHER_REPO_TAGS, target=LEASE_BRIEF_LANE, wrapped=True),
+}
+
+
+def write_lease_brief_transcripts():
+    """Write each target's transcript as JSONL under this run's role folder."""
+    os.makedirs(ROLE_DIR, exist_ok=True)
+    for name, lines in LEASE_BRIEF_LINES.items():
+        with open(role_path(name), "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+
+
+lazy_fixture([role_path(name) for name in LEASE_BRIEF_LINES], write_lease_brief_transcripts)
+LEASE_BRIEF_HELD = lt_lease_clone("brief-held", holder=LEASE_BRIEF_LANE, lease=LEASE_BRIEF_STEP, topic="icons")
+LEASE_BRIEF_OTHER_HELD = lt_lease_clone("brief-other-holder", holder=LEASE_BRIEF_OTHER, lease=LEASE_BRIEF_STEP, topic="icons")
+LEASE_BRIEF_BARE_HELD = lt_lease_clone("brief-bare-holder", holder=LEASE_BRIEF_BARE, lease=LEASE_BRIEF_STEP, topic="icons")
+LEASE_BRIEF_GIVEN = lt_lease_clone("brief-given", holder=LEASE_BRIEF_LANE, given=True, lease=LEASE_BRIEF_STEP, topic="icons")
+LEASE_BRIEF_DESK_HELD = lt_lease_clone("brief-desk", holder=LEASE_BRIEF_DESK[len("local_"):], local=LEASE_BRIEF_DESK,
+                                       lease=LEASE_BRIEF_STEP, topic="icons")
+
+# Refused: the target's lease names topic icons, and the brief says colors. The target's record has no cs-topic, so the
+# record's tags pass the brief, and the lease alone refuses it.
+step_refuse("a brief for topic colors to a lane whose step lease holds topic icons is refused, though its record names no topic",
+            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_HELD,
+            lacks=("lease lift", LEASE_BRIEF_LANE))
+# Refused: the desktop lane's lease names its `local:` id, and that id is the send target. The lease topic decides.
+step_refuse("a brief for topic colors to a desktop lane whose step lease names its local id on topic icons is refused",
+            role_path("lease-desk-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_DESK, cwd=LEASE_BRIEF_DESK_HELD,
+            lacks=("lease lift", LEASE_BRIEF_DESK))
+# Passes, the green control beside the refusal: the brief's topic is the lease's topic.
+step_allow("a brief for topic icons to a lane whose step lease holds topic icons is allowed",
+           role_path("lease-old-lane"), "Lane brief: icon-a. Topic: icons.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_HELD)
+# Passes: a bare uuid holder names no send id, so the lease is not read for this target, and the record's tags decide.
+step_allow("a brief for topic colors to a lane whose step lease a bare uuid holds is allowed: no send id, the record decides",
+           role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_BARE_HELD)
+# Passes: the step lease is held by another session, so its topic is not the target's.
+step_allow("a brief for topic colors to a lane whose step lease another session holds is allowed: the record decides",
+           role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_OTHER_HELD)
+# Passes: a given-back lease holds nothing, so the record's tags decide.
+step_allow("a brief for topic colors to a lane whose step lease was given back is allowed: the record decides",
+           role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_GIVEN)
+# Passes: the target is in another repo than this checkout, so the lease of this checkout's repo is not its lease.
+step_allow("a brief for topic colors to a lane in another repo is allowed: the lease of this checkout's repo is not judged",
+           role_path("lease-other-repo-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_HELD)
 
 
 # =========================================================================== a header stamp matches the clock
