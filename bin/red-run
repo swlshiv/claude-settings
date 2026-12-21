@@ -24,6 +24,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start and of t
 from mutate_shared import AmbiguousMutant, CLASSIFIERS, StaleMutant, apply_mutant  # noqa: E402  the one home of the run's class and the literal replace
 from tree_export import export_tree, manifest_add  # noqa: E402  the one home of the export of a commit's tree (hooks/tree_export.py)
 import _test_temp  # noqa: E402  the one home of the run folder and its sweep (lint/_test_temp.py)
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 USAGE = "usage: red-run <commit> [--add <path>]... [--replace <path> <old> <new>]... [--cwd <path>] -- <test cmd>"
 STOP_GRACE = 5  # seconds the test command has to end on TERM before it is killed
@@ -148,6 +149,7 @@ def main(argv, state):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams(errors="replace")  # a cp1252 pipe cannot print a child's check mark
     _nowindow.end_on_signals()  # TERM and HUP end the run through the `finally` below, the path INT takes as a KeyboardInterrupt
     state = {}
     try:

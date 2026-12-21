@@ -248,6 +248,16 @@ class RedRunCopyCases(RedRunFixture):
         _, out = self.red_run(self.old, "--", sys.executable, "-c", FAIL_CODE)
         self.assertVerdict(out, "assert", "a child that printed a FAIL line")
 
+    def test_a_cp1252_pipe_still_gets_a_childs_check_mark_as_utf8(self):
+        """The child writes UTF-8 bytes; red-run decodes them and must print them on a cp1252 pipe without raising."""
+        env = dict(self.env, PYTHONIOENCODING="cp1252")
+        env.pop("PYTHONUTF8", None)
+        code = "import sys; sys.stdout.buffer.write('\\u2714 ok\\n'.encode('utf-8'))"
+        done = subprocess.run([sys.executable, MODULE, self.old, "--", sys.executable, "-c", code], cwd=self.repo, env=env,
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=HANG_CAP)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("\u2714 ok".encode("utf-8"), done.stdout)
+
     def test_a_passing_child_reads_as_pass(self):
         _, out = self.red_run(self.old, "--", sys.executable, "-c", PASS_CODE)
         self.assertVerdict(out, "pass", "a child that exits 0")
