@@ -148,7 +148,7 @@ agent_send_allow("a coordinator's send to a named spawn's bare id is allowed: on
 
 # A lane with no tag: its record carries none (AN_UNTAGGED), so only the call's checkout shows a lane (slice 4, decision session-tiers):
 # lane/<step> in claude-settings, or its own step lease on a claude-settings origin. The fixtures are built in s13410 (the SL_ names).
-# The refusals are red on origin/main, which reads the tags only. The lease is read last: a send to an unnamed spawn from a checkout whose
+# A guard that reads the tags only allows each refusal below. The lease is read last: a send to an unnamed spawn from a checkout whose
 # lease read fails is allowed, so a read that came first would refuse it.
 agent_send_refuse("an untagged record on lane/<step> in claude-settings: a send to a named spawn's bare id is refused", AN_NAMED_ID,
                   transcript=AN_UNTAGGED, cwd=SL_LANE_CS)
