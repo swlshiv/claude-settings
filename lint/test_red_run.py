@@ -457,6 +457,15 @@ class RedRunLinkCases(RedRunFixture):
         path = "node_modules/pkg"
         self.assertWriteUnderLinkRefused(["--add", path], path)
 
+    def test_an_add_of_a_sibling_that_only_shares_the_link_name_prefix_is_not_refused(self):
+        self.make_dep()
+        write(os.path.join(self.repo, "node_modules_extra", "x.js"), "extra\n")  # a sibling folder: not under node_modules
+        rc, out = self.red_run(self.old, "--link", "node_modules", "--add", "node_modules_extra/x.js", "--",
+                               *self.probe("sibling.json", "node_modules_extra/x.js"))
+        self.assertEqual(rc, 0, "an --add of node_modules_extra/x.js beside a --link of node_modules exited %d, want 0: %s" % (rc, out))
+        report = self.scoped_report("sibling.json")
+        self.assertEqual(report["files"]["node_modules_extra/x.js"], "extra\n", "the sibling file did not reach the copy")
+
     def test_the_copy_is_kept_and_its_path_printed_when_a_link_will_not_go(self):
         dep = self.make_dep()
         before = self.snapshot(dep)
