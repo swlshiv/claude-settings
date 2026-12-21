@@ -215,6 +215,8 @@ def decide(case):
             body["agent_id"] = case["agent_id"]
         if case.get("agent_type"):
             body["agent_type"] = case["agent_type"]
+        if case.get("scratchpad_dir"):
+            body["scratchpad_dir"] = case["scratchpad_dir"]
         payload = json.dumps(body)
     env = dict(os.environ)
     if case.get("temp"):   # the temp folder this case reads as its own (see TEMP_DIR)

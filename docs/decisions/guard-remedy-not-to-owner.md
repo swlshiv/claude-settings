@@ -125,6 +125,16 @@ Text: `ANSWERED_REASON`, rule `answered-needs-source` (a claim of "answered" nee
 - A mention of the word, not a claim, can go in an inline code span.
 - Lines inside a code fence, and lines that end in a question mark, are not checked.
 
+### Test-churn guard (any reply)
+
+Text: `TEST_CHURN_REASON`, rule `outcomes-tests-are-statements` with `outcomes-judge-by-outcome` (a red test is re-pointed, never a reason to keep a worse outcome for the person served).
+
+- On each listed line, change the outcome and re-point the tests, red then green. Or give the real reason to keep it: an owner ruling, with its time.
+- One sentence trips it when it holds a keep act (kept, left, unchanged, "did not change"), a causal word (because, to avoid) and test churn ("test churn", "turn tests red", "break the tests"). A pick line whose `Gain:` says no test churn trips it alone.
+- A negated rule ("never a reason"), inline code spans, fenced code, links and the guard's own printed name are skipped.
+- Read: the session's reply and pick at Stop. Not read: spawn briefs (`hooks/guard_brief.py`) and a builder's own report (SubagentStop); the reviewer line in `agents/reviewer.md` covers the builder report.
+- Cost: one regex pass over the reply the Stop hook already holds; no file, process, log, timer or model call. It fails open.
+
 ### Notification-markup guard (any reply)
 
 Text: `NOTIFICATION_REASON`, rule `no-self-written-notification` (a reply holds no notification markup as an opening tag).

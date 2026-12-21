@@ -21,8 +21,10 @@
     },
     "outcomes-tests-are-statements": {
       "mechanism": {
-        "kind": "unmechanized",
-        "reason": "Sorting a failing test into re-point-and-show-red-then-green, real defect, possibly-stale, or already-ruled-out is a judgment call on the failure's cause. Whether a builder or reviewer actually applied that reasoning is not something a hook can read from a diff. agents/builder.md and agents/reviewer.md carrying the 4-class list is checkable, but proving the check works needs a test fixture, and builders do not write tests; left to a test-author to mechanize that slice."
+        "kind": "check",
+        "ref": "lint/report_guard.py",
+        "test": "lint/test_report_guard.py::TestChurnGuardTests.test_test_churn_red_incident_wording_blocks",
+        "reason": "The Test-churn guard reads only the session's reply and pick: a sentence that keeps an outcome and gives test churn as the reason is refused. Spawn briefs and a builder's own report are not read; the reviewer line in agents/reviewer.md covers the builder report. Left to judgment: sorting a failing test into re-point-and-show-red-then-green, real defect, possibly-stale, or already-ruled-out (classes a to d) is a call on the failure's cause. Whether a builder or reviewer applied that reasoning is not something a hook can read from a diff."
       }
     },
     "outcomes-grant-covers-named-act": {

@@ -1714,7 +1714,7 @@ def _archive_copies_missing(where: str, remote: str, names, deleted) -> set:
     gone = {prefix + name for name in deleted}
     patterns = [] if default_name in deleted else [prefix + default_name]
     if len(heads) > 1 and patterns:
-        every = guard_core._git(where, "rev-list", "-n", "1", *heads.values(), "--not", patterns[0])
+        every = guard_core._git(where, "rev-list", "-n", "1", "--stdin", stdin=guard_core.rev_input(heads.values(), [patterns[0]]))  # on input: one id per deleted branch is unbounded
         if every is not None and every.returncode == 0 and not every.stdout.strip():
             return set()
     patterns.append(prefix + "archive/")

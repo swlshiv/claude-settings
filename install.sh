@@ -34,6 +34,11 @@ case "$(uname -s)" in
   *) IS_WINDOWS=0 ;;
 esac
 
+# Every git call below reads the source checkout, a mirror or a fresh clone, never the caller's repo. A caller's
+# GIT_DIR or GIT_WORK_TREE would override `git -C`, so --git-dir and --git-common-dir would both name the caller's
+# repo and a linked worktree would read as unlinked (decision install-refuses-linked-tree).
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+
 REPO="swlshiv/claude-settings"
 REF="${CLAUDE_SETTINGS_REF:-stable}"   # stable: the branch sessions install from. CLAUDE_SETTINGS_REF=main is the recovery.
 RAW_BASE="https://raw.githubusercontent.com/${REPO}"
@@ -395,13 +400,16 @@ STAMP_PLACEHOLDER='# INSTALL_ID = "uninstalled"'
 LAUNCHER_NAME='launch_guard.py'
 CR_CHAR="$(printf '\r')"   # one CR: the stage_file stamp line keeps one before its end, list_line_clean removes them
 INSTALL_FAILED=0
-# mv_retry SRC DEST: mv -f, retried 25 times at 0.1 s because
-# Windows refuses a rename over a file a running reader holds open. The last try's stderr is printed.
+# mv_retry SRC DEST: mv -f, retried because Windows refuses a rename over a file a running reader holds open.
+# It backs off: a quick blocker clears in a fraction of a second, a slow one gets real time. Eight tries, with
+# waits of 0.1, 0.2, 0.4, 0.8, 1.6, 3.2 and 3.2 s between them (about 9.5 s), and none after the last.
+# The last try's stderr is printed.
 mv_retry() {
-  n=1
+  n=1; wait_s=0.1
   until mv_err=$(mv -f "$1" "$2" 2>&1); do
-    if [ "$n" -ge 25 ]; then printf '%s\n' "$mv_err" >&2; return 1; fi
-    n=$((n + 1)); sleep 0.1
+    if [ "$n" -ge 8 ]; then printf '%s\n' "$mv_err" >&2; return 1; fi
+    n=$((n + 1)); sleep "$wait_s"
+    case "$wait_s" in 0.1) wait_s=0.2 ;; 0.2) wait_s=0.4 ;; 0.4) wait_s=0.8 ;; 0.8) wait_s=1.6 ;; *) wait_s=3.2 ;; esac
   done
 }
 
@@ -1172,8 +1180,23 @@ if [ -f "$TARGET_MD" ] && ! grep -qx -- "$POINTER" "$TARGET_MD"; then
   cp "$TARGET_MD" "$BAK"
   log "existing $TARGET_MD backed up to $BAK; fold anything you want to keep into ${OWN_CHECKOUT:-$SRC}/CLAUDE.md"
 fi
-printf '%s\n' "$POINTER" > "$TARGET_MD"
-log "wrote $TARGET_MD -> $POINTER"
+# Exact match, trailing newline included (the appended x keeps $(...) from trimming it). A match is left
+# alone: a rewrite truncates the file, and a session that starts in that window reads it empty.
+if [ -f "$TARGET_MD" ] && [ "$(cat "$TARGET_MD"; printf x)" = "$POINTER
+x" ]; then
+  log "$TARGET_MD already holds $POINTER"
+else
+  if [ -L "$TARGET_MD" ]; then
+    # A link keeps its place: the write goes through it to its target, as it always did. A rename would replace the link.
+    printf '%s\n' "$POINTER" > "$TARGET_MD" || refuse "could not write $TARGET_MD"
+  else
+    # temp file then rename: no reader sees the file empty. mv_retry: a session holds CLAUDE.md open, and Windows
+    # refuses a rename over an open file.
+    printf '%s\n' "$POINTER" > "$TARGET_MD.new" && mv_retry "$TARGET_MD.new" "$TARGET_MD" \
+      || { rm -f "$TARGET_MD.new"; refuse "could not write $TARGET_MD"; }
+  fi
+  log "wrote $TARGET_MD -> $POINTER"
+fi
 
 # land_bak_file PATH: a copy of a person's own file or folder, beside it, as PATH.bak.<time>. A copy, never a move:
 # the name keeps its content until land_link renames the new link over it.
