@@ -1,0 +1,1 @@
+- agent-model-debt-retire-no-case: the Retire line of debt `agent-model-report-check-missing` names a planned test file and no case, so it names no red proof. `citation_problem` (lint/rule_audit.py, `exists_only`) accepts a literal def or `add`/`sh`/`check` name, not a case a helper builds from a name, so `check_red_run` cannot cite a helper-registered case. Seen: 2026-12-21 x1

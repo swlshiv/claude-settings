@@ -1,0 +1,1 @@
+- cancel-closed-convert-event: `DRAFT_EVENT` in .github/scripts/cancel_closed_pr_runs.py is `converted_to_draft`, but the issue events API names that event `convert_to_draft` (PR 5056). With no such event read, the script exits 1 with "unknown: ... no cut-off time". Four of the last 100 cancel-on-close runs failed this way, for example run 50880272417. Seen: 2026-12-21 x1
