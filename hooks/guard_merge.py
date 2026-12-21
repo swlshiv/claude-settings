@@ -500,7 +500,7 @@ def gh_write_of(segment: str) -> str:
 # Rule ready-mcp-mark-guard runs first. It judges a call whose transcript it can read, and that call makes no page read (the pass line names the head
 # after the page commit). A call it cannot judge (no transcript, an unreadable one, no merge tool, an MCP selector that is no number) is handed to this
 # rule, which reads its page live (ready_mark_hit's `unjudged` out-list, ready_page_hit's `unjudged`).
-READY_PAGE_CLEANUP_SECONDS = 10  # merge.py's own removal budget (READY_PAGE_CLEANUP_SECONDS there), kept back here
+READY_PAGE_CLEANUP_SECONDS = 10  # merge/merge_ready_pass.py's own removal budget (READY_PAGE_CLEANUP_SECONDS there), kept back here  # time-pinned-ok: the tool's own removal budget, a copy of the number in merge/merge_ready_pass.py, never an outsider's limit
 READY_BUDGET_OUT_CAUSE = "the call's read budget of %g s ran out"
 READY_BUDGET_UNREAD_CAUSE = "the call's read budget could not be read from the limits file"
 _READY_START = []  # the monotonic time of the first ready read in this hook process: one call per process

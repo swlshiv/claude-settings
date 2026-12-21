@@ -129,6 +129,8 @@ import limits  # noqa: E402  the one reader of the app's command-hook limit (hoo
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
+sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this file imports
+import merge_tool_copy  # noqa: E402  the merge tool's source files, merge.py and each family file it loads (testing/merge_tool_copy.py)
 MODULE = os.environ.get("STALL_WATCH_MODULE") or os.path.join(HERE, "stall_watch.py")
 SETTINGS = os.path.join(HERE, "..", "settings.json")
 PY = sys.executable
@@ -7072,10 +7074,10 @@ def CI239_stop_prefilter_constants_equal_the_settings_rows_of_the_watcher():
 # ---- Stop gaps (CI240 to CI246): a ready call on a shell variable, a push no record ties to a PR, a verdict that releases
 # the ready hold, the merge tool's page push, a ready call that failed or ran in the background, and the print strings
 # the TOOL_* patterns read ----
-MERGE_PY = os.path.join(HERE, "..", "merge", "merge.py")
+REPO = os.path.join(HERE, "..")  # the checkout whose merge tool source files the print scan reads
 OTHER_BRANCH = "feat-other"  # the head branch of CI_OTHER_PR, a PR this session opened as a non-draft (CI242)
 UNTIED_BRANCH = "feat-untied"  # a branch no call shows as a PR's head, the one a push of an untied ready PR names (CI241)
-PAGE_PUSHED_READY = ("merge: the records page pushed to %s at %s.\n" % (OWN_HEAD, OWN_SHA[:9])  # merge/merge.py, draft_step
+PAGE_PUSHED_READY = ("merge: the records page pushed to %s at %s.\n" % (OWN_HEAD, OWN_SHA[:9])  # merge/merge_ready_pass.py, draft_step
                      + "merge: #%s stays a draft: this run pushed a page commit, so it did not mark the pull request ready. "
                        "After the draft run of the new head shows, run this again. No pull request was merged.\n" % CI_PR)
 FORMAT_SLOT = "1234567"  # what a format slot of a print string reads as: a number every TOOL_* pattern matches
@@ -7092,28 +7094,33 @@ def ready_forms():
 
 
 def merge_print_strings():
-    """The text of each print merge/merge.py makes, with each format slot filled with FORMAT_SLOT: the string arguments of
-    its say(...) and print(...) calls, and of each *_FMT constant it formats. A docstring or a comment is no print. The
-    file is read as text and never run."""
-    with open(MERGE_PY, encoding="utf-8") as f:
-        tree = ast.parse(f.read())
-    inside = {id(child) for top in ast.walk(tree) if isinstance(top, ast.JoinedStr)
-              for child in ast.walk(top) if child is not top}
-    nodes = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("say", "print"):
-            nodes += [n for arg in node.args for n in ast.walk(arg)]
-        elif isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id.endswith("_FMT") for t in node.targets):
-            nodes.append(node.value)
+    """The text of each print the merge tool makes, in merge/merge.py and each family file it loads (merge_tool_copy.source_texts),
+    with each format slot filled with FORMAT_SLOT: the string arguments of its say(...), _m.say(...) and print(...) calls, and of each
+    *_FMT constant it formats. A docstring or a comment is no print. Each file is read as text and never run."""
     out = []
-    for node in nodes:
-        if id(node) in inside:
-            continue
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            out.append(re.sub(r"\{[A-Za-z_]\w*\}", FORMAT_SLOT, node.value))
-        elif isinstance(node, ast.JoinedStr):
-            out.append("".join(v.value if isinstance(v, ast.Constant) else FORMAT_SLOT for v in node.values))
+    for rel, text in merge_tool_copy.source_texts(REPO):
+        tree = ast.parse(text, rel)
+        inside = {id(child) for top in ast.walk(tree) if isinstance(top, ast.JoinedStr)
+                  for child in ast.walk(top) if child is not top}
+        nodes = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and _print_call(node.func):
+                nodes += [n for arg in node.args for n in ast.walk(arg)]
+            elif isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id.endswith("_FMT") for t in node.targets):
+                nodes.append(node.value)
+        for node in nodes:
+            if id(node) in inside:
+                continue
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                out.append(re.sub(r"\{[A-Za-z_]\w*\}", FORMAT_SLOT, node.value))
+            elif isinstance(node, ast.JoinedStr):
+                out.append("".join(v.value if isinstance(v, ast.Constant) else FORMAT_SLOT for v in node.values))
     return out
+
+
+def _print_call(func):
+    """True for the callee of a print: `print(...)`, `say(...)`, or `<view>.say(...)`, the form a family file uses through its `_m` view."""
+    return (isinstance(func, ast.Name) and func.id in ("say", "print")) or (isinstance(func, ast.Attribute) and func.attr == "say")
 
 
 @case
@@ -7206,10 +7213,10 @@ def CI245_merge_tool_ready_that_failed_after_its_mark_or_ran_in_the_background_b
 
 @case
 def CI246_each_tool_pattern_matches_a_print_string_of_the_merge_tool():
-    """CI246. Each TOOL_* pattern of hooks/stall_watch.py matches a print string of merge/merge.py, so the Stop still reads
-    the merge tool's own lines: the page push, the page that is current, the ready mark and the kept draft. A pattern that
-    no print matches reads a line the tool no longer prints. Scope: the scan finds TOOL_* names and a ready line, so it
-    searches a real list. Reads the source as text; no merge run."""
+    """CI246. Each TOOL_* pattern of hooks/stall_watch.py matches a print string of the merge tool (merge/merge.py and the family
+    files it loads), so the Stop still reads the merge tool's own lines: the page push, the page that is current, the ready mark and
+    the kept draft. A pattern that no print matches reads a line the tool no longer prints. Scope: the scan finds TOOL_* names and a
+    ready line, so it searches a real list. Reads the source as text; no merge run."""
     mod = load_module("stall_watch_tool_patterns")
     strings = merge_print_strings()
     # the TOOL_* values that are patterns: a regex or a str. TOOL_TIMEOUT (a number) and TOOL_RESULT_MARKS (bytes) are no print match.
@@ -7225,7 +7232,7 @@ def CI246_each_tool_pattern_matches_a_print_string_of_the_merge_tool():
             hit, shown = any(pattern.search(s) for s in strings), pattern.pattern
         else:
             hit, shown = any(pattern in s for s in strings), pattern
-        problems += expect(hit, "%s (%r) matches no print string in merge/merge.py" % (name, shown))
+        problems += expect(hit, "%s (%r) matches no print string of the merge tool (merge/merge.py and its family files)" % (name, shown))
     return problems
 
 
