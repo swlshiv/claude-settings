@@ -9734,7 +9734,9 @@ reg_check1() {
 }
 
 # ---- mvretry1, mvretry2, mvretry3: a landing rename that fails is retried (mv_retry in install.sh) -----------------------
-# mv_retry retries a rename 25 times at 0.1 s, because Windows refuses a rename over a file a reader holds open. A first
+# mv_retry makes 8 tries with waits of 0.1, 0.2, 0.4, 0.8, 1.6, 3.2 and 3.2 s (about 9.5 s), because Windows refuses a
+# rename over a file a reader holds open, and a scanner or editor lets go within seconds. These cases check that a
+# refused rename is retried until it lands, and that a rename refused on every try fails. A first
 # local landing renames a new link over a name that does not exist yet, so mv_retry is the only retry on that path.
 # make_mv_flaky_bin DIR DEST_GLOB FAILS: a mv stub. Its first FAILS calls whose destination (the last argument) matches
 # DEST_GLOB are refused, one line each in DIR/refused. Every other call, and every call after the count, runs the real
