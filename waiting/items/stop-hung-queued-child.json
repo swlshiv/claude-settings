@@ -42,7 +42,10 @@
    "label": "Only report a hung queued child"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Should a hung queued compile child be stopped, not just reported?",
- "why": "It keeps your standing rule, and one hung holder takes one of three slots, not all builds."
+ "why": "It keeps your standing rule, and one hung holder takes one of three slots, not all builds.",
+ "closed": "2026-12-21T15:06:34-06:00",
+ "replied": "2026-12-21T15:06:34-06:00",
+ "reply": "Filed: you said \"isnt that also a hang? why's that not allowed?\" in the compile-queue lane's chat at 14:52 CST. I read it as option a: a hung queued child may be stopped by the existing hang stop. Your words named no letter."
 }

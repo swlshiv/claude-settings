@@ -1,0 +1,12 @@
+{
+  "id": "own-hung-queued-child-stops-no-sim-cap",
+  "at": "2026-12-21T14:52:00-06:00",
+  "title": "A hung queued compile child is stopped by the existing hang stop, and bin/sim-test keeps no 540 s cap",
+  "ruling": "Owner, 14:52 CST Dec 21, typed in lane queue-required's chat (relayed by that lane, message 15:05 CST; triage did not read the chat; the lane's decision text on origin/queue-required-2 holds the lines). On whether bin/sim-test loses its 540 s cap: \"why would it keep a cap\". On stopping a hung queued child (page card 1207, which offered a stop with the existing hang stop, or a report only): \"isnt that also a hang? why's that not allowed?\". Triage reads the second as option a: a hung queued child is a hang and may be stopped by the hang stop that CI and lane lint already use. His words name no letter. He also typed \"ok then go for it now\" (Part 2) and \"could correct htis too soudns easy enough\" (the ios-ship note), which cover no other act.",
+  "quote": "why would it keep a cap / isnt that also a hang? why's that not allowed?",
+  "source": "Message from lane Compile queue to triage, 15:05 CST Dec 21, quoting the owner (relayed).",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": true,
+  "step": "queue-required-no-clock-cap"
+}
