@@ -40,6 +40,12 @@ LANE_TITLE = "Lane lane-title-slug: do the task in the brief file"
 # that names a brief step reads them, and with no stand-in that read fails on a machine with no gh (as CI's), so the start is
 # refused. Defined here, ahead of the cases that use it, so one home serves s29666, s30130 and s43500.
 LANE_START_GH = os.path.join(ROOT, "lanestart-gh")
+# The PATH of a lane start that names a brief step: the stand-in pull request tool, then git's folder. The step's lease is
+# read with git on the checkout's origin, which _build_lane_origins points at a local bare, so no read leaves this machine.
+LANE_START_PATH = fake_gh_path(LANE_START_GH) + os.pathsep + GIT_PATH
+# The local bare that LANE_REPO's origin rewrites to. Its path ends in swlshiv/claude-settings.git, the shape a local origin
+# parses to for the repo tag, because `git remote get-url` expands the rewrite.
+LANE_LEASE_BARE = os.path.join(ROOT, "lane-lease", "swlshiv", "claude-settings.git")
 
 
 def build_lane_start_gh():
@@ -77,8 +83,15 @@ def _build_origins(origins, heads=None):
 
 
 def _build_lane_origins():
-    """Three real checkouts, each with the origin LANE_ORIGINS names. A lane case names one by `cwd`."""
+    """Three real checkouts, each with the origin LANE_ORIGINS names. A lane case names one by `cwd`. LANE_REPO's own
+    origin is the real GitHub URL; an insteadOf rewrite in its config sends git's reads of it to the empty local bare."""
     _build_origins(LANE_ORIGINS)
+    os.makedirs(LANE_LEASE_BARE, exist_ok=True)
+    init = run_vcs(LANE_LEASE_BARE, "init", "-q", "--bare")
+    rewrite = run_vcs(LANE_REPO, "config", "url.%s.insteadOf" % LANE_LEASE_BARE, LANE_ORIGINS[LANE_REPO])
+    if init.returncode or rewrite.returncode:
+        sys.exit("fixture setup failed in _build_lane_origins: the lease bare or its insteadOf rewrite did not build (%s)"
+                 % (init.stderr.strip() or rewrite.stderr.strip()))
 
 
 lazy_fixture(list(LANE_ORIGINS), _build_lane_origins)
@@ -148,7 +161,7 @@ add("lane-one-topic: lane tag with cs-topic alpha and a brief for topic alpha is
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, tags=OWN_LANE_TAGS + ["cs-topic:alpha"],
     prompt=LANE_GRANT + "\nLane brief: icon-a. Topic: alpha.", effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_SOURCE_URL, transcript=role_path("lane-start-listed"),
-    env_path=fake_gh_path(LANE_START_GH))
+    env_path=LANE_START_PATH)
 # A start's brief marker must sit on the first line after the Grant line. A marker past a preamble line is read by
 # no one, so this start names topic colors on a lane of topic alpha and passes. The marker-first starts above are
 # its controls: topic alpha is allowed and topic colors is denied.
