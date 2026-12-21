@@ -1178,6 +1178,52 @@ class StaleInstall(unittest.TestCase):
         self.assertEqual(len(fx.installer_runs()), 2,
                          "a new head ran the installer %d times in all, want 2" % len(fx.installer_runs()))
 
+    # A failed cloud reinstall leaves its cause in the seen file, so a later prompt on the same head names it. An old seen
+    # file holds keys only and reads as no cause. A lone carriage return inside a cause is one seen entry, not two.
+
+    def stale_after_failed_reinstall(self, text):
+        fx, old, new = behind(self._testMethodName)
+        self.assertNotEqual(fx.origin_tip("main"), fx.record_sha(), "scope: origin is not ahead of the record")
+        out = fx.installer_text("installer-out.txt", text)
+        first = fx.run_hook(stub_exit="1", stub_out=out)
+        self.assertEqual(fx.installer_runs(), ["--cloud"], "scope: the first prompt did not run the installer once")
+        self.assertTrue(first.lines and first.lines[0].startswith(PREFIX + "reinstall failed (exit 1)"),
+                        "scope: the first prompt did not print the failure line: %r" % first.lines)
+        later = fx.run_hook(stub_exit="1", stub_out=out)
+        self.assertEqual(fx.installer_runs(), ["--cloud"], "the later prompt ran the installer again")
+        return fx, old, new, later
+
+    def test_failed_install_cause_in_later_stale_line(self):
+        text = "claude-settings: ERROR: %s; fix that and run it again.\n" % OUT_CAUSE
+        fx, old, new, later = self.stale_after_failed_reinstall(text)
+        want = (PREFIX + "install still stale: record at %s, origin/main at %s; the refresh for that head ran and did not finish"
+                ": ERROR: %s; fix that and run it again." % (old[:SHORT], new[:SHORT], OUT_CAUSE))
+        self.assertEqual(later.lines, [want], "the later stale line does not carry the failed run's cause; stderr: %s"
+                         % later.tail())
+
+    def test_old_key_only_seen_stale_no_cause(self):
+        fx, old, new = behind(self._testMethodName)
+        write_file(fx.seen_path, "install:%s\n" % new)
+        run = fx.run_hook(stub_exit="1")
+        self.assertEqual(fx.installer_runs(), [], "an old key-only seen entry ran the installer")
+        want = (PREFIX + "install still stale: record at %s, origin/main at %s; the refresh for that head ran and did not finish"
+                % (old[:SHORT], new[:SHORT]))
+        self.assertEqual(run.lines, [want], "an old key-only seen entry did not print the stale line with no cause; "
+                         "stderr: %s" % run.tail())
+
+    def test_cause_lone_cr_one_seen_entry(self):
+        cause = "ERROR: the first half\rthe second half"
+        self.assertLess(len(cause), CAUSE_CUT, "scope: the cause is not under the cut")
+        fx, old, new, later = self.stale_after_failed_reinstall("claude-settings: %s\n" % cause)
+        with open(fx.seen_path, "rb") as handle:
+            entries = handle.read().split(b"\n")
+        self.assertEqual(entries, [("install:%s\t%s" % (new, cause)).encode("ascii"), b""],
+                         "the seen file does not hold the one head entry with its whole cause")
+        want = (PREFIX + "install still stale: record at %s, origin/main at %s; the refresh for that head ran and did not finish"
+                ": %s" % (old[:SHORT], new[:SHORT], cause))
+        self.assertEqual(later.lines, [want], "the later stale line does not print the whole cause; stderr: %s"
+                         % later.tail())
+
     # The local diff cannot run: the reinstall still happens, and the restart line says the check is unknown.
 
     def test_failed_local_diff_prints_restart_unknown_line(self):
