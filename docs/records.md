@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 90c5357a2ba2b3b4cfc71ab431d07d08431a9bdd
+Built from commit a60ca6c5470f2d3b004f45f9af2cfb69b9fa5b88
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -901,6 +901,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `whole-tree-census-coarse` | A merge queue run adds every suite of `WHOLE_TREE_SUITES` to its picks, whatever the diff changes, and a code run whose diff holds a path that is not `.py` runs every suite, because the selector can miss a data file that product code reads and no suite names. | [`docs/debts/whole-tree-census-coarse.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/whole-tree-census-coarse.md) |
 | `win-orphans-dead-parent` | `run(..., tree=True)` and `kill_tree` end a Windows tree with `taskkill /F /T /PID <root>`, which walks parent pids from a root that is alive (`hooks/_nowindow.py` `taskkill_tree`). | [`docs/debts/win-orphans-dead-parent.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/win-orphans-dead-parent.md) |
 | `win-per-call-brake-blind-to-cpu` | Status: open. | [`docs/debts/win-per-call-brake-blind-to-cpu.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/win-per-call-brake-blind-to-cpu.md) |
+| `windows-git-stub-log-empty` | On a Windows PC, `lint/test_item_search.py` cases that read git call counts from the stand-in's log (`test_prior_work_saves_an_index_and_a_run_with_nothing_new_reads_refs_only`, `test_prior_work_reads_only_the_commits_since_the_index`) fail on unmodified main: zero calls logged where `for-each-ref` is expected. | [`docs/debts/windows-git-stub-log-empty.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-git-stub-log-empty.md) |
 | `windows-glossary-symlink-reds` | Two cases in `lint/test_check_glossary.py` class `UncommittedTests` failed on Windows with `core.symlinks=false`. | [`docs/debts/windows-glossary-symlink-reds.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-glossary-symlink-reds.md) |
 | `windows-lane-lint-cannot-pass` | On Windows, a lane lint cannot PASS today, and it does not finish faster than the PR run (35 to 39 min). | [`docs/debts/windows-lane-lint-cannot-pass.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-lane-lint-cannot-pass.md) |
 | `windows-main-run-flakes` | Two main push runs went red on Windows only, and each blocked the next batch until a rerun went green. | [`docs/debts/windows-main-run-flakes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-main-run-flakes.md) |
