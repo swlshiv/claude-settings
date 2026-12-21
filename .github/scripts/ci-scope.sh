@@ -310,10 +310,10 @@ if [ -n "$files" ]; then
     esac
   done <<< "$files"
   # SCOPE_FILES (the header) skips the guard-inputs pass below, which reads every changed path of the range, and keeps the landed-dir read.
+  globs=$(sed 's/#.*//; s/[[:space:]]//g' .github/guard-inputs.txt 2>/dev/null | grep -v '^$')
   if [ -z "${SCOPE_FILES:-}" ]; then
   # windows_guard has its own pass: the case table above skips a .md path, and an input such as agents/builder.md is one. The list is
-  # .github/guard-inputs.txt (the one list); an unreadable or empty list turns the flag on.
-  globs=$(sed 's/#.*//; s/[[:space:]]//g' .github/guard-inputs.txt 2>/dev/null | grep -v '^$')
+  # .github/guard-inputs.txt (the one list, read above); an unreadable or empty list turns the flag on.
   # The pass reads the diff NUL-separated: git quotes a non-ASCII name in the newline form, and the quoted text matches no glob.
   # A second read that gives no path (a failed read) turns the flag on.
   if [ -z "$globs" ]; then
@@ -348,6 +348,19 @@ if [ -n "$files" ]; then
         deleted=$(awk 'NR % 2 { s = $0; next } s == "D"' <<< "$ad")
         grep -Eq "^($dirs)/" <<< "$added" && on="$on $W $S code guard windows_guard "
         grep -Eq "^($dirs)/" <<< "$deleted" && install_del=1
+        # The guard-inputs pass is skipped here, so a deleted file under a landed dir that a guard-inputs glob covers sets windows_guard
+        # by this read: the guard suites read those files. An unreadable list turns the flag on, as in the pass.
+        if [ -z "$globs" ]; then
+          on="$on windows_guard "
+        else
+          while IFS= read -r f; do
+            grep -Eq "^($dirs)/" <<< "$f" || continue
+            while IFS= read -r g; do
+              # shellcheck disable=SC2254  # the list's globs are the case patterns
+              case "$f" in $g) on="$on windows_guard "; break 2 ;; esac
+            done <<< "$globs"
+          done <<< "$deleted"
+        fi
       else
         on="$on $ALL windows_guard "
         install_del=1
