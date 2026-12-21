@@ -1576,6 +1576,54 @@ class StaleInstall(unittest.TestCase):
         self.assertEqual(network_reads(fx), [], "the prompt read origin: %r, want none" % fx.subcommands())
 
 
+class SeenFileMerge(unittest.TestCase):
+    """`add_seen` merges the seen file as it is on disk before it writes, so a key another session wrote since this
+    session's `load_seen` survives, and a key the file rotated out does not come back."""
+
+    def seen_dir(self):
+        folder = os.path.join(ROOT, self._testMethodName)
+        os.makedirs(folder, exist_ok=True)
+        saved = os.environ.get("CLAUDE_CONFIG_DIR")
+        os.environ["CLAUDE_CONFIG_DIR"] = folder
+
+        def restore():
+            if saved is None:
+                os.environ.pop("CLAUDE_CONFIG_DIR", None)
+            else:
+                os.environ["CLAUDE_CONFIG_DIR"] = saved
+        self.addCleanup(restore)
+        return os.path.join(folder, stale_install.SEEN_NAME)
+
+    def write_keys(self, path, keys):
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("".join(k + "\n" for k in keys))
+
+    def read_keys(self, path):
+        with open(path, encoding="utf-8", newline="\n") as handle:
+            return [line.split("\t")[0] for line in handle.read().split("\n") if line]
+
+    def test_add_seen_keeps_a_key_another_session_wrote_after_the_load(self):
+        path = self.seen_dir()
+        self.write_keys(path, ["aaaa"])
+        seen = stale_install.load_seen()
+        self.assertEqual(list(seen), ["aaaa"], "scope: load_seen did not read the file the case wrote")
+        self.write_keys(path, ["aaaa", "other"])  # the other session's write, after this load
+        stale_install.add_seen(seen, "mine")
+        self.assertEqual(self.read_keys(path), ["aaaa", "other", "mine"],
+                         "add_seen dropped the key another session wrote after this session loaded")
+
+    def test_add_seen_does_not_bring_back_a_key_the_file_rotated_out(self):
+        path = self.seen_dir()
+        self.write_keys(path, ["old1", "old2"])
+        seen = stale_install.load_seen()
+        self.assertEqual(list(seen), ["old1", "old2"], "scope: load_seen did not read the file the case wrote")
+        newer = ["n%02d" % i for i in range(stale_install.SEEN_KEEP)]
+        self.write_keys(path, newer)  # the file rotated: old1 and old2 are gone from it
+        stale_install.add_seen(seen, "mine")
+        self.assertEqual(self.read_keys(path), newer[1:] + ["mine"],
+                         "add_seen re-added an in-memory key the file had rotated out, or lost a newer head")
+
+
 class LocalSession(unittest.TestCase):
     """The live pin's refresh in a session that is not a cloud session (CLAUDE_CODE_REMOTE unset): a Mac, or a Windows
     machine. The rules are the cloud rules. A trigger is a moved local ref, a prompt with no trigger reads nothing of
