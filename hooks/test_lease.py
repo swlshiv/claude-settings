@@ -2147,6 +2147,58 @@ class CompileDiskTest(CompileCase):
         self.assertFalse(os.path.exists(self.mark("U")), "the command ran on a full disk on the unread path")
 
 
+class CompileHangTest(CompileCase):
+    """A queued child runs under the hang stop of hooks/_nowindow.py run_until_hang: no output and no CPU for the window ends its tree.
+    The window is VERDICT_HANG_SECONDS (1 s here; the default is HANG_SECONDS_DEFAULT, and 0 is off). Each child writes its pid, and a
+    run it lets finish writes label.end, so a stop shows as no label.end and a dead pid."""
+    WINDOW_S = 1
+    LONG_S = 8  # past the stop (about 2 N s) and under the hang guard HANG_S
+
+    def child_cmd(self, label, body):
+        """A Python command that writes its pid to label.pid, runs `body`, then writes label.end."""
+        code = ("import os, sys, time\n"
+                "open(%r, 'w').write(str(os.getpid()))\n%s\nopen(%r, 'w').write('x')\n"
+                % (os.path.join(self.base, label + ".pid"), body, os.path.join(self.base, label + ".end")))
+        return [sys.executable, "-c", code]
+
+    def end_mark(self, label):
+        return os.path.exists(os.path.join(self.base, label + ".end"))
+
+    def run_child(self, label, body, window):
+        self.need_queue()
+        self.slots(1)
+        env = {} if window is None else {"VERDICT_HANG_SECONDS": str(window)}
+        return self.finish(self.spawn(label, [], self.child_cmd(label, body), env=env, via="main"))
+
+    def test_a_silent_child_is_stopped_with_a_hang_line_and_gives_the_slot_back(self):
+        rc = self.run_child("S", "time.sleep(%d)" % self.LONG_S, self.WINDOW_S)
+        shown = self.text("S") + self.text("S", "out")
+        self.assertFalse(self.end_mark("S"), "scope: the silent child ran to its end, so no hang stop ended it")
+        self.assertNotEqual(rc, 0, "a silent child was not stopped: the run exited 0")
+        hang = [line for line in shown.splitlines() if line.startswith("HANG ")]
+        self.assertEqual(len(hang), 1, "want one HANG line, got %s in: %s" % (hang, shown))
+        pid = int(read_text(os.path.join(self.base, "S.pid")))
+        self.assertFalse(alive(pid), "the stopped child is still running")
+        after = self.spawn("S-after", ["--wait", "1"], self.touch_cmd("S-after"))
+        self.assertEqual(self.finish(after), 0, "the slot was not given back after the hang stop: " + self.text("S-after"))
+
+    def test_a_child_that_prints_is_not_stopped(self):
+        rc = self.run_child("P", "for i in range(8):\n    print('tick', i, flush=True)\n    time.sleep(0.4)", self.WINDOW_S)
+        self.assertEqual(rc, 0, "a child that prints was stopped: rc=%s %s" % (rc, self.text("P")))
+        self.assertTrue(self.end_mark("P"), "the printing child did not run to its end")
+        self.assertIn("tick 7", self.text("P", "out"), "the child's output did not reach the run's stdout")
+
+    def test_a_child_that_computes_is_not_stopped(self):
+        rc = self.run_child("C", "end = time.monotonic() + 3.5\nwhile time.monotonic() < end:\n    pass", self.WINDOW_S)
+        self.assertEqual(rc, 0, "a child that uses CPU was stopped: rc=%s %s" % (rc, self.text("C")))
+        self.assertTrue(self.end_mark("C"), "the computing child did not run to its end")
+
+    def test_a_zero_window_turns_the_stop_off(self):
+        rc = self.run_child("Z", "time.sleep(3.5)", 0)
+        self.assertEqual(rc, 0, "VERDICT_HANG_SECONDS=0 did not turn the stop off: rc=%s %s" % (rc, self.text("Z")))
+        self.assertTrue(self.end_mark("Z"), "the silent child did not run to its end with the stop off")
+
+
 class CompileUnreadTest(CompileCase):
     """Remote-only: passes --repo-dir and --remote, and needs git on the remote."""
 
