@@ -10144,6 +10144,57 @@ winlink_force1() {
   rm -rf "$h_c" "$h_f" "$stubs_c" "$stubs_f"
 }
 
+# ---- Pointer write cases: a local run rewrites ~/.claude/CLAUDE.md only when its content must change ----
+ptr_case_keep() {
+  name="ptr_keep: a second local install leaves an unchanged pointer file untouched"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-keep-checkout"
+  make_checkout "$co" "# ptr_keep content"
+  cp "$INSTALL_SH" "$co/install.sh"
+
+  out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
+  before=$(cat "$cfg/CLAUDE.md" 2>/dev/null)
+  touch -d '2001-01-01 00:00:00' "$cfg/CLAUDE.md"
+  old=$(ls -l --time-style=+%s "$cfg/CLAUDE.md" 2>/dev/null | awk '{print $6}')
+  out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
+  after=$(cat "$cfg/CLAUDE.md" 2>/dev/null)
+  new=$(ls -l --time-style=+%s "$cfg/CLAUDE.md" 2>/dev/null | awk '{print $6}')
+
+  if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+    bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
+  elif [ -z "$before" ] || [ "$before" != "$after" ]; then
+    bad "$name" "pointer content changed between runs: [$before] -> [$after]"
+  elif [ -z "$old" ] || [ "$old" != "$new" ]; then
+    bad "$name" "unchanged pointer file was rewritten: mtime $old -> $new"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+ptr_case_differs() {
+  name="ptr_differs: a CLAUDE.md holding another line is rewritten to the pointer"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-differs-checkout"
+  make_checkout "$co" "# ptr_differs content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$cfg"
+  printf 'something else\n' > "$cfg/CLAUDE.md"
+
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  got=$(cat "$cfg/CLAUDE.md" 2>/dev/null)
+
+  if [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out"
+  elif [ "$got" = "something else" ] || [ -z "$got" ]; then
+    bad "$name" "file was not rewritten to the pointer: [$got]"
+  else
+    case "$got" in
+      @*/CLAUDE.md) ok "$name" ;;
+      *) bad "$name" "file does not hold a pointer line: [$got]" ;;
+    esac
+  fi
+  rm -rf "$h"
+}
+
 # Optional case filter: `sh hooks/test_install_src.sh caseF4 caseF6` runs only those cases.
 # ---- cloudgcm1: a cloud install's git fetches carry GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never ----
 # install.sh's cloud_git sets both on every fetch it makes. cloud_install runs under env -i, so neither reaches the run from the
@@ -10221,6 +10272,8 @@ run case6
 run case9
 run case10
 run prune_case1
+run ptr_case_keep
+run ptr_case_differs
 run prune_case2
 run prune_case3
 run prune_case4
