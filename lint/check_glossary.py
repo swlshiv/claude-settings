@@ -41,7 +41,8 @@ it holds, so the whole-word match above does not save it: `--fix-check` passes, 
 `fix-check` and "Fix check." are still flagged. A kept flag also keeps its argparse attribute: `--fix-check` keeps
 `args.fix_check`, any `.fix_check` attribute access in Python, since argparse derives it. A longer name that holds
 a kept name (`fix_check_line`) and a kept name of another row are still flagged. The kept names are read from
-GLOSSARY.md on each run, never copied here.
+GLOSSARY.md on each run, never copied here; the one copy is COMMENT_KEPT, the marker forms a comment may spell
+when a table lacks the fix verifier row.
 A "not" name written `word (this sense)` retires one sense of an everyday word (`block`, `issue`):
 it is read in paths, anchors and slugs, never in identifiers, strings or hook messages, where code
 may use the other sense. Any other parenthesised tag on a "not" name fails. Claude Code's own names
