@@ -779,7 +779,7 @@ fi
 
 # Rule page-stale: a repo whose extras name a waiting page prints one line when the page was last published
 # from a version other than main's page.html. Two stamps hold main's blob sha at the publish: the
-# page-built stamp roadmap/data/meta/page-built.json on origin/roadmap, and the local one an allowed publish wrote
+# page-built stamp roadmap/data/meta/page-built.json on origin's record branch, and the local one an allowed publish wrote
 # (<git common dir>/waiting-page-built). skills/waiting-page/stale_pages.py --session-line compares them with origin/main
 # of the claude-settings clone ($d): nothing when either equals main's blob, the behind line when one exists and none
 # does, the freshness-unknown line when neither exists (an unread state is named, never silent), nothing when a stamp exists and
