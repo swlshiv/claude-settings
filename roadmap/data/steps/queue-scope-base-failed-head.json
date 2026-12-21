@@ -1,0 +1,12 @@
+{
+ "id": "queue-scope-base-failed-head",
+ "title": "A green merge-queue run whose scope base was a failed head skipped the code suites",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T22:41:36-06:00",
+ "why": "Lane spawn-model-pick reports that PR 5172's queue run 50717093203 was based on PR 4851's failed head b0f31a0, so its CI scope range read docs-only and the hook, merge and mutation steps were skipped, yet it reads green: its code suites ran against nothing. Triage read GitHub REST: PR 5172 is open and not draft; run 50717093203 is a merge_group run, concluded success, on branch gh-readonly-queue/main/pr-5172-b0f31a0d6f426ebc4de04e7dd10cf023146d8932, which confirms the base. The skipped steps are the lane's report, not checked. Two asks: hold PR 5172 until a run that runs the code suites passes; add a check that fails a green queue run whose code steps were skipped because the scope base was a failed head (the lane suggests a debt).",
+ "note": "Unclaimed. Not the lane's PR; it took no action on PR 5172. The hold on PR 5172 is for its owner, the session that pushed its 20:15 CST head; I have not told them.",
+ "source": "lane spawn-model-pick message to triage, 22:41 CST Dec 20"
+}
