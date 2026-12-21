@@ -18707,6 +18707,50 @@ def iso_at(epoch):
     """-> the UTC time `epoch` as a GitHub timestamp: the form the comment window's cut and the comments' times are compared in."""
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
 
+class BatchVerdictQueueWait(unittest.TestCase):
+    """Decision session-tiers, the batch test (owner, 19:56 CST Dec 16, 2026): a batch must beat the merge queue's wait and must not add runs.
+    Under a merge_queue rule the verdict also compares the queue's wait for the members alone with the batch's, and the queue runs of each. One queue
+    run is timed by the rebuild median (a stand-in: no queue run is timed)."""
+
+    @staticmethod
+    def values(window, ahead, clash=0.1, rebuild=600.0):
+        """measures with a merge queue of `window` builds at once and `ahead` entries that are no member."""
+        return {"lint_seconds": 550.0, "clash_rate": clash, "rebuild_seconds": rebuild, "load": 0.1, "carried": {},
+                "queue": {"window": window, "order": list(range(900, 900 + ahead)), "batches": []}}
+
+    @staticmethod
+    def members(count):
+        return [{"number": n, "proof": False} for n in range(1, count + 1)]
+
+    def test_the_batch_that_would_not_beat_the_queue_wait_goes_alone(self):
+        # Three members, window 5, two entries ahead: the queue builds all five at once (1 run time), the batch needs a draft run then a queue run (2).
+        v = combine_train.batch_verdict(self.members(3), self.values(window=5, ahead=2))
+        self.assertFalse(v.fold, "scope-control: the lint terms alone fold this backlog, so the queue's wait is the only reason to go alone; the verdict folds: %s" % v.reason)
+        self.assertIn("queue", v.reason, "the reason does not name the queue's wait: %s" % v.reason)
+
+    def test_the_batch_that_adds_a_run_goes_alone(self):
+        # Two members, a queue with room: alone two queue runs; the batch is a draft run, a queue run and the expected rebuild: more than two.
+        v = combine_train.batch_verdict(self.members(2), self.values(window=5, ahead=0))
+        self.assertFalse(v.fold, "a batch of two that adds a run folds: %s" % v.reason)
+        self.assertIn("run", v.reason, "the reason does not name the runs: %s" % v.reason)
+
+    def test_control_the_batch_that_beats_the_queue_wait_folds(self):
+        # Six members, window 2, four entries ahead: alone ceil(10/2) = 5 run times, batch 1 + ceil(5/2) = 4 plus the expected rebuild 0.1, and 2.1 runs against 6.
+        v = combine_train.batch_verdict(self.members(6), self.values(window=2, ahead=4))
+        self.assertTrue(v.fold, "a batch that beats the queue's wait and adds no run goes alone: %s" % v.reason)
+
+    def test_no_merge_queue_leaves_the_verdict_to_the_lint_terms(self):
+        values = self.values(window=5, ahead=0)
+        del values["queue"]
+        v = combine_train.batch_verdict(self.members(3), values)
+        self.assertTrue(v.fold, "with no merge queue the verdict adds a queue test: %s" % v.reason)
+
+    def test_an_untimed_queue_run_warns_and_does_not_decide(self):
+        v = combine_train.batch_verdict(self.members(3), self.values(window=5, ahead=2, clash=0, rebuild=None))
+        self.assertTrue(v.fold, "an untimed queue run decided the verdict: %s" % v.reason)
+        self.assertIn("queue wait is unmeasured", v.reason, "the reason does not say the queue wait is unmeasured: %s" % v.reason)
+
+
 class QueueHintReads(Env):
     """What the queue hint reads, through combine_hint (its own call), on the real reader: merge.reviewed_read served by a PullsHost whose clock is
     FAKE_NOW. The repo-wide comment read starts at the newer of the oldest open pull request's creation and seven days back (comment_floor, hint_read).

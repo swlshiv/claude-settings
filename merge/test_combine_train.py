@@ -432,10 +432,10 @@ STACKED = {101: STACKED_BASE, 106: STACKED_BASE}  # lane lint rows whose pull's 
 NO_PULL = 110  # a lane lint row in the middle of the twelve with no pull behind it: the reader names it, and the build exits 2 with no branch
 
 
-def reviewed_stub(rows, heads, bases=None, no_pull=(), fail=None):
+def reviewed_stub(rows, heads, bases=None, no_pull=(), fail=None, bodies=None):
     """A stand-in for merge.reviewed_read (merge.py:6230), with its signature. `rows` is [(number, act)] in number order, and `heads`
     {number: sha}, the heads the fixture serves. `bases` is {number: base ref} for each pull whose base is not main (default: main).
-    `no_pull` numbers keep their ledger row but get no pull. `fail` is an exception the read raises before it fills anything.
+    `no_pull` numbers keep their ledger row but get no pull. `fail` is an exception the read raises before it fills anything. `bodies` is {number: pull request body}.
     It fills `ledger` with one row per pull request, with the keys the reader gives
     (number, act, owner, ageHours, red, blockedOn), and returns (lines, pulls, totals) with the pulls it read. Each call is kept in `.calls`."""
     def stub(h, cfgrel=None, facts=None, ledger=None):
@@ -446,7 +446,7 @@ def reviewed_stub(rows, heads, bases=None, no_pull=(), fail=None):
             ledger.extend({"number": n, "act": act, "owner": "batch runner" if act == "batch" else "lane", "ageHours": 1.0, "red": False,
                            "blockedOn": int(act.split("#")[1]) if act.startswith("blocked on") else None} for n, act in rows)
         pulls = [{"number": n, "head": {"sha": heads[n], "ref": "pr-%d" % n}, "base": {"ref": (bases or {}).get(n, "main")}, "draft": True,
-                  "created_at": "2026-11-20T00:00:00Z", "updated_at": "2026-11-20T00:00:00Z", "labels": [], "body": ""} for n, _act in rows if n not in no_pull]
+                  "created_at": "2026-11-20T00:00:00Z", "updated_at": "2026-11-20T00:00:00Z", "labels": [], "body": (bodies or {}).get(n, "")} for n, _act in rows if n not in no_pull]
         lines = ["#%d pr-%d %s: %s" % (n, n, heads[n][:9], act) for n, act in rows]
         return lines, pulls, ["longest wait from a done record: 0.0h", "open PRs with no next act: 0"]
     stub.calls = []
@@ -458,15 +458,16 @@ def run_reviewed_build(root, stub, shims=None):
     return run_tool(None, root, clock=ticking_clock(), shims=shims, reviewed=stub, extra=BUILD_ARGS)
 
 
-def reviewed_fixture(rows, bases=None, no_pull=(), jobs=None, unreadable=(), files=None, served=None):
+def reviewed_fixture(rows, bases=None, no_pull=(), jobs=None, unreadable=(), files=None, served=None, bodies=None, edits=None):
     """A repo whose origin serves a head for each (number, act) of `rows`, and the stub of merge.reviewed_read over them. `jobs` is
     {number: [job]}: the runs of that member's head, which the gh shim serves. `unreadable` numbers whose runs the shim fails. `files`
-    replace main's files (the stamp). `served` is more write_shims kwargs (served_queue: a merge queue). -> {root, heads, stub, shims, log}."""
+    replace main's files (the stamp). `served` is more write_shims kwargs (served_queue: a merge queue). `bodies` is {number: body}; `edits` is {number: {path: text}},
+    more files that PR adds. -> {root, heads, stub, shims, log}."""
     root = make_repo({"README.md": "x\n", **(files or {})}, checks=READY)
     numbers = [n for n, _act in rows]
-    heads = dict(add_members(root, numbers))
+    heads = {n: add_pr(root, n, {"f%d.txt" % n: "%d\n" % n, **(edits or {}).get(n, {})}) for n in numbers}
     publish_pull(root, numbers)
-    stub = reviewed_stub(rows, heads, bases, no_pull=no_pull)
+    stub = reviewed_stub(rows, heads, bases, no_pull=no_pull, bodies=bodies)
     shims, log = write_shims(heads={heads[n]: list(js) for n, js in (jobs or {}).items()}, unreadable=[heads[n] for n in unreadable], **(served or {}))
     return {"root": root, "heads": heads, "stub": stub, "shims": shims, "log": log}
 
@@ -1053,6 +1054,15 @@ class BuildControls(unittest.TestCase):
         rc, out, err, _ci = run_tool(queue, root, clock=ticking_clock())
         self.assertIn(clash, left_out_lines(out), "the dry run does not leave #%d out by name when it clashes with main: %s" % (clash, shown(out, err)))
 
+    def test_a_session_builds_a_train_from_the_prs_it_names(self):
+        fx = own_fixture([(n, "lane lint") for n in range(301, 307)], {302, 303, 304})
+        rc, out, err, chain = run_own(fx, [302, 303, 304])
+        self.assertIsNotNone(chain, "the build left no branch; the run ended with: %s" % shown(out, err))
+        self.assertEqual([p2 for _s, _p1, p2 in chain], [fx["heads"][n] for n in (302, 303, 304)], "the batch is not the session's own three PRs: %s" % shown(out, err))
+        fx = own_fixture([(n, "lane lint") for n in range(301, 307)], {302, 303})
+        rc, out, err, chain = run_own(fx, [302, 303, 305])
+        self.assertEqual(rc, 2, "a PR the session did not open is not refused (exit %s): %s" % (rc, shown(out, err)))
+
 
 class BuildChain(unittest.TestCase):
     """Twelve members build a first-parent chain of no-ff merges onto the newest main, in queue order (roadmap step combine-train-build)."""
@@ -1310,6 +1320,100 @@ class BuildExitCodes(unittest.TestCase):
         self.assertEqual(rc, 2, "a failed fetch of main exits %s, not 2: %s" % (rc, shown(out, err)))
         self.assertTrue(any(line.startswith("unknown") and "fetch of main failed" in line for line in out.splitlines()), "the unknown line does not name the failed fetch of main: %s" % shown(out, err))
         self.assertFalse(branch_exists(root, merge.integration_branch(BUILD_NAME)), "a failed fetch of main still built an integration branch")
+
+
+OWN_ID = "local_11111111-2222-3333-4444-555555555555"  # this session's id in the --own cases: fixed digits, never a real session's
+OTHER_ID = "local_99999999-8888-7777-6666-555555555555"
+OWN_BODY = "Session: " + OWN_ID
+SCOPE_SCRIPT = """#!/usr/bin/env bash
+# A stand-in for main's .github/scripts/ci-scope.sh: a path named everything.txt turns every job flag on (the real script does for a path its table does not name).
+JOBS="checks_windows checks_macos"
+v=false
+case "$SCOPE_FILES" in *everything.txt*) v=true ;; esac
+for j in $JOBS code; do echo "$j=$v" >> "$GITHUB_OUTPUT"; done
+"""
+OWN_FILES = {".github/scripts/ci-scope.sh": SCOPE_SCRIPT}
+
+
+def run_own(fx, own, session=OWN_ID, extra=()):
+    """The --own build over a reviewed_fixture, as the session `session` (None: a session with no id). -> (exit code, stdout, stderr, first-parent chain or None)."""
+    base = git_ok(fx["root"], "rev-parse", "origin/main").strip()
+    env = {"CLAUDE_CODE_HOST_SESSION_ID": session or ""}
+    with unittest.mock.patch.dict(os.environ, env):
+        rc, out, err, _ci = run_tool(None, fx["root"], clock=ticking_clock(), shims=fx["shims"], reviewed=fx["stub"],
+                                     extra=BUILD_ARGS + ["--own"] + [str(n) for n in own] + list(extra))
+    return rc, out, err, first_parent_chain(fx["root"], merge.integration_branch(BUILD_NAME), base)
+
+
+def own_fixture(rows, own_numbers, **kw):
+    """A reviewed_fixture whose bodies name this session for `own_numbers` and another session for the rest, with main's ci-scope.sh stand-in."""
+    bodies = {n: (OWN_BODY if n in own_numbers else "Session: " + OTHER_ID) for n, _act in rows}
+    return reviewed_fixture(rows, bodies=bodies, files={**OWN_FILES, **kw.pop("files", {})}, **kw)
+
+
+class BuildOwn(unittest.TestCase):
+    """combine_train --build --own N...: a session batches only the pull requests it opened (owner, 2026-12-13 20:46 CST: "the first
+    test covers only a session's own PRs")."""
+
+    ROWS = [(n, "lane lint") for n in range(301, 307)]
+
+    def test_control_the_old_build_has_no_own_list(self):
+        fx = own_fixture(self.ROWS, set())
+        rc, out, err, _chain = run_own(fx, [], extra=[])
+        self.assertIn("--own", err + out, "scope-control: the run did not read --own as an option that needs numbers: %s" % shown(out, err))
+
+    def test_a_session_builds_a_train_from_the_prs_it_names(self):
+        fx = own_fixture(self.ROWS, {302, 303, 304})
+        rc, out, err, chain = run_own(fx, [302, 303, 304])
+        self.assertIsNotNone(chain, "the build left no branch; the run ended with: %s" % shown(out, err))
+        self.assertEqual([p2 for _s, _p1, p2 in chain], [fx["heads"][n] for n in (302, 303, 304)], "the batch is not the session's three PRs in number order: %s" % shown(out, err))
+        self.assertEqual(rc, 0, "the build exits %s, not 0: %s" % (rc, shown(out, err)))
+
+    def test_a_listed_pr_another_session_opened_refuses_the_whole_run(self):
+        fx = own_fixture(self.ROWS, {302, 303})
+        rc, out, err, chain = run_own(fx, [302, 303, 305])
+        self.assertEqual(rc, 2, "a listed PR of another session exits %s, not 2: %s" % (rc, shown(out, err)))
+        self.assertRegex(out, r"#305\b.*(not opened by this session|no link)", "the refusal does not name #305 and why: %s" % shown(out, err))
+        self.assertIsNone(chain, "a refused run still built a branch")
+
+    def test_a_session_with_no_id_refuses_the_whole_run(self):
+        fx = own_fixture(self.ROWS, {302, 303})
+        rc, out, err, chain = run_own(fx, [302, 303], session=None)
+        self.assertEqual(rc, 2, "a session with no id exits %s, not 2: %s" % (rc, shown(out, err)))
+        self.assertIn("no session id", out, "the refusal does not say the session has no id: %s" % shown(out, err))
+        self.assertIsNone(chain, "a session with no id still built a branch")
+
+    def test_a_listed_pr_that_is_not_reviewed_or_not_on_main_stays_out_by_name(self):
+        rows = self.ROWS[:3] + [(304, "blocked on #302"), (305, "lane lint")]
+        fx = own_fixture(rows, {301, 302, 303, 304, 305}, bases={305: STACKED_BASE})
+        rc, out, err, chain = run_own(fx, [301, 302, 303, 304, 305])
+        self.assertIsNotNone(chain, "the build left no branch: %s" % shown(out, err))
+        self.assertEqual(len(chain), 3, "the batch holds %d merges, not the 3 reviewed PRs on main: %s" % (len(chain), shown(out, err)))
+        self.assertRegex(out, r"not a member #304", "the build does not name the unreviewed #304: %s" % shown(out, err))
+        self.assertRegex(out, r"not a member #305", "the build does not name the stacked #305: %s" % shown(out, err))
+
+    def test_a_pr_that_turns_every_check_on_stays_out_and_is_named(self):
+        fx = own_fixture(self.ROWS[:4], {301, 302, 303, 304}, edits={303: {"everything.txt": "x\n"}})
+        rc, out, err, chain = run_own(fx, [301, 302, 303, 304])
+        self.assertIsNotNone(chain, "the build left no branch: %s" % shown(out, err))
+        self.assertNotIn(fx["heads"][303], [p2 for _s, _p1, p2 in chain], "#303 turns every check on and still joined the batch")
+        self.assertRegex(out, r"not a member #303: .*every CI check", "the build does not name #303 and the reason: %s" % shown(out, err))
+
+    def test_a_queued_pr_past_the_window_may_join_and_one_inside_it_may_not(self):
+        rows = [(n, "batch") for n in (201, 204, 205)] + [(206, "lane lint")]
+        fx = own_fixture(rows, {201, 204, 205, 206}, served=served_queue(order=[201, 202, 203, 204, 205]))  # the window is 3: #201 is inside it
+        rc, out, err, chain = run_own(fx, [201, 204, 205, 206])
+        self.assertIsNotNone(chain, "the build left no branch: %s" % shown(out, err))
+        self.assertEqual([p2 for _s, _p1, p2 in chain], [fx["heads"][n] for n in (204, 205, 206)], "the batch is not the two queued PRs past the window and the ready one: %s" % shown(out, err))
+        self.assertRegex(out, r"not a member #201: .*position 1 of the merge queue", "the build does not say why #201 stays out: %s" % shown(out, err))
+
+    def test_a_cloud_session_does_not_build_where_main_has_a_merge_queue(self):
+        fx = own_fixture(self.ROWS[:3], {301, 302, 303}, served=served_queue(order=[]))
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true", "CLAUDE_CODE_REMOTE_SESSION_ID": "session_abc"}):
+            with unittest.mock.patch("combine_train.cloud_session", return_value=True):
+                rc, out, err, chain = run_own(fx, [301, 302, 303])
+        self.assertEqual(rc, 2, "a cloud session builds where main has a merge queue (exit %s): %s" % (rc, shown(out, err)))
+        self.assertIsNone(chain, "a cloud session still built a branch where main has a merge queue")
 
 
 class NoBuildThreshold(unittest.TestCase):
@@ -1769,11 +1873,12 @@ class QueueWindow(unittest.TestCase):
     def setUp(self):
         BatchVerdictByMinutes.setUp(self)  # the one home of the brake-mode isolation: each case reads its own config dir
 
-    def test_a_member_inside_the_window_is_not_free_and_those_past_it_fold(self):
-        # Window 3: #1 to #3 are inside, and #3 sits on the window's last position. #4 and #5 are past it, so two free lints fold: 1100 s against 550 s.
+    def test_a_member_inside_the_window_is_not_free_and_those_past_it_are(self):
+        # Window 3: #1 to #3 are inside, and #3 sits on the window's last position. #4 and #5 are past it, so two are free. Under the queue they go alone:
+        # the batch adds a queue run (owner, 19:56 CST Dec 16, 2026: a batch must beat the queue's wait and must not add runs).
         v = verdict_of(self, [member(n) for n in (1, 2, 3, 4, 5)], with_queue({"window": 3, "order": [1, 2, 3, 4, 5]}))
         self.assertEqual(lane_lints(self, v), 2, "the free count is 2 (#4 and #5), not the 5 members the caller named, and #3 on the last position is inside: %s" % v.reason)
-        self.assertTrue(v.fold, "two free lints of 550 s cost 1100 s, more than one lint (550 s), so they must fold: %s" % v.reason)
+        self.assertFalse(v.fold, "a batch of the two free members adds a queue run, so they go alone: %s" % v.reason)
 
     def test_a_member_not_in_the_queue_is_free(self):
         # #9 holds no queue entry, so it is free. #1 and #2 sit inside a window of 5, so they are not.

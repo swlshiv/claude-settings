@@ -4,6 +4,7 @@
   python3 merge/combine_train.py --queue FILE --root DIR [--lint] [--from-rest]
   python3 merge/combine_train.py --queue FILE --root DIR --build --name NAME
   python3 merge/combine_train.py --root DIR --build --name NAME
+  python3 merge/combine_train.py --root DIR --build --name NAME --own N [N ...]
 
 Standalone, but for one lazy import: merge.py's combine_hint, which queue_hint of merge/merge_queue.py calls, imports `batch_verdict` and `read_measures` when it prints a hint, so the verdict that
 decides a backlog has one home here. A hint is no merge verdict. It never runs `git push`, `gh pr ready`, `gh pr merge` or creates a pull request.
@@ -26,8 +27,13 @@ Its writes are git objects (`git merge-tree`, `git commit-tree`) in the checkout
   for each left-out one, so read_measures can read the clash rate from the PR. The runner
   pushes the branch and opens the draft PR, so the build pushes nothing. A branch of that name that exists is never replaced.
 
+--own N... (with --build, no --queue): only the listed pull requests, each of which this session opened (its body holds own_session.own_session_link), reviewed on a main base
+  (merge.ready_batch_numbers, or a queued one, which not_free judges against the window). One that lacks the link, or a session with no id, refuses the whole run. A member main's ci-scope.sh
+  turns every job flag on for (scope_all_on) is named and stays out. A cloud session does not build where main has a merge queue. The verdict line is a warning only. The front-PR rule is not
+  applied: the session named the list. Cost more: read_measures' reads in place of read_holds, one temporary tree of main, one git diff and one script run per member.
+
 The verdict (batch_verdict): a backlog folds when k lane lints, one at a time, cost more minutes than one lint of the batch head plus the clash rate times one rebuild,
-k being the free members that hold no proof. A member is free (not_free) when no open integration PR carries
+k being the free members that hold no proof. Under a merge_queue rule it also goes alone when the batch would not beat the queue's wait, or would add a queue run (queue_wait). A member is free (not_free) when no open integration PR carries
 it and, under a merge_queue rule, it is not in the queue, or it is no queued batch and sits past the window (max_entries_to_build, counted over every session's entries). A load at or over the load brake's CPU limit (the `load-per-cpu-darwin` row of `hooks/limits.json`) goes alone (a local lane lint and the ready checks wait under that load: decision machine-load-brake, who reads the CPU), and so does any unknown
 input (a queue or an open pull list that cannot be read included, which frees no member), named in the reason (a clash rate of 0 needs no rebuild time: its term is 0). read_measures reads the inputs on demand, with no log, file or timer: the machine load (merge.mutate_load_per_cpu), the clash rate and the rebuild time from the
 closed integration PRs (one pull-list read, then the checks run of each of the three newest rebuilt ones; with the open pull list (read_holds) at most five host reads), the queue (the base's rules, then under a merge_queue rule one GraphQL read), and the lint time from LINT_SECONDS, a floor: the reason says "at least".
@@ -64,6 +70,7 @@ import os
 import re
 import shutil
 import statistics
+import subprocess
 import sys
 import tempfile
 import time
@@ -71,9 +78,11 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import merge  # noqa: E402  the git wrapper (merge.merge_tree) and the one ci-job run (merge.ci_job_run); merge.CI_JOB is its tool path
+import own_session  # noqa: E402  the one reader of a body's session line (hooks/own_session.py), which --own judges by
 import _nowindow  # noqa: E402  the one home of a child start with no console window (hooks/_nowindow.py); merge.py puts hooks/ on sys.path
 
 BASE = "origin/main"
+SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # main's one home of which checks read which paths; --own leaves out a PR it turns every one on for
 STATES = ("in-ci", "next-in-line", "queued")
 FROZEN = ("in-ci", "next-in-line")
 NO_HOME = "unknown (fast-checks-before-ready not landed)"
@@ -184,6 +193,31 @@ def not_free(number, measures):
     return None
 
 
+def queue_wait(free, measures):
+    """-> None when the base has no merge queue, else {"beats": True | False | None, "text": one clause}: the queue's wait and queue runs of the `free` members alone and as one batch
+    (decision session-tiers, the batch test of 19:56 CST Dec 16, 2026: a batch must beat the queue's wait and must not add runs).
+    One run time T is the rebuild median, a stand-in: no queue run is timed, so with no T `beats` is None and the clause says the queue wait is unmeasured (no decision).
+    The queue builds `window` entries at once. Alone, n members behind E other entries end after ceil((E + n) / window) run times and cost n queue runs. As a batch they
+    take one draft run, then ceil((E + 1) / window) run times in the queue, plus the clash rate times one rebuild; 2 runs and the clash rate times one rebuild.
+    `beats` is False when the batch ends no sooner or costs more runs. It measures run counts and a queue model; it does not measure the wait of a member in the queue today."""
+    queue = measures.get("queue")
+    if not queue or not queue.get("window") or not free:
+        return None
+    n = len(free)
+    ahead = len(set(queue["order"]) - {m["number"] for m in free})
+    rebuild = measures.get("rebuild_seconds")
+    if rebuild is None:
+        return {"beats": None, "text": "the queue wait is unmeasured (no queue run time), so it decides nothing"}
+    window = queue["window"]
+    clash = measures["clash_rate"]
+    alone = -(-(ahead + n) // window) * rebuild
+    batch = (1 + -(-(ahead + 1) // window) + clash) * rebuild
+    runs = 2 + clash
+    beats = batch < alone and runs <= n
+    return {"beats": beats, "text": f"in the queue, {n} alone end in about {minutes(alone)} min with {n} queue runs; as a batch about {minutes(batch)} min with {runs:.1f} runs "
+                                    f"(one run time is the rebuild median, a stand-in: no queue run is timed)"}
+
+
 def batch_verdict(members, measures):
     """-> BatchVerdict(fold, reason): fold when k lane lints, one at a time, cost more seconds than one lint of the batch head plus the clash rate times one
     rebuild (k * lint > lint + clash_rate * rebuild; lint is a floor, so each time in the reason reads "at least"), with k the free members (not_free) that hold no proof (a head with a proof merges alone: stamp first-proof). `members` are
@@ -204,10 +238,12 @@ def batch_verdict(members, measures):
     rebuild = measures["rebuild_seconds"] or 0.0  # None only when the clash rate is 0 (unknown above), so the term is 0
     one_by_one = k * measures["lint_seconds"]
     batched = measures["lint_seconds"] + measures["clash_rate"] * rebuild
-    return BatchVerdict(one_by_one > batched,
+    waited = queue_wait(free, measures)
+    return BatchVerdict(one_by_one > batched and not (waited and waited["beats"] is False),
                         f"{k} lane lints one at a time take at least {minutes(one_by_one)} min; one batch lint and the expected rebuild take at least {minutes(batched)} min "
                         f"(lint time is a floor: {minutes(measures['lint_seconds'])} min idle; clash rate {measures['clash_rate']:.2f}, rebuild {minutes(rebuild)} min)"
                         + (f"; the queue builds {queue['window']} at once" if queue else "")
+                        + (f"; {waited['text']}" + (", so the batch goes alone" if waited["beats"] is False else "") if waited else "")
                         + (f"; {len(members) - len(free)} of the {len(members)} members sit in an open batch or inside the queue's window, so they are not counted" if len(free) < len(members) else ""))
 
 
@@ -538,7 +574,11 @@ def main(argv, clock=None):
     p.add_argument("--from-rest", action="store_true", help="read the queue from GitHub (not built)")
     p.add_argument("--build", action="store_true", help="build the local integration branch from the queued members, or with no --queue from the reviewed `lane lint` rows on main (the heads with no proof yet), push nothing")
     p.add_argument("--name", help="the batch name of --build: the branch is merge.integration_branch(NAME)")
+    p.add_argument("--own", nargs="+", type=int, metavar="N", help="with --build: batch only these pull requests, which this session opened (their bodies hold this session's link)")
     args = p.parse_args(argv)
+    if args.own and not args.build or args.own and args.queue:
+        print("unknown: --own goes with --build and no --queue; it reads this session's own reviewed pull requests")
+        return 2
     if args.from_rest:
         print("unknown (not built): --from-rest; give --queue FILE")
         return 2
@@ -551,8 +591,11 @@ def main(argv, clock=None):
     if args.build and not (args.name and BATCH_NAME.fullmatch(args.name)):
         print("unknown: --build needs --name NAME, 1 to 32 characters of a-z, 0-9 and -")
         return 2
+    own = None
     try:
-        if args.queue:
+        if args.own:
+            members, heads, own = own_rows(args.root, args.own)
+        elif args.queue:
             heads, batches = read_queue(args.queue)
             members = [m for _n, st, ms in batches if st == "queued" for m in ms]
         else:
@@ -562,7 +605,7 @@ def main(argv, clock=None):
         return 2
     try:
         if args.build:
-            return build(args, heads, members)
+            return build(args, heads, members, own)
         return run(args, heads, batches, clock)
     except OSError as e:  # a program that cannot start, in practice git missing from PATH
         print(f"unknown: a program cannot start ({e.filename or 'git'}: {e.strerror or e}); the dry fold needs git on PATH")
@@ -651,7 +694,94 @@ def batch_rows(root):
     return ready[1:], heads
 
 
-def build(args, heads, members):
+def cloud_session():
+    """True in a cloud session (the one test merge.py reads)."""
+    return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+
+
+def own_rows(root, numbers):
+    """The members of --build --own. -> ([the listed numbers, sorted], {number: head sha}, {number: {"act", "base", "ready"}}), "ready" being whether merge.ready_batch_numbers
+    takes it. Raises ReadError, naming every cause, when this session has no id, when the read fails, or when a listed PR is no open PR or its body lacks this session's link
+    (own_session.own_session_link: take_out_refusal lets a local session with no lease through, so it is not used). One refusal ends the whole run: a batch built from part of
+    the list is not the list the session asked for."""
+    if not own_session.own_body_id():
+        raise ReadError("this session has no session id, so it cannot tell which pull requests it opened; --own builds nothing")
+    rows = []
+    try:
+        _lines, pulls, _totals = merge.reviewed_read(merge.Host(cwd=root), None, ledger=rows)
+    except Exception as e:  # any failed read is unknown, never a build (as batch_rows)
+        raise ReadError(f"merge.reviewed_read could not be read ({type(e).__name__}: {' '.join(str(e).split())[:200]})")
+    by_number = {d["number"]: d for d in pulls}
+    refused = []
+    for n in sorted(set(numbers)):
+        if n not in by_number:
+            refused.append(f"#{n} is no open pull request")
+        elif not own_session.own_session_link(by_number[n].get("body")):
+            refused.append(f"#{n} was not opened by this session: its body has no link to this session")
+    if refused:
+        raise ReadError("; ".join(refused) + "; --own builds nothing")
+    ready = set(merge.ready_batch_numbers(rows, pulls))
+    acts = {r["number"]: r["act"] for r in rows}
+    state = {n: {"act": acts.get(n), "base": by_number[n]["base"]["ref"], "ready": n in ready} for n in sorted(set(numbers))}
+    return sorted(state), {d["number"]: d["head"]["sha"] for d in pulls}, state
+
+
+def own_gate(number, state, holds):
+    """-> why listed PR `number` is no member of an --own batch, or None. It must be reviewed with no proof yet on a main base (the ready set), or a queued PR (its row reads act
+    `batch`, and it sits in the merge queue; not_free then judges its place against the window: owner, 2026-12-13 20:46 CST, "free game")."""
+    if state["base"] != "main":
+        return f"its base is {state['base']}, not main"
+    if state["ready"]:
+        return None
+    queue = holds.get("queue")
+    if state["act"] == "batch" and queue and number in queue["order"]:
+        return None
+    return f"it is not a reviewed pull request that holds no proof yet (its row reads: {state['act'] or 'no row'})"
+
+
+def scope_all_on(root, base, files_of):
+    """-> {member: (True when main's ci-scope.sh turns every job flag on for its files, False when not, None when it cannot be told; why)}. The script is main's copy
+    (`git show`), run in a detached tree of main with each member's paths as SCOPE_FILES (no change to bin/ci-job); every flag named by its JOBS line must read true.
+    A PR cannot rewrite its own classifier. Cost: one git show, one worktree add and remove, one script run per member."""
+    code, script, err = git(root, "show", f"{base}:{SCOPE_SCRIPT}")
+    jobs = re.search(r'^JOBS="([^"]*)"', script or "", re.M)
+    if code or not jobs:
+        why = f"{base}'s {SCOPE_SCRIPT} cannot be read" + ("" if code else " (it has no JOBS line)")
+        return {m: (None, why) for m in files_of}
+    names = jobs.group(1).split()
+    out = {}
+    tmp = tempfile.mkdtemp(prefix="combine-scope-")
+    wt = os.path.join(tmp, "main")
+    try:
+        copy = os.path.join(tmp, "ci-scope.sh")
+        with open(copy, "w", encoding="utf-8", newline="\n") as f:
+            f.write(script + "\n")
+        added = git(root, "worktree", "add", "--detach", wt, base)
+        if added[0]:
+            return {m: (None, f"a tree of {base} could not be made: {(added[2] or added[1]).splitlines()[0][:120]}") for m in files_of}
+        for m, files in files_of.items():
+            flags_file = os.path.join(tmp, f"flags-{m}")
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "SCOPE_")) and k not in ("EVENT", "BASE_SHA", "HEAD_REF", "GREEN_HEAD", "PR_HEAD", "DRAFT")}
+            env.update(EVENT="pull_request", BASE_SHA=git(root, "rev-parse", base)[1], HEAD_REF="", GITHUB_OUTPUT=flags_file, SCOPE_FILES="\n".join(files))
+            try:
+                rc, text, stopped = _nowindow.run_until_hang(["bash", copy], cwd=wt, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+                with open(flags_file, encoding="utf-8") as f:
+                    flags = dict(line.strip().split("=", 1) for line in f if "=" in line)
+            except (OSError, ValueError) as e:
+                out[m] = (None, f"{SCOPE_SCRIPT} could not run ({type(e).__name__})")
+                continue
+            if stopped or rc or any(n not in flags for n in names):
+                out[m] = (None, f"{SCOPE_SCRIPT} " + ("hung" if stopped else f"failed (exit {rc})" if rc else "wrote no flag for " + ", ".join(n for n in names if n not in flags)))
+            else:
+                out[m] = (all(flags[n] == "true" for n in names), "")
+    finally:
+        git(root, "worktree", "remove", "--force", wt)
+        git(root, "worktree", "prune")
+        shutil.rmtree(tmp, ignore_errors=True)
+    return out
+
+
+def build(args, heads, members, own=None):
     """--build: see the module docstring. -> the exit code: 0 built with nothing left out; 1 a member left out; 2 unknown; 3 merge alone (fewer than two members)."""
     if len(members) < 2:  # one member is no batch; no count of more triggers one (decision session-tiers, item 2)
         print(f"merge alone: {len(members)} ready members, fewer than two; no integration branch built")
@@ -668,12 +798,19 @@ def build(args, heads, members):
     if why:
         print(f"unknown: {why}")
         return 2
-    holds = read_holds(merge.Host(cwd=args.root))  # the same rule the verdict and the hint judge by
+    host = merge.Host(cwd=args.root)
+    holds = read_measures(host) if own else read_holds(host)  # the same rule the verdict and the hint judge by; --own reads all the measures once, for its verdict line
     why = unread(holds)
     if why:
         print(f"unknown: {why}, so no integration branch is built")
         return 2
+    if own and cloud_session() and holds.get("queue", ABSENT) is not ABSENT:
+        print("unknown: a cloud session cannot build where main has a merge queue; run --own from a session on the computer")
+        return 2
     held = {m: not_free(m, holds) for m in members}
+    for m in members:
+        if own and not held[m]:
+            held[m] = own_gate(m, own[m], holds)
     for m in members:
         if held[m]:
             print(f"not a member #{m}: {held[m]}")
@@ -712,6 +849,22 @@ def build(args, heads, members):
         left.append((m, f"unknown ({detail})"))
         unknown = True
     kept = [m for m in kept if m not in missing]
+    if own and kept:
+        scoped = scope_all_on(args.root, BASE, {m: git(args.root, "diff", "--name-only", "--no-renames", f"{base}...{heads[m]}")[1].splitlines() for m in kept})
+        for m in list(kept):
+            every, detail = scoped[m]
+            if every is None:
+                left.append((m, f"unknown ({detail})"))
+                unknown = True
+                kept.remove(m)
+            elif every:
+                print(f"not a member #{m}: it turns every CI check on ({BASE}'s {SCOPE_SCRIPT}), so it merges alone")
+                kept.remove(m)
+        if len(kept) < 2:
+            for m, detail in sorted(left):
+                print(f"left out #{m}: {detail}")
+            print(f"merge alone: {len(kept)} of the {members_in} members can join a batch, fewer than two; no integration branch built")
+            return 2 if unknown else 3
     tip, built = base, []
     for m in kept:
         state, tree, files = merge.merge_tree(args.root, tip, heads[m])
@@ -737,6 +890,9 @@ def build(args, heads, members):
     print(f"combine-train --build: local branch {branch} from {BASE} {base[:9]}. Pushes nothing; no gh pr create, ready or merge. "
           "Readings: members in queue order; a live head that is not the queued head, or a clash with the batch so far, leaves by name; no conflict is fixed by hand.")
     print(f"batch {args.name} (built): {tag(built) or '(none)'}")
+    if own:
+        verdict = batch_verdict([{"number": m, "proof": own[m]["act"] != "lane lint"} for m in built], holds)
+        print(f"verdict (a warning; an explicit --build is never gated by it): {'a batch pays' if verdict.fold else 'send each alone'}: {verdict.reason}")
     for m, detail in sorted(left):
         print(f"left out #{m}: {detail}")
     print(f"members in: {members_in}")
