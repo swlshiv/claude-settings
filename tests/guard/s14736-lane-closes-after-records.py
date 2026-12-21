@@ -959,22 +959,25 @@ def write_archive_lease_transcripts():
 
 
 lazy_fixture([role_path(name) for name in ARCH_LEASE_LINES], write_archive_lease_transcripts)
+# The lease read runs git, so each lease case puts git's folder on the guard's PATH beside its gh stand-in (as DESK_GIT_PATH does).
+ARCH_LEASE_OPEN_PATH = fake_gh_path(ARCHOPEN) + os.pathsep + GIT_PATH
+ARCH_LEASE_CLOSED_PATH = fake_gh_path(ARCHCLOSED) + os.pathsep + GIT_PATH
 # Refused: the target's lease names it as the holder, and its step's pull request is open in the repo. The target's record
 # holds no lane tag, so only the lease makes the archive a lane's.
 archive_refuse("a target with no lane tag whose live step lease names it is refused while its step's pull request is open",
-               role_path("archive-lease-lane"), fake_gh_path(ARCHOPEN), target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_HELD,
+               role_path("archive-lease-lane"), ARCH_LEASE_OPEN_PATH, target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_HELD,
                tools=(ARCHIVE_TOOL,), carries=ARCHIVE_OPEN_PIN, lacks=ARCH_LEASE_LANE)
 # Refused: the lease read cannot finish, so the guard cannot tell whether the target is a lane. Unknown refuses.
 archive_refuse("a target with no lane tag is refused when its step lease cannot be read from origin",
-               role_path("archive-lease-lane"), fake_gh_path(ARCHCLOSED), target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_GONE,
+               role_path("archive-lease-lane"), ARCH_LEASE_CLOSED_PATH, target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_GONE,
                tools=(ARCHIVE_TOOL,), lacks=ARCHIVE_NOPR_PIN + (ARCH_LEASE_LANE,))
 # Allowed, the green control: a given-back lease names no holder, and the step's pull request is closed.
 archive_allow("a target with no lane tag whose step lease was given back is allowed when its step's pull request is closed",
-              role_path("archive-lease-lane"), fake_gh_path(ARCHCLOSED), target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_GIVEN,
+              role_path("archive-lease-lane"), ARCH_LEASE_CLOSED_PATH, target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_GIVEN,
               tools=(ARCHIVE_TOOL,))
 # Allowed, the green control: the step's lease is another session's, so the target is no lane of it, though a pull request is open.
 archive_allow("a target with no lane tag is allowed while another session holds its step's lease and a pull request is open",
-              role_path("archive-lease-lane"), fake_gh_path(ARCHOPEN), target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_OTHER_HELD,
+              role_path("archive-lease-lane"), ARCH_LEASE_OPEN_PATH, target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_OTHER_HELD,
               tools=(ARCHIVE_TOOL,))
 
 
