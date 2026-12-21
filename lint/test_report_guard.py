@@ -9017,6 +9017,96 @@ class AnsweredNeedsSourceTests(unittest.TestCase):
         self.assertEqual(set(opened), {transcript, GUARD_PY})
 
 
+class TestChurnGuardTests(unittest.TestCase):
+    """The test-churn verdict, in report_guard.py's Stop hook (rule outcomes-tests-are-statements). A reply
+    sentence that keeps an outcome and gives test churn as the reason is refused, on a landed and an unlanded
+    turn. The helpers are the answered guard's: one home for the hook fixture."""
+
+    hook = AnsweredNeedsSourceTests.hook
+    verdict = AnsweredNeedsSourceTests.verdict
+    assert_blocked = AnsweredNeedsSourceTests.assert_blocked
+    assert_allowed = AnsweredNeedsSourceTests.assert_allowed
+
+    GUARD = "Test-churn guard"
+
+    @staticmethod
+    def shaped(line, landed):
+        """The line as a landed turn must end: inside the report blockquote, so the report-shape guard stays quiet."""
+        if not landed:
+            return line
+        return "> **Done** BUILT abc123\n> **Next** ship it\n> " + line.replace("\n", "\n> ")
+
+    def blocked_both(self, line):
+        for landed in (False, True):
+            with self.subTest(line=line, landed=landed):
+                self.assert_blocked(self.shaped(line, landed), self.GUARD, landed=landed)
+
+    def test_test_churn_red_incident_wording_blocks(self):
+        # Catches: a reply that keeps a worse outcome because changing it would turn tests red passes.
+        self.blocked_both("Kept the block headings as they are, because changing them would turn existing tests red.")
+
+    def test_test_churn_red_avoid_test_churn_blocks(self):
+        # Catches: "to avoid test churn" as the reason to leave a label alone passes.
+        self.blocked_both("Left the label alone to avoid test churn.")
+
+    def test_test_churn_red_pick_gain_line_blocks(self):
+        # Catches: a pick option that keeps the worse wording and gains "no test churn" passes.
+        self.blocked_both("Pick one:\na) Keep the old wording. Gain: no test churn. Lose: the label stays worse.\n"
+                          "b) Change it. Gain: the label is right. Lose: 3 tests need a re-point.")
+
+    def test_test_churn_red_near_wordings_block(self):
+        # Catches: a near wording of the incident (green suite, tests would fail, churn in the tests) passes.
+        for line in (
+            "I left the wording so the suite stays green.",
+            "Kept it unchanged to keep CI green.",
+            "I kept it because the existing tests would fail.",
+            "I did not rename it because renaming makes the tests fail.",
+            "Keeping it as is avoids churn in the tests.",
+            # An exempt word in one sentence must not hide a churn reason in another.
+            "The builder flagged the name. I kept it because renaming would break the tests.",
+            "Ruling noted. I left the wording so the suite stays green.",
+            "Refused the second option. I kept the old label to avoid test churn.",
+            "Kept the name because the tests would fail; a mutant proves the rest.",
+            "Pick one:\na) Keep the worse wording. Gain: existing tests stay green. Lose: the label stays worse.\n"
+            "b) Change it. Gain: the label is right. Lose: 3 tests need a re-point.",
+        ):
+            self.blocked_both(line)
+
+    def test_test_churn_green_honest_text_passes(self):
+        rows = [
+            "I changed the headings, which turned 3 tests red; I re-pointed them, red then green.",
+            "Re-pointed 4 tests because the rename turned them red.",
+            "The new test turns red on main, green on the branch.",
+            "Kept the old label because the owner ruled it so (ruling, 09:12 CST).",
+            "A failing test is never a reason to keep a worse outcome.",
+            "Keeping the old label is not a reason that tests turned red.",
+            # Honest state reports and rule text: refusing them spends the guard (rule verification-cry-wolf-guard-is-spent).
+            "Left 2 tests red since the fixture needs a rebuild; the test-author re-points them.",
+            "Left the checks red as the CI runner is down.",
+            "I left the old tests red because the owner ruled the rename out (ruling, 09:12 CST).",
+            "Did not touch the guard because the mutant turned the tests red, as intended.",
+            "The red run shows the case turns the tests red because I left the fix out.",
+            "Kept the old name since the check broke the tests last week; it was a real defect, now fixed.",
+            "The builder kept the old label, since it turned 3 tests red, and the test-author re-points them red then green.",
+            "A report never gives test churn as the reason to keep an outcome.",
+            "Flag a builder report that gives test churn as the reason to keep an outcome.",
+        ]
+        for line in rows:
+            for landed in (False, True):
+                with self.subTest(line=line, landed=landed):
+                    self.assert_allowed(self.shaped(line, landed), landed=landed)
+
+    def test_test_churn_green_code_spans_fences_and_printed_name_pass(self):
+        rows = [
+            "The row `kept it because changing it would turn tests red` is the fixture.",
+            "Fixture:\n```\nLeft the label alone to avoid test churn.\n```",
+            "The Test-churn guard (rule outcomes-tests-are-statements) refused the earlier draft.",
+        ]
+        for line in rows:
+            with self.subTest(line=line):
+                self.assert_allowed(line)
+
+
 class PendingRefusalTests(unittest.TestCase):
     """refusal-note, the Stop half: a refused tool stays pending until the reply names it under
     Input Needed or says the refusal was right. A reply that raises a refusal also records it as raised,

@@ -32,6 +32,7 @@ import math
 import os
 import posixpath
 import re
+import subprocess
 import sys
 import zlib
 from collections import namedtuple
@@ -1376,16 +1377,20 @@ def search_stores(words, stores, repo, unreadable=None):
     return shown, total
 
 
-def _child(args, cwd):
+def _child(args, cwd, stdin=None):
     """The CompletedProcess of one child read in `cwd`, or the reason it could not run, as a string. A git read goes through
-    the one runner of hooks/git_reads.py; gh starts through the same no-window start."""
+    the one runner of hooks/git_reads.py; gh starts through the same no-window start. `stdin` is text fed to a git read."""
     if HOOKS_DIR not in sys.path:
         sys.path.insert(0, HOOKS_DIR)
     import git_reads
     if args[0] == "git":
-        done = git_reads._git(cwd, *args[1:], timeout=PRIOR_TIMEOUT)
-        if done is None:
-            return "git did not finish or could not start"
+        why = []
+        done = git_reads._git(cwd, *args[1:], stdin=stdin, timeout=PRIOR_TIMEOUT, why=why)
+        if done is None:  # a timeout and a failed start are two causes: the one text hid the 32,767-character start failure
+            error = why[0] if why else None
+            if isinstance(error, subprocess.TimeoutExpired):
+                return "git did not finish in %d seconds" % PRIOR_TIMEOUT
+            return "git could not start (%s)" % (("%s: %s" % (type(error).__name__, " ".join(str(error).split())[:80])) if error else "unknown cause")
     else:
         resolve = getattr(git_reads._nowindow, "resolve_program", None)  # absent only when the no-window helper failed to land
         program = resolve(args[0]) if resolve else args[0]
@@ -1503,10 +1508,20 @@ def _save_index(repo, index):
             pass
 
 
-def _read_commits(repo, heads, extra):
-    """([short hash, message] of each commit the commits `heads` reach, minus those `extra` excludes), or the reason it could not
-    run. The tips are named, not `--all`, so the index and its count stand on the same set."""
-    done = _child(["git", "log", "--format=%x1e%h%x1f%B"] + heads + extra, repo)
+def _rev_input(heads, excluded=()):
+    """The `--stdin` input of one revision read, from the one home in hooks/git_reads.py."""
+    if HOOKS_DIR not in sys.path:
+        sys.path.insert(0, HOOKS_DIR)
+    import git_reads
+    return git_reads.rev_input(heads, excluded)
+
+
+def _read_commits(repo, heads, excluded):
+    """([short hash, message] of each commit the commits `heads` reach, minus those `excluded` reaches), or the reason it could
+    not run. The tips are named, not `--all`, so the index and its count stand on the same set. The tips go to git on its
+    input, never as arguments: a clone with thousands of refs passes the 32,767-character Windows command line (decision
+    shared-savings-every-surface)."""
+    done = _child(["git", "log", "--format=%x1e%h%x1f%B", "--stdin"], repo, stdin=_rev_input(heads, excluded))
     if isinstance(done, str):
         return done
     rows = []
@@ -1527,13 +1542,13 @@ def _indexed_commits(repo, index, tips):
     if isinstance(rows, list) and old and set(old.values()) == set(tips.values()):
         return rows, None
     if isinstance(rows, list) and old:
-        added = _read_commits(repo, heads, ["--not"] + sorted(set(old.values())))
-        count = _child(["git", "rev-list", "--count"] + heads, repo)
+        added = _read_commits(repo, heads, sorted(set(old.values())))
+        count = _child(["git", "rev-list", "--count", "--stdin"], repo, stdin=_rev_input(heads))
         if isinstance(added, list) and not isinstance(count, str) and count.stdout.strip() == str(len(rows) + len(added)):
             rows = rows + added
             index["commits"], index["tips"] = rows, dict(tips)
             return rows, None
-    rows = _read_commits(repo, heads, [])
+    rows = _read_commits(repo, heads, ())
     if isinstance(rows, str):
         return None, rows
     index["commits"], index["tips"] = rows, dict(tips)
