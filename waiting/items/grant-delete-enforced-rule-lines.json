@@ -26,7 +26,7 @@
  "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
  "port": false,
  "rank": 81,
- "rankWhy": "It widens or narrows card 1216.",
+ "rankWhy": "It widens or narrows the question on whether the all-jobs-passed check stays required on main.",
  "recommended": "a",
  "repo": "swlshiv/claude-settings",
  "short": "Delete enforced rule text",
