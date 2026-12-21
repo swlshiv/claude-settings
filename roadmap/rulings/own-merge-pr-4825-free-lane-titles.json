@@ -1,0 +1,12 @@
+{
+  "id": "own-merge-pr-4825-free-lane-titles",
+  "at": "2026-12-21T17:17:00-06:00",
+  "title": "PR 4825 (free lane titles) may merge if it is not breaking",
+  "ruling": "Owner, 17:17 CST Dec 21, typed in the relabel session's chat (relayed by that session; triage did not read the chat), on PR 4825 and page card 1212: \"if it's not breaking now then ofc u can merge\". So the Dec 16 hold on PR 4825 is lifted, on the condition that it is not breaking. The status-prefix item stays held. His words name no letter of card 1212.",
+  "quote": "if it's not breaking now then ofc u can merge",
+  "source": "Message from the relabel session to triage, 17:21 CST Dec 21, quoting the owner (relayed).",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": true,
+  "step": "lane-title-slug"
+}
