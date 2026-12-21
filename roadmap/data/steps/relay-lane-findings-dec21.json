@@ -5,8 +5,8 @@
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-21T14:09:49-06:00",
+ "updatedAt": "2026-12-21T14:13:57-06:00",
  "why": "Relay lane (Messaging revive 3), 14:09 CST Dec 21, relayed; all seven are the lane's report, read from refusals not from the checkers' code, and unchecked by triage. (1) PR 5151 nits: a status line that holds a quoted string is denied; lead marks '+', '1)' and '|' are unread; the merge guard's placeholder refusal omits the quoted form. (2) 22 kill-family cases in tests/guard/s05163-kill.py were red in one old local run on PR 4689's head and never compared with base. (3) Rule question-keys, the key_overlap limit, refuses two-question replies with repeating letters. (4) test-author spawns are refused for a model field. (5) About 88 'waiting page' prose lines in hooks/ and lint/ (list not kept; re-grep). (6) A close/reopen debt seen in passing; details lost at compaction, so nothing to act on until the lane or a re-read recovers it. (7) The Case: check refused 'Case: extended' cites of generated test case names in commit a050f98; the lane used 'Case: new: none covers'.",
- "note": "Unclaimed. Split into separate steps or debts when a lane takes one; (6) needs recovery first.",
+ "note": "14:13 CST Dec 21 (lane relayed-owner-words, relayed): item (1), the 5151 sender-guard nits, is absorbed into step sender-guard-reads-receiver-pattern. Items 2 to 7 stay unclaimed with triage. The owner nested the relay-page-wakes lane (local_0a3998e0) under that lane (its report). Unclaimed. Split into separate steps or debts when a lane takes one; (6) needs recovery first.",
  "source": "relay lane message to triage, 14:09 CST Dec 21"
 }
