@@ -4155,6 +4155,73 @@ class CodeClaimTests(StaleCase):
         self.assertEqual(sorted((p, n) for p, n, _ in code_claims(out)), [(DECISION, 2)], out)  # the uncited claim only
 
 
+DESIGN = "docs/design/x-notes.md"  # a design notes file: a claim about a test case needs a cite here
+PAGE_TESTS = "skills/waiting-page/tests/page.test.mjs"
+PAGE_TESTS_TEXT = ("const REFUSED_SEND_CASES = [[360, 300, 0], [480, 320, 1]];\n"
+                   "for (const [width, height, spare] of REFUSED_SEND_CASES) {\n"
+                   "  test(`refused send at ${width}x${height}`, () => {});\n"
+                   "}\n")
+CASE_CLAIM = "The page cases assert the Send row and ask line in view"  # the claim 76e42b70d2f corrected: it names no case
+CASE_FINDING = re.compile(r"^(?P<path>[^\s:]+):(?P<line>\d+): (?P<code>STALE\d+) (?P<text>.*)$", re.M)  # no space in the path: a "stale-cites: report," line never matches
+
+
+def design_findings(out):
+    """(path, line, code) of each finding line in the output, STALE009 included."""
+    return [(m.group("path"), int(m.group("line")), m.group("code")) for m in CASE_FINDING.finditer(out)]
+
+
+class NotesCaseCiteTests(StaleCase):
+    """STALE009 and STALE010 on a design notes file under docs/design. An ADDED line that says a case or a test asserts
+    something must cite `<file>.test.mjs` plus a backticked UPPER_SNAKE constant in the same sentence: no cite is a
+    STALE009 finding, a cite of a constant the file does not hold is a STALE010 finding. Old lines and sentences with no
+    assert verb are never judged."""
+
+    def design_range(self, rows, base_text="# Notes\n"):
+        """A range that rewrites DESIGN as `rows` ((text, flagged) pairs) over `base_text`, with the page test file at
+        base. Returns (range, flagged line numbers)."""
+        text, flagged = rows_text(rows)
+
+        def change(repo):
+            write(repo, DESIGN, text)
+            commit(repo)
+        return self.make_range(base_files(extra={DESIGN: base_text, PAGE_TESTS: PAGE_TESTS_TEXT}), change), flagged
+
+    def assert_design_findings(self, rng, expected):
+        """Exit 1 for a non-empty `expected`, else exit 0 and PASS; the (path, line, code) findings are exactly `expected`."""
+        self.assertIn(DESIGN, touched(rng))  # scope: the range adds lines to the design notes file
+        self.assertIn("REFUSED_SEND_CASES", git(rng.repo, "show", "%s:%s" % (rng.head, PAGE_TESTS)))  # scope: the file holds the constant
+        rc, out = self.run_check(rng)
+        self.assertEqual(sorted(design_findings(out)), sorted(expected), out)
+        self.assertEqual(rc, 1 if expected else 0, out)
+        if not expected:
+            self.assertIn("stale-cites: PASS", out)
+
+    def test_an_added_design_line_saying_the_page_cases_assert_something_with_no_cite_is_a_stale009_finding(self):
+        rng, flagged = self.design_range([("- " + CASE_CLAIM + ".", True)])
+        self.assert_design_findings(rng, [(DESIGN, n, "STALE009") for n in flagged])
+
+    def test_the_same_sentence_citing_a_constant_the_test_file_holds_passes(self):
+        cite = ", as `%s` `REFUSED_SEND_CASES` shows" % PAGE_TESTS
+        rng, _ = self.design_range([("- " + CASE_CLAIM + cite + ".", False)])
+        self.assert_design_findings(rng, [])
+
+    def test_a_cite_of_a_constant_the_test_file_does_not_hold_is_a_stale010_finding(self):
+        cite = ", as `%s` `NO_SUCH_CASES` shows" % PAGE_TESTS
+        rng, flagged = self.design_range([("- " + CASE_CLAIM + cite + ".", True)])
+        self.assertNotIn("NO_SUCH_CASES", PAGE_TESTS_TEXT)  # scope: the file never binds the cited name
+        self.assert_design_findings(rng, [(DESIGN, n, "STALE010") for n in flagged])
+
+    def test_an_old_design_line_with_the_same_words_and_no_cite_passes_beside_an_added_line(self):
+        old = "- " + CASE_CLAIM + "."
+        rng, _ = self.design_range([(old, False), ("- A later line about the cap.", False)], base_text=old + "\n")
+        self.assertEqual(git(rng.repo, "show", "%s:%s" % (rng.base, DESIGN)).split("\n")[0], old)  # scope: line 1 at base
+        self.assert_design_findings(rng, [])
+
+    def test_a_design_sentence_that_says_case_with_no_assert_verb_and_no_cite_passes(self):
+        rng, _ = self.design_range([("- The page cases cover the Send row and ask line in view.", False)])
+        self.assert_design_findings(rng, [])
+
+
 class NameCiteTests(StaleCase):
     """STALE010, range mode, a finding. An ADDED line that cites a Python name in a STALE002 form or a node id is
     flagged when its file is absent at head or the name is not bound there. A cite into a top folder is judged only
