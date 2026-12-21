@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 9f2520e844b572edb4daf1339c40b4236b1bdbfe
+Built from commit b91625be309970cad93a3a761789f0e93ef7bf68
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -93,6 +93,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `style-limits-kept-silently` | Keep to a limit or rule silently. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
 | `output-tracking-turn-one-line` | Once an objective is underway, assume nobody reads until the user returns. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
 | `output-landing-turn-ends-with-report` | A turn that lands a commit, push, merge or opened PR is not a tracking turn: it ends with the report. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
+| `output-quiet-report-mark` | A started session whose parent has nothing to do opens its one-line report with `Nothing for you to do:`. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
 | `output-never-echo-agent-report` | Never echo an agent's report or describe a screenshot. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
 | `style-simple-answer-short` | Answer in proportion to what was asked: the answer first, no list unless steps were asked for, no evidence or background nobody asked for. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
 | `style-full-detail-on-request` | If the user asks for full detail, give it. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
