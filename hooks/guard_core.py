@@ -1438,13 +1438,17 @@ def _git_subcommand_index(tokens, index: int) -> int:
 
 def without_closers(args):
     """`args` with a subshell's closing `)` cut off, as GLUED_OPEN cuts the opening one: a lone `)` word
-    is dropped and a `)` glued to a word's end is stripped, but only while the word holds more `)` than
-    `(`, so `a(b)` stays. One misread remains: a quoted ref name that really ends in `)` (`'feat)'`) loses it,
-    because the tokens no longer show the quotes. Git ref names may hold `)`, and no one names one so."""
-    out = []
+    is dropped and a `)` glued to a word's end is stripped. A `)` that closes a `(` opened earlier in
+    `args` stays (`$(printf origin)`, `a(b)`), so the `$( )` span that `_command_words` joins keeps its end.
+    One misread remains: a quoted ref name that really ends in `)` (`'feat)'`) loses it, because the
+    tokens no longer show the quotes. Git ref names may hold `)`, and no one names one so."""
+    out, depth = [], 0
     for arg in args:
-        while arg.endswith(")") and arg.count(")") > arg.count("("):
-            arg = arg[:-1]
+        depth += arg.count("(")
+        trailing = len(arg) - len(arg.rstrip(")"))
+        closing = min(trailing, depth)   # closers of an open `(` stay; the rest close the subshell
+        depth -= closing
+        arg = arg[:len(arg) - (trailing - closing)]
         if arg:
             out.append(arg)
     return out
