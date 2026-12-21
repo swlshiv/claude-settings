@@ -58,33 +58,51 @@ def lt_lease():
 LT_CLOUD_HOLDER = lt_lease().holder_id(ROLE_ENV)  # the cloud id cse_ROLEOWN01 as a lease holder: session_ROLEOWN01
 
 
+def lt_take(home, clone, lease, holder, local=None, topic=None):
+    """`home.take` with CLAUDE_CODE_HOST_SESSION_ID set to `local` for the take, or cleared when `local` is None, so the
+    record's `local:` line is what the case names and never the run's own host id. The variable is put back after."""
+    key = home.HOST_ID_ENV
+    saved = os.environ.pop(key, None)
+    if local:
+        os.environ[key] = local
+    try:
+        return home.take(clone, "origin", lease, holder, topic=topic)
+    finally:
+        os.environ.pop(key, None)
+        if saved is not None:
+            os.environ[key] = saved
+
+
 def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE_NAME, repo="r", lifted=False, page=None,
-                   artifacts=None):
+                   artifacts=None, local=None, topic=None):
     """A checkout of this run named `name`, with origin set to its own bare repo at <run>/lt-origin-<name>/o/<repo>.git. The bare
     holds lease `lease` (lease/triage by default) taken by `holder`, then given back when `given` or lifted when `lifted`, or no
-    ref when `holder` is None. `missing` sets an origin path that is not there, so the lease read fails. `repo` names the bare, so a
+    ref when `holder` is None. `local` (a `local_<uuid>`) is the host id the take runs under, so the record names it on its `local:`
+    line; None takes under no host id. `topic` is the take's topic, the record's `topic:` line. `missing` leaves the origin path
+    absent, so the lease read fails: the bare is built and the lease taken, then its folder is removed. `repo` names the bare, so a
     lease can sit in another repo's checkout. The state `held-self` also gets an agent worktree, the way an agent of the holder runs.
     `page`, a waiting-page URL, writes the checkout's layout extras (`.claude/layout-extras.json`, untracked), so an ArtifactData
     write to that page is judged as this repo's item write (rule page-writer-only). `artifacts`, a list of registry entries,
     joins those layout extras, so a registered artifact of the page's repo is named there too."""
     clone = os.path.join(ROOT, "lt-lease-" + name)
     bare = os.path.join(ROOT, "lt-origin-" + name, "o", repo + ".git")
-    origin = os.path.join(ROOT, "lt-no-such-remote.git") if missing else bare
     agent = os.path.join(clone, ".claude", "worktrees", "agent-" + LT_LEASE_AGENT)
 
     def build():
-        if not missing:
+        if not missing or holder:
             os.makedirs(bare, exist_ok=True)
             run_vcs(bare, "init", "-q", "--bare")
         make_repo(clone, {"README.md": "triage lease fixture\n"})
-        run_vcs(clone, "remote", "add", "origin", origin)
+        run_vcs(clone, "remote", "add", "origin", bare)
         if holder:
             home = lt_lease()
-            home.take(clone, "origin", lease, holder)
+            lt_take(home, clone, lease, holder, local=local, topic=topic)
             if given:
                 home.give(clone, "origin", lease, holder)
             if lifted:
                 home.lift(clone, "origin", lease)
+        if missing and holder:
+            shutil.rmtree(bare)  # the origin path is gone: the lease read of this checkout fails
         if page:
             extras = {"kinds": {}, "waiting-page": page}
             if artifacts:
