@@ -843,7 +843,13 @@ def copy_reads(expr, data):
     """The JSON value of the JS expression `expr`, run in one node start with `lib` (the exports of lib.mjs) and `data` (the JSON here)."""
     script = "const lib = await import(%s);\nconst data = %s;\nprocess.stdout.write(JSON.stringify(%s));" % (
         json.dumps(pathlib.Path(MJS_LIB).resolve().as_uri()), json.dumps(data), expr)
-    done = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60)
+    # The script goes in a file, not an argument: `data` can hold all of hooks/limits.json, over the 32,767-character
+    # command-line limit on Windows.
+    folder = tempfile.mkdtemp(prefix="copy_reads_", dir=RUN_DIR)
+    path = os.path.join(folder, "read.mjs")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(script)
+    done = subprocess.run([NODE, path], capture_output=True, text=True, timeout=60)
     if done.returncode != 0:
         raise AssertionError("the session board's copy did not run: %s" % done.stderr.strip()[:300])
     return json.loads(done.stdout)

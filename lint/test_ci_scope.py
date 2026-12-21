@@ -4555,6 +4555,98 @@ class InstallPrFlag(unittest.TestCase):
                 self.assertEqual(got.get(INSTALL_PR), "false",
                                  f"a ready docs-only pull request on {label}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
 
+    @staticmethod
+    def landed_dirs():
+        """The landed dirs, read from landed-dirs.txt (the one list), never copied here."""
+        with open(os.path.join(HERE, "..", "landed-dirs.txt")) as f:
+            return [ln.split("#")[0].strip().rstrip("/") for ln in f if ln.split("#")[0].strip()]
+
+    # Named failure: a ready run that deletes a .md under a landed dir sets no `code` (ci-scope.sh skips *.md, and the landed-dir rule reads
+    # added files only), so install_pr stays false and the install suite first runs in the merge queue, though test_install_src's
+    # file-presence case flips on a delete. An added file already sets `code` (test_a_new_file_in_a_landed_dir_turns_on_the_install_suite).
+    # Every landed dir, on a queued base (install_pr reads no queue rule, per the class doc).
+    def test_a_ready_pull_request_deleting_a_md_in_a_landed_dir_sets_install_pr_true(self):
+        dirs = self.landed_dirs()
+        self.assertTrue(dirs, "landed-dirs.txt lists no dir, so no landed dir was tried")
+        for d in dirs:
+            with self.subTest(dir=d):
+                got = run([], moves={f"{d}/x/OLD.md": None}, rules=QUEUE_RULES)
+                self.assertEqual(got.get(INSTALL_PR), "true",
+                                 f"a ready pull request that deletes a .md under {d}/: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+    # Named failure: SCOPE_FILES mode (bin/ci-job's carry) reads the same range as CI, so a deleted .md under a landed dir must set
+    # install_pr there too; a carry that misses it disagrees with CI's range read.
+    def test_scope_files_mode_deleting_a_md_in_a_landed_dir_sets_install_pr_true(self):
+        for d in self.landed_dirs():
+            with self.subTest(dir=d):
+                p = f"{d}/x/OLD.md"
+                got = run([], moves={p: None}, scope_files=[p], rules=QUEUE_RULES)
+                self.assertEqual(got.get(INSTALL_PR), "true",
+                                 f"SCOPE_FILES mode, a ready pull request that deletes {p}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+    @classmethod
+    def guard_split(cls):
+        """(uncovered, covered): the landed dirs whose sample deleted .md path matches no glob of guard-inputs.txt, and those that match one.
+        Both read from the two lists (fnmatch, `*` matches `/` as in ci-scope.sh), never a hand list."""
+        import fnmatch
+        with open(os.path.join(HERE, "..", GUARD_INPUTS_REL)) as f:
+            globs = [ln.split("#")[0].strip() for ln in f if ln.split("#")[0].strip()]
+        uncovered, covered = [], []
+        for d in cls.landed_dirs():
+            hit = any(fnmatch.fnmatchcase(f"{d}/x/OLD.md", g) for g in globs)
+            (covered if hit else uncovered).append(d)
+        return uncovered, covered
+
+    # Control, named failure: a deleted .md under a landed dir that a guard-inputs glob covers (the guard suites read those files) must
+    # turn windows_guard on, or a guard suite that reads the file does not run for its delete. Range mode only.
+    def test_a_deleted_md_in_a_landed_dir_a_guard_input_covers_turns_windows_guard_on(self):
+        _, covered = self.guard_split()
+        self.assertTrue(covered, "no landed dir is covered by a guard-inputs glob, so no covered dir was tried")
+        for d in covered:
+            # Range mode only: the SCOPE_FILES carry read skips the guard-inputs pass (as on main), so windows_guard is never set there.
+            with self.subTest(dir=d):
+                p = f"{d}/x/OLD.md"
+                got = run([], moves={p: None}, rules=QUEUE_RULES)
+                self.assertEqual(got.get("windows_guard"), "true", f"a deleted {p}: windows_guard is {got.get('windows_guard')!r}")
+
+    # Named failure: a deleted .md under a landed dir that no guard input covers turns on windows_guard, so the checks-windows-guard shards
+    # run for a delete that no guard input reads (hooks/test_install_windows.sh builds its own fixture). Range mode and SCOPE_FILES mode.
+    def test_a_deleted_md_in_a_landed_dir_no_guard_input_covers_leaves_windows_guard_off(self):
+        uncovered, _ = self.guard_split()
+        self.assertTrue(uncovered, "every landed dir is covered by a guard-inputs glob, so no uncovered dir was tried")
+        for d in uncovered:
+            for mode in ("range", "scope_files"):
+                with self.subTest(dir=d, mode=mode):
+                    p = f"{d}/x/OLD.md"
+                    kw = dict(scope_files=[p]) if mode == "scope_files" else {}
+                    got = run([], moves={p: None}, rules=QUEUE_RULES, **kw)
+                    self.assertEqual(got.get(INSTALL_PR), "true", f"{mode}: a deleted {p}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+                    self.assertEqual(got.get("windows_guard"), "false", f"{mode}: a deleted {p}: windows_guard is {got.get('windows_guard')!r}")
+
+    # Named failure: a deleted .md under a landed dir turns on the Windows and macOS shell suites and the guard suites (checks_windows,
+    # shell_macos, guard, code, which the add path sets), though none reads a tracked file under a landed dir. One subtest per flag.
+    def test_a_deleted_md_in_a_landed_dir_leaves_the_shell_and_guard_suites_off(self):
+        d = "skills"
+        self.assertIn(d, self.landed_dirs(), f"{d} is no landed dir in landed-dirs.txt")
+        for mode in ("range", "scope_files"):
+            p = f"{d}/x/OLD.md"
+            kw = dict(scope_files=[p]) if mode == "scope_files" else {}
+            got = run([], moves={p: None}, rules=QUEUE_RULES, **kw)
+            self.assertEqual(got.get(INSTALL_PR), "true", f"{mode}: a deleted {p}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+            for flag in ("checks_windows", "shell_macos", "guard", "code"):
+                with self.subTest(mode=mode, flag=flag):
+                    self.assertEqual(got.get(flag), "false", f"{mode}: a deleted {p}: {flag} is {got.get(flag)!r}")
+
+    # Control: an edit to a .md under a landed dir cannot change file presence, so it leaves the suite off. The file is in the base
+    # (`existing`), so the run is an edit, not an add. skills/ is the dir where a .md edit sets no other code rule (lint/, hooks/ and
+    # janitor/ set `code` for any .md). Named failure: the fix keys on the path alone and runs the suite on every edit.
+    def test_install_pr_is_false_on_a_ready_pull_request_editing_a_md_in_a_landed_dir(self):
+        d = "skills"
+        self.assertIn(d, self.landed_dirs(), f"{d} is no landed dir in landed-dirs.txt, so the control is not under a landed dir")
+        got = run([f"{d}/x/SKILL.md"], existing=[f"{d}/x/SKILL.md"], rules=QUEUE_RULES)
+        self.assertEqual(got.get("code"), "false", f"a ready edit to a .md under {d}/: code is {got.get('code')!r}")
+        self.assertEqual(got.get(INSTALL_PR), "false", f"a ready edit to a .md under {d}/: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
     # Named failure: a push or a merge group writes the flag on, so install_pr reads as a ready pull request's flag on every run, though the
     # script writes it for a ready pull request only.
     def test_install_pr_is_false_on_a_push_and_on_a_merge_group(self):
