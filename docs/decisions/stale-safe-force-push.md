@@ -19,7 +19,8 @@ each `git push` call. Quoted text, heredocs and `git log --grep=--force` are not
 | Any forced push whose destination is the default branch | deny, with a remedy |
 | Any forced push whose destination cannot be resolved | deny, with a remedy |
 
-The remedy reads "retry with --force-with-lease --force-if-includes". It never names the target
+The refusal names the sha form, `--force-with-lease=<branch>:<sha>` (owner pick b on page item 286, 13:08 CST
+Nov 6, 2026). Its remedy reads "retry with --force-with-lease --force-if-includes". It never names the target
 (`git-remedy-never-names-target`).
 
 - A deletion at the default branch is denied under `force-push`, and its reason names a forced push (note `push-delete-main-wrong-reason`). A deletion elsewhere is allowed.

@@ -1766,6 +1766,7 @@ ARCHIVE_COPY_REASON = (
 
 PUSH_REASON = (
     "Rule (Git): a forced push can overwrite newer remote work with a stale copy. "
+    "A lease that names the branch and its sha, --force-with-lease=<branch>:<sha>, is stale-safe alone. "
     "Remedy: retry with --force-with-lease --force-if-includes."
 )
 # The remedy both force-push reasons give in a repo with no merge tool: a push to the lane's own branch.

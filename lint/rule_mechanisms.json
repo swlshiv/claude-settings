@@ -498,6 +498,14 @@
         "reason": "The check covers the relay turn: one that began with a peer note or a frame of the two shared lists (MACHINE_TAGS and NOTICE_FRAMES, hooks/shared_names.py), except a ci-monitor-event and the bare system-reminder wrapper, landed nothing, and holds no broken-word or question for the owner, gets one line. A tracking turn the owner started, a turn a ci-monitor-event frame or a bare system-reminder wrapper began, and a reply an AskUserQuestion box carries are not judged: no check tells them from a turn with something to report. \"Broken\" is a word list."
       }
     },
+    "output-quiet-report-mark": {
+      "mechanism": {
+        "kind": "check",
+        "ref": "lint/report_guard.py",
+        "test": "lint/test_report_guard_quiet_mark.py::QuietMarkTests.test_red_marked_reply_on_a_landing_turn_is_refused",
+        "reason": "The check refuses the mark (QUIET_REPORT_MARK, hooks/shared_names.py) on a reply of a turn that landed something, that holds a broken word, a question or an Input Needed item, or that runs past one line. It cannot add the mark, and it cannot tell a parent with something to do from one with nothing: that is judgment. The parent's hook (hooks/start_check.py, test: hooks/test_start_check_quiet.py) drops a wake whose every report opens with the mark."
+      }
+    },
     "output-landing-turn-ends-with-report": {
       "mechanism": {
         "kind": "check",
