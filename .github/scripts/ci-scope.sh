@@ -20,7 +20,7 @@
 #     doc_glossary (GLOSSARY.md, README.md), doc_map (docs/map/), doc_other (the rest of docs/, and mods/<mod>/README.md),
 #     doc_any (every .md path, so a path in no group sets this flag only). A deleted or moved .md path counts through its old name (--no-renames).
 #   checks_windows_rest_2 repeats checks_windows_rest's value (R62). checks-windows-rest-2, -3 and -5 read it in their suite steps; checks-windows-rest and -4 read checks_windows_rest; the merge shards read checks_windows_merge. A ready pull request and a merge queue run run a merge or rest suite step only with its flag set; the scheduled and dispatched runs run them all (a push skips every Windows shard).
-#   windows_guard (the checks-windows-guard shards): a path that matches a glob of .github/guard-inputs.txt (a deleted .md under a landed dir excepted), an added file under a landed dir, or a change to this script, the workflow or that list; read in its own pass over the diff, so a .md input counts, and a path the table names nowhere does not set it.
+#   windows_guard (the checks-windows-guard shards): a path that matches a glob of .github/guard-inputs.txt, an added file under a landed dir, or a change to this script, the workflow or that list; read in its own pass over the diff, so a .md input counts, and a path the table names nowhere does not set it.
 # On a run that picks suites (the comment above the `suites=all` line), a picked suite that no step of checks.yml would run on the table's
 # flags also gets the flags that start one such step. A failed or hung picker turns every flag on. A diff whose every path is under docs/
 # gets no added flag.
@@ -309,7 +309,6 @@ if [ -n "$files" ]; then
       *) unmapped=1 ;;
     esac
   done <<< "$files"
-  dirs=$(sed 's/#.*//; s/[[:space:]]//g; s#/$##' landed-dirs.txt 2>/dev/null | grep -v '^$' | paste -sd'|' -)
   # SCOPE_FILES (the header) skips the guard-inputs pass below, which reads every changed path of the range, and keeps the landed-dir read.
   if [ -z "${SCOPE_FILES:-}" ]; then
   # windows_guard has its own pass: the case table above skips a .md path, and an input such as agents/builder.md is one. The list is
@@ -321,19 +320,14 @@ if [ -n "$files" ]; then
     on="$on windows_guard "
   else
     n=0
-    # --name-status gives each path its status letter, so a deleted .md under a landed dir is skipped here: it sets install_del below, and
-    # no guard input reads it by presence. An empty dirs list skips nothing.
-    while IFS= read -r -d '' st && IFS= read -r -d '' f; do
+    while IFS= read -r -d '' f; do
       n=$((n + 1))
-      if [ "$st" = D ] && [ -n "$dirs" ]; then
-        case "$f" in *.md) grep -Eq "^($dirs)/" <<< "$f" && continue ;; esac
-      fi
       case "$f" in .github/guard-inputs.txt|.github/scripts/ci-scope.sh|.github/scripts/green-head.sh|.github/workflows/checks.yml|.gitattributes) on="$on windows_guard "; continue ;; esac
       while IFS= read -r g; do
         # shellcheck disable=SC2254  # the list's globs are the case patterns
         case "$f" in $g) on="$on windows_guard "; break ;; esac
       done <<< "$globs"
-    done < <(git diff --name-status --no-renames -z "$range" 2>/dev/null)
+    done < <(git diff --name-only --no-renames -z "$range" 2>/dev/null)
     [ "$n" -gt 0 ] || on="$on windows_guard "
   fi
   fi
@@ -342,33 +336,38 @@ if [ -n "$files" ]; then
   # An unreadable or empty list turns everything on. In SCOPE_FILES mode the added names come from the same range read
   # (the delta's commits: bin/ci-job passes EVENT and BASE_SHA); a range that does not read turns everything on, and whole_read stays 0,
   # since the records-only skip never applies there.
+  dirs=$(sed 's/#.*//; s/[[:space:]]//g; s#/$##' landed-dirs.txt 2>/dev/null | grep -v '^$' | paste -sd'|' -)
   if [ -z "$dirs" ]; then
     on="$on $ALL windows_guard "
   else
     if [ -n "${SCOPE_FILES:-}" ]; then
-      # One NUL-separated read serves the add flags, so the carry adds one git start for them, and one more for the deletes.
-      if added=$(set -o pipefail; git diff --name-only --diff-filter=A --no-renames -z "$range" 2>/dev/null | tr '\0' '\n'); then
+      # One NUL-separated read serves the add flags and install_del, so the carry adds one git start. --name-status gives each name its letter:
+      # the output alternates letter and name, and awk splits it by that.
+      if ad=$(set -o pipefail; git diff --name-status --diff-filter=AD --no-renames -z "$range" 2>/dev/null | tr '\0' '\n'); then
+        added=$(awk 'NR % 2 { s = $0; next } s == "A"' <<< "$ad")
+        deleted=$(awk 'NR % 2 { s = $0; next } s == "D"' <<< "$ad")
         grep -Eq "^($dirs)/" <<< "$added" && on="$on $W $S code guard windows_guard "
+        grep -Eq "^($dirs)/" <<< "$deleted" && install_del=1
       else
         on="$on $ALL windows_guard "
+        install_del=1
       fi
     elif added=$(git diff --name-only --diff-filter=A --no-renames "$range" 2>/dev/null); then
       whole_read=1
       grep -Eq "^($dirs)/" <<< "$added" && on="$on $W $S code guard windows_guard "
-      # windows_guard alone reads the added names NUL-separated: the newline form quotes a non-ASCII name, which matches no
-      # landed dir. A failed read turns the flag on.
-      if added_z=$(set -o pipefail; git diff --name-only --diff-filter=A --no-renames -z "$range" 2>/dev/null | tr '\0' '\n'); then
+      # windows_guard and install_del read the names NUL-separated, in one read: the newline form quotes a non-ASCII name, which matches no
+      # landed dir. A failed read turns both on.
+      if ad=$(set -o pipefail; git diff --name-status --diff-filter=AD --no-renames -z "$range" 2>/dev/null | tr '\0' '\n'); then
+        added_z=$(awk 'NR % 2 { s = $0; next } s == "A"' <<< "$ad")
+        deleted=$(awk 'NR % 2 { s = $0; next } s == "D"' <<< "$ad")
         grep -Eq "^($dirs)/" <<< "$added_z" && on="$on windows_guard "
+        grep -Eq "^($dirs)/" <<< "$deleted" && install_del=1
       else
         on="$on windows_guard "
+        install_del=1
       fi
     else
       on="$on $ALL windows_guard "
-    fi
-    # Deleted names, NUL-separated for the same reason. A failed read turns install_del on, as it turns the add flags on.
-    if deleted=$(set -o pipefail; git diff --name-only --diff-filter=D --no-renames -z "$range" 2>/dev/null | tr '\0' '\n'); then
-      grep -Eq "^($dirs)/" <<< "$deleted" && install_del=1
-    else
       install_del=1
     fi
   fi
