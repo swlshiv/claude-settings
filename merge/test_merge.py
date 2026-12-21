@@ -28679,7 +28679,7 @@ class DraftReady(CloudSession):
 
     def test_a_busy_mac_on_another_base_with_an_unfinished_checks_run_refuses_at_once_with_no_worktree_wait_or_ci_job_run(self):  # red on the old code: the busy refusal is gated on the default base, so the rows wait and run here
         with unittest.mock.patch.object(merge, "open_worktree", side_effect=merge.Stop("a worktree was opened")) as opened, \
-                unittest.mock.patch.object(merge, "open_merge_worktree", side_effect=merge.Stop("a worktree was opened")) as opened_merge:
+                unittest.mock.patch.object(merge._rp, "open_merge_worktree", side_effect=merge.Stop("a worktree was opened")) as opened_merge:
             rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass", touched="completed", checks_read=lambda sha, groups: None, base="other-base")
         self.assertEqual(ran, [], "a busy Mac on another base with an unfinished checks run ran a ready check, when it is refused at once: %s" % out)
         self.assertEqual(waits, [], "a busy Mac on another base with an unfinished checks run waited for the CPU, when it is refused at once: %s" % out)

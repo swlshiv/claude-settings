@@ -2191,7 +2191,7 @@ def fifty_lines_with(*lines):
 class ReadyPassLine(unittest.TestCase):
     """On a PASS, verdict prints its PASS line, then each line of the wrapped output that is a ready-pass line of the merge tool, word for
     word, and nothing else of the log. The merge guard reads that line from the transcript (hooks/guard_merge.py _ready_pass_shas)."""
-    READY = merge.READY_PASS_FMT.format(checks="lint, guard", sha="1234abcde")  # the line merge/merge.py prints on a pass
+    READY = merge.READY_PASS_FMT.format(checks="lint, guard", sha="1234abcde")  # the line merge/merge_ready_pass.py prints on a pass
     SKIPPED = merge.READY_PASS_SKIPPED_FMT.format(checks="lint, guard", sha="1234abcde", skipped=1)  # the pass beside one skipped step
     BRACKET = merge.READY_PASS_FMT.format(checks="lint, Workflow supply-chain audit (zizmor)", sha="1234abcde")  # a check name with a bracket
 
@@ -2270,7 +2270,7 @@ class ReadyPassLine(unittest.TestCase):
         self.assertEqual(lines[1:], [self.LONG], "a kept line well inside a chunk does not print whole: %r" % (lines[1:],))
 
     def test_a_fail_keeps_the_ready_pass_line_of_a_run_that_exits_1(self):
-        """A passing `merge N --ready` run can print its ready-pass line and then exit 1. In merge/merge.py, `draft_step` on the default
+        """A passing `merge N --ready` run can print its ready-pass line and then exit 1. In merge/merge_ready_pass.py, `draft_step` on the default
         branch runs the ready checks (`run_ready_checks` prints the pass line), then raises Stop(READY_CLAIM_STOP_FMT) when the head holds
         a Record-claim commit. That stop's remedy says to mark the pull request ready by hand and run --confirm. `main`'s `except Stop`
         returns 1 for every Stop. hooks/guard_merge.py `_ready_pass_shas` reads the pass line from a bare run's result text and never reads
