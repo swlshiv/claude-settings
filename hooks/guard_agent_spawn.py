@@ -554,8 +554,8 @@ def role_name(table, subagent_type) -> str:
 
 
 # A Workflow spawn whose brief the scan could not read carries BRIEF_UNREAD. The role-model refusal (role_model_one) and the
-# Opus-ceiling refusal for a role other than builder add BRIEF_LITERAL_REMEDY: no builder marker grants Opus, so a readable
-# brief would not lift a builder's Opus refusal. The remedy stays lowercase mid-sentence, so both refusals carry the same words.
+# Opus-ceiling refusal for a role other than builder or Explore add BRIEF_LITERAL_REMEDY: no marker grants a builder or an
+# Explore Opus (an Audit: marker lifts an Explore only to Sonnet), so a readable brief would not lift their Opus refusal. The remedy stays lowercase mid-sentence, so both refusals carry the same words.
 BRIEF_UNREAD = "brief_unread"
 WORKFLOW_NO_MODEL = "workflow_no_model"   # set on a spawn_inputs yield for a Workflow call with a literal agentType and no model key
 WORKFLOW_ROLELESS = "workflow_roleless"   # also set on a yield with no agentType at all (only for a call judged under a model hold)
@@ -569,7 +569,7 @@ def spawn_inputs(tool: str, tool_input, roleless=False, loop_roles=False):
     (decision agent-model-cap). A call with a literal agentType, no `model` key and no spread yields too, with
     WORKFLOW_NO_MODEL set and an empty model: role_model_one refuses it when the role has a row and the Workflow default (ROLE_WORKFLOW_MODEL_ENV) is unset or not that row's model. A brief the scan cannot read (a variable, or a prompt key beside a spread) carries no
     marker and grants nothing, so the spawn is judged with an empty brief and BRIEF_UNREAD set, and its refusal names
-    BRIEF_LITERAL_REMEDY (but not a builder's Opus refusal), so the author can make the marker readable. A
+    BRIEF_LITERAL_REMEDY (but not a builder's or an Explore's Opus refusal), so the author can make the marker readable. A
     call whose model or agentType the scan cannot read is skipped, and so is one with no model and no literal
     agentType, or with a spread that may hold the model: a static read never guesses a role or a model. A shorthand or a spread with no literal agentType may set the role, so it is unread;
     a literal agentType beside a spread is read. With `loop_roles` (the Opus ceiling only), an agentType that is a bare name which a

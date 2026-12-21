@@ -1339,6 +1339,7 @@ while True:
             ROLE_DEFAULT,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             ROLE_NO_MODEL_MATCH,
             role_key,
+            EXPLORE_ROLE,
             BRIEF_LITERAL_REMEDY,
             role_model_check,
             model_spawn_reason,
@@ -2446,13 +2447,15 @@ def judge(payload) -> None:
     # 9d. The Opus ceiling: a spawn on Opus with no standing grant, or on Fable, is refused (decision agent-model-cap).
     # An override lifts it; so does a pass file on the spawn's own model for its role (the owner's held Opus or held Fable)
     # and a step grant whose words name that model. A spawn with no role runs general-purpose.
+    # No marker lifts a builder or an Explore on Opus (an Audit: marker lifts Explore only to Sonnet), so neither refusal names the literal-brief remedy.
     opus_model, opus_role, opus_unread = opus_spawn_hit(tool, tool_input)
     if opus_model:
         refuse(tool, "deny", "agent-model-cap",
                model_spawn_reason(opus_model, opus_role, tool_input.get("prompt"))
                + loop_where(tool_input, opus_role)
                + (" The scan could not read this brief, so it read no marker: " + BRIEF_LITERAL_REMEDY + "."
-                  if opus_unread and role_key(opus_role) != "builder" and "fable" not in opus_model.lower() else ""),
+                  if opus_unread and role_key(opus_role) not in ("builder", role_key(EXPLORE_ROLE))
+                  and "fable" not in opus_model.lower() else ""),
                opus_model,
                spawn_role=opus_role or "general-purpose", spawn_model=opus_model)
 
