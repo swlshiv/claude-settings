@@ -937,6 +937,18 @@ class CommentNameTests(Fixture):
         self.green("lib/x.py", "# pass --fix-check to it\n# Fix check lifts a round\n# the (fix check) form\n"
                                  "# deny the act\n# a worker thread\nx = 1\n")
         self.green("actions/x.mjs", "// pass --fix-check to it\n// Fix check lifts a round\n// deny the act\nconst a = 1;\n")
+        # A comment may cite a file path or a record slug that exists
+        self.put("actions/handover/test_handover.mjs", "const a = 1;\n")
+        for kind in ("decisions", "debts", "notes"):
+            self.put("docs/%s/handover-%s.md" % (kind, kind), "x\n")
+        self.commit()  # on the base, so their own paths are not part of a later change
+        self.green("lib/x.py", "# cases: actions/handover/test_handover.mjs\n"
+                               "# run (`actions/handover/test_handover.mjs`).\n"
+                               "# see handover-decisions, `handover-debts` and handover-notes.\nx = 1\n")
+        self.green("actions/y.mjs", "// see actions/handover/test_handover.mjs (handover-notes)\nconst a = 1;\n")
+        # A made-up path or slug is prose, and so is the name beside a real cite
+        self.only_lines("lib/z.py", "# see actions/handover/nothing.mjs\n# see handover-nothing\n"
+                                    "# a handover: actions/handover/test_handover.mjs\nx = 1\n", [1, 2, 3])
 
     def test_other_spellings_of_a_kept_name_stay_flagged_in_a_comment(self):
         self.red("lib/x.py", "# run the fix check here\nx = 1\n", "lib/x.py:1: comment uses 'fix check'")
@@ -1013,6 +1025,22 @@ class CommentNameTests(Fixture):
         self.red("tests/guard/s9004-z.py", 'add("the handover case %s" % x, f)\n', "tests/guard/s9004-z.py:1: case name uses")
         self.red("tests/guard/s9005-w.py", 'sh("a", f)\ncheck("the handover case", f)\nlb_add("a handover case", f)\n',
                  "tests/guard/s9005-w.py:2: case name uses", "tests/guard/s9005-w.py:3: case name uses")
+        # A label wrapped over several lines: an added continuation line alone is read, a line past the label is not
+        for n, before, after in (
+                (6, 'add(\n    "a "\n    "case",\n    1)\n', 'add(\n    "a "\n    "handover case",\n    1)\n'),
+                (7, 'add("a " +\n    "case",\n    1)\n', 'add("a " +\n    "handover case",\n    1)\n'),
+                (8, 'add(f"a {x} "\n    f"case",\n    1)\n', 'add(f"a {x} "\n    f"handover case",\n    1)\n')):
+            wrapped = "tests/guard/s900%d-v.py" % n
+            code, out = self.change(wrapped, before)
+            self.assertEqual(code, 0, "scope: the base label is clean\n" + out)
+            code, out = self.change(wrapped, after)
+            self.assertEqual(code, 1, "the added continuation line of %s was not read\n%s" % (wrapped, out))
+            self.assertIn(wrapped + ":1: case name uses 'handover'", out)
+        past = "tests/guard/s9009-u.py"
+        code, out = self.change(past, 'add(\n    "a handover case",\n    1)\n')
+        self.assertEqual(code, 1, "scope: the old label holds the name\n" + out)
+        code, out = self.change(past, 'add(\n    "a handover case",\n    2)\n')
+        self.assertEqual(code, 0, "an added line past the label was counted as the label\n" + out)
 
     def test_a_not_name_in_a_wrapped_case_label_fails(self):
         rel = self.LABEL_FILE
