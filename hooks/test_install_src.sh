@@ -10195,6 +10195,110 @@ ptr_case_differs() {
   rm -rf "$h"
 }
 
+# ptr_line_of: the pointer line a local install writes, read back from a first run in a scratch config.
+ptr_line_of() {
+  # $1 = checkout, $2 = scratch home: runs a first install and prints the pointer line it wrote
+  run_local_install "$1" "$2" "$2/.claude-cfg" >/dev/null; head -n 1 "$2/.claude-cfg/CLAUDE.md"
+}
+
+ptr_case_nonl() {
+  name="ptr_nonl: a CLAUDE.md holding the pointer with no trailing newline is rewritten to pointer plus newline"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-nonl-checkout"
+  make_checkout "$co" "# ptr_nonl content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  ptr=$(ptr_line_of "$co" "$h")
+  printf '%s' "$ptr" > "$cfg/CLAUDE.md"
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  want=$(printf '%s\nx' "$ptr")
+  got=$(cat "$cfg/CLAUDE.md"; printf x)
+  if [ -z "$ptr" ]; then
+    bad "$name" "scope: the first install wrote no pointer line: $out"
+  elif [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out"
+  elif [ "$got" != "$want" ]; then
+    bad "$name" "file is not the pointer line plus one newline: [$got]"
+  elif [ -e "$cfg/CLAUDE.md.new" ]; then
+    bad "$name" "CLAUDE.md.new was left behind"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+ptr_case_crlf() {
+  name="ptr_crlf: a CLAUDE.md holding the pointer with a CRLF ending is rewritten to the LF pointer"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-crlf-checkout"
+  make_checkout "$co" "# ptr_crlf content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  ptr=$(ptr_line_of "$co" "$h")
+  printf '%s\r\n' "$ptr" > "$cfg/CLAUDE.md"
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  want=$(printf '%s\nx' "$ptr")
+  got=$(cat "$cfg/CLAUDE.md"; printf x)
+  if [ -z "$ptr" ]; then
+    bad "$name" "scope: the first install wrote no pointer line: $out"
+  elif [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out"
+  elif [ "$got" != "$want" ]; then
+    bad "$name" "CRLF file was not rewritten to the LF pointer: [$got]"
+  elif [ -e "$cfg/CLAUDE.md.new" ]; then
+    bad "$name" "CLAUDE.md.new was left behind"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+ptr_case_busy() {
+  name="ptr_busy: a pointer rename refused twice, then allowed, lands the pointer and exits 0"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-busy-checkout"
+  make_checkout "$co" "# ptr_busy content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$cfg"
+  printf 'something else\n' > "$cfg/CLAUDE.md"
+  flaky="$work/ptr-busy-bin"; make_mv_flaky_bin "$flaky" '*/CLAUDE.md' 2
+  out=$(run_local_install "$co" "$h" "$cfg" "$flaky"); rc=$?
+  refused=0; [ -f "$flaky/refused" ] && refused=$(wc -l < "$flaky/refused" | tr -d ' ')
+  got=$(cat "$cfg/CLAUDE.md" 2>/dev/null)
+  if [ "$refused" -lt 1 ]; then
+    bad "$name" "scope: the injected rename failure never happened, so the case proves nothing: $out"
+  elif [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc, want 0 (rename refused $refused time(s)): $out"
+  else
+    case "$got" in
+      @*/CLAUDE.md) ok "$name" ;;
+      *) bad "$name" "file does not hold the pointer after the retry: [$got]" ;;
+    esac
+  fi
+  rm -rf "$h" "$flaky"
+}
+
+ptr_case_link() {
+  name="ptr_link: a CLAUDE.md symlink gets the pointer through the link and stays a link"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"; return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-link-checkout"
+  make_checkout "$co" "# ptr_link content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$cfg" "$h/elsewhere"
+  printf 'something else\n' > "$h/elsewhere/real.md"
+  ln -s "$h/elsewhere/real.md" "$cfg/CLAUDE.md"
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  got=$(cat "$h/elsewhere/real.md" 2>/dev/null)
+  if [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out"
+  elif [ ! -L "$cfg/CLAUDE.md" ]; then
+    bad "$name" "CLAUDE.md is no longer a symlink"
+  else
+    case "$got" in
+      @*/CLAUDE.md) ok "$name" ;;
+      *) bad "$name" "the link target does not hold the pointer: [$got]" ;;
+    esac
+  fi
+  rm -rf "$h"
+}
+
 # Optional case filter: `sh hooks/test_install_src.sh caseF4 caseF6` runs only those cases.
 # ---- cloudgcm1: a cloud install's git fetches carry GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never ----
 # install.sh's cloud_git sets both on every fetch it makes. cloud_install runs under env -i, so neither reaches the run from the
@@ -10274,6 +10378,10 @@ run case10
 run prune_case1
 run ptr_case_keep
 run ptr_case_differs
+run ptr_case_nonl
+run ptr_case_crlf
+run ptr_case_busy
+run ptr_case_link
 run prune_case2
 run prune_case3
 run prune_case4
