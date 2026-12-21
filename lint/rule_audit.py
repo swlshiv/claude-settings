@@ -448,8 +448,10 @@ def _label_wrappers(tree):
     prefix. A def that passes it to another such def, at any depth, has that def's prefixes too. A call to one with a
     literal label registers a case of the prefix and the label, joined.
     A def that registers a fixed label, takes the label and registers nothing, or binds its first parameter anywhere (a normalizing wrapper reads as none: the safe side), is no wrapper.
-    A call to the def's own name adds nothing, and the loop stops after one pass per def: a chain of k defs settles in k
-    passes, while a cycle that prefixes its label (`f` calls `g` calls `f`) would grow its prefixes without end."""
+    A call to the def's own name that prefixes the label adds that prefix once, on top of the def's other prefixes: the
+    run it starts registers the label under any number of copies of it, and the walk names one. The loop stops after one
+    pass per def: a chain of k defs settles in k passes, while a cycle that prefixes its label (`f` calls `g` calls `f`)
+    would grow its prefixes without end."""
     found = {}
     defs = [fn for fn in tree.body if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))]
     grew = True
@@ -482,6 +484,15 @@ def _label_wrappers(tree):
                 if not joined <= prefixes:
                     found[fn.name] = prefixes | joined
                     grew = True
+    for fn in defs:
+        if fn.name in found and fn.args.args:
+            first = fn.args.args[0].arg
+            for n in ast.walk(fn):
+                if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == fn.name and n.args
+                        and isinstance(n.args[0], ast.BinOp) and isinstance(n.args[0].op, ast.Add)
+                        and isinstance(n.args[0].left, ast.Constant) and isinstance(n.args[0].left.value, str)
+                        and isinstance(n.args[0].right, ast.Name) and n.args[0].right.id == first):
+                    found[fn.name] = found[fn.name] | {p + n.args[0].left.value for p in found[fn.name]}
     return {name: tuple(sorted(prefixes)) for name, prefixes in found.items()}
 
 
