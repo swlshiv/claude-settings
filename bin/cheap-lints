@@ -107,6 +107,8 @@ def main(argv):
         print("unknown cheap-lints: usage: cheap-lints [base] | cheap-lints --diff <base>")
         return 2
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
+    import utf8_streams
+    utf8_streams.force_utf8_streams()
     try:
         import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
     except ImportError as e:  # a copy install has no hooks/ beside it

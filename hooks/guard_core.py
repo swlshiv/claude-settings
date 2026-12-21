@@ -43,25 +43,11 @@ def is_cloud() -> bool:
 
 # ------------------------------------------------------------------ the stream encoding
 #
-# MEASURED 2026-09-09 in a Claude Code session on Windows: `sys.stderr.encoding` was `cp1252`, so
-# an em dash in a refusal was written as the single byte 0x97. Claude Code decodes the stream as
-# UTF-8, and 0x97 is not valid UTF-8, so it arrived as one replacement character.
-#
-# ONE replacement character per em dash is the whole measurement, and it names the direction. cp1252
-# bytes read as UTF-8 give exactly that. UTF-8 bytes read as cp1252 would have given three mojibake
-# characters instead. So the consumer was right and the writer was wrong.
-#
-# It is not cosmetic. A refusal exists to SAY what to do instead. A mangled dash is merely ugly, but
-# the same corruption on a path or a flag would destroy the remedy the message carries.
-#
-# It never raises. `reconfigure` landed in Python 3.7 and a stream can be something other than a
-# text wrapper, so a failure here leaves the old encoding rather than bricking the hook.
-def _force_utf8_streams() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8")
-        except Exception:
-            pass
+# The one home is hooks/utf8_streams.py. The guard keeps its old private name for it.
+# MEASURED 2026-09-09 in a Claude Code session on Windows: `sys.stderr.encoding` was `cp1252`, so an em dash in a
+# refusal was the single byte 0x97, which Claude Code decodes as one replacement character. The consumer was right and
+# the writer was wrong. A refusal says what to do instead, so a mangled path or flag would destroy its remedy.
+from utf8_streams import force_utf8_streams as _force_utf8_streams  # noqa: E402,F401  re-exported: guard.py and tests read it
 
 
 SHELL_TOOLS = ("Bash", "PowerShell")

@@ -8,6 +8,7 @@
 # Exit 2: CLAIM is neither word, or RULE is not a plain rule id; nothing is written.
 import argparse, os, re, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import guard_core  # noqa: E402  the log line's one home
 from shared_names import config_dir  # noqa: E402  the one home of the config dir
 
@@ -17,6 +18,7 @@ WHY_MAX = 200  # characters of the why text; guard_core.log_cut folds it to one 
 
 
 def main(argv):
+    utf8_streams.force_utf8_streams()
     ap = argparse.ArgumentParser(description="Write one outcome claim about a refusal to guard.log.")
     ap.add_argument("rule", help="the rule id the refusal named")
     ap.add_argument("claim", choices=CLAIMS)
