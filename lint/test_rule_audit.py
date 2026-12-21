@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -544,6 +545,28 @@ class CitationTests(unittest.TestCase):
         self.assertIsNone(problem, "a label two wrappers down is no registered case for a Case trailer: %s" % problem)
         self.assertIn("no test", self.problem(wrap2 + 'tgt("another case", "x")\n', "a wrapped case", exists_only=True),
                       "a call with another label registers no case of this name")
+
+    def test_self_recursive_wrapper_that_prefixes_its_label_finishes_and_names_the_label_once(self):
+        # A def that calls itself with its label prefixed passes the label on at each call. The walk must return, and the
+        # label the outer call registers, "p: x", is named once among the prefixes and resolves.
+        # Catches: _label_wrappers adding a prefix to a self-calling def on every pass of its loop, so the walk never
+        # returns and a Case trailer hangs the rule audit. The walk runs in a child process, so a hang fails this assert.
+        src = 'def rec(name, n):\n    add(name, "deny", n)\n    rec("p: " + name, n - 1)\nrec("x", 2)\n'
+        lint = os.path.dirname(os.path.abspath(__file__))
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as root:
+            with open(os.path.join(root, "test_x.py"), "w", encoding="utf-8") as f:
+                f.write(src)
+            child = ("import ast, sys; sys.path.insert(0, %r); import rule_audit\n"
+                     "print(list(rule_audit._label_wrappers(ast.parse(%r)).get('rec', ())).count('p: '))\n"
+                     "print(rule_audit.citation_problem('test_x.py::p: x', %r, exists_only=True))\n") % (lint, src, root)
+            try:
+                done = subprocess.run([sys.executable, "-c", child], capture_output=True, text=True,
+                                      encoding="utf-8", errors="replace", timeout=30)
+            except subprocess.TimeoutExpired:
+                self.fail("the rule audit walk did not return within 30 s on a self-recursive wrapper that prefixes its label")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.splitlines(), ["1", "None"],
+                         "the label 'p: x' is not named once, or does not resolve: %s" % done.stderr)
 
     # A section file's helpers, as tests/guard/s15303-message-time-matches-clock.py writes them: each builds its label as a
     # "<prefix>: " + name concatenation, so a call registers the whole prefixed text, not the bare name.
