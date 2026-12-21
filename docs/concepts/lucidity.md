@@ -1,6 +1,6 @@
 # Concept: lucidity
 
-Built from commit 0b55785fcc939e6971eadc119b4730b7390f9283
+Built from commit 440625790d5bd7ea0be4e4d3409ae545ec5dd6d5
 
 Lucidity covers whether the owner and the leading session can see, current, what waits, how items relate, what comes first, what is already built or decided, and what has gone stale. A record belongs here when it governs how waiting work is placed, ranked, grouped, dated or checked for staleness, or how prior work is found before a build. Each such record is a member below; its rule stays in its own record, so this page is an index and not a second home. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -17,9 +17,9 @@ Outcome with no check on main: closed items need proof (owner, 23:50 CST Dec 3, 
 - record: answered-needs-source
 
 <!-- concept-rulings:begin -->
-Built from store commit 4e32cbd246fddce43807d5c4fa1d2798b7104346
+Built from store commit a6ab9d2b730b30692610d05bcfef88dbf59e5b99
 
-Built from records commit 0b55785fcc939e6971eadc119b4730b7390f9283
+Built from records commit 440625790d5bd7ea0be4e4d3409ae545ec5dd6d5
 
 - record, 2026-12-06: Lucidity: the owner and the leader see what waits, how it relates, and what is stale, ruling text: `Owner words, 2026-12-06 CST, verbatim:` — lucidity-design, no step
 - record, no date: Open and done work move to roadmap steps, ruling text: `Owner, 18:04 CST Dec 5, 2026, relayed by the Sim Manager session.` — open-work-to-roadmap, no step
