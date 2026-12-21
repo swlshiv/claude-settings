@@ -4340,8 +4340,8 @@ def _desktop_archive_hit(records):
 
 def _archive_lease_lanes(target, cwd):
     """([(slug, repo)], unread) for the live step leases of this checkout's origin whose send id (own_session.record_send_id) is
-    `target`: the lanes that the target's own tags may not name. `unread` is True when the leases cannot be read, or one that names
-    the target holds no usable repo. No checkout or origin (_lease_checkout) gives ([], False): the tags decide. Cost: one `ls-remote`, and for a lease record new to this process one fetch and one log, all inside lease.READ_BUDGET_S."""
+    `target`: the lanes that the target's own tags may not name. `unread` is the failure's class name when the leases cannot be read, or one that names
+    the target holds no usable repo, so the refusal can say why. No checkout or origin (_lease_checkout) gives ([], False): the tags decide. Cost: one `ls-remote`, and for a lease record new to this process one fetch and one log, all inside lease.READ_BUDGET_S."""
     prefix = step_lease_name("")
     try:
         root, _repo = _lease_checkout(cwd)
@@ -4356,8 +4356,8 @@ def _archive_lease_lanes(target, cwd):
             if not repo or not _REPO_NAME.fullmatch(repo):
                 raise ValueError("the lease names no repo")
             lanes.append((name[len(prefix):], repo))
-    except (Exception, SystemExit):
-        return [], True
+    except (Exception, SystemExit) as exc:
+        return [], type(exc).__name__  # the class names why it failed, never the message, which can name the target's path
     return lanes, False
 
 
@@ -4402,7 +4402,8 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str 
         return "archive with no record of the target", ARCHIVE_NO_RECORD_REASON
     leased, unread = _archive_lease_lanes(target, cwd)  # a live step lease names the target a lane, whatever its tags say
     if unread:
-        return "archive with an unreadable step lease", ARCHIVE_LEASE_READ_REASON
+        why = " (read failed: %s)" % unread if isinstance(unread, str) else ""
+        return "archive with an unreadable step lease", ARCHIVE_LEASE_READ_REASON + why
     if ARCHIVE_LANE_TAG not in tags and not leased:
         return None
     slugs = [str(t)[len(ARCHIVE_STEP_PREFIX):].strip() for t in tags if str(t).startswith(ARCHIVE_STEP_PREFIX)]
