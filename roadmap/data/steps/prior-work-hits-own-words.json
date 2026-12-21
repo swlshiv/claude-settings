@@ -1,12 +1,12 @@
 {
  "id": "prior-work-hits-own-words",
  "title": "The guard takes the search words from the brief itself, runs the search and adds the hits block",
- "status": "todo",
+ "status": "doing",
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-21T14:46:53-06:00",
+ "updatedAt": "2026-12-21T15:12:00-06:00",
  "why": "Prior-work planner session, 14:42 CST Dec 21, relayed; its reads are its report, not checked by triage. The hits block (PR 5108) is built only for a spawn whose Prior work line a session run backed, and the guard re-runs that run's words (run.literal). New design: the guard takes the search words from the brief itself (brief_key_words, PR 5021), runs the search and adds the block, so a spawn needs no Prior work line and no session run. After that, step retire-prior-work-line-refusal can go. Order picked by triage (14:46 CST Dec 21): this first, then the retirement.",
- "note": "Unclaimed. Owner of the plan: the prior-work planner session local_7ff809d5. Related: step prior-work-hits-in-brief.",
+ "note": "Claimed by lane relaxed-moore-23550e (branch claude/relaxed-moore-23550e), 15:12 CST Dec 21. Owner pick 15:02 CST Dec 21: Own-words first. Related: step prior-work-hits-in-brief.",
  "source": "prior-work planner message to triage, 14:42 CST Dec 21"
 }
