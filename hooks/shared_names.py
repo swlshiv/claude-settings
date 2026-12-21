@@ -343,8 +343,14 @@ def lane_lease_line(lease_name: str, topic: str) -> str:
     """The prompt line that follows the switch line: the lane takes its step lease, `lease_name` (step_lease_name), with its
     topic (decision lease), and stops when the take fails. The topic goes as `--topic=<topic>`: the lease tool's parser reads
     `--topic -x` as a flag with no value."""
-    return ("Then take your step's lease: `~/.claude/bin/lease take %s --topic=%s`. If the take prints anything but `taken` or `own`, "
-            "start no step work, put its line under Input Needed, and stop." % (lease_name, shlex.quote(topic)))
+    return (lane_lease_lead(lease_name) + "%s`. If the take prints anything but `taken` or `own`, "
+            "start no step work, put its line under Input Needed, and stop." % shlex.quote(topic))
+
+
+def lane_lease_lead(lease_name: str) -> str:
+    """The start of lane_lease_line up to its topic, for the lease `lease_name`. A reader that must tell a take line from another
+    line, whatever its topic, matches this prefix, so it never copies the wording."""
+    return "Then take your step's lease: `~/.claude/bin/lease take %s --topic=" % lease_name
 
 
 def lane_head_refs(slug: str) -> tuple[str, str]:

@@ -186,7 +186,7 @@ def _brief_start_tags(call_input):
         from shared_names import REPO_TAG, STEP_TAG, lane_brief_step, lane_source_repo, lane_tags
     except ImportError:
         return None
-    step =lane_brief_step(call_input) if isinstance(call_input, dict) else ""
+    step = lane_brief_step(call_input) if isinstance(call_input, dict) else ""
     if not step:
         return None
     tags = [str(t) for t in lane_tags(call_input)]
@@ -289,6 +289,18 @@ LEASE_ROLE_WORDS = (("coordinator", "Coordinator"), ("triage", "Triage"), ("cons
 _ROSTER_ID = re.compile(r"(?<![A-Za-z0-9_])(?:session_[0-9][A-Za-z0-9]*|" + _LOCAL_ID + ")")
 
 
+def record_send_id(fields):
+    """The id a send names for the lease record whose fields are `fields`: its `local:` line when that fully matches the local id
+    shape, else its `holder:` line when that is a `session_<digit>...` id, else "" (the holder is a bare local uuid that no send
+    can name). The one reader of a lease record's send id: the roster rows and the guards that find a session by its lease."""
+    local, holder = fields.get("local", ""), fields.get("holder", "")
+    if re.fullmatch(_LOCAL_ID, local):
+        return local
+    if _ROSTER_ID.fullmatch(holder) and holder.startswith("session_"):
+        return holder
+    return ""
+
+
 def _lease_rows(where, hats=None):
     """[(hat, role, title, id)] for each hat of `hats` (default every hat) whose lease ref in the checkout `where` holds a
     live lease, in hat order. The id is the record's `local:` line when it fully matches the local id shape, else the
@@ -325,15 +337,7 @@ def _lease_rows(where, hats=None):
                 continue
         except lease.Unknown:
             continue
-        fields = record.fields
-        local, holder = fields.get("local", ""), fields.get("holder", "")
-        if re.fullmatch(_LOCAL_ID, local):
-            sid = local
-        elif _ROSTER_ID.fullmatch(holder) and holder.startswith("session_"):
-            sid = holder
-        else:
-            sid = ""
-        rows.append((hat, role, fields.get("roster", ""), sid))
+        rows.append((hat, role, record.fields.get("roster", ""), record_send_id(record.fields)))
     return rows
 
 
