@@ -287,6 +287,17 @@ class Fixture(unittest.TestCase):
         seam = mock.patch.object(build, "rest_get", create=True, return_value=([], headers_of()))
         self.rest_get = seam.start()
         self.addCleanup(seam.stop)
+        # The step-lease read is a network read of origin (build.read_step_leases, slice 5a): no case reaches a remote. The default
+        # is no lease; a case sets self.step_leases.return_value, or calls self.drop_lease_seam() to read real leases (StepLeaseLiveness).
+        self.lease_seam = mock.patch.object(build, "read_step_leases", create=True, return_value=({}, None))
+        self.step_leases = self.lease_seam.start()
+        self.addCleanup(self.drop_lease_seam)
+
+    def drop_lease_seam(self):
+        """Stop the step-lease seam, once: a case that reads real leases calls this, and the cleanup calls it again."""
+        if self.lease_seam is not None:
+            self.lease_seam.stop()
+            self.lease_seam = None
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -1833,6 +1844,105 @@ class StaleInProgress(UpkeepFixture):
         self.commit_step("c2", status="doing", order=2)  # control: listed
         self.publish(sessions=[session_row("session_test01", "SESSION_STATUS_RUNNING", "cs-repo:Owner/Fixture", "cs-step:c1")])
         self.assertEqual(self.stale(self.out_with_live(expect=(1,))), (1, "c2 (set to todo)"))
+
+
+class StepLeaseLiveness(UpkeepFixture):
+    """A live `step-<slug>` lease marks its step live in live_work (slice 5a of the step-lease readers plan). Only `liveSteps` and
+    `sessionSteps` take the slug: `liveRows` (keyed by a tagged session's id) is left alone, because a local lane's bare-uuid holder never
+    equals a live-file `session_` id. A failed read (`build.read_step_leases` gives (None, why)) adds nothing and says why in `leaseWhy`.
+    The tag read stays beside it. Most cases stub the read (self.step_leases); the real-lease case reads leases on a bare origin."""
+
+    LOCAL_UUID = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"
+    LOCAL_ID = "local_" + LOCAL_UUID  # the host's name for a local session: the id a send names (the record's `local:` line)
+    CLOUD_ID = "session_0123456789abcdef"  # a cloud lane's holder: the id a send names
+    WHY = "unknown (the step leases could not be read: the remote did not answer)"
+
+    def doing(self, *ids):
+        """Commit each id as a doing step, in the order given."""
+        for n, sid in enumerate(ids, start=1):
+            self.commit_step(sid, status="doing", order=n)
+
+    def tagged_c3(self):
+        """The live file with one tagged live session on c3: the tag read still holds c3 and nothing else."""
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c3")])
+
+    def built(self):
+        """(live block, no-live-lane row) of a build from main that reads the --live file."""
+        page, out = self.build_from_main("--live", str(self.live), expect=(0, 1, None))
+        return build_info(page)["live"], self.row(out, StaleInProgress.ROW)
+
+    def test_a_live_step_lease_alone_holds_its_step_in_live_work_and_off_the_no_live_lane_row(self):
+        # c1 has only a lease, c2 has nothing (listed, so an empty row cannot pass), c3 has only a tagged live session.
+        self.doing("c1", "c2", "c3")
+        self.tagged_c3()
+        self.step_leases.return_value = ({"c1": self.LOCAL_ID}, None)
+        live, (count, detail) = self.built()
+        self.assertEqual(live["liveRows"], {"session_test01": ["c3"]},
+                         "scope: liveRows holds only the tagged session's row, the lease adds none")
+        self.assertIn("c3", live["liveSteps"], "control: the tagged session's step is not in liveSteps")
+        self.assertIn("c1", live["liveSteps"], "the live lease on c1 did not add c1 to liveSteps")
+        self.assertIn("c1", live["sessionSteps"], "the live lease on c1 did not add c1 to sessionSteps")
+        self.assertEqual((count, self.listed_ids(detail)), (1, ["c2"]),
+                         "the no-live-lane row lists %r, not only c2 (c1 has a live lease, c3 a tagged session)" % (self.listed_ids(detail),))
+
+    def test_a_failed_lease_read_adds_no_liveness_reads_as_today_and_names_its_reason(self):
+        self.doing("c1", "c2", "c3")
+        self.tagged_c3()
+        self.step_leases.return_value = ({}, None)  # control: a read that found no lease
+        today, today_row = self.built()
+        self.assertIsNone(today.get("leaseWhy"), "control: a read that found no lease names a reason")
+        self.step_leases.return_value = (None, self.WHY)
+        live, (count, detail) = self.built()
+        self.assertEqual(live.get("leaseWhy"), self.WHY, "a failed lease read left no reason in leaseWhy")
+        for key in ("liveSteps", "sessionSteps", "liveRows", "staleWhy"):
+            self.assertEqual(live[key], today[key], "a failed lease read changed %s from what no lease gives" % key)
+        self.assertEqual((count, self.listed_ids(detail)), (2, ["c1", "c2"]),
+                         "a failed lease read changed the no-live-lane row: it lists %r, not c1 and c2" % (self.listed_ids(detail),))
+
+    def use_real_leases(self):
+        """Read leases on a bare origin that this fixture's clone pushes them to: its path ends owner/fixture.git, so the slug still reads
+        owner/fixture. -> the lease module."""
+        import lease
+        self.drop_lease_seam()
+        for key in ("CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID"):
+            os.environ.pop(key, None)  # the caller's lease variables: the env patch in setUp restores them
+        bare = pathlib.Path(self.tmp.name) / "owner" / "fixture.git"
+        bare.parent.mkdir()
+        subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True, capture_output=True)
+        git(self.repo, "remote", "set-url", "origin", bare.as_uri())
+        return lease
+
+    def take(self, lease, slug, holder, local=None, pid=None):
+        """Take `step-<slug>` as `holder`; the record gets a `local:` line only when `local` is given. A fixture: the real take writes the record."""
+        os.environ.pop("CLAUDE_CODE_HOST_SESSION_ID", None)
+        if local:
+            os.environ["CLAUDE_CODE_HOST_SESSION_ID"] = local
+        got = lease.take(str(self.repo), "origin", shared_names.step_lease_name(slug), holder, pid=pid)
+        self.assertEqual(got.status, "taken", "fixture: the take of step-%s read %r" % (slug, got.status))
+
+    def test_real_lease_records_mark_a_step_live_only_while_the_lease_holds(self):
+        lease = self.use_real_leases()
+        self.doing("c1", "c2", "c3", "c4", "c5", "c6")
+        self.publish(sessions=[])
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        self.take(lease, "c1", self.LOCAL_UUID, local=self.LOCAL_ID)  # control: given back below, so it is released
+        self.assertEqual(lease.give(str(self.repo), "origin", "step-c1", self.LOCAL_UUID), "given", "fixture: c1 not given back")
+        self.take(lease, "c2", "act-holder", pid=gone.pid)  # control: an act lease whose pid is dead
+        self.take(lease, "c3", self.LOCAL_UUID, local=self.LOCAL_ID)  # the measured local shape: a bare uuid holder and a `local:` line
+        self.take(lease, "c4", self.CLOUD_ID)  # a cloud lane: the holder is the id a send names
+        self.take(lease, "c5", self.LOCAL_UUID)  # a bare uuid and no `local:` line: live, but no send id
+        self.assertEqual(sorted(lease.tips(str(self.repo), "origin", "step-")), ["step-c3", "step-c4", "step-c5"],
+                         "scope: the live leases on the fixture origin are not c3, c4 and c5")
+        live, (count, detail) = self.built()
+        self.assertIsNone(live.get("leaseWhy"), "the read of the fixture origin's leases failed: %r" % (live.get("leaseWhy"),))
+        self.assertEqual(live["liveSteps"], ["c3", "c4", "c5"], "liveSteps is not the steps with a live lease")
+        self.assertEqual((count, self.listed_ids(detail)), (3, ["c1", "c2", "c6"]),
+                         "the no-live-lane row lists %r, not the released, dead-pid and lease-less steps c1, c2 and c6" % (self.listed_ids(detail),))
+        leases, why = build.read_step_leases(self.repo)
+        self.assertIsNone(why, "the read of the fixture origin's leases gave a reason: %r" % (why,))
+        self.assertEqual(leases, {"c3": self.LOCAL_ID, "c4": self.CLOUD_ID, "c5": ""},
+                         "read_step_leases is not {slug: send id} (the `local:` line, else a session_ holder, else empty)")
 
 
 class StalledStep(UpkeepFixture):
