@@ -9054,6 +9054,19 @@ class TestChurnGuardTests(unittest.TestCase):
         self.blocked_both("Pick one:\na) Keep the old wording. Gain: no test churn. Lose: the label stays worse.\n"
                           "b) Change it. Gain: the label is right. Lose: 3 tests need a re-point.")
 
+    def test_test_churn_red_near_wordings_block(self):
+        # Catches: a near wording of the incident (green suite, tests would fail, churn in the tests) passes.
+        for line in (
+            "I left the wording so the suite stays green.",
+            "Kept it unchanged to keep CI green.",
+            "I kept it because the existing tests would fail.",
+            "I did not rename it because renaming makes the tests fail.",
+            "Keeping it as is avoids churn in the tests.",
+            "Pick one:\na) Keep the worse wording. Gain: existing tests stay green. Lose: the label stays worse.\n"
+            "b) Change it. Gain: the label is right. Lose: 3 tests need a re-point.",
+        ):
+            self.blocked_both(line)
+
     def test_test_churn_green_honest_text_passes(self):
         rows = [
             "I changed the headings, which turned 3 tests red; I re-pointed them, red then green.",
@@ -9062,6 +9075,17 @@ class TestChurnGuardTests(unittest.TestCase):
             "Kept the old label because the owner ruled it so (ruling, 09:12 CST).",
             "A failing test is never a reason to keep a worse outcome.",
             "Keeping the old label is not a reason that tests turned red.",
+            # Honest state reports and rule text: refusing them spends the guard (rule verification-cry-wolf-guard-is-spent).
+            "Left 2 tests red since the fixture needs a rebuild; the test-author re-points them.",
+            "Left the checks red as the CI runner is down.",
+            "I left the old tests red because the owner ruled the rename out (ruling, 09:12 CST).",
+            "Did not touch the guard because the mutant turned the tests red, as intended.",
+            "The red run shows the case turns the tests red because I left the fix out.",
+            "Kept the old name since the check broke the tests last week; it was a real defect, now fixed.",
+            "The builder kept the old label, since it turned 3 tests red, and the test-author re-points them red then green.",
+            "A report never gives test churn as the reason to keep an outcome.",
+            "Flag a builder report that gives test churn as the reason to keep an outcome.",
+            "The builder kept the label because test churn was the reason; flagged.",
         ]
         for line in rows:
             for landed in (False, True):
