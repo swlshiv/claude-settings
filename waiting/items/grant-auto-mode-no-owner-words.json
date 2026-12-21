@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-21T16:52:35-06:00",
+ "context": "Goal: every grant and fence matches what you mean today.\nProblem (rule): some auto-mode entries hold no words from you, and only you can say whether to keep or remove them.\nBased on (notes): the grants-list session names them as the replaced pull request close, the archive push beside the lease push, and the Owner Session Message, which I did not re-check.\nDeparts from: main holds those entries with no owner words — option b removes some of them.\nWaiting on: nothing stopped; the grants-list session acts next.",
+ "home": "step grants-list-rulings-dec21",
+ "id": "grant-auto-mode-no-owner-words",
+ "kind": "decision",
+ "n": 1222,
+ "options": [
+  {
+   "key": "a",
+   "id": "keep-and-record",
+   "label": "Keep them and record your yes",
+   "how": "The entries stay and your yes is written beside them.",
+   "gain": "The entries have your words and nothing changes in behaviour.",
+   "lose": "You accept entries you may not have read."
+  },
+  {
+   "key": "b",
+   "id": "remove-some",
+   "label": "Remove some",
+   "how": "You name which entries go and they are removed.",
+   "gain": "Only entries you approve stay.",
+   "lose": "An act that works today may start asking."
+  }
+ ],
+ "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+ "port": false,
+ "rank": 86,
+ "rankWhy": "The grants-list session waits on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Auto-mode entries",
+ "shown": [
+  {
+   "key": "a",
+   "id": "keep-and-record",
+   "label": "Keep them and record your yes"
+  },
+  {
+   "key": "b",
+   "id": "remove-some",
+   "label": "Remove some"
+  }
+ ],
+ "status": "open",
+ "title": "Should the auto-mode entries with no words from you be kept and your yes recorded?",
+ "why": "The session's lean: they work today and need only your word."
+}

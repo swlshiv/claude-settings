@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-21T16:52:35-06:00",
+ "context": "Goal: every grant and fence matches what you mean today.\nProblem (rule): the permissions list lets a plain GitHub merge command run with no prompt while merges go through the merge tool, and only you can say whether to keep that.\nBased on (notes): the grants-list session reports this from its own reads, which I did not re-check.\nDeparts from: main's permissions.allow holds Bash(gh pr merge:*) — option a removes it.\nWaiting on: nothing stopped; the grants-list session acts next.",
+ "home": "step grants-list-rulings-dec21",
+ "id": "grant-gh-pr-merge-allow",
+ "kind": "decision",
+ "n": 1219,
+ "options": [
+  {
+   "key": "a",
+   "id": "remove-allow",
+   "label": "Remove it",
+   "how": "The allow line is removed, so the plain command asks first.",
+   "gain": "Merges go through the merge tool.",
+   "lose": "The plain command now prompts."
+  },
+  {
+   "key": "b",
+   "id": "keep-allow",
+   "label": "Keep it",
+   "how": "The allow line stays.",
+   "gain": "No new prompt appears.",
+   "lose": "A merge can skip the merge tool's checks."
+  }
+ ],
+ "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+ "port": false,
+ "rank": 83,
+ "rankWhy": "The grants-list session waits on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "gh pr merge allow line",
+ "shown": [
+  {
+   "key": "a",
+   "id": "remove-allow",
+   "label": "Remove it"
+  },
+  {
+   "key": "b",
+   "id": "keep-allow",
+   "label": "Keep it"
+  }
+ ],
+ "status": "open",
+ "title": "Should the allow line for gh pr merge be removed from the permissions list?",
+ "why": "The session's lean: merges belong to the merge tool."
+}

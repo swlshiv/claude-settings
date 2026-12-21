@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-21T16:52:35-06:00",
+ "context": "Goal: every grant and fence matches what you mean today.\nProblem (rule): tools that change things and Microsoft 365 reads run with no prompt, and only you can say which of them stay that way.\nBased on (notes): the grants-list session reports this from its own reads, which I did not re-check.\nDeparts from: main lets state-changing tools and Microsoft 365 reads run with no prompt — option b makes the state-changing tools ask first.\nWaiting on: nothing stopped; the grants-list session acts next.",
+ "home": "step grants-list-rulings-dec21",
+ "id": "grant-state-tools-and-365-reads",
+ "kind": "decision",
+ "n": 1221,
+ "options": [
+  {
+   "key": "a",
+   "id": "keep-all",
+   "label": "Keep all",
+   "how": "Every tool on the list keeps running with no prompt.",
+   "gain": "Sessions work without stopping for you.",
+   "lose": "A change can happen without your prompt."
+  },
+  {
+   "key": "b",
+   "id": "keep-reads",
+   "label": "Keep only the reads",
+   "how": "Only read tools run with no prompt, and the rest ask.",
+   "gain": "No change happens without your prompt.",
+   "lose": "More prompts interrupt sessions."
+  }
+ ],
+ "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+ "port": false,
+ "rank": 85,
+ "rankWhy": "The grants-list session waits on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Tools with no prompt",
+ "shown": [
+  {
+   "key": "a",
+   "id": "keep-all",
+   "label": "Keep all"
+  },
+  {
+   "key": "b",
+   "id": "keep-reads",
+   "label": "Keep only the reads"
+  }
+ ],
+ "status": "open",
+ "title": "Should state-changing tools and Microsoft 365 reads keep running with no prompt?",
+ "why": "The session's lean: the current behaviour is what you have been using."
+}
