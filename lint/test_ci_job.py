@@ -82,6 +82,7 @@ import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from 
 from _test_standin import program_named, write_standin  # noqa: E402  the one home of a stand-in: a .cmd twin on Windows, and of program_named (lint/_test_standin.py)
 sys.path.append(os.path.join(HERE, "..", "testing"))  # append: the signal-test helpers (testing/proc_fixture.py)
 import proc_fixture  # noqa: E402  the one home of the signal-test helpers; this module's wait_for is the rendezvous helper, so call proc_fixture's qualified
+from silent_child import silent_child  # noqa: E402  the one stand-in for a silent, idle child under a hang stop
 from workflow_steps import job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, SUITES_TERM, drop_condition, drop_suites_term, eval_value, unwrap, yaml_scalar  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, of the debt job's name, and of the if: reader
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the pin note's names (hooks/pin_note.py)
@@ -4685,6 +4686,11 @@ class RerunCache(CpuWaitRecord, unittest.TestCase):
                 for name in ("check-a", "check-b"):
                     self.assertEqual(state_of(lines, name), "PASS (cached)", "%s did not print PASS (cached) on the rerun\n%s" % (name, out))
                 self.assertEqual(rc, 0, "a rerun where every step is cached must exit 0, not %d\n%s" % (rc, out))
+        with self.subTest("a silent git write-tree is stopped on a hang, so the tree has no key"):
+            mod = load_ci_job()
+            with silent_child(mod._nowindow, lambda argv: argv[:2] == ["git", "write-tree"], "a" * 40 + "\n") as reached:
+                self.assertIsNone(mod.tree_key(self.root), "a silent `git write-tree` was not stopped on a hang: its late key was read")
+            self.assertTrue(reached, "tree_key started no `git write-tree`")
 
     # Named failure: cache_key reads the head message in the locale's codec, so UTF-8 bytes that cp1252 cannot decode (C4 81 here)
     # raise UnicodeDecodeError before any step runs. On Linux the locale is UTF-8, so this passes on the old code too.
@@ -6662,6 +6668,12 @@ class LintPythonPin(Job):
         named = self.both_versions(out, "3.11", "3.15")
         self.assertEqual(len(named), 1, "expected one line naming 3.11 and 3.15 and the word interpreter, found %d\n%s" % (len(named), out))
         self.assertEqual(rc, 0, out)
+        with self.subTest("a silent python3 --version is stopped on a hang and reads as unknown"):
+            mod = load_ci_job()  # a fresh module: the version is read once per module
+            with mock.patch.object(mod.shutil, "which", return_value=sys.executable), \
+                    silent_child(mod._nowindow, lambda argv: argv[-1] == "--version", "Python 3.15.0\n") as reached:
+                self.assertIsNone(mod.local_python_version(), "a silent `python3 --version` was not stopped on a hang: its late answer was read")
+            self.assertTrue(reached, "local_python_version started no `python3 --version`")
 
     def test_plan_prints_the_line_and_starts_no_interpreter_more_than_once(self):
         """Red now: --plan with the same setup prints no line, so it does not match the run's one line. The plan must also run no lint
@@ -6793,6 +6805,12 @@ class CarryUnmappedDelta(unittest.TestCase):
     # Control: a delta the script maps picks the selector's suite, as before.
     def test_a_mapped_delta_still_carries_the_selector_suite(self):
         self.assertEqual(self.carried(MAPPED_FLAGS), {"hooks/test_tidy.py"}, "a mapped delta no longer carries the selector's suite")
+        with self.subTest("a silent git diff is stopped on a hang and carries nothing"):
+            import _nowindow
+            with silent_child(_nowindow, lambda argv: argv[:2] == ["git", "diff"], "lib/tidy.py\0") as reached:
+                picked = self.carried(MAPPED_FLAGS)
+            self.assertIsNone(picked, "a silent `git diff` was not stopped on a hang: its late answer was read")
+            self.assertTrue(reached, "carry_delta_read started no `git diff`")
 
 
 class ProgramNamed(unittest.TestCase):

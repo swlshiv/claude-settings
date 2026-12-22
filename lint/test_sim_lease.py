@@ -9,6 +9,8 @@ here are fresh: no repo file holds them, and a take finds each phone by its name
 each run. A holder is a live `sleep` child or a child already reaped, so no case depends on a pid being free.
 Temp files follow decisions/test-temp-standard.md: one run folder from lint/_test_temp.py per run, removed at the end.
 """
+import importlib.machinery
+import importlib.util
 import json
 import os
 import re
@@ -18,8 +20,11 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testing"))
+from silent_child import silent_child  # noqa: E402  the one stand-in for a silent, idle child under a hang stop
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SIM_LEASE = os.environ.get("SIM_LEASE") or os.path.join(HERE, "..", "bin", "sim-lease")
@@ -96,6 +101,18 @@ def grant(r):
 
 def files_under(folder):
     return [os.path.join(d, f) for d, _, names in os.walk(folder) for f in names]
+
+
+def load_tool():
+    """bin/sim-lease as a module, for a case that calls one of its reads in this process. No bytecode is written."""
+    keep, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        loader = importlib.machinery.SourceFileLoader("sim_lease_under_test", SIM_LEASE)
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader("sim_lease_under_test", loader))
+        loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = keep
+    return module
 
 
 def stop(p):
@@ -552,6 +569,12 @@ class NameLookup(LeaseCase):
 
     def test_a_list_that_exits_non_zero_refuses_as_unknown(self):
         self.set_xcrun_rc(1)
+        with self.subTest("a silent xcrun is stopped on a hang"):
+            tool = load_tool()
+            with silent_child(tool._nowindow, lambda argv: argv[:3] == ["xcrun", "simctl", "list"],
+                              device_list(FLEET_PAIRS)) as reached:
+                self.assertIsNone(tool.read_devices(), "a silent `simctl list` was not stopped on a hang: its late list was read")
+            self.assertTrue(reached, "read_devices started no `xcrun simctl list`")
         pid = self.spawn().pid
         r = self.take("duo", pid)
         self.assertEqual(r.returncode, 1, "a duo take whose simctl list exits non-zero is not refused with exit 1")
@@ -646,6 +669,13 @@ class NoOp(LeaseCase):
         self.assertEqual(files_under(self.cfg), [], "%s: a file was written" % label)
 
     def test_a_host_that_is_not_darwin_takes_none_and_writes_no_file(self):
+        with self.subTest("a silent uname is stopped on a hang"):
+            tool = load_tool()
+            with mock.patch.dict(os.environ, self.env(), clear=True), \
+                    silent_child(tool._nowindow, lambda argv: argv == ["uname", "-s"], "Darwin\n") as reached:
+                self.assertEqual(tool.is_noop(), (True, False),
+                                 "a silent `uname -s` was not stopped on a hang: its late answer was read")
+            self.assertTrue(reached, "is_noop started no `uname -s`")
         self.assert_no_op("uname Linux", env={"SIM_LEASE_TEST_UNAME": "Linux"})
 
     def test_ci_or_github_actions_makes_it_a_no_op(self):
