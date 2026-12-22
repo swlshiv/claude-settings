@@ -3,13 +3,15 @@
 The one home of the step parser. lint/test_windows_split.py reads the Windows split with it, and
 bin/ci-job runs a job's steps locally with it. It is also the one home of the reader of an `if:` and of
 the step-to-flag derivation: .github/scripts/ci-scope.sh runs it as a command (main) for the flags a
-picked suite needs to run. It reads the layout checks.yml keeps: jobs at 2 spaces,
+picked suite needs to run, and for the flags of the steps a change to checks.yml touches. It reads the layout checks.yml keeps: jobs at 2 spaces,
 `      - ` steps, step keys at 8 spaces, `env:` keys and `run: |` bodies at 10.
 """
 import ast
 import collections
+import difflib
 import os
 import re
+import subprocess
 import sys
 from itertools import combinations
 
@@ -540,9 +542,130 @@ def picked_flags(text, picks, flags, event):
     return found
 
 
+WORKFLOW_PATH = ".github/workflows/checks.yml"
+# A changed step narrows only with these keys and with commands of this form: one test or check file, and no shell operator.
+PLAIN_KEYS = re.compile(r"(?:      - |        )(name|if|env|run):(?:[ \t]+(.*?))?[ \t]*$")
+PLAIN_COMMAND = re.compile(r"(?:python3?|node(?: --test)?|bash) +(?:\S*/)?(?:test_[\w.-]*|check_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh)"
+                           r"(?: +[^;&|<>`$()\\]*)?")
+BLOCK_HEADER = re.compile(r"(?::|^\s*-)\s+[|>][0-9+-]*\s*(?:#.*)?$")
+
+
+def without_comments(text):
+    """The workflow text without full-line comments and blank lines. A block scalar's body (`|` or `>`) is content, so it is kept
+    whole. Raises ValueError on a quoted value that does not close on its line, whose later lines could look like comments."""
+    kept, column = [], None
+    for line in text.split("\n"):
+        if column is not None:
+            if not line.strip() or len(line) - len(line.lstrip(" ")) > column:
+                kept.append(line)
+                continue
+            column = None
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        quoted = re.match(r"\s*(?:- )?[\w.-]+:\s+(['\"])", line)
+        if quoted and line.count(quoted.group(1)) < 2:
+            raise ValueError("a quoted value runs over more than one line")
+        if BLOCK_HEADER.search(line):
+            column = len(re.match(r"[ -]*", line).group(0))
+        kept.append(line)
+    return "\n".join(kept)
+
+
+def workflow_parts(text):
+    """-> (the text above `jobs:`, a (job id, the job's own lines, its raw steps) for each job). Every line is in one of them.
+    Raises ValueError on a text with no `jobs:` line or a job line this reader does not know."""
+    split = re.split(r"^jobs:[ \t]*$\n?", without_comments(text), maxsplit=1, flags=re.M)
+    if len(split) != 2:
+        raise ValueError("the workflow has no jobs: line")
+    top, rest = split
+    jobs = []
+    for chunk in filter(None, re.split(r"^(?=  \S)", rest, flags=re.M)):
+        lines = chunk.rstrip().split("\n")
+        name = re.fullmatch(r"  ([\w-]+):[ \t]*", lines[0])
+        if not name:
+            raise ValueError("a job line this reader does not know: %r" % lines[0])
+        first = next((i for i, line in enumerate(lines) if line.startswith("      - ")), len(lines))
+        end = next((i for i in range(first + 1, len(lines)) if lines[i] and not lines[i].startswith("      ")), len(lines))
+        steps = [s.rstrip() for s in re.split(r"^(?=      - )", "\n".join(lines[first:end]), flags=re.M) if s]
+        jobs.append((name.group(1), lines[:first] + lines[end:], steps))
+    return top, jobs
+
+
+def is_plain_step(step):
+    """True when a step has only the PLAIN_KEYS, a one-line name: and if:, and each command of its run: is one PLAIN_COMMAND."""
+    key, block = None, False
+    for line in step.split("\n"):
+        if not line.strip():
+            continue
+        if line.startswith("      - ") or len(line) - len(line.lstrip(" ")) <= 8:
+            m = PLAIN_KEYS.match(line)
+            if not m:
+                return False
+            key, block = m.group(1), bool(BLOCK_HEADER.search(line))
+        elif not (key == "env" or (key == "run" and block)):
+            return False  # a second line of a name:, an if: or a one-line run:
+    commands = step_commands(step)
+    return bool(commands) and all(PLAIN_COMMAND.fullmatch(command) for command in commands)
+
+
+def touched_step_flags(old, new, flags, event):
+    """-> the off flags of `flags` to turn on so that each step that differs between the workflow texts `old` and `new` starts on an
+    `event` run. `flags` maps each job and suite flag to "true" or "false"; the run's suites are `all`. A step that starts already
+    adds none. Doubt gives every off flag: an unreadable text or if:, a change outside the steps, a changed step that is not plain,
+    and a step that no set of the flags its if: lines read can start though it starts with every flag on."""
+    off = {name for name, value in flags.items() if value == "false"}
+
+    def mirrored(values):
+        return dict(values, checks_windows_rest_2=values.get("checks_windows_rest", "false"), suites="all")
+
+    try:
+        (top, jobs), (new_top, new_jobs) = workflow_parts(old), workflow_parts(new)
+        if top != new_top or [job[:2] for job in jobs] != [job[:2] for job in new_jobs]:
+            return off
+        outs, found = mirrored(flags), set()
+        every = mirrored({name: "true" for name in flags})
+        for (job, _, before), (_, _, after) in zip(jobs, new_jobs):
+            expr = job_if(new, job)
+            changed = []
+            for tag, i, j, k, m in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+                if tag != "equal":
+                    changed += before[i:j] + after[k:m]
+            for step in changed:
+                if not is_plain_step(step):
+                    return off
+                step_if = step_key(step, "if")
+                if job_runs(expr, outs, event) and step_runs(step_if, outs, event):
+                    continue
+                reads = set(re.findall(r"needs\.scope\.outputs\.(\w+)", f"{step_if or ''} {expr or ''}"))
+                combo = starting_flags(expr, step_if, outs, reads & (set(flags) | {"checks_windows_rest_2"}), event)
+                if combo is None:
+                    if job_runs(expr, every, event) and step_runs(step_if, every, event):
+                        return off
+                    continue
+                combo = {"checks_windows_rest" if name == "checks_windows_rest_2" else name for name in combo}
+                found |= combo
+                outs = mirrored(dict(outs, **{name: "true" for name in combo}))
+        return found
+    except ValueError:
+        return off
+
+
+def main_touched(argv):
+    """`BASE EVENT FLAGS ON`: print touched_step_flags of WORKFLOW_PATH from BASE to HEAD of the repository in the current folder.
+    A failed git read raises, so the exit is not 0."""
+    base, event, names, on = argv
+    flags = {name: "true" if name in on.split() else "false" for name in names.split()}
+    old, new = (subprocess.run(["git", "show", "%s:%s" % (rev, WORKFLOW_PATH)], capture_output=True, check=True).stdout.decode("utf-8")
+                for rev in (base, "HEAD"))
+    print(" ".join(sorted(touched_step_flags(old, new, flags, event))))
+    return 0
+
+
 def main(argv):
-    """`WORKFLOW EVENT FLAGS ON PICKS`, the last three space-separated lists: print the flags of FLAGS, off in ON, that a suite of
+    """`touched ...` runs main_touched. Else `WORKFLOW EVENT FLAGS ON PICKS`, the last three space-separated lists: print the flags of FLAGS, off in ON, that a suite of
     PICKS needs to run in WORKFLOW (picked_flags), on one line. An unreadable workflow or if: raises, so the exit is not 0."""
+    if argv[:1] == ["touched"]:
+        return main_touched(argv[1:])
     workflow, event, names, on, picks = argv
     flags = {name: "true" if name in on.split() else "false" for name in names.split()}
     with open(workflow, encoding="utf-8") as f:
