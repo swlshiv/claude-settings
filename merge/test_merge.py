@@ -28728,7 +28728,7 @@ class DraftReady(CloudSession):
         load_stand_in(self, per_cpu=0.5, limit=4.0, reads=reads)
 
         def real_wait(caller, **kwargs):  # the brake's own wait, not cpu_wait's quiet stand-in; a sleep fails the case, and a time cap bounds it
-            return REAL_CPU_WAIT(caller, sleep=no_sleep, limit_s=60)
+            return REAL_CPU_WAIT(caller, sleep=no_sleep, limit_s=60, platform="darwin")  # load_stand_in's limit is darwin's: Windows would read the busy share instead
         with unittest.mock.patch.object(guard_load_brake, "wait_for_cpu", real_wait), self.ready_check_answers("pass"):
             rc, out = self.ready_text()
         self.assertEqual(reads.count("load"), 2, "a --ready run read the load %d times, want two (ready_load_word for the rows, then the CPU wait's first poll): %r\n%s" % (reads.count("load"), reads, out))
