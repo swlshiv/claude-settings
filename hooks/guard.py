@@ -422,15 +422,17 @@ Other tools, in `judge` order:
   agent-tree-scratch  deny. Text: hooks/guard_agent_tree_scratch.py
   waiting-raw-commit  deny. Text: hooks/guard_waiting_raw.py
   spawn-searches-existing-builds
-                       deny. An Agent or Task spawn of any role but a reviewer, Explore, refuter, design-reviewer, claude-code-guide, web-fetch or record-writer, a `create_session` tagged cs-build:lane and a
-                       lane brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text
-                       has no `Prior work:` line that names something, outside a fence. An empty or placeholder line
-                       (nothing, `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and
-                       only when the session transcript shows a `bin/item-search --prior-work` run of those words that
-                       read every source, and the none names that run's first printed hit; a named line needs such a run too, sharing two roots with the brief. A
-                       test-author none needs a 0-hit item-search of the test suite instead. A reviewer (a fix check too), an Explore, a refuter, a design-reviewer, a claude-code-guide, a web-fetch and a record-writer pass. An override lifts it.
-                       An Agent or Task spawn that passes gets the hits of that run's words appended to its prompt
-                       (hooks/guard_inject.py), which refuses nothing.
+                       deny. A Workflow `agent()` spawn of any role but a reviewer, Explore, refuter, design-reviewer,
+                       claude-code-guide, web-fetch or record-writer, a `create_session` tagged cs-build:lane and a lane
+                       brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text has no
+                       `Prior work:` line that names something, outside a fence. An empty or placeholder line (nothing,
+                       `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and only
+                       when the session transcript shows a `bin/item-search --prior-work` run of those words that read every
+                       source, and the none names that run's first printed hit; a named line needs such a run too, sharing
+                       two roots with the brief. A test-author none needs a 0-hit item-search of the test suite instead. An
+                       Agent or Task spawn needs no line and no run: it is refused only when its blind tag cannot be read, and
+                       one that passes gets the hits of a search on its brief's own words appended to its prompt
+                       (hooks/guard_inject.py). An override lifts it.
                        (spawn-searches-existing-builds)
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
                        (haiku < sonnet < opus), an Agent or Task spawn that names a model below its row,
@@ -553,7 +555,6 @@ Other tools, in `judge` order:
   merge-checks, draft-pr, impeccable-review-only
                        deny. The MCP merge, pull request and Skill forms of the rules above.
   simulator-boot-bypass  deny. Text: hooks/guard_simulator.py
-  simulator-boot-cap     deny. Text: hooks/guard_simulator.py
   simulator-boot-twin    deny. Text: hooks/guard_simulator.py
   simulator-boot-route   deny. Text: hooks/guard_simulator.py
   simulator-boot-lease   deny. Text: hooks/guard_simulator.py
@@ -1239,7 +1240,6 @@ while True:
         import guard_simulator  # noqa: F401  its names come in by the from-import below
         from guard_simulator import (
             SIM_MCP,
-            SIM_BOOT_CAP,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _simctl_boot_args,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _sim_commands,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _xcodebuild_boot_names,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -2478,8 +2478,8 @@ def judge(payload) -> None:
     if claim:
         refuse(tool, "deny", "brief-claim-has-probe", claim[0], claim[1][:120])
 
-    # 9e1. A spawn names the prior work it searched (rule spawn-searches-existing-builds): any Agent, Task or Workflow agent() spawn but a
-    # exempt role's (PRIOR_WORK_EXEMPT_ROLES), a lane start, a lane brief. An override lifts it: the owner may mean the spawn as it stands.
+    # 9e1. A Workflow agent() spawn not on PRIOR_WORK_EXEMPT_ROLES, a lane start and a lane brief name the prior work they searched
+    # (rule spawn-searches-existing-builds). An Agent or Task spawn needs no line. An override lifts it: the owner may mean it as it stands.
     unsearched = spawn_search_check(tool, tool_input, trust_transcript, str(payload.get("session_id") or ""))
     if unsearched:
         refuse(tool, "deny", "spawn-searches-existing-builds", unsearched[0], unsearched[1])

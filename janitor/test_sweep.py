@@ -6174,10 +6174,11 @@ class AgentEndReapTests(unittest.TestCase):
                              "the token line's at is %r" % record.get("at"))
 
     def test_the_round_field_follows_the_brief_marker(self):
-        """The round field is the round a brief names, `fix-verifier` for a fix check, and None for a builder's
+        """The round field is the round a brief names, `fix-verifier` for a fix verifier, and None for a builder's
         try."""
         arms = (
             ("Round N of 3 (fix check) brief", "Round 2 of 3 (fix check)\nreview the fix", "fix-verifier"),
+            ("bold first-line round marker", "**Round 2 of 3 (fix check)**\nreview the fix", 2),
             ("Fix check brief", "Fix check\nreview the fix", "fix-verifier"),
             ("Try N of 3 brief", "Try 2 of 3\nbuild the fix", None),
             ("Round N of 3 brief", "Round 2 of 3\nreview the diff", 2),

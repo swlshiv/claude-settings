@@ -4292,7 +4292,8 @@ class CompactionCarryCostTests(unittest.TestCase):
         # The block shows the check ran, so the cost below is the check's own.
         self.assertIsNotNone(out, "no block: the check did not run on the compacted turn")
         self.assertIn("Recovered guard", out["reason"])
-        self.assertEqual(new, [], "the check wrote files: %r" % new)
+        self.assertEqual([os.path.basename(path) for path in new], ["guard.log"],
+                         "a block appends its guard.log line and writes no other file: %r" % new)
 
     def test_cc_cost_missing_report_writes_only_the_marker(self):
         records = [human("do the task"), compact_boundary(), compact_summary(),
@@ -4301,7 +4302,8 @@ class CompactionCarryCostTests(unittest.TestCase):
         out, new = self.run_hook(records)
         self.assertIsNotNone(out, "no missing-report block")
         self.assertIn("does not end with the report", out["reason"])
-        self.assertEqual([os.path.basename(path) for path in new], [self.sid + ".report-block"])
+        self.assertEqual(sorted(os.path.basename(path) for path in new), sorted(["guard.log", self.sid + ".report-block"]),
+                         "a missing report writes the marker and its guard.log line: %r" % new)
 
     def test_cc_cost_both_lines_pass_starts_no_process_and_writes_no_file(self):
         records = [human("do the task"), compact_boundary(), compact_summary(),
@@ -9041,10 +9043,11 @@ class AnsweredNeedsSourceTests(unittest.TestCase):
                 self.assertEqual(set(opened), {transcript, GUARD_PY})
 
     def test_an_cost_offending_line_still_opens_only_transcript_and_guard_py(self):
-        # The block is the red part. The read is the cost: the verdict reads the reply, and nothing else opens.
+        # The block is the red part. The read is the cost: the verdict reads the reply and appends its guard.log line, and
+        # nothing else opens.
         out, opened, transcript = self.guard_opens("Answered: no permission rule can lift it.")
         self.assertEqual((json.loads(out) if out else {}).get("decision"), "block", out)
-        self.assertEqual(set(opened), {transcript, GUARD_PY})
+        self.assertEqual(set(opened), {transcript, GUARD_PY, os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "guard.log")})
 
 
 class TestChurnGuardTests(unittest.TestCase):
@@ -9821,11 +9824,16 @@ class CostTests(unittest.TestCase):
         return run
 
     def assert_one_judge_call_line(self, run):
-        """An allow writes its one judge-call line after the verdict, and no other file (ruling 107a)."""
+        """One judge call writes its one line (ruling 107a) and no other file. A Stop that refuses adds its one `block`
+        line; an allow adds none."""
         self.assertEqual(run["files"], ["guard.log"],
-                         "an allow writes its judge-call line and no other file; got %r" % run["files"])
-        self.assertEqual([line.split("\t")[3] for line in run["log"]], [DW.JUDGE_CALL_RULE],
+                         "the judge-call line's file and no other; got %r" % run["files"])
+        fields = [line.split("\t") for line in run["log"]]
+        self.assertEqual([f[3] for f in fields if f[2] != "block"], [DW.JUDGE_CALL_RULE],
                          "one judge call, one judge-call line, its rule read from decision_watch; got %r" % run["log"])
+        blocked = bool(run["out"].strip()) and json.loads(run["out"]).get("decision") == "block"
+        self.assertEqual(sum(f[2] == "block" for f in fields), int(blocked),
+                         "a refusal appends one block line and an allow none; got %r" % run["log"])
 
     def test_a_reply_with_no_question_starts_nothing(self):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]])
