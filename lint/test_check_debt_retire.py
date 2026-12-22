@@ -1238,7 +1238,7 @@ PRINT_TICK = 0.5  # seconds between them
 PRINT_HANG = 3  # the hang value of the printing cases, in seconds: the printing suite is never silent this long
 PRINTING = ("import sys, time\n"
             "for i in range(%d):\n"
-            "    print('tick %%d' %% i, flush=True)\n"  # flush: a block-buffered pipe would look silent to the hang stop
+            "    print('tick %%s' %% chr(ord('g') + i), flush=True)  # lines differ by letter: a line that keeps repeating is a hang\n"  # flush: a block-buffered pipe would look silent to the hang stop
             "    time.sleep(%s)\n"
             "print('FAIL the suite ended on its own', flush=True)\n"
             "sys.exit(1)\n") % (PRINT_TICKS, PRINT_TICK)
