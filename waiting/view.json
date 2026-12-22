@@ -1089,6 +1089,54 @@
       "title": "Do you sign the plan for the CI alarm on main, and which way for runs with no merge behind them?",
       "why": "The lane's pick: it is your own ruling that the coordinator hears of a red run no merge caused."
     },
+    "clear-archived-answers": {
+      "added": "2026-12-22T16:49:48-06:00",
+      "context": "Goal: the page stays small and nothing you answered is lost.\nProblem (cannot undo): may 338 saved answers be deleted from the page, since a deletion there cannot be undone?\nBased on (measured): all 418 saved answers on the page match their copy on the record branch, checked today.\nBased on (ruling): your Nov 15 word that saved data may leave the page once its copy is kept on the record branch (own-archive-off-page), may be stale: you asked it as a question, so nothing was deleted.\nDeparts from: main keeps the answers of closed cards on the page \u2014 option a deletes them.\nWaiting on: nothing stopped; the triage session acts next.",
+      "home": "step status-page-size-cap",
+      "id": "clear-archived-answers",
+      "kind": "decision",
+      "n": 1274,
+      "options": [
+        {
+          "gain": "The page holds only what still matters.",
+          "how": "The page's saved answers for 338 closed cards with no lane are deleted.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "Those answers leave the page for good, and git's history becomes their only record."
+        },
+        {
+          "gain": "Nothing is deleted.",
+          "how": "Every saved answer stays on the page.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "The page keeps growing."
+        }
+      ],
+      "owner": "local_0103ac24-c4b3-41b1-a738-dbeed00fec6b",
+      "port": false,
+      "rank": 94,
+      "rankWhy": "Nothing is stopped on it.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Clear old answers",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "May the 338 saved answers of closed cards be deleted from the page?",
+      "why": "The copies are checked, and the other 80 answers stay."
+    },
     "click-four-windows-lane-cards": {
       "added": "2026-12-11T20:29:25-06:00",
       "context": "Goal: Four Windows lanes start the work their cards describe.\nProblem (goal): four lane cards (task_bbfeb790, task_8bd69c8d, task_ccf8aa9e, task_3d721975) each wait for your click, and no lane can start one from a mail turn.\nBased on (notes): the Windows session reports all four still waiting at 20:25 CST Dec 11; I did not read the cards.\nDeparts from: main shows the four cards waiting \u2014 you click each one in the Windows app and its lane starts.\nWaiting on: four Windows lanes wait for your clicks; nothing else is stopped.",
