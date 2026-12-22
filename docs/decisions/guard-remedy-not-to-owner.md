@@ -33,6 +33,12 @@ Text: `BLOCK_REASON`.
 - Prose may sit above the report. Keep the reply above it as it stands. Do not write it again.
 - No correction tail here, because the report is missing.
 
+What owes no report:
+
+- A call that a hook or a permission refused, which never ran (`_refused_call_ids`). A call that ran and failed still counts.
+- `git merge --ff-only origin/main` or `origin/master` with no other flag than a quiet one. The default branch is not read.
+- A landing that an accepted report of the same turn already followed. A refused report is not accepted, and neither is a report-shaped text that a tool call follows (`_ended_turn`). The other checks of the landed turn still run.
+
 ### Report-shape guard: Done kind (landed turns)
 
 Text: inline, in the landed-turn checks.
@@ -45,6 +51,7 @@ Text: inline, in the landed-turn checks.
 Text: `MODELS_REASON`, with two detail forms in its brackets.
 
 - A Done item that agents built or reviewed names each one's role and model, like "(builder sonnet, reviewer sonnet)".
+- A round or an agent id may stand between the role and its model, and the model may be a full `claude-` id. After a comma, a model that a role follows belongs to that role.
 - For "no model named for <role>": name that role's model in the Done item.
 - For "'<role> <model>' matches no <role> spawn, which ran <models>": name a model that the spawn ran on.
 

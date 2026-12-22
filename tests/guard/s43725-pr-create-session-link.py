@@ -4,8 +4,8 @@ FAMILY = "pr-create-session-link"
 # `pr-create-session-link`. An MCP create call for a pull request, in any repo and from a session with a known id, is refused
 # unless its body holds this session's line: `Session: https://claude.ai/code/<id>` from a cloud session, `Session: <local id>`
 # from a desktop session (its CLAUDE_CODE_HOST_SESSION_ID). Ruling of 20:48 CST Dec 13 2026: every pull request names its session.
-# The merge tool reads that line at `--confirm` (merge/merge.py own_session_link), so a body without it fails only after
-# review and CI. The refusal names the line to add, so the fix costs one retry at creation.
+# The merge tool reads that line at a standing draft's confirm and at take-out (merge/merge.py own_session_link), so a body
+# without it fails only later. The refusal names the line to add, so the fix costs one retry at creation.
 #
 # THE FIXTURES. STAMPREPO and STAMPNOBLOCK, from section 13406, are reused and not rebuilt (one home). STAMPREPO's stamp holds a
 # `merge` block, so it is a merge-tool repo. STAMPNOBLOCK's stamp holds none. Each case names its session through `env`:

@@ -23,7 +23,7 @@ The pointer follows the time line on the same line. The inbox stamp and `line()`
 Plain stdout is context for UserPromptSubmit. SubagentStart takes context only as JSON, so
 `--agent` prints `hookSpecificOutput` with `additionalContext` (Claude Code hooks reference).
 A prompt turn holds all its output until the run ends (`Printed`). When a judge call failed in this process, the output is
-instead one JSON object: the held text as `additionalContext`, the shared alert as `systemMessage` (decision judge-fail-alert;
+instead one JSON object: the shared alert as `systemMessage`, and as `additionalContext` the judge line, then the held text (decision judge-fail-alert;
 decision_watch.emit_judge_alert). The object is the whole of stdout, so no line follows it.
 The US rule is coded here, not read from zoneinfo: Windows Python often has no tz database.
 Advisory, fail-open: any error prints one stderr line and exits 0.
@@ -636,7 +636,7 @@ class Printed:
     def release(self):
         """Prints the held text to the real stdout once, after main has put it back. A judge call that failed this process
         (decision_watch.JUDGE_FAILURES, read from sys.modules only: this hook never imports it) turns the whole of stdout into
-        one JSON object: the held text as `additionalContext`, the shared alert as `systemMessage` (decision judge-fail-alert).
+        one JSON object: the shared alert as `systemMessage`, and the judge line ahead of the held text as `additionalContext`.
         Otherwise each chunk goes out in its own try, so a chunk stdout cannot encode becomes one stderr line and the rest still print."""
         dw = sys.modules.get("decision_watch")
         try:

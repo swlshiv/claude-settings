@@ -265,8 +265,6 @@
                           when the run pushed no page commit: after a push, a later run marks it) and nothing more. A PR that is ready already is left as it is. It
                           merges no pull request, takes no lock and needs no merge role. A red head or a head that conflicts with the base is not marked ready.
                           The step also closes each open PR the body names as replaced, after the checks and the push and before the ready mark.
-                          A cloud session that records the standing role gets one warning line first when the body lacks its own `Session: https://claude.ai/code/<id>` link
-                          (session_link_note, the read --confirm refuses on); the ready mark goes ahead.
                           A repo with merge.readyChecks gets the pre-ready run: the checks, the debt-close lint and the open-PR clash (the head against every
                           other open PR on its base), each one line `pass NAME`, `fail NAME: why` or `unknown NAME: why`, before any push; a clash that is not a pass prints its row and `not run NAME` lines instead, and no check runs. A PR on a base
                           other than the default branch gets its ci-job steps run on the merge of its head with that base.
@@ -284,10 +282,11 @@
                           max_entries_to_build, a PR that is not queued, and a PR among the first max_entries_to_build entries, which are being built (take_out).
   merge --role lane --step SLUG  cloud only: record this session's lane merge role, with the cs-step slug of the session's own record. The role file records the lane
                           alone. A batch runner's or a standing session's role is the hat lease it holds (ruling 992a): lease/batch-runner makes a batch runner, and
-                          lease/coordinator, lease/triage or lease/consultant makes the standing role, a session that merges only its own pull request (see standing_refusal).
+                          lease/coordinator, lease/triage or lease/consultant makes the standing role, a session that may confirm another session's ready pull request, but no draft of
+                          another session (see standing_refusal).
                           The lease is read for the session's holder id (hooks/lease.py holder_id) by local_batch_runner_record, once per run. In a cloud session `--confirm`
-                          runs only when a role is read for the session (read_merge_role). A batch runner's confirm needs --head. A lane's confirm needs --head and runs only on its own ready pull request: a head ref of that step
-                          (lane_own_pr_refusal). A lane marks its own draft ready after its review, and again after any return to draft, with --role, --step and --ready in one call, on a pull request whose head is that step's lane branch.
+                          runs only when a role is read for the session (read_merge_role). A batch runner's confirm needs --head. A lane's confirm needs --head and runs on a ready pull request of the lane
+                          repo, whichever session opened it (lane_own_pr_refusal); on a pull request whose head is not that step's lane branch it also needs what standing_refusal asks. A lane marks its own draft ready after its review, and again after any return to draft, with --role, --step and --ready in one call, on a pull request whose head is that step's lane branch.
                           A local session is judged by lease/batch-runner alone: a session that holds it is a batch runner. A session that holds none is unjudged, whatever another session holds.
 
 Git half: the merge lock, the temporary worktree, the claim, the push, the revert, resume, the
@@ -5307,8 +5306,9 @@ HEAD_MOVED = "the head of #{n} moved since the owner's yes was relayed, so that 
 
 BATCH_RUNNER_NEEDS_HEAD = "the merge needs the head the CI ran on, so pass it with the --head flag (decision auto-mode-owner-acts, a merge runs on the head its CI ran on). Nothing was claimed or pushed."
 
-def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=None, red_ok="", expected_head=None, linted_head=None, express=False, lint_proof=None):
-    """`lint_proof`: a callable(info) -> True when a lane-lint PASS holds for that live head (lint_proves_head), None for a host that reads no comments. It is asked
+def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=None, red_ok="", expected_head=None, linted_head=None, express=False, lint_proof=None, draft_refusal=None):
+    """`draft_refusal`: a callable(info) -> why this session may not run the records step on a draft seen after the first read, or None (draft_records_refusal).
+    `lint_proof`: a callable(info) -> True when a lane-lint PASS holds for that live head (lint_proves_head), None for a host that reads no comments. It is asked
     only when the head's own run is still pending: a PASS lifts a pending run, and main's run after the merge is the check
     (a red main's revert or fix is the top lane, and a PR may merge onto it: decision no-merge-onto-red-main). A finished red run and a PASS for another head are never lifted. A red main gates no PASS: it lifts a pending head as a green main does."""
     m = cfg.get("merge", {})
@@ -5349,6 +5349,9 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             if token is not None:
                 lock.release(base, token)  # the draft step takes no lock, and its ready checks wait on the CPU with no time cap, longer than LOCK_TTL_SECONDS: no wait runs under the lock
             token = host.before_wait = None
+            why = draft_refusal(info) if draft_refusal else None  # the step marks the pull request ready, so the draft rule is judged on this read too
+            if why:
+                raise Stop(why + " " + ROLE_CITE)
             return draft_step(root, cfg, n, host, info)
         with timed_phase("main-run"):  # the base reads sit inside it, so their owner calls file under it
             host.required_names()  # an empty or unreadable list stops here, before anything is pushed
@@ -6541,9 +6544,9 @@ def replaced_names(info, n):
     dropped = parse_freeze(info["body"])["dropped"] if is_integration_pr(info) else ()
     return [x for x in dict.fromkeys(names) if x != n and x not in dropped]
 
-LANE_ROLE = "lane"  # a lane's merge role: its role record also names its step, and it merges only its own pull request (ruling own-lanes-merge-claude-settings-prs)
-STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a coordinator, triage or the consultant merges its own pull request (decision session-tiers)
-MERGE_ROLES = {"batch-runner", LANE_ROLE, STANDING_ROLE}  # the tiers that may run `merge <pr> --confirm` in a cloud session; the standing one only past standing_refusal, the lane one only on its own pull request
+LANE_ROLE = "lane"  # a lane's merge role: its role record also names its step, which bounds its ready mark and take-out (lane_own_pr_refusal); a confirm off that step owes standing_refusal (lane_on_another_head)
+STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a coordinator, triage or the consultant merges through the tool (decision session-tiers)
+MERGE_ROLES = {"batch-runner", LANE_ROLE, STANDING_ROLE}  # the session roles that may run `merge <pr> --confirm` in a cloud session; the standing one only past standing_refusal, the lane one only past lane_own_pr_refusal, and past standing_refusal on another head (lane_on_another_head)
 LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose pull requests a lane merges itself; the lane role covers it alone
 LOCAL_LEASE_REMOTE = "origin"  # the remote a hat lease lives on (hooks/lease.py); a local session's batch-runner lease is read there
 
@@ -6618,11 +6621,21 @@ def read_merge_role(repo_dir=None):
     record = read_merge_record(repo_dir)
     return record["role"] if record else None
 
-def lane_own_pr_refusal(info, h, marking_ready=False, repo_dir=None):
-    """A lane's confirm or ready mark is refused unless the pull request is in LANE_MERGE_REPO (the repo read from `h`, repo_full_name; a read that fails refuses) and is its own: its head ref is one of lane_head_refs of the step its role record names.
-    A confirm also needs it ready, because a draft would take the records step, which marks it ready. With `marking_ready` the draft is the point, so the draft test is skipped. -> the refusal text without its cite (the raise adds it), or None (not a lane, or its own pull request).
-    The text names neither flag it refuses."""
+def own_lane_head(info, record):
+    """-> whether the pull request is the lane's own: its head ref is one of lane_head_refs of the step the lane's role record names."""
     from shared_names import lane_head_refs  # hooks/shared_names.py, the one home of a lane's head refs, on sys.path from the top of this file
+    return info["branch"] in lane_head_refs(record["step"])
+
+def lane_on_another_head(info, repo_dir=None):
+    """-> whether this session is a lane and the pull request is not its own (own_lane_head), so its confirm owes standing_refusal."""
+    record = read_merge_record(repo_dir)
+    return bool(record) and record["role"] == LANE_ROLE and not own_lane_head(info, record)
+
+def lane_own_pr_refusal(info, h, marking_ready=False, repo_dir=None):
+    """A lane's confirm or ready mark is refused unless the pull request is in LANE_MERGE_REPO (the repo read from `h`, repo_full_name; a read that fails refuses).
+    A confirm (`marking_ready` False) also needs it ready, because a draft would take the records step, which marks it ready. It reads no head ref, so another session's pull request passes it (owner, 13:01 CST Dec 17, 2026, "any PR, correct."); main() then holds that one to standing_refusal.
+    With `marking_ready` (the ready mark, and the take-out) the draft test is skipped, and the pull request must be the lane's own (own_lane_head).
+    -> the refusal text without its cite (the raise adds it), or None (not a lane, or nothing refuses). The text names neither flag it refuses."""
     record = read_merge_record(repo_dir)
     if not record or record["role"] != LANE_ROLE:
         return None
@@ -6631,11 +6644,11 @@ def lane_own_pr_refusal(info, h, marking_ready=False, repo_dir=None):
     except Exception:  # an unread repo is no proof of the one repo: fail closed
         in_repo = False
     if not in_repo:
-        return "a session with this merge role merges its own pull request in this repo only. Hand the pull request to the batch runner. Nothing was claimed or pushed."
-    if info["branch"] not in lane_head_refs(record["step"]):
-        return "this session may merge only the pull request its own step carries, and this one has another head. Hand it to the batch runner. Nothing was claimed or pushed."
+        return "a session with this merge role merges pull requests in this repo only. Hand the pull request to the batch runner. Nothing was claimed or pushed."
+    if marking_ready and not own_lane_head(info, record):
+        return "this session may act only on the pull request its own step carries, and this one has another head. Hand it to the batch runner. Nothing was claimed or pushed."
     if info["draft"] and not marking_ready:
-        return "this session may merge only its own ready pull request, and this one is a draft. Mark it ready first, with the ready flag of this tool. Nothing was claimed or pushed."
+        return "this session may merge only a ready pull request, and this one is a draft. Its own lane marks it ready, with the ready flag of this tool. Nothing was claimed or pushed."
     return None
 
 def write_merge_role(role, step=None):
@@ -6660,25 +6673,33 @@ def write_merge_role(role, step=None):
             tmp.unlink()
         raise Stop(f"cannot write the merge role to {path} {ROLE_CITE}: {e}.")
 
-def session_link_note(info):
-    """The one line `--ready` prints when a standing session's own link is missing from the pull request body, or None. It reads what --confirm reads (own_session_link),
-    for the same session (a cloud one that records the standing role), so the gap shows at the ready pass and not at the last step. A warning, not a refusal: --confirm
-    refuses, and a body edit after the ready mark still mends it. A session with no id has no line to name, so it gets no note."""
-    from override import remote_session_id
-    own = remote_session_id()
-    if not own or own_session_link(info.get("body")):
+def standing_draft_refusal(info):
+    """-> why a standing session may not run the records step on `info`'s draft, or "". That step marks the pull request ready, so only the session's own draft passes (own_session_link)."""
+    if info["draft"] and not own_session_link(info.get("body")):
+        return "this session did not open this pull request, so it may not merge it while it is a draft."
+    return ""
+
+def draft_records_refusal(info, h, repo_dir=None):
+    """-> why this cloud session may not run the records step on a draft that a confirm meets after its first read, or None. It is the first read's draft rule,
+    judged on the later read: a lane never may (lane_own_pr_refusal), a standing session only on its own (standing_draft_refusal). A batch runner and a computer may."""
+    if os.environ.get("CLAUDE_CODE_REMOTE") != "true":
         return None
-    return f"merge: this pull request's body lacks this session's link, so --confirm will refuse it. Add the line: Session: https://claude.ai/code/{own}"
+    if read_merge_role(repo_dir) == STANDING_ROLE:
+        why = standing_draft_refusal(info)
+        return why and why + " Nothing was claimed or pushed."
+    return lane_own_pr_refusal(info, h, repo_dir=repo_dir)
 
 def standing_refusal(h, n, info, head, main=None, claims=None):
-    """-> why a standing session may not merge pull request `n`, or "" when it may (ruling own-tiny-fixes-b). It must be the session's own,
-    and the head's own checks must be green. A pull request past docs needs one passing reviewer record, of any model, on the relayed head `head`,
+    """-> why a standing session, or a lane on a pull request not its own (lane_on_another_head), may not merge pull request `n`, or "" when it may (ruling own-tiny-fixes-b). A ready pull request may be any session's
+    (owner, 13:01 CST Dec 17, 2026, "any PR, correct."). A draft must be the session's own (standing_draft_refusal), because its confirm is the records step,
+    which marks it ready. The head's own checks must be green. A pull request past docs needs one passing reviewer record, of any model, on the relayed head `head`,
     read as `merge --reviewed` reads it (live_review_state): a record carries across a clean merge of `main` (the default branch; None reads the host's base) and, with `claims`
     (the stamp config path), a claim commit, never across a conflicted or edited merge (decision pr-review-record).
     No size bound (decision session-tiers). A docs-only one needs no record.
     The text names no tier and no flag, so a lane learns nothing from it (git-remedy-never-names-target)."""
-    if not own_session_link(info.get("body")):
-        return "this session did not open this pull request, so it may not merge it."
+    why = standing_draft_refusal(info)
+    if why:
+        return why
     files = h.pr_files(n, info.get("changed_files"))
     paths = [p for p, _, _ in files]
     if not paths:
@@ -7217,7 +7238,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 return close_members_landed(h, a.pr, info, info["merge_commit"])
             if not merged_by_queue:  # a pull request the queue merged is left to confirm, which runs the after-merge steps only
                 refuse_bad_pr(info, lambda: not info["draft"] and (a.confirm or not (a.ready or a.fast_checks)) and heals_stale_page(root, info["base"], a.config))  # a closed PR stops before the config notice; a draft is previewed, or gets the records step under --confirm. A conflict passes on a ready --confirm or preview on the default base only: confirm and preview read its paths (page_repair)
-            if (a.confirm or a.ready) and os.environ.get("CLAUDE_CODE_REMOTE") == "true":  # a lane's own-PR proof: before the lock, a claim or any write
+            if (a.confirm or a.ready) and os.environ.get("CLAUDE_CODE_REMOTE") == "true":  # a lane's repo, draft and own-PR rules: before the lock, a claim or any write
                 why = lane_own_pr_refusal(info, h, marking_ready=a.ready, repo_dir=a.repo_dir)
                 if why:
                     raise Stop(why + " " + ROLE_CITE)
@@ -7255,17 +7276,13 @@ def run_main(argv, host=None, lock=None, hosts=None):
         if not host:
             h.required, h.ignore = cfg["merge"]["requiredChecks"], ignore
             h.refuse_pinned_mismatch()
-        if a.confirm and not a.reviewed and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role(a.repo_dir) == STANDING_ROLE:  # after the config sets h.required and h.ignore (head_state reads them), before the lock or any claim
+        if a.confirm and not a.reviewed and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and (read_merge_role(a.repo_dir) == STANDING_ROLE or lane_on_another_head(info, a.repo_dir)):  # after the config sets h.required and h.ignore (head_state reads them), before the lock or any claim
             why = standing_refusal(h, a.pr, info, a.head, cfg["defaultBranch"], a.config)
             if why:
                 raise Stop(why + " Nothing was claimed or pushed. " + ROLE_CITE)
         if a.fast_checks:  # before any lock: it reads a dry merge and writes nothing
             return fast_checks(root, cfg, a.pr, h, info)
         if a.ready:  # before any lock: a lane marks its own draft ready after its review and again after any return to draft, and a ready pull request is left as it is
-            if os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role(a.repo_dir) == STANDING_ROLE:  # the session --confirm reads the link for (standing_refusal)
-                note = session_link_note(info)
-                if note:
-                    say(note)
             if not info["draft"]:
                 say(f"merge: #{a.pr} is ready already. Nothing was changed.")
                 return 0
@@ -7279,7 +7296,8 @@ def run_main(argv, host=None, lock=None, hosts=None):
         if a.confirm:
             with release_on_signals():
                 proof = (lambda live: lint_proves_head(h, a.pr, live, root, a.config)) if hasattr(h, "issue_comments") else None  # read in the cloud and on a computer; a scripted host with no comment read reads no comments
-                return confirm(root, cfg, a.config, a.pr, h, lock, a.undo_check_unknown_ok, a.session, info, a.base_red_ok, a.head, checked, a.express, proof) or 0
+                records_rule = lambda live: draft_records_refusal(live, h, a.repo_dir)
+                return confirm(root, cfg, a.config, a.pr, h, lock, a.undo_check_unknown_ok, a.session, info, a.base_red_ok, a.head, checked, a.express, proof, records_rule) or 0
         return (preview(root, cfg, a.config, a.pr, h, lock, info, a.undo_check_unknown_ok)) or 0
     except Stop as e:
         print(f"merge: {e}" + ("" if isinstance(e, (Liftable, Unproven)) else " No override lifts this refusal, because this tool runs after the guard."), file=sys.stderr)

@@ -16,9 +16,11 @@ The why text is one line: newlines and tabs fold to spaces, and it is capped at 
 
 A rule id is letters, digits, `-`, `_`, `.` and `:`. A rule with any other character is refused.
 
+A `false-alarm` claim needs a `--why` that is not blank; a `right` claim does not.
+
 Exit codes: 0 and one stdout line when the claim is written. 0 and one stderr line when the log
-cannot be written, with nothing raised. 2 for a claim that is neither word, or a rule that is not a
-rule id, with nothing written. 0 with no traceback when the why text cannot be encoded.
+cannot be written, with nothing raised. 2 for a claim that is neither word, a rule that is not a
+rule id, or a `false-alarm` with no why, with nothing written. 0 with no traceback when the why text cannot be encoded.
 
 Every case points the command at a scratch folder, by --log or by CLAUDE_CONFIG_DIR, so the real
 guard.log is never touched. Run with:
@@ -117,8 +119,15 @@ class OutcomeLineTests(unittest.TestCase):
         self.assertEqual(rc, 2, "an unknown claim must exit 2: %s" % err)
         self.assertFalse(os.path.exists(self.log), "an unknown claim must write nothing")
 
+    def test_a_false_alarm_without_a_why_exits_2_and_writes_nothing(self):
+        for extra in ((), ("--why", ""), ("--why", " \n\t ")):
+            with self.subTest(why=extra):
+                rc, out, err = self.claim("load-brake", "false-alarm", *extra)
+                self.assertEqual(rc, 2, "a false-alarm claim with no reason must exit 2: %s" % err)
+                self.assertFalse(os.path.exists(self.log), "a refused claim must write nothing")
+
     def test_a_rule_never_refused_is_still_written(self):
-        rc, out, err = self.claim("rule-never-refused", "false-alarm")
+        rc, out, err = self.claim("rule-never-refused", "false-alarm", "--why", "stopped a read")
         self.assertEqual(rc, 0, "a rule with no refusal in the log must still exit 0: %s" % err)
         self.assertTrue(os.path.exists(self.log), "a claim for a rule with no refusal must still be written")
         self.assertEqual(read_log(self.log)[:-1].split("\t")[3], "rule-never-refused")
@@ -127,7 +136,7 @@ class OutcomeLineTests(unittest.TestCase):
         blocker = os.path.join(self.folder, "not-a-folder")
         with open(blocker, "w", encoding="utf-8") as handle:
             handle.write("x\n")
-        rc, out, err = run_outcome(["load-brake", "false-alarm", "--log", os.path.join(blocker, "guard.log")])
+        rc, out, err = run_outcome(["load-brake", "false-alarm", "--why", "stopped a read", "--log", os.path.join(blocker, "guard.log")])
         self.assertEqual(rc, 0, "an unwritable log must not fail the session: %s" % err)
         lines = [line for line in err.splitlines() if line.strip()]
         self.assertEqual(len(lines), 1, "an unwritable log must print one stderr line, got %r" % err)
@@ -160,14 +169,14 @@ class OutcomeLineTests(unittest.TestCase):
 
     def test_without_log_the_claim_goes_to_the_config_dir_guard_log(self):
         folder = scratch_folder()
-        rc, out, err = run_outcome(["load-brake", "false-alarm"], config_dir=folder)
+        rc, out, err = run_outcome(["load-brake", "false-alarm", "--why", "stopped a read"], config_dir=folder)
         self.assertEqual(rc, 0, "guard-outcome must exit 0 with no --log: %s" % err)
         path = os.path.join(folder, "guard.log")
         self.assertTrue(os.path.exists(path), "with no --log the default is $CLAUDE_CONFIG_DIR/guard.log")
         self.assertEqual(read_log(path).count("\n"), 1, "the default log must get one claim line")
 
     def test_a_second_claim_appends_and_keeps_the_first_line(self):
-        rc, out, err = self.claim("load-brake", "false-alarm")
+        rc, out, err = self.claim("load-brake", "false-alarm", "--why", "stopped a read")
         self.assertEqual(rc, 0, "guard-outcome must exit 0 on the first claim: %s" % err)
         first = read_log(self.log)
         rc, out, err = self.claim("load-brake", "right")
@@ -188,7 +197,7 @@ class OutcomeLineTests(unittest.TestCase):
                 handle.write("#!/bin/sh\necho %s >> '%s'\nexit 0\n" % (name, starts))
             os.chmod(shim, 0o755)
         path = bindir + os.pathsep + os.environ.get("PATH", "")
-        rc, out, err = self.claim("load-brake", "false-alarm", env={"PATH": path})
+        rc, out, err = self.claim("load-brake", "false-alarm", "--why", "stopped a read", env={"PATH": path})
         self.assertEqual(rc, 0, "guard-outcome must exit 0: %s" % err)
         self.assertEqual(read_log(self.log).count("\n"), 1, "one call must append exactly one line")
         self.assertFalse(os.path.exists(starts), "the call started another process through PATH")
@@ -203,7 +212,7 @@ class OutcomeLineTests(unittest.TestCase):
 
     def refused_rule(self, rule):
         """Claim `rule`, which is not a plain rule id: exit 2 and one stderr line."""
-        rc, out, err = self.claim(rule, "false-alarm")
+        rc, out, err = self.claim(rule, "false-alarm", "--why", "stopped a read")
         self.assertEqual(rc, 2, "a rule that is not a plain rule id must exit 2: %s" % err)
         lines = [line for line in err.splitlines() if line.strip()]
         self.assertEqual(len(lines), 1, "a refused rule must print one stderr line, got %r" % err)

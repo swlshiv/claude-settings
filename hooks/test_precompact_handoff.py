@@ -35,6 +35,9 @@ sys.path.insert(0, os.path.join(REPO_ROOT, "lint"))
 import _test_git  # noqa: E402  test-run signing opt-out (lint/_test_git.py)
 import layout  # noqa: E402  the one home of the record branch's name (lint/layout.py)
 sys.path.insert(1, HERE)
+sys.path.insert(2, os.path.join(REPO_ROOT, "testing"))
+import lease_fixture  # noqa: E402  the lease record texts, one home (testing/lease_fixture.py)
+import own_session  # noqa: E402  the one reader of the lease rows (hooks/own_session.py)
 import limits  # noqa: E402  the app's own hook limit (hooks/limits.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 RUN_FOLDER = _test_temp.run_folder()
@@ -3376,8 +3379,10 @@ AUDIT_WRAPPER = "\n".join([
     "log = os.environ['OWNER_WAITS_AUDIT_LOG']",
     "def audit(event, args):",
     "    if event.startswith(('subprocess.', 'os.exec', 'os.spawn', 'os.posix_spawn', 'os.fork', 'os.system')):",
+    "        # Windows hands the Popen event one command-line string; POSIX hands a list.",
+    "        argv = args[1].split() if event == 'subprocess.Popen' and isinstance(args[1], str) else args[1]",
     "        with open(log, 'a', encoding='utf-8') as f:",
-    "            f.write(event + '\\n')",
+    "            f.write(event + (' ' + repr(list(argv)) if event == 'subprocess.Popen' else '') + '\\n')",
     "sys.addaudithook(audit)",
     "sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[1])))",
     "sys.argv = sys.argv[1:]",
@@ -3665,6 +3670,109 @@ def case_owner_waits_non_coordinator_stays_quiet():
             proc = owner_stop(c, make(c), handoff=owner_handoff(None))
             check("owner waits non-coordinator (%s): a Stop with no heading stays quiet" % label,
                   stop_reason(proc) is None and proc.returncode == 0, "stdout: %r" % (proc.stdout or "")[:200])
+        finally:
+            c.cleanup()
+
+
+def put_lease(c, hat, text):
+    """The tracking ref of the hat's lease in this case's checkout, holding the lease record `text` (lease_fixture)."""
+    sha = _git(c.repo, "commit-tree", lease_fixture.EMPTY_TREE, "-m", text).stdout.strip()
+    _git(c.repo, "update-ref", lease_fixture.lease_ref(hat), sha)
+
+
+def case_owner_waits_lease_holder_is_coordinator():
+    """A session that holds lease/coordinator is a coordinator with no tag (departure: tag OR lease). The transcript holds no
+    tag text, only one refused act, so the handoff with no heading blocks only when the lease is read. The controls beside it
+    stay quiet: another holder, a released lease, another hat, and a checkout whose refs cannot be read."""
+    coordinator_scope(coord_refusal)
+    for name, label, hat, text, want_block, live in (
+            ("ow_lease_self", "held by this session", "coordinator",
+             lease_fixture.lease_text("coordinator", "sess-ow_lease_self"), True, True),
+            ("ow_lease_other", "held by another session", "coordinator",
+             lease_fixture.lease_text("coordinator", "sess-other-holder"), False, True),
+            ("ow_lease_released", "released", "coordinator", lease_fixture.released_text("coordinator"), False, False),
+            ("ow_lease_triage", "lease/triage held by this session, not coordinator", "triage",
+             lease_fixture.lease_text("triage", "sess-ow_lease_triage"), False, True)):
+        c = Case(name)
+        try:
+            put_lease(c, hat, text)
+            rows = own_session._lease_rows(c.repo, ("coordinator", "triage"))
+            check("owner waits lease (%s): scope: the fixture's lease ref reads" % label,
+                  rows is not None and bool(rows) == live, "rows: %r" % (rows,))
+            reason = stop_reason(owner_stop(c, refused_act("tu-r", REFUSED_CMD), handoff=owner_handoff(None),
+                                            extra={"cwd": c.repo}))
+            check("owner waits lease (%s): a Stop with no tag and no heading %s" % (
+                label, "blocks" if want_block else "stays quiet"),
+                  (reason is not None) == want_block, "reason: %r" % reason)
+        finally:
+            c.cleanup()
+    c = Case("ow_lease_unreadable")
+    try:
+        put_lease(c, "coordinator", lease_fixture.lease_text("coordinator", c.session_id))
+        put(os.path.join(c.repo, ".git", "HEAD"), "not a ref\n")
+        check("owner waits lease (unreadable): scope: the checkout's lease refs cannot be read",
+              own_session._lease_rows(c.repo, ("coordinator",)) is None, "the refs read")
+        proc = owner_stop(c, refused_act("tu-r", REFUSED_CMD), handoff=owner_handoff(None), extra={"cwd": c.repo})
+        check("owner waits lease (unreadable): a failed lease read stays quiet and exits 0",
+              stop_reason(proc) is None and proc.returncode == 0, "stdout: %r" % (proc.stdout or "")[:200])
+    finally:
+        c.cleanup()
+
+
+def case_owner_waits_lease_rows_read_from_a_copy_with_no_bin():
+    """An installed guard loads its modules from a folder with no bin/ beside it (hooks/guard.d/<id>/), and the guard reads
+    the lease rows there, so the read may need no file outside the copy."""
+    c = Case("ow_lease_copy")
+    try:
+        put_lease(c, "coordinator", lease_fixture.lease_text("coordinator", c.session_id))
+        flat = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "hooks")
+        os.makedirs(flat)
+        for name in os.listdir(HERE):
+            if name.endswith(".py"):
+                shutil.copy(os.path.join(HERE, name), flat)
+        child = ("import sys; sys.path.insert(0, %r); import own_session\n"
+                 "rows = own_session._lease_rows(%r, ('coordinator',))\n"
+                 "print('None' if rows is None else len(rows))\n"
+                 "print(own_session.lease_held_by(%r, 'coordinator', (%r,)))\n" % (flat, c.repo, c.repo, c.session_id))
+        done = subprocess.run([sys.executable, "-c", child], capture_output=True, text=True)
+        check("owner waits lease (copy with no bin/): the lease row and its holder read",
+              done.stdout.split() == ["1", "True"], "stdout: %r stderr: %r" % (done.stdout, done.stderr[-400:]))
+    finally:
+        c.cleanup()
+
+
+def case_owner_waits_lease_read_cost_of_a_plain_stop():
+    """A Stop with a handoff and a payload `cwd` reads the coordinator lease even when the transcript is no coordinator's: that
+    read is one local `git for-each-ref` of the lease refs, no network, no file. A payload with no `cwd` starts none."""
+    coordinator_scope(coord_refusal)
+    for name, label, cwd_given in (("ow_lease_cost_cwd", "with a cwd", True), ("ow_lease_cost_nocwd", "with no cwd", False)):
+        c = Case(name)
+        try:
+            put_lease(c, "coordinator", lease_fixture.lease_text("coordinator", "sess-other-holder"))
+            put(c.handoff_path(), owner_handoff(None))
+            put(c.nudge_path(), json.dumps({"bucket": -1}))
+            before = config_state(c.cfg)
+            extra = {"cwd": c.repo} if cwd_given else None
+            proc = nudge(c, 0, lines=refused_act("tu-r", REFUSED_CMD), extra=extra,
+                         via=lambda args, payload: run_audited(c, args, payload))
+            check("owner waits lease cost (%s): scope: the plain Stop exits 0 and stays quiet" % label,
+                  proc.returncode == 0 and stop_reason(proc) is None, "stdout: %r" % (proc.stdout or "")[:200])
+            after = config_state(c.cfg)
+            # The session's `.dir` record of the payload cwd is the nudge's own write, not the lease read's.
+            changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k) and not k.endswith(".dir"))
+            check("owner waits lease cost (%s): the lease read writes no file in the config dir" % label, not changed,
+                  "changed: %r" % changed)
+            started = audit_events(c)
+            if cwd_given:
+                check("owner waits lease cost (%s): the run starts exactly one process" % label,
+                      len(started) == 1, "started: %r" % started)
+                check("owner waits lease cost (%s): each process is a local git for-each-ref, no network read" % label,
+                      bool(started) and all("'git'" in e and "'for-each-ref'" in e
+                                            and not any(w in e for w in ("'ls-remote'", "'fetch'")) for e in started),
+                      "started: %r" % started)
+            else:
+                check("owner waits lease cost (%s): the run starts no process" % label, not started,
+                      "started: %r" % started)
         finally:
             c.cleanup()
 
@@ -5604,6 +5712,9 @@ def main() -> int:
     case_owner_waits_blocks_once_per_stop()
     case_owner_waits_agent_payload_stays_quiet()
     case_owner_waits_non_coordinator_stays_quiet()
+    case_owner_waits_lease_holder_is_coordinator()
+    case_owner_waits_lease_rows_read_from_a_copy_with_no_bin()
+    case_owner_waits_lease_read_cost_of_a_plain_stop()
     case_owner_waits_no_handoff_stays_quiet()
     case_owner_waits_fails_open()
     case_owner_waits_writes_no_file_and_starts_no_process()

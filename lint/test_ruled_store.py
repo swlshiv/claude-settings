@@ -1578,6 +1578,18 @@ class ReadStoreAtCommitTests(RepoCase):
                              % (len(fetches), fetches))
 
 
+class SilentStoreFetch(RepoCase):
+    def test_a_silent_store_fetch_is_stopped_as_a_hang_and_the_commit_reads_absent(self):
+        repo = self.make_repo("silent")
+        err = io.StringIO()
+        with mock.patch.object(ruled_store, "_fetched", False), contextlib.redirect_stderr(err), \
+                test_nowindow.silent_starts(ruled_store._nowindow, lambda argv: "fetch" in argv) as ends:
+            answer = ruled_store.read_store_at_commit(repo, "1" * 40)
+        test_nowindow.assert_stopped_as_hung(self, ends)
+        self.assertEqual(answer, ([], "absent"), "a stopped fetch changed the read")
+        self.assertIn("did not run", err.getvalue(), "a stopped fetch was not reported")
+
+
 class FilesAtCommitStates(RepoCase):
     """files_at_commit's three states, which the reads of the concept pages depend on: an absent path is left out and the
     state is ok; a path whose blob is lost reads unreadable beside the paths that came back; a lost root tree reads
@@ -1901,7 +1913,6 @@ INCIDENTS = (  # two readers found out of line once; each replay test checks tha
     ("82506320ffea0b7ec577949ad2196eb7352037b2", "hooks/feedback_guard.py"),  # the feedback guard's roadmap_candidates
 )
 KEPT = {
-    ("hooks/feedback_guard.py", "Homes.step_names_template"): "reads one step file at origin's record branch with a cat-file of its own; a later caller item moves it",
     ("skills/roadmap/build.py", "load"): "reads the steps folder with the topic and meta folders through its source's jsons; a later caller item moves it",
     ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
     ("skills/project-ops/scripts/scaffold.py", "plan"): "lists the folders a new record branch gets; it makes folders and reads none; stays",

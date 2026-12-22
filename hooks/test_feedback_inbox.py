@@ -556,11 +556,13 @@ def append_file(path, text):
 def ran_central(p):
     """The hook ran: exit 0 and one Central line on stdout. Every negative case needs this. On a turn where a judge call
     failed (a prompt that names a model, on a machine with no `claude`), the hook prints one JSON object and the line
-    is its additionalContext (decision judge-fail-alert)."""
+    is its additionalContext, after the one judge-failure line (decision judge-fail-alert)."""
     line = p.out.strip()
     if line.startswith("{"):
         try:
             line = json.loads(line)["hookSpecificOutput"]["additionalContext"].strip()
+            if line.startswith("Judge call failed"):  # decision_watch.JUDGE_ALERT_HEAD; hooks/test_judge_fail_alert.py pins it as one line
+                line = line.partition("\n")[2].strip()
         except (ValueError, KeyError, TypeError, AttributeError):
             return False
     return p.code == 0 and "\n" not in line and CENTRAL_PRINTED.fullmatch(line) is not None
@@ -7135,22 +7137,34 @@ def case_guard_ruling_home_is_judged_in_the_repo_the_session_worked_in():
 def case_step_path_is_read_through_ruled_store_at_call_time():
     """The step file path of a step:<slug> home comes from ruled_store.step_path, read at each call, in both readers:
     feedback_guard's step_names_template and guard_handoff's handoff_item_desc_lines (debt step-dir-spelled-twice).
-    A step_path that the case patches moves the path each reader asks git for."""
+    A step_path that the case patches moves the path each reader looks up. feedback_guard reads the step text through
+    ruled_store.step_texts, with ruling_home.GIT_TIMEOUT as it is at the call, and starts no process of its own."""
     from unittest import mock  # patches the module attribute that the readers read at call time
     store = importlib.import_module("ruled_store")  # lint/ruled_store.py, the module the hooks import
     ruling = importlib.import_module("ruling_home")
     moved = lambda slug: "elsewhere/steps/%s.json" % slug  # noqa: E731
     with mock.patch.object(store, "step_path", moved, create=True):
-        asked = []
+        reads, starts = [], []
 
-        def ask_git(cwd, args, input_text=None, timeout=None):
-            asked.append(list(args))
-            return subprocess.CompletedProcess(args, 1, "", "")
+        def texts(repo_dir, timeout=None):
+            reads.append((repo_dir, timeout))
+            return {"elsewhere/steps/wheel-speed.json": TEMPLATE_STEP_TEXT}, "ok"
 
-        with mock.patch.object(ruling, "_run_git", ask_git):
-            guard_module().Homes(ROOT).step_names_template(ROOT, "roadmap", "wheel-speed")
-        check("step path: feedback_guard asks git for the file at the path ruled_store.step_path gives",
-              bool(asked) and "refs/remotes/origin/roadmap:elsewhere/steps/wheel-speed.json" in asked[0], asked)
+        def start(argv, *args, **kwargs):  # a second reader: any process the read starts itself
+            starts.append(list(argv))
+            raise FileNotFoundError("no process is expected here")
+
+        with mock.patch.object(store, "step_texts", texts), mock.patch.object(ruling, "GIT_TIMEOUT", 7), \
+                mock.patch.object(ruling._nowindow, "run", start), mock.patch.object(ruling._nowindow, "Popen", start):
+            try:
+                named = guard_module().Homes(ROOT).step_names_template(ROOT, "roadmap", "wheel-speed")
+            except ruling._GitFailure as exc:
+                named = "raised _GitFailure: %s" % exc
+        check("step path: feedback_guard reads the steps through ruled_store.step_texts, with the timeout read at call time",
+              reads == [(ROOT, 7)], reads)
+        check("step path: feedback_guard starts no process beside ruled_store's read", starts == [], starts)
+        check("step path: feedback_guard looks up the file at the path ruled_store.step_path gives",
+              named is True, named)
 
         seen = []
 
@@ -7634,6 +7648,29 @@ def case_page_form_undone_wake_passes():
         check(name + ": not blocked", p.code == 0 and block_reason(p) is None, p.desc())
 
 
+def case_page_form_step_read_git_timeout_is_silent():
+    """A step read that git cannot answer, by timeout or by not starting, raises _GitFailure, which the rule takes
+    with no message: skip_form stays unset. A missing ref is the other kind of miss, and it sets skip_form
+    (case_page_form_failed_record_read_stands_down)."""
+    from unittest import mock
+    store = importlib.import_module("ruled_store")  # lint/ruled_store.py, the module the hooks import
+    ruling = importlib.import_module("ruling_home")
+    for state, error in (("unreadable: git timed out", subprocess.TimeoutExpired("git", 10)),
+                         ("unreadable: git did not start", FileNotFoundError("git"))):
+        def fail(*args, **kwargs):
+            raise error
+
+        homes = guard_module().Homes(ROOT)
+        with mock.patch.object(store, "step_texts", lambda *a, **k: ({}, state)), \
+                mock.patch.object(ruling._nowindow, "run", fail):
+            try:
+                got = "returned %r" % homes.step_names_template(ROOT, "roadmap", "wheel-speed")
+            except ruling._GitFailure:
+                got = "_GitFailure"
+        check("page-form %s: the step read raises _GitFailure" % state, got == "_GitFailure", got)
+        check("page-form %s: no skip message" % state, homes.skip_form is None, homes.skip_form)
+
+
 def case_page_form_saved_wake_with_a_note_blocks():
     """A Saved wake whose items carry a note in parentheses is a page comment: with only a note, the Stop blocks and
     names the rule. Its owners clause keeps its parenthesis, so only the items decide."""
@@ -8063,6 +8100,7 @@ CASES = (
     case_page_form_old_origin_checkout_blocks,
     case_page_form_not_the_writer_passes,
     case_page_form_failed_record_read_stands_down,
+    case_page_form_step_read_git_timeout_is_silent,
     case_page_form_saved_wake_with_a_note_blocks,
     case_page_form_closed_not_page_form_passes,
     case_page_form_undone_wake_passes,

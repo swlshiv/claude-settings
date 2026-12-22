@@ -176,8 +176,8 @@
 # Rerun cache: a step that passed is saved under its name, its script, the whole environment it runs with (VOLATILE_ENV aside), shell, directory, base
 # commit, the head the branch holds (CI_JOB_HEAD_SHA, else HEAD) and HEAD's parents and message (an amend with a new message misses; a new lane lint merge of one branch head hits; the checkout's path is not keyed, so the same commit in another worktree hits), a hash
 # of the tree it tests as it stands when the step starts (the committed files plus uncommitted and untracked ones, minus ignored ones, so a step that
-# follows a writing step keys on what that step wrote) and a hash of the bin/, hooks/ and lint/ trees of this install plus, in this install and the
-# pointer checkout, the actions/ tree and the files bin/ste-changed names in LINT_FILES (never __pycache__ or .pyc). A rerun at the same key runs no
+# follows a writing step keys on what that step wrote) and a hash, in this install and the pointer checkout, of the actions/, bin/, hooks/ and lint/
+# trees and the files bin/ste-changed names in LINT_HAND (never __pycache__ or .pyc). A rerun at the same key runs no
 # such step and prints `PASS (cached)` for it. Never saved: an install step, or a step
 # that failed, read unknown or skipped. A saved file that cannot be read is a miss. A pass ages from its save time: a hit does not refresh it, and
 # it misses 7 days after the save. Cost: per step that may be cached, one set of git processes (a temp index, add, write-tree, rev-parse); per run, one
@@ -197,7 +197,7 @@ from tree_export import export_tree  # noqa: E402  the one home of the export of
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (never the WSL launcher)
 from pin_note import ENV as PIN_NOTE_ENV, MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's names (hooks/pin_note.py)
 from action_pin import pin_regex  # noqa: E402  the one home of the sha pin's pattern (hooks/action_pin.py)
-import pin_files  # noqa: E402  the one home of the files the ste-lint pin hashes (hooks/pin_files.py)
+import pin_files  # noqa: E402  the one home of the read of bin/ste-changed's LINT_HAND (hooks/pin_files.py)
 from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 
 SELECTED = {}  # (top, base) -> (picked suites, why not): the one selector run of this process; the sibling passes read it
@@ -917,7 +917,7 @@ SCOPE_APART = {"install_pr", "windows_guard", "mutation_report", "records_only_s
 CACHE_DAYS = 7
 VOLATILE_ENV = {"GITHUB_WORKSPACE", "VERDICT_LOG", "CI_JOB_LINT_WORKERS", "CI_JOB_NO_CACHE", "PWD", "OLDPWD", "SHLVL", "_", "COLUMNS", "LINES",
                "CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "TRACEPARENT", "CCR_SPAWN_TIMESTAMP_MS", _nowindow.DISK_NEST_ENV}  # a variable that differs between runs and changes no step's result; GITHUB_WORKSPACE repeats the repo path, which the key holds once
-TOOL_TREES = ("bin", "hooks", "lint")  # the folders of this install that a step may run or import
+TOOL_TREES = ("actions", "bin", "hooks", "lint")  # the folders of a tool root that a step may run or import
 TOOL_KEYS, TOOL_LOCK = {}, threading.Lock()  # the install's hash, read once per run: no step of a run changes the tool
 
 
@@ -950,16 +950,6 @@ def tree_key(top):
     return None
 
 
-def lint_files():
-    """The files the ste-lint CI step runs: bin/ste-changed's LINT_HAND and the import walk from its LINT_ENTRIES, built by pin_files
-    (hooks/pin_files.py, the one home of both) from this install, never copied here.
-    () when that source cannot be read or holds no such tuples: those files are then not keyed, and bin/ itself still is."""
-    try:
-        return pin_files.from_source(os.path.join(BIN, "ste-changed"), os.path.dirname(BIN))
-    except (OSError, SyntaxError, ValueError):
-        return ()
-
-
 def tool_roots():
     """The roots a remote uses: step or the ste-lint step runs files from: this install, then the pointer checkout when there is one."""
     roots = [os.path.dirname(BIN)]
@@ -972,14 +962,17 @@ def tool_roots():
 
 
 def tool_key():
-    """A hash of every file a step may run or import, each named by its path (never __pycache__ or .pyc), or None when one cannot be read: the
-    bin/, hooks/ and lint/ folders of this install, then in this install and the pointer checkout the actions/ folder (a remote uses: step
-    runs its files from there) and the files bin/ste-changed names in LINT_FILES. A file that is absent is left out. Read once per run."""
+    """A hash of every file a step may run or import, each named by its path (never __pycache__ or .pyc), or None when one cannot be read: in
+    this install and the pointer checkout (a remote uses: step runs its files from there), the TOOL_TREES folders whole and the files this
+    install's bin/ste-changed names in LINT_HAND, one of which lies outside those folders. A file or folder that is absent is left out. No
+    import is followed: the folders already hold every module. A source that parses and assigns no LINT_HAND gives a key of the folders
+    alone. None too when it is missing, does not parse, or assigns LINT_HAND anything but a module-level literal tuple of strings.
+    Read once per run."""
     with TOOL_LOCK:
         if "key" not in TOOL_KEYS:
             digest = hashlib.sha256()
             try:
-                root = os.path.dirname(BIN)
+                hand = pin_files.hand_files(os.path.join(BIN, "ste-changed"))
 
                 def add(rel, base):
                     with open(os.path.join(base, rel), "rb") as f:
@@ -992,15 +985,14 @@ def tool_key():
                             if not fname.endswith(".pyc"):
                                 add(os.path.relpath(os.path.join(dirpath, fname), base), base)
 
-                for tree in TOOL_TREES:
-                    add_tree(tree, root)
                 for base in tool_roots():
-                    add_tree("actions", base)
-                    for rel in lint_files():
+                    for tree in TOOL_TREES:
+                        add_tree(tree, base)
+                    for rel in hand:
                         if os.path.isfile(os.path.join(base, rel)):
                             add(rel, base)
                 TOOL_KEYS["key"] = digest.hexdigest()
-            except OSError:
+            except (OSError, SyntaxError, ValueError):
                 TOOL_KEYS["key"] = None
         return TOOL_KEYS["key"]
 

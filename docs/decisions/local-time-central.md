@@ -9,7 +9,7 @@ Every clock time the session gives the owner names its zone, each time, not once
 `hooks/local_time.py` gives each session the current Central time as one line, for example `Local time: 2026-10-13 21:40 CDT (UTC-05:00)`.
 In winter the line reads CST and UTC-06:00.
 
-- `UserPromptSubmit` runs it on every prompt. When the session's folder is gone, that run also prints one more line (decision `an-agent-outside-its-home-tree-must-stop`, Prompt notice). On a turn where a judge call in the hook failed, that run prints one JSON object instead: the same text in `additionalContext`, and the shared judge alert in `systemMessage` (decision `judge-fail-alert`). `SubagentStart` runs it with `--agent`, which prints `hookSpecificOutput.additionalContext`
+- `UserPromptSubmit` runs it on every prompt. When the session's folder is gone, that run also prints one more line (decision `an-agent-outside-its-home-tree-must-stop`, Prompt notice). On a turn where a judge call in the hook failed, that run prints one JSON object instead: the shared judge alert in `systemMessage`, and in `additionalContext` the judge line, then the held text, or over the cap a file path and a preview (decision `judge-fail-alert`). `SubagentStart` runs it with `--agent`, which prints `hookSpecificOutput.additionalContext`
   JSON and never reads stdin.
 - The hook codes the US rule: DST runs from the second Sunday of March to the first Sunday of November, at 02:00 local. It reads neither
   zoneinfo (Python on Windows often has no tz database) nor the machine zone.

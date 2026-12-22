@@ -314,18 +314,18 @@ class ReviewFixRules(unittest.TestCase):
                 self.assertEqual(record_state(self, text), want)
 
     def test_a_fix_pass_after_a_failed_first_round_names_the_fail_and_the_fix_check(self):
-        # the why keeps the failed round in view and names the fix check, so it does not read as a passed round
+        # the why keeps the failed round in view and names the fix verifier, so it does not read as a passed round
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=("Round 1: reviewer, sonnet, FAIL",))
-        self.assertEqual(state, "done", f"a fix check PASS after a failed first round must read done: {why!r}")
+        self.assertEqual(state, "done", f"a fix verifier PASS after a failed first round must read done: {why!r}")
         self.assertIn("FAIL", why, f"the why does not name the failed round: {why!r}")
         self.assertIn("fix verifier", why, f"the why does not name the fix verifier: {why!r}")
         self.assertNotIn("round 1 passed", why, f"the why reads as a passed round: {why!r}")
 
     def test_a_fix_pass_after_a_failed_first_round_with_a_design_fail_names_both_and_stays_open(self):
-        # the design reviewer also failed the first round, so the fix check does not clear it, and the why keeps that FAIL in view and names the fix check
+        # the design reviewer also failed the first round, so the fix verifier does not clear it, and the why keeps that FAIL in view and names the fix verifier
         rounds = ("Round 1: reviewer, sonnet, FAIL", "Round 1: design-reviewer, opus, FAIL")
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=rounds)
-        self.assertEqual(state, "open", f"a design reviewer FAIL must hold the fix check PASS open: {why!r}")
+        self.assertEqual(state, "open", f"a design reviewer FAIL must hold the fix verifier PASS open: {why!r}")
         self.assertIn("FAIL", why, f"the why does not name the failed reviewer: {why!r}")
         self.assertIn("fix verifier", why, f"the why does not name the fix verifier: {why!r}")
         self.assertNotIn("round 1 passed", why, f"the why reads as a passed round: {why!r}")
