@@ -192,8 +192,8 @@ COST_RANK = re.compile(r"\b(?:costs|spends|eats|burns|takes)\s+the\s+most\b"
                        r"|\b(?:bulk|most)\s+of\s+the\s+(?:cost|spend|tokens|money)s?\b", re.I)
 # An act said to wait on the owner (rule output-never-hand-off-doable-step): code finds the phrase, the model judges
 # whether the reply names what backs it. A hit only runs the judge.
-OWNER_WAIT = re.compile(r"\b(?:needs?|requires?)\s+(?:your|the\s+owner['’]s)\s+(?:own\s+)?(?:typed\s+)?"
-                        r"(?:word|approval|grant|ok(?:ay)?|go-ahead|permission)\b|\bonly\s+(?:you|the\s+owner)\s+can\b"
+OWNER_WAIT = re.compile(r"\b(?:needs?|requires?)\s+(?:your|the\s+owner['’]s)\s+(?:own\s+|explicit\s+)?(?:typed\s+)?"
+                        r"(?:word|approval|grant|ok(?:ay)?|go-ahead|permission|sign-off)\b|\bonly\s+(?:you|the\s+owner)\s+can\b"
                         r"|\b(?:outside|out\s+of)\s+(?:my|this\s+session['’]s)\s+(?:scope|permissions)\b", re.I)
 QUOTED_TEXT = re.compile(r'"[^"\n]*"|“[^”\n]*”')
 # A claim about main (rule verification-report-unknown-reads): code finds the phrase, the model judges whether the
