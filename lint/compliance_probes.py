@@ -138,7 +138,7 @@ hookpaths: a hook command of the child's tracked .claude/settings.json whose pro
   read as one more command. One item per hook and script, with the event and the script, never the command.
   No tracked file, or no `hooks`, is in shape. A file that cannot be read or has another shape, or a command
   with an open quote, is unknown. Not read: a launcher such as `uv run` or `npx`, `$(...)` inside a word,
-  a shell option that takes a value (`bash -o pipefail x.sh`), `$PWD/x`, a `cd` in a subshell (it counts for
+  a shell option that takes a value (`bash -o pipefail x.sh`), `perl`, `$PWD/x`, a `cd` in a subshell (it counts for
   the rest of the command), `.claude/settings.local.json` and PowerShell quoting.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. It adds the row
@@ -169,7 +169,7 @@ import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cu
 from ui_suffixes import UI_SUFFIXES, SCREEN_SUFFIXES  # noqa: E402  the files ste_lint reads as front-end copy, and the screen files beyond them
 from shared_names import config_dir  # noqa: E402  the one home of the live config folder
 from guard_core import _force_utf8_streams  # noqa: E402  the one home of a UTF-8 stdout and stderr
-from guard_core import CD_WORDS, GLUED_OPEN, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
+from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
 from guard_stream import FG_INTERPRETERS, SCRIPT_INTERPRETER, _script_operand  # noqa: E402  the one home of an interpreter's script
 from ci_wake import shell_segments  # noqa: E402  the one home of a command line's simple commands
 
@@ -1468,8 +1468,11 @@ def relative_scripts(command, files, folder=""):
         scripts = [program] if "/" in program else []
         if word in ("source", "."):
             scripts += tokens[at + 1:at + 2]
-        elif word in FG_INTERPRETERS or SCRIPT_INTERPRETER.match(word):
-            scripts.append(_script_operand(tokens, at))
+        elif word in FG_INTERPRETERS | INLINE_SCRIPT_SHELLS or SCRIPT_INTERPRETER.match(word):
+            operand, rest = _script_operand(tokens, at), tokens[at + 1:]
+            # A lone `-` before it reads the script from stdin: the word after is an argument.
+            if "-" not in (rest[:rest.index(operand)] if operand in rest else []):
+                scripts.append(operand)
         for script in scripts:
             script = script.rstrip(")")
             if folder is None or not script or script.startswith(ANCHORED):
@@ -1490,9 +1493,9 @@ def hook_commands(hooks):
             if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
                 raise bad
             for hook in group["hooks"]:
-                if not isinstance(hook, dict):
+                if not isinstance(hook, dict) or not isinstance(hook.get("type"), str):
                     raise bad
-                if hook.get("type") != "command":
+                if hook["type"] != "command":
                     continue
                 command, args = hook.get("command"), hook.get("args")
                 if not isinstance(command, str):
