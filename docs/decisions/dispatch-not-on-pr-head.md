@@ -71,7 +71,7 @@ Recovery after the harm: a new commit on the PR head moves the head, and the blo
 
 Not covered. Each becomes a note when seen.
 
-- Order: PR 4127 (this guard's PR) merges after PR 4128 (the merge tool's reword at `merge/merge.py:2130-2132`, the machine lane's) lands. Sim Manager, 2026-12-01 03:09 CST, pick a on finding F2.
+- Order: PR 4127 (this guard's PR) merges after PR 4128 (the merge tool's reword (now in `Host.classify`, `merge/merge_host.py`), the machine lane's) lands. Sim Manager, 2026-12-01 03:09 CST, pick a on finding F2.
 - The GitHub MCP `run_workflow` tool: not in the hook matcher.
 - `gh api` calls to a workflow's `dispatches` endpoint: not read.
 - A tag at the head's commit (`--ref refs/tags/<tag>`): not read.
