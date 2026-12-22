@@ -1,0 +1,11 @@
+{
+ "title": "The net-value judge has no agent brief and no model row",
+ "status": "todo",
+ "phase": "now",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T15:25:51-06:00",
+ "why": "The judge comes from ruling own-fresh-judge-splits-failed-round (card 1257, PR 5390). Round 1 review of PR 5390 found the gap.",
+ "note": "agents/refuter.md accepts only a plan or a pick, agent-model-cap has no judge row, and at 88% usage a judge spawn that is not reviewer, refuter or Explore is refused (usage-brake.md:81) unless its brief opens with a round or Fix check marker. Lane report, not rechecked. No lane yet.",
+ "source": "message from the grants-list session (local_4a1b912b), 15:25 CST Dec 22 (relayed)"
+}
