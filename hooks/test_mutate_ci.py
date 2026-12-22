@@ -3353,5 +3353,33 @@ class MutateSinceTests(unittest.TestCase):
         self.assertEqual(ran, [PROBE_LABEL], "MUTATE_ONLY ran a row other than the one it names")
 
 
+class UsageTests(unittest.TestCase):
+    """A command-line word that names no mode starts no campaign."""
+
+    def run_cli(self, *args):
+        self.assertTrue(hasattr(mutate_guard, "cli"), "mutate_guard has no cli: a word it does not know starts the whole campaign")
+        out = io.StringIO()
+        with mock.patch.object(mutate_shared, "run_mutants", side_effect=AssertionError("a campaign started")), contextlib.redirect_stdout(out):
+            return mutate_guard.cli(list(args)), out.getvalue()
+
+    def test_help_prints_the_usage_and_runs_nothing(self):
+        for word in ("-h", "--help"):
+            code, out = self.run_cli(word)
+            self.assertEqual(code, 0, "%s did not exit 0: %s" % (word, out))
+            self.assertIn("usage: python hooks/mutate_guard.py", out)
+
+    def test_an_unknown_word_is_refused_and_runs_nothing(self):
+        code, out = self.run_cli("--bogus")
+        self.assertEqual(code, 2)
+        self.assertIn("unknown argument: --bogus", out)
+
+    def test_the_script_itself_answers_help_without_a_campaign(self):
+        self.assertTrue(hasattr(mutate_guard, "cli"), "mutate_guard has no cli: a word it does not know starts the whole campaign")
+        code, out, err = run_child(["--help"], HERE)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("usage: python hooks/mutate_guard.py", out)
+        self.assertNotIn("mutations,", out, "a campaign started")
+
+
 if __name__ == "__main__":
     unittest.main()
