@@ -7,7 +7,7 @@ Usage: cancel_closed_pr_runs.py PR_NUMBER OWNER/REPO         (env: GH_TOKEN, rea
 
 With a PR number it re-reads the PR from the API instead of trusting the event, lists the repo's runs that have not finished, and cancels
 each one select_runs picks. A closed PR loses every unfinished run of its head branch. An open draft PR loses only the
-`checks` runs created before its newest converted_to_draft event (select_draft_runs): the PR left review, so the full run
+`checks` runs created before its newest return-to-draft event (select_draft_runs): the PR left review, so the full run
 that review started has no reader, while a lane-touched-tests run, which draft starts, keeps going. An open ready PR loses
 nothing. It fails safe: any other state, another open PR on the same head branch, a read it cannot parse or a gh call that
 fails cancels nothing, and an unreadable input exits non-zero so the run shows red; the draft path names such a read
@@ -41,7 +41,8 @@ QUEUE_ARG = "--deleted-queue"
 QUEUE_PREFIX = "gh-readonly-queue/"
 # The branch of a merge queue group: gh-readonly-queue/<base branch>/pr-<number>-<base sha>.
 QUEUE_BRANCH = re.compile(QUEUE_PREFIX + r"(.+)/pr-[0-9]+-[0-9a-f]+")
-DRAFT_EVENT = "converted_to_draft"
+# The issue events API says convert_to_draft; the pull_request webhook action says converted_to_draft.
+DRAFT_EVENTS = ("convert_to_draft", "converted_to_draft")
 TIME_FORM = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -131,14 +132,14 @@ def _utc(text):
 
 
 def newest_draft_time(events):
-    """The created_at of the newest converted_to_draft event, or None when there is none. An event whose time cannot be
+    """The created_at of the newest return-to-draft event, or None when there is none. An event whose time cannot be
     read is a ReadError: the cut-off would be wrong."""
     times = []
     for event in events if isinstance(events, list) else []:
-        if isinstance(event, dict) and event.get("event") == DRAFT_EVENT:
+        if isinstance(event, dict) and event.get("event") in DRAFT_EVENTS:
             when = _utc(event.get("created_at"))
             if when is None:
-                raise ReadError(f"a {DRAFT_EVENT} event has no readable time")
+                raise ReadError(f"a {event['event']} event has no readable time")
             times.append(when)
     return max(times) if times else None
 
@@ -342,7 +343,7 @@ def main(argv):
             # One read, before the run list: a PR that went to draft has the event; a PR with none has no cut-off.
             draft_at = newest_draft_time(list_pr_events(repo, pr_number))
             if draft_at is None:
-                raise ReadError(f"the PR has no {DRAFT_EVENT} event, so there is no cut-off time")
+                raise ReadError(f"the PR has no {' or '.join(DRAFT_EVENTS)} event, so there is no cut-off time")
         runs = list_active_runs(repo)
         if draft_mode:
             ids = select_draft_runs(runs, pr, repo, default_branch, draft_at, own_run_id)
