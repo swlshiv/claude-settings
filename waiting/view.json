@@ -3237,7 +3237,7 @@
         "mac": "gh auth login -h github.com -p https -w",
         "powershell": "gh auth login -h github.com -p https -w"
       },
-      "context": "Goal: nobody who can read your local files can act as your GitHub account shivinate7.\nA failing test printed a live token of that account into local logs and an agent transcript on this Mac. A session counted no token in the public CI log.\nWhy yours: revoking and signing in need your login.\nRevoking may also sign out the same command line tool on your other machines.",
+      "context": "Goal: nobody who can read your local files can act as your GitHub account shivinate7.\nA failing test printed a live token of that account into local logs and an agent transcript on this Mac. A session counted no token in the public CI log.\nWhy yours: revoking and signing in need your login.\nRevoking may also sign out the same command line tool on your other machines.\nThe same output held a session messaging token. Restarting your sessions should replace it; nobody has checked that.",
       "home": "step rotate-gh-token-shivinate7",
       "id": "rotate-gh-token",
       "kind": "task",
