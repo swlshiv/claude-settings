@@ -1,0 +1,1 @@
+- report-unstarted-reason-unread: A report listed follow-up work as Unstarted with no open question, model grant or load as its reason, and twice the owner had to ask why. The report guard checks only a merge wait. Fix: refuse an Unstarted reason that is none of those. Seen: 2026-12-21 x1
