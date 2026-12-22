@@ -9818,11 +9818,16 @@ class CostTests(unittest.TestCase):
         return run
 
     def assert_one_judge_call_line(self, run):
-        """An allow writes its one judge-call line after the verdict, and no other file (ruling 107a)."""
+        """One judge call writes its one line (ruling 107a) and no other file. A Stop that refuses adds its one `block`
+        line; an allow adds none."""
         self.assertEqual(run["files"], ["guard.log"],
-                         "an allow writes its judge-call line and no other file; got %r" % run["files"])
-        self.assertEqual([line.split("\t")[3] for line in run["log"]], [DW.JUDGE_CALL_RULE],
+                         "the judge-call line's file and no other; got %r" % run["files"])
+        fields = [line.split("\t") for line in run["log"]]
+        self.assertEqual([f[3] for f in fields if f[2] != "block"], [DW.JUDGE_CALL_RULE],
                          "one judge call, one judge-call line, its rule read from decision_watch; got %r" % run["log"])
+        blocked = bool(run["out"].strip()) and json.loads(run["out"]).get("decision") == "block"
+        self.assertEqual(sum(f[2] == "block" for f in fields), int(blocked),
+                         "a refusal appends one block line and an allow none; got %r" % run["log"])
 
     def test_a_reply_with_no_question_starts_nothing(self):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]])
