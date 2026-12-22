@@ -31,6 +31,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "store_write.py")
@@ -42,6 +43,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the
 import export_page  # noqa: E402  the store's canonical text
 import layout  # noqa: E402  the one home of the record branch's name
 import mail  # noqa: E402  the one home of a checkout's repo slug
+import store_write  # noqa: E402
 import test_mail  # noqa: E402  the one home of the fixture mailbox (hooks/test_mail.py, Store)
 import view  # noqa: E402  the one home of the view's bytes
 
@@ -668,16 +670,6 @@ class Capture(MailSide):
                                  ("mark-number", "read", dict(mark, dismissed=1)),
                                  ("ask-no-id", "ask", {"text": "x", "at": WHEN}),
                                  ("ask-path-id", "ask", {"id": "ask/2", "text": "x", "at": WHEN}),
-                                 ("undo-items", "undo", undo("item-0001", WHEN, coll="items")),
-                                 ("undo-no-coll", "undo", undo("item-0001", WHEN, coll=None)),
-                                 ("undo-path-id", "undo", undo("item/1", WHEN)),
-                                 ("undo-no-id", "undo", undo(None, WHEN)),
-                                 ("undo-no-of", "undo", undo("item-0001", None)),
-                                 ("undo-word-of", "undo", undo("item-0001", "soon")),
-                                 ("undo-number-of", "undo", undo("item-0001", 1)),
-                                 ("undo-word-prior", "undo", undo("item-0001", WHEN, "the one before")),
-                                 ("undo-other-act", "undo", undo("item-0001", WHEN, act="delete")),
-                                 ("undo-number-act", "undo", undo("item-0001", WHEN, act=1)),
                                  # a body that lost its `prior` must not read as "delete"
                                  ("undo-no-prior", "undo", {"coll": "answers", "id": "item-0001", "of": WHEN,
                                                             "at": WHEN})):
@@ -1022,6 +1014,34 @@ class Collisions(StoreCase):
         self.refuse_pushes(self.bare)
         self.assertRefused(self.store([write("set", "items/item-0003", item(3))], env=env), "push")
         self.assertEqual(self.pushes(log), 1)
+
+
+class UndoCases(unittest.TestCase):
+    """capture's verdict on the undo bodies the Worker's test runs too (tests/undo_cases.json, host/core.test.mjs).
+    The git steps are stubbed, so the checks of the body run and no repository is read."""
+
+    def verdict(self, body):
+        """"takes", or the code capture refuses the body with."""
+        with mock.patch.object(store_write, "must", return_value="top\n"), \
+                mock.patch.object(store_write.mail, "repo_slug", return_value="acme-widgets"), \
+                mock.patch.object(store_write, "check_branch"), mock.patch.object(store_write, "check_lease"), \
+                mock.patch.object(store_write, "write_store"):
+            try:
+                store_write.capture(STORE, "undo-1", "undo", PAGE_ADDR, "page/phone", "-", json.dumps(body))
+            except store_write.Refused as refused:
+                return refused.code
+        return "takes"
+
+    def test_capture_gives_each_shared_undo_body_its_verdict(self):
+        with open(os.path.join(HERE, "tests", "undo_cases.json"), encoding="utf-8") as f:
+            cases = json.load(f)
+        for kind in ("good", "bad", "differ"):
+            self.assertTrue(cases[kind], "no %s rows" % kind)
+        rows = [(row, "takes") for row in cases["good"]] + [(row, "body") for row in cases["bad"]]
+        rows += [(row, "takes" if row["takes"] == "capture" else "body") for row in cases["differ"]]
+        for row, want in rows:
+            with self.subTest(row["what"]):
+                self.assertEqual(self.verdict(row["body"]), want)
 
 
 if __name__ == "__main__":

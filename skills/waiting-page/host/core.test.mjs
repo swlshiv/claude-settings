@@ -36,6 +36,7 @@
      node --test --test-reporter=./skills/waiting-page/tests/fail-line-reporter.mjs skills/waiting-page/host/core.test.mjs */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createHash, createVerify, generateKeyPairSync } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
@@ -446,17 +447,9 @@ for (const [what, body] of Object.entries(BAD_MARKS)) {
   });
 }
 
-/* One undo body for each shape undo_body takes. `of` names the record taken back; `prior` is the record to put back. */
-const UNDOS = {
-  "an Undo of an answer with no prior": { coll: "answers", id: "q-1", of: AT, prior: null, at: AT },
-  "an Undo of an answer that puts a record back": { coll: "answers", id: "q-1", of: AT, prior: { choice: "a", at: AT }, at: AT },
-  "an Undo whose prior holds its time in a message alone": { coll: "answers", id: "park.line-1", of: AT, prior: { messages: [{ at: AT }] }, at: AT },
-  "an Undo with a null act": { coll: "answers", id: "q-1", of: AT, prior: null, at: AT, act: null },
-  "a withdraw": { coll: "answers", id: "q-1", of: AT, prior: null, at: AT, act: "withdraw" },
-  "a withdraw with a prior record": { coll: "answers", id: "q-1", of: AT, prior: { choice: "a", at: AT }, at: AT, act: "withdraw" },
-  "an unwithdraw with a null of": { coll: "answers", id: "q-1", of: null, prior: { choice: "a", at: AT }, at: AT, act: "unwithdraw" },
-  "an Undo of an ask": { coll: "asks", id: "ask-1", of: AT, prior: null, at: AT },
-};
+/* The undo bodies both checks run: this file, and test_store_write.py for capture's. */
+const CASES = JSON.parse(readFileSync(new URL("../tests/undo_cases.json", import.meta.url), "utf8"));
+const UNDOS = Object.fromEntries(CASES.good.map(({ what, body }) => [what, body]));
 const sendUndo = (w, body) => run(w, req({ body: { addr: ADDR, id: "undo-1", kind: "undo", body } }));
 
 for (const [what, record] of Object.entries(UNDOS)) {
@@ -473,33 +466,26 @@ for (const [what, record] of Object.entries(UNDOS)) {
   });
 }
 
-/* Each is one change from a body capture takes. A key set to undefined is left out of the JSON. */
-const UNDO_OK = UNDOS["an Undo of an answer with no prior"];
-const PRIOR = UNDOS["an Undo of an answer that puts a record back"].prior;
-const badUndo = (change, base = UNDO_OK) => JSON.stringify({ ...base, ...change });
+const UNDO_OK = CASES.good[0].body;
 const BAD_UNDOS = {
-  "coll items": badUndo({ coll: "items" }),
-  "no coll": badUndo({ coll: undefined }),
-  "an unsafe id": badUndo({ id: "../q-1" }),
-  "an id that starts with _": badUndo({ id: "_q-1" }),
-  "no id": badUndo({ id: undefined }),
-  "an of that is no time": badUndo({ of: "yesterday" }),
-  "no of": badUndo({ of: undefined }),
-  "a null of on an Undo": badUndo({ of: null }),
-  "a null of on a withdraw": badUndo({ of: null, act: "withdraw" }),
-  "no at": badUndo({ at: undefined }),
-  "an at that is no time": badUndo({ at: "yesterday" }),
-  "an act capture does not know": badUndo({ act: "park" }),
-  "an empty act": badUndo({ act: "" }),
-  "no prior key": badUndo({ prior: undefined }),
-  "a prior that is a string": badUndo({ prior: AT }),
-  "a prior with no readable time": badUndo({ prior: { choice: "a", at: "yesterday" } }),
-  "an unwithdraw with a null prior": badUndo({ act: "unwithdraw" }),
-  "an ask with a prior record": badUndo({ prior: PRIOR }, UNDOS["an Undo of an ask"]),
-  "an ask with act withdraw": badUndo({ act: "withdraw" }, UNDOS["an Undo of an ask"]),
+  ...Object.fromEntries(CASES.bad.map(({ what, body }) => [what, JSON.stringify(body)])),
+  // Not objects, so they never reach undo_body: these two stay here.
   "a body that is not JSON": "undo q-1",
   "a body of JSON null": "null",
 };
+
+test("the shared undo case file holds rows of all three kinds", () => {
+  for (const kind of ["good", "bad", "differ"]) assert.ok(CASES[kind].length > 0, `no ${kind} rows`);
+});
+
+/* The named exceptions: the Worker's verdict here, capture's in test_store_write.py. */
+for (const { what, takes, body } of CASES.differ) {
+  const status = takes === "worker" ? 200 : 400;
+  test(`where the Worker and capture differ, an undo with ${what} gets ${status} from the Worker`, async () => {
+    const res = await sendUndo(world(), JSON.stringify(body));
+    assert.equal(res.status, status, "named exception: status");
+  });
+}
 
 for (const [what, body] of Object.entries(BAD_UNDOS)) {
   test(`an undo mail with ${what} gets 400 and makes no upstream call`, async () => {
