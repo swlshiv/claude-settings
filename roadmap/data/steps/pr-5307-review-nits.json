@@ -1,0 +1,11 @@
+{
+ "id": "pr-5307-review-nits",
+ "title": "Two wording nits from the PR 5307 review",
+ "status": "todo",
+ "repo": "shivinate7/claude-settings",
+ "blockedBy": [],
+ "why": "Not fixed on PR 5307, so its reviewed head does not move.",
+ "source": "Grants-list session message to triage, 22:21 CST Dec 21; lines not read by triage.",
+ "note": ".claude/CLAUDE.md:53 'that reading' also takes in 'under the limits of the bullet above', though the ruling confirms only the plain merge; .claude/CLAUDE.md:53 and docs/decisions/standing-merge-grant.md:19 start a sentence with lowercase 'owner,'.",
+ "updatedAt": "2026-12-21T22:21:46-06:00"
+}
