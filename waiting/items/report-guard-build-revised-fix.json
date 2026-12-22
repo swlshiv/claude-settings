@@ -1,48 +1,48 @@
 {
- "added": "2026-12-21T21:37:31-06:00",
- "context": "Goal: the report guard refuses a reply only when something is wrong with it, and you can count when it is not.\nProblem (rule): should the revised report-guard fix be built, given it changes what a guard in every repo refuses and writes?\nBased on (notes): the review session reports that since Dec 15 the log holds 98 refusals while transcripts hold about 1,800 (a second agent's count, not rechecked).\nBased on (read): an override binds to the newest refusal row, so new rows from this guard must be skipped there, at hooks/override.py:412.\nDeparts from: main's report guard logs two kinds of refusal and refuses the comma model form \u2014 option a logs every refusal and accepts that form.\nWaiting on: nothing stopped; the review session acts next.",
- "home": "step report-guard-false-alarms-dec21",
- "id": "report-guard-build-revised-fix",
- "kind": "decision",
- "n": 1247,
- "options": [
-  {
-   "key": "a",
-   "id": "yes",
-   "label": "Yes",
-   "how": "Build the revised fix: log every refusal, accept the comma model form, and stop asking again for a report already given.",
-   "gain": "Every refusal is counted and the clearest misfires stop in every repo.",
-   "lose": "A change across the guard, the override and the claim command to build and review."
-  },
-  {
-   "key": "b",
-   "id": "no",
-   "label": "No",
-   "how": "Leave the guard as it is.",
-   "gain": "No change to a guard every repo loads.",
-   "lose": "The misfires go on and stay uncounted."
-  }
- ],
- "owner": "local_b82cb143-ea1d-4676-95fe-674d67ecdf70",
- "port": false,
- "rank": 95,
- "rankWhy": "No lane is stopped on it.",
- "recommended": "a",
- "repo": "swlshiv/claude-settings",
- "short": "Report guard fix",
- "shown": [
-  {
-   "key": "a",
-   "id": "yes",
-   "label": "Yes"
-  },
-  {
-   "key": "b",
-   "id": "no",
-   "label": "No"
-  }
- ],
- "status": "open",
- "title": "Should the revised report-guard fix be built?",
- "why": "The review session's lean; a second reader asked for revisions, which are in this version."
+  "added": "2026-12-21T21:37:31-06:00",
+  "context": "Goal: the report guard refuses a reply only when something is wrong with it, and you can count when it is not.\nProblem (rule): should the revised report-guard fix be built, given it changes what a guard in every repo refuses and writes?\nBased on (notes): the review session reports that since Dec 15 the log holds 98 refusals while transcripts hold about 1,800 (a second agent's count, not rechecked).\nBased on (read): an override binds to the newest refusal row, so new rows from this guard must be skipped there, at hooks/override.py:412.\nDeparts from: main's report guard logs two kinds of refusal and refuses the comma model form \u2014 option a logs every refusal and accepts that form.\nWaiting on: nothing stopped; the review session acts next.",
+  "home": "step report-guard-false-alarms-dec21",
+  "id": "report-guard-build-revised-fix",
+  "kind": "decision",
+  "n": 1247,
+  "options": [
+    {
+      "gain": "Every refusal is counted and the clearest misfires stop in every repo.",
+      "how": "Build the revised fix: log every refusal, accept the comma model form, and stop asking again for a report already given.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "A change across the guard, the override and the claim command to build and review."
+    },
+    {
+      "gain": "No change to a guard every repo loads.",
+      "how": "Leave the guard as it is.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "The misfires go on and stay uncounted."
+    }
+  ],
+  "owner": "local_b82cb143-ea1d-4676-95fe-674d67ecdf70",
+  "port": false,
+  "rank": 95,
+  "rankWhy": "No lane is stopped on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Report guard fix",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should the revised report-guard fix be built?",
+  "why": "The review session's lean; a second reader asked for revisions, which are in this version."
 }
