@@ -9,8 +9,8 @@ The contract the cases hold.
     export_page.canonical text and waiting/view.json as view.build_view reads that commit. No working tree, index, HEAD or
     local branch moves.
   A refusal: a non-zero exit, a line `refused: <code>`, and origin's branch where it was. The codes: lease, live-branch,
-    tip, changed, match, answers, dismissed, private, collision, push, and the rule name of hooks/question_form.py
-    (item-field-rendered, parked-line-id) for a write its item_hit or park_id_hit refuses.
+    tip, changed, match, answers, dismissed, private, collision, push, shape, missing, view, unknown, and the rule name of
+    hooks/question_form.py (item-field-rendered, parked-line-id) for a write its item_hit or park_id_hit refuses.
 
 With no store_write.py beside this file, the run is a stub that does nothing and exits 0, so each case fails by assertion.
 """
@@ -144,14 +144,14 @@ class StoreCase(unittest.TestCase):
         self.put(self.seeder, "waiting/%s.json" % path, export_page.canonical(data))
         return self.commit(self.seeder, message)
 
-    def store(self, writes, branch=STORE, tip=None, env=None, **more):
+    def store(self, writes, branch=STORE, tip=None, env=None, cwd=None, **more):
         payload = os.path.join(self.base, "writes.json")
         with open(payload, "w", encoding="utf-8") as handle:
             json.dump(dict({"writes": writes}, **more), handle)
         if not os.path.isfile(SCRIPT):
             return subprocess.CompletedProcess([], 0, "", "")  # the stub: no writer yet
         return subprocess.run([sys.executable, SCRIPT, "--branch", branch, "--tip", tip or self.start, "--writes", payload],
-                              cwd=self.clone, env=env or self.env, capture_output=True, text=True, timeout=120)
+                              cwd=cwd or self.clone, env=env or self.env, capture_output=True, text=True, timeout=120)
 
     def assertWrote(self, done, parent=None):
         said = done.stdout + done.stderr
@@ -229,6 +229,14 @@ class Writes(StoreCase):
         self.assertWrote(self.store([write("set", "items/item-0003", item(3))]))
         self.assertEqual(state(), before, "the writer touched the checkout")
 
+    def test_a_write_from_a_linked_worktree_lands_and_leaves_it_clean(self):
+        linked = os.path.join(self.base, "linked")
+        self.git(self.clone, "worktree", "add", "-q", "--detach", linked)
+        head = self.git(linked, "rev-parse", "HEAD")
+        self.assertWrote(self.store([write("set", "items/item-0003", item(3))], cwd=linked))
+        self.assertEqual(self.git(linked, "status", "--porcelain"), "", "the writer left the worktree dirty")
+        self.assertEqual(self.git(linked, "rev-parse", "HEAD"), head, "the writer moved the worktree's HEAD")
+
 
 class EmptyStore(StoreCase):
     def seed(self):
@@ -263,6 +271,33 @@ class Refusals(StoreCase):
         self.assertEqual(self.doc("items/item-0002")["dismissed"], WHEN)
         self.assertEqual(self.doc("asks/ask-1")["dismissed"], WHEN)
         self.assertEqual(self.doc("asks/ask-1")["reply"], "Soon.")
+        first = self.tip()
+        bare = item(2, title="Replaced")
+        self.assertWrote(self.store([write("set", "items/item-0002", bare)], tip=first), parent=first)
+        self.assertEqual(self.doc("items/item-0002"), dict(bare, dismissed=WHEN), "a set did not keep the stored dismissed")
+
+    def test_no_session_deletes_an_ask(self):
+        self.assertWrote(self.store([write("update", "asks/ask-1", {"reply": "Soon."})]))  # allowed: a reply is added
+        replied = self.tip()
+        self.assertRefused(self.store([write("delete", "asks/ask-1")], tip=replied), "", at=replied)
+
+    def test_no_session_replaces_an_ask(self):
+        self.assertRefused(self.store([write("set", "asks/ask-1", {"id": "ask-1", "at": WHEN, "text": "Replaced"})]), "")
+
+    def test_an_update_of_a_missing_doc_refuses(self):
+        self.assertRefused(self.store([write("update", "asks/ask-9", {"reply": "Soon."})]), "missing")
+
+    def test_a_badly_shaped_write_refuses(self):
+        ask = {"id": "ask-2", "at": WHEN, "text": "x"}
+        for name, writes in (
+                ("no write", []),
+                ("unknown op", [write("put", "asks/ask-2", ask)]),
+                ("unknown collection", [write("set", "nope/ask-2", ask)]),
+                ("doc_id with a space", [write("set", "asks/ask 2", ask)]),
+                ("data not an object", [write("set", "asks/ask-2", [])]),
+                ("empty old_str", [write("str_replace", "asks/ask-1", field="text", old_str="", new_str="x")])):
+            with self.subTest(name):
+                self.assertRefused(self.store(writes), "shape")
 
     def test_no_session_writes_an_answer(self):
         for writes in (write("set", "answers/item-0002", {"at": WHEN, "done": True}),
@@ -270,6 +305,8 @@ class Refusals(StoreCase):
                        write("str_replace", "answers/item-0001", field="at", old_str="2026", new_str="2027")):
             with self.subTest(op=writes["op"]):
                 self.assertRefused(self.store([writes]), "answers")
+        self.assertWrote(self.store([write("delete", "answers/item-0001")]))
+        self.assertIsNone(self.doc("answers/item-0001"), "the answer was not deleted")
 
     def test_private_data_refuses_and_is_not_printed(self):
         private = "jo.smith" + "@" + "mailhost.org"  # built here, so no file holds it
@@ -277,10 +314,12 @@ class Refusals(StoreCase):
         self.assertRefused(done, "private")
         self.assertNotIn(private, done.stdout + done.stderr)
 
-    def test_the_live_record_branch_is_refused(self):
-        live = self.tip(LIVE)
-        done = self.store([write("set", "items/item-0003", item(3))], branch=LIVE, tip=live)
-        self.assertRefused(done, "live-branch", at=live, branch=LIVE)
+    def test_the_live_record_branch_and_the_default_branch_are_refused(self):
+        for branch in (LIVE, "main"):
+            with self.subTest(branch=branch):
+                at = self.tip(branch)
+                done = self.store([write("set", "items/item-0003", item(3))], branch=branch, tip=at)
+                self.assertRefused(done, "live-branch", at=at, branch=branch)
 
     def test_a_record_branch_the_repo_renamed_is_refused(self):
         extras = os.path.relpath(layout._extras(self.clone), self.clone).replace(os.sep, "/")
