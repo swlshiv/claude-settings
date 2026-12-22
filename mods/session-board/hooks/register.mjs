@@ -50,9 +50,9 @@ let intercomData = null // the pane's one read of the store, as a promise: null 
 let intercomPending = false // that read held a message with a state that can still change
 let intercomPick = '' // the item the pane shows: 'draft', a message's store key, or '' for the first
 const intercomOpenRepos = new Set() // repo groups the pane shows: every group starts closed
-let intercomConfirm = null // the second press: { draft, ids, to, changed }, the list Send showed. A new object each time it asks
+let intercomConfirm = null // the second press: { draft, ids, to }, the list Send showed. A new object at each Send
 let intercomDropped = null // the draft Drop draft removed, as stored, for Put it back
-let intercomSaid = null // the last write press's answer: { rows, color }
+let intercomSaid = null // the last write press's answer: { rows, color, atSend }. atSend: it shows beside Send
 let intercomBusy = false // a write press is running: a second press is dropped
 let brakeOpen = false // the /brake pane is open: a new reading redraws it
 let brakeDraft = null // the line editor's draft, { lines, sel }: kept in memory until Save lines, Cancel or the session's end
@@ -329,9 +329,10 @@ export function register(on) {
   })
 
   // /intercom: one typed message for every other local session. A draft shows who gets it and the words; only /intercom
-  // confirm, typed in an attended session, writes the message (intercom:<msgId>, or intercomf:<msgId> when it has a filter). Nothing is sent from here: each session's own
-  // beat reads the message and prompts itself (deliverIntercom). The origin check and the attended flag do not prove that a
-  // person typed the command, as for /brake.
+  // confirm, typed in an attended session, or the pane's Send then Yes in an attended local session, writes the message
+  // (intercom:<msgId>, or intercomf:<msgId> when it has a filter). Nothing is sent from here: each session's own beat reads the
+  // message and prompts itself (deliverIntercom). The origin check and the attended flag do not prove that a person typed the
+  // command, as for /brake, and a press carries no origin.
   on('command.run', { command: 'intercom' }, async ($, e) => {
     intercomConfirm = null // a typed command ends the confirm step
     intercomSaid = null
@@ -691,8 +692,8 @@ function intercomForget() {
 }
 
 // Every write press: one at a time, and only in an attended local session. A refused press writes nothing, ends the confirm
-// step, and the redrawn pane says why.
-async function intercomPress($, work) {
+// step, and the redrawn pane says why. atSend: the press is Send or Yes, so an error shows beside Send.
+async function intercomPress($, work, atSend = false) {
   if (intercomBusy) return
   intercomBusy = true
   try {
@@ -702,7 +703,7 @@ async function intercomPress($, work) {
       // With a draft the redrawn card gives the reason. After a drop there is no card to give it.
       if (intercomDropped) intercomSaid = { rows: ['Nothing was written. This press needs an attended local session.'], color: 'warning' }
     } else await work()
-  } catch (err) { intercomSaid = { rows: ['Not done: ' + clean(err && err.message, 100)], color: 'error' } } finally { intercomBusy = false }
+  } catch (err) { intercomSaid = { rows: ['Not done: ' + clean(err && err.message, 100)], color: 'error', atSend } } finally { intercomBusy = false }
   redrawIntercom($)
 }
 
@@ -720,18 +721,22 @@ const pickPress = ($, drawn, terms) => intercomPress($, async () => {
 // A message can go to these: someone open, or, unfiltered and due later, whoever is open at the due time.
 const canSend = (draft, target, now) => !target.refuse && (target.to.length > 0 || (!draft.filter && draft.due > now))
 
-const confirmOf = (draft, target, changed) => ({ draft, ids: target.to.map(s => s.id), to: target.to, changed })
+// The answer to a Send or Yes that wrote nothing.
+const notSent = why => ({ rows: ['Nothing was sent. ' + why], color: 'warning', atSend: true })
 
 const sendPress = ($, drawn) => intercomPress($, async () => {
   const { id, draft } = await storedDraft($)
-  if (!draft || !sameDraft(draft, drawn)) return
+  if (!draft) return
+  if (!sameDraft(draft, drawn)) { intercomSaid = notSent('The draft changed, so check it again.'); return }
   const now = await $.clock.now()
   const target = await intercomTargets($, id, now, draft.filter)
+  if (!canSend(draft, target, now)) { intercomSaid = notSent('No session can get it now.'); return }
   intercomSaid = null
-  if (canSend(draft, target, now)) intercomConfirm = confirmOf(draft, target, '')
-})
+  intercomConfirm = { draft, ids: target.to.map(s => s.id), to: target.to }
+}, true)
 
-// Sends to the list Send showed. It asks again when the draft changed, a listed session closed, or, with no filter, one opened.
+// Sends to the list Send showed. It sends nothing and ends the confirm step when the draft changed, a listed session closed,
+// with no filter one opened, or nobody is left to get it. The list is not matched against the filter again.
 const yesPress = ($, shown) => intercomPress($, async () => {
   if (intercomConfirm !== shown) return
   intercomConfirm = null
@@ -742,20 +747,18 @@ const yesPress = ($, shown) => intercomPress($, async () => {
   const open = new Set(target.all.map(s => s.id))
   const why = !sameDraft(draft, shown.draft) ? 'The draft changed, so check it again.'
     : shown.ids.some(r => !open.has(r)) ? 'A session closed, so the list is new.'
-      : !draft.filter && target.all.some(s => !shown.ids.includes(s.id)) ? 'A session opened, so the list is new.' : ''
-  if (why) {
-    if (canSend(draft, target, now)) intercomConfirm = confirmOf(draft, target, 'Nothing was sent. ' + why)
-    else intercomSaid = { rows: ['Nothing was sent. ' + why], color: 'warning' }
-    return
-  }
+      : !draft.filter && target.all.some(s => !shown.ids.includes(s.id)) ? 'A session opened, so the list is new.'
+        : !shown.ids.length && (draft.filter || draft.due <= now) ? 'The due time passed, and no other session is open.' : ''
+  if (why) { intercomSaid = notSent(why); return }
   // A draft due now was dated when it was typed: it is due at this press, or each such send would be late.
   const { key, warn, failed } = await writeIntercom($, id, { ...draft, due: draft.due > now ? draft.due : now }, shown.ids, now)
   if (failed) { intercomSaid = { rows: failed.filter(Boolean), color: 'error' }; return }
   const n = shown.ids.length
-  intercomSaid = { rows: [`Intercom saved for ${n} session${n === 1 ? '' : 's'}.`, ...(warn ? [warn] : [])] }
+  const who = n ? `${n} session${n === 1 ? '' : 's'}` : 'the sessions open at the due time'
+  intercomSaid = { rows: [`Intercom saved for ${who}.`, ...(warn ? [warn] : [])] }
   intercomPick = key
   intercomOpenRepos.clear()
-})
+}, true)
 
 const dropPress = ($, drawn) => intercomPress($, async () => {
   const { key, raw, draft } = await storedDraft($)
@@ -813,7 +816,7 @@ async function intercomPaneTree($, Box, Text, Button) {
     return column({ gap: 'md' }, byRepo(sessions).map(([repo, list]) => {
       const open = intercomOpenRepos.has(repo)
       return column({},
-        box({ gap: 'sm' }, toggle(repo, `${clean(repo, 40)} (${list.length})`), open ? null : list.map(s => glyph(markFor(s)))),
+        box({ gap: 'sm', flexWrap: 'wrap' }, toggle(repo, `${clean(repo, 40)} (${list.length})`), open ? null : list.map(s => glyph(markFor(s)))),
         open ? column({ paddingLeft: 'md' }, list.map(row)) : null)
     }))
   }
@@ -828,7 +831,11 @@ async function intercomPaneTree($, Box, Text, Button) {
   // Who else gets it: a filtered list is closed; an unfiltered later message also reaches sessions open at its due time.
   const laterRow = to => (draft.filter ? LATER_FILTERED : draft.due > now ? `Sessions open at the due time will get it${to.length ? ' too' : ''}.` : null)
 
-  // The picks: state and activity, the count with Send, then one row per repo with its sessions.
+  // A session that cannot write draws no control that a press would refuse.
+  const mayWrite = attended === '1'
+
+  // The picks: state and activity, the count with Send, then one row per repo with its sessions. Without mayWrite the picks in
+  // force read as text, and only the repo headers are Buttons.
   const picks = () => {
     const parsed = draft.filter ? parseFilter(draft.filter) : noTerms
     const f = parsed.ok ? parsed : noTerms
@@ -859,7 +866,7 @@ async function intercomPaneTree($, Box, Text, Button) {
       const more = list.find(x => x > n)
       return [less ? set('less', '-', less, unit) : null, inForce, more ? set('more', '+', more, unit) : null]
     }
-    const who = column({ gap: 'sm' },
+    const who = !mayWrite ? column({}, filterRows(f, all).map(dim)) : column({ gap: 'sm' },
       field('State', choice('state:any', 'Any', !f.states.length, { states: [] }), choice('state:working', 'Working', f.states.includes('working'), { states: ['working'] }), choice('state:waiting', 'Waiting', f.states.includes('waiting'), { states: ['waiting'] })),
       field('Active', choice('any-time', 'Any time', !f.windows.length, { windows: [] }), windowRow()))
 
@@ -867,26 +874,27 @@ async function intercomPaneTree($, Box, Text, Button) {
     const count = refused.length
       ? refused.map((r, i) => (i ? dim(r) : text(r, { bold: true, color: 'warning' })))
       : draft.filter && !to.length
-        ? [text('No open session matches.', { bold: true, color: 'warning' }), dim('Change a pick, or clear them all.')]
+        ? [text('No open session matches.', { bold: true, color: 'warning' }), mayWrite ? dim('Change a pick, or clear them all.') : null]
         : [all.length ? bold(`${to.length} of ${all.length} open sessions get it.`) : text('No other session is open now.', { bold: true, color: 'warning' }),
           laterRow(to) ? dim(laterRow(to)) : null,
           target.noAct ? dim(`${target.noAct} left out: no activity time.`) : null,
           ...matchCounts(0, 0, target.missing).map(dim)]
-    const mayWrite = attended === '1'
+    const answer = intercomSaid?.atSend ? column({}, intercomSaid.rows.map(r => text(r, { bold: true, color: intercomSaid.color }))) : null
     const send = column({ gap: 'sm', ...round },
       column({}, count),
+      answer,
       mayWrite ? null : column({}, text(attended === '0' ? 'This session runs unattended, so it cannot send.' : 'Could not tell if anyone is at this session.', { bold: true, color: 'warning' }), dim('The draft stays. To send now, write the message in a session you have open.')),
-      box({ gap: 'xs', flexWrap: 'wrap' },
-        mayWrite && canSend(draft, target, now) ? Button({ key: 'send', label: 'Send', variant: 'primary', onPress: () => sendPress($, draft) }) : null,
+      mayWrite ? box({ gap: 'xs', flexWrap: 'wrap' },
+        canSend(draft, target, now) ? Button({ key: 'send', label: 'Send', variant: 'primary', onPress: () => sendPress($, draft) }) : null,
         draft.filter ? Button({ key: 'clear', label: 'Clear picks', onPress: write(noTerms) }) : null,
-        Button({ key: 'drop', label: 'Drop draft', onPress: () => dropPress($, draft) })))
+        Button({ key: 'drop', label: 'Drop draft', onPress: () => dropPress($, draft) })) : null)
 
     const low = r => r.toLowerCase()
     const id4 = s => s.id.slice(0, 4).toLowerCase()
     const sessionPick = s => {
       const k = id4(s)
       const skipped = f.skips.includes(k)
-      const lone = /^[0-9a-f]{4}$/.test(k) && all.filter(o => id4(o) === k).length === 1
+      const lone = mayWrite && /^[0-9a-f]{4}$/.test(k) && all.filter(o => id4(o) === k).length === 1
       return box({ gap: 'sm', alignItems: 'center' },
         box({ width: 13, flexShrink: 0 }, lone ? Button({ key: 'skip:' + s.id, label: (skipped ? 'Keep ' : 'Skip ') + s.id.slice(0, 4), onPress: write({ skips: skipped ? f.skips.filter(x => x !== k) : [...f.skips, k] }) }) : bold(s.id.slice(0, 4))),
         box({ flexGrow: 1, columnGap: 'sm', flexWrap: 'wrap' },
@@ -898,7 +906,7 @@ async function intercomPaneTree($, Box, Text, Button) {
     // A typed filter can name a repo with no open session: it keeps its row, so a press can remove it.
     const names = [...open.keys(), ...f.repos.filter(r => ![...open.keys()].some(k => low(k) === low(r)))].sort()
     const repos = column({ gap: 'sm' },
-      dim(f.repos.length ? 'Only the picked repos get it.' : 'Every repo gets it. Pick one or more to narrow it.'),
+      dim(f.repos.length ? 'Only the picked repos get it.' : mayWrite ? 'Every repo gets it. Pick one or more to narrow it.' : 'Every repo gets it.'),
       names.map(repo => {
         const list = open.get(repo) ?? []
         const get = list.filter(s => passes(s))
@@ -911,7 +919,7 @@ async function intercomPaneTree($, Box, Text, Button) {
           box({ gap: 'sm', alignItems: 'center', justifyContent: 'space-between' },
             rows.length ? toggle(repo, name) : dim(name),
             // A filter word holds no comma and no space, so such a repo cannot be picked.
-            /^[^,\s]+$/.test(repo) ? Button({ key: 'pick:' + repo, label: tick(picked, picked ? 'Picked' : 'Pick'), onPress: write({ repos: picked ? f.repos.filter(r => low(r) !== low(repo)) : [...f.repos, repo] }) }) : null),
+            mayWrite && /^[^,\s]+$/.test(repo) ? Button({ key: 'pick:' + repo, label: tick(picked, picked ? 'Picked' : 'Pick'), onPress: write({ repos: picked ? f.repos.filter(r => low(r) !== low(repo)) : [...f.repos, repo] }) }) : null),
           rows.length && intercomOpenRepos.has(repo)
             ? column({ gap: 'sm', paddingLeft: 'md' }, rows.map(sessionPick),
               clash ? dim('Two sessions share one id, so neither can be skipped alone.') : null,
@@ -926,15 +934,16 @@ async function intercomPaneTree($, Box, Text, Button) {
     const f = draft.filter ? parseFilter(draft.filter) : null
     const repoRows = byRepo(c.to).map(([repo, list]) => text(`${clean(repo, 40)} (${list.length})`))
     const pickRows = f && f.ok ? filterRows({ ...f, repos: [] }, target.all).map(r => text(r)) : []
+    // With nobody open, the question itself says who gets it.
     return column({ gap: 'md' },
-      column({}, bold(`Send to ${n} session${n === 1 ? '' : 's'}?`), c.changed ? text(c.changed, { color: 'warning' }) : null),
+      bold(n ? `Send to ${n} session${n === 1 ? '' : 's'}?` : 'Send to the sessions open at the due time?'),
       promptOf(),
-      column({}, dueRow(), laterRow(c.to) ? dim(laterRow(c.to)) : null),
+      column({}, dueRow(), n && laterRow(c.to) ? dim(laterRow(c.to)) : null),
       repoRows.length ? column({}, repoRows) : null,
       pickRows.length ? column({}, pickRows) : null,
       box({ gap: 'sm', flexWrap: 'wrap', ...round },
         Button({ key: 'back', label: 'Go back', onPress: () => { if (intercomConfirm === c) intercomConfirm = null; redraw() } }),
-        Button({ key: 'yes', label: `Yes, send to ${n}`, variant: 'primary', onPress: () => yesPress($, c) })))
+        Button({ key: 'yes', label: n ? `Yes, send to ${n}` : 'Yes, send it', variant: 'primary', onPress: () => yesPress($, c) })))
   }
 
   const draftCard = () => {
@@ -946,7 +955,7 @@ async function intercomPaneTree($, Box, Text, Button) {
       return min <= 9999 ? `in ${min}m ` : `in ${Math.round(min / 60)}h `
     }
     return column({ gap: 'md' },
-      column({}, views.length > 1 ? null : bold('Draft'), dim('Nothing goes out until you press Send, then Yes.')), // the picker already says Draft
+      column({}, views.length > 1 ? null : bold('Draft'), dim(mayWrite ? 'Nothing goes out until you press Send, then Yes.' : 'Nothing goes out from this session.')), // the picker already says Draft
       promptOf(),
       dueRow(),
       column({}, dim('To change the words or the time, type:'), text(`/intercom ${when()}${draft.action === 'wind down' ? 'wind down ' : ''}<text>`, { bold: true }),
@@ -994,8 +1003,11 @@ async function intercomPaneTree($, Box, Text, Button) {
   }
 
   const views = [...(draft ? [{ key: 'draft' }] : []), ...items]
-  if (!draft) intercomConfirm = null
-  const said = intercomSaid ? column({}, intercomSaid.rows.map(r => text(r, { bold: true, ...(intercomSaid.color ? { color: intercomSaid.color } : {}) }))) : null
+  if (!draft || !mayWrite) intercomConfirm = null
+  const shown = views.find(v => v.key === intercomPick) ?? views[0]
+  // An answer beside Send is drawn there while the draft card shows, and above the pane otherwise.
+  const atSend = intercomSaid?.atSend && shown?.key === 'draft' && !intercomConfirm
+  const said = intercomSaid && !atSend ? column({}, intercomSaid.rows.map(r => text(r, { bold: true, ...(intercomSaid.color ? { color: intercomSaid.color } : {}) }))) : null
   const gone = draft ? null : intercomDropped
   const dropped = gone ? column({ gap: 'sm' }, bold('Draft dropped.'), box({}, Button({ key: 'undo', label: 'Put it back', onPress: () => putBackPress($, gone) }))) : null
   if (!views.length) {
@@ -1009,13 +1021,12 @@ async function intercomPaneTree($, Box, Text, Button) {
         added('Who', text('to <filter>, words joined by commas:'), dim('working, waiting, repo:<name>, active:<N>m, active:<N>h, skip:<4 hex digits>')),
         added('Then', text('wind down, to add a safe stop')))))
   }
-  const shown = views.find(v => v.key === intercomPick) ?? views[0]
   const picker = views.length > 1
     ? box({ gap: 'xs', flexWrap: 'wrap' }, views.map(v => Button({
       key: 'view:' + v.key,
       ...(v.key === 'draft' ? { label: 'Draft' } : { children: label(v, v === shown) }),
       ...(v === shown ? { variant: 'primary' } : {}),
-      onPress: () => { intercomPick = v.key; intercomOpenRepos.clear(); intercomSaid = null; redraw() },
+      onPress: () => { intercomPick = v.key; intercomOpenRepos.clear(); intercomConfirm = null; intercomSaid = null; redraw() },
     })))
     : null
   return page(said, dropped, picker, shown.key !== 'draft' ? messageCard(shown) : intercomConfirm ? confirmCard(intercomConfirm) : draftCard())

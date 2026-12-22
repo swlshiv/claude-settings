@@ -149,7 +149,7 @@ const START = {
   filtered: { f: { repos: ['repo-b', 'repo-c'], states: ['waiting'], windows: [{ n: 1, unit: 'h' }], skips: [big[2].id] }, open: ['repo-b'] },
   nomatch: { f: { repos: ['repo-g'], states: ['working'], windows: [], skips: [] } },
   confirm: { f: { repos: ['repo-b', 'repo-c'], states: ['waiting'], windows: [], skips: [big[2].id] }, view: 'confirm' },
-  changed: { f: { repos: ['repo-b', 'repo-c'], states: ['waiting'], windows: [], skips: [big[2].id] }, view: 'confirm', changed: true, gone: 'eeee' },
+  changed: { f: { repos: ['repo-b', 'repo-c'], states: ['waiting'], windows: [], skips: [big[2].id] }, changed: true, gone: 'eeee' },
   sent: { f: { repos: ['repo-b', 'repo-c'], states: ['waiting'], windows: [], skips: [big[2].id] }, view: 'sent', dueNow: true },
   unattended: { away: true },
 }
@@ -198,6 +198,7 @@ const bold = (s, o) => Text(s, { bold: true, ...o })
 function change(edit) {
   const f = structuredClone(D.f); edit(f)
   D.f = f
+  D.changed = false
 }
 const flip = (list, v) => { const i = list.indexOf(v); if (i < 0) list.push(v); else list.splice(i, 1) }
 
@@ -223,6 +224,7 @@ function whoBlock() {
     const steps = windowSteps(w[0].unit), less = steps.filter(n => n < w[0].n).pop(), more = steps.find(n => n > w[0].n)
     within = [less ? set('less', '-', [{ n: less, unit: w[0].unit }]) : null, bold(`\u2713 Within ${w[0].n}${w[0].unit}`), more ? set('more', '+', [{ n: more, unit: w[0].unit }]) : null]
   }
+  if (D.away) return col({ id: 'who' }, filterRows(f).map(r => { r.style.color = tk('subtle'); return r }))
   return col({ gap: 'sm', id: 'who', lab: 'New: state and activity' },
     field('State', state('Any', !f.states.length, []), state('Working', f.states.includes('working'), ['working']), state('Waiting', f.states.includes('waiting'), ['waiting'])),
     field('Active', set('any-time', 'Any time', [], !w.length), ...within))
@@ -235,17 +237,18 @@ function sendBlock() {
   const clear = filtered ? Button({ key: 'clear', label: 'Clear picks', onPress: () => { D.f = none() } }) : null
   return col({ gap: 'sm', borderStyle: 'round', borderColor: 'suggestion', padding: 'md', id: 'send-block', lab: 'New: count and Send' },
     col({}, to.length ? bold(`${to.length} of ${ALL.length} open sessions get it.`) : bold('No open session matches.', { color: 'warning' }),
-      to.length ? dim(filtered ? LATER_FILTERED : 'Sessions open at the due time will get it too.') : dim('Change a pick, or clear them all.'),
+      to.length ? dim(filtered ? LATER_FILTERED : 'Sessions open at the due time will get it too.') : D.away ? null : dim('Change a pick, or clear them all.'),
       noAct ? dim(`${noAct} left out: no activity time.`) : null),
+    D.changed ? col({ id: 'not-sent' }, bold('Nothing was sent. A session closed, so the list is new.', { color: 'warning' })) : null,
     D.away ? col({ id: 'refused' }, bold('This session runs unattended, so it cannot send.', { color: 'warning' }), dim('The draft stays. To send now, write the message in a session you have open.')) : null,
-    Box({ gap: 'xs', flexWrap: 'wrap' }, to.length && !D.away ? Button({ key: 'send', id: 'send', label: 'Send', variant: 'primary', onPress: () => { D.view = 'confirm'; D.to = to; D.changed = false } }) : null, clear, drop))
+    D.away ? null : Box({ gap: 'xs', flexWrap: 'wrap' }, to.length ? Button({ key: 'send', id: 'send', label: 'Send', variant: 'primary', onPress: () => { D.view = 'confirm'; D.to = to; D.changed = false } }) : null, clear, drop))
 }
 
 function sessionRow(s) {
   const skipped = D.f.skips.includes(s.id), at = 'skip:' + s.id
   return col({ gap: 'xs' },
     Box({ gap: 'sm', alignItems: 'center' },
-      Box({ width: 13, flexShrink: 0 }, clashes(s) ? bold(s.id) : Button({ key: at, label: (skipped ? 'Keep ' : 'Skip ') + s.id, onPress: () => change(f => flip(f.skips, s.id)) })),
+      Box({ width: 13, flexShrink: 0 }, D.away || clashes(s) ? bold(s.id) : Button({ key: at, label: (skipped ? 'Keep ' : 'Skip ') + s.id, onPress: () => change(f => flip(f.skips, s.id)) })),
       Box({ flexGrow: 1, columnGap: 'sm', flexWrap: 'wrap' },
         Box({ width: 8, flexShrink: 0 }, skipped ? bold('skipped') : dim(s.state)),
         Box({ width: 14, flexShrink: 0 }, dim(act(s.m))),
@@ -254,7 +257,7 @@ function sessionRow(s) {
 function repoList() {
   const f = D.f
   return col({ gap: 'sm', id: 'repos', lab: 'New: pick and skip' },
-    f.repos.length ? dim('Only the picked repos get it.') : dim('Every repo gets it. Pick one or more to narrow it.'),
+    f.repos.length ? dim('Only the picked repos get it.') : dim(D.away ? 'Every repo gets it.' : 'Every repo gets it. Pick one or more to narrow it.'),
     REPOS.map(repo => {
       const all = ALL.filter(s => s.repo === repo), get = all.filter(s => passes(f, s)), skipped = all.filter(s => f.skips.includes(s.id) && passes(f, s, 'skip'))
       const picked = f.repos.includes(repo), off = f.repos.length > 0 && !picked, open = D.open.has(repo)
@@ -264,7 +267,7 @@ function repoList() {
       return col({ gap: 'xs' },
         Box({ gap: 'sm', alignItems: 'center', justifyContent: 'space-between' },
           shown.length ? Button({ key: 'repo:' + repo, plain: true, child: bold((open ? '\u25BE ' : '\u25B8 ') + name), onPress: () => flipOpen(repo) }) : dim(name),
-          Button({ key: 'pick:' + repo, label: tick(picked, picked ? 'Picked' : 'Pick'), onPress: () => change(x => flip(x.repos, repo)) })),
+          D.away ? null : Button({ key: 'pick:' + repo, label: tick(picked, picked ? 'Picked' : 'Pick'), onPress: () => change(x => flip(x.repos, repo)) })),
         open && shown.length ? col({ gap: 'sm', paddingLeft: 'md' }, shown.map(sessionRow),
           shown.some(clashes) ? dim('Two sessions share one id, so neither can be skipped alone.') : null,
           all.length > shown.length ? dim(`${plural(all.length - shown.length, 'more does', 'more do')} not match.`) : null) : null)
@@ -279,7 +282,7 @@ const typedLine = () => {
 }
 function draftCard() {
   return col({ gap: 'md' },
-    col({}, bold('Draft'), dim('Nothing goes out until you press Send, then Yes.')),
+    col({}, bold('Draft'), dim(D.away ? 'Nothing goes out from this session.' : 'Nothing goes out until you press Send, then Yes.')),
     prompt('Each session gets this prompt at the due time:'),
     due(), typedLine(), whoBlock(), sendBlock(), repoList())
 }
@@ -292,8 +295,7 @@ function filterRows(f, noRepo) {
 function confirmCard() {
   const to = D.to
   return col({ gap: 'md' },
-    col({}, bold(`Send to ${plural(to.length, 'session', 'sessions')}?`),
-      D.changed ? Text('Nothing was sent. A session closed, so the list is new.', { color: 'warning' }) : null),
+    bold(`Send to ${plural(to.length, 'session', 'sessions')}?`),
     prompt('Each session gets this prompt at the due time:'),
     col({}, due(), dim(token(D.f) ? LATER_FILTERED : 'Sessions open at the due time will get it too.')),
     col({ id: 'to-repos' }, byRepo(to).map(([r, l]) => Text(`${r} (${l.length})`))),
@@ -315,7 +317,7 @@ function sentCard() {
     bold(`Sessions (${to.length})`),
     Box({ gap: 'xs', id: 'state-key', lab: today ? 'Today: not reached' : 'New: fresh state' }, mark(), Text(`${to.length} ${st.word}`, today ? { color: st.color, bold: true } : {})),
     byRepo(to).map(([r, l]) => { const open = D.open.has(r); return col({ gap: 'xs' },
-      Button({ key: 'repo:' + r, plain: true, child: bold(`${open ? '\u25BE' : '\u25B8'} ${r} (${l.length})`), onPress: () => flipOpen(r) }),
+      Box({ gap: 'sm', flexWrap: 'wrap', alignItems: 'center' }, Button({ key: 'repo:' + r, plain: true, child: bold(`${open ? '\u25BE' : '\u25B8'} ${r} (${l.length})`), onPress: () => flipOpen(r) }), open ? null : l.map(mark)),
       open ? col({ gap: 'xs', paddingLeft: 'md' }, l.map(s => Box({ gap: 'sm' }, mark(), Box({ width: 5, flexShrink: 0 }, bold(s.id)), Box({ width: 14, flexShrink: 0 }, dim(act(s.m))), Box({ width: 8, flexGrow: 1 }, Text(s.branch, { dimColor: true, wrap: 'truncate-end' }))))) : null) }),
     D.dueNow ? null : dim(token(D.f) ? LATER_FILTERED : `Sessions open at ${DRAFT.due} get it.`))
 }
