@@ -1358,7 +1358,8 @@ def _link_deps(dest: str, deps, profile: dict) -> None:
                 return
             raise OSError("%s exists and is not a link to %s" % (link, target))
         os.makedirs(os.path.dirname(link), exist_ok=True)
-        os.symlink(target, link)
+        from tree_export import link_dir
+        link_dir(target, link)
 
 
 def _drop_checkout(repo: str, dest: str) -> None:
