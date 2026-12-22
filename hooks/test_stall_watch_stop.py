@@ -7281,8 +7281,9 @@ def CI250_parked_bare_or_branch_ready_wait_merged_by_hand_asks_no_auto_fix():
     parked_unnumbered), so the one block must name CI_CREATED_PR and not the parked wait. Per form, scope: every PR open, the
     block names the parked wait. Subject: CI_PR merged by hand. Control: CI_CREATED_PR merged by hand, CI_PR open, so the
     parked wait's ask stays. Another repo: a `cd` into a folder no call showed a repo for, then a ready call that names a
-    branch, names a branch of that repo, not of CI_PR's: no PR is read and the ask stays. Scope: with no cd the branch ties
-    to CI_PR and its merge drops the ask"""
+    branch, names a branch of that repo, not of CI_PR's: no PR is read and the ask stays. The same holds with no `cd`, when
+    the ready call (bare, or naming the branch) runs in another folder than the one that opened CI_PR, and no call showed a
+    repo for it. Scope: with no cd, in the folder that opened CI_PR, the branch ties to CI_PR and its merge drops the ask"""
     problems = []
     for label, command, named in (("bare ready", "gh pr ready", THIS_BRANCH),
                                   ("branch ready", "gh pr ready %s" % OWN_HEAD, OWN_HEAD)):
@@ -7309,6 +7310,16 @@ def CI250_parked_bare_or_branch_ready_wait_merged_by_hand_asks_no_auto_fix():
         else:
             problems += expect(reads == [], f"{label}: the branch is of an unknown repo, the Stop read PR {reads!r}")
             problems += ["%s: " % label + p for p in watched_out_problems(out, OWN_HEAD)]
+    for label, command, named in (("branch ready from another folder", named_ready, OWN_HEAD),
+                                  ("bare ready from another folder", "gh pr ready", THIS_BRANCH)):
+        other = new_dir()  # no cd: the ready call's own cwd is a folder no call showed a repo for
+        switched = checked_out(OWN_HEAD) if named == THIS_BRANCH else []
+        records = desktop([dict(r, cwd=SCRATCH) for r in [prompt("merge when green")] + first]
+                          + [dict(r, cwd=other) for r in switched + [ready(command=command)] + cron_set(RET_A)[0]])
+        reads = []
+        out = stop_in_process(transcript(records), patch={"pr_state": state_reader({CI_PR: "merged"}, reads)}, remote=True)[1]
+        problems += expect(reads == [], f"{label}: the branch is of an unknown repo, the Stop read PR {reads!r}")
+        problems += ["%s: " % label + p for p in watched_out_problems(out, named)]
     return problems
 
 
