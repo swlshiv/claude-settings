@@ -42,7 +42,7 @@ Message first. It keeps today's order and the repo grouping that the owner asked
 
 ## Sizes
 
-`layout.py devices` gives no device list for this repo. The pages draw at stand-in widths: desktop dock wide 520 px, desktop dock narrow 340 px, phone 390 px, as the brake pane did. The build sizes in cells from `e.props.bodyColumns`.
+`layout.py devices` gives no device list for this repo. The pages draw at stand-in widths: desktop dock wide 520 px, desktop dock narrow 340 px, phone 390 px, as the brake pane did. The built pane reads no width: it uses fixed cells, percents and flex.
 
 ## What the build must do differently from the mockup
 

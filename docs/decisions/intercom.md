@@ -124,6 +124,7 @@ These picks come from the coordinator's design. The owner did not word them:
 
 - The per-call cost of each store read and write.
 - How often a session with the mod runs its beat.
+- Whether a prompt submitted with `asUser` starts a turn (debt `sb-command-turn-unknown`).
 
 ## When this record changes
 

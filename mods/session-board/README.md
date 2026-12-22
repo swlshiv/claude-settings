@@ -88,7 +88,7 @@ The python call runs with `-I` and with the config folder as its working directo
 - Whether the pane draws well in the desktop app. Only a terminal or the app can show it. Headless runs cannot.
 - Whether `$.process` works in the desktop app. The API says "CLI only". If it fails there, branch, readiness, and the `claude agents` seed are missing. The board then shows store entries alone, and no session is ready.
 - Whether the app and the terminal share one store. Same config folder should do it. Unmeasured; the brake's saved lines depend on it.
-- Whether a prompt sent from a command starts a turn in the desktop app (`/safe-stop`).
+- Whether a prompt sent from a command starts a turn in the desktop app (`/safe-stop`, and any `/intercom` message, which is submitted with `asUser`).
 - The time of the git call in the biggest repo. In the q_max clone, one run took 0.11 s with a warm cache. That is one run on one machine. The real per-turn cost is not measured.
 - Context percent reads 0 in a headless `-p` run.
 
