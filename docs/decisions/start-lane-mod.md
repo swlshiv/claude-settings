@@ -30,8 +30,9 @@ The app refuses a start on a turn the owner's own message did not open (the turn
 - 19:28 CST Dec 21, 2026: a later owner turn started a session, local_a17ffe6d ("RC probe 2"), with no refusal. The device that sent that message is not confirmed.
 - 19:29 CST Dec 21, 2026: the next owner turn was refused, with the same text. The owner reported (19:30 CST Dec 21, 2026) that this message was sent from their computer. So a computer-sent message was refused with the Remote Control text.
 - So the refusal is per turn, not a property of the session. The record holds two refusals and one start on these turns. The record does not say that only phone turns are refused.
+- Owner's report, 19:53 CST Dec 21, 2026, not measured by us: at 19:52 CST the owner asked the claude-settings Coordinator from their phone to start a test session, and the Coordinator did it. The Coordinator shows no parent session. So under Remote Control a session with no parent could start one, and the refused start was the lane, which had a parent. The tool used is not measured.
 
-Unmeasured: the Coordinator's `start_lane` call; a session the owner opened itself under Remote Control; a later woken turn after an owner message under Remote Control (not tried, so as not to work round the app's limit).
+Unmeasured: the tool the Coordinator used under Remote Control (19:52 CST Dec 21, 2026); a session the owner opened itself under Remote Control; a later woken turn after an owner message under Remote Control (not tried, so as not to work round the app's limit).
 
 The 18:09 CST Dec 6 probe's control came from another session at another time. The two probes are two data points for the mod route.
 
