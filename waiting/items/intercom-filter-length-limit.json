@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-22T15:35:14-06:00",
+  "context": "Goal: you can skip any sessions you want before a message goes out.\nProblem (goal): the saved draft holds 200 characters of filter, so the pane refuses at about the 19th skip in one repo.\nBased on (assumed): the limit is a constant in the session board mod, the intercom lane's read, which I did not rerun.\nDeparts from: main limits the filter to 200 characters \u2014 option a drops the limit.\nWaiting on: the pane controls; the intercom lane acts next.",
+  "home": "step intercom-pane-direction",
+  "id": "intercom-filter-length-limit",
+  "kind": "decision",
+  "n": 1272,
+  "options": [
+    {
+      "gain": "You can skip as many sessions as you like.",
+      "how": "The draft's filter takes any length.",
+      "id": "drop",
+      "key": "a",
+      "label": "Drop the limit",
+      "lose": "A draft can grow with no bound."
+    },
+    {
+      "gain": "A bound stays, and it is one you picked.",
+      "how": "You write the number in the note box.",
+      "id": "raise",
+      "key": "b",
+      "label": "Raise it to your number",
+      "lose": "A long enough skip list is still refused."
+    },
+    {
+      "gain": "Nothing changes.",
+      "how": "The pane refuses past about the 19th skip.",
+      "id": "keep",
+      "key": "c",
+      "label": "Keep 200 characters",
+      "lose": "Keeping 5 of 35 sessions is not possible."
+    }
+  ],
+  "owner": "local_2dd321a2-61c1-4df7-993c-e4e4aaa37549",
+  "port": false,
+  "rank": 93,
+  "rankWhy": "The intercom lane waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Intercom skip limit",
+  "shown": [
+    {
+      "id": "drop",
+      "key": "a",
+      "label": "Drop the limit"
+    },
+    {
+      "id": "raise",
+      "key": "b",
+      "label": "Raise it to your number"
+    },
+    {
+      "id": "keep",
+      "key": "c",
+      "label": "Keep 200 characters"
+    }
+  ],
+  "status": "open",
+  "title": "What length limit should the intercom draft's filter have?",
+  "why": "The lane's lean: the limit blocks the use you built the pane for."
+}
