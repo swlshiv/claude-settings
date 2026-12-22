@@ -3353,7 +3353,7 @@ await test('brake pane status: the line A line keeps every line under it in forc
 //   hooks/lib.mjs intercomPreview(draft, names, offsetMin): the rows /intercom <text> prints. Rows of 60 characters or fewer.
 //   The prompt a session gets is the typed text alone, submitted as { text, asUser: true }: no sender line and no time line,
 //     late or not. A wind-down message adds the /safe-stop text in the same prompt.
-//     The message is the typed text alone, with no tag or wrapper (owner ruling, decision intercom).
+//     The message is the typed text alone, with no tag or wrapper (decision intercom).
 //   hooks/lib.mjs intercomState(msg, ack, now): 'queued', 'refused', 'waiting' (not yet due) or 'not reached' (due, no final ack).
 //   Store keys, in hooks/register.mjs:
 //     intercom-draft:<senderId>  { v, at, due, action, text }        /intercom <text> writes it; confirm or cancel deletes it.
@@ -3756,7 +3756,7 @@ await test('intercom preview: says the list is the sessions open now; a due time
   assert.ok(none > 0 && alone[none - 1] === '', `no session listed, but no blank line, then Sessions open at the due time will get it.: ${JSON.stringify(alone)}`)
 })
 
-// The message is the typed text alone, with no tag or wrapper (owner ruling, decision intercom).
+// The message is the typed text alone, with no tag or wrapper (decision intercom).
 await test('intercom preview: shows the prompt as the bare text and Due now. for a message due now, and has /intercom confirm on its own line', async () => {
   const h = await icHost()
   const r = await icCmd(h, 'wifi cuts off soon')
@@ -3939,7 +3939,7 @@ await test('intercom confirm: a draft alone sends nothing, not even at its due t
   same(icSent(h), [], 'prompts sent from a draft that was never confirmed')
 })
 
-// The message is the typed text alone, with no tag or wrapper (owner ruling, decision intercom).
+// The message is the typed text alone, with no tag or wrapper (decision intercom).
 await test('intercom delivery: a recipient due now gets one prompt, the typed text alone as the person\'s own words, and its ack is queued', async () => {
   const { s, r, store } = await icSeed()
   await tickBeat(r)
@@ -4011,7 +4011,7 @@ await test('intercom delivery: the listed recipient gets one prompt; a session o
   same([icSent(s).length, icSent(late).length], [0, 0], 'prompts to the sender, and to a session opened after the due time')
 })
 
-// The message is the typed text alone, with no tag or wrapper (owner ruling, decision intercom).
+// The message is the typed text alone, with no tag or wrapper (decision intercom).
 await test('intercom delivery: a send past its due time, the same day or another, is the typed text alone, with no late or due words', async () => {
   for (const [name, past] of [['within one beat', 10_000], ['two minutes late', 120_000], ['a day late', 86_400_000]]) {
     const { r } = await icSeed()
@@ -4021,7 +4021,7 @@ await test('intercom delivery: a send past its due time, the same day or another
   }
 })
 
-// The message is the typed text alone, with no tag or wrapper (owner ruling, decision intercom).
+// The message is the typed text alone, with no tag or wrapper (decision intercom).
 await test('intercom wind down: the recipient gets one prompt, the bare message then the safe-stop text, as the person\'s own words, and no second prompt', async () => {
   const { r, store } = await icSeed({ action: 'wind down', text: 'wifi cuts off' })
   await tickBeat(r)
@@ -4383,7 +4383,7 @@ await test('intercom sweep: a day-old message goes at the board read only when e
   const r = await icHost({ sid: OTHER, repoRoot: '/home/u/repo-b', store })
   await tickBeat(r)
   same(icSent(r).length, 1, 'prompts to the listed session at its next beat')
-  same(icSent(r)[0], 'late', 'the prompt is the bare text (The message is the typed text alone, with no tag or wrapper (owner ruling, decision intercom).)')
+  same(icSent(r)[0], 'late', 'the prompt is not the typed text alone')
 })
 
 // ---- /intercom filters: the recipients across a /clear and a resume, the record version, the skip id, the preview and list wording.
@@ -4637,7 +4637,7 @@ await test('intercom text: a very long text reaches the recipient whole, or cut 
 
 // ---- the /intercom pane (docs/design/intercom-pane-notes.md, direction Message first; mockup intercom-pane-a.html). The cases
 // read the words, colours and Buttons the pane draws, and name no Button key. The prompt box holds the bare text, not the
-// mockup's "Message from" line (owner ruling, decision intercom).
+// mockup's "Message from" line (decision intercom).
 const IC_PANE = 'session-board-intercom'
 const icTree = (h, bodyColumns = 80, surface = 'terminal') => chain(h, 'ui.render', { surface, component: 'Pane', requestId: IC_PANE, bodyColumns }, async () => null)
 const drawn = async (h, why) => { const t = await icTree(h); assert.ok(t, `${why}: the intercom pane is not drawn`); return t }
