@@ -31,6 +31,9 @@ Every refusal reaches the owner in chat (decision `guard-remedy-not-to-owner`). 
 owner line from owner_line(): the check, what is wrong, and a cite of that decision. The steps to fix it live in
 that record, never in the reason.
 
+Each refusing Stop appends one guard.log `block` line per check (log_blocks). The cost lines of the single checks
+below leave that line out.
+
 On the same landed turns it also blocks (one block, all reasons joined) when a Done item lacks
 BUILT, RECORDED, or OTHER or a PR or commit ref (`reports-done-format`), or when the reply holds
 an id with no short gloss (a record id, `#N` or a session ref; `speak-cite-id-plus-gloss`), or when a clock time says UTC or GMT
@@ -393,10 +396,45 @@ def owner_line(check, wrong):
 CORRECTION_TAIL = "Post only the missing or corrected lines. Do not resend the reply."
 
 
-def emit_stop(payload, missing_report=False):
+def check_id(reason):
+    """The fixed guard.log rule id of the check that wrote `reason`, read from its check name, the text before the
+    first colon: the `rule x` it cites, else the name without "guard", as a slug ("Page-path guard" is page-path).
+    None for the past-ruling refusal and the triage hold, which write their own `deny` line."""
+    if reason.startswith(MODEL_LINE_REASON.split("%s")[0]):  # this reason opens with no check name
+        return "agent-model-cap"
+    head = reason.split(":", 1)[0]
+    if head.startswith("Based-on guard"):  # it cites the question-form rule, which is another check's id
+        return "based-on"
+    if head in (RELAY_RULE_REASON.split(":", 1)[0], HOLD_REASON.split(":", 1)[0]):
+        return None
+    cited = re.search(r"\brule ([a-z0-9-]+)", head)
+    if cited:
+        return cited.group(1)
+    return re.sub(r" guard\b.*| \(.*", "", head).lower().replace(" ", "-")
+
+
+def log_blocks(reasons, session):
+    """One guard.log `block` line for each check among the refusal `reasons`, so claimed false alarms can be counted
+    against refusals. `block` is no deny and no ask, so a bare owner `override` never binds to it. Cost: one appended
+    line per refusing check, no process and no other file. A log that cannot be written changes nothing."""
+    if not reasons:  # another hook's block through emit_stop keeps the session its own lines carry
+        return
+    try:
+        _hooks_on_path()
+        import guard_core
+        guard_core.set_log_session(session)
+        for rule in dict.fromkeys(check_id(reason) for reason in reasons if reason):
+            if rule:
+                guard_core.record("Stop", "block", rule, "")
+    except Exception as exc:
+        print("refusal log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+
+
+def emit_stop(payload, missing_report=False, refused=(), session=None):
     """The one emitter of the Stop hook's output. A block ends with CORRECTION_TAIL unless the reply is missing its
     report, which asks for the report itself. A payload that is no block prints as it is. Every reply guard prints
-    through here, so none can forget the tail."""
+    through here, so none can forget the tail. `refused` holds the reasons a block joins, one per check, for the log
+    lines of session `session`."""
     if payload and payload.get("decision") == "block" and not missing_report:
         reason = str(payload.get("reason") or "")
         if CORRECTION_TAIL not in reason:
@@ -408,6 +446,8 @@ def emit_stop(payload, missing_report=False):
             payload = guard_core.with_judge_alert(payload)
         except Exception:  # no guard_core: the output prints as it is
             pass
+    if payload and payload.get("decision") == "block":
+        log_blocks(refused, session)
     if payload:
         print(json.dumps(payload))
 
@@ -5500,12 +5540,13 @@ def _stop_hook():
         except Exception:
             pass
         if hold and not reasons:
-            emit_stop({"decision": "block", "reason": hold_reason(hold)})
+            emit_stop({"decision": "block", "reason": hold_reason(hold)})  # the hold logged its own line
             return
         if hold:
             reasons.insert(0, hold_reason(hold))
         if reasons:
-            emit_stop({"decision": "block", "reason": " ".join(reasons) + " (rule reports-order-of-labels)"})
+            emit_stop({"decision": "block", "reason": " ".join(reasons) + " (rule reports-order-of-labels)"},
+                      refused=reasons, session=hook.get("session_id"))
         return
     # A marker left by a rewrite that never ran must not reach a later turn: only the Stop
     # straight after a missing-report block may consume one.
@@ -5519,11 +5560,11 @@ def _stop_hook():
     # The refusals file is read for them before pending_refusals settles it.
     route = refusal_route_flags(hook)
 
-    def finish(payload, missing_report=False):
+    def finish(payload, missing_report=False, refused=()):
         if route:
             payload = dict(payload or {})
             payload["systemMessage"] = " ".join(filter(None, [payload.get("systemMessage"), *route]))
-        emit_stop(payload, missing_report)
+        emit_stop(payload, missing_report, refused, hook.get("session_id"))
 
     # The hand-off cite reads the refusals file before pending_refusals settles it away.
     reply = last_reply(hook)  # one read of the reply for the hand-off cite, the refusals and the report checks
@@ -5554,9 +5595,10 @@ def _stop_hook():
     # Every Stop, landed or not, settles the refusals file; the reason joins whichever block follows.
     pending = pending_refusals(hook, reply)
     refusal = refusal_reason(pending, hold)  # the triage hold joins the refusals
+    tool_refusal = refusal_reason(pending)  # the refused-tools check alone, for its log line: the hold logs its own
 
     def stop_for_refusal():
-        finish({"decision": "block", "reason": refusal} if refusal else None)
+        finish({"decision": "block", "reason": refusal} if refusal else None, refused=[tool_refusal])
 
     if not path or not os.path.exists(path):
         return stop_for_refusal()
@@ -5704,11 +5746,12 @@ def _stop_hook():
             pick.append(refusal)
             pick.append(page_form)
             pick = [r for r in pick if r]
+            checks = [tool_refusal if r == refusal else r for r in pick]
             if pick:
                 reason = " ".join(pick) + " (rule reports-order-of-labels)"
                 if notification:
                     write_notification_marker(hook)
-                finish({"decision": "block", "reason": reason})
+                finish({"decision": "block", "reason": reason}, refused=checks)
             else:
                 finish({"systemMessage": note} if note else None)
         except Exception:
@@ -5800,7 +5843,8 @@ def _stop_hook():
             write_marker(hook, last_human_idx, NAMES_MARKER)
         if notification:
             write_notification_marker(hook)
-        finish({"decision": "block", "reason": reason}, missing_report=not shape_ok)
+        finish({"decision": "block", "reason": reason}, missing_report=not shape_ok,
+               refused=[tool_refusal if r == refusal else r for r in reasons])
     else:
         finish({"systemMessage": note} if note else None)
 
