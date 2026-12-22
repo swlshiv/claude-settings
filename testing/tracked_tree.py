@@ -15,6 +15,7 @@ A root with no .git (an exported copy, from bin/red-run) lists by the manifest i
     tracked_tree.copy_tracked(tree, "lint", "hooks")        # tree/lint/..., tree/hooks/...
     tracked_tree.copy_folder("hooks", scratch, skip=("git_reads.py",))   # flat into scratch
     self.addCleanup(tracked_tree.rm_tree, tree)             # remove it, read-only git objects included
+    tracked_tree.copy_closure(tree, ["bin/verdict"], ["hooks"])     # the tool and each module it imports, at any depth
 """
 import functools
 import os
@@ -25,6 +26,7 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import pin_files  # noqa: E402  the one import walk (hooks/pin_files.py, import_closure)
 import tree_export  # noqa: E402  names the manifest an export writes (hooks/tree_export.py, MANIFEST)
 
 
@@ -102,6 +104,22 @@ def copy_tracked(dest_root, *folders, root=REPO):
     copied = []
     for folder in folders:
         copied += [folder + "/" + rel for rel in copy_folder(folder, os.path.join(dest_root, folder), root)]
+    return copied
+
+
+def copy_closure(dest_root, entries, folders=("hooks", "lint"), data=(), root=REPO):
+    """Copy the tools `entries` and each repo module they import, at any depth, into dest_root at the same relative paths, with modes.
+    `folders` are the folders the tool puts on its sys.path: a name that resolves under one is a repo module (hooks/pin_files.py, the one
+    import walk). `data` names files that no import reaches (a JSON the tool reads, a workflow): the one list a fixture still types, and
+    it holds no module. A tool that loads a module by path with no literal name (a computed path) is read by no walk: name that module in
+    `entries` or `data`. An absent entry or data file raises, so a copy never runs short. Returns the copied repo-relative paths, sorted."""
+    copied = sorted(pin_files.import_closure(root, entries, folders) | set(data))
+    for rel in copied:
+        source = os.path.join(root, *rel.split("/"))
+        target = os.path.join(dest_root, *rel.split("/"))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(source, target)
+        shutil.copymode(source, target)
     return copied
 
 
