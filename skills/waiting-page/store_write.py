@@ -13,7 +13,8 @@ The commit's parent is the branch tip. It holds each doc at waiting/<collection>
 view.py reads that commit. No working tree, index, HEAD or local branch moves; one remote-tracking ref is fetched.
 A refusal exits 1, prints `refused: <code>` and leaves the branch. Codes: live-branch, shape, answers, dismissed, private,
 lease, tip, changed, missing, match, view, collision, push, and the rule name of hooks/question_form.py for a write its
-item_hit or park_id_hit refuses. The record branch is refused, with no flag to lift it.
+item_hit or park_id_hit refuses; `unknown` for a fetch that failed. The record branch and the default branch are
+refused under live-branch, with no flag to lift it.
 
 Cost per call: git processes for the lease read, one fetch, the doc reads, the commit and one push, plus one node start for
 the view. A push that loses to another writer repeats the fetch, the reads, the node start and the push, three pushes at
@@ -32,6 +33,7 @@ for folder in (HERE, os.path.join(ROOT, "hooks"), os.path.join(ROOT, "lint")):
     sys.path.insert(0, folder)
 import _nowindow  # noqa: E402
 import export_page  # noqa: E402  the one home of canonical, the private-data scan and the collections
+import git_reads  # noqa: E402  the one home of the default branch read
 import layout  # noqa: E402  the one home of the record branch's name
 import lease  # noqa: E402
 import mail  # noqa: E402  commit_tree: a commit from a temp index, no working tree
@@ -73,13 +75,18 @@ def must(top, code_name, args, stdin=None):
 
 
 def check_branch(top, branch):
-    """Refuse the record branch, by its default name and by the name the repo's extras file gives it."""
+    """Refuse the record branch, by its default name and by the name the repo's extras file gives it, and the default
+    branch, by origin's HEAD and by its usual names: main moves only by pull request."""
     try:
-        live = (layout.DEFAULT_RECORD_BRANCH, layout.record_branch(top))
+        record = (layout.DEFAULT_RECORD_BRANCH, layout.record_branch(top))
     except layout.LayoutError as err:
         raise Refused("live-branch", "unknown: the record branch name cannot be read: %s" % err)
-    if branch.casefold() in (name.casefold() for name in live):
-        raise Refused("live-branch", "%s is the record branch, which this writer does not write yet" % branch)
+    base, head = git_reads.read_default_base(top)
+    if base is None and head is None:
+        raise Refused("live-branch", "unknown: git could not read the default branch")
+    default = ["main", "master"] + [name.removeprefix("origin/") for name in (base, head) if name]
+    if branch.casefold() in (name.casefold() for name in (*record, *default)):
+        raise Refused("live-branch", "%s is the record branch or the default branch, which this writer does not write" % branch)
 
 
 def load_writes(path):
@@ -249,8 +256,8 @@ def write_store(top, branch, read_tip, writes):
     ref, tracking = "refs/heads/" + branch, "refs/remotes/origin/" + branch
     paths = sorted({doc_path(write) for write in writes})
     for _ in range(PUSHES):
-        must(top, "tip", ["fetch", "--quiet", "--no-tags", "origin", "+%s:%s" % (ref, tracking)])
-        tip = must(top, "tip", ["rev-parse", "--verify", tracking + "^{commit}"]).strip()
+        must(top, "unknown", ["fetch", "--quiet", "--no-tags", "origin", "+%s:%s" % (ref, tracking)])
+        tip = must(top, "unknown", ["rev-parse", "--verify", tracking + "^{commit}"]).strip()
         if run_git(top, ["merge-base", "--is-ancestor", read_tip, tip])[0] != 0:
             raise Refused("tip", "the store branch %s does not hold the commit %s" % (branch, read_tip))
         then, now = blobs(top, read_tip, paths), blobs(top, tip, paths)
