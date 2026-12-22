@@ -22145,14 +22145,14 @@ class ReviewArgs(ReviewEnv):
 
     def test_the_usage_text_no_longer_says_every_record_must_be_sonnet(self):
         """The module docstring's --review-record usage no longer says MODEL must be sonnet on every record. The first round takes its row's model, so
-        only the fix check is held to sonnet on every record (decision agent-model-cap, the round rows)."""
+        only the fix verifier is held to sonnet on every record (decision agent-model-cap, the round rows)."""
         text = " ".join((merge.__doc__ or "").split())
         self.assertNotIn("must be sonnet on every record", text, "the usage text still says MODEL must be sonnet on every record")
 
     def test_the_usage_text_names_the_fix_verifier_as_the_one_record_line_that_must_be_sonnet(self):
         text = " ".join((merge.__doc__ or "").split())
-        self.assertRegex(text, re.compile(r"fix check[^.;]*must be sonnet|must be sonnet[^.;]*fix check", re.IGNORECASE),
-                         "the usage text does not name the fix check as the one record line that must be sonnet")
+        self.assertRegex(text, re.compile(r"fix verifier[^.;]*must be sonnet|must be sonnet[^.;]*fix verifier", re.IGNORECASE),
+                         "the usage text does not name the fix verifier as the one record line that must be sonnet")
 
     def test_the_usage_text_says_round_one_takes_its_rows_model_or_unknown(self):
         sentences = re.split(r"(?<=\.)\s", " ".join((merge.__doc__ or "").split()))
