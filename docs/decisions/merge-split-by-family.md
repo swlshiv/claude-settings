@@ -48,7 +48,8 @@ Departs from: the rule in "What it means" that a family's tests move with it. Th
 - Built: the fourth family, in PR 5152 (the audit family move): the audit and status-label code, in `merge/merge_audit_prs.py`, loaded as `_ap`.
 - Built: the fifth family, in PR 5165 (the main-run family move): the main-run verdict readers, in `merge/merge_main_run.py`, loaded as `_mr`. The head-check group (`head_not_green`, `head_check_red` and the rest) stays in `merge/merge.py`: its callers are there.
 - Built: the sixth family, in PR 5184 (the queue family move): the enqueue, the clash read, the take-out and the queue hint, in `merge/merge_queue.py`, loaded as `_q`. `combine_hint` and the ready list stay in `merge.py`, because the lane lint family calls `combine_hint`.
-- Built in PR 5204, not yet on main: the seventh family, the ready pass (58 names), in `merge/merge_ready_pass.py`, loaded as `_rp`. Its tests stay in their files, as the lost-work family's did.
+- Built: the seventh family, the ready pass (58 names), in PR 5204 (the ready pass family move), merged as commit e521e7f26e0: `merge/merge_ready_pass.py`, loaded as `_rp`. Its tests stay in their files, as the lost-work family's did.
+- Built in PR 5258, not yet on main: the eighth family, the review log parser (18 names: 10 functions, 8 constants), in `merge/merge_review_log.py`, loaded as `_rl`. Its tests move to `merge/test_merge_review_log.py`.
 - The owner asked for the split. The flat layout is the lane's pick, not an owner ruling.
 - Next: the rest of `merge/merge.py` and `merge/test_merge.py`, one PR per family.
 

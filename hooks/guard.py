@@ -506,15 +506,10 @@ Other tools, in `judge` order:
                        `model` or no `source_url`; a value that is not text, or is empty or only whitespace once
                        stripped, counts as missing. A call that is no lane start passes. The deny reason names both
                        fields. Runs after lane-repo-tag. An override lifts it. (agent-model-cap)
-  lane-title-slug      deny. A `create_session` call that is a lane start (as for lane-effort-pin) whose `title` does
-                       not open, after leading blanks, with LANE_TITLE_OPENING (shared_names), cut from the
-                       form LANE_TITLE_FORM the deny reason prints: `Lane <branch slug>:`. A missing, empty or
-                       non-text title is refused. A call that is no lane start passes. Runs after lane-start-settings.
-                       An override lifts it. (agent-model-cap)
   lane start, one pass
                        A `create_session` call that is a lane start, from a session, is judged by every lane-start rule
                        at once, in this order: lane-one-topic, brief-ids-in-roster, agent-model-floor,
-                       lane-effort-pin, lane-repo-tag, lane-start-settings, lane-title-slug, then lane-step-dup
+                       lane-effort-pin, lane-repo-tag, lane-start-settings, then lane-step-dup
                        part one (`lane_start_hits`). The open-pull-request part of lane-step-dup stays a rule of its own.
                        It is refused once, under the first broken rule's name. With two or more broken, the reason
                        opens with `N lane-start rules broken:` and lists each as `<rule>: <remedy>`, each remedy

@@ -1,0 +1,1 @@
+- auto-mode-desktop-archive-drift: decision `auto-mode-owner-acts` names only the remote archive tool. On origin/main, `permissions.allow` in settings.json holds `mcp__claude-code-remote__archive_session` and not `mcp__ccd_session_mgmt__archive_session`. The PreToolUse matcher holds the desktop tool, so the decision omits a guarded tool. Seen: 2026-12-21 x1

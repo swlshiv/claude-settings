@@ -114,7 +114,13 @@ OUT_MANY = ("sources searched: 9/9\n"
 MERGE_CMD = "bin/item-search --prior-work merge queue"
 MERGE_OUT = "sources searched: 9/9\nnone (total: 0)\nsources searched: 9/9\n0 hits in docs/decisions for merge queue\n"
 BRIEF_MERGE = "Round 1 of 3. Merge the queue.\nPrior work: #3300 (open) | branch merge-queue-fix"
-NOT_FINISHED = "search not finished: run bin/item-search --prior-work prune stale yourself"
+# The words the guard searches: brief_key_words of the brief less its Prior work lines (lint/search_claims.py), not the words of
+# the session's own --prior-work run, which are `prune stale`.
+WORDS = "prune stale feed"
+WORDS_MERGE = "merge queue"
+NOT_FINISHED = "search not finished: run bin/item-search --prior-work %s yourself" % WORDS
+BRIEF_NO_LINE = "Round 1 of 3. Prune the stale feed."
+BRIEF_NO_WORK_WORDS = "Do it. Is it. 1 2 3."
 # Characters that Python's splitlines and the guard's text reads take as line breaks.
 # copy-of: lint/test_check_comment_narration.py: the same eight characters as its NON_BREAKS; \r is added below
 FORGE_SEPARATORS = ("\u2028", "\u2029", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85") + ("\r",)
@@ -330,18 +336,35 @@ class Case:
         with open(self.count, encoding="utf-8") as handle:
             return [json.loads(line) for line in handle if line.strip()]
 
-    def start(self, payload, pre="", **env):
-        """Start a guard child on `payload` in this case's repo, and return its handle. Its stdin, stdout and stderr are files."""
-        self.serial += 1
-        base = os.path.join(self.folder, "child-%d" % self.serial)
-        with open(base + ".in", "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(payload))
+    def child_env(self, **env):
+        """The environment of a guard child: the test's own, less every variable the guard reads."""
         # The guard reads no timeout variable: its search budget is the limits file's row, so a stray variable is stripped.
         child_env = {k: v for k, v in os.environ.items()
                      if not k.startswith(("GUARD_", "MUTATE_ONLY")) and k not in (TAG, AGENT, "CLAUDE_PRIOR_HITS_TIMEOUT")}
         child_env["CLAUDE_GUARD_ROOT_PID"] = str(os.getpid())
         child_env["CLAUDE_PRIOR_HITS_TOOL"] = self.tool
         child_env.update(env)
+        return child_env
+
+    def inject(self, payload):
+        """Call guard_inject.inject(payload) in a child, with no refusal rule before it, and return the input it left in
+        guard_core.CALL_REWRITE (a dict), or None when it left none. The child's stderr is kept in the failure text."""
+        code = ("import json, sys\nsys.path.insert(0, %r)\nimport guard_core, guard_inject\n"
+                "guard_inject.inject(json.load(sys.stdin))\nprint(json.dumps(list(guard_core.CALL_REWRITE)))" % os.path.abspath(HERE))
+        done = subprocess.run([sys.executable, "-c", code], input=json.dumps(payload), capture_output=True, text=True,
+                              env=self.child_env(), cwd=self.repo, timeout=120)
+        if done.returncode != 0:
+            raise AssertionError("inject child exited %d: %s" % (done.returncode, done.stderr[-300:]))
+        rewrites = json.loads(done.stdout.strip().splitlines()[-1])
+        return rewrites[0] if rewrites else None
+
+    def start(self, payload, pre="", **env):
+        """Start a guard child on `payload` in this case's repo, and return its handle. Its stdin, stdout and stderr are files."""
+        self.serial += 1
+        base = os.path.join(self.folder, "child-%d" % self.serial)
+        with open(base + ".in", "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload))
+        child_env = self.child_env(**env)
         driver = DRIVER % (os.path.abspath(HERE), pre, os.path.abspath(GUARD))
         with open(base + ".in", encoding="utf-8") as stdin, open(base + ".out", "w", encoding="utf-8") as out, \
                 open(base + ".err", "w", encoding="utf-8") as err:
@@ -433,8 +456,8 @@ def block_names_the_run_words_and_ends_with_the_stop_sentence():
         if not isinstance(hook.get("updatedInput"), dict):
             return ["no updatedInput: the guard did not rewrite the spawn's prompt"]
         lines = block_lines(hook["updatedInput"].get("prompt", ""))
-        problems = expect(len(lines) > 3 and lines[2] == "words searched: prune stale",
-                          "third block line is not 'words searched: prune stale': %r" % lines[2:3])
+        problems = expect(len(lines) > 3 and lines[2] == "words searched: " + WORDS,
+                          "third block line is not 'words searched: %s': %r" % (WORDS, lines[2:3]))
         problems += expect(len(lines) > 3 and lines[3] == "sources searched: 9/9",
                            "fourth block line is not 'sources searched: 9/9': %r" % lines[3:4])
         return problems + expect(bool(lines) and lines[-1] == STOP,
@@ -461,8 +484,9 @@ def block_quotes_its_lines_as_data_right_after_the_marker():
 
 
 @case
-def search_runs_the_backing_run_words_and_no_brief_word():
-    """I3. The guard's search is the backing run's words, `prune stale`, and no word that only the brief holds"""
+def search_runs_the_brief_words_less_its_prior_work_lines():
+    """I3. The guard's search is the brief's key words less its Prior work lines, `prune stale feed`: not the session run's
+    words (`prune stale`), and no word of the Prior work line (`prior`, `work`, `open`)"""
     with Case() as c:
         c.stub(RUN_OUT)
         c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF))
@@ -473,8 +497,8 @@ def search_runs_the_backing_run_words_and_no_brief_word():
         if "--prior-work" not in argv:
             return ["the search has no --prior-work flag: %r" % (argv,)]
         words = argv[argv.index("--prior-work") + 1:]
-        return expect(words == ["prune", "stale"],
-                      "the search words are %r, want the backing run's ['prune', 'stale']" % (words,))
+        return expect(words == WORDS.split(),
+                      "the search words are %r, want the brief's %r" % (words, WORDS.split()))
 
 
 @case
@@ -530,7 +554,9 @@ def zero_hits_says_no_hits_for_these_words():
         if not isinstance(hook.get("updatedInput"), dict):
             return ["no updatedInput: the guard did not rewrite the spawn's prompt"]
         block = block_of(hook["updatedInput"].get("prompt", ""))
-        problems = expect("no hits for these words" in block, "zero-hit block lacks 'no hits for these words': %r" % block[:300])
+        problems = expect("words searched: " + WORDS in block.splitlines(),
+                          "zero-hit block does not print the brief's words: %r" % block[:300])
+        problems += expect("no hits for these words" in block, "zero-hit block lacks 'no hits for these words': %r" % block[:300])
         for banned in ("nothing exists", "none found"):
             problems += expect(banned not in block.lower(),
                                "zero-hit block says %r, which claims more than a search shows" % banned)
@@ -608,7 +634,7 @@ def many_hits_are_all_shown():
 @case
 def failed_run_says_search_not_finished_and_the_spawn_passes():
     """I10. A search that exits with an error: the block says `search not finished: run bin/item-search --prior-work
-    prune stale yourself`, and the spawn is not denied"""
+    prune stale feed yourself`, and the spawn is not denied"""
     with Case() as c:
         c.stub("", code=1)
         out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF))
@@ -617,7 +643,7 @@ def failed_run_says_search_not_finished_and_the_spawn_passes():
         if not isinstance(hook.get("updatedInput"), dict):
             return problems + ["no updatedInput: the guard did not write the search-not-finished line"]
         block = block_lines(hook["updatedInput"].get("prompt", ""))
-        return problems + expect("search not finished: run bin/item-search --prior-work prune stale yourself" in block,
+        return problems + expect(NOT_FINISHED in block,
                                  "block has no 'search not finished' line: %r" % block[:8])
 
 
@@ -642,11 +668,12 @@ def timed_out_search_says_search_not_finished_and_the_spawn_passes():
 
 @case
 def same_words_run_the_search_once_across_two_spawns():
-    """I12. Two spawns backed by the same run at once: the search starts once, and both spawns get the block"""
+    """I12. Two spawns with the same brief words at once, each backed by a run of its own (two tool_use ids): the search starts
+    once, and both spawns get the block"""
     with Case() as c:
         c.stub(RUN_OUT, hold=True)
         first = c.transcript([BACKING], "first.jsonl")
-        second = c.transcript([BACKING], "second.jsonl")
+        second = c.transcript([run_pair("toolu_run2", RUN_CMD, RUN_OUT)], "second.jsonl")
         a = c.start(spawn(first, c.repo, BRIEF))
         if not wait_for(lambda: len(c.starts()) >= 1, HOLD_CAP, [a]):
             c.collect(a)
@@ -686,8 +713,8 @@ def different_words_are_not_serialised():
         if not both:
             return ["the second spawn with other words waited for the first search: the searches are serialised"]
         argvs = sorted(json.dumps(argv) for argv in c.starts())
-        return expect(argvs == sorted([json.dumps(["--prior-work", "prune", "stale"]),
-                                       json.dumps(["--prior-work", "merge", "queue"])]),
+        return expect(argvs == sorted([json.dumps(["--prior-work", *WORDS.split()]),
+                                       json.dumps(["--prior-work", *WORDS_MERGE.split()])]),
                       "the two searches ran with argv %r" % c.starts())
 
 
@@ -869,9 +896,9 @@ def block_backs_no_later_line():
 
 
 @case
-def new_backing_run_searches_again():
-    """I14b. A new backing run with the same words searches again: the cache is keyed by the run's tool_use id, not by the
-    words, so the second spawn starts a second search and gets the block from it"""
+def new_backing_run_with_the_same_words_reads_the_saved_result():
+    """I14b. A new backing run, same brief words: the cache is keyed by the brief's words, not by the run's tool_use id, so
+    the second spawn starts no search and gets the block from the saved result"""
     with Case() as c:
         c.stub(RUN_OUT)
         c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF))
@@ -879,8 +906,8 @@ def new_backing_run_searches_again():
             return ["the first spawn started %d searches, want 1" % len(c.starts())]
         later = c.transcript([run_pair("toolu_run2", RUN_CMD, RUN_OUT)], "later.jsonl")
         out, _ = c.run(spawn(later, c.repo, BRIEF))
-        problems = expect(len(c.starts()) == 2,
-                          "a new backing run with the same words started %d searches in all, want 2" % len(c.starts()))
+        problems = expect(len(c.starts()) == 1,
+                          "a new backing run with the same brief words started %d searches in all, want 1" % len(c.starts()))
         return problems + expect(block_of(hook_of(out).get("updatedInput", {}).get("prompt", "")).startswith(MARK),
                                  "the new backing run's spawn got no block")
 
@@ -1111,6 +1138,89 @@ def search_overrun_kills_the_child_the_search_started():
             if running(grand):
                 os.kill(grand, signal.SIGKILL)   # the stub's child is never left behind by a failed run
         return problems
+
+
+@case
+def spawn_with_no_run_gets_the_block_from_the_brief_words():
+    """I31. inject on a spawn whose transcript holds no --prior-work run, with no Prior work line and then with one: the
+    block's `words searched` are the brief's key words less its Prior work lines, the stub starts with those words, and a
+    repeat of the same words starts no second process"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        missing = os.path.join(c.folder, "no-such-session.jsonl")
+        problems = []
+        for brief, words in ((BRIEF_NO_LINE, WORDS), (BRIEF_MERGE, WORDS_MERGE)):
+            before = len(c.starts())
+            rewrite = c.inject(spawn(missing, c.repo, brief))
+            lines = block_lines(rewrite.get("prompt", "")) if rewrite else []
+            problems += expect(rewrite is not None, "inject left no rewrite for %r: a spawn with no run got no block" % brief[:40])
+            problems += expect(len(lines) > 2 and lines[2] == "words searched: " + words,
+                               "block line 3 is %r, want 'words searched: %s'" % (lines[2:3], words))
+            argvs = c.starts()[before:]
+            problems += expect(argvs == [["--prior-work", *words.split()]],
+                               "the stub started with %r, want the brief's words %r" % (argvs, words.split()))
+        before = len(c.starts())
+        c.inject(spawn(missing, c.repo, BRIEF_NO_LINE))
+        return problems + expect(len(c.starts()) == before, "a repeat of the same words started %d more processes"
+                                 % (len(c.starts()) - before))
+
+
+@case
+def unreadable_transcript_spawn_gets_the_block_through_the_hook():
+    """I32. The whole hook on a spawn whose Prior work line stands because its transcript cannot be read: it is not denied,
+    and its prompt gets the block with the brief's words"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        out, _ = c.run(spawn(os.path.join(c.folder, "no-such-session.jsonl"), c.repo, BRIEF))
+        hook = hook_of(out)
+        problems = expect(not denied(hook), "the spawn is denied: %r" % str(hook.get("permissionDecisionReason", ""))[:160])
+        lines = block_lines(hook.get("updatedInput", {}).get("prompt", ""))
+        return problems + expect(len(lines) > 2 and lines[2] == "words searched: " + WORDS,
+                                 "block line 3 is %r, want 'words searched: %s'" % (lines[2:3], WORDS))
+
+
+@case
+def brief_with_no_work_words_gets_no_block():
+    """I33. A brief whose words are all stop words, numbers or short: no block and no search. The control is a brief with
+    work words, which gets the block, so the stub and the path work"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        missing = os.path.join(c.folder, "no-such-session.jsonl")
+        control = c.inject(spawn(missing, c.repo, BRIEF_NO_LINE))
+        problems = expect(control is not None, "control: a brief with work words got no block")
+        before = len(c.starts())
+        rewrite = c.inject(spawn(missing, c.repo, BRIEF_NO_WORK_WORDS))
+        return problems + expect(rewrite is None, "a brief with no work words got a block: %r" % str(rewrite)[-200:]) \
+            + expect(len(c.starts()) == before, "a brief with no work words started a search")
+
+
+@case
+def exempt_and_blind_spawns_get_no_block_with_no_run():
+    """I34. inject on a reviewer (exempt) and on a blind builder, each with work words and no run: no block, no search.
+    The control is the same words in a builder spawn, which gets the block"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        missing = os.path.join(c.folder, "no-such-session.jsonl")
+        control = c.inject(spawn(missing, c.repo, BRIEF_NO_LINE))
+        problems = expect(control is not None, "control: the builder spawn got no block")
+        before = len(c.starts())
+        exempt = c.inject(spawn(missing, c.repo, BRIEF_NO_LINE, role="reviewer"))
+        blind = c.inject(spawn(missing, c.repo, "Blind: fresh read with no prior context.\n" + BRIEF_NO_LINE))
+        return problems + expect(exempt is None, "the exempt reviewer got a block") \
+            + expect(blind is None, "the blind builder got a block") \
+            + expect(len(c.starts()) == before, "an exempt or blind spawn started a search")
+
+
+@case
+def failed_search_with_no_run_says_search_not_finished():
+    """I35. inject on a spawn with no run, its search failing: the block says `search not finished` with the brief's words"""
+    with Case() as c:
+        c.stub("", code=1)
+        rewrite = c.inject(spawn(os.path.join(c.folder, "no-such-session.jsonl"), c.repo, BRIEF_NO_LINE))
+        if rewrite is None:
+            return ["inject left no rewrite: a failed search added no 'search not finished' block"]
+        return expect(NOT_FINISHED in block_lines(rewrite.get("prompt", "")),
+                      "block has no %r line: %r" % (NOT_FINISHED, block_lines(rewrite.get("prompt", ""))[:8]))
 
 
 if __name__ == "__main__":

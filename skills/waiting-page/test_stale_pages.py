@@ -5154,14 +5154,17 @@ class SessionLine(unittest.TestCase):
         older = write_text(os.path.join(self.tmp.name, "older.html"), "<!doctype html>\n<title>Queue, older</title>\n")
         self.other_blob = git(self.main, "hash-object", older).stdout.strip()  # a blob that is not main's
 
-    def root(self, name="root", extras=True):
-        """A repo for the session line. Its extras file names a waiting page unless `extras` is False."""
+    def root(self, name="root", extras=True, record_branch=None):
+        """A repo for the session line. Its extras file names a waiting page unless `extras` is False. `record_branch` sets the
+        extras file's "record-branch" key (any value, so a case can write one that is no branch name)."""
         root = os.path.join(self.tmp.name, name)
         os.makedirs(root)
         git(root, "init", "-q")
         if extras:
-            write_text(os.path.join(root, ".claude", "layout-extras.json"),
-                       json.dumps({"kinds": {}, "waiting-page": URL % "sspage"}))
+            keys = {"kinds": {}, "waiting-page": URL % "sspage"}
+            if record_branch is not None:
+                keys["record-branch"] = record_branch
+            write_text(os.path.join(root, ".claude", "layout-extras.json"), json.dumps(keys))
         return root
 
     def record_root(self, name="record", origin_head=False):
@@ -5186,13 +5189,13 @@ class SessionLine(unittest.TestCase):
         moved = git(root, "commit-tree", tree, "-p", "refs/remotes/origin/main", "-m", "moved").stdout.strip()
         git(root, "update-ref", "refs/remotes/origin/main", moved)
 
-    def roadmap(self, root, record):
-        """origin/roadmap of `root` is a commit that holds the record file with the text `record`, or no record file when None."""
+    def roadmap(self, root, record, branch="roadmap"):
+        """origin/<branch> of `root` is a commit that holds the record file with the text `record`, or no record file when None."""
         if record is not None:
             write_text(os.path.join(root, self.RECORD), record)
         git(root, "add", "-A")
         git(root, "commit", "-q", "--allow-empty", "-m", "roadmap")
-        git(root, "update-ref", "refs/remotes/origin/roadmap", "HEAD")
+        git(root, "update-ref", "refs/remotes/origin/" + branch, "HEAD")
 
     def local_stamp(self, root, sha):
         """Write `sha` as the local stamp in the common git dir of `root`, where an allowed publish puts it."""
@@ -5596,6 +5599,53 @@ class SessionLine(unittest.TestCase):
                    json.dumps({"kinds": {}, "waiting-page": URL % "sspage"}))
         self.roadmap(root, self.record(self.other_blob))
         self.assert_one_behind_line(self.turn(root, "turn-a"))
+
+    def watched_names(self, root, base):
+        """The git-dir file names the turn at `base` recorded in its check file as watched under `root`'s git dir."""
+        with open(base + ".pagecheck", encoding="utf-8") as f:
+            return [entry[1] for entry in json.load(f) if isinstance(entry, list) and entry[0] == os.path.join(root, ".git")]
+
+    def test_4_stale_pages_keeps_no_record_ref_constant(self):  # decision copied-lists-fail: the branch is derived, never a copy
+        self.assertFalse(hasattr(load_stale_pages(), "RECORD_REF"), "stale_pages.py still holds a RECORD_REF constant")
+
+    def test_4_the_stamp_is_read_from_the_branch_the_record_branch_key_names(self):  # glossary-ok: the page-built stamp of stale_pages.py
+        root = self.root(record_branch="plans")
+        self.roadmap(root, self.record(self.other_blob))  # origin/roadmap holds another blob: the wrong branch reads as other_blob
+        self.roadmap(root, self.record(self.main_blob), branch="plans")
+        self.assertEqual(load_stale_pages().read_record_stamp(root), self.main_blob, "the stamp was not read from origin/plans")  # glossary-ok: the page-built stamp of stale_pages.py
+
+    def test_4_an_unreadable_record_branch_key_reads_as_no_stamp(self):  # glossary-ok: the page-built stamp of stale_pages.py
+        root = self.root(record_branch="a..b")  # not a branch name
+        self.roadmap(root, self.record(self.main_blob))  # a valid stamp on origin/roadmap must not be read as a fallback
+        self.assertIsNone(load_stale_pages().read_record_stamp(root), "an unreadable key still read a stamp")  # glossary-ok: the page-built stamp of stale_pages.py
+
+    def test_4_the_stamp_reads_as_none_when_ruled_store_cannot_be_imported(self):  # glossary-ok: the page-built stamp of stale_pages.py
+        root = self.root()
+        self.roadmap(root, self.record(self.main_blob))
+        with mock.patch.dict(sys.modules, {"ruled_store": None}):  # None in sys.modules makes the import raise ImportError
+            self.assertIsNone(load_stale_pages().read_record_stamp(root), "a stamp was read with no ruled_store")  # glossary-ok: the page-built stamp of stale_pages.py
+
+    def test_4_the_turn_watches_the_ref_file_of_the_record_branch_the_key_names(self):
+        root = self.root(record_branch="plans")
+        mod = load_stale_pages()
+        base = os.path.join(self.tmp.name, "sess", "turn-w")
+        with mock.patch.object(mod, "checkout_of", return_value=self.main):
+            mod.turn_line(root, URL % "sspage", base)
+        names = self.watched_names(root, base)
+        self.assertIn("refs/remotes/origin/main", names, "scope: the turn did not record the git dir's watched files")
+        self.assertIn("refs/remotes/origin/plans", names, "the turn does not watch the ref file of the record branch")
+        self.assertNotIn("refs/remotes/origin/roadmap", names, "the turn still watches origin/roadmap")
+
+    def test_4_the_turn_without_ruled_store_drops_the_record_ref_and_prints_freshness_unknown(self):
+        root = self.root()
+        mod = load_stale_pages()
+        base = os.path.join(self.tmp.name, "sess", "turn-x")
+        with mock.patch.dict(sys.modules, {"ruled_store": None}), mock.patch.object(mod, "checkout_of", return_value=self.main):
+            line = mod.turn_line(root, URL % "sspage", base)
+        self.assertIn("freshness unknown", line, "the turn printed no freshness-unknown line: %r" % line)
+        names = self.watched_names(root, base)
+        self.assertIn("refs/remotes/origin/main", names, "scope: the turn did not record the git dir's watched files")
+        self.assertNotIn("refs/remotes/origin/roadmap", names, "the turn watches a record ref with no ruled_store to name it")
 
 
 class LintlessInstall(FolderCase):

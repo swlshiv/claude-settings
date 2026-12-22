@@ -1,11 +1,11 @@
-# The batch verdict does not test the queue wait or the run count
+# The batch verdict's queue-wait case waits to close this debt
 
-**What.** `batch_verdict` in `merge/combine_train.py` compares the separate lane lints with one lint of the batch head plus the clash rate times one rebuild. It reads no merge queue wait and counts no queue run. So its hint can call for a batch that merges no sooner, or that adds a run.
+**What.** `batch_verdict` in `merge/combine_train.py` now compares the queue's wait and queue runs (`queue_wait`), built in swlshiv/claude-settings#5254. The finding is fixed, and this record stays only until a change of its own deletes it. Closing it in that pull request ran every case of `merge/test_merge.py`, because its Retire line named the whole file.
 
-**Where.** `merge/combine_train.py` `batch_verdict` and `read_measures`.
+**Where.** `merge/combine_train.py` `queue_wait` and `batch_verdict`.
 
 **Decision.** `session-tiers` (the batch test, owner, 19:56 CST Dec 16, 2026).
 
-**Retire.** A case in `merge/test_merge.py` (red first): the verdict sends each pull request alone when the batch would not beat the queue's wait, or would add a queue run. Not built: the case is not written.
+**Retire.** `merge/test_merge.py::BatchVerdictQueueWait` passes; delete this record.
 
 Seen: 2026-12-19 x1

@@ -11,7 +11,7 @@ review record for its live head. Choices pinned here:
   so a history word in another clause does not hide a claim (a current PASS followed by ", superseding the stale FAIL").
 - The pull requests: each PR number on a claim line, as `#<n>`, `PR <n>`, a backticked `#<n>`, or a github pull URL,
   on the line. Each one is checked. A claim line with no PR is refused, and the reason asks for one.
-- The record: the newest comment whose first line is the review marker, read by merge/merge.py parse_review, that
+- The record: the newest comment whose first line is the review marker, read by merge/merge_review_log.py parse_review, that
   names the pull request (PR: #N) and the live head, and that merge/merge.py review_state calls done for that head.
   The newest record decides. The check takes merge's verdict, never a PASS word of its own. A newest record that does
   not parse is refused with wording that says so, never with the no-record wording. It names the CI line as the cause
@@ -49,7 +49,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "merge"))
 import test_report_guard as trg  # noqa: E402  the Stop runner, transcript records and run folder (one home)
-import merge as merge_mod  # noqa: E402  the review record's form and parser (one home, merge/merge.py)
+import merge as merge_mod  # noqa: E402  the review log's parser (one home, merge/merge_review_log.py)
 import ruled_store  # noqa: E402  the one reader of the ruling store and its ruling_path (lint/ruled_store.py)
 import report_guard as rg  # noqa: E402  the Stop hook's review check, run in this process for the budget cases (one home)
 import guard_merge  # noqa: E402  the merge tool's loader: the check's merge module is the one the budget cases patch

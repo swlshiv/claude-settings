@@ -546,27 +546,45 @@ class CitationTests(unittest.TestCase):
         self.assertIn("no test", self.problem(wrap2 + 'tgt("another case", "x")\n', "a wrapped case", exists_only=True),
                       "a call with another label registers no case of this name")
 
-    def test_self_recursive_wrapper_that_prefixes_its_label_finishes_and_names_the_label_once(self):
-        # A def that calls itself with its label prefixed passes the label on at each call. The walk must return, and the
-        # label the outer call registers, "p: x", is named once among the prefixes and resolves.
-        # Catches: _label_wrappers adding a prefix to a self-calling def on every pass of its loop, so the walk never
-        # returns and a Case trailer hangs the rule audit. The walk runs in a child process, so a hang fails this assert.
-        src = 'def rec(name, n):\n    add(name, "deny", n)\n    rec("p: " + name, n - 1)\nrec("x", 2)\n'
+    def _wrapper_walk(self, src, name, label):
+        """Run `_label_wrappers` and `citation_problem` on `src` in a child process, so a walk that never returns fails
+        an assert here. Returns (prefixes the walk names for def `name`, the problem for a cite of `label`)."""
         lint = os.path.dirname(os.path.abspath(__file__))
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as root:
             with open(os.path.join(root, "test_x.py"), "w", encoding="utf-8") as f:
                 f.write(src)
             child = ("import ast, sys; sys.path.insert(0, %r); import rule_audit\n"
-                     "print(list(rule_audit._label_wrappers(ast.parse(%r)).get('rec', ())).count('p: '))\n"
-                     "print(rule_audit.citation_problem('test_x.py::p: x', %r, exists_only=True))\n") % (lint, src, root)
+                     "print(rule_audit._label_wrappers(ast.parse(%r)).get(%r))\n"
+                     "print(rule_audit.citation_problem('test_x.py::%s', %r, exists_only=True))\n") % (lint, src, name, label, root)
             try:
                 done = subprocess.run([sys.executable, "-c", child], capture_output=True, text=True,
                                       encoding="utf-8", errors="replace", timeout=30)
             except subprocess.TimeoutExpired:
-                self.fail("the rule audit walk did not return within 30 s on a self-recursive wrapper that prefixes its label")
+                self.fail("the rule audit walk did not return within 30 s on a wrapper that prefixes its label in a loop")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(done.stdout.splitlines(), ["1", "None"],
-                         "the label 'p: x' is not named once, or does not resolve: %s" % done.stderr)
+        return done.stdout.splitlines()
+
+    def test_self_recursive_wrapper_that_prefixes_its_label_finishes_and_names_the_label_once(self):
+        # A def that calls itself with its label prefixed passes the label on at each call. The walk must return, and the
+        # label the outer call registers, "p: x", is named once among the prefixes and resolves.
+        # Catches: _label_wrappers adding a prefix to a self-calling def on every pass of its loop, so the walk never
+        # returns and a Case trailer hangs the rule audit. The walk runs in a child process, so a hang fails this assert.
+        # Catches: the walk counting a def's call to itself as a pass-on to another wrapper, so the prefixes grow to
+        # ('', 'p: ', 'p: p: ', ...) up to the pass cap and the exact tuple differs.
+        src = 'def rec(name, n):\n    add(name, "deny", n)\n    rec("p: " + name, n - 1)\nrec("x", 2)\n'
+        self.assertEqual(self._wrapper_walk(src, "rec", "p: x"), ["('', 'p: ')", "None"],
+                         "the prefixes of the self-recursive def are not exactly the bare label and one 'p: ', or 'p: x' does not resolve")
+
+    def test_two_def_cycle_that_prefixes_its_label_finishes_and_names_each_prefix_once(self):
+        # `f` calls `g` with "a: " + name and `g` calls `f` with "b: " + name: a cycle of two defs. The walk must return.
+        # Catches: the pass cap of _label_wrappers (`passes <= len(defs)`) removed, so the cycle grows its prefixes without
+        # end and the walk never returns; a Case trailer then hangs the rule audit.
+        src = ('def f(name):\n    g("a: " + name)\n    add(name, "deny", "x")\n'
+               'def g(name):\n    f("b: " + name)\n'
+               'f("x")\n')
+        self.assertEqual(self._wrapper_walk(src, "f", "b: a: x"),
+                         ["('', 'b: a: ', 'b: a: b: a: ')", "None"],
+                         "the cycle's prefixes for f are not exactly the bare label and two passes of 'b: a: ', or 'b: a: x' does not resolve")
 
     # A section file's helpers, as tests/guard/s15303-message-time-matches-clock.py writes them: each builds its label as a
     # "<prefix>: " + name concatenation, so a call registers the whole prefixed text, not the bare name.
@@ -4025,6 +4043,41 @@ class SectionDirTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, root, True)
         self.assertFalse(os.path.exists(os.path.join(root, "hooks", "test_guard.py")), "scope: the root has a runner")
         self.assertIsNone(rule_audit.section_dir(root), "section_dir named a folder for a root with no runner")
+
+
+class CaseLabelsTests(unittest.TestCase):
+    """case_labels(tree): (first line, literal pieces, last line of the label argument) of each guard case label that a registrar or a label wrapper call registers.
+    The glossary check reads the pieces for a "not" name. A slot (a name, a call) is no literal and is dropped."""
+
+    def labels(self, src):
+        fn = getattr(rule_audit, "case_labels", None)
+        self.assertIsNotNone(fn, "scope: rule_audit.case_labels is not built")
+        return sorted(fn(ast.parse(src)))
+
+    def test_a_literal_label_of_each_registrar_is_read(self):
+        src = 'add("one", f)\nsh("two", f)\ncheck("three", f)\nlb_add("four", f)\n'
+        self.assertEqual(self.labels(src), [(1, ["one"], 1), (2, ["two"], 2), (3, ["three"], 3), (4, ["four"], 4)])
+        # The last line is that of the label argument, not of the call
+        src = ('add(\n    "one "\n    "two",\n    f)\n'
+               'add("a " +\n    "b",\n    f)\n'
+               'add(f"c {x} "\n    f"d",\n    f)\n')
+        self.assertEqual(self.labels(src), [(1, ["one two"], 3), (5, ["a b"], 6), (8, ["c ", " d"], 9)])
+
+    def test_an_f_string_a_percent_template_and_a_concat_drop_their_slots(self):
+        src = 'add(f"a {x} b", f)\nadd("c %s d" % x, f)\nadd("e " + name, f)\n'
+        self.assertEqual(self.labels(src), [(1, ["a ", " b"], 1), (2, ["c ", " d"], 2), (3, ["e "], 3)])
+
+    def test_a_label_that_is_no_literal_or_template_gives_nothing(self):
+        src = 'add(name, f)\nadd(make(), f)\nadd()\nother("a literal", f)\nx = ["a literal"]\n'
+        self.assertEqual(self.labels(src), [])
+
+    def test_a_call_of_a_label_wrapper_is_read_and_the_wrapper_def_is_not(self):
+        src = 'def tgt(name):\n    add(name, f)\n\n\ntgt("a wrapped case")\ntgt(f"b {x}")\n'
+        self.assertEqual(self.labels(src), [(5, ["a wrapped case"], 5), (6, ["b "], 6)])
+
+    def test_a_registrar_call_inside_a_def_or_loop_is_read(self):
+        src = 'def build():\n    for x in y:\n        add("deep case", f)\n'
+        self.assertEqual(self.labels(src), [(3, ["deep case"], 3)])
 
 
 if __name__ == "__main__":
