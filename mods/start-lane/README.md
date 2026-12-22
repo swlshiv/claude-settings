@@ -17,7 +17,7 @@ Why: the app refuses `mcp__ccd_session__start_session` on a turn the owner's own
 
 ## Not covered
 
-- The machine load brake and the model floor read a start only at PreToolUse, where no matcher lists `start_session` or `start_lane`. The post-call start audit, the started session's model check, and the session board's usage brake and started-session count do read `start_lane`.
+- The model floor reads a start only at PreToolUse, where no matcher lists `start_session` or `start_lane`. The post-call start audit, the started session's model check, and the session board's usage brake, load brake and started-session count do read `start_lane`.
 - How the host passes a `{ deny }` result to the audit and the session board is unmeasured. See the record.
 - An app version may close the gap this tool uses. Then the start is refused again and the tool returns the refusal text as an error.
 
