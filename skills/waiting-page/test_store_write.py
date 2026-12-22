@@ -18,7 +18,8 @@ Capture: `bin/mail take --addr <repo/ address> <id> --store-branch <branch>`, ru
   answer writes answers/<re> (an item id, or park.<id>). An answer's time is the newest of `at` and messages[].at, compared
     as times. One that is not newer than the stored answer, or than the item's lastAnswer, writes no doc and is taken.
   ask creates asks/<the body's id> and never overwrites one. read changes only `dismissed` on an existing item or ask.
-  A capture refusal exits 1, prints `refused: <code>`, moves no branch and leaves the mail open. Codes: store-branch (the
+  A capture refusal exits 1, prints `refused: <code>`, moves no branch and leaves the mail open. Codes: address (the
+    address is not `repo/` plus mail.repo_slug of the checkout's top, so the mail is not this repo's), store-branch (the
     flag is missing), sender (not from page/), body (not JSON), and the writer's missing, private, lease, push, live-branch.
   Any other kind is taken as without the flag, and writes nothing to the store.
 
@@ -40,6 +41,7 @@ sys.path.insert(0, os.path.join(ROOT, "hooks"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 import export_page  # noqa: E402  the store's canonical text
 import layout  # noqa: E402  the one home of the record branch's name
+import mail  # noqa: E402  the one home of a checkout's repo slug
 import test_mail  # noqa: E402  the one home of the fixture mailbox (hooks/test_mail.py, Store)
 import view  # noqa: E402  the one home of the view's bytes
 
@@ -96,7 +98,7 @@ class StoreCase(unittest.TestCase):
 
     def setUp(self):
         self.base = os.path.join(RUN_FOLDER, self.id().rsplit(".", 1)[-1])
-        self.bare = os.path.join(self.base, "origin.git")
+        self.bare = os.path.join(self.base, "acme", "widgets.git")  # its origin url names PAGE_ADDR's repo
         self.clone = os.path.join(self.base, "clone")
         self.seeder = os.path.join(self.base, "seeder")
         os.makedirs(self.base)
@@ -120,7 +122,7 @@ class StoreCase(unittest.TestCase):
         self.put(self.seeder, "KEEP", "outside waiting\n")
         self.commit(self.seeder, "seed")
         self.git(self.seeder, "push", "-q", "origin", STORE, "%s:%s" % (STORE, LIVE))
-        self.git(self.base, "clone", "-q", self.bare, self.clone)
+        self.git(self.base, "clone", "-q", self.bare.replace(os.sep, "/"), self.clone)  # repo_slug splits on / only
         if self.holder:
             done = subprocess.run([sys.executable, LEASE, "take", "triage", "--holder", self.holder, "--repo-dir", self.clone],
                                   env=self.env, capture_output=True, text=True)
@@ -436,7 +438,7 @@ def answer(n, at=WHEN, **more):
 
 
 class MailSide(StoreCase):
-    """StoreCase plus a fixture mailbox whose page address this checkout takes mail from."""
+    """StoreCase plus a fixture mailbox whose page address is this checkout's repo."""
 
     def seed(self):
         docs = seed_docs()
@@ -447,18 +449,19 @@ class MailSide(StoreCase):
 
     def setUp(self):
         super().setUp()
+        self.assertEqual("repo/%s" % mail.repo_slug(self.clone), PAGE_ADDR, "setup: the checkout is not the page's repo")
         self.mailbox = test_mail.Store(self.base, "mailbox")
         self.env.update(MAILBOX_REPO=self.mailbox.url, MAILBOX_CACHE=os.path.join(self.base, "mail-cache.git"),
                         MAILBOX_HOLD_OFF="1")
 
-    def mail(self, mid, kind, body, re="-", sender="page/phone"):
+    def mail(self, mid, kind, body, re="-", sender="page/phone", addr=PAGE_ADDR):
         text = body if isinstance(body, str) else json.dumps(body)
-        self.mailbox.seed(PAGE_ADDR, mid, kind, sender, text, re_id=re)
+        self.mailbox.seed(addr, mid, kind, sender, text, re_id=re)
         return mid
 
-    def take(self, mid, branch=STORE, env=None):
+    def take(self, mid, branch=STORE, env=None, addr=PAGE_ADDR):
         flag = ["--store-branch", branch] if branch else []
-        return subprocess.run([sys.executable, MAIL_CLI,"take", "--addr", PAGE_ADDR, mid, *flag], cwd=self.clone,
+        return subprocess.run([sys.executable, MAIL_CLI,"take", "--addr", addr, mid, *flag], cwd=self.clone,
                               env=env or self.env, capture_output=True, text=True, timeout=120)
 
     def changed(self, since, ref=STORE):
@@ -466,9 +469,9 @@ class MailSide(StoreCase):
         names = self.git(self.bare, "diff", "--name-only", since, ref).splitlines()
         return sorted(name for name in names if name != "waiting/view.json")
 
-    def assertOpen(self, mid):
+    def assertOpen(self, mid, addr=PAGE_ADDR):
         self.assertEqual([path for path in self.mailbox.files() if path.endswith("/%s.md" % mid)],
-                         ["mail/%s/%s.md" % (PAGE_ADDR, mid)], "the mail did not stay open")
+                         ["mail/%s/%s.md" % (addr, mid)], "the mail did not stay open")
 
     def assertTaken(self, done, mid):
         self.assertEqual(done.returncode, 0, "the mail was not taken: " + done.stdout + done.stderr)
@@ -485,16 +488,16 @@ class MailSide(StoreCase):
         self.assertViewMatches(new)
         return new
 
-    def assertKept(self, mid, code="", branch=STORE):
+    def assertKept(self, mid, code="", branch=STORE, addr=PAGE_ADDR):
         """A refusal: its code is printed, no branch moves and the mail stays open. -> what was printed."""
         at, mail_at = self.tip(), self.mailbox.tip()
-        done = self.take(mid, branch=branch)
+        done = self.take(mid, branch=branch, addr=addr)
         said = done.stdout + done.stderr
         self.assertIn("refused: " + code, said, "no refusal with this code")
         self.assertEqual(done.returncode, 1, "a refusal does not exit 1: " + said)
         self.assertEqual(self.tip(), at, "a refused capture moved the store branch")
         self.assertEqual(self.mailbox.tip(), mail_at, "a refused capture moved the mail ref")
-        self.assertOpen(mid)
+        self.assertOpen(mid, addr)
         return said
 
 
@@ -623,6 +626,19 @@ class Capture(MailSide):
                                ("read", {"coll": "items", "id": "item-0001", "dismissed": WHEN, "at": WHEN}, "-")):
             with self.subTest(kind):
                 self.assertKept(self.mail("pc-" + kind, kind, body, re=re, sender="pc/box/acme-widgets"), "sender")
+
+    def test_capture_refuses_mail_for_another_repos_address(self):
+        for mid, addr, kind, body, re in (
+                ("other-repo", "repo/other-gadgets", "answer", answer(3, done=True), "item-0003"),
+                ("longer-name", PAGE_ADDR + "-two", "ask", {"id": "ask-2", "text": "x", "at": WHEN}, "-"),
+                ("not-repo", "pc/box/acme-widgets", "read",
+                 {"coll": "items", "id": "item-0001", "dismissed": WHEN, "at": WHEN}, "-")):
+            with self.subTest(addr):
+                self.assertKept(self.mail(mid, kind, body, re=re, addr=addr), "address", addr=addr)
+        # allowed: the same answer sent to this checkout's own address
+        since = self.tip()
+        self.assertCaptured(self.mail("own-repo", "answer", answer(2, done=True), re="item-0002"), "answers/item-0002",
+                            since)
 
     def test_capture_refuses_a_body_that_is_not_json(self):
         for kind in ("answer", "ask", "read"):
