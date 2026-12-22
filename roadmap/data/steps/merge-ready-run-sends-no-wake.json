@@ -1,0 +1,12 @@
+{
+ "id": "merge-ready-run-sends-no-wake",
+ "title": "The run that merge --ready starts wakes no session",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T04:27:24-06:00",
+ "why": "PR 5334 went ready about 01:40 CST Dec 22 through merge N --ready; its run passed and nothing woke the session, which set no check-in and sat until 04:25 CST (that lane's report, not checked by triage).",
+ "note": "Proposed guard: a wake watch, or a Stop check asking for a check-in, on the run the merge tool's ready mark starts. No lane.",
+ "source": "batch-runner-wording session local_9f91f9a3 message to triage, 04:27 CST Dec 22."
+}
