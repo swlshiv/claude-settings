@@ -21,8 +21,13 @@ answers. The bottom bar takes at most 40% of the screen (the page's own rule, `.
 
 1. **Key panel in the bar** (`#bar-panel`). It opens inside the bottom bar, above the Send row.
    - Gain: it answers where Send was pressed, and the page does not move. The field is in thumb reach. The named picks
-     sit under the field and stay above the iOS keyboard. It fits the 40% rule at every size drawn.
-   - Loss: while open, it covers about a third of a phone screen. Send receipts hide until it closes.
+     sit under the field and stay above the iOS keyboard in portrait. It fits the 40% rule at every size drawn.
+   - Loss: while open, it covers about a third of a phone screen. Send receipts and
+     the ask receipt hide until it closes, on every size. Their Undo needs the key too.
+   - Departs from: decision `page-ask-sheet-bar`, owner, 2026-12-19 13:56 CST. On a screen 500px high or less, the ask
+     receipt's first line stays whole and the newest send receipt still shows. With the panel open, neither shows.
+     There is no room for the panel, a receipt and the Send row in the bar at that height.
+   - Owner grant: yes.
    - Pick: yes.
 2. **Key box above the list** (`#box-above`). It is a card at the top of Questions.
    - Gain: the bar stays small. The words have more room.
@@ -37,13 +42,14 @@ Measured on the iPhone 18 Pro simulator, iOS 27.2, with real taps. The keyboard'
 | Where | Key panel in the bar | Key box above the list |
 |---|---|---|
 | Home-screen app, portrait | PASS: field ends at y 387; refusal, Save key and picks in view | not run |
-| Safari tab, portrait | PASS: field ends at y 389; all in view | field PASS (ends at y 292); named picks hidden |
-| Full-screen web view, on its side | field and Save key in view; the refusal clipped the "Device key" label | not run |
+| Safari tab, portrait | PASS: field, Save key and refusal in view (field ends at y 389); Safari's address pill covers the end of the picks line | field PASS (ends at y 292); named picks hidden |
+| Full-screen web view, on its side | field and Save key in view; the "Device key" label was clipped beside a refusal; the keyboard's toolbar covers part of the picks line | not run |
 | Safari tab, on its side | FAIL: only a strip of the field shows | not run |
 
 - The clipped label is fixed in this file: on its side, the label stays for a screen reader only while a refusal shows.
   The fix is measured in `shoot`, not on the simulator again.
-- Safari on its side leaves almost no page between its bars and the keyboard, so the box is likely no better there.
+- Safari on its side leaves almost no page between its bars and the keyboard, so the box is likely no better there. It was not run, so
+  this case favours neither placement.
 - Unchecked: a real phone, and any other iPhone size with its keyboard up.
 
 ## The parts both placements share
@@ -85,9 +91,14 @@ Measured on the iPhone 18 Pro simulator, iOS 27.2, with real taps. The keyboard'
 - The Status tab needs the key too: `GET /status` gives 401 without it.
 - No repo name is known before a key, so the header says "Questions".
 - The Worker's content policy must allow the page's Google Fonts, or the page falls back to system fonts.
-- Item 7 of the decision's hand acts says: open the URL, paste the key, Add to Home Screen. The home-screen app is
-  believed to keep its own storage (unchecked). Then the key must be pasted after Add to Home Screen, in the app.
-  The words "once on each device" hold only in that order.
+
+11. **Paste the key after Add to Home Screen**, in the home-screen app.
+    - Gain: the app has its key at first open. Loss: none seen.
+    - Why: the home-screen app is believed to keep its own storage, apart from Safari's (unchecked). A key pasted in
+      Safari first would then have to be pasted again, and "once on each device" would be false.
+    - Departs from: decision `page-moves-off-claude-artifacts`, his hand act 7: "open the URL, paste the key, Add to
+      Home Screen".
+    - Owner grant: yes. Pick: after.
 
 ## Open
 
@@ -95,4 +106,4 @@ Measured on the iPhone 18 Pro simulator, iOS 27.2, with real taps. The keyboard'
   place that holds the key.
 - The panel does not say where to get a key, because the plan does not fix that step's words.
 
-Owner grant: none of these changes a ruling. Item 1 or 2 is the owner's pick.
+Owner grant: yes on item 1 (with the choice between items 1 and 2) and on item 11.
