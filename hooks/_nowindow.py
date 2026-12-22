@@ -35,13 +35,15 @@ CREATE_NO_WINDOW = 0x08000000  # subprocess has no such name on a non-Windows ru
 # bin/verdict prints the line, bin/ci-job and merge/merge.py read it; none copies a word of it.
 HANG_SECONDS_DEFAULT = 600  # seconds of no output and no CPU before a CI or lane lint step is stopped; bin/ci-job gives it to each step that has no value of its own
 HANG_WORDS = "no output or CPU for"
+REPEAT_WORDS = "only repeated lines for"  # the stop on output that keeps arriving with no new line in it
 HANG_EXIT = 124  # the exit code of a step the hang stop ended
-HANG_LINE = re.compile(r"HANG .+ rc=%d %s \d+s, stopped \(\d+(?:\.\d+)?s\) log=" % (HANG_EXIT, re.escape(HANG_WORDS)))  # only verdict's own line: the fixed words after the step name
+HANG_LINE = re.compile(r"HANG .+ rc=%d (?:%s|%s) \d+s, stopped \(\d+(?:\.\d+)?s\) log=" % (HANG_EXIT, re.escape(HANG_WORDS), re.escape(REPEAT_WORDS)))  # only verdict's own line: the fixed words after the step name
 
 
-def hang_line(shown, rc, seconds, took, log):
-    """The one HANG line bin/verdict prints when it stops a step. HANG_LINE reads it; `rc` is HANG_EXIT, `took` is the run's time as text, such as 61.2s."""
-    return f"HANG {shown} rc={rc} {HANG_WORDS} {seconds}s, stopped ({took}) log={log}"
+def hang_line(shown, rc, seconds, took, log, words=HANG_WORDS):
+    """The one HANG line bin/verdict prints when it stops a step. HANG_LINE reads it; `rc` is HANG_EXIT, `took` is the run's time as text, such as 61.2s,
+    and `words` is HANG_WORDS or REPEAT_WORDS."""
+    return f"HANG {shown} rc={rc} {words} {seconds}s, stopped ({took}) log={log}"
 
 
 def load_verdict():
@@ -778,8 +780,8 @@ def hang_seconds_default():
 
 
 def run_until_hang(args, hang=None, cwd=None, env=None, stdin=None, stderr=None):
-    """Run `args` with no time limit, stopped only on a hang: no new stdout and no CPU in its tree for `hang` seconds (bin/verdict hang_wait, the
-    one home of the check). `hang` None reads hang_seconds_default; 0 is no stop. stdout is read back from a temp file; `stderr` is a file, None
+    """Run `args` with no time limit, stopped only on a hang: no new stdout and no CPU in its tree for `hang` seconds, or stdout lines that keep
+    arriving for `hang` seconds with none new (bin/verdict hang_wait, the one home of the check). `hang` None reads hang_seconds_default; 0 is no stop. stdout is read back from a temp file; `stderr` is a file, None
     (ours) or subprocess.STDOUT (into the same file, in order). -> (exit code, stdout text, True when the stop ended the run). A hang ends the tree
     with exit HANG_EXIT. A SIGTERM or SIGHUP sent to the caller ends the child's tree first and then reaches the caller."""
     hang = hang_seconds_default() if hang is None else hang

@@ -76,7 +76,7 @@ def main(args):
         except OSError:
             pass
     if stopped:
-        line = _nowindow.hang_line(os.path.basename(script), rc, hang, "%.1fs" % (time.time() - started), path)
+        line = _nowindow.hang_line(os.path.basename(script), rc, hang, "%.1fs" % (time.time() - started), path, *stopped[2:])
         print("\n" + "\n".join(verdict.tree_lines(stopped)))
         print("::error::" + line)
         print(line, flush=True)
