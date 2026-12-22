@@ -947,9 +947,10 @@ class HangStopRun(unittest.TestCase):
 READ_ROW = "hook-read-silence-seconds"  # the row of hooks/limits.json that holds the silence window of a read inside a hook
 
 # A stand-in for git. STAND_MODE is "silent" (idle, no output), "busy" (CPU, no output) or "printing" (idle, one line each 0.25 s).
-# Left alone it runs STAND_SECONDS, then answers STAND_OUT with exit STAND_EXIT. The shallow probe is answered at once.
+# Left alone it runs STAND_SECONDS, then answers STAND_OUT with exit STAND_EXIT. The shallow probe is answered
+# at once. STAND_MODE "enospc" fails as git does on a full disk, but only while its stdout is a file: on a pipe it answers.
 STAND_GIT = """
-import os, sys, time
+import os, stat, sys, time
 if "--is-shallow-repository" in sys.argv:
     print("false")
     sys.exit(0)
@@ -961,6 +962,9 @@ while time.monotonic() < end:
     time.sleep(0.25 if mode == "printing" else seconds)
     if mode == "printing":
         print(flush=True)
+if mode == "enospc" and stat.S_ISREG(os.fstat(1).st_mode):
+    sys.stderr.write("fatal: write failure on standard output: No space left on device\\n")
+    sys.exit(128)
 sys.stdout.write(os.environ.get("STAND_OUT", ""))
 sys.exit(int(os.environ.get("STAND_EXIT", "0")))
 """
@@ -985,7 +989,7 @@ class HookReadHang(unittest.TestCase):
 
     @contextlib.contextmanager
     def git_is(self, mode, seconds, code=0, out="", window=1):
-        """Each `git` start runs the stand-in, and READ_ROW holds `window` seconds."""
+        """Each `git` start runs the stand-in (mode "real": the real git), and READ_ROW holds `window` seconds. -> the list of git starts."""
         with open(self.limits.limits_path(), encoding="utf-8") as handle:
             data = json.load(handle)
         owners = next(r for r in data["rows"] if r.get("source_kind") == "owner-ruling")  # a valid row to remold
@@ -993,18 +997,20 @@ class HookReadHang(unittest.TestCase):
         patched = os.path.join(self.tmp, "limits.json")
         with open(patched, "w", encoding="utf-8") as handle:
             json.dump(data, handle)
-        stand = self.stand
+        stand, starts = self.stand, []
 
         class StandIn(subprocess.Popen):
             def __init__(self, args, *rest, **kwargs):
                 if isinstance(args, list) and args[:1] == ["git"]:
-                    args = [sys.executable, stand, *args[1:]]
+                    starts.append(args)
+                    if mode != "real":
+                        args = [sys.executable, stand, *args[1:]]
                 super().__init__(args, *rest, **kwargs)
 
         env = {"STAND_MODE": mode, "STAND_SECONDS": str(seconds), "STAND_EXIT": str(code), "STAND_OUT": out}
         with mock.patch.dict(os.environ, env), mock.patch.object(subprocess, "Popen", StandIn), \
                 mock.patch.object(self.limits, "limits_path", lambda: patched):
-            yield
+            yield starts
 
     def rewritten(self):
         return self.guard._rewritten(self.tmp, "origin/lane", "origin/lane", "HEAD")
@@ -1046,15 +1052,64 @@ class HookReadHang(unittest.TestCase):
     def test_a_full_disk_leaves_a_default_window_read_on_the_pipe_read(self):
         # the hang stop needs a temp file: a disk that refuses one must not blind the reads the recovery sweep needs
         full = OSError(28, "No space left on device")
-        for where, bound in (("in a hook", contextlib.nullcontext), ("outside a hook", functools.partial(self.reads.reads_bounded, hang=600))):
+        forms = (("in a hook", contextlib.nullcontext, {}), ("outside a hook", functools.partial(self.reads.reads_bounded, hang=600), {}),
+                 ("explicit hang=", contextlib.nullcontext, {"hang": 600}))
+        for where, bound, named in forms:
             with self.subTest(where=where), bound(), mock.patch.object(tempfile, "TemporaryFile", side_effect=full), \
                     mock.patch.object(self.reads._nowindow, "run", wraps=self.reads._nowindow.run) as run:
-                got = self.reads._git(self.tmp, "--version")
-                self.assertIsNotNone(got, "a full disk left the git read with no answer")
-                self.assertIn("git version", got.stdout)
-                kwargs = run.call_args.kwargs
-                self.assertEqual((kwargs.get("timeout"), kwargs.get("hang")), (10, None),
-                                 "the fallback read does not keep the pipe read's old 10 s bound")
+                self.assert_pipe_read(self.reads._git(self.tmp, "--version", **named), run)
+
+    def assert_pipe_read(self, got, run, out="git version"):
+        """`got` is git's answer, and the last read through `run` was the pipe read on its old bound."""
+        self.assertIsNotNone(got, "a full disk left the git read with no answer")
+        self.assertEqual(got.returncode, 0, "the failed read was handed back, stderr %r" % got.stderr)
+        self.assertIn(out, got.stdout)
+        kwargs = run.call_args.kwargs
+        self.assertEqual((kwargs.get("timeout"), kwargs.get("hang")), (10, None),
+                         "the fallback read does not keep the pipe read's old 10 s bound")
+
+    FORMS = (("default window", {}), ("explicit hang=", {"hang": 600}))
+
+    def test_a_git_that_cannot_write_its_temp_file_is_read_again_on_pipes(self):
+        # a temp file that opens and then takes no write: git exits 128, and its `fatal:` line cannot be written either
+        empty = os.path.join(self.tmp, "read-only")
+        open(empty, "wb").close()
+
+        def read_only(*args, **kwargs):
+            return open(empty, "rb", buffering=0)
+
+        for form, named in self.FORMS:
+            with self.subTest(read=form), self.git_is("real", 0, window=30) as starts, \
+                    mock.patch.object(tempfile, "TemporaryFile", read_only), \
+                    mock.patch.object(self.reads._nowindow, "run", wraps=self.reads._nowindow.run) as run:
+                self.assert_pipe_read(self.reads._git(self.tmp, "--version", **named), run)
+                self.assertEqual(len(starts), 2, "git did not run exactly once on the file and once on pipes")
+
+    def test_a_git_that_reports_no_space_left_is_read_again_on_pipes(self):
+        for form, named in self.FORMS:
+            with self.subTest(read=form), self.git_is("enospc", 0, out="ok\n", window=30) as starts, \
+                    mock.patch.object(self.reads._nowindow, "run", wraps=self.reads._nowindow.run) as run:
+                self.assert_pipe_read(self.reads._git(self.tmp, "status", **named), run, out="ok")
+                self.assertEqual(len(starts), 2, "git did not run exactly once on the file and once on pipes")
+
+    def test_a_git_that_fails_on_its_own_runs_once(self):
+        nowhere = os.path.join(self.tmp, "none")
+        cases = (("a fatal: 128", ("--git-dir=" + nowhere, "rev-parse", "HEAD"), 128, "fatal:"),
+                 ("a silent exit 1", ("config", "--file", nowhere, "--get", "no.such"), 1, ""))
+        for name, args, code, words in cases:
+            for form, named in self.FORMS:
+                with self.subTest(exit=name, read=form), self.git_is("real", 0, window=30) as starts:
+                    got = self.reads._git(self.tmp, *args, **named)
+                    self.assertEqual(got and got.returncode, code, "git's own answer did not reach the caller")
+                    self.assertIn(words, got.stderr)
+                    self.assertEqual(len(starts), 1, "git's own failure was read a second time")
+
+    def test_a_named_hang_read_with_no_bin_verdict_is_read_on_pipes(self):
+        with mock.patch.object(self.reads._nowindow, "VERDICT_PATH", os.path.join(self.tmp, "no-verdict")), \
+                mock.patch.object(self.reads._nowindow, "run", wraps=self.reads._nowindow.run) as run:
+            got = self.reads._git(self.tmp, "--version", hang=600)
+            self.assertIsNotNone(got, "a copy of hooks/ with no bin/verdict left the named hang= read with no answer")
+            self.assert_pipe_read(got, run)
 
     def test_reads_bounded_gives_its_bound_to_a_read_that_names_none_and_only_inside_the_block(self):
         with self.git_is("silent", 4, out="x\n"):
