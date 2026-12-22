@@ -109,7 +109,8 @@ SHELL_MACOS_JOBS = family("shell-macos")
 INSTALL_FAMILIES = (INSTALL_JOBS, SHELL_MACOS_JOBS)
 # A merge queue run of the Windows guard suite runs the fifth of the cases that shard 1 of 5 held (GUARD_SHARD 1/5), split over two
 # jobs (owner, 14:55 CST Dec 21, 2026): 1/10 in the base job and 6/10 in the queue shard, which together are the cases of 1/5. The
-# queue shard starts on a merge_group, a schedule and a dispatch (queue_shard_ok); the other shards stay daily only.
+# queue shard takes the base job's shape: the job-level push guard (queue_shard_ok) and the full step's BASE_IF_PIN, which skips
+# the step on a pull_request. The other shards stay daily only.
 QUEUE_SHARDS = (WINDOWS_GUARD_JOBS[-1],)
 GUARD_SHARD_VALUES = dict(zip(WINDOWS_GUARD_JOBS, ("1/10", "2/5", "3/5", "4/5", "5/5", "6/10")))
 
@@ -651,7 +652,7 @@ SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windo
 # pull_request like the base job's full step. Each value is the tuple of the run commands of those steps.
 FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_queue.py")}
 SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' }}"
-QUEUE_SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' }}"
+QUEUE_SHARD_JOB_IF = "${{ github.event_name != 'push' }}"
 
 
 def shard_base(name):
@@ -1325,9 +1326,7 @@ def job_check_problems(name, job, flag=None):
         problems.append(f"{name}: needs is {job['needs']}, want scope")
     expr = job["if"]
     rest = job_if_without_records(delta_off(name, short_run_off(expr)))  # the short-run clause, then the delta clauses come off first
-    if shard_base(name):
-        if name in QUEUE_SHARDS:
-            return problems + ([] if queue_shard_ok(name, rest) else [f"{name}: queue shard job if is {expr}, want {QUEUE_SHARD_JOB_IF}"])
+    if shard_base(name) and name not in QUEUE_SHARDS:  # a queue shard reads as a base job
         return problems + ([] if shard_daily_ok(name, rest) else [f"{name}: shard job if is {expr}, want {SHARD_JOB_IF}"])
     if name in LINT_JOBS:  # they run on every PR: no scope condition, and a job-level if only when it is the draft guard
         return problems + ([] if rest is None or draft_guard_only(rest) else [f"{name}: job-level if: {expr}"])
@@ -1428,7 +1427,7 @@ def hardening_problems(text):
                 problems.append(f"{name}: {cmd!r} if lacks !cancelled(): {step_if(st)}")
             own_if = step_if(st) if cmd in SWEEP_STEP_CMDS else step_rest(st, scope)  # the sweep step has no scope condition
             # A base job's full step has its own pin (BASE_IF_PIN); a shard's, and the sweep step's, pin is IF_PIN.
-            pins = BASE_IF_PIN if shard_base(name) is None and cmd in BASE_IF_PIN else IF_PIN
+            pins = BASE_IF_PIN if (shard_base(name) is None or name in QUEUE_SHARDS) and cmd in BASE_IF_PIN else IF_PIN
             if cmd in pins and own_if != unwrap(pins[cmd]):
                 problems.append(f"{name}: {cmd!r} condition is not the pinned text: {step_if(st)}")
             if shell_name(st.get("shell")) != SHELL.get(cmd):  # the shell a hang-shell line wraps, not the line
@@ -2194,14 +2193,14 @@ class WindowsSplit(unittest.TestCase):
         base_full = unwrap(BASE_IF_PIN[GUARD_CMD])  # the base job's full step (ruling, owner, 21:19 CST Nov 24 2026)
         slice_e = "!cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.code == 'true'"
 
-        def job(name, shard, base=False, slice_=False):
+        def job(name, shard, base=False, slice_=False, step=None):
             # The base job is scoped: the scope condition sits in each step. A shard keeps its job-level if and its steps' own ifs.
             def cond(e):
                 return f"${{{{ ({scope_condition}) && {e} }}}}" if base else f"${{{{ {e} }}}}"
 
             head = f"  {name}:\n    runs-on: windows-latest\n    needs: scope\n" + ("" if base else f"    if: {SHARD_JOB_IF}\n")
             setup = "      - uses: actions/setup-python@abc # v6\n" + (f"        if: ${{{{ {scope_condition} }}}}\n" if base else "")
-            full = (f"      - name: Full\n        if: {cond(base_full if base else full_e)}\n"
+            full = (f"      - name: Full\n        if: {cond(step or (base_full if base else full_e))}\n"
                     + (f"        env:\n          GUARD_SHARD: {shard}\n" if shard else "")
                     + "        run: python hooks/test_guard.py\n")
             sl = (f"      - name: Slice\n        if: {cond(slice_e)}\n        env:\n          GUARD_TESTS: windows-slice\n"
@@ -2227,6 +2226,11 @@ class WindowsSplit(unittest.TestCase):
             for expr, ok in ((QUEUE_SHARD_JOB_IF, True), (SHARD_JOB_IF, False), (DRAFT_GUARD, False)):
                 with self.subTest(queue_shard=name, expr=expr):
                     self.assertEqual(queue_shard_ok(name, expr), ok)
+            # The queue shard's full step is the base job's: a step that runs on a pull_request is a defect.
+            for step, defect in ((base_full, False), (full_e, True)):
+                with self.subTest(queue_shard=name, step=step):
+                    found = hardening_problems(doc(job(name, "6/10", base=True, step=step)))
+                    self.assertEqual(any(p.startswith(f"{name}:") and "not the pinned text" in p for p in found), defect, found)
         bad = {
             "a shard dropped": doc(base, job("checks-windows-guard-2", "2/3")),
             "a shard doubled": doc(base, job("checks-windows-guard-2", "2/3"), job("checks-windows-guard-3", "2/3")),
@@ -2266,7 +2270,7 @@ class WindowsSplit(unittest.TestCase):
                 steps = [st for st in job["steps"] if key(st) == GUARD_CMD]
                 self.assertEqual(len(steps), 1, f"{name} has {len(steps)} full guard steps, want 1")
                 rest = step_rest(steps[0], read_scope_condition(job))
-                if name == GUARD_JOB:
+                if name == GUARD_JOB or name in QUEUE_SHARDS:
                     # Ruling (owner, 21:19 CST Nov 24 2026): the base job's full step is off on a ready pull_request, and its gate
                     # is still windows_guard. Named failure: the full step runs beside the slice on a ready pull_request.
                     self.assertIsNotNone(rest, f"{name}: the full guard step carries no scope condition")
@@ -2495,7 +2499,10 @@ class LintToolSplit(unittest.TestCase):
         self.assertGreater(sum(seconds.values()), 0, "suite-seconds.json lists no file of either job")
         self.assertLessEqual(max(seconds.values()), sum(seconds.values()) * 2 / 3,
                              f"one job holds more than two thirds of the listed suite seconds: {seconds}")
-        runs = [st["run"] for name in LINT_FAMILY for st in jobs[name]["steps"] if st.get("run") and not st.get("uses")]
+        # A command is its run line with its step env (the shards of one suite differ by env). A block scalar reads as "|", no command.
+        runs = [(st["run"], str(sorted(st["env"].items())) if isinstance(st.get("env"), dict) else "")
+                for name in LINT_FAMILY for st in jobs[name]["steps"] if st.get("run") not in (None, "|")]
+        self.assertTrue(runs, "no lint-family command was read")
         self.assertEqual(sorted(r for r in set(runs) if runs.count(r) > 1), [], "a command runs in two lint-family steps")
 
 
@@ -2872,19 +2879,9 @@ def shard_daily_ok(name, expr):
 
 
 def queue_shard_ok(name, expr):
-    """True when job `name` is a queue shard (QUEUE_SHARDS) and its job-level if is true on a merge_group, a schedule and a dispatch,
-    and false on a push and on a draft or ready pull_request, for every scope flag and skip value."""
-    e = unwrap(expr)
-    if name not in QUEUE_SHARDS or not e:
-        return False
-    try:
-        return all(eval_if(e, event, flag, draft=draft, nightly_skip=skip) == want
-                   for skip in SKIP_VALUES for flag in ("true", "false")
-                   for event, draft, want in (("push", False, False), ("pull_request", False, False), ("pull_request", True, False),
-                                              ("merge_group", False, True), ("schedule", False, True),
-                                              ("workflow_dispatch", False, True)))
-    except Exception:
-        return False
+    """True when job `name` is a queue shard (QUEUE_SHARDS) and its job-level if is the base job's push guard (push_off_only). Its
+    full step, not the job, skips a pull_request (BASE_IF_PIN)."""
+    return name in QUEUE_SHARDS and push_off_only(expr)
 
 
 def push_off_job_if(name, expr):
@@ -2894,8 +2891,6 @@ def push_off_job_if(name, expr):
         return False
     if name in PUSH_OFF_SHARDS:
         return shard_daily_ok(name, expr)
-    if name in QUEUE_SHARDS:
-        return queue_shard_ok(name, expr)
     return push_off_only(expr)
 
 
@@ -3265,7 +3260,7 @@ class PushOffDaily(unittest.TestCase):
         # pull request or a merge_group, or a job that the ready run or the merge queue needs does not.
         for event in ("pull_request", "merge_group"):
             for name in WINDOWS_PUSH_OFF_JOBS + MUTATE_PUSH_OFF_JOBS:
-                want = name not in PUSH_OFF_SHARDS and not (event == "pull_request" and name in QUEUE_SHARDS)
+                want = name not in PUSH_OFF_SHARDS
                 with self.subTest(job=name, event=event):
                     self.assertEqual(runs_on_event(self.jobs.get(name, {}).get("if"), event), want,
                                      f"{name} runs on a {event}: {not want}, want {want}")
@@ -3548,16 +3543,16 @@ class ReadyPullShards(unittest.TestCase):
                                  f"{base} windows-slice step runs on schedule: {slices[0].get('if')}")
 
     def test_a_ready_pull_request_starts_the_seven_windows_jobs_and_no_shard(self):
-        # Named failure: a shard starts on a ready pull_request. The expected set is every Windows job less the shards, so the failure
-        # names each job the run would start beyond the seven.
+        # Named failure: a daily-only shard starts on a ready pull_request. The expected set is every Windows job less those shards (a
+        # queue shard starts like its base job and skips its full step), so the failure names each job the run would start beyond it.
         jobs = all_jobs(self.text)
         windows = sorted(windows_jobs(self.text))
         self.assertTrue(windows, "checks.yml has no Windows job")
         values = flags_in(*[jobs[n]["if"] for n in windows])
         values["records_only_skip"] = "false"
         started = sorted(n for n in windows if jobs[n]["if"] is None or eval_with(jobs[n]["if"], "pull_request", values))
-        self.assertEqual(started, sorted(set(windows) - set(PUSH_OFF_SHARDS) - set(QUEUE_SHARDS)),
-                         f"a ready pull_request starts {len(started)} Windows jobs, want the seven that are not shards")
+        self.assertEqual(started, sorted(set(windows) - set(PUSH_OFF_SHARDS)),
+                         f"a ready pull_request starts {len(started)} Windows jobs, want every one but the daily-only shards")
 
 
 SLICE_OF = {GUARD_JOB: GUARD_SLICE, "checks-windows-merge": SLICE}  # the slice step key of each Windows base job (owner, 21:19 Nov 24)
@@ -3602,8 +3597,8 @@ class ReadyPullFullSuite(unittest.TestCase):
             else:
                 values = {SUITE_FLAG[name]: "true"} if name in SUITE_FLAG else {}
             for st in job["steps"]:
-                if shard_base(name):
-                    want = False  # a shard is off on a ready pull_request at job level (owner, 21:19 CST Nov 24 2026)
+                if shard_base(name) and name not in QUEUE_SHARDS:
+                    want = False  # a daily-only shard is off on a ready pull_request at job level (owner, 21:19 CST Nov 24 2026)
                 elif base in SHARD_CMD and key(st) in (SHARD_CMD[base], *WINDOWS_SHARDED_CMDS):
                     want = False  # the full steps are off on a ready pull_request; the slice step runs there instead (owner, 21:19)
                 elif base in FULL_OFF_READY_PR and key(st) in FULL_OFF_READY_PR[base]:
@@ -3629,7 +3624,7 @@ class ReadyPullFullSuite(unittest.TestCase):
             for st in job["steps"]:
                 with self.subTest(job=name, step=step_label(st)):
                     runs = runs_with_values(job, st, "pull_request", {"windows_guard": "false"})
-                    if shard_base(name) or "run" in st:
+                    if (shard_base(name) and name not in QUEUE_SHARDS) or "run" in st:
                         self.assertFalse(runs, f"{name} step {step_label(st)!r} runs on a ready pull_request with windows_guard false")
                     else:
                         self.assertTrue(runs, f"{name} step {step_label(st)!r} is a checkout or setup step and does not run on a ready PR")
@@ -3638,7 +3633,7 @@ class ReadyPullFullSuite(unittest.TestCase):
         # Ruling (owner, 21:19 CST Nov 24 2026): a shard runs on schedule and dispatch only, so a ready pull_request skips it at
         # job level too. Named failure: a shard's job-level if lets a ready pull_request start it.
         for name in self.suite_jobs():
-            if shard_base(name) is None:
+            if shard_base(name) is None or name in QUEUE_SHARDS:  # a queue shard starts like its base job
                 continue
             expr = short_run_off(self.jobs[name]["if"])
             with self.subTest(job=name):
