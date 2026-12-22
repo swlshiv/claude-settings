@@ -49,6 +49,7 @@ const ASKED_AFTER_SEND = "2026-10-30T00:00:00Z";
 // noStore: the page gets no database (a view that cannot reach the store), so use("db") gives null.
 // failSetText: a write to asks whose text holds it is refused with code denied, so one ask of a batch fails and the rest save.
 // hold: { set: n } or { delete: n }. An asks write or delete after the first n waits at the hold until window.__release() runs; window.__held counts the calls waiting.
+// hold: { answer: n } does the same for a write of an answer.
 // window.__failAnswers = true, set by a case after load: every write of an answer is refused with denied, so the Send's write fails.
 // window.__failAnswerIds = [id, ...], set by a case after load: only the answers of those ids are refused, so a Send of two answers saves one and refuses the other.
 // A case disarms it with window.__hold = null, since the init script arms it again on every load (a reload).
@@ -58,7 +59,7 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
   window.__reads = []; window.__uses = [];
   window.__hold = hold; window.__held = 0;
   let openLatch; const latch = new Promise((r) => { openLatch = r; }); window.__release = () => openLatch();
-  const seen = { set: 0, delete: 0 };
+  const seen = { set: 0, delete: 0, answer: 0 };
   const holdFor = async (op) => { const h = window.__hold; if (!h || h[op] === undefined || ++seen[op] <= h[op]) return; window.__held++; await latch; };
   // The asks are kept in the page's localStorage, so a reload finds them as the store held them.
   try { const kept = JSON.parse(localStorage.getItem("__stub.asks")); if (kept) data.asks = kept; } catch (e) {}
@@ -90,7 +91,7 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
       orderBy: () => ({ onSnapshot: (cb) => listen(name, cb) }),
       doc: (id) => ({
         get: async () => { window.__reads.push([name, id]); return dsnap(name, id); },
-        set: async (body) => { if (name === "asks") await holdFor("set"); if (failSet || (name === "answers" && (window.__failAnswers === true || (window.__failAnswerIds || []).includes(id))) || (name === "asks" && failSetText && String(body.text).includes(failSetText))) throw { code: "denied" }; window.__log.push(["set", name, id, body]); (data[name] = data[name] || {})[id] = body; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
+        set: async (body) => { if (name === "asks") await holdFor("set"); if (name === "answers") await holdFor("answer"); if (failSet || (name === "answers" && (window.__failAnswers === true || (window.__failAnswerIds || []).includes(id))) || (name === "asks" && failSetText && String(body.text).includes(failSetText))) throw { code: "denied" }; window.__log.push(["set", name, id, body]); (data[name] = data[name] || {})[id] = body; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
         // A merge write, as the runtime's update: the fields given are set, the rest of the record stays. It is refused when the record is gone.
         // failUpdate refuses every asks update with permission-denied, as a store that cannot write does.
         update: async (body) => { if (failUpdate && name === "asks") throw { code: "permission-denied" }; if (!(data[name] || {})[id]) throw { code: "not-found" }; window.__log.push(["update", name, id, body]); data[name][id] = { ...data[name][id], ...body }; if (name === "asks") keepAsks(); if (name === "items") keepItemsStore(); setTimeout(() => fire(name, id), 0); },
@@ -9021,17 +9022,92 @@ test("strip reply: a card pick the store refused shows nothing on the item's row
   assert.doesNotMatch(await srRowText(row), /Not sent|Not saved/, "the row's box tells a refused send that was not its own");
 });
 
-test("strip reply: at 360 by 300, the box is in view after Reply", async (t) => {
-  const page = await srOpen(t, { answers: SR_KEPT, viewport: { width: 360, height: 300 }, hasTouch: true }); if (!page) return;
+// Newer unread replies than SR_ITEM's, so its row is the lowest of the strip and can sit at the bottom of a tall view.
+const SR_ABOVE = Array.from({ length: 14 }, (_, i) => mk("sr-above-" + i, 70 + i, { added: at(5), owner: SR_WHO, reply: "Noted " + i + ".", replied: "2026-10-30T09:00:00Z" }));
+// On a screen 300px high the form cannot all fit, so only its box must be in view. On a taller one the whole form, Send reply too, is above the bar.
+for (const [width, height, whole] of [[360, 300, false], [390, 844, true], [1100, 900, true]]) {
+  test(`strip reply: at ${width} by ${height}, ${whole ? "the whole reply form is above the bar" : "the box is in view"} after Reply`, async (t) => {
+    const page = await srOpen(t, { answers: SR_KEPT, viewport: { width, height }, hasTouch: width < 500, ...(whole ? { items: [SR_OTHER, SR_ITEM, ...SR_ABOVE] } : {}) }); if (!page) return;
+    await stripMust(page);
+    const all = page.getByRole("button", { name: /^Show all \d+ replies$/ });
+    if (await all.isVisible()) await all.click();
+    const row = await srItemRow(page);
+    await need(srReplyPress(row), "the open row has no Reply press");
+    // The press sits just above the send bar, the lowest place a thumb reaches it, so a form drawn in its place runs below the view unless the page scrolls to it.
+    const gap = await srReplyPress(row).evaluate((e) => { const d = () => e.getBoundingClientRect().bottom - document.querySelector(".bar").getBoundingClientRect().top + 2; window.scrollBy({ top: d(), behavior: "instant" }); return Math.round(d()); });
+    assert.ok(Math.abs(gap) <= 2, `the case could not put Reply just above the bar: it is ${gap}px off`);
+    // A DOM click: a driver's click may scroll the page on its own, and only the page's own scroll counts here.
+    await srReplyPress(row).evaluate((e) => e.click());
+    await need(srBox(row), "Reply opened no box in the row");
+    const seen = await srBox(row).evaluate((e) => { const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), f = e.closest("form"); return { top: Math.round(r.top), bottom: Math.round(r.bottom), vh: window.innerHeight, centerIsBox: hit === e, formTop: Math.round(f.getBoundingClientRect().top), formBottom: Math.round(f.getBoundingClientRect().bottom), sendBottom: Math.round(f.querySelector(".askgo").getBoundingClientRect().bottom), barTop: Math.round(document.querySelector(".bar").getBoundingClientRect().top) }; });
+    assert.ok(seen.top >= 0 && seen.bottom <= seen.vh && seen.centerIsBox, `the box is not in view after Reply: ${JSON.stringify(seen)}`);
+    if (whole) assert.ok(seen.formTop >= 0 && seen.formBottom <= seen.barTop && seen.sendBottom <= seen.barTop, `part of the reply form, Send reply among it, is under the bar: ${JSON.stringify(seen)}`);
+  });
+}
+
+const SR_MORE = "And the date it went in?";
+const srIdle = (page) => holds(page, "!state.sending && !Object.keys(state.adding).length");
+const srSaved = (page, words) => holds(page, ([id, w]) => JSON.stringify(window.__answers()[id] || {}).includes(w), [SR_ITEM.id, words]);
+
+test("strip reply: words typed after Ctrl+Enter, before the save lands, are kept", async (t) => {
+  const page = await srOpen(t, { hold: { answer: 0 } }); if (!page) return;
   const row = await srItemRow(page);
-  await need(srReplyPress(row), "the open row has no Reply press");
-  // The press sits just above the send bar, the lowest place a thumb reaches it, so a box drawn in its place runs below the view unless the page scrolls to it.
-  await srReplyPress(row).evaluate((e) => window.scrollBy({ top: e.getBoundingClientRect().bottom - document.querySelector(".bar").getBoundingClientRect().top + 2, behavior: "instant" }));
-  // A DOM click: a driver's click may scroll the page on its own, and only the page's own scroll counts here.
-  await srReplyPress(row).evaluate((e) => e.click());
-  await need(srBox(row), "Reply opened no box in the row");
-  const seen = await srBox(row).evaluate((e) => { const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { top: Math.round(r.top), bottom: Math.round(r.bottom), vh: window.innerHeight, centerIsBox: hit === e }; });
-  assert.ok(seen.top >= 0 && seen.bottom <= seen.vh && seen.centerIsBox, `the box is not in view after Reply: ${JSON.stringify(seen)}`);
+  await srType(row);
+  await srBox(row).press("Control+Enter");
+  assert.ok(await holds(page, () => window.__held === 1), "the save of the answer is not held, so nothing is typed before it lands");
+  await srBox(row).fill(SR_WORDS + " " + SR_MORE);
+  await page.evaluate(() => window.__release());
+  assert.ok(await srSaved(page, SR_WORDS), "the held save did not land");
+  assert.ok(await srIdle(page), "the send did not finish");
+  if (!(await srBox(row).count())) await srStart(row);
+  const left = await srBox(row).inputValue();
+  assert.ok(left.includes(SR_MORE), `the words typed while the save ran are gone: the box holds "${left}"`);
+});
+
+test("strip reply: a reply that lands while he types a second comment keeps the words in the box, and the bar's Send takes them", async (t) => {
+  const page = await srOpen(t); if (!page) return;
+  const row = await srItemRow(page);
+  await srSendWords(row);
+  assert.ok(await srSaved(page, SR_WORDS), "the first comment was not saved");
+  assert.ok(await srIdle(page), "the first send did not finish");
+  await srType(row, SR_MORE);
+  const next = "Yes, it names it.";
+  await page.evaluate((it) => window.__putItem(it), { ...SR_ITEM, reply: next, replied: "2026-11-06T19:00:00Z" });
+  assert.ok(await holds(page, (words) => document.querySelector(".rstrip").innerText.includes(words), next), "the new reply did not reach the strip");
+  await need(srBox(row), "the new reply shut the row's box");
+  assert.equal(await srBox(row).inputValue(), SR_MORE, "the typed words left the open box when the reply landed");
+  assert.equal(await page.locator("#send").isDisabled(), false, "the bar's Send is off with words typed in the row");
+  await send(page);
+  assert.ok(await srSaved(page, SR_MORE), "the bar's Send did not take the words typed in the row");
+});
+
+test("strip reply: after Change with the pick and note cleared, the bar's Send does not delete the reply sent from the row", async (t) => {
+  const page = await srOpen(t, { answers: answerOf(SR_ITEM, "a") }); if (!page) return;
+  await card(page, SR_ITEM).getByRole("button", { name: "Change" }).click();
+  await choose(page, SR_ITEM, "a");
+  assert.equal(await page.locator("#send").textContent(), "Withdraw answer", "the case did not empty the changed answer");
+  await srSendWords(await srItemRow(page));
+  assert.ok(await srSaved(page, SR_WORDS), "Send reply did not save the reply");
+  assert.ok(await srIdle(page), "the reply's send did not finish");
+  if (await page.locator("#send").isEnabled()) await send(page);
+  assert.ok(await srIdle(page), "the bar's Send did not finish");
+  assert.ok(srTexts(await srAnswer(page)).includes(SR_WORDS), `the bar's Send deleted the record that holds the reply: ${JSON.stringify(await srAnswer(page))}`);
+});
+
+test("strip reply: after a refused comment, the bar's Copy holds his words and not the pick staged on the card", async (t) => {
+  const page = await srOpen(t); if (!page) return;
+  await choose(page, SR_ITEM, "a");
+  const row = await srItemRow(page);
+  await srType(row);
+  await page.evaluate(() => { window.__failAnswers = true; });
+  await srSend(row).click();
+  assert.ok(await holds(page, () => document.querySelector("#barStatus").innerText.includes("Not saved (denied)")), "the row's Send was not refused");
+  await stubClipboard(page, false);
+  await page.click("#copy");
+  assert.ok(await holds(page, () => window.__copied !== undefined), "Copy put nothing on the clipboard");
+  const copied = await page.evaluate(() => window.__copied);
+  assert.ok(copied.includes(SR_WORDS), `the copy text does not hold his words: "${copied}"`);
+  assert.doesNotMatch(copied, new RegExp(`\\b${SR_ITEM.n} a\\b`), `the copy text holds the pick he did not send: "${copied}"`);
 });
 
 // One draft for one thread: what he types in the row is what the card's box holds.
