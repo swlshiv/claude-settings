@@ -2200,7 +2200,7 @@ def cpu_heavy_hits(segments) -> list:
 
 def queue_required_hits(segments) -> list:
     """The matched text of each segment that runs a build or a test, which the compile queue requires (hooks/guard_load_brake.py
-    cpu_shell_hit), in order; [] when none. The heavy read (cpu_heavy_hits) over the build or test parts of the lists alone."""
+    queue_required_hit), in order; [] when none. The heavy read (cpu_heavy_hits) over the build or test parts of the lists alone."""
     return [hit for hit in (fg_long_segment(segment, cpu=True, required=True) for segment in segments) if hit]
 
 
