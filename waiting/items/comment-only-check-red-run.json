@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-22T14:59:59-06:00",
+  "context": "Goal: a lint check change carries proof without busywork.\nProblem (rule): should a comment-only change to a lint check pass with no Red-run line, since only your word changes the rule?\nBased on (read): main fails such a change with no `Red-run: none:` line, at docs/decisions/red-run-trailer-on-test-commits.md:20.\nDeparts from: main asks a comment-only change to a lint check for that line \u2014 option a drops the need.\nWaiting on: nothing stopped; the judged-by-main lane acts next.",
+  "home": "step check-judged-by-main-copy",
+  "id": "comment-only-check-red-run",
+  "kind": "decision",
+  "n": 1266,
+  "options": [
+    {
+      "gain": "No line to write for a comment edit.",
+      "how": "A change that only edits comments passes with no line.",
+      "id": "drop",
+      "key": "a",
+      "label": "Yes",
+      "lose": "A comment edit leaves no stated reason in its commit."
+    },
+    {
+      "gain": "Every change to a check states why it needs no failing test.",
+      "how": "The line stays needed.",
+      "id": "keep",
+      "key": "b",
+      "label": "No",
+      "lose": "You pay one more line on each comment edit."
+    }
+  ],
+  "owner": "local_6968d204-40e4-4585-8a24-ba2e844638cf",
+  "port": false,
+  "rank": 96,
+  "rankWhy": "Nothing is stopped on it.",
+  "recommended": "b",
+  "repo": "swlshiv/claude-settings",
+  "short": "Red-run on comments",
+  "shown": [
+    {
+      "id": "drop",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "keep",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should a comment-only change to a lint check pass with no Red-run line?",
+  "why": "The lane's lean: the line is cheap."
+}

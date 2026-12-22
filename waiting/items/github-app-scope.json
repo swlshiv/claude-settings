@@ -1,6 +1,6 @@
 {
   "added": "2026-12-10T21:50:03-06:00",
-  "context": "Goal: the page host can read and write the mailbox, and the public repo's answers stay readable, with the least access a leaked key could give.\nProblem (risk): the host needs a GitHub App key, and an App's permission applies to every repo it is installed on, so one App that writes the mailbox repo and also reads the public claude-settings repo could write to both if its key leaked.\nBased on (notes): the off-artifacts lane's reading at 21:50 CST Dec 10, from a refuter's security review in its record: GitHub App permissions apply per installation; I have not read the review.\nDeparts from: main \u2014 a session writes the mailbox with your own git login and the artifact Send holds no key; option a adds one App on the mailbox repo only, option b adds that App plus a second read-only App on claude-settings.\nWaiting on: nothing stopped; the build waits on slice 2 and the deploy, and the lane builds nothing on this meanwhile.",
+  "context": "Goal: the phone page reads your questions without delay, with the least access a leaked key could give.\nProblem (goal): the Worker needs an identity to read the store, and you pick how many Apps you hold.\nBased on (assumed): a token from an App on the mailbox alone reads the public store fresh, the lane's probe, which I did not rerun.\nDeparts from: main reads the store by the raw web address with no token and up to 5 minutes' lag \u2014 option a reads it with the one App's token.\nWaiting on: nothing stopped; your pick is needed before the deploy, and the off-artifacts lane acts next.",
   "earlier": [
     {
       "answer": {
@@ -34,20 +34,21 @@
   "n": 1101,
   "options": [
     {
-      "gain": "One key to make, and a leaked key reaches only the mailbox repo.",
-      "how": "One App with Contents read and write, installed on the mailbox repo only. The page reads the public repo through its raw web address with no key.",
+      "gain": "One key to make, no lag, and nothing more to set up.",
+      "how": "One App on the mailbox repo only, whose token also reads the public store repo.",
       "id": "one-app-mailbox-only",
       "key": "a",
-      "label": "One App on the mailbox repo only; the page reads the public repo without a key",
-      "lose": "Public files reach the page a few minutes late, and a private repo could not be read later without a change."
+      "label": "One App on the mailbox repo only; it reads the public repo too",
+      "lose": "A private store repo later would need another App or wider access.",
+      "note": "Now means: the one App's token also reads the public store fresh."
     },
     {
-      "gain": "Public files are read fresh, and the same pattern covers private repos later.",
-      "how": "A second read-only App on claude-settings (and later repos), beside the write App on the mailbox repo.",
+      "gain": "Private store repos would work later.",
+      "how": "A second read-only App for the store repo, beside the App that writes the mailbox.",
       "id": "second-read-only-app",
       "key": "b",
       "label": "A second read-only App for the repos the page reads, beside the write App",
-      "lose": "Two Apps and two keys for you to make and rotate, and a second secret in the Worker."
+      "lose": "One more App and key for you to make and keep."
     }
   ],
   "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
@@ -56,8 +57,8 @@
   "rankWhy": "Nothing is stopped; it waits on slice 2 and the deploy.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (GitHub App scope, from the lane's 21:50 CST message)",
-  "replied": "2026-12-11T17:31:49-06:00",
-  "reply": "Status: nothing built and nothing stopped. The lane waits on slice 2, which you just granted (item 1097, no deploy), then on the deploy, which needs its own grant. This item decides how much access the Worker's GitHub key gets; it must be answered before the deploy, not before slice 2. The lane's pick is a (one App on the mailbox repo only). Your pick is still open.",
+  "replied": "2026-12-22T14:59:59-06:00",
+  "reply": "Status: draft pull request 5388 builds the one-App read, and nothing is deployed. Your pick is needed before the deploy, not before the build. The options below now say what the lane found.",
   "repo": "swlshiv/claude-settings",
   "short": "One App or two",
   "shown": [
@@ -74,5 +75,5 @@
   ],
   "status": "open",
   "title": "One GitHub App on the mailbox only, or a second read-only App as well?",
-  "why": "It is the lane's pick: a few minutes' delay on public files costs nothing that matters, and it keeps you to one key."
+  "why": "The lane's pick: one key covers both reads."
 }

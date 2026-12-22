@@ -1,5 +1,6 @@
 {
   "added": "2026-12-21T23:48:48-06:00",
+  "closed": "2026-12-22T14:59:59-06:00",
   "context": "Goal: the part of a failed change that merges is judged by someone who did not build it.\nProblem (rule): should a fresh judge plus a refuter decide which part may merge, since you said the text is vague?\nBased on (read): the rule weighs what a part makes worse against what it makes better, at docs/decisions/hold-unsafe-after-round-3.md:14.\nDeparts from: main names no independent judge for that weighing \u2014 option a adds a fresh judge and a refuter.\nWaiting on: nothing stopped; the grants-list session acts next.",
   "home": "step grants-list-rulings-dec21",
   "id": "net-value-judge",
@@ -28,6 +29,8 @@
   "rank": 95,
   "rankWhy": "No lane is stopped on it.",
   "recommended": "a",
+  "replied": "2026-12-22T14:59:59-06:00",
+  "reply": "You answered \"approved\" in the grants-list chat. That session is writing it into the round-3 record on a draft pull request.",
   "repo": "swlshiv/claude-settings",
   "short": "Who judges the split",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a fresh judge and a refuter decide what may merge after a failed round?",
   "why": "The grants-list session's lean: nobody should grade their own work."
 }

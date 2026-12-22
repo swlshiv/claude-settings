@@ -1246,6 +1246,54 @@
       "title": "May one cloud lane be started to measure its session id?",
       "why": "The session-tags lane's lean: the check then rests on a measured id."
     },
+    "comment-only-check-red-run": {
+      "added": "2026-12-22T14:59:59-06:00",
+      "context": "Goal: a lint check change carries proof without busywork.\nProblem (rule): should a comment-only change to a lint check pass with no Red-run line, since only your word changes the rule?\nBased on (read): main fails such a change with no `Red-run: none:` line, at docs/decisions/red-run-trailer-on-test-commits.md:20.\nDeparts from: main asks a comment-only change to a lint check for that line \u2014 option a drops the need.\nWaiting on: nothing stopped; the judged-by-main lane acts next.",
+      "home": "step check-judged-by-main-copy",
+      "id": "comment-only-check-red-run",
+      "kind": "decision",
+      "n": 1266,
+      "options": [
+        {
+          "gain": "No line to write for a comment edit.",
+          "how": "A change that only edits comments passes with no line.",
+          "id": "drop",
+          "key": "a",
+          "label": "Yes",
+          "lose": "A comment edit leaves no stated reason in its commit."
+        },
+        {
+          "gain": "Every change to a check states why it needs no failing test.",
+          "how": "The line stays needed.",
+          "id": "keep",
+          "key": "b",
+          "label": "No",
+          "lose": "You pay one more line on each comment edit."
+        }
+      ],
+      "owner": "local_6968d204-40e4-4585-8a24-ba2e844638cf",
+      "port": false,
+      "rank": 96,
+      "rankWhy": "Nothing is stopped on it.",
+      "recommended": "b",
+      "repo": "swlshiv/claude-settings",
+      "short": "Red-run on comments",
+      "shown": [
+        {
+          "id": "drop",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "keep",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should a comment-only change to a lint check pass with no Red-run line?",
+      "why": "The lane's lean: the line is cheap."
+    },
     "compaction-follow-ups-pick-any": {
       "added": "2026-12-11T19:49:57-06:00",
       "context": "Goal: act on the compaction measurements so each compaction costs what it earns.\nProblem (goal): the lane measured 60 session compactions and nothing is built yet, so it needs to know which follow-ups you want; you asked for proposals and said the analysis was not on the page.\nBased on (notes): the compaction-settings lane's own measurements, relayed at 19:4x CST Dec 11, built from agent-made tables and not re-checked by it: all 60 compactions (Dec 4 to 6) fell at 487,000 tokens or more; the audit that follows costs a median of 137,000 tokens and 3.7 minutes; the Stop reminder is a median of 3,452 tokens; the handoff is a median of 26 minutes old at compaction.\nDeparts from: main \u2014 adds, for each option you tick, an on-demand reader of compactions and a measure of what the audit finds; the window stays at 550000 tokens with the 92 percent override.\nWaiting on: nothing stopped; the lane builds nothing until you tick.",
@@ -1667,57 +1715,9 @@
       "title": "Should the merge gate re-check that a docs-only change holds only docs files?",
       "why": "The lane's pick."
     },
-    "final-judge-wording-test": {
-      "added": "2026-12-21T23:51:16-06:00",
-      "context": "Goal: a session that stops with work it could start gets woken to start it.\nProblem (money): should about 99 more model calls be spent to test the final wording before it ships?\nBased on (assumed): the tested wording caught 7 of 9 real stops and flagged 6 of 73 real waits by mistake, the review session's count.\nDeparts from: main has no test of the merged judge wording \u2014 option a adds one run on the same past stops.\nWaiting on: the merge lane's pull request; the review session acts next.",
-      "home": "step keep-going-stop-check",
-      "id": "final-judge-wording-test",
-      "kind": "decision",
-      "n": 1258,
-      "options": [
-        {
-          "gain": "The text that ships is the text you know the error rate of.",
-          "how": "Run the final wording once on the same past stops before its pull request is ready.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "You pay about 99 small model calls."
-        },
-        {
-          "gain": "You pay nothing more.",
-          "how": "The wording ships without a run.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "You do not know how often the shipped wording wakes a session wrongly."
-        }
-      ],
-      "owner": "local_76440a96-a557-4e97-aac7-7c74e570171d",
-      "port": false,
-      "rank": 95,
-      "rankWhy": "A lane waits on it.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Test final wording",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should the final judge wording be tested before it ships?",
-      "why": "The review session's lean: the shipped text is then the measured one."
-    },
     "github-app-scope": {
       "added": "2026-12-10T21:50:03-06:00",
-      "context": "Goal: the page host can read and write the mailbox, and the public repo's answers stay readable, with the least access a leaked key could give.\nProblem (risk): the host needs a GitHub App key, and an App's permission applies to every repo it is installed on, so one App that writes the mailbox repo and also reads the public claude-settings repo could write to both if its key leaked.\nBased on (notes): the off-artifacts lane's reading at 21:50 CST Dec 10, from a refuter's security review in its record: GitHub App permissions apply per installation; I have not read the review.\nDeparts from: main \u2014 a session writes the mailbox with your own git login and the artifact Send holds no key; option a adds one App on the mailbox repo only, option b adds that App plus a second read-only App on claude-settings.\nWaiting on: nothing stopped; the build waits on slice 2 and the deploy, and the lane builds nothing on this meanwhile.",
+      "context": "Goal: the phone page reads your questions without delay, with the least access a leaked key could give.\nProblem (goal): the Worker needs an identity to read the store, and you pick how many Apps you hold.\nBased on (assumed): a token from an App on the mailbox alone reads the public store fresh, the lane's probe, which I did not rerun.\nDeparts from: main reads the store by the raw web address with no token and up to 5 minutes' lag \u2014 option a reads it with the one App's token.\nWaiting on: nothing stopped; your pick is needed before the deploy, and the off-artifacts lane acts next.",
       "earlier": [
         {
           "answer": {
@@ -1751,20 +1751,21 @@
       "n": 1101,
       "options": [
         {
-          "gain": "One key to make, and a leaked key reaches only the mailbox repo.",
-          "how": "One App with Contents read and write, installed on the mailbox repo only. The page reads the public repo through its raw web address with no key.",
+          "gain": "One key to make, no lag, and nothing more to set up.",
+          "how": "One App on the mailbox repo only, whose token also reads the public store repo.",
           "id": "one-app-mailbox-only",
           "key": "a",
-          "label": "One App on the mailbox repo only; the page reads the public repo without a key",
-          "lose": "Public files reach the page a few minutes late, and a private repo could not be read later without a change."
+          "label": "One App on the mailbox repo only; it reads the public repo too",
+          "lose": "A private store repo later would need another App or wider access.",
+          "note": "Now means: the one App's token also reads the public store fresh."
         },
         {
-          "gain": "Public files are read fresh, and the same pattern covers private repos later.",
-          "how": "A second read-only App on claude-settings (and later repos), beside the write App on the mailbox repo.",
+          "gain": "Private store repos would work later.",
+          "how": "A second read-only App for the store repo, beside the App that writes the mailbox.",
           "id": "second-read-only-app",
           "key": "b",
           "label": "A second read-only App for the repos the page reads, beside the write App",
-          "lose": "Two Apps and two keys for you to make and rotate, and a second secret in the Worker."
+          "lose": "One more App and key for you to make and keep."
         }
       ],
       "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
@@ -1773,8 +1774,8 @@
       "rankWhy": "Nothing is stopped; it waits on slice 2 and the deploy.",
       "recommended": "a",
       "ref": "step page-moves-off-artifacts (GitHub App scope, from the lane's 21:50 CST message)",
-      "replied": "2026-12-11T17:31:49-06:00",
-      "reply": "Status: nothing built and nothing stopped. The lane waits on slice 2, which you just granted (item 1097, no deploy), then on the deploy, which needs its own grant. This item decides how much access the Worker's GitHub key gets; it must be answered before the deploy, not before slice 2. The lane's pick is a (one App on the mailbox repo only). Your pick is still open.",
+      "replied": "2026-12-22T14:59:59-06:00",
+      "reply": "Status: draft pull request 5388 builds the one-App read, and nothing is deployed. Your pick is needed before the deploy, not before the build. The options below now say what the lane found.",
       "repo": "swlshiv/claude-settings",
       "short": "One App or two",
       "shown": [
@@ -1791,7 +1792,7 @@
       ],
       "status": "open",
       "title": "One GitHub App on the mailbox only, or a second read-only App as well?",
-      "why": "It is the lane's pick: a few minutes' delay on public files costs nothing that matters, and it keeps you to one key."
+      "why": "The lane's pick: one key covers both reads."
     },
     "hang-reads-hung-or-red": {
       "added": "2026-12-06T18:48:17-06:00",
@@ -2283,54 +2284,6 @@
         "Save, and tell the grants-list chat it is done."
       ],
       "title": "Edit settings.json so a session may review a pull request"
-    },
-    "net-value-judge": {
-      "added": "2026-12-21T23:48:48-06:00",
-      "context": "Goal: the part of a failed change that merges is judged by someone who did not build it.\nProblem (rule): should a fresh judge plus a refuter decide which part may merge, since you said the text is vague?\nBased on (read): the rule weighs what a part makes worse against what it makes better, at docs/decisions/hold-unsafe-after-round-3.md:14.\nDeparts from: main names no independent judge for that weighing \u2014 option a adds a fresh judge and a refuter.\nWaiting on: nothing stopped; the grants-list session acts next.",
-      "home": "step grants-list-rulings-dec21",
-      "id": "net-value-judge",
-      "kind": "decision",
-      "n": 1257,
-      "options": [
-        {
-          "gain": "Nobody grades their own work.",
-          "how": "A fresh judge and a refuter weigh each part, and a part they disagree on does not merge.",
-          "id": "judge",
-          "key": "a",
-          "label": "Yes",
-          "lose": "You pay two more agent runs after a failed third round."
-        },
-        {
-          "gain": "You pay no extra runs.",
-          "how": "The text stays as it is.",
-          "id": "leave",
-          "key": "b",
-          "label": "No",
-          "lose": "The rule stays vague."
-        }
-      ],
-      "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
-      "port": false,
-      "rank": 95,
-      "rankWhy": "No lane is stopped on it.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Who judges the split",
-      "shown": [
-        {
-          "id": "judge",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "leave",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should a fresh judge and a refuter decide what may merge after a failed round?",
-      "why": "The grants-list session's lean: nobody should grade their own work."
     },
     "note-step-line-meaning": {
       "added": "2026-12-16T23:56:58-06:00",
@@ -3347,6 +3300,54 @@
       "status": "open",
       "title": "The new check on claims in reports measured mostly false alarms: ship it narrowed, warn only, or drop it?",
       "why": "It keeps your refusal pick, fires rarely, and each refusal is cleared by one word."
+    },
+    "retire-batch-combine-duty": {
+      "added": "2026-12-22T14:59:59-06:00",
+      "context": "Goal: merging takes no step that no longer saves time.\nProblem (rule): should the batch runner's combining duty be retired, since you said the process feels stale?\nBased on (read): main gives the batch runner a combining duty that is not built, at docs/decisions/session-tiers.md:114.\nBased on (ruling): own-merge-or-combine-by-speed (time unknown), may be stale: it lets speed pick between combining and merging alone.\nDeparts from: main gives the batch runner the duty to combine \u2014 option a removes that duty from the batch runner.\nWaiting on: nothing stopped; the own-PR batch lane acts next.",
+      "home": "step batch-runner-rolling-train",
+      "id": "retire-batch-combine-duty",
+      "kind": "decision",
+      "n": 1267,
+      "options": [
+        {
+          "gain": "No unbuilt duty stays in the rules, and the merge queue does the ordering.",
+          "how": "The combining duty goes and the merge duties stay.",
+          "id": "retire",
+          "key": "a",
+          "label": "Yes",
+          "lose": "No batch runner combines pull requests to save CI time."
+        },
+        {
+          "gain": "Combining stays on the books for a slow queue.",
+          "how": "The duty stays as written.",
+          "id": "stay",
+          "key": "b",
+          "label": "No",
+          "lose": "The rules keep a duty that nothing runs."
+        }
+      ],
+      "owner": "local_197ccf93-9cc2-4212-b7af-4f1d37d3844c",
+      "port": false,
+      "rank": 96,
+      "rankWhy": "Nothing is stopped on it.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Batch combine duty",
+      "shown": [
+        {
+          "id": "retire",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "stay",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should the batch runner stop combining pull requests and keep only its merge duties?",
+      "why": "The merge queue now builds six at once, the lane's read."
     },
     "rotate-gh-token": {
       "added": "2026-12-22T11:22:57-06:00",

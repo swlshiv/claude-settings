@@ -1,5 +1,6 @@
 {
   "added": "2026-12-21T23:51:16-06:00",
+  "closed": "2026-12-22T14:59:59-06:00",
   "context": "Goal: a session that stops with work it could start gets woken to start it.\nProblem (money): should about 99 more model calls be spent to test the final wording before it ships?\nBased on (assumed): the tested wording caught 7 of 9 real stops and flagged 6 of 73 real waits by mistake, the review session's count.\nDeparts from: main has no test of the merged judge wording \u2014 option a adds one run on the same past stops.\nWaiting on: the merge lane's pull request; the review session acts next.",
   "home": "step keep-going-stop-check",
   "id": "final-judge-wording-test",
@@ -28,6 +29,8 @@
   "rank": 95,
   "rankWhy": "A lane waits on it.",
   "recommended": "a",
+  "replied": "2026-12-22T14:59:59-06:00",
+  "reply": "You answered in the review session's chat: \"Yes, test it\". It is running the test now.",
   "repo": "swlshiv/claude-settings",
   "short": "Test final wording",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the final judge wording be tested before it ships?",
   "why": "The review session's lean: the shipped text is then the measured one."
 }

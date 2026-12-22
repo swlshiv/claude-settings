@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-22T14:59:59-06:00",
+  "context": "Goal: merging takes no step that no longer saves time.\nProblem (rule): should the batch runner's combining duty be retired, since you said the process feels stale?\nBased on (read): main gives the batch runner a combining duty that is not built, at docs/decisions/session-tiers.md:114.\nBased on (ruling): own-merge-or-combine-by-speed (time unknown), may be stale: it lets speed pick between combining and merging alone.\nDeparts from: main gives the batch runner the duty to combine \u2014 option a removes that duty from the batch runner.\nWaiting on: nothing stopped; the own-PR batch lane acts next.",
+  "home": "step batch-runner-rolling-train",
+  "id": "retire-batch-combine-duty",
+  "kind": "decision",
+  "n": 1267,
+  "options": [
+    {
+      "gain": "No unbuilt duty stays in the rules, and the merge queue does the ordering.",
+      "how": "The combining duty goes and the merge duties stay.",
+      "id": "retire",
+      "key": "a",
+      "label": "Yes",
+      "lose": "No batch runner combines pull requests to save CI time."
+    },
+    {
+      "gain": "Combining stays on the books for a slow queue.",
+      "how": "The duty stays as written.",
+      "id": "stay",
+      "key": "b",
+      "label": "No",
+      "lose": "The rules keep a duty that nothing runs."
+    }
+  ],
+  "owner": "local_197ccf93-9cc2-4212-b7af-4f1d37d3844c",
+  "port": false,
+  "rank": 96,
+  "rankWhy": "Nothing is stopped on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Batch combine duty",
+  "shown": [
+    {
+      "id": "retire",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "stay",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should the batch runner stop combining pull requests and keep only its merge duties?",
+  "why": "The merge queue now builds six at once, the lane's read."
+}
