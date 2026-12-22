@@ -1,5 +1,6 @@
 {
   "added": "2026-12-22T15:07:54-06:00",
+  "closed": "2026-12-22T15:19:22-06:00",
   "context": "Goal: you message your sessions from the pane as easily as you use the brake pane.\nProblem (rule): may buttons in the intercom pane send a message, since only your typed command sends today?\nBased on (read): only your typed command can draft, confirm or cancel, at docs/decisions/intercom.md:35.\nBased on (assumed): a plugin cannot raise a button press by itself, which the lane checks first.\nBased on (ruling): decisions/intercom (2026-12-17 08:33), may be stale: you built route A as a typed command before the pane existed.\nDeparts from: main lets only your typed command send \u2014 option a lets a two-press button send from the pane.\nWaiting on: the pane controls; the intercom lane acts next.",
   "home": "step intercom-pane-direction",
   "id": "intercom-pane-controls",
@@ -36,6 +37,8 @@
   "rank": 96,
   "rankWhy": "The intercom lane waits on it.",
   "recommended": "a",
+  "replied": "2026-12-22T15:19:22-06:00",
+  "reply": "You answered \"approved\" to option a in the intercom lane's chat. The lane tests first whether another plugin could press the button.",
   "repo": "swlshiv/claude-settings",
   "short": "Intercom pane buttons",
   "shown": [
@@ -55,7 +58,7 @@
       "label": "Keep it read-only"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the intercom pane get buttons to pick recipients and send?",
   "why": "The lane's lean: it matches the brake pane."
 }

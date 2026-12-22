@@ -1827,67 +1827,6 @@
       "title": "When a run hangs, does it read hung and never red, or does a second hang turn the merge check red?",
       "why": "It is the ruling you confirmed in your own words and the others can be rewritten to match it; say b or c if a repeated hang must be able to block a merge."
     },
-    "intercom-pane-controls": {
-      "added": "2026-12-22T15:07:54-06:00",
-      "context": "Goal: you message your sessions from the pane as easily as you use the brake pane.\nProblem (rule): may buttons in the intercom pane send a message, since only your typed command sends today?\nBased on (read): only your typed command can draft, confirm or cancel, at docs/decisions/intercom.md:35.\nBased on (assumed): a plugin cannot raise a button press by itself, which the lane checks first.\nBased on (ruling): decisions/intercom (2026-12-17 08:33), may be stale: you built route A as a typed command before the pane existed.\nDeparts from: main lets only your typed command send \u2014 option a lets a two-press button send from the pane.\nWaiting on: the pane controls; the intercom lane acts next.",
-      "home": "step intercom-pane-direction",
-      "id": "intercom-pane-controls",
-      "kind": "decision",
-      "n": 1268,
-      "options": [
-        {
-          "gain": "You send without typing a confirm.",
-          "how": "Buttons pick who gets the draft, and a two-press Send then Yes sends it.",
-          "id": "send",
-          "key": "a",
-          "label": "Pick and send from the pane",
-          "lose": "A button press carries no proof that it was you, so only an attended session may send."
-        },
-        {
-          "gain": "Only your typed words send a message.",
-          "how": "Buttons pick who gets the draft, and you still type the confirm.",
-          "id": "pick",
-          "key": "b",
-          "label": "Pick in the pane, send by typing",
-          "lose": "You still type the confirm each time."
-        },
-        {
-          "gain": "Nothing new can write or send.",
-          "how": "The pane stays a preview.",
-          "id": "read",
-          "key": "c",
-          "label": "Keep it read-only",
-          "lose": "The pane has no controls, unlike the brake pane."
-        }
-      ],
-      "owner": "local_2dd321a2-61c1-4df7-993c-e4e4aaa37549",
-      "port": false,
-      "rank": 96,
-      "rankWhy": "The intercom lane waits on it.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Intercom pane buttons",
-      "shown": [
-        {
-          "id": "send",
-          "key": "a",
-          "label": "Pick and send from the pane"
-        },
-        {
-          "id": "pick",
-          "key": "b",
-          "label": "Pick in the pane, send by typing"
-        },
-        {
-          "id": "read",
-          "key": "c",
-          "label": "Keep it read-only"
-        }
-      ],
-      "status": "open",
-      "title": "Should the intercom pane get buttons to pick recipients and send?",
-      "why": "The lane's lean: it matches the brake pane."
-    },
     "keep-going-refuse-unstarted": {
       "added": "2026-12-06T18:31:45-06:00",
       "context": "Goal: the rule parallelism-keep-going (a session never ends its turn with queued work it could start) is enforced by a check at Stop, not only by CLAUDE.md.\nProblem (rule): the check can refuse an Unstarted item with no allowed reason (a) only when nothing of the session runs, or (b) also while builds run. The refuter found (a) never fires for a coordinator, which nearly always has an unarchived lane, so it misses the idle-coordinator incident.\nBased on (ruling): your 12:23 CST Dec 3 words, \"the rule exists but its bad that its not mechanized\"; may be stale, the two incidents since are what the plan replays.\nBased on (notes): the refuter of the plan, 10:21 CST Dec 5: option b drops the job and lane reads, costs one pattern pass over the reply the report guard already holds, and catches the idle-coordinator incident at its first Stop. Windows roles lane, forwarded by the Windows Sim Manager (its 18:30 CST Dec 6 mail) and by the Mac diplomat; its own report, not read by me.\nDeparts from: main \u2014 rule parallelism-keep-going is listed unmechanized (lint/rule_mechanisms.json); options a, b and c add a refusal in the report guard's Unstarted check, option d adds a one-line reminder instead.\nWaiting on: nothing stopped; the Windows roles lane builds nothing for this until you answer and meanwhile it works on the step that moves fixed time limits to one place, then builds this Stop check.\nYou asked the planner for two more options (20:40 CST). The Windows roles lane sent them at 20:52 CST and I added them as c and d, in its words. The lane leans c. It also named a more forceful route it did not offer as an option: refuse a first appearance too, but only when a worktree and the load brake are free, at the price of reading load state.",
