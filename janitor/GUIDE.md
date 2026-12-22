@@ -358,7 +358,7 @@ Restore a branch with one command:
 
     git branch <name> refs/janitor/reaped/<name>
 
-The tombstone lives 90 days from the reap that wrote its commit. A tombstone
+The tombstone lives 365 days from the reap that wrote its commit. A tombstone
 that no log row names lives until you delete it. Until the purge step drops it,
 `git gc` cannot take the commits. The purge keeps the younger restore point.
 
@@ -374,6 +374,8 @@ that actually turns the job on. If the job is already loaded, it also prints a r
 `janitor/install_schtasks.py` writes a Windows Task Scheduler XML task
 definition, under the Claude config directory by default. It prints the
 `schtasks /create` command that actually registers the task.
+
+Both installers share one core, `janitor/install_job.py`: the command, the default time, the flags and the worktree refusal. Each installer keeps only its file format and the command it prints.
 
 Both installers refuse to run from a linked worktree. When they cannot tell
 whether they stand in one, they refuse too. A job generated from a worktree

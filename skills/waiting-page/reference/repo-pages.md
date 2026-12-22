@@ -1,6 +1,6 @@
 # Repo pages
 
-Read this when a repo makes its waiting page, when its roadmap block changes, or when a batch republishes each waiting page.
+Read this when a repo makes its waiting page, when its roadmap block changes, or when `page.html` changes.
 
 ## Make a repo's page
 
@@ -22,15 +22,23 @@ key. It never reuses main's.
    `waiting-page-colour` (#rrggbb) and `waiting-page-icon` (an .svg or .png path in the repo) first,
    then `docs/design/repo-colours.json`. Exit 2 means the colour is unknown: leave `brand` out. Never
    invent a colour. The page still checks each text colour for 4.5:1 contrast.
-4. Set the URL: `python3 ~/.claude/lint/layout.py set-waiting-page <repo root> <url> <label>`. `label` is a
-   required, plain name for your Claude account, such as `current`, never an email. When the repo's extras file,
+4. Set the URL: `python3 ~/.claude/lint/layout.py set-waiting-page <repo root> <url> [<label>]`. `label` is a
+   plain name for your Claude account, such as `work`, never an email or an account UUID (`lint/layout.py` `set_waiting_page`; `lint/test_layout.py::Registry::test_cli_never_writes_a_uuid_shaped_label_into_the_extras_file`). With no `label`, it uses this session's
+   account label (see "This session's account" below) and exits 2 when there is none (`lint/test_layout.py::SetWaitingPage::test_cli_with_no_label_exits_2_when_no_account_resolves`). When the repo's extras file,
    `.claude/layout-extras.json`, has a `waiting-page` role entry in `artifacts`, it sets that account's link in the
-   entry's `links`: it replaces the account's link, in place, or adds a new account's link first (a read with no account returns the account added last, not the one re-set last). With no such entry, it writes the
-   old `waiting-page` key once. Exit 0 wrote it. Exit 1 means nothing changed: the account's link names the same
-   artifact, or the old key is already set. It prints the URL and writes nothing. Exit 2 means the URL is not an
-   artifact link, the account is not a plain label, or the extras file cannot be read or written. The file alone
+   entry's `links`: it replaces the account's link, in place, or adds a new account's link first (`lint/layout.py` `set_waiting_page`). A read with no account returns this session's account link when the session map names one, else the first link, which is the account added last (`lint/layout.py` `waiting_page`; `lint/test_layout.py::Registry::test_the_link_set_last_is_the_page_read_with_no_account`). With no such entry, it writes the
+   old `waiting-page` key once. Exit 0 wrote it (`lint/test_layout.py::SetWaitingPage::test_cli_writes_the_key_and_exits_0`). Exit 1 means nothing changed: the account's link names the same
+   artifact, or the old key is already set. It prints the URL and writes nothing (`lint/test_layout.py::SetWaitingPage::test_cli_second_run_exits_1_prints_the_existing_url_and_writes_nothing`). Exit 2 means the URL is not an
+   artifact link, the account is not a plain label, or the extras file cannot be read or written (`lint/test_layout.py::SetWaitingPage::test_a_url_that_is_not_an_artifact_link_is_an_error_and_writes_nothing`; `lint/test_layout.py::Registry::test_cli_never_writes_a_uuid_shaped_label_into_the_extras_file`; `lint/layout.py` `set_waiting_page`). The file alone
    does not mark the repo as rolled out; that is its own key, `"rolled-out": true`, added only in the repo's roll-out.
 5. Check with `python3 ~/.claude/lint/layout.py waiting-page <repo root>`.
+
+This session's account. A session reads the link of its own account. When it has no account label, or its account has no link, it reads the first link (`lint/layout.py` `waiting_page` falls back to `links[0]`; `lint/layout.py` `link_for_account` itself never does). Its account UUID is
+the environment value `CLAUDE_CODE_ACCOUNT_UUID` (`lint/layout.py` `session_account`). The map `account-labels.json` (`{"<uuid>": "<label>"}`) sits in
+`${CLAUDE_CONFIG_DIR:-~/.claude}` (`lint/layout.py` `_account_labels_path`), never in a repo, and maps that UUID to the account label used in `links`.
+Record it once per account with `python3 ~/.claude/lint/layout.py account-label <label>`: exit 0 wrote the entry
+(other entries stay, and a changed label for the same UUID replaces the old one); exit 2 means the session has no
+UUID, the label is not a plain label (never an email or an account UUID), or the map cannot be read or written (`lint/layout.py` `set_account_label`). Checked by `lint/test_layout.py::AccountLabel::test_account_label_writes_this_sessions_uuid_under_its_label_and_exits_0`, `lint/test_layout.py::AccountLabel::test_account_label_keeps_the_other_accounts_entries`, `lint/test_layout.py::AccountLabel::test_account_label_replaces_a_changed_label_for_the_same_uuid`, `lint/test_layout.py::AccountLabel::test_account_label_with_no_env_value_exits_2_and_writes_no_file` and `lint/test_layout.py::AccountLabel::test_account_label_refuses_an_email_or_an_invalid_label_and_writes_nothing`. `lint/layout.py` `waiting_page` with no account uses that label. The `waiting-page` verb and the session-start line (`skills/waiting-page/stale_pages.py` `session_line`) read it that way. The feedback guard does not read this session's link: `hooks/feedback_guard.py` `page_link_check` requires the reply to name the link of the account the newest write went to. With no UUID, no map, a map that cannot be read, or no entry for the UUID, `lint/layout.py` `session_account` gives no label, and it reads the first link as before (`lint/test_layout.py::Registry::test_page_without_an_account_reads_the_session_accounts_link_else_the_first`). It reads the environment and the account-labels.json map only, never `~/.claude.json` (`lint/layout.py` `session_account`).
 
 A local session can write to the database (measured on the Mac, Oct 26). A Windows session is
 unmeasured.
@@ -39,7 +47,7 @@ unmeasured.
 
 The roadmap build makes the Status tab's data, the roadmap block. The page writer alone
 publishes the page file, so the repo has one page and one publisher. The skill roadmap publishes nothing.
-The Status tab draws each phase id that its steps use, and a step with no phase goes under "No phase".
+The Status tab shows three lists: work in progress, recently landed and open items.
 
 1. Build the roadmap block: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --block --out <block file>`
    (add `--live <file>` as the skill roadmap says). The live file's pull rows carry `createdAt` (GitHub's
@@ -47,7 +55,7 @@ The Status tab draws each phase id that its steps use, and a step with no phase 
    A pull is `held` when the batch runner's hand-in or hold list names it.
    A pull is `reviewLog` when it has a posted review log. Both are JSON bools, omitted when false or unknown.
    Its item rows carry `lane` when the page item has one. Its `landedPulls` rows are the pull requests
-   closed in the last 14 days with the default branch as base, each with `number`, `branch`, `head` and `merged`, and `replacedBy` on a pull the tool closed as replaced (the number in its newest pointer comment, `Replaced by #N`). Exit 1 with `todo step with an open PR`
+   closed in the last 14 days with the default branch as base, each with `number`, `branch`, `head` and `merged`, `title` and `mergedAt` (GitHub's `merged_at`) on a merged pull, and `replacedBy` on a pull the tool closed as replaced (the number in its newest pointer comment, `Replaced by #N`). Exit 1 with `todo step with an open PR`
    lines still writes a valid block: splice and publish as usual, then set each named step to `doing`. Exit 1
    with `stalled step:` lines does the same: splice, publish, then dispose each one (a step: set it `todo` or
    `done`, or write its `paused` field; an item: re-route it, close it, or resume its lane). The unknown
@@ -70,8 +78,9 @@ Page URL keys and the retired roadmap URL: skill `roadmap`, first paragraph.
 
 ## Update a repo's pages
 
-A batch that changes `page.html` republishes each waiting page this account can reach, before the
-batch report. The pages are every link of the waiting-page entries in the repos' extras files,
+Each repo's page writer republishes its own repo's page after `page.html` changes (owner, 13:17 CST
+Dec 13, 2026; decision `page-stale-publish`). The turn-start line tells it when the page is behind.
+The pages are every link of the waiting-page entries in the repos' extras files,
 else their old `waiting-page` keys, read by `live_pages()` in `~/.claude/lint/layout.py`. Fetch each link:
 `stale_pages.py` judges a repo by the links it could read, and lists an unread link of a read repo as
 `other-account` (a page this account could not read: no re-file line, no exit 1).

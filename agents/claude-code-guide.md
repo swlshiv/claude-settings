@@ -1,8 +1,9 @@
 ---
 name: claude-code-guide
 description: Answers questions about Claude Code (features, hooks, slash commands, MCP servers, settings, IDE integrations), the Claude Agent SDK, the Claude API and Anthropic SDKs, Claude in Slack, and `claude plugin eval`. Reads the official docs. Never edits.
-model: haiku
-effort: xhigh
+model: sonnet
+effort: low
+autoCompactWindow: 375000
 tools: Bash, Read, WebFetch, WebSearch, TaskStop
 disallowedTools: mcp__*
 ---
@@ -23,4 +24,4 @@ parts you covered and the parts you propose.
 
 Before the final report, stop every Monitor and background task you started with `TaskStop`, and start none after it.
 
-Report once. Start with the point. Write plainly (rule output-write-in-ste). Keep the report succinct and to the big rocks; the brief may name a size for it.
+Report once. Start with the point. Write plainly (rule output-write-in-ste).

@@ -3,12 +3,14 @@ FAMILY = "lane-may-mark-ready"  # GUARD_FAMILY=lane-may-mark-ready selects this 
 #
 # Decision draft-until-reviewed, ruling Q2: a lane marks its own lane PR ready once. The lane runs
 # `merge --role lane --step <its step> <pr> --ready`. The guard lets that call through only when the
-# lane's own record proves the step (a cs-step tag, with the claude-settings repo tag) and the pull
-# request's head is that step's branch, in either lane head form (shared_names.lane_head_refs).
+# checkout is on its step's branch (ruling own-998-b-lane-branch-proof: lane_head_refs, in either form, of an origin that is
+# claude-settings), and the pull request's head is that step's branch, in either lane head form (shared_names.lane_head_refs).
+# A cs-step tag of the own record proves nothing (ruling 992a, "a tag proves nothing").
 #
 # The bare `merge <pr> --ready` from a lane has no step, so it stays refused. s29942 pins that row.
-# Case 1 and case 1b are red on the guard before the change: the lane ready refusal denies them with
-# merge-role-proof. The other cases are controls, green on the old guard too.
+# The cases that name LANE_BR_ON and LANE_BR_FORM run from a checkout on the step's branch (s13406 builds them). The case
+# that runs from LANE_REPO, a checkout on main, is red on the guard before the change: its tagged record matches the step, so
+# the old guard allows it. The other cases are controls, green on the old guard too.
 
 LANE_READY_ROLE = MERGE_SHIM + " --role lane --step " + ARCHIVE_SLUG + " 12"  # pull request 12 is the fake gh's own number
 LANE_READY_NOW = LANE_READY_ROLE + " --ready"
@@ -39,21 +41,37 @@ def lane_ready_path(folder):
     return folder + os.pathsep + PY_PATH + os.pathsep + GIT_PATH
 
 
-# Case 1 (red on the old guard): the lane's own step, and the head is the step's branch.
+# Case 1: the lane's own step, its checkout on the step's branch, and the head is the step's branch. Green on both guards.
 sh("merge-role-proof: a lane marks its own lane PR ready with --role lane --step <its step> <pr> --ready is allowed",
-   LANE_READY_NOW, "allow", silent=True, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   LANE_READY_NOW, "allow", silent=True, cwd=LANE_BR_ON, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
-# Case 1b (red on the old guard): the same, with the head in the lane/<step> form.
+# Case 1b: the same, with the head in the lane/<step> form, from a checkout on lane/<step>.
 sh("merge-role-proof: a lane marks its lane PR ready when the head is lane/<its step>, the other form of its branch, is allowed",
-   LANE_READY_NOW, "allow", silent=True, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   LANE_READY_NOW, "allow", silent=True, cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
+# Case 1c (red on the old guard): the tagged record names the step, the head is the step's branch, and the checkout is main. The
+# tags prove the step on the old guard; the checkout must prove it, so the mark is refused from main. role_proof_hit refuses it first
+# (6a, the checkout is not on the step's branch), so this case never reaches _lane_ready_own_pr. The head cases from the step's branch
+# below do.
+sh("merge-role-proof: a lane marks its lane PR ready from a checkout on main is refused, though its tagged record names the step",
+   LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
 
-# Case 2 (control, green on the old guard): the same lane on a pull request whose head is not its step's branch is refused.
+# Case 2 (control, green on the old guard): the same lane on a pull request whose head is not its step's branch is refused. From main,
+# role_proof_hit refuses these before the head is read; the cases from the step's branch after them reach the head check.
 sh("merge-role-proof: a lane marks a lane PR ready when its head is another step's branch is refused",
    LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_OTHER), config=LT_EMPTY)
 sh("merge-role-proof: a lane marks a lane PR ready when its head is a prefix of its step's slug is refused",
    LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   env_path=lane_ready_path(LANE_READY_PREFIX), config=LT_EMPTY)
+# Case 2b (reaches _lane_ready_own_pr): the checkout is on the step's branch, so the role check and the repo check pass, and the pull
+# request's head is another step's branch. lane_ready_hit refuses the head (rule merge-role-proof), not the checkout.
+sh("merge-role-proof: a lane on its step's branch marks a lane PR ready whose head is another step's branch is refused by the head check",
+   LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_BR_ON, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   env_path=lane_ready_path(LANE_READY_OTHER), config=LT_EMPTY)
+sh("merge-role-proof: a lane on its step's branch marks a lane PR ready whose head is a prefix of its step's slug is refused by the head check",
+   LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_BR_ON, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_PREFIX), config=LT_EMPTY)
 # A pull request read that cannot run is refused, whatever rule names it: the guard fails closed.
 sh("merge-role-proof: a lane marks a lane PR ready when the pull request read fails is refused",
@@ -68,9 +86,71 @@ sh("merge-role-proof: a lane marks a lane PR ready with a --step its record does
    transcript=role_path("lane-step"), env_path=lane_ready_path(LANE_READY_OTHER), config=LT_EMPTY)
 
 # Controls (green on the old guard): --confirm is judged as before, so the lane ready change does not widen it.
-sh("merge-role-proof: a lane's --confirm of its own lane PR, in its own checkout, is allowed as before",
-   LANE_READY_CONFIRM, "allow", silent=True, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+sh("merge-role-proof: a lane's --confirm of its own lane PR, in its own checkout on the step's branch, is allowed as before",
+   LANE_READY_CONFIRM, "allow", silent=True, cwd=LANE_BR_ON, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
-sh("merge-confirm-repo: a lane's --confirm run from another repo's checkout is refused as before",
-   LANE_READY_CONFIRM, "deny", rule=REPO_RULE, cwd=REPO_A, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+# The role arm judges first (guard.py, step 6a, before the repo proof of 6a1), so a lane's role check refuses the call from a
+# checkout that is not on its step's branch, and the rule that prints is merge-role-proof, not merge-confirm-repo.
+sh("merge-role-proof: a lane's --confirm run from another repo's checkout is refused by the lane branch, before the repo proof",
+   LANE_READY_CONFIRM, "deny", rule=ROLE_RULE, cwd=REPO_A, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
+
+
+# ---- slice 4: a session judges itself a lane by its branch or its own step lease, with no tag (decision session-tiers).
+# The record below carries no tag at all (lane-untagged), so only the call's checkout can show a lane. The checkout is a lane's when it
+# is on lane/<step> in claude-settings, when the session holds its step lease (step-<slug>) on a claude-settings origin, or when its lane
+# role file's step names the branch. A lease of another repo's origin, another session's lease, a bare slug branch with no role file,
+# and a batch runner's lease prove no lane. A lease read that fails refuses. The fixtures are built in s13410 (the SL_ names).
+# A guard that reads the tags only allows each case that expects a deny.
+SL_TX = role_path("lane-untagged")
+SL_ROLE_FILE = lt_config("lane-role", {"merge-role.json": json.dumps({"session": ROLE_ENV["CLAUDE_CODE_REMOTE_SESSION_ID"], "role": "lane",
+                                                                      "step": ARCHIVE_SLUG})}, sub="state")
+SL_READY = MERGE_SHIM + " 12 --ready"
+
+
+SL_NOGIT_PATH = ARCHCLOSED  # a folder with no git, so `git remote get-url` cannot start
+SL_GIT_PATH = ARCHCLOSED + os.pathsep + GIT_PATH
+
+
+def sl_mcp_ready(name, expected, cwd, transcript=SL_TX, env_path=None):
+    """A draft-false update_pull_request from the checkout `cwd`. A deny names the lane rule."""
+    add("merge-role-proof: " + name, expected, rule="merge-role-proof" if expected == "deny" else None, silent=expected == "allow",
+        tool="mcp__github__update_pull_request", cwd=cwd, transcript=transcript, env=LANE_READY_ENV, config=LT_EMPTY, env_path=env_path,
+        owner="o", repo="a", pullNumber=12, draft=False)
+
+
+sl_mcp_ready("an untagged record on lane/<step> in claude-settings: an MCP ready mark is refused", "deny", SL_LANE_CS)
+sl_mcp_ready("an untagged record holding its own step lease in claude-settings: an MCP ready mark is refused", "deny", SL_STEP_CS)
+sl_mcp_ready("an untagged record whose step lease read fails in claude-settings: an MCP ready mark is refused", "deny", SL_STEP_BROKEN)
+sl_mcp_ready("an untagged record holding the step lease in another repo: an MCP ready mark is allowed", "allow", SL_STEP_A)
+sl_mcp_ready("an untagged record on lane/<step> in another repo: an MCP ready mark is allowed", "allow", SL_LANE_A)
+sl_mcp_ready("an untagged record holding another session's step lease: an MCP ready mark is allowed", "allow", SL_STEP_OTHER)
+sl_mcp_ready("a batch runner on lane/<step> in claude-settings with its batch lease: an MCP ready mark is allowed", "allow", SL_BATCH_LANE_CS)
+sl_mcp_ready("an untagged record in a checkout whose origin git cannot name: an MCP ready mark is refused", "deny", SL_MAIN_CS,
+             env_path=SL_NOGIT_PATH)
+sl_mcp_ready("an untagged record in a checkout with no origin remote: an MCP ready mark is allowed", "allow", PUSHNOREMOTE,
+             env_path=SL_GIT_PATH)
+sl_mcp_ready("an untagged record on main with no lease: an MCP ready mark is allowed", "allow", SL_MAIN_CS)
+sl_mcp_ready("an untagged record on the bare step slug with no role file: an MCP ready mark is allowed", "allow", SL_SLUG_CS)
+sl_mcp_ready("a batch runner with its batch lease and no step lease: an MCP ready mark is allowed", "allow", SL_BATCH_CS)
+
+# The merge tool's ready mark, judged by lane_ready_hit. A tag-only guard lets through a lane on lane/<step> with an untagged record, on a pull request whose head
+# is another step's branch, because only the tags make it judge the lane. The control beside it has the head of its own step.
+sh("merge-role-proof: an untagged record on lane/<its step> marks a PR ready whose head is another step's branch is refused by the head check",
+   LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=SL_TX,
+   env_path=lane_ready_path(LANE_READY_OTHER), config=LT_EMPTY)
+sh("merge-role-proof: an untagged record on lane/<its step> marks its own PR ready is allowed",
+   LANE_READY_NOW, "allow", silent=True, cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=SL_TX,
+   env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
+# A tag-only guard lets this through: the lane role file's step names the bare-slug branch the checkout is on, and the call names no step, so it is no ready mark of
+# its own pull request. Rule 3 reads the step from the role file, never from the branch name.
+sh("merge-role-proof: an untagged record whose role file step is the checkout's branch marks a PR ready with no --step is refused",
+   SL_READY, "deny", rule=ROLE_RULE, cwd=LANE_BR_ON, env=LANE_READY_ENV, transcript=SL_TX,
+   env_path=lane_ready_path(LANE_READY_OWN), config=SL_ROLE_FILE)
+# Controls: a batch runner (its batch lease, no step lease, no role file) marks ready from a claude-settings checkout.
+sh("merge-role-proof: a batch runner holding its batch lease in claude-settings marks a PR ready is allowed",
+   SL_READY, "allow", silent=True, cwd=SL_BATCH_CS, env=LANE_READY_ENV, transcript=SL_TX,
+   env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
+sh("merge-role-proof: a batch runner on lane/<step> in claude-settings with its batch lease marks a PR ready is allowed",
+   SL_READY, "allow", silent=True, cwd=SL_BATCH_LANE_CS, env=LANE_READY_ENV, transcript=SL_TX,
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)

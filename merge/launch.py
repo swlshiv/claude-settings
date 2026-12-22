@@ -11,6 +11,7 @@ the checkout's own tree and nothing else. README: "The `merge` command".
 import os, shutil, stat, subprocess, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+from shared_names import MERGE_DEV_FLAG  # noqa: E402  the one home of the flag's name: the report guard reads a merge call as the launcher does
 
 def git(co, *a):
     r = _nowindow.run(["git", "-C", co, *a], capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -42,9 +43,9 @@ def warn(sha, behind, why):
 
 def main(co, args):
     sha = git(co, "rev-parse", "--short=12", "HEAD")[1]
-    if "--dev" in args:
-        print(f"merge: --dev, running the checkout's own tree at {sha}", file=sys.stderr)
-        return run(co, [a for a in args if a != "--dev"])
+    if MERGE_DEV_FLAG in args:
+        print(f"merge: {MERGE_DEV_FLAG}, running the checkout's own tree at {sha}", file=sys.stderr)
+        return run(co, [a for a in args if a != MERGE_DEV_FLAG])
     code, out = git(co, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main")
     behind = None
     if git(co, "rev-parse", "-q", "--verify", "origin/main")[0] == 0:

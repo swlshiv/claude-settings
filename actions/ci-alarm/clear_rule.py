@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """The one home of the failed-run clear: does a run N of another event group clear a failed run R of the same workflow?
 
-merge/merge.py (Host.base_state) loads this file (`load_clear_rule`) and calls `judge`; actions/ci-alarm/alarm.sh calls this file as a command (`--judge`), which calls `judge` too. One rule, two callers.
+merge/merge.py (Host.base_state) loads this file through `load_clear_rule` (merge/merge_main_run.py) and calls `judge`; actions/ci-alarm/alarm.sh calls this file as a command (`--judge`), which calls `judge` too. One rule, two callers.
 
-The judgment of main (`judge`, `judge_main`, `red_jobs`, `red_job_names`, `breaking_run`, `blames`): from one page of main's runs and the jobs of those it reads, which runs decide, which are red
-and which job names are red. merge.py reads the page and words the verdict; this file holds the selection. `judge` fetches nothing: the caller passes `jobs_of` and `text_of`, each None on a failed read (merge.py reads through its API client, the `--judge` command through `gh_jobs` and `gh_text`).
+The judgment of main (`judge`, `judge_main`, `red_jobs`, `red_job_names`, `breaking_run`, `blames`): from the runs of main, one page for each judged event (`within_full_lists`), and the jobs of those it reads, which runs decide, which are red
+and which job names are red. merge.py reads the runs and words the verdict; this file holds the selection. `judge` fetches nothing: the caller passes `jobs_of` and `text_of`, each None on a failed read (merge.py reads through its API client, the `--judge` command through `gh_jobs` and `gh_text`).
 
 The rule. N clears R when every job of R that "may run" in N has conclusion `success` in every N entry of that name. A job of R
-is left out, and N need not have run it, when both hold: it is not red in R, and its job-level `if:` has a top-level `&&`
-conjunct `github.event_name == 'X'` with X not N's event (a conjunct inside a parenthesized `&&` group counts), so it cannot run in N. Why: checks.yml gates `all-jobs-passed` and
+is left out, and N need not have run it, when both hold: it is not red in R, and its job-level `if:` excludes N's event, so it cannot run in N.
+An `if:` excludes an event when it is `github.event_name == 'X'` with X not that event, when one top-level `&&` conjunct of it excludes the
+event, or when every top-level `||` arm of it excludes the event. Parentheses nest to any depth. Why: checks.yml gates `all-jobs-passed` and
 `ci-done` on `pull_request`, so a push or schedule run always skips them, and a newer green push run never cleared a red nightly.
-A job is kept (needed) when its test sits inside `||`, uses `!=`, its `if:` cannot be parsed, or its name maps to no job of the
-workflow text. A red job (a completed job whose conclusion is not success, skipped, neutral or cancelled) is never left out.
+A job is kept (needed) when one `||` arm may run in N, when the only event test uses `!=`, when its `if:` cannot be parsed, or when its
+name maps to no job of the workflow text. A red job (a completed job whose conclusion is not success, skipped, neutral or cancelled) is never left out.
 
 Why this file reads the workflow text itself, and imports nothing from lint/ (lint/all_jobs_passed_rules.py `split_jobs`, `job_key`,
 or lint/workflow_steps.py `job_block`): the action runs from a bare action path in other repos, with no checkout of this one, so only
@@ -28,7 +29,7 @@ scope flag off. That run concludes `success` and must not hide an older red run 
 group (the events of events.json that share a group with `push`: push and workflow_dispatch) is EMPTY when no job of it concluded
 `success` except the bookkeeping jobs `scope`, `push-skip` and `nightly-skip`. An empty run is a verdict only when it carries evidence: its `push-skip`
 job is `success` and its `scope` job is `skipped`, which is the path where push-skip.py found the push tree equal to the head tree of a
-pull request whose run passed (decision push-skip-on-proven-tree; checks.yml, jobs push-skip and scope). Only a `push` run carries evidence: a dispatch runs no
+pull request whose run passed, or a merge queue run of the push commit itself that passed (decision push-skip-on-proven-tree; checks.yml, jobs push-skip and scope). Only a `push` run carries evidence: a dispatch runs no
 push-skip job. `empty_without_evidence` is that test; a caller walks past such a run to the group's newest run that is not, and when the
 group has none keeps the newest run. A schedule run is left as it is.
 
@@ -51,10 +52,11 @@ EVENT_TEST = re.compile(r"^github\.event_name\s*==\s*'([^']*)'$")
 EVENT_TEST_REVERSED = re.compile(r"^'([^']*)'\s*==\s*github\.event_name$")
 MATRIX_SUFFIX = re.compile(r"\s+\(.*\)$")
 BOOKKEEPING = ("scope", "push-skip", "nightly-skip")  # the jobs of a push-group run that run no suite
+LIST_PAGE = 100  # the runs of one event's list, alarm.sh's --limit; merge.py passes its own page size
 EVENTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "events.json")  # event -> group, the one home merge.py and alarm.sh read
 CONCLUSION_BUCKET = {"success": "pass", "neutral": "skipping", "skipped": "skipping", "cancelled": "cancel"}  # a job's conclusion to its bucket; a job not completed is pending, any other conclusion is a fail
 QUIET_BUCKETS = ("pass", "skipping", "pending")  # a bucket that is not red
-TIMED_OUT = "timed out"  # the start of the bucket of a cancelled job that ran its full cap
+TIMED_OUT = "timed out"  # the start of the bucket of a cancelled job that ran its full cap; no job of this repo has a cap, so only another repo reaches it
 
 
 def top_level_split(expr, op):
@@ -96,25 +98,23 @@ def unwrap(expr):
 
 
 def other_event_only(expr, event):
-    """True when the expression has a top-level `&&` conjunct `github.event_name == 'X'` with X not `event`: it is false in a run of `event`.
-    False for everything else, including any expression with a top-level `||` and any expression this reader cannot parse."""
+    """True when the expression is false in every run of `event`: a `github.event_name == 'X'` test with X not `event`, an `&&` with one such
+    conjunct, or an `||` whose every arm is such an expression. False for everything else, including any part this reader cannot read."""
     expr = unwrap(expr or "")
     if not expr:
         return False
     ors = top_level_split(expr, "||")
-    ands = top_level_split(expr, "&&")
-    if ors is None or ands is None or len(ors) > 1:
+    if ors is None:
         return False
-    for part in ands:
-        part = unwrap(part)
-        if part is None:
-            return False
-        m = EVENT_TEST.match(part) or EVENT_TEST_REVERSED.match(part)
-        if m and m.group(1).lower() != event.lower():
-            return True
-        if len(ands) > 1 and other_event_only(part, event):  # a parenthesized `&&` group is a conjunct of the whole: (A && B) && C
-            return True
-    return False
+    if len(ors) > 1:  # `&&` binds tighter than `||`, so the `||` split comes first
+        return all(other_event_only(arm, event) for arm in ors)
+    ands = top_level_split(expr, "&&")
+    if ands is None:
+        return False
+    if len(ands) > 1:
+        return any(other_event_only(part, event) for part in ands)
+    m = EVENT_TEST.match(expr) or EVENT_TEST_REVERSED.match(expr)
+    return bool(m) and m.group(1).lower() != event.lower()
 
 
 def strip_comment(value):
@@ -270,6 +270,32 @@ def job_started(job):
     return bool(job.get("started_at"))
 
 
+def within_full_lists(rows, age, flow, full=LIST_PAGE):
+    """-> `rows`, the joined run lists of each judged event, without the non-schedule runs older than the oldest run of a full non-schedule list. A list of `full` rows is one page: newer runs
+    of its event may be off it, above an older run that another event's list still reaches, and that older run would read as the newest of its group. `schedule` is its own group, so no list's
+    age cuts it and its own list cuts nothing. An older run stays when it may clear a scheduled run: it passed, it is newer than the newest completed scheduled run of its workflow, and no newer
+    completed non-schedule run of that workflow did not pass. `rows` are unfiltered: a run of a workflow no judge reads takes a place on its page. `age(row)` sorts an older run lower; `flow(row)`
+    names its workflow."""
+    lists = collections.defaultdict(list)
+    for r in rows:
+        if r["event"] != "schedule":
+            lists[r["event"]].append(age(r))
+    cut = max((min(ages) for ages in lists.values() if len(ages) >= full), default=None)
+    if cut is None:
+        return rows
+    scheduled, failed = {}, {}  # by workflow: the age of its newest completed scheduled run, and of its newest completed other run that did not pass
+    for r in rows:
+        if r["status"] != "completed" or (r["event"] != "schedule" and r["conclusion"] == "success"):
+            continue
+        newest = scheduled if r["event"] == "schedule" else failed
+        newest[flow(r)] = max(newest.get(flow(r), age(r)), age(r))
+
+    def may_clear(r):
+        w = flow(r)
+        return r["conclusion"] == "success" and w in scheduled and age(r) > scheduled[w] and (w not in failed or age(r) > failed[w])
+    return [r for r in rows if r["event"] == "schedule" or age(r) >= cut or may_clear(r)]
+
+
 def superseded_run(run, runs, jobs, key):
     """True when `run` is a cancelled push run that no job started in and that a newer run of its file and group replaced (decision test-strategy-reset, the replaced push run). GitHub cancels a pending
     run of a concurrency group when a newer run of the group arrives; the run proves nothing, and the verdict is the one the newer run's turn gives. Only a push run is replaced: a schedule run
@@ -329,7 +355,7 @@ def run_row(r, link):
 
 
 def capped(bucket, cap, used):
-    """`bucket` after the job's cap: a cancel that ran its full cap (`used` minutes, `cap` the job's timeout-minutes) is a timeout, which reads red apart from a test failure."""
+    """`bucket` after the job's cap: a cancel that ran its full cap (`used` minutes, `cap` the job's timeout-minutes) is a timeout, which reads red apart from a test failure. With no cap (`cap` None or 0: no job of this repo sets one) the bucket stays."""
     if cap and used is not None and bucket == "cancel" and used >= cap:
         return f"{TIMED_OUT} at its {cap}-minute cap; re-cap or split"
     return bucket
@@ -346,7 +372,7 @@ def job_buckets(jobs, caps):
 
 def red_jobs(jobs, caps, ignore=()):
     """-> (got, red, names) for the jobs of one finished run: `got` is job_buckets; `red` the lines `name: bucket link` of its red jobs (a job in `ignore` has none; a job
-    cancelled or timed out at its cap is not red); `names` the red jobs' names, sorted, ignored ones too. The one home of what makes a job of a main run red."""
+    cancelled, or timed out at its cap in a repo that sets caps, is not red); `names` the red jobs' names, sorted, ignored ones too. The one home of what makes a job of a main run red."""
     got = job_buckets(jobs, caps)
     steps = {k: v for k, rows in got.items() if (v := [x for x in rows if x[0] != "cancel" and not x[0].startswith(TIMED_OUT)])}
     red = [f"{k}: {b} {link}".strip() for k, rows in steps.items() if k not in ignore for b, link in rows if b not in QUIET_BUCKETS]
@@ -414,8 +440,8 @@ class ReadFailed(Exception):
 
 
 def judge(runs, flows, ignore, caps, jobs_of, text_of, detail=True):
-    """-> a Judgment of main from one page of its runs (decision no-merge-onto-red-main, the red-main check; the one home of the selection that decides whether main is red).
-    `runs` is the page of workflow runs newest first, `flows` the workflow paths on main, `ignore` the names left out (a workflow name, a job name), `caps` the jobs' timeout-minutes,
+    """-> a Judgment of main from its runs, one page for each judged event (decision no-merge-onto-red-main, the red-main check; the one home of the selection that decides whether main is red).
+    `runs` is the workflow runs of those pages that `within_full_lists` keeps, newest first, `flows` the workflow paths on main, `ignore` the names left out (a workflow name, a job name), `caps` the jobs' timeout-minutes,
     and `jobs_of(run)` and `text_of(run)` the jobs of a run and the workflow file at its head, each None on a failed read. Each is read at most once.
     verdict: green, red or unknown. red: a Red per red run, newest first, one per file and group. cancelled: the cancelled runs with no red job that no run cleared. unknown: the re-runs in flight.
     judged: the runs the verdict is taken from, newest first. order: the red runs, the head group's first, each the start of a walk to its breaking run. blamed: the full head shas of the breaking merges, each with the head shas of the runs replaced inside its span (`replaced_in_span`). replaced: {id of the red run a walk starts from: the runs replaced in its span}.
@@ -517,7 +543,7 @@ def judge(runs, flows, ignore, caps, jobs_of, text_of, detail=True):
                 if not cleared(r):
                     red.append(Red(r, lines, names))
                     red_runs.append(r)
-            elif any(b.startswith(TIMED_OUT) for rows in got.values() for b, _ in rows):
+            elif any(b.startswith(TIMED_OUT) for rows in got.values() for b, _ in rows):  # only a repo whose jobs set timeout-minutes reaches this; this repo's jobs have no cap
                 continue
             elif r["conclusion"] == "cancelled":
                 if not cleared(r, cancelled=True):
@@ -607,7 +633,7 @@ def alarm_verdict(rows, workflows, repo, own):
     """-> (verdict, lines) for the CI alarm: `judge` over the rows of `gh run list` (alarm_runs). red: a line `- workflow (conclusion): url` per red run, newest first. unknown: one line,
     the reason: a re-run in flight (the older run under it is the one being re-run) or a failed read. green: the rest. A cancelled run with no red job is green, since a cancelled run never
     alarms (decision no-merge-onto-red-main); its jobs are not read, so a red job of it counts for nothing. The alarm has no job caps, so a job cancelled at its cap reads as a cancel."""
-    runs = alarm_runs(rows, workflows, own)
+    runs = alarm_runs(within_full_lists(rows, lambda r: r["createdAt"], lambda r: r["workflowDatabaseId"]), workflows, own)
 
     def jobs_of(r):
         return [] if r["conclusion"] == "cancelled" else gh_jobs(repo, r["id"])

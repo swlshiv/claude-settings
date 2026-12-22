@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Before a SendMessage, a past-ruling check, a pass for replies and standing sessions, and a wording judge read the
-call. Any refusal can be lifted by an owner override (decision owner-override), as it lifts every guard.
+call. Any refusal can be lifted by an owner override (decision owner-override), as it lifts every guard. The wording
+judge never refuses: its finding is a note (below).
 
 Rule: parallelism-no-mid-task-talk (a lane messages a peer only when the branch must hear
 something that changes its work). Spec: docs/decisions/agent-model-cap.md, the SendMessage wording row.
 
 - The past-ruling check runs first and calls no model. A message that settles a question ("settled",
   "no owner item", "already ruled", "already decided"; not after `not` or `n't`) and cites a decision gets a
-  read of the `"ref":` lines under roadmap/rulings, in the repo of the payload's cwd: one `ref` listing, then
-  one `grep` of the local ref `roadmap` and `origin/roadmap`, both when both exist; never a fetch. It refuses,
+  read of the `"ref":` lines of the ruled store (lint/ruled_store.py), in the repo of the payload's cwd: one `ref`
+  listing, then one `grep` of the record branch, local and origin, both when both exist; never a fetch. It refuses,
   rule `past-ruling`, when a ruling's supersedes ref names a cited decision. A ref that quotes a sentence
   refuses only when the message shares two of its key words; a bare-slug or docs-path ref with no sentence
   refuses always, and prose that names a decision with no sentence after it refuses never. Why: a
@@ -16,19 +17,23 @@ something that changes its work). Spec: docs/decisions/agent-model-cap.md, the S
   reply cited a decision a later ruling had replaced). Cost: two git processes, only for a settling message
   that cites a decision; any other message starts none. A missing store allows silently; an unreadable
   store, or a payload with no cwd, allows with one stderr line.
-- A send to a standing session or a reply passes with no model call (the owner's fast loosening of the rule). A reply: the target is the sender of a peer message record in the payload's own transcript, read in process
+- A send to a standing session, a reply, a send to an agent's id, and a message whose first non-blank line starts with
+  `Act:` (a lane instruction) pass with no model call (the owner's fast loosening of the rule; the last two, owner,
+  23:58 CST Dec 12, 2026). A reply: the target is the sender of a peer message record in the payload's own transcript, read in process
   (lint/_transcript.peer_sender), no process start. A standing session: the target is the session id of a row of
-  the Standing sessions section of CLAUDE.md on origin/roadmap of the payload's cwd (own_session.roster_record, one
-  local `git cat-file`, never a fetch). That read starts only for a target shaped like a session id, after the
+  a live hat lease on origin of the payload's cwd, as the checkout last fetched it (own_session.lease_roster_rows, one
+  local `git for-each-ref`, never a fetch). That read starts only for a target shaped like a session id, after the
   reply check fails, and only when the payload has a cwd. Any other send, or a read that fails, goes on to the judge.
-- The wording judge reads every other send, by wording only (WORDING_PROMPT). It lives here, not in a
-  settings.json prompt hook: a prompt hook sees only the call's JSON, so it cannot read the override
-  file, and a command hook cannot stop a sibling hook. There is no busy judge and no session-board read: a
+- The wording judge reads every other send, by wording only (WORDING_PROMPT), and only leaves a note (owner, 23:58 CST
+  Dec 12, 2026: of 50 refusals in 7.3 days, 4 were real and 5 were false alarms on `Act:` lane instructions). A finding
+  writes one guard.log line (decision noted) and prints one note the session reads, as the reply judge does (decision
+  reply-judge-samples-never-refuses); the send goes through. There is no busy judge and no session-board read: a
   receiver's state no longer decides a send.
 The model call goes through decision_watch.invoke_model, the one model caller.
 
-A refusal goes through guard_core.refuse(), the one home of the override check and the guard.log line.
-Fail open. Any judge error allows, with one stderr line. A refusal: one PreToolUse deny JSON, exit 0.
+A refusal (the past-ruling check, or limits that cannot be read) goes through guard_core.refuse(), the one home of the
+override check and the guard.log line. Fail open. Any judge error allows, with one stderr line. A refusal: one
+PreToolUse deny JSON, exit 0. A wording note: one PreToolUse additionalContext JSON, exit 0.
 """
 import json
 import os
@@ -54,10 +59,14 @@ OK_SHAPE = {"ok": (True, False)}
 RULINGS_TIMEOUT = 5  # one deadline for the whole past-ruling read (ref list, then one grep of about 150 small files)
 BUSY_MARGIN_ROW = "judge-margin-send-busy"
 WORDING_MARGIN_ROW = "judge-margin-send-wording"
-WORDING_MODEL = "claude-sonnet-5-5"  # at the model's default effort (docs/decisions/agent-model-cap.md)
 RULE = "parallelism-no-mid-task-talk"
 # The cite names the record, not the rule: the deny prefix already carries the rule id once.
 RULE_CITE = "(decision haiku-prompt-hooks, the SendMessage wording judge holds a peer message to what changes its work)"
+NOTE_CITE = "(decision haiku-prompt-hooks, the SendMessage wording judge only notes a message; it never refuses one)"
+# A send the wording judge never reads. An agent's id is `a` and 16 hex digits (the folder name of its worktree is
+# `agent-<id>`). A lane instruction opens with `Act:` on its first non-blank line.
+AGENT_ID_TO = re.compile(r"a[0-9a-f]{16}")
+ACT_MARKER = "Act:"
 WORDING_PROMPT = (
     "Judge this SendMessage call: %s\nAnswer {\"ok\": true} at once for a resume, a status message, "
     "or an orchestrator instruction. Rule: parallelism-no-mid-task-talk (a lane messages a peer only "
@@ -65,15 +74,12 @@ WORDING_PROMPT = (
     "clear breach; when unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or {\"ok\": false, "
     "\"reason\": \"<rule id and the fix, one line>\"}."
 )
-# A wording refusal ends with where to send instead: it names the routes the rule allows.
+# A wording note ends with where to send instead: it names the routes the rule allows.
 GO_INSTEAD = ("Instead, reply to the session id in the `from` of the message you received, send to a standing session "
               "(its id is in the roster), or send to your parent.")
 TRANSCRIPT_SCAN_MAX = 16 << 20  # bytes read from the end of the sender's transcript to find a peer message (a full miss reads in 20 to 85 ms)
 PAST_RULE = "past-ruling"
 PAST_RULE_CITE = "(decision question-form, a settled answer must not rest on a decision a later ruling replaced)"
-RULINGS_PATH = "roadmap/rulings"
-STORE_REFS = ("refs/heads/roadmap", "refs/remotes/origin/roadmap")  # local first; a stale local ref must not hide origin
-REF_LINE = re.compile(r"^[^:]+:" + RULINGS_PATH + r"/([^:/]+)\.json:(.*)$")  # <ref>:<path>:<line>
 REF_VALUE = re.compile(r'"ref":\s*("(?:[^"\\]|\\.)*")')  # a line may hold several refs
 SETTLING = re.compile(r"\bsettled\b|\bno owner item\b|\balready (?:ruled|decided)\b|\bowner already decided\b", re.I)
 NEGATED = re.compile(r"(?:\bnot|n['\u2019]t)\s+(?:yet\s+)?$", re.I)  # right before a settling phrase: it settles nothing
@@ -145,16 +151,15 @@ def reply_target(payload, to):
 
 
 def standing_role_target(payload, to):
-    """True when `to` is the session id of a row of the Standing sessions section on origin/roadmap in the payload's
-    cwd. One local `git cat-file` (own_session.roster_record), started only for a target shaped like a session id and
-    only when the payload has a cwd. Any failure is False: the send goes on to the wording judge."""
+    """True when `to` is the send id of a live hat lease in the payload's cwd (own_session.lease_roster_rows). One local
+    `git for-each-ref`, started only for a target shaped like a session id and only when the payload has a cwd. Any failure
+    is False: the send goes on to the wording judge."""
     cwd = payload.get("cwd")
     try:
         import own_session
         if not (isinstance(cwd, str) and cwd and own_session._ROSTER_ID.fullmatch(to)):
             return False
-        text = own_session.roster_record(cwd)
-        return text is not None and any(sid == to for _role, _title, sid in own_session.roster_rows(text))
+        return any(sid == to for _role, _title, sid in own_session.lease_roster_rows(cwd))
     except Exception:
         return False
 
@@ -168,11 +173,12 @@ def build_wording_prompt(tool_input, message):
     return WORDING_PROMPT % shown
 
 
-def ask(answers, key, prompt, **kwargs):
-    """One judge call into answers[key]: (verdict, error). Never raises."""
+def ask(answers, key, prompt, log_as, timeout):
+    """One wording-judge call into answers[key]: (verdict, error). Never raises."""
     try:
         import decision_watch
-        answers[key] = decision_watch.invoke_model(prompt, shape=OK_SHAPE, **kwargs)
+        answers[key] = decision_watch.invoke_model(prompt, shape=OK_SHAPE, row="sendmessage wording judge", log_as=log_as,
+                                                   timeout=timeout)
     except Exception as exc:
         answers[key] = (None, "%s: %s" % (type(exc).__name__, exc))
 
@@ -221,43 +227,51 @@ def key_words(text, slug=""):
 
 
 def read_rulings(root):
-    """({ruling id: [(slug, sentence)]}, state) from the `"ref":` lines under roadmap/rulings of the local ref
-    `roadmap` and of `origin/roadmap`, both read when both exist, through ONE `git grep`. A first `git for-each-ref`
-    says which exist. state is "ok", "absent" (no repo, or neither ref) or "unreadable: <why>". The file stem is
-    the ruling id. Never fetches. One deadline (RULINGS_TIMEOUT) covers both starts."""
+    """({ruling id: [(slug, sentence)]}, state) from the ruled store's `"ref":` lines on the record branch, local and
+    origin, both read when both exist (lint/ruled_store.py, the one reader). A first `git for-each-ref` says which
+    exist. state is "ok", "absent" (no repo, or neither ref) or "unreadable: <why>". Never fetches. One deadline
+    (RULINGS_TIMEOUT) covers both starts."""
     import question_form
-    if question_form._git_root_of(root) is None:
+    repo = question_form._git_root_of(root)
+    if repo is None:
         return {}, "absent"
+    lint = os.path.join(HERE, "..", "lint")
+    if lint not in sys.path:
+        sys.path.append(lint)
+    try:
+        import ruled_store
+    except Exception as exc:
+        return {}, "unreadable: %s" % type(exc).__name__
+    pair, why = ruled_store.record_refs(repo)
+    if why:
+        return {}, why
     deadline = time.monotonic() + RULINGS_TIMEOUT
     env = dict(os.environ, LC_ALL="C")
 
-    def git(*args):
-        proc = _nowindow.run(["git", "-C", root, *args], stdin=subprocess.DEVNULL, capture_output=True,
+    def git(argv):
+        proc = _nowindow.run(["git", "-C", root, *argv[1:]], stdin=subprocess.DEVNULL, capture_output=True,
                              timeout=max(0.1, deadline - time.monotonic()), env=env)
-        return proc.returncode, proc.stdout.decode("utf-8", "replace"), proc.stderr.decode("utf-8", "replace")
+        return subprocess.CompletedProcess(argv, proc.returncode, proc.stdout.decode("utf-8", "replace"),
+                                           proc.stderr.decode("utf-8", "replace"))
 
     # The ref list is a separate start, because git grep cannot skip a ref that does not resolve.
-    code, out, err = git("for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin")
-    if code:
-        return {}, "unreadable: git for-each-ref exit %d: %s" % (code, " ".join(err.split())[:120])
-    have = set(out.split())
-    refs = [r for r in STORE_REFS if r in have]
+    listed = git(["git", "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"])
+    if listed.returncode:
+        return {}, "unreadable: git for-each-ref exit %d: %s" % (listed.returncode, " ".join(listed.stderr.split())[:120])
+    have = set(listed.stdout.split())
+    refs = [r for r in reversed(pair) if r in have]  # local first
     if not refs:
         return {}, "absent"
-    code, out, err = git("grep", "-I", "--no-color", "-e", '"ref":', *refs, "--", RULINGS_PATH)
-    # Exit 1 with no stderr is "no ref lines". Exit 1 with stderr is a blob git could not read.
-    if code not in (0, 1) or err.strip():
-        return {}, "unreadable: git grep exit %d: %s" % (code, " ".join(err.split())[:120])
+    rows, why = ruled_store.ruling_ref_lines(refs, git)
+    if why:
+        return {}, why
     rulings = {}
-    for line in out.splitlines():
-        match = REF_LINE.match(line)
-        if not match:
-            return {}, "unreadable: odd git grep line"
-        for value in REF_VALUE.findall(match.group(2)):
+    for rid, line in rows:
+        for value in REF_VALUE.findall(line):
             try:
-                rulings.setdefault(match.group(1), []).extend(ref_decisions(json.loads(value)))
+                rulings.setdefault(rid, []).extend(ref_decisions(json.loads(value)))
             except ValueError:
-                return {}, "unreadable: bad JSON in a ref of " + match.group(1)
+                return {}, "unreadable: bad JSON in a ref of " + rid
     return rulings, "ok"
 
 
@@ -293,31 +307,59 @@ def past_ruling_hit(payload, message):
     return None
 
 
-def refuse(payload, to, reason, rule=RULE, verdict=None, go_instead=False):
-    """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits. A refusal a model gave
-    passes its `verdict`, whose durations open the line's matched field (decision_watch.with_durations)."""
+def refuse(payload, to, reason, rule=RULE):
+    """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits."""
     reason = reason.strip()
     if reason.startswith(rule):
         reason = reason[len(rule):].lstrip(" :-")
     reason = reason or "the receiver must hear only what changes its work."
     cite = PAST_RULE_CITE if rule == PAST_RULE else RULE_CITE
-    text = reason + " " + (GO_INSTEAD + " " if go_instead else "") + cite  # the one text both the refuse() path and the fallback print carry
+    text = reason + " " + cite  # the one text both the refuse() path and the fallback print carry
     try:
         import guard_core
         guard_core.set_log_session(payload.get("session_id"))
         guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"), hook="sendmessage_state.py")
         guard_core.set_override_veto(lambda: False)  # a SendMessage holds no act that no override lifts
-        matched = to
-        if verdict:  # a refusal made before any model call imports nothing more, so an import error cannot cost it its override check or log line
-            from decision_watch import with_durations
-            matched = with_durations(verdict, to)
-        guard_core.refuse("SendMessage", "deny", rule, text, matched)
+        guard_core.refuse("SendMessage", "deny", rule, text, to)
     except Exception:  # no guard_core: no override can be read, so the refusal stands
         pass
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                              "permissionDecision": "deny",
                                              "permissionDecisionReason": rule + ": " + text}}))
     return 0
+
+
+def note(payload, to, reason, verdict=None):
+    """A wording finding: one guard.log line (decision noted; the model call's durations open the matched field,
+    decision_watch.with_durations) and one note on stdout that the session reads. It refuses nothing and needs no
+    override. Never raises."""
+    reason = " ".join(reason.split())
+    if reason.startswith(RULE):
+        reason = reason[len(RULE):].lstrip(" :-")
+    reason = reason or "the receiver must hear only what changes its work."
+    if reason[-1] not in ".!?":
+        reason += "."
+    try:
+        import guard_core
+        from decision_watch import with_durations
+        guard_core.set_log_session(payload.get("session_id"))
+        guard_core.record("SendMessage", "noted", RULE, with_durations(verdict, to))
+    except Exception:
+        pass
+    text = "%s: this message was sent; note: %s %s %s" % (RULE, reason, GO_INSTEAD, NOTE_CITE)
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}))
+    return 0
+
+
+def skips_wording(to, message):
+    """True for a send the wording judge never reads: to an agent's id, or with `Act:` opening the message's first
+    non-blank line (a lane instruction)."""
+    if isinstance(to, str) and AGENT_ID_TO.fullmatch(to.strip()):
+        return True
+    if isinstance(message, str):
+        first = next((line.strip() for line in message.splitlines() if line.strip()), "")
+        return first.startswith(ACT_MARKER)
+    return False
 
 
 def main():
@@ -347,7 +389,10 @@ def main():
         return refuse(payload, to if isinstance(to, str) else "",
                       "the judges' time limits (hooks/limits.json) could not be read, so this message cannot be judged. "
                       "Fix the limits file, then send it again; an owner override lifts this refusal.")
-    # A reply and a send to a standing session pass with no judge call. The past-ruling check and the limits check ran first.
+    # A reply, a send to a standing session, a send to an agent's id and an `Act:` message pass with no judge call. The
+    # past-ruling check and the limits check ran first, so unreadable limits still hold every send.
+    if skips_wording(to, message):
+        return 0
     if isinstance(to, str) and to.strip() and (reply_target(payload, to) or standing_role_target(payload, to)):
         return 0
     log_as = ("SendMessage", payload.get("session_id"))
@@ -357,18 +402,27 @@ def main():
 
     answers = {}
     wording = threading.Thread(target=ask, daemon=True, args=(answers, "wording", build_wording_prompt(tool_input, message)),
-                               kwargs={"model": WORDING_MODEL, "effort": None, "log_as": log_as,
-                                       "timeout": max(0.0, left() - wording_margin)})
+                               kwargs={"log_as": log_as, "timeout": max(0.0, left() - wording_margin)})
     wording.start()
     wording.join(left())
+    if "wording" not in answers:  # the join ran out: the call counts as a timeout and writes its judge-call line
+        try:
+            import decision_watch
+            decision_watch.judge_gave_up()
+        except Exception as exc:  # the call is counted only when the module loads; the send still passes
+            print("sendmessage judge timeout not counted: %s" % type(exc).__name__, file=sys.stderr)
     answers.setdefault("wording", (None, "the wording call did not return"))
     verdict, error = answers["wording"]
     if error:
         print("sendmessage wording judge failed open: %s" % " ".join(error.split()), file=sys.stderr)
+        try:
+            import decision_watch
+            decision_watch.emit_judge_alert()
+        except Exception as exc:  # the alert is extra: a hook that cannot show it still passes the send
+            print("sendmessage judge alert not shown: %s" % type(exc).__name__, file=sys.stderr)
     elif verdict.get("ok") is False:
         reason = verdict.get("reason")
-        return refuse(payload, to if isinstance(to, str) else "", reason if isinstance(reason, str) else "",
-                      verdict=verdict, go_instead=True)
+        return note(payload, to if isinstance(to, str) else "", reason if isinstance(reason, str) else "", verdict)
     return 0
 
 

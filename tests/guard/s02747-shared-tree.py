@@ -49,6 +49,12 @@ def _program_folder(name):
 # `gh pr view` ran git itself). The guard's narrow PATH is the fake gh's folder and the interpreter's, and on CI the interpreter's folder
 # (the toolcache) has no git: those cases add git's own folder.
 GIT_PATH = _program_folder(VCS)
+# On Windows, a remote path with a `~` in it (the CI temp folder is RUNNER~1) makes git run upload-pack through `sh`, and the guard's
+# narrow PATH holds no sh. Add sh's folder beside git's there. Mac and Linux keep the value above.
+if os.name == "nt":
+    sh_found = shutil.which("sh", path=os.environ.get("PATH"))
+    if sh_found and os.path.normcase(os.path.dirname(sh_found)) != os.path.normcase(GIT_PATH):
+        GIT_PATH = GIT_PATH + os.pathsep + os.path.dirname(sh_found)
 
 
 # =========================================================================== 1. shared trees

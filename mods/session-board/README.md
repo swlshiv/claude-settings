@@ -1,6 +1,6 @@
 # session-board
 
-A mod. It adds two commands. `/board` shows the local sessions and agents and what each one is doing. `/safe-stop` checks that a session has no running work before you stop it. It also refuses a question box while the session's own work runs. It draws nothing else. It calls no model.
+A mod. It adds four commands. `/board` shows the local sessions and agents and what each one is doing, and resumes stopped ones. `/brake` shows the usage brake and the load brake, sets either one, and opens a pane with a bar for the usage brake and a switch for the load brake. `/safe-stop` asks a session to reach a stopping point and write its handoff. It also refuses a question box while the session's own work runs. `/intercom` sends one typed message to every live local session on this computer. Beyond the two panes it draws nothing. It calls no model.
 
 ## /board
 
@@ -19,6 +19,14 @@ One session: agents with status, the last 5 tool calls, files touched, context p
 
 `/board text` prints the same board as plain text. Use it where no pane shows.
 
+## Stopped sessions
+
+- A session that got a safe stop, typed or from the wind-down line, is marked stopped. The mark is the store key `stopped:<sessionId>`. A usage drop and a mod reload keep it. A resume prompt, a session end, a `/clear` and a prompt you submit (origin `composer` or `bridge`) clear it. A turn start clears nothing. The safe-stop prompt, a background notice, a desktop wake note (origin `sdk`), a peer, a schedule and a continuation keep it.
+- The pane puts a Resume button under each stopped row, and one Resume all stopped button. `/board text` writes "stopped" after the row.
+- A press saves a request, the store key `resume:<sessionId>`. It sends no message. Each session reads only its own request on its 30 s beat and sends the resume prompt to itself: read your handoff and go on from its next steps. It waits while its usage level is at or over the wind-down line. A send that fails drops the request and keeps the mark, so press again. A new safe stop drops an older request.
+- A row that is not marked stopped says "not told" while the newest usage reading of its account is at or over the wind-down line. An idle session gets no reading of its own, so no prompt goes to it.
+- A session you restart by typing keeps its mark until one of the clearing events.
+
 ## Update-ready
 
 A session is update-ready when all five hold: no running agents, state is waiting, no permission ask, no unpushed commits, and a clean tree.
@@ -35,6 +43,7 @@ A session is update-ready when all five hold: no running agents, state is waitin
 - `claude agents --json` seeds the list. One call per refresh, 8 s timeout. A session without this mod shows as "no detail".
 - Each session with the mod writes `sess:<sessionId>` to `$.store`. The entry holds repo folder name, branch, and state. It also holds the git counts with their reading time, and the running agent count. It holds spawn counts by agent type, the context percent, and a time stamp. It stays under 1 KB.
 - It also writes `detail:<sessionId>`, under about 3 KB, for the one-session view. The mod writes it again only when its content changes.
+- It saves its own usage reading as `usage:<sessionId>` at each `session.measure` reading: the time, and each window's percent and reset time. The record outlives its session, so peers keep the newest reading. A reading over one day old is deleted when a session next reads them.
 - A heartbeat refreshes the entry every 30 s. The board hides an entry older than 2 minutes, or stamped more than 30 s ahead of now. The session removes both records at session end. A killed session leaves them. The 2-minute rule hides them. An entry older than one day is deleted at the next session start or `/board`, unless `claude agents` lists that session as live. If the list is not available, nothing is deleted.
 - The board reads the 200 newest entries. It says how many more exist.
 - After `/clear` or a resume, the mod writes nothing for the old id and reads the id again on each beat. It writes under the new id when that binds. After session end it writes nothing.
@@ -59,13 +68,14 @@ A session is update-ready when all five hold: no running agents, state is waitin
 It asks this session to reach a stopping point and write its handoff.
 
 1. It runs the installed handoff hook's own path functions (`hooks/precompact_handoff.py`, through `python3` or `python`). It gets the handoff path and the prompt file path. This makes the handoff folder if it is missing.
-2. It sends this session one prompt. The prompt says: finish the step, start no new work, and follow the hook's prompt file. It also says: rewrite the handoff whole, then report branch, uncommitted files, unpushed commits, and running agents.
+2. It sends this session one prompt. The prompt says: finish the step, start no new work, and follow the hook's prompt file. It also says: write your handoff whole, replacing any old one, then reply with one blockquote with bold Done, Deviations, Input Needed and Next: the branch, uncommitted files, unpushed commits and running agents.
+3. It marks the session stopped (see "Stopped sessions").
 
 The prompt is queued until the session is idle. The reply says so. If the host rejects the prompt, the reply says "could not send".
 
 The mod writes no handoff. The session does, by the hook's own rules.
 
-`/safe-stop plan` prints the prompt and sends nothing. If python or the hook is missing, `/safe-stop` prints what is missing and sends nothing.
+`/safe-stop plan` prints the prompt, sends nothing and marks nothing. If python or the hook is missing, `/safe-stop` prints what is missing and sends nothing.
 
 The origin check is a refusal list. A run from a plugin, a peer session, a coordinator, a schedule, or an auto-continuation is refused. Other origins run, such as `unclassified`, `sdk`, and `bridge`. The check does not prove that a person typed the command.
 
@@ -77,7 +87,7 @@ The python call runs with `-I` and with the config folder as its working directo
 - The order of hooks in the desktop app. The mod clears a permission ask after the tool call returns. This assumes that the host runs the permission check inside the tool call. A headless run did not confirm it.
 - Whether the pane draws well in the desktop app. Only a terminal or the app can show it. Headless runs cannot.
 - Whether `$.process` works in the desktop app. The API says "CLI only". If it fails there, branch, readiness, and the `claude agents` seed are missing. The board then shows store entries alone, and no session is ready.
-- Whether the app and the terminal share one store. Same config folder should do it.
+- Whether the app and the terminal share one store. Same config folder should do it. Unmeasured; the brake's saved lines depend on it.
 - Whether a prompt sent from a command starts a turn in the desktop app (`/safe-stop`).
 - The time of the git call in the biggest repo. In the q_max clone, one run took 0.11 s with a warm cache. That is one run on one machine. The real per-turn cost is not measured.
 - Context percent reads 0 in a headless `-p` run.
@@ -121,13 +131,297 @@ AskUserQuestion is refused while an agent, a background command or a workflow of
 - An unreadable agent list lets the box through, and the debug log and `guard.log` say unknown.
 - Each refusal writes one `guard.log` line through `hooks/guard_core.py`, rule `question-box-while-work`.
 
+## The /brake command
+
+`/brake` shows both brakes: the usage lines below and the load brake's mode.
+
+- `/brake load` shows the mode in force, its end, and the Mac's CPU lines under it (decision `machine-load-brake`, the modes). It reads two files and starts no process.
+- `/brake load light|turbo|normal [<n>h|<n>m]` sets the mode. The mod writes `<config dir>/state/brake-mode.json` itself. The typed command writes only when its origin is not on the refusal list (`isUserOrigin`) and `CLAUDE_CODE_SESSION_ATTENDED` is "1" in an attended session. A press on the pane's mode switch calls `tryWriteMode` (which the typed command's `writeMode` wraps) and has no origin, so only the cloud check and the attended flag apply. The origin check does not prove that a person typed it (see the origin check under `/safe-stop`). Otherwise it writes nothing, and the typed line `brake <mode>` still works. A cloud session writes nothing.
+- `/brake light`, `/brake turbo` and `/brake normal` without `load` write nothing and name the form.
+
+## The /brake pane
+
+A bare `/brake` opens a pane (`session-board-brake`) and still returns the same text reply. `/brake usage ...` and `/brake load ...` open no pane. The pane keeps the typed command as its fallback, and the typed `/brake load turbo 8h` is still the only way to set a timed mode.
+
+What it draws, top to bottom:
+
+- **Usage bar**, one per window. Six zone Boxes, each a whole-percent width from one line to the next (82, 3, 3, 4, 4 and 4 with the default lines). The gap between zones is the tick. A zone fills up to the level, in the ThemeKey `success` under the lowest line, `warning` from it, and `error` from the save line. The empty track of each zone is the ThemeKey `subtle` on the terminal and `promptBorder` on the other surfaces, so it stands apart from the fill, and the fill alone shows the level. The figure sits on the window's heading line ("Seven-day window: 40% used"). With no reading the six zones are empty and the pane says "No reading yet". A window that has reset is drawn the same way, with the read-out's sentence.
+- **Lines**, right under the bar. Five Buttons `line-<word>` show the number with "%" ("● 82%" when crossed) and open an editor, whose title holds the word. `minus-<word>` and `plus-<word>` move the draft one percent a press and save nothing. A move that breaks the order, or leaves 1 to 100, is refused beside the stepper ("Not moved. This line must stay above 85, the sessions line."). `save-lines` saves the draft with the same save as the typed `/brake usage <five numbers>` (`linesSave`), after a strict read of the saved lines: an unreadable key refuses, writes nothing and says "Nothing saved. The saved lines could not be read". "Not saved yet." shows only after a change. `cancel-lines` drops the draft. `reset-lines` sits under the editor box, shows only when the saved lines differ from the defaults, takes the same strict read, and a press from an older tree writes nothing and throws nothing. The draft lives in the mod's memory until Save lines, Cancel or the session's end, so a pane close and return keeps it. Memory, not `$.state`: a hot reload loses it (unmeasured whether the host reloads this mod mid-session).
+- **Status**, under the lines. "All is well." when a reading exists and no line is crossed, else the crossed lines, highest first. The top crossed line, its effects and the Next line take full weight; the lines under the top one dim. At the last line the pane's Next line adds ", and only your typed override lifts it." The text read-out (`/brake`, `/board text`) still says "Next: none. This is the last line." and is left as it is. The brake mode never changes it. The bar's colour makes the A1 text pick (note `brake-all-is-well-lead`) moot for the pane.
+- **Load brake.** Three Buttons `mode-light`, `mode-normal` and `mode-turbo`, the mode in force marked primary, "No load reading yet." (there is no live reading in v1), its end time when it has one, and the Mac's CPU limits for that mode from `hooks/limits.json` (light 2.67 and 5.33, normal 4 and 8, turbo 5 and 10 load per CPU). A press calls `tryWriteMode`, so a cloud session or an unattended one writes nothing and the reason shows beside the switch. A cloud session draws no switch. There is no live load reading in v1: the mod takes none, and a live read is a cost not measured (note `brake-pane-no-live-load`).
+
+Only Box, Text and Button are used (`Svg` is not on the terminal, `Progress` has no ticks), with ThemeKey colours and step-name spacing. No Button has a hotkey, because a hotkey or Enter raises a press.
+
+Widths: no record gives real dock widths. The mockups drew 520, 340 and 390 px as stand-ins. The pane itself sizes in percent and cells, so no width is built in.
+
+Measured: the pane's tree and its presses against the test host (`session-board.test.mjs`, the "brake pane" cases): the zone widths for 0, 33, 75, 85, 92, 96 and 100 percent, two windows and a reset window; the track key on each of the four surfaces, and with no reading on the terminal; the fill colour at 85 percent; "used" on each figure and "%" on each line button; the stepper and save writes, the refused order, Reset, and the mode press for unattended and attended sessions (the cloud gate is pinned by the typed cloud case, since the pane draws no switch there).
+
+Unmeasured, and for the owner to check live after the merge:
+
+1. Inside a press, `$.process.hookEnv()` shows `CLAUDE_CODE_SESSION_ATTENDED` "1", in the desktop app and in a terminal.
+2. `$.fs.write` succeeds from a press.
+3. A press works on the mobile surface.
+4. A refused press shows its reason in the pane.
+5. A mode press changes the load brake's wait line at the next poll.
+6. The pane redraws on `$.ui.invalidate('ui.render')` after a press in the desktop app (the mod already uses that call for `/board`).
+7. The real host accepts the tree without skipping it (the test host does not check props).
+8. The zones show on the terminal at `height: 1`.
+
 ## The usage brake
 
-On a subscription account, the level is the all-models `seven_day` window of the session's own `session.measure` event. `five_hour`, a per-model window and `spend_limit` set no level. An account with no `seven_day` window never brakes. The rows live in one table, `BRAKE_LEVELS` in `hooks/lib.mjs`, and each row adds to the rows under it.
+The five lines below are the defaults. `/brake usage` shows the last reading and reset time of each window, the level in force, the next line, and each of the five lines with its word and effects, then how to change them, in lines of 60 characters or fewer (`/board text` shows the same, once a reading exists). `/brake usage 82 85 88 92 96`, or `/brake 82 85 88 92 96`, saves five ascending numbers in the store key `brake-levels`. `/brake usage <word> <n>` saves one, with the word `workflows`, `sessions`, `winddown`, `save` or `hardstop`; `wind down`, `hard stop` and `93%` are read too. A save is refused only when its origin is on the refusal list (the origin check under `/safe-stop`). No attended check applies to a save. A refused input saves nothing and says why. Each session reads that key at its next `session.measure` reading, so new lines reach every session on the machine. The `/brake` pane's Save lines and Reset to defaults presses call the same save (`linesSave`), so a press and `/brake usage <five numbers>` write the one store key the same way; a press carries no origin, so no origin check runs for it, and no attended check applies to lines. A missing, bad or out-of-order value gives the defaults, and so does a list that is not five numbers. A session under 92% can still edit that store file: no guard sits on it (decision `usage-brake`, "Saved lines").
 
-- At 88%, `Workflow` is refused.
-- At 90%, session starts are refused too. Every `Agent` and `Task` spawn still passes.
-- At 92%, a new-work `Agent` or `Task` spawn is refused too. A reviewer, a refuter, an Explore agent, or a brief that opens with `Round 2 of 3`, `Round 3 of 3` or `Fix check` still passes, so open work can land. The session also gets one `/safe-stop` prompt per crossing. The store key `brake:<id>` keeps it from repeating after a reload, and clears at the first reading under 92%.
-- At 95%, a hard stop: every call is refused, except in the main session: one `git push`, `git status`, `git add` or `git commit` line, and a write to the session's own handoff file. A command that chains a second one is refused. Outside quotes, `;`, `|`, `&`, a backtick, `$(`, a line break and a `<` or `>` redirect chain. A fd duplicate such as `2>&1` or `>&2` does not. Inside double quotes, only a backtick and `$(` chain; single quotes hide everything. So at 95%, a heredoc commit message (`git commit -m "$(cat <<'EOF' ... EOF)"`) is refused: commit with a plain `-m` instead. The full list, with comments and escapes, is in `chainsCommands` (`hooks/lib.mjs`) and decision `usage-brake`. An agent's call is refused whatever it is. The typed override lifts it.
-- Each refusal names rule `usage-brake`, writes one `guard.log` line and honours an owner override (`hooks/override.py`), all in one python start (a second with `python` when `python3` fails). Nothing starts while nothing is refused, except the python the 92% prompt runs once per crossing.
+On a subscription account, the level is the higher of the all-models `five_hour` and `seven_day` windows of the session's own `session.measure` event. A session also takes a peer's newer saved reading when both `seven_day` windows reset at the same time. It reads them at turn start and on each beat, never on a tool call. A session with no reading of its own uses none. A per-model window and `spend_limit` set no level. An account with neither window never brakes. The rows live in one table, `BRAKE_LEVELS` in `hooks/lib.mjs`, and each row adds to the rows under it.
+
+- At 82%, `Workflow` is refused.
+- At 85%, session starts are refused too. Every `Agent` and `Task` spawn still passes.
+- At 88%, the wind-down, a new-work `Agent` or `Task` spawn is refused too. A reviewer, a refuter, an Explore agent, or a brief that opens with `Round 2 of 3`, `Round 3 of 3` or `Fix check` still passes, so open work can land. The session also gets one `/safe-stop` prompt per crossing, from its own reading only. The store key `brake:<id>` keeps it from repeating after a reload, and clears at the first reading under 88%.
+- At 92%, the saving step: every call is refused, except in the main session: one `git push`, `git status`, `git add` or `git commit` line, and a read or write of the session's own handoff file. Reading the handoff hook's prompt file is refused too. A command that chains a second one is refused. Outside quotes, `;`, `|`, `&`, a backtick, `$(`, a line break and a `<` or `>` redirect chain. A fd duplicate such as `2>&1` or `>&2` does not. Inside double quotes, only a backtick and `$(` chain; single quotes hide everything. So at 92%, a heredoc commit message (`git commit -m "$(cat <<'EOF' ... EOF)"`) is refused: commit with a plain `-m` instead. The full list, with comments and escapes, is in `chainsCommands` (`hooks/lib.mjs`) and decision `usage-brake`. An agent's call is refused whatever it is.
+- At 96%, the hardstop: every call is refused, the git lines and the handoff too. Only the typed override lifts it.
+- Each refusal names rule `usage-brake`, writes one `guard.log` line and honours an owner override (`hooks/override.py`), all in one python start (a second with `python` when `python3` fails). Nothing starts while nothing is refused, except the python the wind-down prompt runs once per crossing.
 - Not known: whether a refusal reaches workflow agents and engine forks. One Haiku run saw it reach an Explore agent. See decision `usage-brake`.
+
+## /intercom
+
+`/intercom` sends one typed message to each local session that qualifies. It reaches local sessions only. No session sends to another. Each session checks on its own 30 s beat and sends itself one prompt. Decision `intercom` holds the ruling, the states and the open points.
+
+A session qualifies if it was open when the message was confirmed, or if its mod loaded by the due time and no ack for the message exists under an id this process left behind. A session loaded before the due time but not open at confirm gets the message once. A session that started after the due time gets nothing. The sender gets none of its own message, before or after a `/clear` or a resume. A `/clear` keeps the message under the new id, once. A filtered message reaches only the sessions its filter matched at confirm. A session loaded after confirm gets nothing from it.
+
+Commands, one per line:
+
+- `/intercom <text>` writes a draft and shows a preview. It sends nothing.
+- `/intercom at 7am <text>` writes the same draft, due at the next 7am on the computer's clock. `at 7:30pm` and `at 19:30` also read. `at 7` alone is refused.
+- `/intercom in 30m <text>` writes the draft, due 30 minutes from now. `in 2h` also reads, and so do `in 30 minutes` and `in 2 hours`.
+- `/intercom to repo:repo-b,waiting <text>` sends only to the sessions the filter matches. The filter is one word with no spaces. Its words are `working`, `waiting`, `repo:<name>`, `active:<N>m`, `active:<N>h` and `skip:<4 hex digits>`. Words of one kind join with OR. Words of different kinds join with AND. A skip drops its session. `active unknown` never matches an `active:` word. The preview counts such a session as having no activity time.
+- `/intercom in 30m to repo:repo-b <text>` takes the time first, then the filter.
+- `/intercom to skip:bbbb <text>` drops the session whose id starts with `bbbb`. A skip id that two open sessions share is refused.
+- A message whose text starts with the word `to` is read as a filter, so it cannot start with that word.
+- `/intercom wind down <text>` and `/intercom at 7am wind down <text>` also add the safe-stop text to the same prompt. `wind down` is only a leading shortcut. The rest of the text is free.
+- `/intercom confirm` saves the draft as the message. Only the person can confirm, and only in an attended session. The reply says "Intercom saved.".
+- `/intercom cancel` deletes the draft.
+- `/intercom` lists each message and each session's state.
+
+The preview shows the sessions open now, or the sessions a filter matches, then the exact text with the sender line, the due time, and the line `/intercom confirm`.
+
+States, one per session:
+
+- `queued`: the host took the prompt. It waits for the session's next turn.
+- `refused`: the host dropped the prompt.
+- `may be queued`: the ack still reads "sending". The prompt may have been submitted, but its result was not saved.
+- `not due yet`: the due time has not come.
+- `not reached`: the due time came and the session wrote no final ack.
+
+Samples. Each block is the reply the command prints. The times come from a fixed test clock, read in CST.
+
+A preview with a filter, due in 30 minutes. The filter rows name each kind of filter word. The counts give the sessions it does not match:
+
+```
+Intercom draft. Nothing goes out until you confirm.
+It reaches local sessions only.
+
+Repo: repo-b
+State: waiting
+
+1 session matches:
+  repo-b (1)
+    ffff waiting active 5m ago feat/x
+
+3 open sessions do not match.
+
+Sessions that open later do not get it.
+
+Due 02:30 today.
+
+Message from repo-a, sent at the due time:
+  wifi cuts off soon
+
+To send it, type:
+/intercom confirm
+
+To drop it, type:
+/intercom cancel
+```
+
+A preview with no filter, due now. It lists each session open now, grouped by repo:
+
+```
+Intercom draft. Nothing goes out until you confirm.
+It reaches local sessions only.
+
+To 4 sessions open now:
+  repo-b (2)
+    ffff waiting active 5m ago feat/x
+    bbbb working active 10m ago main
+  repo-c (1)
+    eeee waiting active 5m ago main
+  repo-d (1)
+    cccc working active unknown main
+
+Due now.
+
+Message from repo-a, sent at the due time:
+  wifi cuts off soon
+
+To send it, type:
+/intercom confirm
+
+To drop it, type:
+/intercom cancel
+```
+
+The reply to a confirm with no filter and a due time ahead:
+
+```
+Intercom saved.
+4 sessions are open now.
+Sessions open at the due time also get it.
+Due 02:30 today.
+Each open session checks every 30 s.
+It reaches local sessions only.
+
+To see each session, type:
+/intercom
+```
+
+The reply to a confirm with a filter. It counts the matches and says that later sessions do not get the message:
+
+```
+Intercom saved.
+1 session matches.
+Sessions that open later do not get it.
+Due 02:30 today.
+Each open session checks every 30 s.
+It reaches local sessions only.
+
+To see each session, type:
+/intercom
+```
+
+The list. Its first four rows say what the list is. Then one block per message, each with its own "From" row. The "Due" row reads "late" when one session took the message more than one beat past its due time. "Says:" shows the text, cut at 52 characters. "Sessions:" lists each session, grouped by repo with a count per repo. Each session row holds its short id, its state for that message, its activity and its branch. The activity reads `active now`, `active <N>m ago`, `active <N>h ago`, `active <N>d ago` or `active unknown`. A session with no entry left reads "no longer open". The day word is "yesterday", "tomorrow", "in <n> days" or "<n> days ago". This sample has three messages: one due now, one due in 30 minutes, and one filtered:
+
+```
+Intercom reaches local sessions only.
+Each open session checks every 30 s.
+Queued means the session took the prompt.
+A closed or sleeping session checks again when it wakes.
+
+From repo-a
+  Due 02:31.
+  Says: Lunch is at noon
+  Sessions:
+    repo-b (1)
+      ffff not due yet   active 6m ago feat/x
+  Sessions that open later do not get it.
+
+From repo-a
+  Due 02:31.
+  Says: Standup moves to 10
+  Sessions:
+    repo-b (2)
+      ffff not due yet   active 6m ago feat/x
+      bbbb not due yet   active 11m ago main
+    repo-c (1)
+      eeee not due yet   active 6m ago main
+    repo-d (1)
+      cccc not due yet   active unknown main
+  Sessions open at 02:31 get it.
+
+From repo-a
+  Due 02:00, late.
+  Says: wifi cuts off soon
+  Sessions:
+    repo-b (2)
+      ffff refused       active 6m ago feat/x
+      bbbb queued        active 11m ago main
+    repo-c (1)
+      eeee may be queued active 6m ago main
+    repo-d (1)
+      cccc not reached   active unknown main
+    dddd no longer open
+```
+
+Refusals. A refused input writes nothing. A filter word the mod does not know:
+
+```
+Nothing was saved.
+Filter word not understood: banana
+
+Use these, joined by commas:
+working
+waiting
+repo:<name>
+active:<N>m or active:<N>h
+skip:<4-character id>
+
+Example:
+/intercom to repo:a,waiting <text>
+
+A message cannot start with the word to.
+```
+
+The help row reads `skip:<4-character id>`, but the `skip:` word takes four hex digits. Decision `intercom` lists the known display rows as open.
+
+A filter that matches no session:
+
+```
+Nothing was saved.
+No session matches.
+
+Repo: nope
+
+4 open sessions do not match.
+```
+
+A skip id that two open sessions share:
+
+```
+Nothing was saved.
+More than one session has the id bbbb:
+  repo-b (1)
+    bbbb working active 10m ago main
+  repo-f (1)
+    bbbb waiting active 5m ago main
+Pick by repo with repo:<name> instead.
+```
+
+A time the mod cannot read:
+
+```
+Nothing was saved.
+Time not understood.
+
+Use one of:
+/intercom at 7am <text>
+/intercom at 19:30 <text>
+/intercom in 30m <text>
+```
+
+A time with no words to send:
+
+```
+Nothing was saved.
+Add the words to send.
+/intercom <text>
+```
+
+A confirm whose read-back fails:
+
+```
+Could not tell if it was saved.
+The draft is gone.
+If it is not listed, write it again.
+
+To check, type:
+/intercom
+```
+
+A session at or over the wind-down line, or with a stop mark, waits until it clears. A message sent after its due time reads "Message from <sender> sent late, was due <time>: <text>". When the due time is not on the day of the send, the line names the day: "yesterday", or "<n> days ago". It sends at the next beat, and nothing drops it for lateness. "Delivered" never appears.
+
+A message leaves the store only when it is a day past the later of its sent and due time, and every listed recipient has acked it or has no live entry. A day alone drops nothing.
+
+What it cannot promise:
+
+- A closed app, a sleeping computer or a session without the mod gets nothing until it runs its beat again.
+- A cloud session or a session on another machine is not reached.
+- A queued prompt may never start a turn (debt `sb-command-turn-unknown`).
+- Nothing reads whether a session acted on the message.

@@ -20,8 +20,8 @@ bounded by git_reads._git's 10 s limit. A read that cannot run allows (decision 
 """
 import re
 
-from guard_core import (HEREDOC_HEADER, SHELL_TOOLS, _git, _inside_work_tree, _split_heredocs, segment_tokens,
-                        split_segments)
+from guard_core import (HEREDOC_HEADER, SHELL_TOOLS, _git, _inside_work_tree, _split_heredocs, nested_shell_texts,
+                        segment_tokens, split_segments)
 from guard_merge import gh_call_of, merge_module
 from git_reads import github_repo, origin_slug
 
@@ -149,7 +149,7 @@ def _shell_bodies(command: str):
 
 def _bodies(tool: str, tool_input):
     """The (body, repo) pairs a call posts: the comment tools' `body`, or the bodies of the `gh` words in a shell
-    command."""
+    command and in the text a shell or `eval` in it runs (`nested_shell_texts`)."""
     if tool in REVIEW_COMMENT_TOOLS:
         body = tool_input.get("body")
         owner, name = tool_input.get("owner"), tool_input.get("repo")
@@ -157,7 +157,7 @@ def _bodies(tool: str, tool_input):
         return [(body, repo)] if isinstance(body, str) else []
     command = tool_input.get("command")
     if tool in SHELL_TOOLS and isinstance(command, str):
-        return _shell_bodies(command)
+        return [pair for text in [command, *nested_shell_texts(command)] for pair in _shell_bodies(text)]
     return []
 
 

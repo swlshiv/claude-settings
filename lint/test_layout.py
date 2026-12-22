@@ -12,15 +12,19 @@ and an unreadable branch is unknown. Cases run the child-repo probe on git fixtu
 Identity: check_layout.py reads the readers of claude-settings itself, so it gives no verdict
 elsewhere. A child repo's tree, an installed copy and a stray folder get one refusal line that points
 to `compliance_probes.py layout <root>`; a worktree, a subfolder and a symlinked path of a checkout pass.
+Record branch name: no tracked non-test Python file types the string "roadmap" outside lint/layout.py, except a listed
+use or a copy-of marker that names that home.
 
 LAYOUT_LINT_UNDER_TEST names the lint folder under test (default: the folder of this file), so the
 same cases run against another checkout to show them red there.
 """
+import ast
 import builtins
 import contextlib
 import copy
 import importlib.util
 import inspect
+import io
 import json
 import os
 import re
@@ -29,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -83,10 +88,64 @@ def assert_refused(test, rc, out):
     test.assertIn("claude-settings", said)
 
 
+ACCOUNT_ENV = "CLAUDE_CODE_ACCOUNT_UUID"  # the session's account UUID, read from the environment by the waiting page
+SESSION_UUID = "00000000-0000-4000-8000-000000000001"  # fake account UUIDs: this session's, and another account's
+OTHER_UUID = "00000000-0000-4000-8000-000000000002"
+HEX_UUID = "0000abcd-0000-4000-8000-00000000000c"  # a fake UUID with letters, so its case can be tried both ways
+BARE_UUID = HEX_UUID.replace("-", "")  # the same UUID as 32 hex digits, no hyphens
+MISPLACED_UUID = "0000abcd0000-4000-8000-00000000000c"  # the same 32 hex digits, hyphens at other places
+# Spellings of one account UUID that the label rule (layout.py is_account_uuid) must refuse: each form uuid.UUID(...) parses,
+# and the upper-case forms that Python does not parse (UUID:, URN:, URN:UUID:), which the rule refuses too. Each form is tried
+# in lower and upper case. uuid.UUID passes the digits to int(), which also takes a 0x prefix, a sign, a space and an underscore
+# between two digits. The last six forms hold 30 or 31 hex digits (hyphens aside) plus one of those, and uuid.UUID parses each.
+# The two space forms are also refused by the whitespace check in layout.py _links, before the UUID rule runs.
+UUID_FORMS = (
+    HEX_UUID, "{%s}" % HEX_UUID, "{%s" % HEX_UUID, "%s}" % HEX_UUID, "{{%s}}" % HEX_UUID, "-%s-" % HEX_UUID,
+    "uuid:" + HEX_UUID, "urn:" + HEX_UUID, "urn:uuid:" + HEX_UUID, "urn:uuid:{%s}" % HEX_UUID, "uuid:urn:" + HEX_UUID,
+    BARE_UUID, "{%s}" % BARE_UUID, "urn:uuid:" + BARE_UUID,
+    MISPLACED_UUID,
+    "0x" + BARE_UUID[2:], "0x" + HEX_UUID[2:], "+" + BARE_UUID[1:], " " + BARE_UUID[1:], BARE_UUID[:31] + " ",
+    BARE_UUID[:16] + "_" + BARE_UUID[16:31],
+)
+UUID_SPELLINGS = tuple(spelling for form in UUID_FORMS for spelling in (form, form.upper()))
+# A label that holds an account UUID inside it is refused as well: the UUID would reach the tracked extras file in the label.
+# The hyphenated spellings hold the 8-4-4-4-12 shape. The bare and the misplaced-hyphen ones do not, so the rule must refuse
+# them by the 32 hex digits that are left once the hyphens go.
+EMBEDDED_TEMPLATES = (
+    ("work-%s", HEX_UUID), ("%s-x", HEX_UUID), ("(%s)", HEX_UUID), ("a_%s", HEX_UUID),
+    ("work-%s", BARE_UUID), ("%s-x", BARE_UUID), ("work-{%s}", BARE_UUID), ("work-urn:uuid:%s", BARE_UUID),
+    ("work-%s", MISPLACED_UUID),
+)
+UUID_INSIDE_LABELS = tuple(label % part for label, uuid_text in EMBEDDED_TEMPLATES for part in (uuid_text, uuid_text.upper()))
+NOT_HEX_32 = "0123456789abcdef0123456789abcdeg"  # 32 characters, 31 hex digits and a g: not a UUID in any spelling
+# Labels in use, and labels a fix must keep accepting: the hex-like ones, the short hyphenated ones, and the 32-character one.
+PLAIN_LABELS = ("gmail", "dec7", "outlook", "work", "a1b2c3d4", "deadbeef", "dec-7", "work-2", "1234-5678", NOT_HEX_32)
+
+
 class Tree(unittest.TestCase):
     def setUp(self):
         self.tree = tempfile.mkdtemp(prefix="layout_", dir=RUN_FOLDER)
         self.addCleanup(tracked_tree.rm_tree, self.tree)
+        env = mock.patch.dict(os.environ)  # the caller's account is never read: each case sets its own, and it is restored after
+        env.start()
+        self.addCleanup(env.stop)
+        for name in (ACCOUNT_ENV, "CLAUDE_CONFIG_DIR"):
+            os.environ.pop(name, None)
+
+    def set_session(self, uuid=SESSION_UUID, labels=None, raw=None):
+        """This session's account, set for the case: `uuid` in the environment (None for no UUID), and a config folder of
+        this run whose account-labels.json holds `labels` ({uuid: label}) as JSON, or `raw` as it is. Neither: no map."""
+        config = tempfile.mkdtemp(prefix="config_", dir=RUN_FOLDER)
+        self.addCleanup(tracked_tree.rm_tree, config)
+        self.config_dir = config
+        if labels is not None or raw is not None:
+            with open(os.path.join(config, "account-labels.json"), "w", encoding="utf-8") as handle:
+                handle.write(raw if raw is not None else json.dumps(labels))
+        os.environ["CLAUDE_CONFIG_DIR"] = config
+        if uuid is None:
+            os.environ.pop(ACCOUNT_ENV, None)
+        else:
+            os.environ[ACCOUNT_ENV] = uuid
 
     def put(self, rel, text="# Record\n"):
         path = os.path.join(self.tree, *rel.split("/"))
@@ -106,6 +165,7 @@ class LayoutFile(Tree):
     def test_core_scorecard_and_screen_kinds_sit_where_the_layout_says(self):
         kinds = self.layout.kinds()
         want = {"claude-md": "CLAUDE.md", "agents-md": "AGENTS.md", "rules": ".claude/rules",
+                "claude-agents": ".claude/agents", "claude-skills": ".claude/skills", "claude-output-styles": ".claude/output-styles",  # capability homes, never scored as missing
                 "decisions": "docs/decisions", "debts": "docs/debts", "debt-notes": "docs/debts/notes.md",
                 "notes": "docs/notes",
                 "plans": "docs/plans", "specs": "docs/specs", "records-index": "docs/records.md",
@@ -396,6 +456,94 @@ class WaitingPage(Tree):
         self.roll_out()
         self.assertFalse(self.layout.is_waiting_page_url(self.tree, self.URL))
 
+    LINK_A = "https://claude.ai/artifact/probe-page-a"  # the page's link in account acct-a
+    LINK_B = "https://claude.ai/artifact/probe-page-b"  # the page's link in account acct-b
+    NEW_B = "https://claude.ai/artifact/probe-page-c"  # a new link for account acct-b
+
+    def two_links(self):
+        return [{"account": "acct-a", "url": self.LINK_A}, {"account": "acct-b", "url": self.LINK_B}]
+
+    def link_for(self, links, account):
+        """layout.link_for_account(links, account). While the function is absent, the case fails on this assert, which
+        names the absence, not on an AttributeError."""
+        self.assertTrue(hasattr(self.layout, "link_for_account"),
+                        "layout.link_for_account(links, account) is absent: no shared lookup of an account's link")
+        return self.layout.link_for_account(links, account)
+
+    def test_link_for_account_returns_the_url_of_the_matching_label(self):
+        self.assertEqual(self.link_for(self.two_links(), "acct-b"), self.LINK_B)
+        self.assertEqual(self.link_for(self.two_links(), "acct-a"), self.LINK_A)
+
+    def test_link_for_account_has_no_fallback_to_the_first_link(self):
+        """An account with no link gets None, never the first link: the caller decides what that means."""
+        self.assertIsNone(self.link_for(self.two_links(), "acct-c"))
+
+    def test_link_for_account_of_no_links_is_none(self):
+        self.assertIsNone(self.link_for([], "acct-a"))
+
+    def test_link_for_account_matches_the_label_exactly(self):
+        """A label that is a prefix of a label, another case of it, padded with a space, or empty matches no link."""
+        for account in ("acct", "acct-a2", "ACCT-A", "acct-a ", ""):
+            with self.subTest(account=account):
+                self.assertIsNone(self.link_for(self.two_links(), account))
+
+    def test_readers_of_one_account_agree_on_its_link(self):
+        """On one two-link registry, the three readers match acct-b the same way. waiting_page chooses acct-b's link,
+        set_waiting_page replaces that link and leaves acct-a's, and export_page --all takes the page for
+        acct-b, which is not skipped for want of a link."""
+        entry = {"id": "page01", "role": "waiting-page", "export": "waiting", "collections": ["items"],
+                 "links": self.two_links()}
+        self.put(EXTRAS, json.dumps({"kinds": {}, "artifacts": [entry]}))
+        self.assertEqual(self.layout.waiting_page(self.tree, account="acct-b"), self.LINK_B,
+                         "waiting_page did not choose acct-b's link")
+        self.assertTrue(self.layout.set_waiting_page(self.tree, self.NEW_B, "acct-b"),
+                        "set_waiting_page did not change acct-b's link")
+        self.assertEqual(self.layout.waiting_page(self.tree, account="acct-b"), self.NEW_B,
+                         "waiting_page does not read back the link set_waiting_page wrote")
+        with open(os.path.join(self.tree, *EXTRAS.split("/")), encoding="utf-8") as handle:
+            links = json.load(handle)["artifacts"][0]["links"]
+        self.assertEqual(links, [{"account": "acct-a", "url": self.LINK_A}, {"account": "acct-b", "url": self.NEW_B}],
+                         "set_waiting_page did not replace acct-b's link in place and leave acct-a's")
+        export_page = load("export_page_under_test", os.path.join(REPO, "skills", "waiting-page", "export_page.py"))
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            export_page.export_all(self.tree, os.path.join(self.tree, "fetched"), self.tree, False,
+                                   account="acct-b", commit=False)
+        self.assertIn("page01:", printed.getvalue(), "export --account acct-b printed no line for the page")
+        self.assertNotIn("page01: skipped", printed.getvalue(),
+                         "export --account acct-b skipped the page that holds acct-b's link")
+
+
+# Each use of the string "roadmap" that is not the record branch's name, keyed by (file, the stripped source line), so an edit
+# to the line makes its entry stale and the test names it. A copy that must stay carries `# copy-of: lint/layout.py: <reason>`
+# on the line above instead, and needs no entry here.
+RECORD_BRANCH_NAME_USES = {
+    ("hooks/feedback_guard.py", 'REPEAT_SHARES = {"roadmap": 200, "backlog": 100, "inbox": 100}  # per source, so one cannot crowd out the rest'):
+        "A dict key: the feedback source of roadmap items, a source name, not the branch.",
+    ("hooks/feedback_guard.py", 'REF_KINDS = ("roadmap", "debt", "todo", "note", "inbox")  # the candidate ref prefixes'):
+        "A ref prefix kind: the word that starts a roadmap ref, not the branch.",
+    ("hooks/feedback_guard.py", 'sources = [("roadmap", lambda: roadmap_candidates(root)), ("backlog", lambda: backlog_candidates(root)),'):
+        "A feedback source label: the roadmap items, not the branch.",
+    ("hooks/git_reads.py", 'extras = json.load(handle).get("roadmap")'):
+        "A JSON key: the roadmap entry the git read takes from the extras file, not the branch.",
+    ("hooks/guard_frozen.py", 'os.path.normcase("roadmap"),'):
+        "A skill folder name in a guard's list, not the branch.",
+    ("lint/layout.py", 'DEFAULT_RECORD_BRANCH = "roadmap"'):
+        "The home: the one place the branch name is typed, read through record_branch().",
+    ("lint/report_guard.py", 'ANSWERED_TOP_DIRS = {"docs", "hooks", "lint", "bin", "skills", "agents", "roadmap"}'):
+        "A top-level folder name in a guard's set, not the branch.",
+    ("lint/report_guard.py", 'path = os.path.join(HERE, "..", "skills", "roadmap", "build.py")'):
+        "A folder name: the path to the roadmap skill's build script, not the branch.",
+    ("lint/search_claims.py", 'saved = index.get("roadmap")'):
+        "An index key: the cached roadmap read, not the branch.",
+    ("lint/search_claims.py", 'index["roadmap"] = {"ref": ref, "sha": sha, "lines": rows}'):
+        "An index key: the roadmap read's cache entry, not the branch.",
+    ("skills/roadmap/build.py", 'SCANNED = ("roadmap", "briefs", "plans", "handoffs")'):
+        "A folder name the roadmap skill scans, not the branch.",
+    ("skills/roadmap/build.py", 'found = json.loads(path.read_text(encoding="utf-8")).get("roadmap")'):
+        "A JSON key: the roadmap entry the skill reads from the extras file, not the branch.",
+}
+
 
 class RecordBranch(Tree):
     """A fork worktree names its own record branch in its extras file (decision session-tiers).
@@ -426,6 +574,43 @@ class RecordBranch(Tree):
                 self.put(EXTRAS, json.dumps({"kinds": {}, "record-branch": bad}))
                 with self.assertRaises(self.layout.LayoutError):
                     self.layout.record_branch(self.tree)
+
+    def test_the_roadmap_name_is_typed_only_in_its_home(self):
+        copied = load("copied_lists_under_test", os.path.join(LINT, "check_copied_lists.py"))  # is_test and MARKER: the one home of each
+        if os.path.lexists(os.path.join(REPO, ".git")):
+            listed = subprocess.run(["git", "-C", REPO, "ls-files", "--", "*.py"], capture_output=True, text=True, check=True).stdout
+            names = listed.split("\n")
+        else:  # an exported copy (bin/red-run) has no .git: the manifest its export wrote lists the commit's files
+            with open(os.path.join(REPO, tracked_tree.tree_export.MANIFEST), encoding="utf-8") as handle:
+                names = handle.read().split("\n")
+        files = [rel for rel in names if rel.endswith(".py") and not copied.is_test(rel)]
+        seen, unlisted = set(), []
+        for rel in files:
+            with open(os.path.join(REPO, *rel.split("/")), encoding="utf-8") as handle:
+                text = handle.read()
+            lines = text.split("\n")
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # a file's own SyntaxWarning (an invalid escape) is not this test's output
+                tree = ast.parse(text, rel)
+            for node in ast.walk(tree):
+                if not (isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value == "roadmap"):
+                    continue
+                source = lines[node.lineno - 1].strip()
+                seen.add((rel, source))
+                above = copied.MARKER.match(lines[node.lineno - 2].strip()) if node.lineno > 1 else None
+                names_home = above is not None and above.group(1) == "lint/layout.py"
+                if (rel, source) not in RECORD_BRANCH_NAME_USES and not names_home:
+                    unlisted.append('%s:%d: the record-branch name "roadmap" is typed here. Fix: read it from lint/layout.py '
+                                    "(DEFAULT_RECORD_BRANCH, record_branch), or, for a use that is not the name, add an entry with "
+                                    "its reason, or a `# copy-of: lint/layout.py: <reason>` marker above it." % (rel, node.lineno))
+        stale = ['%s: no "roadmap" constant on this line, so the entry is stale: %s' % key
+                 for key in sorted(set(RECORD_BRANCH_NAME_USES) - seen)]
+        self.assertIn("lint/layout.py", files, "scope: the walk does not list the home's file")
+        self.assertIn(("lint/layout.py", 'DEFAULT_RECORD_BRANCH = "roadmap"'), seen, "scope: the walk does not reach the home")
+        with self.subTest(check="unlisted"):
+            self.assertEqual(unlisted, [], "\n".join(unlisted))
+        with self.subTest(check="stale"):
+            self.assertEqual(stale, [], "\n".join(stale))
 
 
 class GitTree(Tree):
@@ -790,13 +975,30 @@ class SetWaitingPage(Tree):
             self.layout.set_waiting_page(self.tree, self.URL)
         self.assertFalse(os.path.exists(self.extras), "set_waiting_page wrote the extras file with no account label")
 
-    def test_cli_with_no_label_exits_non_zero_with_a_usage_line_naming_the_label(self):
-        """`set-waiting-page <root> <url>` with no label is refused: non-zero, a usage line that names the label, and no file."""
-        code, out = run([os.path.join(LINT, "layout.py"), "set-waiting-page", self.tree, self.URL], self.sub)
-        self.assertNotEqual(code, 0, "the CLI exits 0 with no account label: %s" % out)
-        self.assertIn("usage", out.lower(), "the refusal of a CLI call with no label prints no usage line: %s" % out)
-        self.assertIn("label", out, "the usage line does not name the label: %s" % out)
-        self.assertFalse(os.path.exists(self.extras), "the CLI wrote the extras file with no account label")
+    def test_cli_with_no_label_exits_2_when_no_account_resolves(self):
+        """`set-waiting-page <root> <url>` with no label, and no account this session resolves (no UUID, no map, a map
+        that does not name the UUID, an empty, malformed or list map, a label that is not a plain one, an email, or a
+        padded label): exit 2, a line that names the label, no traceback, and no file."""
+        states = (
+            ("no UUID in the environment", dict(uuid=None, labels={SESSION_UUID: "outlook"})),
+            ("no map in the config folder", dict()),
+            ("a map that does not name the UUID", dict(labels={OTHER_UUID: "outlook"})),
+            ("an empty map", dict(labels={})),
+            ("a malformed map", dict(raw="{not json")),
+            ("a map that is a list", dict(raw="[]")),
+            ("a label that is not a string", dict(labels={SESSION_UUID: 7})),
+            ("a label that is an email", dict(labels={SESSION_UUID: "someone@example.com"})),
+            ("an empty label", dict(labels={SESSION_UUID: ""})),
+            ("a label with a space at its end", dict(labels={SESSION_UUID: "outlook "})),
+        )
+        for name, session in states:
+            with self.subTest(state=name):
+                self.set_session(**session)
+                code, out = run([os.path.join(LINT, "layout.py"), "set-waiting-page", self.tree, self.URL], self.sub)
+                self.assertEqual(code, 2, "%s: the CLI exited %d with no account label, not 2: %s" % (name, code, out))
+                self.assertIn("label", out, "%s: the refusal does not name the label: %s" % (name, out))
+                self.assertNotIn("Traceback", out, "%s: the refusal printed a traceback: %s" % (name, out))
+                self.assertFalse(os.path.exists(self.extras), "%s: the CLI wrote the extras file with no account label" % name)
 
     def test_cli_writes_the_key_and_exits_0(self):
         code, out = self.cli()
@@ -810,9 +1012,13 @@ class SetWaitingPage(Tree):
         self.assertFalse(os.path.exists(os.path.join(self.sub, ".claude")), "the subfolder got a .claude folder")
 
     def test_the_old_form_with_no_root_is_refused_and_writes_nowhere(self):
+        """The old form, `set-waiting-page <url> <label>`, is refused by its page check: the label is read as the page link.
+        This session's account is resolved, so no missing account is the cause, and nothing is written in the working folder."""
+        self.set_session(labels={SESSION_UUID: "work"})
         code, out = run([os.path.join(LINT, "layout.py"), "set-waiting-page", self.URL, "current"], self.sub)
-        self.assertNotEqual(code, 0, out)
-        self.assertFalse(os.path.exists(os.path.join(self.sub, ".claude")), "the old form wrote into the working folder")
+        self.assertEqual(code, 2, out)
+        self.assertIn("artifact link", out, "the old form was not refused by its page check: %s" % out)
+        self.assertEqual(os.listdir(self.sub), [], "the old form wrote into the working folder")
         self.assertFalse(os.path.exists(self.extras))
 
     def test_cli_second_run_exits_1_prints_the_existing_url_and_writes_nothing(self):
@@ -1166,10 +1372,67 @@ class Registry(Tree):
         self.assertTakes(self.layout.waiting_page, "account")
         self.assertEqual(self.waiting(account="outlook"), self.OTHER, "the link of the account asked for was not read")
 
-    def test_page_without_an_account_reads_the_first_link(self):
+    def test_page_without_an_account_reads_the_session_accounts_link_else_the_first(self):
+        """With no account asked for, the page reads this session's own link: the one of the account its UUID maps to
+        in account-labels.json. With no UUID, no map, or a map that is not usable, the first link, and no raise."""
         self.registry([self.page_entry(links=[{"account": "work", "url": self.PAGE},
                                               {"account": "outlook", "url": self.OTHER}])])
-        self.assertEqual(self.waiting(), self.PAGE, "with no account the first link was not read")
+        states = (
+            ("no UUID in the environment", dict(uuid=None, labels={SESSION_UUID: "outlook"}), self.PAGE),
+            ("no map in the config folder", dict(), self.PAGE),
+            ("a map that does not name the UUID", dict(labels={OTHER_UUID: "outlook"}), self.PAGE),
+            ("a malformed map", dict(raw="{not json"), self.PAGE),
+            ("a map that is a list", dict(raw="[]"), self.PAGE),
+            ("the UUID mapped to the second account", dict(labels={SESSION_UUID: "outlook"}), self.OTHER),
+        )
+        for name, session, want in states:
+            with self.subTest(state=name):
+                self.set_session(**session)
+                try:
+                    got = self.layout.waiting_page(self.tree)
+                except Exception as err:  # a raise is a failure with its cause, never an error
+                    self.fail("%s: waiting_page raised %r" % (name, err))
+                self.assertEqual(got, want, "%s: the page did not read the link it should" % name)
+
+    def test_cli_with_no_label_writes_the_session_accounts_link_and_exits_0(self):
+        """`set-waiting-page <root> <url>` with no label writes the link of the account this session's UUID maps to,
+        and exits 0: the same write as the CLI with that label."""
+        self.registry([self.page_entry(links=[])])
+        self.set_session(labels={SESSION_UUID: "outlook"})
+        code, out = run([os.path.join(LINT, "layout.py"), "set-waiting-page", self.tree, self.OTHER], self.tree)
+        self.assertEqual(code, 0, "the CLI with no label and a mapped session did not exit 0: %s" % out)
+        self.assertEqual(self.stored("page01")["links"], [{"account": "outlook", "url": self.OTHER}],
+                         "the link was not written as the session's account")
+
+    def test_cli_never_writes_a_uuid_shaped_label_into_the_extras_file(self):
+        """A UUID-shaped account label never reaches the tracked extras file: not in any spelling of UUID_SPELLINGS, and
+        not a label that holds a UUID (UUID_INSIDE_LABELS). set-waiting-page refuses it with exit 2 and leaves the file as
+        it was: when the map names this session by one, when account-label recorded one first, and when it is given as
+        the label."""
+        extras = os.path.join(self.tree, *EXTRAS.split("/"))
+
+        def page_cli(*label):
+            return [os.path.join(LINT, "layout.py"), "set-waiting-page", self.tree, self.OTHER, *label]
+
+        for label in UUID_SPELLINGS + UUID_INSIDE_LABELS:
+            account_label = [os.path.join(LINT, "layout.py"), "account-label", label]
+            states = (
+                ("a map that names this session by a UUID-shaped label", dict(labels={SESSION_UUID: label}), None, page_cli()),
+                ("account-label recorded a UUID, then set-waiting-page with no label", dict(), account_label, page_cli()),
+                ("a UUID-shaped label given to set-waiting-page", dict(), None, page_cli(label)),
+            )
+            for name, session, prepare, command in states:
+                with self.subTest(label=label, state=name):
+                    self.registry([self.page_entry(links=[])])
+                    self.set_session(**session)
+                    if prepare is not None:
+                        run(prepare, self.tree)
+                    with open(extras, "rb") as handle:
+                        before = handle.read()
+                    code, out = run(command, self.tree)
+                    self.assertEqual(code, 2, "label %r, %s: exit %d, not 2: %s" % (label, name, code, out))
+                    with open(extras, "rb") as handle:
+                        self.assertEqual(handle.read(), before, "label %r, %s: the tracked extras file changed" % (label, name))
 
     def test_page_for_an_account_with_no_link_reads_the_first_link(self):
         self.registry([self.page_entry(links=[{"account": "work", "url": self.PAGE},
@@ -1254,6 +1517,113 @@ class Registry(Tree):
             self.layout.set_waiting_page(self.tree, self.OTHER, account="someone@example.com")
         with open(extras, "rb") as handle:
             self.assertEqual(handle.read(), before, "a refused account still rewrote the extras file")
+
+
+class AccountLabel(Tree):
+    """`layout.py account-label <label>` records this session's account: its UUID (CLAUDE_CODE_ACCOUNT_UUID) maps to the
+    label in account-labels.json under CLAUDE_CONFIG_DIR. Other entries stay; a label for the same UUID is replaced. The
+    map is never written in the working folder."""
+
+    def map_path(self):
+        return os.path.join(self.config_dir, "account-labels.json")
+
+    def snapshot(self):
+        """The map's bytes, "a folder" when the map's path is a folder, or None when there is no map."""
+        if os.path.isdir(self.map_path()):
+            return "a folder"
+        if not os.path.exists(self.map_path()):
+            return None
+        with open(self.map_path(), "rb") as handle:
+            return handle.read()
+
+    def read_map(self):
+        with open(self.map_path(), encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def verb(self, label):
+        """The CLI, `account-label <label>`, run from this case's working folder."""
+        return run([os.path.join(LINT, "layout.py"), "account-label", label], self.tree)
+
+    def test_account_label_writes_this_sessions_uuid_under_its_label_and_exits_0(self):
+        """Each label in PLAIN_LABELS is written under this session's UUID and exits 0. The hex-like ones are what a fix that
+        refuses any hex run would wrongly refuse, the hyphenated ones what a fix that refuses any hyphen would, and
+        NOT_HEX_32 what a fix that refuses any 32-character label would."""
+        for label in PLAIN_LABELS:
+            with self.subTest(label=label):
+                self.set_session()
+                code, out = self.verb(label)
+                self.assertEqual(code, 0, "label %r: the CLI with a session UUID did not exit 0: %s" % (label, out))
+                self.assertEqual(self.read_map(), {SESSION_UUID: label}, "label %r: the UUID was not written under its label" % label)
+                self.assertFalse(os.path.exists(os.path.join(self.tree, "account-labels.json")),
+                                 "label %r: the map was written in the working folder" % label)
+
+    def test_account_label_keeps_the_other_accounts_entries(self):
+        self.set_session(labels={OTHER_UUID: "outlook"})
+        code, out = self.verb("work")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.read_map(), {OTHER_UUID: "outlook", SESSION_UUID: "work"},
+                         "the other account's entry was lost, or this session's UUID was not added beside it")
+
+    def test_account_label_replaces_a_changed_label_for_the_same_uuid(self):
+        self.set_session(labels={SESSION_UUID: "outlook"})
+        code, out = self.verb("work")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.read_map(), {SESSION_UUID: "work"}, "the label for this session's UUID was not replaced")
+
+    def test_account_label_with_no_env_value_exits_2_and_writes_no_file(self):
+        for name, labels in (("no map", None), ("a map that holds another account", {OTHER_UUID: "outlook"})):
+            with self.subTest(state=name):
+                self.set_session(uuid=None, labels=labels)
+                before = self.snapshot()
+                code, out = self.verb("work")
+                self.assertEqual(code, 2, "%s: exit %d with no CLAUDE_CODE_ACCOUNT_UUID, not 2: %s" % (name, code, out))
+                self.assertNotIn("Traceback", out, "%s: the refusal printed a traceback: %s" % (name, out))
+                self.assertEqual(self.snapshot(), before, "%s: the map changed with no account UUID" % name)
+
+    def test_account_label_refuses_an_email_or_an_invalid_label_and_writes_nothing(self):
+        for label in ("someone@example.com", "", " work", "work "):
+            for name, labels in (("no map", None), ("a map that holds another account", {OTHER_UUID: "outlook"})):
+                with self.subTest(label=label, state=name):
+                    self.set_session(labels=labels)
+                    before = self.snapshot()
+                    code, out = self.verb(label)
+                    self.assertEqual(code, 2, "label %r, %s: exit %d, not 2: %s" % (label, name, code, out))
+                    self.assertNotIn("Traceback", out, "label %r, %s: the refusal printed a traceback: %s" % (label, name, out))
+                    self.assertEqual(self.snapshot(), before, "label %r, %s: the map changed" % (label, name))
+
+    def test_account_label_refuses_a_uuid_shaped_label_and_writes_nothing(self):
+        """A label that is an account UUID, in any spelling of UUID_SPELLINGS, or that holds one (UUID_INSIDE_LABELS), is
+        refused. The map names an account by its label, and a UUID there would reach the tracked extras file through
+        set-waiting-page with no label."""
+        for label in UUID_SPELLINGS + UUID_INSIDE_LABELS:
+            for name, labels in (("no map", None), ("a map that holds another account", {OTHER_UUID: "outlook"})):
+                with self.subTest(label=label, state=name):
+                    self.set_session(labels=labels)
+                    before = self.snapshot()
+                    code, out = self.verb(label)
+                    self.assertEqual(code, 2, "label %r, %s: exit %d, not 2: %s" % (label, name, code, out))
+                    self.assertNotIn("Traceback", out, "label %r, %s: the refusal printed a traceback: %s" % (label, name, out))
+                    self.assertEqual(self.snapshot(), before, "label %r, %s: the map changed" % (label, name))
+
+    def test_account_label_refuses_an_unusable_map_and_leaves_the_config_folder_as_it_was(self):
+        """A map that is no JSON object (bad JSON, a list, or a folder where the map should be) is refused: exit 2, no
+        traceback, and the config folder is left as it was, so no other account's entry and no temporary file is lost."""
+        states = (
+            ("a malformed map", dict(raw="{not json"), False),
+            ("a map that is a list", dict(raw="[]"), False),
+            ("a folder where the map should be", dict(), True),
+        )
+        for name, session, folder in states:
+            with self.subTest(state=name):
+                self.set_session(**session)
+                if folder:
+                    os.makedirs(self.map_path())
+                before = (self.snapshot(), sorted(os.listdir(self.config_dir)))
+                code, out = self.verb("work")
+                self.assertEqual(code, 2, "%s: exit %d, not 2: %s" % (name, code, out))
+                self.assertNotIn("Traceback", out, "%s: the refusal printed a traceback: %s" % (name, out))
+                self.assertEqual((self.snapshot(), sorted(os.listdir(self.config_dir))), before,
+                                 "%s: the config folder changed" % name)
 
 
 class WaitingPageBranding(Tree):
@@ -1580,11 +1950,12 @@ class CautionCap(Tree):
         self.assertTrue(kept, "layout.py caution prints no fact at all")
         self.assertEqual(kept, facts[:len(kept)], "the kept facts are not the first facts, in order")
         self.assertLess(len(kept), len(facts), "the cap left out no fact")
-        found = re.search(r"\[(\d+) more not shown", lines[-1])
-        self.assertIsNotNone(found, "the text does not end with the more-not-shown line: %r" % lines[-1])
+        # The cut list ends with its total: "showing K of N" says how many facts and acts show, and of how many.
+        found = re.search(r"^showing (\d+) of (\d+)", lines[-1])
+        self.assertIsNotNone(found, "the text does not end with the showing line: %r" % lines[-1])
         kept_items = sum(1 for line in lines if line.startswith(("fact: ", "act: ")))
-        self.assertEqual(kept_items + int(found.group(1)), total,
-                         "the more-not-shown line does not count the facts and acts left out")
+        self.assertEqual(kept_items, int(found.group(1)), "the showing line does not count the facts and acts kept")
+        self.assertEqual(int(found.group(2)), total, "the showing line does not give the total of facts and acts")
 
     def test_three_facts_print_whole_under_the_same_cap(self):
         facts = ["short fact %d" % number for number in range(3)]

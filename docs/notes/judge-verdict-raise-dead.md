@@ -1,0 +1,1 @@
+- judge-verdict-raise-dead: `hooks/call_judge.py` `_ask_verdict` raises on an answer with no true or false `ok`, but `OK_SHAPE` already rejects such answers and `invoke_model` records them, so the raise cannot run (decision `judge-fail-alert`). Seen: 2026-12-20 x1

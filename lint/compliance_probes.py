@@ -152,6 +152,7 @@ import layout  # noqa: E402  the one home of every kind's path
 import ruled_store  # noqa: E402  the one home of a git status read of named paths (uncommitted_paths)
 import rule_audit  # noqa: E402  the one home of the live rule anchors
 import _nowindow  # noqa: E402  the one home of a no-window child start
+import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 from ui_suffixes import UI_SUFFIXES, SCREEN_SUFFIXES  # noqa: E402  the files ste_lint reads as front-end copy, and the screen files beyond them
 from shared_names import config_dir  # noqa: E402  the one home of the live config folder
 from guard_core import _force_utf8_streams  # noqa: E402  the one home of a UTF-8 stdout and stderr
@@ -1368,8 +1369,8 @@ def probe_slugs(root):
     old = [f for f in check_record_slugs.too_long(every, dirs) if f not in new]
     lines = ["  %s: gap - slug over %d characters" % (f, check_record_slugs.MAX) for f in bad]
     if old:
-        lines.append("old slugs over %d characters on main: %d, %s%s"
-                     % (check_record_slugs.MAX, len(old), ", ".join(old[:3]), ", ..." if len(old) > 3 else ""))
+        lines.append("old slugs over %d characters on main: %d, %s"
+                     % (check_record_slugs.MAX, len(old), cut_list.joined(old, 3)))
     return finish("slugs", lines, "out" if bad else "in shape", 1 if bad else 0)
 
 
@@ -1512,7 +1513,7 @@ def probe_words(root):
         check_glossary.tick = None
         check_glossary.ROOT, check_glossary.unknown_exit = real_root, real_exit
         check_glossary._RUN.clear()
-    note = "unread: %d files, %s" % (len(unread), ", ".join(unread[:3]) + (", ..." if len(unread) > 3 else ""))
+    note = "unread: %d files, %s" % (len(unread), cut_list.joined(unread, 3))
     if not files:
         raise CannotRun("no tracked files")
     if not diff and len(unread) == len(files):

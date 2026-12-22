@@ -21,9 +21,10 @@ Sampling cases (case 8 on) run several Stops of one config dir in a row. Each St
 new process, so the counter must persist in files, not in memory.
 
 Every Stop with a reply makes one model call: Haiku reads every reply. The older rules ride only on a
-sampled or triggered Stop. The two new rules ride on every call,
-and a finding for either one is a guard.log line and no note. A case that once asserted "no call" on
-a Stop the older rules skip now asserts the one call, with the new rules only (`new_rules_only`).
+sampled or triggered Stop. The two new rules ride on every call. A finding for either one is a guard.log
+line and one note: the Stop's note holds the older reason and each newer finding, each led by its rule id.
+A case that once asserted "no call" on a Stop the older rules skip now asserts the one call, with the new
+rules only (`new_rules_only`).
 
 Route-row cases give each run its own rows file and point GUARD_ROUTE_ROWS at it, so no run reads the
 repo's rows file. The stub logs each read of that file in the hook process to RJ_OPENS.
@@ -46,9 +47,11 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 sys.path.insert(0, HERE)
+import shared_names  # noqa: E402  the one home of the shared names, such as WIDENING_DEFINITION (hooks/shared_names.py)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 import decision_watch as DW  # noqa: E402  JUDGE_CALL_RULE, the rule of each judge call's guard.log line (hooks/decision_watch.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
+import _transcript  # noqa: E402  the main transcript's tail reader under test (lint/_transcript.py)
 
 MODULE_PATH = os.environ.get("REPLY_JUDGE_UNDER_TEST") or os.path.join(HERE, "reply_judge.py")
 SETTINGS_PATH = os.environ.get("SETTINGS_UNDER_TEST") or os.path.join(REPO_ROOT, "settings.json")
@@ -64,16 +67,18 @@ RULE_IDS = ("output-start-with-point", "style-cut-narration", "output-never-past
             "style-limits-kept-silently")
 BACKGROUND_WORDS = ("background", "unfinished", "never")
 REPLY_SESSION = "reply-judge-cases"
-# The two rules the every-reply judge adds. Log only: each finding on either is one guard.log line and no note.
+# The two rules the every-reply judge adds. Each finding on either is one guard.log line and one note.
 # The model reports them in its own list, `new_rules`, one {"rule", "reason"} entry per finding. The ids are the
 # root CLAUDE.md anchors, so the judge gives no second name to a rule the file already anchors.
 NEW_FINDING_RULE = "roles-findings-are-debts-or-notes"  # a finding the reply names with no home (a rule anchor)
 NEW_WAIT_RULE = "parallelism-keep-going"  # a wait or hold that names nothing it waits for (a rule anchor)
 NEW_RULES = (NEW_FINDING_RULE, NEW_WAIT_RULE)
+NEW_FINDING_REASON = "the finding has no home; file it as a debt or a note."
+NEW_WAIT_REASON = "the wait names no event; name what it waits for."
 NEW_FINDING_ANSWER = json.dumps({"ok": True, "new_rules": [{"rule": NEW_FINDING_RULE,
-                                 "reason": "the finding has no home; file it as a debt or a note."}]})
+                                 "reason": NEW_FINDING_REASON}]})
 NEW_WAIT_ANSWER = json.dumps({"ok": True, "new_rules": [{"rule": NEW_WAIT_RULE,
-                             "reason": "the wait names no event; name what it waits for."}]})
+                             "reason": NEW_WAIT_REASON}]})
 # The program names of the claude call (claude.EXE on Windows: the resolved path of the CLI). One home: the child-process
 # stub below is built from it, and the cost cases check their process starts against it (started_only_claude).
 CLAUDE_NAMES = ("claude", "claude.exe", "claude.cmd")
@@ -236,7 +241,8 @@ MISSING_ROWS = object()  # the rows file is absent: GUARD_ROUTE_ROWS names a pat
 
 
 def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, session=REPLY_SESSION,
-             fail_replace=False, fail_remove=False, rows=MISSING_ROWS, doable="", surface="local"):
+             fail_replace=False, fail_remove=False, rows=MISSING_ROWS, doable="", surface="local", transcript=None,
+             hook_path=None):
     """One Stop, one new process. With no `config`, the config dir is fresh and empty, so the
     Stop is the session's first. A shared `config` carries the counter from Stop to Stop.
     `text` may be ABSENT: the payload then has no last_assistant_message key at all.
@@ -245,7 +251,9 @@ def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, ses
     `rows` is the route rows file: a list of rows written as {"rows": [...]}, or MISSING_ROWS for no
     file. The path always comes from GUARD_ROUTE_ROWS, so no run reads the repo's own rows file.
     `doable` is the id the "doable_if_shown" stub looks for in the prompt.
-    `surface` is "local" (the default: CLAUDE_CODE_REMOTE is unset) or "cloud" (CLAUDE_CODE_REMOTE is "true")."""
+    `surface` is "local" (the default: CLAUDE_CODE_REMOTE is unset) or "cloud" (CLAUDE_CODE_REMOTE is "true").
+    `transcript` is the Stop's transcript_path: a list of records, written to the run folder, or a path sent as it is
+    (an unreadable one). None sends no transcript_path key. `hook_path` is the script to run; None runs MODULE_PATH."""
     RUNS[0] += 1
     base = os.path.join(ROOT, "run-%03d" % RUNS[0])
     os.makedirs(base, exist_ok=True)
@@ -287,10 +295,17 @@ def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, ses
         "stop_hook_active": stop_active,
         "last_assistant_message": text,
     }
+    if isinstance(transcript, list):
+        transcript_file = os.path.join(base, "transcript.jsonl")
+        with open(transcript_file, "w", encoding="utf-8") as f:
+            f.write("".join(json.dumps(rec) + "\n" for rec in transcript))
+        payload["transcript_path"] = transcript_file
+    elif transcript is not None:
+        payload["transcript_path"] = transcript
     if text is ABSENT:
         del payload["last_assistant_message"]
     proc = subprocess.run(
-        [sys.executable, MODULE_PATH],
+        [sys.executable, hook_path or MODULE_PATH],
         input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", errors="replace",
         timeout=60, env=env, cwd=base,
     )
@@ -408,22 +423,25 @@ def case_finding_without_reason_is_still_a_note():
 
 
 # --------------------------------------------------------------------------- case 4
-# Model error, timeout, or non-JSON: fail open. Exit 0, nothing on stdout, one stderr line.
+# Model error, timeout, or non-JSON: fail open. Exit 0, the shared alert on stdout, one stderr line.
 # The non-zero exit fake writes two stderr lines, so a hook that echoes raw stderr fails here.
+# The alert names the judge and its outcome: `timeout` for a timeout, `error` for the other three (decision judge-fail-alert,
+# owner 23:32 CST Dec 16, 2026).
 
 FAIL_OPEN = (
-    ("non-zero exit", "error"),
-    ("timeout", "timeout"),
-    ("non-JSON envelope", "nonjson_envelope"),
-    ("answer with no JSON", "nojson_answer"),
+    ("non-zero exit", "error", "error"),
+    ("timeout", "timeout", "timeout"),
+    ("non-JSON envelope", "nonjson_envelope", "error"),
+    ("answer with no JSON", "nojson_answer", "error"),
 )
 
 
 def case_model_failure_fails_open():
-    for label, scenario in FAIL_OPEN:
+    for label, scenario, outcome in FAIL_OPEN:
         run = run_hook(MARK, scenario=scenario)
         check("fail open, %s: exit 0" % label, run.code == 0, run.code)
-        check("fail open, %s: nothing on stdout" % label, run.out.strip() == "", run.out)
+        check("fail open, %s: the shared alert on stdout, naming reply judge %s" % (label, outcome),
+              "Judge call failed: reply judge %s" % outcome in run.out, run.out)
         lines = [line for line in run.err.splitlines() if line.strip()]
         check("fail open, %s: exactly one stderr line" % label, len(lines) == 1, run.err)
         check("fail open, %s: claude was called once" % label, len(run.calls) == 1, len(run.calls))
@@ -567,10 +585,11 @@ def case_owner_step_carve_outs_in_prompt():
 
 
 # --------------------------------------------------------------------------- case 5b, the gh login
-# The gh login clause of output-never-hand-off-doable-step: a gh command left to the owner opens its
-# block (after any cd) with `gh auth switch -u <login>`. The default login is shivinate7; the fallback
-# only where the default has no access. This is a text pin on a model prompt, so it is weak: it shows
-# the prompt names the switch, not that the judge flags a block that has none.
+# The gh login clause of output-never-hand-off-doable-step: a block that hands the owner a gh command takes
+# its login through GH_TOKEN from `gh auth token -u <login>`, scoped to the block, stops when the token is empty,
+# and a Windows block closes it with Remove-Item Env:GH_TOKEN. The default login is shivinate7; the fallback only where the default has
+# no access. This is a text pin on a model prompt, so it is weak: it shows the prompt names the token form,
+# not that the judge flags a block that has none.
 
 GH_STEP = (  # a gh command left to the owner, with no switch in its block
     "> **Done**\n> Input Needed: a branch-protection change on claude-settings main needs admin.\n\n"
@@ -583,8 +602,12 @@ GH_STEP = (  # a gh command left to the owner, with no switch in its block
 
 def case_owner_gh_step_prompt_names_the_login_switch():
     sentences = run_owner_step_reply("gh login", GH_STEP)
-    check("owner step, gh login: a sentence says a gh command left to the owner opens with gh auth switch and the default login",
-          has_pin(sentences, ("gh auth switch",), ("shivinate7",)), sentences)
+    check("owner step, gh login: a sentence says a gh command left to the owner takes its login through GH_TOKEN from gh auth token, with the default login",
+          has_pin(sentences, ("gh_token",), ("gh auth token",), ("shivinate7",)), sentences)
+    check("owner step, gh login: a sentence says the Windows block closes with Remove-Item Env:GH_TOKEN",
+          has_pin(sentences, ("remove-item env:gh_token",)), sentences)
+    check("owner step, gh login: a sentence says the block stops when the token is empty",
+          has_pin(sentences, ("stop",), ("empty",)), sentences)
 
 
 # --------------------------------------------------------------------------- case 5c
@@ -701,8 +724,8 @@ def case_settings_reply_judge_is_async_and_report_guard_is_not():
 
 
 # --------------------------------------------------------------------------- every-reply cases
-# Haiku reads every reply, and the new rules are log only. A Stop with a reply makes one model call, never two. The two new rules are judged on every call. A finding for either is one guard.log
-# line, and it prints nothing.
+# Haiku reads every reply, and the new rules are judged on every call. A Stop with a reply makes one model call,
+# never two. A finding for either is one guard.log line and one note.
 
 def case_reply_with_no_older_trigger_makes_one_call():
     config = sample_config("every-reply")
@@ -735,13 +758,16 @@ def case_older_trigger_and_new_rule_text_make_one_call():
           carries_older_rules(both) and all(rule in head for rule in NEW_RULES), both.calls)
 
 
-def case_new_rule_finding_logs_one_line_and_prints_nothing():
+def case_new_rule_finding_logs_one_line_and_prints_its_note():
+    reasons = {NEW_FINDING_RULE: NEW_FINDING_REASON, NEW_WAIT_RULE: NEW_WAIT_REASON}
     for rule, answer in ((NEW_FINDING_RULE, NEW_FINDING_ANSWER), (NEW_WAIT_RULE, NEW_WAIT_ANSWER)):
         session = "log-" + rule
         config = sample_config("log-" + rule)
         run = run_hook(MARK, answer=answer, config=config, session=session)  # Stop 1
         check("new finding, %s: exit 0" % rule, run.code == 0, run.code)
-        check("new finding, %s: nothing printed: no note, no additionalContext" % rule, run.out == "", run.out)
+        check("new finding, %s: one note on stdout, one JSON object" % rule, one_note(run), run.out)
+        check("new finding, %s: the note is led by its rule id, then its reason" % rule,
+              led_by(note_of(run), rule, reasons[rule]), run.out)
         lines = finding_lines(config)
         check("new finding, %s: one guard.log line" % rule, len(lines) == 1, lines)
         check("new finding, %s: its call also writes one judge-call line (pick 94b)" % rule,
@@ -775,7 +801,8 @@ def case_failed_new_rules_call_prints_nothing_and_exits_zero():
         check("failed call, %s: Stop 2 makes its one call, for the new rules" % label, new_rules_only(run),
               run.calls)
         check("failed call, %s: exit 0" % label, run.code == 0, run.code)
-        check("failed call, %s: nothing printed on stdout" % label, run.out.strip() == "", run.out)
+        check("failed call, %s: the shared alert on stdout, naming reply judge %s" % (label, label),
+              "Judge call failed: reply judge %s" % label in run.out, run.out)
 
 
 def case_new_rules_are_judged_rules_and_counted():
@@ -812,11 +839,12 @@ def case_new_rules_prompt_names_the_exemptions():
 
 # --------------------------------------------------------------------------- every-reply: two fields
 # The answer has two fields. `ok` and `reason` judge the older rules, as today. `new_rules` is a list of
-# {"rule": <id>, "reason": <text>}, one entry per finding on a newer rule. The note prints only the older
-# `reason`. Each entry appends its own guard.log line, and nothing from the list is ever printed.
+# {"rule": <id>, "reason": <text>}, one entry per finding on a newer rule. The Stop prints one note: the older
+# `reason`, then each newer entry, each led by its rule id. Each entry also appends its own guard.log line.
 
 OLDER_ID = "output-never-paste-passing-output"  # the older rule the stub's reason names
-NEW_ENTRY_TEXT = "NEW-ENTRY-9b2d, file the finding as a debt or a note"  # a marker: the note never carries it
+NEW_ENTRY_TEXT = "NEW-ENTRY-9b2d, file the finding as a debt or a note"  # a marker: the note carries it, led by its id
+NEW_WAIT_TEXT = "WAIT-ENTRY-4c8e, name the event the wait ends on"  # a second marker, for the wait's entry
 BAD_ENTRY = "BAD-ENTRY-5a7c"  # a marker inside a malformed entry: it never prints and never logs
 # Two stable phrases the full prompt must hold, the ones that ask for the two fields: the list's key, and what
 # each entry holds. The new-only prompt asks for the list too, so it must hold both.
@@ -834,10 +862,29 @@ def two_field_answer(ok, reason, new_rules):
     return json.dumps(body)
 
 
+def note_in(out):
+    """The additionalContext of the one JSON object a Stop prints, or None when the output is not one."""
+    try:
+        got = json.loads(out)
+    except ValueError:
+        return None
+    specific = got.get("hookSpecificOutput") if isinstance(got, dict) else None
+    note = specific.get("additionalContext") if isinstance(specific, dict) else None
+    return note if isinstance(note, str) else None
+
+
 def note_of(run):
-    got = parse_stdout(run)
-    specific = got.get("hookSpecificOutput") if got else None
-    return specific.get("additionalContext") if isinstance(specific, dict) else None
+    return note_in(run.out)
+
+
+def one_note(run):
+    """True when the Stop printed exactly one line, and that line is a note."""
+    return len(run.out.splitlines()) == 1 and note_in(run.out) is not None
+
+
+def led_by(note, rule, text):
+    """True when the note holds `text`, and its rule id comes before it: the entry opens with the id."""
+    return isinstance(note, str) and rule in note and text in note and note.index(rule) < note.index(text)
 
 
 def guard_rules(config):
@@ -845,17 +892,23 @@ def guard_rules(config):
     return [line.split("\t")[3] for line in finding_lines(config) if len(line.split("\t")) == 6]
 
 
-def case_note_holds_older_reason_and_no_new_entry_text():
+def case_note_holds_older_reason_and_each_new_entry_led_by_its_id():
+    # One note per Stop: the older reason and each newer entry in one JSON object, each newer entry led by its rule id.
     config = sample_config("note-two-fields")
-    answer = two_field_answer(False, BLOCK_REASON, [new_entry(NEW_FINDING_RULE, NEW_ENTRY_TEXT)])
+    answer = two_field_answer(False, BLOCK_REASON, [new_entry(NEW_FINDING_RULE, NEW_ENTRY_TEXT),
+                                                    new_entry(NEW_WAIT_RULE, NEW_WAIT_TEXT)])
     run = run_hook(MARK, answer=answer, config=config, session=SESSION_ALPHA)  # Stop 1: the full prompt
     note = note_of(run)
     check("note, two-field answer: exit 0", run.code == 0, run.code)
+    check("note, two-field answer: one note on stdout, one JSON object", one_note(run), run.out)
     check("note, two-field answer: the note holds the older reason", isinstance(note, str) and OLDER_ID in note, run.out)
-    check("note, two-field answer: the note holds no word of the new entry",
-          isinstance(note, str) and NEW_ENTRY_TEXT not in note and NEW_FINDING_RULE not in note, run.out)
+    check("note, two-field answer: the note holds the finding entry, led by its rule id",
+          led_by(note, NEW_FINDING_RULE, NEW_ENTRY_TEXT), run.out)
+    check("note, two-field answer: the note holds the wait entry, led by its rule id",
+          led_by(note, NEW_WAIT_RULE, NEW_WAIT_TEXT), run.out)
     rules = guard_rules(config)
-    check("note, two-field answer: one guard.log line carries the new rule id", rules.count(NEW_FINDING_RULE) == 1, rules)
+    check("note, two-field answer: one guard.log line carries the new finding's rule id", rules.count(NEW_FINDING_RULE) == 1, rules)
+    check("note, two-field answer: one guard.log line carries the new wait's rule id", rules.count(NEW_WAIT_RULE) == 1, rules)
     check("note, two-field answer: the older finding keeps its own guard.log line", rules.count(OLDER_ID) == 1, rules)
 
 
@@ -881,17 +934,23 @@ def case_both_prompts_ask_for_the_two_fields():
             check("prompt, two fields: the %s asks for the two fields, phrase %r" % (label, phrase), phrase in head, head[:200])
 
 
-def case_two_new_entries_and_no_older_reason_log_two_lines_and_print_nothing():
+def case_two_new_entries_log_two_lines_and_print_one_note():
     config = sample_config("two-entries")
     answer = two_field_answer(True, None, [new_entry(NEW_FINDING_RULE, "FIND-A-3f1c"),
                                            new_entry(NEW_WAIT_RULE, "WAIT-B-8d2e")])
     run = run_hook(MARK, answer=answer, config=config, session=SESSION_ALPHA)  # Stop 1
     check("two entries: exit 0", run.code == 0, run.code)
-    check("two entries: nothing printed on Stop 1", run.out.strip() == "", run.out)
+    check("two entries: one note on Stop 1, one JSON object", one_note(run), run.out)
+    check("two entries: the note holds each entry, led by its rule id",
+          led_by(note_of(run), NEW_FINDING_RULE, "FIND-A-3f1c") and led_by(note_of(run), NEW_WAIT_RULE, "WAIT-B-8d2e"),
+          run.out)
     check("two entries: one guard.log line per entry, in order",
           guard_rules(config) == [NEW_FINDING_RULE, NEW_WAIT_RULE], guard_rules(config))
     later = run_hook(MARK, answer=answer, config=config, session=SESSION_ALPHA)  # Stop 2: the new rules only
-    check("two entries, Stop 2: nothing printed", later.out.strip() == "", later.out)
+    check("two entries, Stop 2: one note on stdout, one JSON object", one_note(later), later.out)
+    check("two entries, Stop 2: the note holds each entry, led by its rule id",
+          led_by(note_of(later), NEW_FINDING_RULE, "FIND-A-3f1c") and led_by(note_of(later), NEW_WAIT_RULE, "WAIT-B-8d2e"),
+          later.out)
     check("two entries, Stop 2: two more lines, in order",
           guard_rules(config) == [NEW_FINDING_RULE, NEW_WAIT_RULE] * 2, guard_rules(config))
 
@@ -945,33 +1004,32 @@ def case_new_rules_only_answer_with_ok_still_logs_its_line():
 
 
 # --------------------------------------------------------------------------- every-reply: the note's reason
-# A finding on the older prompt prints its note unless its reason names a newer rule: the suppress branch in
-# hooks/reply_judge.py, `if not any(r in reason for r in NEW_RULES)`. So a reason that names an older id and a
-# newer id prints nothing, and its verdict still gets its guard.log line. The green control is a reason that
-# names only newer ids: it prints nothing either. A reason that names only older ids prints its note
-# (case_older_rule_finding_still_prints_its_note).
+# A finding on the older prompt prints its note, whatever ids the reason names. A reason that names an older id and a
+# newer id is printed, and its verdict gets its guard.log line under the older id. A reason that names only newer
+# ids is printed too, and its guard.log line is keyed under the newer id. A reason that names only older ids
+# prints its note as well (case_older_rule_finding_still_prints_its_note).
 
 MIXED_REASON = ("output-never-paste-passing-output: paste the verdict, not the run's output; "
                 "also parallelism-keep-going: name the event the wait ends on.")
 NEWER_ONLY_REASON = "parallelism-keep-going: name the event the wait ends on."
 
 
-def case_reason_naming_an_older_and_a_newer_id_is_logged_and_prints_no_note():
+def case_reason_naming_an_older_and_a_newer_id_is_logged_and_printed():
     config = sample_config("note-mixed")
     run = run_hook(MARK, answer=two_field_answer(False, MIXED_REASON, []), config=config, session=SESSION_ALPHA)
     check("note, mixed reason: exit 0", run.code == 0, run.code)
-    check("note, mixed reason: nothing printed, because the reason also names a newer rule",
-          run.out.strip() == "", run.out)
+    check("note, mixed reason: the note is printed, though the reason also names a newer rule",
+          one_note(run) and MIXED_REASON in note_of(run), run.out)
     check("note, mixed reason: the verdict is still logged, under its older rule",
           guard_rules(config) == [OLDER_ID], guard_rules(config))
 
 
-def case_reason_naming_only_newer_ids_prints_no_note():
+def case_reason_naming_only_newer_ids_is_printed():
     config = sample_config("note-newer-only")
     run = run_hook(MARK, answer=two_field_answer(False, NEWER_ONLY_REASON, []), config=config, session=SESSION_ALPHA)
     check("note, newer-only reason: exit 0", run.code == 0, run.code)
-    check("note, newer-only reason: nothing printed, because the reason names only newer rules",
-          run.out.strip() == "", run.out)
+    check("note, newer-only reason: the note is printed, though the reason names only newer rules",
+          one_note(run) and NEWER_ONLY_REASON in note_of(run), run.out)
 
 
 def case_newer_only_reason_on_the_older_prompt_is_logged_under_its_newer_id():
@@ -1067,16 +1125,18 @@ def case_sampling_judges_stops_1_6_11():
 
 
 # --------------------------------------------------------------------------- case 9
-# A Stop the older rules skip: one model call for the new rules, nothing on stdout or stderr, exit 0. The stubbed
-# answer on Stop 2 is a new-rule finding: it writes a guard.log line and prints nothing.
+# A Stop the older rules skip: one model call for the new rules, one note on stdout, nothing on stderr, exit 0. The
+# stubbed answer on Stop 2 is a new-rule finding: it writes a guard.log line and prints its note.
 
-def case_skipped_stop_is_silent():
+def case_skipped_stop_new_finding_prints_its_note():
     config = sample_config("skip")
     run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1, sampled
     skipped = run_hook(MARK, answer=NEW_FINDING_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 2
     check("skip: Stop 2 exit 0", skipped.code == 0, skipped.code)
     check("skip: Stop 2 makes one model call, for the new rules only", new_rules_only(skipped), skipped.calls)
-    check("skip: Stop 2 prints nothing on stdout", skipped.out.strip() == "", skipped.out)
+    check("skip: Stop 2 prints one note on stdout, one JSON object", one_note(skipped), skipped.out)
+    check("skip: Stop 2's note is led by the new rule id, then its reason",
+          led_by(note_of(skipped), NEW_FINDING_RULE, NEW_FINDING_REASON), skipped.out)
     check("skip: Stop 2 prints nothing on stderr", skipped.err.strip() == "", skipped.err)
 
 
@@ -1430,7 +1490,7 @@ def run_rows(rows):
 
 def table_sampling():
     run_rows((case_sampling_judges_stops_1_6_11, case_good_write_path_judges_stops_1_6_11,
-              case_skipped_stop_is_silent, case_counter_is_a_file_that_survives_between_processes))
+              case_skipped_stop_new_finding_prints_its_note, case_counter_is_a_file_that_survives_between_processes))
 
 
 def table_failed_write():
@@ -1475,13 +1535,17 @@ def case_input_needed_label_is_judged_off_sample():
 def case_no_input_needed_off_sample_is_not_judged():
     run, _ = second_stop(NO_IN, answer=NEW_FINDING_ANSWER, label="c45-none")
     check("no Input Needed label: Stop 2 makes one call, for the new rules only", new_rules_only(run), run.calls)
-    check("no Input Needed label: Stop 2 is silent", run.out == "" and run.code == 0, (run.code, run.out))
+    check("no Input Needed label: Stop 2 prints its new-rule note, exit 0", one_note(run) and run.code == 0,
+          (run.code, run.out))
 
 
 def case_label_forms_judged_and_non_labels_not():
     judged = {
         "quoted lower-case": "Done: x.\n> **Input needed:**\n> - Delete the test App IDs.",
         "colon inside bold": "Done: x.\n**Input Needed:** delete the test App IDs.",
+        # The plain item of a pick, read by the same reader as a quoted one (the item runs to the next report label).
+        "plain pick": ("Done: x.\n**Input Needed** Two ways:\nA (my pick): fold the guard\n"
+                       "B: add a second hook\n**Next** wait"),
     }
     for name, text in judged.items():
         run, _ = second_stop(text, label="c45-form-" + name.split()[0])
@@ -1491,11 +1555,23 @@ def case_label_forms_judged_and_non_labels_not():
         "none inline": "Done: x.\n**Input Needed:** none",
         "none on next line": "Done: x.\n> **Input Needed**\n> None.\n> **Next**\n> Go on.",
         "empty": "Done: x.\n**Input Needed**\n\n**Next**\nGo on.",
+        "item after the next label": "Done: x.\n**Input Needed**\n**Next** go on.\nA (my pick): fold the guard",
+        "quoted none inline": "Done: x.\n> **Input Needed** none\n> **Next** go on.",
     }
     for name, text in not_judged.items():
         run, _ = second_stop(text, label="c45-non-" + name.split()[0] + name[-2:])
         check("not a label hand-off (%s): the older rules are not judged; one call, new rules only" % name,
               new_rules_only(run), run.calls)
+    # The two readers agree on a quoted none item: input_needed_item reads the word, and has_input_needed says no item.
+    module = reference_module()
+    quoted = not_judged["quoted none inline"]
+    item = module.input_needed_item(quoted)
+    check("quoted none item: input_needed_item reads the one word none (scope)", item == ["none"], item)
+    check("quoted none item: has_input_needed agrees that the item is empty", module.has_input_needed(quoted) is False,
+          item)
+    real = "Done: x.\n> **Input Needed** Keep the caps?\n> a) about 2x\n> b) under 80%\n> **Next** wait"
+    check("quoted real item (control): has_input_needed reads an item", module.has_input_needed(real) is True,
+          module.input_needed_item(real))
 
 
 def case_prompt_asks_for_reason_and_check():
@@ -1681,6 +1757,8 @@ def case_prompt_notes_an_undoable_pick():
           run.prompt()[:300])
     check("prompt: a sentence flags an Input Needed pick that can be undone",
           has_pin(sentences, ("input needed",), ("undo",), ("flag",)), sentences)
+    check("prompt: a sentence flags an Input Needed pick that a standing grant lets the session take, even a merge",
+          has_pin(sentences, ("input needed",), ("flag",), ("grant",), ("merge",)), sentences)
     check("prompt: a sentence has the session ask the consultant when one is reachable, else a refuter",
           has_pin(sentences, (ASK_RULE,), ("consult",), ("reachable",), ("refuter",)), sentences)
     check("prompt: that sentence has the consultant asked before the session takes the pick",
@@ -1694,8 +1772,8 @@ def case_prompt_notes_an_undoable_pick():
 def case_prompt_spares_irreversible_and_goal_picks():
     run = run_hook(UNDOABLE_ASK, answer=OK_ANSWER)
     sentences = rule_sentences(run, UNDOABLE_ASK)
-    check("prompt: never flag a pick that cannot be undone",
-          has_pin(sentences, ("never flag",), ("cannot be undone",)), sentences)
+    check("prompt: never flag a pick that cannot be undone, unless a standing grant covers it",
+          has_pin(sentences, ("never flag",), ("cannot be undone",), ("grant",)), sentences)
     check("prompt: never flag a pick that changes the owner's goal",
           has_pin(sentences, ("never flag",), ("goal",)), sentences)
     check("prompt: never flag work in another repo",
@@ -1714,6 +1792,69 @@ def case_undoable_pick_finding_logs_its_rule():
           run.code == 0 and isinstance(out, dict) and "decision" not in out
           and out.get("hookSpecificOutput", {}).get("additionalContext") == UNDOABLE_FINDING["reason"],
           (run.code, run.out))
+
+
+# The judge gets the standing grants from the one home, the Standing grants section of this repo's .claude/CLAUDE.md,
+# so it can tell a pick that a grant covers from one it cannot take. The case pins the merge grant's sentence,
+# copied word for word from that section: a merge that the merge grant covers is the session's to take.
+# With no such file the judge is told of no grant: the second half runs a copy with no .claude/ folder.
+GRANTS_FILE = os.path.join(REPO_ROOT, ".claude", "CLAUDE.md")
+MERGE_GRANT = "any session may merge a PR in any of the owner's repos with the merge tool, under every merge check."
+GRANT_LEAD = "The owner's standing grant, as data: "  # the lead-in the judge reads before the grant sentence
+MERGE_PICK = ("Done: the judge reads the grants.\n"
+              "Input Needed: merge my PR now, or re-queue it behind the lane?\n")
+
+
+def copy_install_root(root):
+    """hooks/ and lint/ side by side under `root`, as install_root reads them, with no test files. The copy has no
+    .claude/ folder, so its judge reads no standing-grant file (GRANTS_PATH is ../.claude/CLAUDE.md beside hooks/)."""
+    skip = shutil.ignore_patterns("__pycache__", "mutants", "test_*")
+    shutil.copytree(HERE, os.path.join(root, "hooks"), ignore=skip)
+    shutil.copytree(os.path.join(REPO_ROOT, "lint"), os.path.join(root, "lint"), ignore=skip)
+
+
+def case_prompt_carries_the_standing_grants():
+    with open(GRANTS_FILE, encoding="utf-8") as f:
+        _, heading, grants = f.read().partition("## Standing grants")
+    check("claude.md: the Standing grants section holds the merge grant", bool(heading) and MERGE_GRANT in grants,
+          heading)
+    run = run_hook(MERGE_PICK, answer=OK_ANSWER)
+    check("prompt: carries the merge grant as the Standing grants section words it",
+          MERGE_GRANT in run.prompt(), run.prompt()[:300])
+    check("prompt: carries the grant with its lead-in, as the judge reads it",
+          GRANT_LEAD + MERGE_GRANT in run.prompt(), run.prompt()[:300])
+    sentences = rule_sentences(run, MERGE_PICK)
+    check("prompt: a sentence flags an Input Needed pick that a standing grant lets the session take, even a merge",
+          has_pin(sentences, ("input needed",), ("flag",), ("grant",), ("merge",)), sentences)
+    check("prompt: the cannot-be-undone rule yields to a standing grant",
+          has_pin(sentences, ("never flag",), ("cannot be undone",), ("unless",), ("grant",)), sentences)
+
+    # A caller that imports this module under the name reply_judge (hooks/test_question_form.py does) must still get
+    # the grant from build_prompt. The check reads that text, not a constant, so the grant may move to build time.
+    spec = importlib.util.spec_from_file_location("reply_judge", MODULE_PATH)
+    by_name = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(by_name)
+    built = by_name.build_prompt(MERGE_PICK)
+    check("import by name: build_prompt carries the grant as the judge reads it",
+          GRANT_LEAD + MERGE_GRANT in built, built[:300])
+
+    # No grant file. Scope first (P7): one call whose prompt holds the ask rule and the cannot-be-undone rule, so the
+    # absence checks cannot pass on an empty or a new-rules-only prompt.
+    root = os.path.join(ROOT, "no-grant")
+    copy_install_root(root)
+    bare = run_hook(MERGE_PICK, answer=OK_ANSWER, hook_path=os.path.join(root, "hooks", "reply_judge.py"))
+    bare_sentences = rule_sentences(bare, MERGE_PICK)
+    check("no grant file: one call that judges the older rules, the ask rule among them",
+          carries_older_rules(bare) and ASK_RULE in bare.prompt(), bare.prompt()[:300])
+    check("no grant file: the cannot-be-undone rule is in the prompt",
+          has_pin(bare_sentences, ("never flag",), ("cannot be undone",)), bare_sentences)
+    check("no grant file: the prompt carries no grant sentence", MERGE_GRANT not in bare.prompt(), bare.prompt()[:300])
+    check("no grant file: no sentence flags a pick a standing grant lets the session take",
+          not has_pin(bare_sentences, ("input needed",), ("flag",), ("grant",)), bare_sentences)
+    check("no grant file: the cannot-be-undone rule has no unless exception",
+          not has_pin(bare_sentences, ("never flag",), ("cannot be undone",), ("unless",)), bare_sentences)
+    check("no grant file: the another-repo rule has no unless exception",
+          not has_pin(bare_sentences, ("never flag",), ("another repo", "other repo"), ("unless",)), bare_sentences)
 
 
 # --------------------------------------------------------------------------- c148
@@ -1891,6 +2032,19 @@ def case_prompt_bounds_the_settings_repo_never_flag():
           has_pin(sentences, ("never flag", "not widen"), (SETTINGS_REPO.lower(),), ("unless",), ("other than",)),
           "missing words in the never-flag sentence for the settings repo: %s; rule sentences: %s"
           % (", ".join(repr(w) for w in missing) or "none, the words are in two sentences", sentences))
+
+
+# The three sentences that define widening are one constant, shared_names.WIDENING_DEFINITION, the one home for this
+# prompt and call_judge's. This prompt carries it verbatim, so the two judges cannot drift apart. getattr reads the name,
+# so a build without it fails this case on its own cause, never on an import error.
+def case_prompt_carries_the_shared_widening_definition():
+    run = run_hook(WIDENS_ASK, answer=OK_ANSWER)
+    definition = getattr(shared_names, "WIDENING_DEFINITION", "")
+    defined = isinstance(definition, str) and bool(definition.strip())
+    cause = ("WIDENING_DEFINITION is not defined in shared_names.py" if not defined
+             else "the prompt does not hold WIDENING_DEFINITION verbatim")
+    check("prompt: the prompt holds shared_names.WIDENING_DEFINITION verbatim",
+          defined and definition in run.prompt(), cause)
 
 
 # Roadmap c135, item 31's shape: options that can all be done together, asked as pick-one. The prompt
@@ -2731,8 +2885,16 @@ UNIT_WORDS = ("unit", "$", "usd", "token", "second", "minute", "hour", "percent"
 FORM_WORDS = ("a date", "the date", "date,", "date:", "run id", "sample count", "sample size")
 
 
-def other_triggers(module, reply):
-    """The existing off-sample triggers that match the reply, by name. Empty when only the cost trigger could."""
+def trigger_matches(module, name, reply):
+    """True when the module defines the trigger `name` and it matches the reply. A module without the name matches
+    nothing, so a case fails on its own assert, not on an AttributeError, before the trigger exists."""
+    fn = getattr(module, name, None)
+    return fn is not None and bool(fn(reply))
+
+
+def other_triggers(module, reply, own=""):
+    """The off-sample triggers that match the reply, by name, leaving out `own`, the trigger the caller tests. Empty
+    when only the cost trigger could match."""
     found = []
     if module.SEARCH_TOTAL.search(reply):
         found.append("search total")
@@ -2742,7 +2904,11 @@ def other_triggers(module, reply):
         found.append("blocked on")
     if module.has_input_needed(reply):
         found.append("input needed")
-    return found
+    if trigger_matches(module, "has_main_claim", reply):
+        found.append("main claim")
+    if trigger_matches(module, "has_state_claim", reply):
+        found.append("state claim")
+    return [name for name in found if name != own]
 
 
 def case_cost_rank_phrase_table_is_judged_off_sample():
@@ -2760,6 +2926,8 @@ def case_cost_rank_phrase_table_is_judged_off_sample():
         run, _ = second_stop(reply, label=label, session=label)
         if kind == "judged":
             check("cost rank, %s: Stop 2 calls the model once" % phrase, len(run.calls) == 1, run.calls)
+            check("cost rank, %s: Stop 2 sends the older rules in its one model call" % phrase,
+                  carries_older_rules(run), run.calls)
         else:
             check("cost rank, %s: Stop 2 makes one call, for the new rules only" % phrase, new_rules_only(run),
                   run.calls)
@@ -2769,6 +2937,7 @@ def case_cost_rank_reply_is_judged_off_sample():
     run, _ = second_stop(COST_REPLY, label="cost-a", session="cost-a")
     check("cost rank: Stop 2 exit 0", run.code == 0, run.code)
     check("cost rank: Stop 2 calls the model once", len(run.calls) == 1, run.calls)
+    check("cost rank: Stop 2 sends the older rules in its one model call", carries_older_rules(run), run.calls)
 
 
 def case_cost_rank_finding_is_a_note_logged_as_its_rule():
@@ -2802,6 +2971,8 @@ def case_cost_rank_phrase_past_the_clip_is_judged():
     run, _ = second_stop(reply, label="cost-long", session="cost-long")
     check("cost rank long reply: Stop 2 calls the model once, so the trigger read the whole reply",
           len(run.calls) == 1, run.calls)
+    check("cost rank long reply: Stop 2 sends the older rules in its one model call", carries_older_rules(run),
+          run.calls)
 
 
 def case_cost_rank_prompt_names_the_measure_forms():
@@ -2829,6 +3000,8 @@ def case_unmeasured_cost_rank_is_judged_off_sample():
     check("unmeasured cost rank: no other trigger matches the reply", not others, others)
     run, _ = second_stop(UNMEASURED_RANK_REPLY, label="cost-unmeasured", session="cost-unmeasured")
     check("unmeasured cost rank: Stop 2 calls the model once", len(run.calls) == 1, run.calls)
+    check("unmeasured cost rank: Stop 2 sends the older rules in its one model call", carries_older_rules(run),
+          run.calls)
 
 
 def case_cost_rank_prompt_says_unmeasured_ranks_no_work():
@@ -2926,6 +3099,31 @@ def case_main_claim_finding_logs_its_rule():
           run.code == 0 and isinstance(out, dict) and "decision" not in out
           and out.get("hookSpecificOutput", {}).get("additionalContext") == MAIN_FINDING["reason"],
           (run.code, run.out))
+    # The correction line (the reply judge decision, its Read list entry) goes only on a bare-claim finding (owner, 23:29
+    # CST Dec 12, 2026). A main-claim finding on the same rule keeps its reason alone. The bare-claim run beside it is the
+    # green control: the same Stop shape with a bare-claim finding does get the line.
+    reads = read_records([read_of("hooks/reply_judge.py")])
+    run = run_hook(MAIN_CLAIM_REPLY, answer=json.dumps(MAIN_FINDING), transcript=reads,
+                   config=sample_config("main-claim-correction"), session="main-claim-correction")
+    check("main claim with reads: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("main claim with reads: the note keeps the reason alone, with no correction line",
+          note_of(run) == MAIN_FINDING["reason"], note_of(run))
+    run = run_hook(BARE_REPLY, answer=json.dumps({"ok": False, "reason": BARE_FLAG}), transcript=reads,
+                   config=sample_config("bare-claim-correction"), session="bare-claim-correction")
+    check("bare claim with reads: the note keeps the reason and adds the correction line, naming no read",
+          note_of(run).startswith(BARE_FLAG) and "Correction: my last reply said <the claim>; no read backs it."
+          in note_of(run), note_of(run))
+    # An absence claim with no PATH probe is a claim no read backs, so its note asks for the same correction line.
+    run = run_hook(ABSENCE_REPLY, answer=json.dumps({"ok": False, "reason": ABSENCE_FLAG}), transcript=reads,
+                   config=sample_config("absence-claim-correction"), session="absence-claim-correction")
+    note = note_of(run)
+    check("absence claim with reads: the note keeps the reason and asks for a visible correction line, not a quiet fix",
+          isinstance(note, str) and note.startswith(ABSENCE_FLAG)
+          and "correction line" in note.lower() and "quietly" in note.lower(), note)
+    run = run_hook(MAIN_CLAIM_REPLY, answer=json.dumps({"ok": False, "reason": BLOCK_REASON}), transcript=reads,
+                   config=sample_config("main-claim-other-rule"), session="main-claim-other-rule")
+    check("another rule's note with reads: the reason alone, no correction line", note_of(run) == BLOCK_REASON,
+          note_of(run))
 
 
 # --------------------------------------------------------------------------- main claim, off sample
@@ -2954,18 +3152,20 @@ MAIN_CLAIM_CONTROLS = (  # the words domain and maintain, with no main claim
 )
 
 
-def run_main_claim_rows(scope, rows, judged):
-    """Each row's reply on Stop 2. A judged row calls the model once, with the older rules; every other row makes one
-    call for the new rules only."""
+def run_off_sample_rows(scope, rows, judged, own=""):
+    """Each row's reply on Stop 2. A judged row makes its one call with the older rules; every other row makes one
+    call for the new rules only. `own` is the trigger a judged table tests: its match is expected, and no other
+    trigger may match any row."""
     module = reference_module()
     for n, (phrase, reply) in enumerate(rows):
         label = "%s-%02d" % (scope.replace(" ", "-"), n)
-        others = other_triggers(module, reply)
+        others = other_triggers(module, reply, own)
         check("%s, %s: no other trigger matches the reply" % (scope, phrase), not others, others)
         check("%s, %s: no cost ranking matches the reply" % (scope, phrase), not module.has_cost_rank(reply), reply)
         run, _ = second_stop(reply, label=label, session=label)
         if judged:
-            check("%s, %s: Stop 2 calls the model once" % (scope, phrase), len(run.calls) == 1, run.calls)
+            check("%s, %s: Stop 2 sends the older rules in its one model call" % (scope, phrase),
+                  carries_older_rules(run), run.calls)
         else:
             check("%s, %s: Stop 2 makes one call, for the new rules only" % (scope, phrase), new_rules_only(run),
                   run.calls)
@@ -2975,38 +3175,688 @@ def case_main_claim_reply_is_judged_off_sample():
     run, _ = second_stop(MAIN_CLAIM_REPLY, label="main-claim-reply", session="main-claim-reply")
     check("main claim: Stop 2 exit 0", run.code == 0, run.code)
     check("main claim: Stop 2 calls the model once", len(run.calls) == 1, run.calls)
+    check("main claim: Stop 2 sends the older rules in its one model call", carries_older_rules(run), run.calls)
 
 
 def case_main_claim_phrases_are_judged_off_sample():
-    run_main_claim_rows("main claim", MAIN_CLAIM_JUDGED, judged=True)
+    run_off_sample_rows("main claim", MAIN_CLAIM_JUDGED, judged=True, own="main claim")
 
 
 def case_main_claim_inside_quotes_is_not_judged_off_sample():
-    run_main_claim_rows("main claim quoted", MAIN_CLAIM_QUOTED, judged=False)
+    run_off_sample_rows("main claim quoted", MAIN_CLAIM_QUOTED, judged=False)
 
 
 def case_domain_and_maintain_are_not_judged_off_sample():
-    run_main_claim_rows("main claim control", MAIN_CLAIM_CONTROLS, judged=False)
+    run_off_sample_rows("main claim control", MAIN_CLAIM_CONTROLS, judged=False)
+
+
+# --------------------------------------------------------------------------- state claim, off sample
+# verification-report-unknown-reads: a reply that states tool, check or store state as fact, with no read of it cited in
+# the reply itself (a command, a path:line or a tool result), is judged on every Stop. Code finds the shape (STATE_CLAIM
+# in reply_judge.py); the model judges whether a cited read backs the claim. Quoted text never matches. The control rows
+# are checks that pass: a result, not a state read as fact. The prompt case reads its own reply, so the example text in
+# the rule's instructions cannot cut the prompt head that rule_sentences reads.
+STATE_CLAIM_JUDGED = (  # (shape, reply): each shape of STATE_CLAIM, and its curly and capitalised forms
+    ("has no stored login", "Done: GCM has no stored login here, so the push used the default account."),
+    ("no stored ... here", "Done: there is no stored token here, so the helper asked for one."),
+    ("can't say anything true", "Done: a Case: line can't say anything true, so the trailer is refused."),
+    ("curly can't", "Done: a Case: line can’t say anything true, so the trailer is refused."),
+    ("capitals, Has No Stored Login", "Done: GCM Has No Stored Login Here, so the push used the default account."),
+    ("a Case line says nothing true", "Done: a Case: line says nothing true, so the trailer is refused."),
+    ("says nothing true", "Done: the trailer check says nothing true, so the push is refused."),
+    ("can say nothing true", "Done: a Case: line can say nothing true, so the trailer is refused."),
+    ("cannot say anything true", "Done: a Case: line cannot say anything true, so the trailer is refused."),
+    # Absence wording: a tool or program reads as missing, so the claim needs a PATH probe. The incident row quotes the
+    # error and states the claim outside the quotes, so only the unquoted claim can trigger.
+    ("not installed, error quoted", 'Done: python -m ruff printed "No module named ruff", so ruff is not installed on this PC.'),
+    ("is not on PATH", "Done: ruff is not on PATH here, so the lint step was skipped."),
+    ("No module named", "Done: the lint step stopped at No module named ruff, so it was skipped."),
+    ("command not found", "Done: ruff: command not found, so the lint step was skipped."),
+    ("is not on this machine", "Done: ruff is not on this machine, so the lint step was skipped."),
+    ("is not on this PC", "Done: ruff is not on this PC, so the lint step was skipped."),
+    ("capitals, Not Installed", "Done: Ruff Is Not Installed On This PC, so the lint step was skipped."),
+    ("isn't installed", "Done: ruff isn't installed on this PC, so the lint step was skipped."),
+    ("not in PATH", "Done: ruff is not in PATH here, so the lint step was skipped."),
+    ("isn't on PATH", "Done: ruff isn't on PATH here, so the lint step was skipped."),
+    ("is not recognized", "Done: 'ruff' is not recognized as an internal or external command, so the lint step was skipped."),
+    ("bash: ruff: not found", "Done: bash: ruff: not found, so the lint step was skipped."),
+    ("could not find", "Done: I could not find ruff on this PC, so the lint step was skipped."),
+)
+STATE_CLAIM_QUOTED = (  # the claim sits inside quotes: the owner's words, not the session's claim
+    ("straight quotes", 'Done: the owner wrote "GCM has no stored login here", so the lane took it as the task.'),
+    ("curly quotes", "Done: the owner wrote “a Case: line can’t say anything true”, so the lane took it as the task."),
+)
+STATE_CLAIM_CONTROLS = (  # checks that pass, with the words stored login, domain name and Case line in them
+    ("stored login check", "Done: the stored login check passes."),
+    ("domain name check", "Done: the domain name check passes."),
+    ("Case line check", "Done: the Case line check passes."),
+    # Near misses of the absence shapes: the tool is present, so no absence claim and no trigger.
+    ("installed on this PC", "Done: ruff is installed on this PC, so the lint step ran."),
+    ("is on PATH", "Done: ruff is on PATH, so the lint step ran."),
+    ("command -v found it", "Done: command -v ruff printed /usr/bin/ruff, so the lint step ran."),
+    # The words path and machine name a place, not a tool's state: no absence claim and no trigger.
+    ("not on the path to the release", "Done: the fix is not on the path to the release, so the lane stays open."),
+    ("not on this machine yet", "Done: the commit is not on this machine yet, so the push is still to do."),
+)
+STATE_PROMPT_REPLY = "> **Done**\n> BUILT: the push step, commit abc1234. The push used the default account.\n"
+# An absence finding: a tool reads as missing with no PATH probe, and the judge names it an absence claim in its reason.
+ABSENCE_REPLY = "Done: ruff is not installed on this PC, so the lint step was skipped."
+ABSENCE_FLAG = ("verification-report-unknown-reads: the absence claim that ruff is not installed names no PATH probe in the "
+                "commands that ran; run command -v ruff, where ruff or ruff --version, and say what it printed.")
+
+
+def case_prompt_flags_a_state_claim_with_no_read():
+    run = run_hook(STATE_PROMPT_REPLY, answer=OK_ANSWER)
+    sentences = rule_sentences(run, STATE_PROMPT_REPLY)
+    check("state claim prompt: a sentence of the prompt names %s" % MAIN_RULE,
+          any(MAIN_RULE + ":" in s for s in sentences), sentences[:2])
+    check("state claim prompt: one sentence flags a reply that states tool, check or store state as fact with no read "
+          "of it cited in the reply itself: a command, a path:line or a tool result",
+          has_pin(sentences, ("flag",), ("fact",), ("path:line", "command", "tool result")), sentences)
+    check("state claim prompt: no sentence exempts a read in the turn or in the handoff premises, which the judge cannot see",
+          not has_pin(sentences, ("flag",), ("state claim", "fact"), ("handoff", "premise", " turn")), sentences)
+    check("state claim prompt: the examples name a stored login",
+          has_pin(sentences, ("stored login",)), sentences)
+    check("state claim prompt: the examples name a Case line that can't say anything true",
+          has_pin(sentences, ("anything true",)), sentences)
+    # The last group is the new clause's own words. "state" is left out: the counts rule says "quoted as a state", which
+    # would pass a quoted-text pin on the old prompt.
+    check("state claim prompt: one sentence never flags a question",
+          has_pin(sentences, ("never flag", "not flag"), ("question",), ("fact", "handoff", "premise", "turn")),
+          sentences)
+    check("state claim prompt: one sentence never flags quoted text",
+          has_pin(sentences, ("never flag", "not flag"), ("quot",), ("fact", "handoff", "premise", "turn")), sentences)
+    check("state claim prompt: one sentence never flags a claim that cites a read in the reply: a command, a path:line "
+          "or a tool result",
+          has_pin(sentences, ("never flag", "not flag"), ("state claim",), ("cit",), ("path:line", "command", "tool result")),
+          sentences)
+    # The absence demand rides only a prompt with a full Reads list, since the judge sees the commands that ran only
+    # through that list. These pins therefore read a prompt that carries one read: a full list, not a partial one.
+    absence_run = run_hook(ABSENCE_REPLY, answer=OK_ANSWER, transcript=read_records([read_of("hooks/reply_judge.py")]))
+    absence = rule_sentences(absence_run, ABSENCE_REPLY)
+    # An absence claim (a tool or program reads as missing) needs a PATH probe in the commands that ran. A failed
+    # python -m or a missing wrapper alone does not count.
+    check("absence prompt: one sentence flags an absence claim that names no PATH probe in the commands that ran",
+          has_pin(absence, ("absence claim",), ("path",), ("probe",), ("ran", "run")), absence)
+    check("absence prompt: one sentence names the probes, command -v, where and X --version",
+          has_pin(absence, ("absence claim",), ("command -v",), ("where",), ("--version",)), absence)
+    check("absence prompt: one sentence says a failed python -m X alone does not count",
+          has_pin(absence, ("python -m",), ("count",)), absence)
+    check("absence prompt: one sentence says a missing wrapper alone does not count",
+          has_pin(absence, ("wrapper",), ("count",)), absence)
+    check("absence prompt: one sentence never flags an absence claim that a probe in the commands that ran backs",
+          has_pin(absence, ("never flag", "not flag"), ("absence claim",), ("probe",)), absence)
+    # The judge calls an absence finding an absence claim in its reason: the word the note's correction line keys on.
+    check("absence prompt: one sentence tells the judge to call an absence finding an absence claim in its reason",
+          has_pin(absence, ("absence claim",), ("reason", "there")), absence)
+
+
+def case_state_claim_phrases_are_judged_off_sample():
+    run_off_sample_rows("state claim", STATE_CLAIM_JUDGED, judged=True, own="state claim")
+
+
+def case_state_claim_inside_quotes_is_not_judged_off_sample():
+    run_off_sample_rows("state claim quoted", STATE_CLAIM_QUOTED, judged=False)
+
+
+def case_state_claim_controls_are_not_judged_off_sample():
+    run_off_sample_rows("state claim control", STATE_CLAIM_CONTROLS, judged=False)
+
+
+# --------------------------------------------------------------------------- the Reads list
+# The older prompt carries the reads the session made since its last compaction (decision reply-judge-samples-never-refuses,
+# "Read list"), so verification-report-unknown-reads can flag a bare claim that no read backs. A transcript is JSON lines.
+# Each read is an assistant record holding one tool_use, and the tool_result that answers it follows.
+
+BARE_REPLY = "Done. The ruleset requires no status checks, so a merge needs no CI run."
+# A reply that shares no content word with a read of .github/rulesets/main.json (keyword rank passes it over).
+NO_SHARED_WORD_REPLY = "Done. The build passed, so the merge can go ahead."
+BACKED_REPLY = "Done. The ruleset requires no status checks, as .github/rulesets/main.json shows."
+BARE_FLAG = ("verification-report-unknown-reads: the ruleset requires no status checks is a bare claim; "
+             "no read in the Reads list backs it.")
+
+
+def read_of(path):
+    """One Read of `path`, as (tool name, input)."""
+    return ("Read", {"file_path": path})
+
+
+def read_records(reads, sidechain=False, stamp=None, failed=()):
+    """The transcript records of the session's reads, in order: each (tool name, input) pair as one tool_use record and
+    its tool_result. `sidechain` marks the records as an agent's (isSidechain), which the Reads list counts too. `stamp`
+    is an ISO time put on each record, for the order and the compaction cut. `failed` holds the indexes of the reads
+    whose result failed (is_error true, the shape a shell call with a non-zero exit leaves)."""
+    records = []
+    for n, (name, given) in enumerate(reads):
+        tu = "toolu_%s_%03d" % ("agent" if sidechain else "main", n)
+        result = {"type": "tool_result", "tool_use_id": tu, "content": "ok"}
+        if n in failed:
+            result.update(content="Exit code 1", is_error=True)
+        pair = [{"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": tu, "name": name, "input": given}]}},
+            {"type": "user", "message": {"role": "user", "content": [result]}}]
+        for rec in pair:
+            if sidechain:
+                rec["isSidechain"] = True
+            if stamp is not None:
+                rec["timestamp"] = stamp
+        records += pair
+    return records
+
+
+AGENT_FILES_CAP_BYTES = 20 * 1024 * 1024  # the decision's cap on the agents' files, as a literal: the red on old code stays an assert
+
+
+def write_jsonl(path, records):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("".join(json.dumps(rec) + "\n" for rec in records))
+    return path
+
+
+def session_files(name, main, agents=()):
+    """A session in the layout Claude Code writes: the main transcript, <name>.jsonl, and the agents' files beside it,
+    <name>/subagents/<file>. `agents` is a list of (file name, records). Returns the main transcript's path."""
+    path = write_jsonl(os.path.join(ROOT, name + ".jsonl"), main)
+    for file_name, records in agents:
+        write_jsonl(os.path.join(ROOT, name, "subagents", file_name), records)
+    return path
+
+
+def long_reads(count=20):
+    """`count` reads of long paths, oldest first: each is longer than READ_ITEM_CHARS, so each is cut to it."""
+    return [read_of("docs/long/entry-%02d/%s" % (n, "p" * 240)) for n in range(1, count + 1)]
+
+
+def write_transcript_with_bad_line(name, reads, sidechain=False):
+    """A transcript file of `reads` with one line that does not parse after the first read: a partial transcript. Its
+    path is returned, for run_hook to send as it is. `name` may name a folder (an agent's file in a subagents/ folder);
+    `sidechain` marks the records as an agent's, as read_records does."""
+    lines = [json.dumps(rec) for rec in read_records(reads, sidechain=sidechain)]
+    lines.insert(2, "not a transcript record")
+    path = os.path.join(ROOT, name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return path
+
+
+def reads_in_prompt(run, reply):
+    """The entries of the Reads list the prompt carries after the reply, oldest first. [] when it carries none."""
+    tail = run.prompt().split(reply, 1)[-1]
+    return [line[2:] for line in tail.split("\n") if line.startswith("- ")]
+
+
+def reads_sentence(run):
+    """True when the prompt's instructions (before the reply) tell the judge to flag a bare claim against the list."""
+    return "Reads list below" in prompt_head(run.prompt())
+
+
+def new_rules_and_claim_only(run):
+    """True when the Stop made exactly one model call whose prompt holds both new rules and the bare-claim check (the
+    verification-report-unknown-reads sentence), and no older rule but that one: the call a Stop the sample skips makes."""
+    if len(run.calls) != 1:
+        return False
+    head = prompt_head(run.prompt())
+    others = [rule for rule in older_rules() if rule != MAIN_RULE]
+    return all(rule in head for rule in NEW_RULES) and MAIN_RULE in head and not any(rule in head for rule in others)
+
+
+def case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim():
+    reads = [read_of("hooks/reply_judge.py"), ("Bash", {"command": "git log --oneline -3"}),
+             read_of("docs/decisions/reply-judge-samples-never-refuses.md")]
+    run = run_hook(BARE_REPLY, answer=json.dumps({"ok": False, "reason": BARE_FLAG}),
+                   transcript=read_records(reads))
+    check("bare claim: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BARE_REPLY)
+    check("bare claim: the prompt carries the session's reads after the reply",
+          "hooks/reply_judge.py" in entries and "git log --oneline -3" in entries, entries)
+    check("bare claim: an instruction names the Reads list as the one source a bare claim is checked against",
+          reads_sentence(run), prompt_head(run.prompt())[-300:])
+    note = note_of(run)
+    check("bare claim with no read behind it: a flagged note, exit 0",
+          run.code == 0 and isinstance(note, str) and note.startswith(BARE_FLAG), (run.code, run.out))
+
+
+def case_unreadable_transcript_sends_no_list_and_no_note():
+    # Five shapes the hook cannot read: no transcript key, a missing file, a folder, bytes that are not UTF-8, and lines
+    # that all fail to parse as JSON (no record parses, so the reads are unknown, not zero).
+    folder = os.path.join(ROOT, "reads-folder")
+    os.makedirs(folder, exist_ok=True)
+    not_utf8 = os.path.join(ROOT, "reads-not-utf8.jsonl")
+    with open(not_utf8, "wb") as f:
+        f.write(b'{"type": "assistant"}\n\xff\xfe\x80 not UTF-8\n')
+    unparseable = os.path.join(ROOT, "reads-unparseable.jsonl")
+    with open(unparseable, "w", encoding="utf-8") as f:
+        f.write('not a transcript record\n{"type": \n')
+    shapes = (
+        ("no transcript key", None),
+        ("a missing file", os.path.join(ROOT, "reads-missing.jsonl")),
+        ("a folder", folder),
+        ("bytes that are not UTF-8", not_utf8),
+        ("lines that all fail to parse", unparseable),
+    )
+    for label, transcript in shapes:
+        config = sample_config("unreadable-" + label.replace(" ", "-"))
+        run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=transcript, config=config,
+                       session="unreadable-" + label.replace(" ", "-"))
+        check("unreadable, %s: Stop 1 judges the older rules" % label, carries_older_rules(run), run.calls)
+        check("unreadable, %s: the prompt carries no Reads list entry" % label,
+              reads_in_prompt(run, BARE_REPLY) == [], reads_in_prompt(run, BARE_REPLY))
+        check("unreadable, %s: the prompt carries no bare-claim sentence" % label, not reads_sentence(run),
+              prompt_head(run.prompt())[-200:])
+        check("unreadable, %s: no note printed, exit 0" % label, run.code == 0 and run.out.strip() == "", run.out)
+        check("unreadable, %s: no guard.log finding line" % label, finding_lines(config) == [],
+              finding_lines(config))
+
+
+def case_reads_list_rides_every_judged_stop():
+    config = sample_config("reads-every-stop")
+    reads = read_records([read_of("hooks/reply_judge.py")])
+    run1 = run_hook(MARK, answer=OK_ANSWER, config=config, session="reads-every-stop", transcript=reads)
+    check("every stop: Stop 1 judges the older rules", carries_older_rules(run1), run1.calls)
+    check("every stop: Stop 1 carries the Reads list", "hooks/reply_judge.py" in reads_in_prompt(run1, MARK),
+          reads_in_prompt(run1, MARK))
+    run2 = run_hook(MARK, answer=OK_ANSWER, config=config, session="reads-every-stop", transcript=reads)
+    check("every stop: Stop 2 makes one call, for the two new rules and the bare-claim check",
+          new_rules_and_claim_only(run2), run2.calls)
+    check("every stop: Stop 2 carries the Reads list entry and the bare-claim sentence",
+          "hooks/reply_judge.py" in reads_in_prompt(run2, MARK) and reads_sentence(run2),
+          reads_in_prompt(run2, MARK))
+
+
+def case_unsampled_bare_claim_is_flagged_with_the_correction_line():
+    config = sample_config("reads-unsampled-claim")
+    reads = read_records([read_of("hooks/reply_judge.py")])
+    run_hook(MARK, answer=OK_ANSWER, config=config, session="reads-unsampled-claim", transcript=reads)  # Stop 1 is sampled
+    run = run_hook(BARE_REPLY, answer=json.dumps({"ok": False, "reason": BARE_FLAG, "new_rules": []}), config=config,
+                   session="reads-unsampled-claim", transcript=reads)
+    check("unsampled claim: Stop 2 makes one call, for the two new rules and the bare-claim check",
+          new_rules_and_claim_only(run), run.calls)
+    check("unsampled claim: the Reads list rides Stop 2, so the judge can see the session's read",
+          "hooks/reply_judge.py" in reads_in_prompt(run, BARE_REPLY), reads_in_prompt(run, BARE_REPLY))
+    note = note_of(run)
+    check("unsampled claim: a flagged note, exit 0", run.code == 0 and isinstance(note, str)
+          and note.startswith(BARE_FLAG), (run.code, run.out))
+    check("unsampled claim: the note asks for a visible correction line, not a quiet fix",
+          isinstance(note, str) and "correction line" in note.lower() and "quietly" in note.lower(), note)
+
+
+def case_unsampled_finding_on_another_rule_is_ignored():
+    config = sample_config("reads-unsampled-other")
+    reads = read_records([read_of("hooks/reply_judge.py")])
+    run_hook(MARK, answer=OK_ANSWER, config=config, session="reads-unsampled-other", transcript=reads)  # Stop 1 is sampled
+    run = run_hook(BARE_REPLY, answer=json.dumps({"ok": False, "reason": BLOCK_REASON, "new_rules": []}), config=config,
+                   session="reads-unsampled-other", transcript=reads)
+    check("unsampled other rule: Stop 2 makes one call, for the two new rules and the bare-claim check",
+          new_rules_and_claim_only(run), run.calls)
+    check("unsampled other rule: an ok false that names another rule prints no note, exit 0",
+          run.code == 0 and run.out.strip() == "", run.out)
+    check("unsampled other rule: an ok false that names another rule writes no finding line",
+          finding_lines(config) == [], finding_lines(config))
+
+
+def case_reads_list_keeps_a_failed_path_probe():
+    # A PATH probe that finds nothing exits 1, and that failed call is the proof an absence claim needs. The Reads list
+    # keeps it, marked failed or not. The probe that succeeded is the control: the list holds it on any code, so a red
+    # here comes from the failed flag and not from the reader's handling of a command -v call.
+    reads = [("Bash", {"command": "command -v ruff"}), ("Bash", {"command": "where ruff"}),
+             ("Bash", {"command": "command -v black"})]
+    run = run_hook(ABSENCE_REPLY, answer=OK_ANSWER, transcript=read_records(reads, failed=(0, 1)))
+    entries = reads_in_prompt(run, ABSENCE_REPLY)
+    check("failed probe: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("failed probe: the Reads list holds command -v ruff, which exited 1",
+          any("command -v ruff" in entry for entry in entries), entries)
+    check("failed probe: the Reads list holds where ruff, which exited 1",
+          any("where ruff" in entry for entry in entries), entries)
+    check("failed probe, control: the Reads list holds command -v black, which succeeded",
+          any("command -v black" in entry for entry in entries), entries)
+
+
+def absence_demand_sentences(run, reply):
+    """The sentences of the prompt's rules that ask the judge to flag an absence claim against a PATH probe. A sentence
+    that says never flag, or not flag, is an exemption, so it is left out."""
+    return [s for s in rule_sentences(run, reply)
+            if "flag" in s and "absence claim" in s and "probe" in s and "never" not in s and "not flag" not in s]
+
+
+def case_absence_demand_needs_a_full_reads_list():
+    # The judge sees the commands that ran only through the Reads list. With no list (the transcript cannot be read) or a
+    # partial one (a read may be left out, and a probe with it), the demand to flag an absence claim against a probe
+    # must not ride the prompt. A full list is the control: it carries the demand.
+    run = run_hook(ABSENCE_REPLY, answer=OK_ANSWER)
+    check("absence demand, no list: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("absence demand, no list: the prompt holds no demand to flag an absence claim against a PATH probe",
+          not absence_demand_sentences(run, ABSENCE_REPLY), absence_demand_sentences(run, ABSENCE_REPLY))
+    partial = run_hook(ABSENCE_REPLY, answer=OK_ANSWER,
+                       transcript=write_transcript_with_bad_line("absence-partial.jsonl", [read_of("hooks/reply_judge.py")]))
+    check("absence demand, partial list: the prompt says the list is partial",
+          "partial, some reads left out" in partial.prompt(), partial.prompt()[-300:])
+    check("absence demand, partial list: the prompt holds no demand to flag an absence claim against a PATH probe",
+          not absence_demand_sentences(partial, ABSENCE_REPLY), absence_demand_sentences(partial, ABSENCE_REPLY))
+    full = run_hook(ABSENCE_REPLY, answer=OK_ANSWER, transcript=read_records([read_of("hooks/reply_judge.py")]))
+    check("absence demand, full list, control: the prompt holds the demand to flag an absence claim against a PATH probe",
+          bool(absence_demand_sentences(full, ABSENCE_REPLY)), full.prompt()[-300:])
+
+
+def case_reads_claim_backed_by_a_listed_read_sends_that_read():
+    reads = [read_of(".github/rulesets/main.json"), read_of("hooks/reply_judge.py")]
+    run = run_hook(BACKED_REPLY, answer=OK_ANSWER, transcript=read_records(reads))
+    check("backed claim: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BACKED_REPLY)
+    check("backed claim: the read the claim names rides the Reads list",
+          ".github/rulesets/main.json" in entries, entries)
+    check("backed claim: not flagged, exit 0 with nothing printed", run.code == 0 and run.out.strip() == "", run.out)
+
+
+# The Reads list's size bounds, as the reply judge decision states them: the list holds at most READS_CAP_CHARS
+# characters, and each entry is cut to READ_ITEM_CHARS.
+READS_CAP_CHARS = 3000
+READ_ITEM_CHARS = 200
+
+
+def case_reads_list_keeps_the_newest_entries_cut_to_the_item_cap():
+    short = read_of("docs/old-short.md")  # the oldest read; the gap the cut-off leaves would fit it
+    longs = long_reads()
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=read_records([short] + longs))
+    check("cap: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BARE_REPLY)
+    newest = entries[-1] if entries else ""
+    numbers = [int(e[len("docs/long/entry-"):][:2]) for e in entries if e.startswith("docs/long/entry-")]
+    check("cap: the newest entry rides the list, cut to the item cap and ending in ...",
+          newest.startswith("docs/long/entry-20") and len(newest) == READ_ITEM_CHARS and newest.endswith("..."),
+          newest)
+    check("cap: the list runs oldest first, from the oldest entry the cap leaves in, with no gap",
+          numbers == list(range(7, 21)), numbers)
+    check("cap: the short entry older than the cut-off stays out", "docs/old-short.md" not in entries, entries[:1])
+    check("cap: every long entry is cut and ends in ...",
+          all(e.endswith("...") for e in entries if e.startswith("docs/long/")), entries)
+    check("cap: every entry is at most the item cap", all(len(e) <= READ_ITEM_CHARS for e in entries),
+          [len(e) for e in entries])
+    total = sum(len(e) + 1 for e in entries)
+    check("cap: the list holds at most the list cap", total <= READS_CAP_CHARS, total)
+    check("cap: the next older entry would not fit the list cap", total + READ_ITEM_CHARS + 1 > READS_CAP_CHARS,
+          total)
+    check("cap: a read the cap dropped makes the list partial", "partial, some reads left out" in run.prompt(),
+          run.prompt()[-300:])
+    check("cap: a partial list bars the judge from saying that no read backs the claim",
+          "never say that no read backs it" in prompt_head(run.prompt()), prompt_head(run.prompt())[-300:])
+    fits = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=read_records([short]))
+    check("cap, control: a list that drops no read is not partial",
+          "partial, some reads left out" not in fits.prompt() and "never say that no read backs it"
+          not in prompt_head(fits.prompt()), fits.prompt()[-300:])
+
+
+def case_readable_transcript_with_no_reads_still_carries_the_sentence():
+    prose = [{"type": "user", "message": {"role": "user", "content": "Check the ruleset before you say so."}}]
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=prose)
+    check("no reads: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("no reads: the bare-claim sentence still rides, since the transcript was read",
+          reads_sentence(run), prompt_head(run.prompt())[-200:])
+    check("no reads: the list holds no entry", reads_in_prompt(run, BARE_REPLY) == [],
+          reads_in_prompt(run, BARE_REPLY))
+
+
+PARTIAL_FLAG = ("verification-report-unknown-reads: the ruleset requires no status checks is a bare claim; "
+               "the reply names no source.")  # the stub's reason: it holds neither phrase the correction line must not say
+PARTIAL_LINE = "Correction: my last reply said <the claim>; it names no source."  # the partial correction line, verbatim
+
+
+def case_partial_list_never_says_no_read_backs_it():
+    reads = [read_of("hooks/reply_judge.py"), ("Bash", {"command": "git log --oneline -3"})]
+    transcript = write_transcript_with_bad_line("reads-partial-claim.jsonl", reads)
+    run = run_hook(BARE_REPLY, answer=json.dumps({"ok": False, "reason": PARTIAL_FLAG}), transcript=transcript)
+    check("partial list: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("partial list: the instructions bar the judge from saying that no read backs the claim",
+          "never say that no read backs it" in prompt_head(run.prompt()), prompt_head(run.prompt())[-300:])
+    note = note_of(run)
+    check("partial list: a flagged note that keeps the reason, exit 0",
+          run.code == 0 and isinstance(note, str) and note.startswith(PARTIAL_FLAG), (run.code, run.out))
+    suffix = note[len(PARTIAL_FLAG):] if isinstance(note, str) else ""
+    check("partial list: the correction line says the reply names no source", PARTIAL_LINE in suffix, suffix)
+    check("partial list: the correction line never says that no read backs the claim",
+          "no read backs" not in suffix, suffix)
+
+
+def case_transcript_with_unparseable_lines_gives_a_partial_list():
+    reads = [read_of("hooks/reply_judge.py"), ("Bash", {"command": "git log --oneline -3"})]
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER,
+                   transcript=write_transcript_with_bad_line("reads-partial-list.jsonl", reads))
+    check("unparseable lines: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("unparseable lines: the list still carries the reads that parse, oldest first",
+          reads_in_prompt(run, BARE_REPLY) == ["hooks/reply_judge.py", "git log --oneline -3"],
+          reads_in_prompt(run, BARE_REPLY))
+    check("unparseable lines: the list header says the list is partial",
+          "partial, some reads left out" in run.prompt(), run.prompt()[-300:])
+    clean = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=read_records(reads))
+    check("unparseable lines, control: a transcript with no bad line is not partial",
+          "partial, some reads left out" not in clean.prompt(), clean.prompt()[-300:])
+    agent_reads = [read_of(".github/rulesets/main.json"), read_of("docs/agent-read.md")]
+    main = read_records([read_of("hooks/reply_judge.py")])  # the main file parses whole
+    bad_path = session_files("reads-agent-bad-line", main)
+    write_transcript_with_bad_line("reads-agent-bad-line/subagents/agent-1.jsonl", agent_reads, sidechain=True)
+    bad_agent = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=bad_path)
+    entries = reads_in_prompt(bad_agent, BARE_REPLY)
+    check("unparseable agent file: the reads on both sides of the bad line ride the list, so the file was read",
+          ".github/rulesets/main.json" in entries and "docs/agent-read.md" in entries, entries)
+    check("unparseable agent file: the list header says the list is partial",
+          "partial, some reads left out" in bad_agent.prompt(), bad_agent.prompt()[-300:])
+    good = session_files("reads-agent-good", main, [("agent-1.jsonl", read_records(agent_reads, sidechain=True))])
+    good_agent = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=good)
+    check("unparseable agent file, control: an agent file with no bad line is not partial",
+          "partial, some reads left out" not in good_agent.prompt(), good_agent.prompt()[-300:])
+
+
+def case_related_older_read_is_kept_over_a_newer_unrelated_one():
+    oldest = read_of(".github/rulesets/main.json")  # the reply names this path, so the list keeps it
+    run = run_hook(BACKED_REPLY, answer=OK_ANSWER, transcript=read_records([oldest] + long_reads()))
+    check("related read: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BACKED_REPLY)
+    check("related read: the oldest read, which the reply names, rides the list over the newer unrelated reads",
+          ".github/rulesets/main.json" in entries, entries[:2])
+    check("related read: the newest unrelated read still rides the list",
+          any(e.startswith("docs/long/entry-20") for e in entries), entries[-1:])
+    run = run_hook(NO_SHARED_WORD_REPLY, answer=OK_ANSWER, transcript=read_records([oldest] + long_reads()))
+    check("related read, control: a reply that shares no word with the oldest read cuts that same oldest read",
+          ".github/rulesets/main.json" not in reads_in_prompt(run, NO_SHARED_WORD_REPLY),
+          reads_in_prompt(run, NO_SHARED_WORD_REPLY)[:2])
+
+
+def case_agent_read_backs_a_claim_and_rides_the_list():
+    transcript = read_records([read_of("hooks/reply_judge.py")]) + read_records(
+        [read_of(".github/rulesets/main.json")], sidechain=True)
+    run = run_hook(BACKED_REPLY, answer=OK_ANSWER, transcript=transcript)
+    check("agent read: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BACKED_REPLY)
+    check("agent read: the read an agent made rides the Reads list, so the claim it backs is not a bare claim",
+          ".github/rulesets/main.json" in entries, entries)
+    check("agent read, control: the session's own read rides beside it", "hooks/reply_judge.py" in entries, entries)
+
+
+def case_agent_file_read_backs_a_claim_with_no_sidechain_record_in_the_main_file():
+    main = read_records([read_of("hooks/reply_judge.py")])  # the main file holds no agent record
+    agent = read_records([read_of(".github/rulesets/main.json")], sidechain=True)
+    path = session_files("reads-agent-file", main, [("agent-1.jsonl", agent)])
+    run = run_hook(BACKED_REPLY, answer=OK_ANSWER, transcript=path)
+    check("agent file: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BACKED_REPLY)
+    check("agent file: the read an agent made, in its subagents/ file, rides the Reads list",
+          ".github/rulesets/main.json" in entries, entries)
+    check("agent file, control: the session's own read in the main file rides beside it",
+          "hooks/reply_judge.py" in entries, entries)
+
+
+def case_agent_file_over_the_byte_cap_makes_the_list_partial():
+    main = read_records([read_of("hooks/reply_judge.py")])
+    agent = read_records([read_of("docs/agent-read.md")], sidechain=True)
+    path = session_files("reads-agent-cap", main, [("agent-1.jsonl", agent)])
+    # One valid record, then the file is extended to one byte over the cap: a sparse hole, so no bytes are written.
+    os.truncate(os.path.join(ROOT, "reads-agent-cap", "subagents", "agent-1.jsonl"), AGENT_FILES_CAP_BYTES + 1)
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=path)
+    check("agent over cap: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BARE_REPLY)
+    check("agent over cap: the file left out for size adds no read to the list",
+          "docs/agent-read.md" not in entries, entries)
+    check("agent over cap: the list header says it is partial",
+          "partial, some reads left out" in run.prompt(), run.prompt()[-300:])
+    under = session_files("reads-agent-under-cap", main, [("agent-1.jsonl", agent)])
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=under)
+    check("agent under cap, control: the agent's read rides the list",
+          "docs/agent-read.md" in reads_in_prompt(run, BARE_REPLY), reads_in_prompt(run, BARE_REPLY))
+    check("agent under cap, control: the list is not partial",
+          "partial, some reads left out" not in run.prompt(), run.prompt()[-300:])
+
+
+def case_agent_record_before_the_last_compact_boundary_is_dropped():
+    before, boundary, agent_before, agent_after, after = (
+        "2026-12-13T00:10:00Z", "2026-12-13T00:20:00Z", "2026-12-13T00:15:00Z", "2026-12-13T00:25:00Z",
+        "2026-12-13T00:30:00Z")
+    main = (read_records([read_of("hooks/reply_judge.py")], stamp=before)
+            + [{"type": "system", "subtype": "compact_boundary", "timestamp": boundary}]
+            + read_records([read_of("docs/main-after.md")], stamp=after))
+    agent = (read_records([read_of("docs/agent-before.md")], sidechain=True, stamp=agent_before)
+             + read_records([read_of("docs/agent-after.md")], sidechain=True, stamp=agent_after))
+    path = session_files("reads-agent-compact", main, [("agent-1.jsonl", agent)])
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=path)
+    check("agent compact: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BARE_REPLY)
+    check("agent compact: an agent's read after the main session's last compaction rides the list",
+          "docs/agent-after.md" in entries, entries)
+    check("agent compact: an agent's read before the last compaction is dropped",
+          "docs/agent-before.md" not in entries and "hooks/reply_judge.py" not in entries, entries)
+    check("agent compact, control: the main session's read after the compaction rides the list",
+          "docs/main-after.md" in entries, entries)
+
+
+TAIL_CHUNK_BYTES = 1024 * 1024  # the tail reader's chunk, as a literal: a red stays an assert, not a moved name
+MAIN_CAP_BYTES = 8 * 1024 * 1024  # the cap on the main transcript's tail (MAIN_TRANSCRIPT_BYTES_MAX), as a literal
+RULESET_CLAIM = "Done. The ruleset requires no checks."  # a bare claim: it shares "ruleset" with a read of the rules file
+
+
+def tail_bytes_line(record):
+    """One transcript record as the bytes of its JSON line, newline included."""
+    return (json.dumps(record) + "\n").encode("utf-8")
+
+
+def padding_record(size):
+    """A user record whose text is `size` characters, to set a transcript's byte count."""
+    return {"type": "user", "message": {"role": "user", "content": "y" * size}}
+
+
+def boundary_record():
+    return {"type": "system", "subtype": "compact_boundary", "timestamp": "2026-12-13T00:20:00Z"}
+
+
+def case_bare_claim_keeps_the_read_its_words_name():
+    oldest = read_of(".github/rulesets/main.json")  # the oldest read; the bare claim shares "ruleset" with it
+    run = run_hook(RULESET_CLAIM, answer=OK_ANSWER, transcript=read_records([oldest] + long_reads()))
+    check("bare claim words: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, RULESET_CLAIM)
+    check("bare claim words: the read that shares a word with a bare claim rides over newer unrelated reads",
+          ".github/rulesets/main.json" in entries, entries[:2])
+    check("bare claim words: the newest unrelated read still rides the list",
+          any(e.startswith("docs/long/entry-20") for e in entries), entries[-1:])
+
+
+def case_read_cut_by_the_main_cap_makes_the_list_partial():
+    big = padding_record(MAIN_CAP_BYTES)  # one record of the cap's size: the tail window cuts it, so no record starts it
+    path = write_jsonl(os.path.join(ROOT, "reads-main-cap.jsonl"), [big] + read_records([read_of("docs/cap-after.md")]))
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=path)
+    check("main cap: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("main cap: the read after the cut rides the list",
+          "docs/cap-after.md" in reads_in_prompt(run, BARE_REPLY), reads_in_prompt(run, BARE_REPLY))
+    check("main cap: a cut by the byte cap makes the list partial",
+          "partial, some reads left out" in run.prompt(), run.prompt()[-300:])
+    small = session_files("reads-main-small", read_records([read_of("docs/cap-after.md")]))
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=small)
+    check("main cap, control: a transcript under the cap is not partial",
+          "partial, some reads left out" not in run.prompt(), run.prompt()[-300:])
+
+
+def case_tail_reader_without_a_boundary_reads_a_small_transcript_whole():
+    reads = read_records([read_of("docs/tail-first.md"), read_of("docs/tail-second.md")])
+    path = write_jsonl(os.path.join(ROOT, "tail-no-boundary.jsonl"), reads)
+    records, bad, cut = _transcript.read_transcript_tail_counted(path, MAIN_CAP_BYTES)
+    check("tail, no boundary: every record of a small transcript is read", records == reads, len(records))
+    check("tail, no boundary: a small transcript is not cut and holds no bad line", cut is False and bad == 0,
+          (cut, bad))
+
+
+def case_tail_reader_with_a_boundary_reads_from_it_on():
+    before = read_records([read_of("docs/tail-before.md")])
+    after = read_records([read_of("docs/tail-after.md")])
+    path = write_jsonl(os.path.join(ROOT, "tail-boundary.jsonl"), before + [boundary_record()] + after)
+    records, bad, cut = _transcript.read_transcript_tail_counted(path, MAIN_CAP_BYTES)
+    check("tail, boundary: the records run from the boundary, itself first, to the end, and the reads before it are not read",
+          records == [boundary_record()] + after, [r.get("type") for r in records])
+    check("tail, boundary: a boundary inside the cap is not cut and holds no bad line", cut is False and bad == 0,
+          (cut, bad))
+
+
+def case_tail_reader_cut_by_the_cap_drops_the_partial_first_line():
+    lines = read_records([read_of("docs/cut-%d.md" % n) for n in range(1, 4)])
+    path = write_jsonl(os.path.join(ROOT, "tail-cut.jsonl"), lines)
+    last = len(tail_bytes_line(lines[-1]))
+    before_last = len(tail_bytes_line(lines[-2]))
+    # The window ends half-way into the record before the last one, so its first line starts inside that record.
+    records, bad, cut = _transcript.read_transcript_tail_counted(path, last + before_last // 2)
+    check("tail cut: a window that ends inside a line reports the cut", cut is True, cut)
+    check("tail cut: the partial first line is dropped, not counted as a bad line", bad == 0, bad)
+    check("tail cut: the records are the whole lines the window holds", records == lines[-1:],
+          [r.get("type") for r in records])
+
+
+def case_tail_reader_finds_a_boundary_that_straddles_a_chunk_edge():
+    before = read_records([read_of("docs/straddle-before.md")])
+    after = read_records([read_of("docs/straddle-after.md")])
+    boundary = tail_bytes_line(boundary_record())
+    # The reader's first chunk starts 5 bytes before the marker word: the marker is in that chunk, the line's start is not.
+    edge = boundary.find(b"compact_boundary") - 5
+    after_bytes = b"".join(tail_bytes_line(rec) for rec in after)
+    empty_pad = len(tail_bytes_line(padding_record(0)))
+    # The bytes after the boundary line make the file end one chunk past the edge.
+    pad = padding_record(edge + TAIL_CHUNK_BYTES - len(boundary) - len(after_bytes) - empty_pad)
+    head = b"".join(tail_bytes_line(rec) for rec in before)
+    path = os.path.join(ROOT, "tail-straddle.jsonl")
+    with open(path, "wb") as f:
+        f.write(head + boundary + after_bytes + tail_bytes_line(pad))
+    records, bad, cut = _transcript.read_transcript_tail_counted(path, MAIN_CAP_BYTES)
+    check("tail straddle: the boundary is found across the chunk edge, so the reads before it are not read",
+          records == [boundary_record()] + after + [pad], [r.get("type") for r in records])
+    check("tail straddle: a boundary found across the edge is not cut and holds no bad line", cut is False and bad == 0,
+          (cut, bad))
+
+
+def case_tail_reader_skips_a_line_that_only_names_the_marker():
+    before = read_records([read_of("docs/decoy-before.md")])
+    after = read_records([read_of("docs/decoy-after.md")])
+    decoy = {"type": "user", "message": {"role": "user", "content": "The compact_boundary marker is only text here."}}
+    path = write_jsonl(os.path.join(ROOT, "tail-decoy.jsonl"), before + [boundary_record()] + after + [decoy])
+    records, bad, cut = _transcript.read_transcript_tail_counted(path, MAIN_CAP_BYTES)
+    check("tail decoy: the records run from the real boundary, past the decoy line",
+          records == [boundary_record()] + after + [decoy], [r.get("type") for r in records])
+    check("tail decoy: a line that names the marker in its text is not a boundary, so no cut and no bad line",
+          cut is False and bad == 0, (cut, bad))
 
 
 CASES = (
     case_stop_hook_active_never_calls_model,
     case_reply_with_no_older_trigger_makes_one_call,
     case_older_trigger_and_new_rule_text_make_one_call,
-    case_new_rule_finding_logs_one_line_and_prints_nothing,
+    case_new_rule_finding_logs_one_line_and_prints_its_note,
     case_older_rule_finding_still_prints_its_note,
     case_failed_new_rules_call_prints_nothing_and_exits_zero,
     case_new_rules_are_judged_rules_and_counted,
     case_new_rules_prompt_names_the_exemptions,
-    case_note_holds_older_reason_and_no_new_entry_text,
+    case_note_holds_older_reason_and_each_new_entry_led_by_its_id,
     case_full_prompt_answer_carries_note_and_new_entry,
     case_both_prompts_ask_for_the_two_fields,
-    case_two_new_entries_and_no_older_reason_log_two_lines_and_print_nothing,
+    case_two_new_entries_log_two_lines_and_print_one_note,
     case_malformed_new_field_prints_nothing_and_logs_nothing_for_it,
     case_new_rules_only_answer_without_ok_still_logs_its_line,
     case_new_rules_only_answer_with_ok_still_logs_its_line,
-    case_reason_naming_an_older_and_a_newer_id_is_logged_and_prints_no_note,
-    case_reason_naming_only_newer_ids_prints_no_note,
+    case_reason_naming_an_older_and_a_newer_id_is_logged_and_printed,
+    case_reason_naming_only_newer_ids_is_printed,
     case_newer_only_reason_on_the_older_prompt_is_logged_under_its_newer_id,
     case_new_rule_ids_are_the_claude_md_anchors,
     case_ignored_stop_imports_no_guard_family_module,
@@ -3055,6 +3905,7 @@ CASES = (
     case_prompt_notes_an_undoable_pick,
     case_prompt_spares_irreversible_and_goal_picks,
     case_undoable_pick_finding_logs_its_rule,
+    case_prompt_carries_the_standing_grants,
     case_prompt_flags_a_visual_pick_that_only_links,
     case_prompt_flags_a_thread_reply_to_a_page_comment,
     case_prompt_spares_a_reply_that_rewrote_the_item,
@@ -3069,6 +3920,7 @@ CASES = (
     case_prompt_never_flags_a_change_that_names_only_the_settings_repo,
     case_prompt_defines_widening_as_other_than_the_settings_repo,
     case_prompt_bounds_the_settings_repo_never_flag,
+    case_prompt_carries_the_shared_widening_definition,
     case_widens_finding_logs_its_rule,
     case_prompt_flags_a_pick_one_question_whose_options_could_combine,
     case_route_cite_carries_cited_same_act_and_alternate_rows,
@@ -3133,6 +3985,34 @@ CASES = (
     case_main_claim_phrases_are_judged_off_sample,
     case_main_claim_inside_quotes_is_not_judged_off_sample,
     case_domain_and_maintain_are_not_judged_off_sample,
+    case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim,
+    case_reads_claim_backed_by_a_listed_read_sends_that_read,
+    case_unreadable_transcript_sends_no_list_and_no_note,
+    case_reads_list_rides_every_judged_stop,
+    case_unsampled_bare_claim_is_flagged_with_the_correction_line,
+    case_unsampled_finding_on_another_rule_is_ignored,
+    case_reads_list_keeps_a_failed_path_probe,
+    case_absence_demand_needs_a_full_reads_list,
+    case_reads_list_keeps_the_newest_entries_cut_to_the_item_cap,
+    case_readable_transcript_with_no_reads_still_carries_the_sentence,
+    case_partial_list_never_says_no_read_backs_it,
+    case_transcript_with_unparseable_lines_gives_a_partial_list,
+    case_related_older_read_is_kept_over_a_newer_unrelated_one,
+    case_agent_read_backs_a_claim_and_rides_the_list,
+    case_agent_file_read_backs_a_claim_with_no_sidechain_record_in_the_main_file,
+    case_agent_file_over_the_byte_cap_makes_the_list_partial,
+    case_agent_record_before_the_last_compact_boundary_is_dropped,
+    case_bare_claim_keeps_the_read_its_words_name,
+    case_read_cut_by_the_main_cap_makes_the_list_partial,
+    case_tail_reader_without_a_boundary_reads_a_small_transcript_whole,
+    case_tail_reader_with_a_boundary_reads_from_it_on,
+    case_tail_reader_cut_by_the_cap_drops_the_partial_first_line,
+    case_tail_reader_finds_a_boundary_that_straddles_a_chunk_edge,
+    case_tail_reader_skips_a_line_that_only_names_the_marker,
+    case_prompt_flags_a_state_claim_with_no_read,
+    case_state_claim_phrases_are_judged_off_sample,
+    case_state_claim_inside_quotes_is_not_judged_off_sample,
+    case_state_claim_controls_are_not_judged_off_sample,
 )
 
 
@@ -3148,7 +4028,7 @@ def run_case(case):
 
 # The cost of one Stop (decision reply-judge). Every Stop with a reply makes one model call and no child of its own.
 # The first Stop of a session also carries the older rules, and a Stop the older rules skip carries the new rules
-# only. An older-rule finding is a note and one guard line. A new-rule finding is one guard line and no note.
+# only. An older-rule finding is a note and one guard line. A new-rule finding is one guard line and one note.
 REPLY = "Done. The change is in place."
 JUDGED_REASON = "output-start-with-point: start with the point."
 
@@ -3215,10 +4095,8 @@ class CostTests(unittest.TestCase):
 
     def test_a_missing_limit_row_fails_open_with_one_stderr_line(self):
         folder = self.folder()
-        root = os.path.join(folder, "root")  # hooks/ and lint/ side by side, as install_root reads them
-        skip = shutil.ignore_patterns("__pycache__", "mutants", "test_*")
-        shutil.copytree(HERE, os.path.join(root, "hooks"), ignore=skip)
-        shutil.copytree(os.path.join(REPO_ROOT, "lint"), os.path.join(root, "lint"), ignore=skip)
+        root = os.path.join(folder, "root")
+        copy_install_root(root)
         hooks = os.path.join(root, "hooks")  # the copy's limit row is taken out; the repo's limits file is not touched
         limits_file = os.path.join(hooks, "limits.json")
         with open(limits_file, encoding="utf-8") as handle:
@@ -3253,14 +4131,19 @@ class CostTests(unittest.TestCase):
         lines = judge_lines(os.path.join(folder, "config"))
         self.assertEqual(len(lines), 2, "two model calls write two judge-call lines, one per Stop (pick 94b); got %r" % lines)
 
-    def test_a_new_rule_finding_appends_one_guard_line_and_prints_nothing(self):
+    def test_a_new_rule_finding_appends_one_guard_line_and_prints_one_note(self):
         folder = self.folder()
         # The verdict carries the envelope's durations, as decision_watch.invoke_model returns them (ruling 86e).
         answer = dict({"ok": True, "new_rules": [{"rule": NEW_FINDING_RULE, "reason": "no home."}]},
                       **cost_probe.ENVELOPE_DURATIONS)
         run = self.stop(folder, stop_hook(), [[answer, None]])
         self.assertEqual(len(run["models"]), 1, "Stop 1 makes one model call")
-        self.assertEqual(run["out"], "", "a new-rule finding prints no note")
+        self.assertEqual(len(run["out"].splitlines()), 1, "a new-rule finding prints one note, on one line; got %r"
+                         % run["out"])
+        note = note_in(run["out"])
+        self.assertIsNotNone(note, "the printed output is the one note's JSON object; got %r" % run["out"])
+        self.assertTrue(led_by(note, NEW_FINDING_RULE, "no home."),
+                        "the note's entry is led by the new rule id, then its reason; got %r" % note)
         self.assertEqual(run["children"], [], "the finding starts no process of its own")
         config = os.path.join(folder, "config")
         self.assertEqual(len(judge_lines(config)), 1, "the one call writes one judge-call line (pick 94b); got %r"
@@ -3283,18 +4166,24 @@ class CostTests(unittest.TestCase):
 def main():
     if case_runner_test.no_cases_exit(CASES, "test_reply_judge"):
         return 1
+    # Named cases run alone, as `python3 hooks/test_reply_judge.py case_x`; no name runs the whole file.
+    names = sys.argv[1:]
+    picked = [case for case in CASES if not names or case.__name__ in names]
+    if names and len(picked) != len(names):
+        print("test_reply_judge FAIL: no such case among %s" % ", ".join(names))
+        return 1
     _write_stub()
     try:
-        for case in CASES:
+        for case in picked:
             run_case(case)
-        if not cost_probe.run_class(CostTests):
+        if not names and not cost_probe.run_class(CostTests):
             RED_CASES.append("CostTests")
     finally:
         shutil.rmtree(ROOT, ignore_errors=True)
     if RED_CASES:
-        print("test_reply_judge FAIL: %d of %d cases red" % (len(RED_CASES), len(CASES)))
+        print("test_reply_judge FAIL: %d of %d cases red" % (len(RED_CASES), len(picked)))
         return 1
-    print("test_reply_judge PASS: all %d cases green" % len(CASES))
+    print("test_reply_judge PASS: all %d cases green" % len(picked))
     return 0
 
 

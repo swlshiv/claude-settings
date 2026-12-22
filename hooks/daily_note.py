@@ -204,7 +204,7 @@ def main():
             import swlshiv_precompaction
             line = swlshiv_precompaction.cc_version_check()
             if line:
-                print(line[:240])
+                print(line[:240])  # cut-ok: one line of text cut at 240 characters, not a list
         except Exception as err:  # fail open: the guard.log checks below still run
             print("daily_note: cc_version_check: %s" % str(err).replace("\n", " "), file=sys.stderr)
         stamp = read_stamp(stamp_path)

@@ -26,6 +26,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start
 import limits  # noqa: E402  the one home of the limit rows
+import cut_list  # noqa: E402  the one home of a cut list's total line
 
 REF = "refs/heads/mail"
 # The git bounds of one moved turn start, in seconds, read from the owner's rows mail-remote-seconds, mail-fetch-seconds,
@@ -45,7 +46,7 @@ NOT_FF = "[rejected]"  # local fast-forward refusal; a hook or ACL refusal says 
 WINDOWS = sys.platform == "win32"  # read at call time, so a case can drive the Windows branch on any runner
 WAIT_INTERVAL, WAIT_MAX_SECONDS = 30, 6600  # `mail wait`: poll gap, and a run that ends before the 2 h background cap
 BODY_LIMIT = 160  # characters of a message's first body line that the wake line shows
-WAKE_MAX_NAMED = 5  # new messages one poll names in full; the rest count in one "more new" line
+WAKE_MAX_NAMED = 5  # time-pinned-ok: only how many new messages one poll names in full, then one "showing K of N" line
 BASELINE_RETRY_SECONDS = 300  # how long a failed start read is retried before `mail wait` gives up with exit 2
 
 
@@ -596,11 +597,13 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
                 fresh = [m for m in open_messages(env, now_tip, addrs, run_git, grep_bound=TRANSFER_BOUND, log_bound=TRANSFER_BOUND) if m["id"] not in seen]
                 tip = now_tip
                 if fresh:
-                    for message in fresh[:WAKE_MAX_NAMED]:
+                    *named, total = cut_list.render(fresh, WAKE_MAX_NAMED)
+                    for message in named:
                         print(_wake_line(env, now_tip, message, run_git))
                     if len(fresh) > WAKE_MAX_NAMED:
                         # Plain `mail read`: the extras may sit at either of the waiter's addresses.
-                        print("mail: %d more new; read: `mail read`" % (len(fresh) - WAKE_MAX_NAMED))
+                        print("mail wait: %s new messages; read: `mail read`" % total)
+                    # An uncut list prints no total line: a waiter reads one wake line per new message.
                     return 0
             except MailError:
                 continue  # a transient failure: the tip stays as it was, so the next poll tries the same move again

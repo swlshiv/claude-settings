@@ -4,10 +4,10 @@
 Every case builds a throwaway git repo in its own folder under this run's temp root (decision test-temp-standard),
 commits a base and a head, and asks the check for its findings. A fixture test script appends its own name and its
 working folder to the file named by RETIRE_MARKS, so a case shows that a Retire check ran, or did not, from that file.
-No case waits on a clock. The Retire-run cases pass a fake run_state, so no case reads the network.
+No assert reads a clock. The one wait is the join wall in bounded_span, a hang guard. The Retire-run cases pass a fake run_state, so no case reads the network.
 The CI entry cases (CiEntry, CiWorkflow) run the CLI on a PATH with no gh, and read checks.yml by its steps.
 """
-import atexit, json, os, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock
+import atexit, csv, inspect, json, os, re, shutil, subprocess, sys, tempfile, threading, unittest, unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -16,9 +16,10 @@ import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (
 import check_debt_retire as D  # noqa: E402  the module under test
 import layout  # noqa: E402  the one layout: where the debts folder is (lint/layout.py)
 from workflow_steps import CHECKS_SUITE_JOBS, gating_text, job_block, run_body, step_blocks, step_env, step_key  # noqa: E402  the one step parser
-from test_windows_split import CHECKS_DEBT_JOB  # noqa: E402  the one home of the job that holds the Debt retire check (lint/test_windows_split.py)
+from test_windows_split import CHECKS_DEBT_JOB, eval_with  # noqa: E402  the one home of the job that holds the Debt retire check, and of the `if:` evaluator (lint/test_windows_split.py)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py); a bare "bash" can be the WSL launcher on Windows
+import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
 RUN = os.path.realpath(_test_temp.run_folder())
 atexit.register(shutil.rmtree, RUN, True)
@@ -41,6 +42,27 @@ MARK_MJS = ("import { appendFileSync } from 'node:fs';\n"
 MARKED_MJS = MARK_MJS + "process.exit(%d);\n"
 NODE_TEST = (MARK_MJS + "import test from 'node:test';\nimport assert from 'node:assert/strict';\n"
              "test('case', () => assert.equal(1, %d));\n")  # %d 1 passes under node:test; 2 fails
+# A unittest suite a Retire can name a case of (`tests/test_named.py::Class.test`). It ends in unittest.main(), so argv names pick cases.
+# Each case that runs leaves `Class.test@<argv> <cwd>`: the names its process was started with, joined by commas ('' for a whole-file run).
+NAMED_SUITE = ("import os, sys, unittest\n"
+               "def mark(name):\n"
+               "    with open(os.environ['RETIRE_MARKS'], 'a', encoding='utf-8') as f:\n"
+               "        f.write('%s@%s %s\\n' % (name, ','.join(sys.argv[1:]), os.getcwd()))\n"
+               "class Good(unittest.TestCase):\n"
+               "    def test_one(self):\n"
+               "        mark('Good.test_one')\n"
+               "    def test_two(self):\n"
+               "        mark('Good.test_two')\n"
+               "class Bad(unittest.TestCase):\n"
+               "    def test_fail(self):\n"
+               "        mark('Bad.test_fail')\n"
+               "        self.fail('Bad.test_fail fails')\n"
+               "class Skip(unittest.TestCase):\n"
+               "    def test_skipped(self):\n"
+               "        self.skipTest('fixture: this case only skips')\n"
+               "if __name__ == '__main__':\n"
+               "    unittest.main()\n")
+NOMAIN_SUITE = NAMED_SUITE[:NAMED_SUITE.index("if __name__")]  # the same suite with no unittest.main() block: argv cannot pick a case from it
 EXIT_SCRIPTS = {".sh": MARKED_SH, ".py": MARKED, ".mjs": MARKED_MJS}  # the exit-code script for each suffix a Retire span may name
 EXTRAS ={"kinds": {}, "rolled-out": True}  # a rolled-out repo keeps debts at docs/debts
 BASE = {
@@ -75,6 +97,11 @@ def put(path, text):
 
 def debt(retire):
     return "# A debt\n\n- **What.** %s\n- **Where.** None.\n- **Decision.** none\n- **Retire.** %s\n" % (WHAT, retire)
+
+
+def retire_naming(*spans):
+    """A Retire line that names each span in backticks, in order, as a debt's Retire does."""
+    return "Delete the old helper. Check: " + " and ".join("`%s`" % s for s in spans) + "."
 
 
 def pairs(findings):
@@ -145,6 +172,10 @@ class Case(unittest.TestCase):
                 return [tuple(line.split(" ", 1)) for line in f.read().splitlines()]
         except FileNotFoundError:
             return []
+
+    def named_ran(self):
+        """(case, argv) for each NAMED_SUITE case that ran, in order: argv is the names its process was started with, comma-joined ('' for a whole-file run)."""
+        return [tuple(head.split("@", 1)) for head, _ in self.ran() if "@" in head]
 
     def layout_elsewhere(self):
         """The layout as a repo whose origin is fixture/elsewhere sees it: legacy-repos keeps its debts in records/debts."""
@@ -456,6 +487,128 @@ class Closes(Case):
         found = self.findings()
         self.assertEqual(self.ran(), [("test_fail.py", self.dir)], "the Retire of the base tip did not run")
         self.assertEqual(pairs(found), [("d-moved", "red")], "the Retire of the fork point was read, not the base tip's")
+
+    def test_n1_a_named_case_runs_alone_and_no_other_case_of_its_file_runs(self):
+        self.repo(debts={"d-one": retire_naming("tests/test_named.py::Good.test_one")})
+        self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-one.md"])
+        found = self.findings()
+        self.assertEqual(self.named_ran(), [("Good.test_one", "Good.test_one")], "the named case did not run alone: it ran no case, or another case of its file ran")
+        self.assertEqual(pairs(found), [], "a passing named case gave a finding")
+
+    def test_n2_a_class_span_runs_that_class_and_no_other(self):
+        self.repo(debts={"d-class": retire_naming("tests/test_named.py::Bad")})
+        self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-class.md"])
+        found = self.findings()
+        self.assertEqual(self.named_ran(), [("Bad.test_fail", "Bad")], "the class span did not run exactly its class's case")
+        self.assertEqual(pairs(found), [("d-class", "red")], "the failing class gave no red finding")
+
+    def test_n3a_a_named_case_that_fails_is_red(self):
+        self.repo(debts={"d-bad": retire_naming("tests/test_named.py::Bad.test_fail")})
+        self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-bad.md"])
+        found = self.findings()
+        self.assertEqual(self.named_ran(), [("Bad.test_fail", "Bad.test_fail")], "scope: the named failing case did not run alone")
+        self.assertEqual(pairs(found), [("d-bad", "red")], "a named case that fails gave no red finding")
+
+    def test_n3b_a_named_method_that_does_not_exist_is_red_not_unknown(self):
+        self.repo(debts={"d-nomethod": retire_naming("tests/test_named.py::Bad.test_nope")})
+        self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-nomethod.md"])
+        found = self.findings()
+        self.assertEqual(pairs(found), [("d-nomethod", "red")], "a named method that does not exist did not read as red")
+        self.assertIn("Bad.test_nope", found[0].text, "the finding does not name the missing method: %s" % found[0].text)
+
+    def test_n3c_a_named_class_that_does_not_exist_is_red_not_unknown(self):
+        self.repo(debts={"d-noclass": retire_naming("tests/test_named.py::Nope.test_one")})
+        self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-noclass.md"])
+        found = self.findings()
+        self.assertEqual(pairs(found), [("d-noclass", "red")], "a named class that does not exist did not read as red")
+        self.assertIn("Nope.test_one", found[0].text, "the finding does not name the missing class: %s" % found[0].text)
+
+    def test_n4_two_named_cases_of_one_file_run_in_their_own_processes_and_one_red_is_red(self):
+        self.repo(debts={"d-two": retire_naming("tests/test_named.py::Good.test_one", "tests/test_named.py::Bad.test_fail")})
+        self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-two.md"])
+        found = self.findings()
+        self.assertEqual(sorted(self.named_ran()), [("Bad.test_fail", "Bad.test_fail"), ("Good.test_one", "Good.test_one")],
+                         "each named case did not run once, in its own process")
+        self.assertEqual(pairs(found), [("d-two", "red")], "one red named case did not make the close red")
+
+    def test_n5_a_whole_file_span_and_a_named_span_in_one_retire_both_run(self):
+        self.repo(debts={"d-mix": retire_naming("tests/test_pass.py", "tests/test_named.py::Good.test_one")})
+        self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-mix.md"])
+        found = self.findings()
+        self.assertIn(("test_pass.py", self.dir), self.ran(), "scope: the whole-file span did not run in the head folder")
+        self.assertEqual(self.named_ran(), [("Good.test_one", "Good.test_one")], "the named span did not run its case alone, beside the whole-file span")
+        self.assertEqual(pairs(found), [], "a passing whole-file span and a passing named span gave a finding")
+
+    def test_n6_a_named_case_that_only_skips_is_unknown_never_pass(self):
+        self.repo(debts={"d-skip": retire_naming("tests/test_named.py::Skip.test_skipped")})
+        self.change(write={"tests/test_named.py": NAMED_SUITE}, rm=["docs/debts/d-skip.md"])
+        found = self.findings()
+        self.assertEqual(pairs(found), [("d-skip", "unknown")], "a named case that only skipped did not read as unknown: %s" % [f.text for f in found])
+        self.assertIn("Skip.test_skipped", found[0].text, "the finding does not name the skipped case: %s" % found[0].text)
+
+    def test_n7_a_named_span_in_a_file_with_no_unittest_main_is_red_and_says_it_cannot_run_one_case(self):
+        self.repo(debts={"d-nomain": retire_naming("tests/test_nomain.py::Good.test_one")})
+        self.change(write={"tests/test_nomain.py": NOMAIN_SUITE}, rm=["docs/debts/d-nomain.md"])
+        found = self.findings()
+        self.assertEqual(pairs(found), [("d-nomain", "red")], "a named span in a file with no unittest.main( did not read as red")
+        self.assertRegex(found[0].text, r"cannot run (?:one|a single) case", "the finding does not say the file cannot run one case: %s" % found[0].text)
+
+    def named_in_fake_main(self, slug, suite):
+        """The finding for a named span on `suite`, a file whose `unittest.main(` text is not a call."""
+        self.repo(debts={slug: retire_naming("tests/test_fake.py::Good.test_one")})
+        self.change(write={"tests/test_fake.py": suite}, rm=["docs/debts/%s.md" % slug])
+        found = self.findings()
+        self.assertEqual(pairs(found), [(slug, "red")], "a named span on a file whose main call is only text did not read as red")
+        self.assertRegex(found[0].text, r"ran no case", "the finding does not say that no case ran: %s" % found[0].text)
+
+    def test_n7b_the_main_call_only_in_a_comment_is_red_ran_no_case(self):
+        self.named_in_fake_main("d-comment", NOMAIN_SUITE + "# unittest.main()\n")
+
+    def test_n7c_the_main_call_only_in_a_docstring_is_red_ran_no_case(self):
+        self.named_in_fake_main("d-docstring", NOMAIN_SUITE + '"""Run it with unittest.main( from a shell."""\n')
+
+    def test_n7d_the_main_call_only_in_a_string_is_red_ran_no_case(self):
+        self.named_in_fake_main("d-string", NOMAIN_SUITE + "HINT = 'unittest.main('\n")
+
+    def test_n7e_a_summary_line_printed_by_the_case_itself_does_not_hide_the_real_one(self):
+        noisy = NAMED_SUITE.replace("        mark('Good.test_one')\n",
+                                    "        mark('Good.test_one')\n"
+                                    "        sys.stderr.write('Ran 0 tests in 0.1s\\n\\nOK (skipped=0)\\n')\n", 1)
+        self.repo(debts={"d-noisy": retire_naming("tests/test_noisy.py::Good.test_one")})
+        self.change(write={"tests/test_noisy.py": noisy}, rm=["docs/debts/d-noisy.md"])
+        self.assertEqual(pairs(self.findings()), [], "a case that printed its own `Ran 0 tests` line made a passing named run read as a finding")
+
+    def test_n9_a_whole_file_span_silent_past_the_hang_value_is_unknown(self):
+        self.repo(debts={"d-hang": retire_naming("tests/test_hang.py")})
+        self.change(write={"tests/test_hang.py": "import threading\nthreading.Event().wait()\n"}, rm=["docs/debts/d-hang.md"])
+        found = D.check(self.dir, self.base, self.head, 1)  # the 4th argument is the hang value in seconds: this span is silent, so it is stopped after 1 s
+        self.assertEqual(pairs(found), [("d-hang", "unknown")], "a whole-file span silent past the hang value did not read as unknown")
+        self.assertIn(_nowindow.HANG_WORDS, found[0].text, "the finding does not say the hang stop ended the silent span: %s" % found[0].text)
+
+    def test_n8_a_named_span_that_is_not_a_runnable_span_is_prose_and_runs_nothing(self):
+        debts = {
+            "d-slash": retire_naming("tests/test_named.py::Good/test_one"),
+            "d-double": retire_naming("tests/test_named.py::Good::test_one"),
+            "d-space": retire_naming("tests/test_named.py::Good.test one"),
+            "d-helper": retire_naming("tests/helper.py::Good.test_one"),
+            "d-gone": retire_naming("tests/test_gone.py::Good.test_one"),
+            "d-untracked": retire_naming("tests/test_untracked.py::Good.test_one"),
+            "d-sh": retire_naming("tests/test_named.sh::Good.test_one"),
+            "d-mjs": retire_naming("tests/test_named.mjs::Good.test_one"),
+        }
+        self.repo(debts=debts)
+        self.change(write={"tests/test_named.py": NAMED_SUITE, "tests/helper.py": NAMED_SUITE, "tests/test_gone.py": NAMED_SUITE,
+                           "tests/test_named.sh": NAMED_SUITE, "tests/test_named.mjs": NAMED_SUITE})
+        self.base = self.head
+        self.change(rm=["docs/debts/%s.md" % slug for slug in debts] + ["tests/test_gone.py"])
+        put(os.path.join(self.dir, "tests/test_untracked.py"), NAMED_SUITE)  # on disk only, never committed
+        tracked = sh(self.dir, "git", "ls-files").splitlines()
+        self.assertIn("tests/test_named.py", tracked, "scope: the file the names point at is not tracked at head")
+        self.assertIn("tests/helper.py", tracked, "scope: the non-test file is not tracked at head")
+        self.assertNotIn("tests/test_untracked.py", tracked, "scope: the untracked file is tracked at head")
+        found = self.findings()
+        self.assertEqual(self.ran(), [], "a named span that is not a runnable span ran a file")
+        self.assertEqual(pairs(found), sorted((slug, "prose") for slug in debts), "a named span that is not a runnable span was not prose")
 
 
 class RetireRun(Case):
@@ -782,17 +935,21 @@ class CiEntry(Case):
 
 
 class CiWorkflow(unittest.TestCase):
-    """checks.yml runs the Retire check on a pull request, so a debt close is judged in CI and not only when merge runs."""
+    """checks.yml runs the Retire check once, on the merge queue's run, so a debt close is judged in CI and not only when merge runs.
+    A draft pull request does not run it: its guard shards skip there, so the check would run the guard suite itself."""
 
-    def test_c3_checks_yml_has_a_pull_request_step_that_runs_the_retire_check(self):
+    def test_c3_checks_yml_runs_the_retire_check_on_the_merge_group_run_and_not_on_a_draft(self):
         with open(CHECKS, encoding="utf-8") as f:
             text = gating_text(f.read())  # a step that cannot fail a pull request does not count
         blocks = [job_block(text, job) or "" for job in CHECKS_SUITE_JOBS]
         self.assertTrue(any(blocks), "scope: checks.yml has none of the jobs %s" % ", ".join(CHECKS_SUITE_JOBS))
         steps = [st for block in blocks for st in step_blocks(block) if RETIRE_RUN_STEP.search(run_body(st) or "")]
         self.assertTrue(steps, "checks.yml has no step that runs lint/check_debt_retire.py, so a debt close is judged only at merge")
-        self.assertTrue(any("github.event_name == 'pull_request'" in (step_key(st, "if") or "") for st in steps),
-                        "the Retire step does not gate on a pull request, where its base ref exists")
+        ifs = [step_key(st, "if") or "" for st in steps]
+        self.assertTrue(any(eval_with(expr, "merge_group", {}) for expr in ifs),
+                        "no Retire step runs on the merge queue's run, so a debt close is judged only at merge")
+        self.assertFalse(any(eval_with(expr, "pull_request", {}, draft=True) for expr in ifs),
+                         "a Retire step runs on a draft pull request, where the guard shards skip and the check would run the guard suite itself")
 
     def test_c8_the_debt_step_sets_the_var_the_check_reads(self):
         """The workflow and the classifier name one env var. A rename in one place fails here, against ShardProof.VAR."""
@@ -903,10 +1060,10 @@ class ShardProof(Case):
     GUARD_RETIRE = "Delete the old guard suite copy. Check: `hooks/test_guard.py`."
     GUARD_AND_FAIL = "Delete the old guard suite copy. Check: `hooks/test_guard.py` and `tests/test_fail.py`."
 
-    def closed_guard(self, retire, suite_exit):
-        """A head that deletes a debt whose Retire is `retire`, with hooks/test_guard.py exiting `suite_exit`."""
+    def closed_guard(self, retire, suite_exit=0, text=None):
+        """A head that deletes a debt whose Retire is `retire`, with hooks/test_guard.py exiting `suite_exit`, or holding `text` when given."""
         self.repo(debts={"d-guard": retire})
-        self.change(write={"hooks/test_guard.py": MARKED % suite_exit}, rm=["docs/debts/d-guard.md"])
+        self.change(write={"hooks/test_guard.py": text or MARKED % suite_exit}, rm=["docs/debts/d-guard.md"])
         self.assertIsNotNone(D.closes(self.dir, self.base, self.head), "scope: the head closes no debt, so the check judges nothing")
 
     def judged(self, value):
@@ -956,6 +1113,13 @@ class ShardProof(Case):
         self.assertNotIn("test_guard.py", names, "the guard suite ran although %s names its path" % self.VAR)
         self.assertEqual(pairs(found), [], "the proven close was refused: %s" % [f.text for f in found])
 
+    def test_s5_the_proof_skips_its_whole_span_and_a_named_case_of_the_same_file_still_runs(self):
+        self.closed_guard(retire_naming(self.GUARD, self.GUARD + "::Bad.test_fail"), text=NAMED_SUITE)
+        names, found = self.judged(self.GUARD)
+        self.assertEqual(self.named_ran(), [("Bad.test_fail", "Bad.test_fail")],
+                         "the proven file's named case did not run alone, or its whole file ran")
+        self.assertEqual(pairs(found), [("d-guard", "red")], "the failing named case of the proven file was not refused: %s" % [f.text for f in found])
+
 
 class ChildEnv(Case):
     """A check runs the PR head's test in a child that holds no token: the CLI's GH_TOKEN and GITHUB_TOKEN stay with the CLI, so
@@ -979,6 +1143,150 @@ class ChildEnv(Case):
         with open(marks, encoding="utf-8") as f:
             seen = f.read().strip()
         self.assertEqual(seen, "test_seen.py", "the PR head's check test read a token from the CLI environment: %s" % seen)
+
+
+# The tree-kill cases. On Windows subprocess.run kills only its direct child on a timeout, then reads the pipes to EOF, so a grandchild
+# that still holds them keeps the check waiting.
+TREE_HANG = 2  # the hang value of these cases, in seconds: a suite silent and idle this long is stopped (decision hang-stop)
+TREE_WALL = 60  # the hard wall of the hang guard: a call still running past it is a hang, and the case fails instead of hanging the suite
+TREE_SUITE = (  # with RETIRE_GRANDCHILD=1 the suite starts a grandchild that inherits its pipes, and writes the grandchild's pid to RETIRE_PID
+    "import os, subprocess, sys, time\n"
+    "if os.environ.get('RETIRE_GRANDCHILD') == '1':\n"
+    "    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"  # 30 s: the grandchild's own cap, far past a run
+    "    with open(os.environ['RETIRE_PID'], 'w', encoding='utf-8') as f:\n"
+    "        f.write(str(child.pid))\n"
+    "    child.wait()\n"
+    "else:\n"
+    "    time.sleep(30)\n")
+
+
+def alive(pid):
+    """True while process `pid` runs. Windows asks tasklist, and never os.kill: there its signal 0 ends the process. On POSIX a zombie
+    (dead, not yet reaped by its parent) is not running, and os.kill would still signal it, so ps reads the state."""
+    if os.name == "nt":
+        r = _nowindow.run(["tasklist", "/FI", "PID eq %d" % pid, "/FO", "CSV", "/NH"], capture_output=True, encoding="utf-8", errors="replace")
+        if r.returncode:
+            raise RuntimeError("tasklist exited %d: %s" % (r.returncode, " ".join((r.stdout + r.stderr).split())[:200]))
+        return any(len(row) > 1 and row[1] == str(pid) for row in csv.reader(r.stdout.splitlines()))
+    r = _nowindow.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, encoding="utf-8", errors="replace")
+    state = r.stdout.strip()  # empty when no process has this pid; "Z" for a zombie
+    return bool(state) and not state.startswith("Z")
+
+
+def bounded_span(wt, span, hang, env, wall):
+    """(returned, got, error) for run_span on `span` with the hang value `hang` and the variables `env` set. `returned` is False when the
+    call has not returned within `wall` s: a hard thread-join wall that only guards a hang, so a case fails instead of hanging the suite."""
+    out = {}
+
+    def go():
+        try:
+            out["got"] = D.run_span(wt, span, hang)
+        except BaseException as e:  # a crash in the call is the case's failure, not lost in the thread
+            out["error"] = e
+
+    with unittest.mock.patch.dict(os.environ, env):
+        t = threading.Thread(target=go, daemon=True)  # a daemon: a hung call cannot keep the suite's process alive
+        t.start()
+        t.join(wall)
+    return not t.is_alive(), out.get("got"), out.get("error")
+
+
+class RetireTree(Case):
+    """A Retire suite that stays silent past the hang value is stopped with its whole tree: a grandchild that holds the pipes cannot hold the check past its stop."""
+
+    def setUp(self):
+        super().setUp()
+        self.wt = os.path.join(self.folder, "wt")
+        put(os.path.join(self.wt, "tests", "test_retire_grandchild.py"), TREE_SUITE)
+        self.pid_file = os.path.join(self.folder, "grandchild.pid")
+        patch = unittest.mock.patch.dict(os.environ, {"RETIRE_PID": self.pid_file})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def run_suite(self, grandchild):
+        """run_span on the suite with the hang value TREE_HANG: (kind, text), or None when it has not returned by the hard wall TREE_WALL."""
+        returned, got, error = bounded_span(self.wt, "tests/test_retire_grandchild.py", TREE_HANG, {"RETIRE_GRANDCHILD": grandchild}, TREE_WALL)
+        if not returned:
+            return None
+        self.assertIsNone(error, "run_span raised instead of returning a result: %r" % error)
+        return got
+
+    def test_t1_a_silent_suite_with_a_grandchild_holding_its_pipes_is_unknown_and_takes_the_grandchild_down(self):
+        got = self.run_suite("1")
+        self.assertIsNotNone(got, "run_span did not return within %d s with a %d s hang value: the silent suite was not stopped, "
+                                  "and its grandchild still holds the pipes" % (TREE_WALL, TREE_HANG))
+        kind, text = got
+        self.assertEqual(kind, "unknown", "a silent suite did not read as unknown: %s: %s" % (kind, text))
+        self.assertIn(_nowindow.HANG_WORDS, text, "the unknown does not say the hang stop ended the silent suite: %s" % text)
+        self.assertTrue(os.path.exists(self.pid_file), "the suite never started its grandchild, so the grandchild cannot be checked")
+        with open(self.pid_file, encoding="utf-8") as f:
+            pid = int(f.read())
+        self.assertTrue(alive(os.getpid()), "scope: alive() reads this running process as gone, so a gone grandchild proves nothing")
+        self.assertFalse(alive(pid), "the grandchild %d still runs after run_span returned: the hang stop did not kill the suite's tree" % pid)
+
+    def test_t2_control_a_silent_suite_with_no_grandchild_is_unknown(self):
+        got = self.run_suite("")
+        self.assertIsNotNone(got, "run_span did not return within %d s with a %d s hang value, with no grandchild" % (TREE_WALL, TREE_HANG))
+        kind, text = got
+        self.assertEqual(kind, "unknown", "a silent suite with no grandchild did not read as unknown: %s: %s" % (kind, text))
+        self.assertIn(_nowindow.HANG_WORDS, text, "the unknown does not say the hang stop ended the silent suite: %s" % text)
+
+
+# A suite that prints every PRINT_TICK s keeps running past the hang value: the hang stop, not a wall clock, ends a Retire run.
+PRINT_TICKS = 12  # lines the printing suite prints
+PRINT_TICK = 0.5  # seconds between them
+PRINT_HANG = 3  # the hang value of the printing cases, in seconds: the printing suite is never silent this long
+PRINTING = ("import sys, time\n"
+            "for i in range(%d):\n"
+            "    print('tick %%d' %% i, flush=True)\n"  # flush: a block-buffered pipe would look silent to the hang stop
+            "    time.sleep(%s)\n"
+            "print('FAIL the suite ended on its own', flush=True)\n"
+            "sys.exit(1)\n") % (PRINT_TICKS, PRINT_TICK)
+QUICK = ("import sys\n"
+         "print('FAIL the suite ended before the hang value', flush=True)\n"
+         "sys.exit(1)\n")
+
+
+class HangStop(Case):
+    """A Retire suite that keeps printing is not stopped by a wall clock: the hang value stops a suite only when it is silent and idle."""
+
+    def setUp(self):
+        super().setUp()
+        self.wt = os.path.join(self.folder, "wt")
+        put(os.path.join(self.wt, "tests", "test_retire_printing.py"), PRINTING)
+        put(os.path.join(self.wt, "tests", "test_retire_quick.py"), QUICK)
+
+    def test_h1_a_suite_that_prints_past_the_hang_value_keeps_its_own_verdict(self):
+        self.assertGreater(PRINT_TICKS * PRINT_TICK, PRINT_HANG, "scope: the printing suite ends before the hang value, so it never runs past it")
+        returned, got, error = bounded_span(self.wt, "tests/test_retire_printing.py", PRINT_HANG, {}, TREE_WALL)
+        self.assertTrue(returned, "run_span did not return within %d s: the hard guard ended the call, not the suite" % TREE_WALL)
+        self.assertIsNone(error, "run_span raised instead of returning a result: %r" % error)
+        self.assertIsNotNone(got, "run_span returned no verdict for a suite that exits 1")
+        kind, text = got
+        self.assertEqual(kind, "red", "a suite that printed every %s s past a %d s hang value did not keep its own verdict: %s: %s" % (PRINT_TICK, PRINT_HANG, kind, text))
+        self.assertIn("FAIL the suite ended on its own", text, "the red does not come from the suite's own end: %s" % text)
+
+    def test_h0_control_a_suite_that_ends_before_the_hang_value_keeps_its_verdict(self):
+        returned, got, error = bounded_span(self.wt, "tests/test_retire_quick.py", PRINT_HANG, {}, TREE_WALL)
+        self.assertTrue(returned, "run_span did not return within %d s: the hard guard ended the call, not the suite" % TREE_WALL)
+        self.assertIsNone(error, "run_span raised instead of returning a result: %r" % error)
+        self.assertIsNotNone(got, "run_span returned no verdict for a suite that exits 1")
+        kind, text = got
+        self.assertEqual(kind, "red", "a suite that ended before the hang value did not keep its verdict: %s: %s" % (kind, text))
+        self.assertIn("FAIL the suite ended before the hang value", text, "the red does not come from the suite's own end: %s" % text)
+
+
+class NoWallBound(unittest.TestCase):
+    """The run path has no wall clock: no TIMEOUT constant, and no timeout parameter on the functions that run a Retire suite.
+    A Retire suite is stopped by the hang value alone, so a suite that is still making output is never cut short."""
+
+    def test_w1_the_module_holds_no_wall_timeout_constant(self):
+        self.assertFalse(hasattr(D, "TIMEOUT"), "lint/check_debt_retire.py still holds a wall TIMEOUT (%r), which bounds each Retire suite" % getattr(D, "TIMEOUT", None))
+
+    def test_w2_no_run_path_function_takes_a_timeout_parameter(self):
+        for fn in (D.check, D.retired, D.judge_close, D.run_span, D.run_suite):
+            with self.subTest(fn=fn.__name__):
+                self.assertNotIn("timeout", inspect.signature(fn).parameters, "%s still takes a wall timeout argument" % fn.__name__)
 
 
 if __name__ == "__main__":

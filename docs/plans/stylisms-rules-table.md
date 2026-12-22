@@ -29,9 +29,10 @@ Mechanism words in the Evidence column come from `lint/rule_mechanisms.json` (gu
 | `style-cut-narration` | Cut narration and recaps | keep | Judge rule. Fire rate unmeasured. | Keep. |
 | `style-limits-kept-silently` | Name a limit only when it blocks or changes the plan | keep | Judge rule. Fire rate unmeasured. Root `building-never-drop-item-silently` covers the dropped-item half. | Keep. |
 | `output-tracking-turn-one-line` | Tracking turn gets one line | keep | Check on a turn a relay frame began (rule map: `lint/report_guard.py`); judgment on other turns. Unmeasured. | Keep. |
+| `output-quiet-report-mark` | Started session marks a report its parent can ignore | keep | Check: `lint/report_guard.py` refuses the mark on a landed, broken or asking turn; `hooks/start_check.py` drops a wake of marked reports. Unmeasured. | Keep. |
 | `output-landing-turn-ends-with-report` | Landing turn ends with the report | keep | Check: `lint/report_guard.py`, tests 61, 64, 67 in `lint/test_report_guard.py`. | Keep. |
 | `output-never-echo-agent-report` | Never echo a report or describe a screenshot | keep | Unmechanized (rule map: no check compares reply to report). Unmeasured. | Keep. |
-| `style-simple-answer-short` | Simple question gets 1 to 3 sentences | keep | Judgment. Unmeasured. 12 words. | Keep. |
+| `style-simple-answer-short` | Answer in proportion to what was asked | keep | Judgment. Unmeasured. 27 words. | Keep. |
 | `style-full-detail-on-request` | Give full detail when asked | keep | Unmechanized. 12 words; it protects the owner's override of the short rules. | Keep. |
 | `style-keep-critical-full` | Errors, warnings, destructive confirmations stay full | keep | Unmechanized. Unmeasured. | Keep. |
 | `style-correct-over-brief` | Never trade correctness for brevity | keep | Judgment. 8 words. | Keep. |
@@ -43,7 +44,7 @@ Mechanism words in the Evidence column come from `lint/rule_mechanisms.json` (gu
 | `style-hand-off-cleanup` | A thing you made, you clean up | change | Unmechanized; rule map says no hook sees branches, test ids or data. 19 words. Same topic as `style-hand-off-irreversible` (acts and their cleanup). | Merge into `style-hand-off-irreversible`. R41 item 4 (restart-plan) ruled that the hand-off bullet splits. Commit 48eb533ef6 ("Split the hand-off rule into seven short bullets") made seven rules. This merge partly reverses that split; the owner signed it (`own-807-a`). |
 | `style-hand-off-irreversible` | Irreversible act: one yes or no, cleanup named | keep | Judgment. Unmeasured. | Keep; takes the cleanup line. |
 | `style-hand-off-runs-as-is` | Handed block runs as is, in its own fence | keep | Judge flags a command with no runnable block (rule map). 67 words. | Keep; takes the one-shell line. |
-| `style-hand-off-gh-login` | gh block starts with `gh auth switch` | keep | Guard: `gh-login-switch` for the waiting page; judge for chat. Decision `act-in-place`. | Keep. |
+| `style-hand-off-gh-login` | gh block takes its login through GH_TOKEN from `gh auth token -u` | keep | Guard: `gh-login-switch` for the waiting page; judge for chat. Decision `act-in-place`. | Keep. |
 | `style-hand-off-one-shell` | One shell per pasted block | change | No check. The judge files it under `output-never-hand-off-doable-step`, because `JUDGED_RULES` names no id for it (rule map). 24 words. | Merge into `style-hand-off-runs-as-is`. Partly reverses the R41 item 4 split, as above. |
 | `style-offer-screen-takeover` | Offer to take over the screen where a tool can | keep | Unmechanized (no hook sees which screen tools exist). Zero mentions outside the file and the rule map (grep over docs, hooks, lint, root `CLAUDE.md`, `.claude`). Whether sessions ever act on it: unmeasured. | Keep (owner ruling own-800-stylisms-two-keeps, 22:24 CST Nov 13). |
 | `style-press-has-link` | A press step carries a link | keep | Guard: `press-link` (reads words; misses verbs outside its list). Applies only on the waiting page; `skills/waiting-page/SKILL.md` already names press and links (8 matching lines by grep). | Keep in the style file with its guard (owner ruling own-800-stylisms-two-keeps, 22:24 CST Nov 13). |

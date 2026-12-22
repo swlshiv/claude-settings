@@ -47,7 +47,8 @@ push_case("a force prefix", "--forc origin feat", "deny")
 push_case("a shorter force prefix", "--fo origin feat", "deny")
 push_case("a plus refspec", "origin +HEAD:feat", "deny")
 push_case("a plus refspec with the branch name", "origin +feat", "deny")
-push_case("a bare lease without includes", "--force-with-lease", "deny")
+# The refusal teaches the sha form of the lease: a lease that names the branch and its sha is stale-safe alone, with no includes flag.
+push_case("a bare lease without includes", "--force-with-lease", "deny", says=("--force-with-lease=<branch>:<sha>",))
 push_case("a lease naming a ref, without includes", "--force-with-lease=feat origin feat", "deny")
 push_case("a force beside a lease and includes", "--force" + LEASE, "deny")
 push_case("includes alone is not a force, so a plain push allows", "--force-if-includes", "allow")
@@ -825,6 +826,10 @@ sh("ask-step-hidden: control, an echo that quotes a bash -c force push allows",
 # own `$( )` and backticks, so a force push there still runs and denies. A heredoc body in a wrapper is data.
 sh("ask-step-hidden: a force push in a bash -c substitution denies",
    "bash -c 'x=$(" + HIDDEN_PUSH + ")'", "deny", "force-push", cwd=PUSHFEAT, carries=REMEDY)
+# Two levels down, the substitution is in the script of the inner shell. Its single quotes keep the outer reader from
+# seeing it, and the nested reader stops at one level, so the wrapped script's reader is the one that reads it.
+sh("ask-step-hidden: a force push in a bash -c substitution two shells down denies",
+   "bash -c 'bash -c '\"'\"'x=$(" + HIDDEN_PUSH + ")'\"'\"''", "deny", "force-push", cwd=PUSHFEAT, carries=REMEDY)
 sh("ask-step-hidden: a force push in bash -c glued backticks denies",
    "bash -c 'x=`" + HIDDEN_PUSH + "`'", "deny", "force-push", cwd=PUSHFEAT, carries=REMEDY)
 sh("ask-step-hidden: a force push in a sh -c double-quoted substitution denies",

@@ -4,15 +4,33 @@
   "kinds": {
     "claude-md": {
       "path": "CLAUDE.md",
-      "set": "core"
+      "set": "core",
+      "capability": true
     },
     "agents-md": {
       "path": "AGENTS.md",
-      "set": "core"
+      "set": "core",
+      "capability": true
+    },
+    "claude-agents": {
+      "path": ".claude/agents",
+      "set": "capability",
+      "capability": true
+    },
+    "claude-skills": {
+      "path": ".claude/skills",
+      "set": "capability",
+      "capability": true
+    },
+    "claude-output-styles": {
+      "path": ".claude/output-styles",
+      "set": "capability",
+      "capability": true
     },
     "rules": {
       "path": ".claude/rules",
-      "set": "core"
+      "set": "core",
+      "capability": true
     },
     "decisions": {
       "path": "docs/decisions",
@@ -49,7 +67,7 @@
     },
     "records-index": {
       "path": "docs/records.md",
-      "set": "core"
+      "set": "optional"
     },
     "map": {
       "path": "docs/map",

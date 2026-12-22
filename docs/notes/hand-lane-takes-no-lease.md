@@ -1,0 +1,1 @@
+- hand-lane-takes-no-lease: only the `bin/lane-start` prompt asks a lane to take its step lease, so a lane started by hand from the brief template takes none, yet its brief asks it to give one back (the give back then reads `free` and does nothing). No guard reads a step lease yet (decision `lease`). Seen: 2026-12-20 x1

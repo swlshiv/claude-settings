@@ -27,6 +27,7 @@ LINT = os.path.realpath(os.path.join(HERE, "..", "..", "lint"))
 HOOKS = os.path.realpath(os.path.join(HERE, "..", "..", "hooks"))
 sys.path.insert(0, LINT)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
+import layout  # noqa: E402  the one home of the layout reader and of the account variable's name (lint/layout.py)
 
 TEMPLATE = os.path.join(HERE, "page.html")
 with open(TEMPLATE, encoding="utf-8") as f:
@@ -162,6 +163,7 @@ class Stale(unittest.TestCase):
         """Every script run goes through here, so the timeout bounds each one. `extra_env` adds variables to the run."""
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
         env.pop(FOUND_ENV, None)  # a caller's step folder must not turn the found-false check on in another case
+        env.pop(layout.ACCOUNT_ENV, None)  # a caller's account picks which waiting page a case reads
         if home is not None:
             env["HOME"] = home
         env.update(extra_env or {})
@@ -257,6 +259,34 @@ class Stale(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(self.total_line(out), "waiting pages: 1 current, 0 behind, 0 unknown, 0 not-found, 1 other-account",
                          "the total line does not count the other-account link apart")
+
+    def test_a_repo_with_every_link_unread_prints_one_line_per_link_and_exits_1(self):
+        # Two links, neither read: no link is other-account, so each prints its own line and names its own URL. A link
+        # marked not found prints not-found with the re-file text. A link with no fetched file prints unknown, as a
+        # one-link repo does. The hub is fixed so no real extras file leaks in.
+        script = self.hub_checkout(URL % "HUBLIVE0123")
+        marked = self.repo("gone-two", links=[("home", "NNN"), ("work", "MMM")])
+        self.fetch("NNN", notfound=True)
+        self.fetch("MMM", notfound=True)
+        unfetched = self.repo("unfetched-two", links=[("home", "UUU"), ("work", "VVV")])
+        code, out = self.run_cmd(marked, unfetched, script=script)
+        lines = out.splitlines()
+        not_found = [line for line in lines if line.startswith("not-found: gone-two")]
+        self.assertEqual(len(not_found), 2,
+                         "the two unread links did not each print a not-found line (other-account instead?):\n" + out)
+        for page in ("NNN", "MMM"):
+            self.assertTrue(any(URL % page in line for line in not_found), "no not-found line names the link %s:\n%s" % (page, out))
+        for line in not_found:
+            self.assertIn("re-file its items on the claude-settings waiting page %s" % (URL % "HUBLIVE0123"), line,
+                          "a not-found line of an all-unread repo has no re-file text:\n" + out)
+        unknown = [line for line in lines if line.startswith("unknown: unfetched-two")]
+        self.assertEqual(len(unknown), 2, "the two unfetched links did not each print an unknown line:\n" + out)
+        for line in unknown:
+            self.assertIn("no fetched file", line, "an unfetched link does not say it has no fetched file:\n" + out)
+        self.assertNotIn("other-account", out, "a repo with no link read lists a link as other-account:\n" + out)
+        self.assertEqual(self.total_line(out), "waiting pages: 0 current, 0 behind, 2 unknown, 2 not-found",
+                         "the total line does not count the two repos' links apart")
+        self.assertEqual(code, 1, out)
 
     def test_page_with_own_mockups_is_current(self):
         mock = NULLED_PAGE.replace('id="designData">', 'id="designData">{"a": "\\u003cp>mockup\\u003c/p>"}', 1)
@@ -1397,6 +1427,10 @@ class Stale(unittest.TestCase):
         self.assert_not_named_in_both_shapes([task_item(373, "done-task", status="open", reply="Use the other cable.", replied=REPLY_AFTER_ANSWER)],
                                              [("done-task", {"item": "done-task", "n": 373, "at": ANSWER_AT, "done": True, "note": "Plugged it in."})],
                                              "done-task", "an open task whose note is marked done, with a newer reply")
+        # Control: a kept pick (a follow-up) with a newer reply is no line either. The writer keeps its record, so no remedy deletes it.
+        self.assert_not_named_in_both_shapes([decision_item(380, "kept-pick", status="open", reply="Red, not grey.", replied=REPLY_AFTER_ANSWER)],
+                                             [("kept-pick", answer_for("kept-pick", 380, followup=True))],
+                                             "kept-pick", "an open kept pick whose reply is newer than its answer")
 
     def test_an_item_with_no_status_key_and_a_kept_answer_is_not_named(self):
         self.assert_not_named_in_both_shapes([decision_item(358, "no-status-answer", status=None)],
@@ -2138,7 +2172,8 @@ class Stale(unittest.TestCase):
 # Fixtures for the found-false cases. A home that names a done step is flagged, bare or as `step <id>`; a bare id may also be a decision
 # or debt id, so its line says to leave the item open then. FOUND_DONE are the step statuses that make an item's premise moot;
 # FOUND_LIVE are the others, folded among them: a folded step is a wait on purpose.
-FOUND_ENV = "ROADMAP_STEPS_FOLDER"  # the folder of step files, <step id>.json, that the check reads (the record's roadmap/data/steps)
+import ruled_store  # noqa: E402  the one home of the step folder's variable name (lint/ruled_store.py), imported where it is first used
+FOUND_ENV = ruled_store.STEP_FOLDER_ENV  # the folder of step files, <step id>.json, that the check reads (the record's roadmap/data/steps)
 FOUND_DONE = ("done", "dropped", "done-obsolete")
 FOUND_LIVE = ("todo", "ready", "doing", "blocked", "open", "parked", "folded")
 
@@ -2615,6 +2650,18 @@ class ParkedStale(FolderCase):
         self.assertEqual(output_lines(out), ["parked-swallowed windows-live-checks"],
                          "a parked line whose step file is gone was not named parked-swallowed: " + out)
 
+    def test_a_parked_step_named_in_another_case_than_its_file_follows_os_path_exists(self):
+        # The step is Foo and its file is foo.json. main judges the file by os.path.exists(Foo.json): on a case-insensitive disk that
+        # finds foo.json, so the step is there with no status and reads unknown; on a case-sensitive disk it is gone, so parked-swallowed.
+        self.store(meta={"writer": "triage", "parked": [dict(SYNC_LINE, step="Foo")]}, items=[item_entry("windows-live-checks", "closed")])
+        rc, out = self.run_parked(codes=(1, 2), steps={"foo": {"status": "open", "updatedAt": BEFORE_PARK}})
+        if os.path.exists(os.path.join(self.tmp.name, "steps", "Foo.json")):
+            self.assertNotIn("parked-swallowed", out, "the step Foo, whose file foo.json exists on this disk, was read as gone: " + out)
+            self.assert_unknown(rc, out, "Foo")
+        else:
+            self.assertEqual(output_lines(out), ["parked-swallowed windows-live-checks"],
+                             "the step Foo, with no Foo.json on this disk, was not named parked-swallowed: " + out)
+
     def test_a_steps_folder_with_no_step_file_is_unknown_not_swallowed(self):
         # An empty folder says nothing about the step: the read is unknown, as for a missing folder.
         self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
@@ -2699,6 +2746,10 @@ class ParkedStale(FolderCase):
 WOKE = "2026-11-05T13:10:00Z"
 EARLY = "2026-11-05T02:40:00Z"  # long before WOKE: the incident shape, an answer that stayed unread that long
 LATER_REPLY = "2026-11-05T03:40:00Z"  # an item reply an hour after EARLY, still before WOKE
+FU_ANSWER = "2026-12-13T12:00:00Z"  # a follow-up pick, and its first message
+FU_SECOND = "2026-12-13T12:40:00Z"  # the owner's second message on the same follow-up
+FU_READ = "2026-12-13T12:50:00Z"  # the writer's reply, and its receipt's read, after both messages
+FU_WAKE = "2026-12-13T13:00:00Z"  # the writer's previous wake, after the reply
 UNREAD_LINE = re.compile(r"answer-unread \S+ \(|answer-needs-reply \S+ \(|lane-missing \S+ \(|notify-step-lane \S+ \(|notify-lane \S+ \(|answer-undelivered \S+ \(|unread: clean$|unknown: |note: ")  # the mode's own line shapes; notify-lane matches too, so a run that prints the old name reaches the rename check, not the shape check
 
 
@@ -3267,6 +3318,23 @@ class UnreadStale(FolderCase):
         rc, out = self.run_unread(codes=(0,))
         self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "a none answer with an empty note was listed as needing a reply: " + out)
 
+    # An act "close" answer ("That answers it") with a note asks nothing back, so --unread does not list it as needing a reply. Its control is the same
+    # none question with no act, which asks back and is listed. The receipt is read at the answer's time, so no answer-unread line names it either.
+    def test_a_close_act_answer_with_a_note_is_not_listed_as_needing_reply(self):
+        closing = none_answer_entry("colour-pick", EARLY, "Which shade?")
+        closing["data"].update(n=143, act="close")
+        self.store(items=[item_entry("colour-pick", "open", n=143, owner="ops")], answers=[closing],
+                   receipts=[receipt_entry("colour-pick", read=EARLY)])
+        rc, out = self.run_unread(codes=(0,))
+        self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "an act close answer with a note was listed as needing a reply: " + out)
+        control = {"id": closing["id"], "data": dict(closing["data"])}
+        del control["data"]["act"]
+        self.store(items=[item_entry("colour-pick", "open", n=143, owner="ops")], answers=[control],
+                   receipts=[receipt_entry("colour-pick", read=EARLY)])
+        rc, out = self.run_unread()
+        self.assertEqual((rc, output_lines(out)), (1, [needs_reply_line("colour-pick", 143, "ops", EARLY)]),
+                         "the control, the same none question with no act, was not listed as needing a reply: " + out)
+
     def test_a_none_answer_with_a_reply_newer_than_it_needs_no_reply(self):
         self.store(items=[item_entry("colour-pick", "open", n=143, owner="ops", reply="Red, not grey.", replied=LATER_REPLY)],
                    answers=[none_answer_entry("colour-pick", EARLY, "Which shade?")], receipts=[receipt_entry("colour-pick", read=EARLY)])
@@ -3287,7 +3355,8 @@ class UnreadStale(FolderCase):
         self.assertEqual((rc, output_lines(out)), (1, [needs_reply_line("colour-pick", 143, "ops", EARLY)]),
                          "a none answer with an empty reply was not listed as needing a reply: " + out)
 
-    def test_a_pick_answer_with_a_question_note_needs_no_reply(self):
+    # Control, saved before the followup mark: a record with no followup key keeps its old reading, so a pick with a note asks nothing back.
+    def test_a_pick_answer_with_a_question_note_saved_before_the_mark_needs_no_reply(self):
         answer = {"id": "colour-pick", "data": {"item": "colour-pick", "n": 27, "at": EARLY, "choice": "a", "note": "Why red?"}}
         self.store(items=[item_entry("colour-pick", "open", n=143, owner="ops")], answers=[answer], receipts=[receipt_entry("colour-pick", read=EARLY)])
         rc, out = self.run_unread(codes=(0,))
@@ -3305,12 +3374,54 @@ class UnreadStale(FolderCase):
                 self.assertEqual((rc, output_lines(out)), (1, [needs_reply_line("plug-in", 144, "ops", EARLY)]),
                                  "a task note with %r and no reply was not listed as needing a reply: %s" % (extra, out))
 
-    # Control: a task note marked done asks nothing back, so it is never listed as needing a reply.
-    def test_a_task_note_marked_done_is_not_listed_as_needing_reply(self):
+    # Control, saved before the followup mark: a task note marked done with no followup key asks nothing back, so it is never listed.
+    def test_a_task_note_marked_done_saved_before_the_mark_is_not_listed_as_needing_reply(self):
         answer = {"id": "plug-in", "data": {"item": "plug-in", "n": 144, "at": EARLY, "done": True, "note": "Plugged it in."}}
         self.store(items=[item_entry("plug-in", "open", n=144, owner="ops", kind="task")], answers=[answer], receipts=[receipt_entry("plug-in", read=EARLY)])
         rc, out = self.run_unread(codes=(0,))
         self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "a task note marked done was listed as needing a reply: " + out)
+
+    # Owner, Dec 13 CST: any text beside a pick is a follow-up. A pick or a task marked followup with a note asks back, so --unread lists it as
+    # needing a reply while no reply is newer than it.
+    def test_a_follow_up_pick_with_no_reply_is_listed_as_needing_reply(self):
+        pick = dict(pick_answer_entry("colour-pick", EARLY)["data"], note="Why red?", followup=True)
+        self.assert_follow_up_listed("pick", item_entry("colour-pick", "open", n=143, owner="ops"), pick)
+        # A Change that clears the note box on a kept pick leaves the messages he sent, and they still ask: the item stays listed, with no note.
+        cleared = dict(pick, note="", messages=[{"text": "Why red?", "at": EARLY}])
+        self.assert_follow_up_listed("pick whose note box was cleared", item_entry("colour-pick", "open", n=143, owner="ops"), cleared)
+
+    def test_a_follow_up_task_with_no_reply_is_listed_as_needing_reply(self):
+        task = dict(item="plug-in", n=144, at=EARLY, done=True, note="Plugged it in.", followup=True)
+        self.assert_follow_up_listed("task", item_entry("plug-in", "open", n=144, owner="ops", kind="task"), task)
+
+    def assert_follow_up_listed(self, label, item, answer):
+        self.store(items=[item], answers=[{"id": answer["item"], "data": answer}], receipts=[receipt_entry(answer["item"], read=EARLY)])
+        rc, out = self.run_unread()
+        self.assertEqual((rc, output_lines(out)), (1, [needs_reply_line(answer["item"], item["data"]["n"], "ops", EARLY)]),
+                         "a follow-up %s with a note and no reply was not listed as needing a reply: %s" % (label, out))
+
+    # A follow-up message the writer did not read. lastAnswer holds the messages the writer read when it replied, so a message newer than all of them
+    # keeps the answer waiting on the writer, though the reply is newer than the answer. The control holds both messages in lastAnswer: the same
+    # reply then clears the line.
+    def follow_up_store(self, read_messages):
+        """The answer at FU_ANSWER with two messages, and a reply at FU_READ, which the writer wrote after it read `read_messages` (lastAnswer)."""
+        messages = [{"text": "Blue, please.", "at": FU_ANSWER}, {"text": "Blue too?", "at": FU_SECOND}]
+        answer = dict(pick_answer_entry("colour-pick", FU_ANSWER)["data"], n=143, note="Blue, please.", followup=True, messages=messages)
+        last = {"choice": "a", "note": "Blue, please.", "at": FU_ANSWER, "followup": True, "messages": read_messages}
+        item = item_entry("colour-pick", "open", n=143, owner="ops", reply="Blue is ready soon.", replied=FU_READ, lastAnswer=last)
+        self.store(meta={"writer": "triage", "woke": FU_WAKE}, items=[item], answers=[{"id": "colour-pick", "data": answer}],
+                   receipts=[receipt_entry("colour-pick", read=FU_READ)])
+        return self.run_unread(codes=(0, 1))
+
+    def test_a_follow_up_message_the_writer_did_not_read_keeps_the_answer_listed_though_its_reply_is_newer(self):
+        rc, out = self.follow_up_store(read_messages=[{"text": "Blue, please.", "at": FU_ANSWER}])
+        self.assertEqual((rc, output_lines(out)), (1, [needs_reply_line("colour-pick", 143, "ops", FU_ANSWER)]),
+                         "a follow-up message the writer did not read cleared the answer's needs-reply line: " + out)
+
+    def test_a_follow_up_whose_messages_the_writer_read_is_clean_with_the_same_reply(self):
+        both = [{"text": "Blue, please.", "at": FU_ANSWER}, {"text": "Blue too?", "at": FU_SECOND}]
+        rc, out = self.follow_up_store(read_messages=both)
+        self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "a follow-up whose messages the writer read was listed as needing a reply: " + out)
 
     def test_a_full_store_lists_each_none_question_with_no_reply_and_no_other(self):
         count = 120  # a full page of answers: every third asks a question and has no reply, the others are picks
@@ -3638,6 +3749,7 @@ CLOSE_ID = "colour-pick"
 CLOSE_NOW = "2026-11-13T13:40:00Z"
 CLOSE_AT = "2026-11-13T13:20:00Z"  # the answer's time, before CLOSE_NOW
 CLOSE_EARLIER = "2026-11-13T12:00:00Z"  # the lastAnswer.at of an earlier answer to the item: not CLOSE_AT, so the answer is not routed
+CLOSE_ONE_SECOND_BEFORE = "2026-11-13T13:19:59Z"  # one second before CLOSE_AT: a reply this early is before the owner message, so it does not cover it
 REPLY_AFTER = "2026-11-13T13:30:00Z"  # a reply time after CLOSE_AT and before CLOSE_NOW: a reply to that answer, or a wait change that re-stamped `replied`
 
 
@@ -3708,11 +3820,12 @@ class CloseBatch(FolderCase):
         write_text(os.path.join(self.folder, name), json.dumps({"id": CLOSE_ID, "data": data, "version": version}))
 
     def store(self, item="default", answer="default"):
-        """Writes the item at version 4 and the answer at version 2. None leaves that file out; "default" writes the default data."""
+        """Writes the item at version 4 and the answer at version 2. None leaves that file out; "default" writes the default data.
+        The default answer is a plain pick with no note: these cases test the close's writes, not the note, and a note needs a written reply to close."""
         if item is not None:
             self.write_doc("item.json", item_data() if item == "default" else item, 4)
         if answer is not None:
-            self.write_doc("answer.json", answer_data() if answer == "default" else answer, 2)
+            self.write_doc("answer.json", dropped(answer_data(), "note") if answer == "default" else answer, 2)
 
     def close(self, *extra, now=CLOSE_NOW, mode="--close-batch"):
         """Runs the mode on the item and answer files. `extra` adds flags, such as --reply. `mode` is --close-batch or --reply-batch."""
@@ -3756,19 +3869,28 @@ class CloseBatch(FolderCase):
                          "the receipt write is not a set of read and filed to the given time: %r" % receipt)
 
     def test_the_close_batch_closes_the_item_and_copies_the_answer_into_last_answer(self):
-        self.store()
-        item = self.write_for(self.good_payload(), "items")
+        # A close of a note is That answers it (act close): the owner's 22:05 CST Dec 13 ruling ("keep that press") refuses any other close of a note.
+        self.store(answer=answer_data(act="close"))  # a plain pick with a note: the note is copied
+        item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
         self.assertIsNotNone(item, "the close batch has no single items write")
         self.assertEqual((item.get("op"), item.get("doc_id")), ("update", CLOSE_ID), "the items write is not an update of the item: %r" % item)
-        self.assertEqual(item.get("data"), {"status": "closed", "closed": CLOSE_NOW, "lastAnswer": {"choice": "a", "note": "Red please", "at": CLOSE_AT}},
+        self.assertEqual(item.get("data"), {"status": "closed", "closed": CLOSE_NOW, "lastAnswer": {"choice": "a", "note": "Red please", "at": CLOSE_AT},
+                                            "reply": "Red, not grey.", "replied": CLOSE_NOW},
                          "the item update does not close it with the answer copied into lastAnswer: %r" % item)
         # A comment answer's commentOnly mark and its message list are copied into lastAnswer too, as SKILL.md (Route and close) says.
-        self.store(answer=answer_data(choice="none", note="Which shade?", commentOnly=True, messages=[{"text": "Which shade?", "at": CLOSE_AT}]))
+        self.store(answer=answer_data(choice="none", note="Which shade?", commentOnly=True, messages=[{"text": "Which shade?", "at": CLOSE_AT}], act="close"))
         item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
         self.assertIsNotNone(item, "the close batch has no single items write")
         self.assertEqual(item.get("data", {}).get("lastAnswer"),
                          {"choice": "none", "note": "Which shade?", "at": CLOSE_AT, "commentOnly": True, "messages": [{"text": "Which shade?", "at": CLOSE_AT}]},
                          "lastAnswer of a comment answer does not copy its commentOnly mark and its message list: %r" % item)
+        # A pick with a note marked as a follow-up copies its followup mark into lastAnswer, as commentOnly is copied (owner, Dec 13 CST: any text
+        # beside a pick is a follow-up).
+        self.store(answer=answer_data(choice="a", note="Kept it.", followup=True, act="close"))
+        item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+        self.assertIsNotNone(item, "the close batch has no single items write")
+        self.assertEqual(item.get("data", {}).get("lastAnswer"), {"choice": "a", "note": "Kept it.", "at": CLOSE_AT, "followup": True},
+                         "lastAnswer of a follow-up pick does not copy its followup mark: %r" % item)
 
     def test_the_close_batch_pins_the_item_update_to_the_version_read(self):
         self.store()
@@ -3867,14 +3989,6 @@ class CloseBatch(FolderCase):
                 self.assertEqual(item.get("data", {}).get(key), {"__delete__": True},
                                  "a close with no lastAnswer keeps the old %s on the item: %r" % (key, item))
 
-    # A task note with no done and no reply closes. Only a none answer that asks a question needs the written reply before the close.
-    def test_a_close_batch_does_not_refuse_a_task_note_with_no_done_and_no_reply(self):
-        self.store(item=item_data(kind="task"), answer=dropped(answer_data(note="Plugged it in."), "choice"))
-        item = self.write_for(self.good_payload(), "items")
-        self.assertIsNotNone(item, "the close batch has no single items write")
-        self.assertEqual(item.get("data", {}).get("lastAnswer"), {"note": "Plugged it in.", "at": CLOSE_AT},
-                         "the close batch refuses or misreads a task note with no done and no reply: %r" % item)
-
     def test_a_close_batch_refuses_when_the_answer_is_missing(self):
         self.store(answer=None)
         self.assert_refused(self.close(), CLOSE_ID)
@@ -3891,12 +4005,121 @@ class CloseBatch(FolderCase):
         self.store(item=None)
         self.assert_refused(self.close(), CLOSE_ID)
 
-    def test_a_close_of_a_question_none_answer_is_refused_without_a_reply(self):
-        self.store(answer=answer_data(choice="none", note="Which shade?"))
-        r = self.close()
-        self.assert_refused(r, CLOSE_ID)
-        self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
-                        "the refusal does not name the missing reply: " + r.stdout)
+    # A close of an answer that carries a note is refused: a task marked done or not, a follow-up, or a comment that is not a decision's plain
+    # "None of these". A reply on the close does not change that, and a reply already on the item does not stand in for one: a wait that ends
+    # re-stamps `replied`. Only That answers it (act close) and a park close it. The exceptions are in the blocks after this loop: a pick with a note
+    # saved before the follow-up mark, and a decision's plain "None of these" with a note, each close with a reply.
+    def test_a_close_of_an_answer_with_a_note_is_refused_even_with_a_reply_unless_that_answers_it(self):
+        shapes = (
+            ("a task marked done with a note", item_data(kind="task"), dropped(answer_data(note="Plugged it in.", done=True), "choice")),
+            ("a task not marked done with a note", item_data(kind="task"), dropped(answer_data(note="Plugged it in."), "choice")),
+            ("a follow-up pick with a note", item_data(), answer_data(followup=True, note="Blue too?")),
+            ("a follow-up task marked done with a note", item_data(kind="task"), dropped(answer_data(note="Plugged it in.", done=True, followup=True), "choice")),
+            ("a comment-only none pick with a note", item_data(), answer_data(choice="none", note="Which shade?", commentOnly=True)),
+        )
+        older = {"reply": "Blue is not ready.", "replied": CLOSE_EARLIER}  # a reply before the answer: it answers nothing new
+        newer = {"reply": "Red, not grey.", "replied": REPLY_AFTER}  # a reply after the answer: still no --reply
+        re_stamped = {"reply": "Blue is not ready.", "replied": REPLY_AFTER}  # an old reply whose `replied` a wait's end moved past the answer
+        for case, item, answer in shapes:
+            for held, extra in (("no reply", {}), ("an older reply", older), ("a newer reply", newer), ("a reply re-stamped by a wait", re_stamped)):
+                for passed in ((), ("--reply", "Red, not grey.")):  # a --reply on the close is refused too: the writer answers a note with --reply-batch
+                    with self.subTest(case=case, held=held, passed=passed):
+                        self.store(item=dict(item, **extra), answer=answer)
+                        r = self.close(*passed)
+                        self.assert_refused(r, CLOSE_ID)
+                        if not passed:
+                            self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
+                                            "the refusal of %s with %s does not name the missing reply: %s" % (case, held, r.stdout))
+        # A pick with a note saved before the follow-up mark (no `followup` key) asks nothing (decision answered-returns-waiting: a record saved
+        # before the mark keeps its old reading), so a close with a written reply closes it. The close without a reply is not pinned here.
+        legacy = answer_data()
+        for held, extra in (("no reply", {}), ("an older reply", older), ("a newer reply", newer), ("a reply re-stamped by a wait", re_stamped)):
+            with self.subTest(case="a pick with a note saved before the mark", held=held, passed="--reply"):
+                self.store(item=dict(item_data(), **extra), answer=legacy)
+                closed = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+                self.assertIsNotNone(closed, "the reply close of a pick with a note saved before the mark, with %s, has no single items write" % held)
+                self.assertEqual(closed.get("data", {}).get("status"), "closed",
+                                 "the reply close of a pick with a note saved before the mark, with %s, does not close it: %r" % (held, closed))
+                self.assertEqual(closed.get("data", {}).get("reply"), "Red, not grey.",
+                                 "the reply close of a pick with a note saved before the mark, with %s, does not write its reply: %r" % (held, closed))
+        # Decision rework-leaves-page: a decision's plain "None of these" with a note closes with a written reply. Without one
+        # it is refused, and a reply the item already holds does not stand in for it. Each held reply is one of the shapes above.
+        none_answer = answer_data(choice="none", note="Which shade?")
+        for held, extra in (("no reply", {}), ("an older reply", older), ("a newer reply", newer), ("a reply re-stamped by a wait", re_stamped)):
+            with self.subTest(case="a none pick with a note", held=held, passed="no reply"):
+                self.store(item=dict(item_data(), **extra), answer=none_answer)
+                r = self.close()
+                self.assert_refused(r, CLOSE_ID)
+                self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
+                                "the refusal of a none pick with a note, with %s, does not name the missing reply: %s" % (held, r.stdout))
+            with self.subTest(case="a none pick with a note", held=held, passed="--reply"):
+                self.store(item=dict(item_data(), **extra), answer=none_answer)
+                closed = self.write_for(self.good_payload("--reply", "Filed as step"), "items")
+                self.assertIsNotNone(closed, "the reply close of a none pick with a note, with %s, has no single items write" % held)
+                self.assertEqual(closed.get("data", {}).get("status"), "closed",
+                                 "the reply close of a none pick with a note, with %s, does not close it: %r" % (held, closed))
+                self.assertEqual(closed.get("data", {}).get("reply"), "Filed as step",
+                                 "the reply close of a none pick with a note, with %s, does not write its reply: %r" % (held, closed))
+        for case, item in (
+            ("a routed item", item_data(**ROUTED_LANE, **newer)),
+            ("a waiting item", item_data(waits=WAITS, **newer)),
+        ):
+            with self.subTest(case=case, held="a newer reply", done=True):  # --done is the act told done; the reply on the item is still not --reply
+                self.store(item=item, answer=answer_data(followup=True))
+                r = self.close("--done")
+                self.assert_refused(r, CLOSE_ID)
+                self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
+                                "the --done refusal of %s does not name the missing reply: %s" % (case, r.stdout))
+        with self.subTest(case="That answers it with a newer reply and --reply passed again"):  # act close closes it, and the writer's text is the reply written
+            self.store(item=dict(item_data(), **newer), answer=answer_data(act="close"))
+            closed = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+            self.assertIsNotNone(closed, "the close with a reply passed again has no single items write")
+            self.assertEqual(closed.get("data", {}).get("reply"), "Red, not grey.", "the close with a reply passed again does not write it: %r" % closed)
+        for case, answer in (  # the green controls: these close with no reply, as they did before
+            ("a legacy note on a plain pick", answer_data(note="accepted pick")),
+            ("a park act with a note", answer_data(note="Later.", act="park")),
+            ("a close act with a note", answer_data(note="That answers it.", act="close")),  # decision answered-returns-waiting: That answers it needs no reply
+        ):
+            with self.subTest(case=case):
+                self.store(answer=answer)
+                closed = self.write_for(self.good_payload(), "items")
+                self.assertIsNotNone(closed, "the close of %s has no single items write" % case)
+                self.assertEqual(closed.get("data", {}).get("status"), "closed", "the close of %s does not close the item: %r" % (case, closed))
+
+    # A cleared box leaves no note, but a message he sent still waits for a reply. A follow-up closes only on That answers it (act close) or a park,
+    # even when a reply at or after its message is on the item: a reply never closes a follow-up (decision answered-returns-waiting).
+    # The acts close and park close with no reply, and --reply-batch answers the message and keeps the item open (SKILL.md, "Route and close").
+    def test_a_follow_up_closes_only_on_that_answers_it_or_a_park_even_when_a_reply_covers_its_message(self):
+        message = [{"text": "Blue too?", "at": CLOSE_AT}]
+        for case, held in (("no reply on the item", item_data()),
+                           ("a reply older than the message", item_data(reply="Blue is not ready.", replied=CLOSE_EARLIER)),
+                           ("a reply one second before the message", item_data(reply="Blue is not ready.", replied=CLOSE_ONE_SECOND_BEFORE)),
+                           ("a reply at the message's own time", item_data(reply="Blue is not ready.", replied=CLOSE_AT)),
+                           ("a reply newer than the message", item_data(reply="Blue is not ready.", replied=REPLY_AFTER)),
+                           ("a reply with no time", item_data(reply="Blue is not ready."))):
+            for passed in ((), ("--reply", "Red, not grey.")):
+                with self.subTest(case=case, passed=passed):
+                    self.store(item=held, answer=answer_data(note="", followup=True, messages=message))
+                    r = self.close(*passed)
+                    self.assert_refused(r, CLOSE_ID)
+                    self.assertTrue(any("owner message" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
+                                    "the refusal of %s with %s does not name the owner message: %s" % (case, passed, r.stdout))
+        for act in ("close", "park"):
+            with self.subTest(case="act %s with an uncovered message closes it" % act):
+                self.store(item=item_data(), answer=answer_data(note="", followup=True, messages=message, act=act))
+                closed = self.write_for(self.good_payload(), "items")
+                self.assertIsNotNone(closed, "the %s act of an uncovered message has no single items write" % act)
+                self.assertEqual(closed.get("data", {}).get("status"), "closed",
+                                 "the %s act with an uncovered message does not close the item: %r" % (act, closed))
+        with self.subTest(case="the reply batch answers an uncovered message and keeps the item open"):
+            self.store(item=item_data(), answer=answer_data(note="", followup=True, messages=message))
+            item = self.write_for(self.good_payload("--reply", "Blue is ready soon.", mode="--reply-batch"), "items")
+            self.assertIsNotNone(item, "the reply batch of an uncovered message has no single items write")
+            self.assertNotEqual(item.get("data", {}).get("status"), "closed", "the reply batch closes the item: %r" % item)
+        with self.subTest(case="a none pick with a note and an uncovered message is refused, with or without --reply"):  # the none close covers no message
+            self.store(item=item_data(), answer=answer_data(choice="none", note="Which shade?", messages=message))
+            for passed in ((), ("--reply", "Filed as step")):
+                self.assert_refused(self.close(*passed), CLOSE_ID)
 
     def test_a_close_of_a_question_none_answer_with_an_empty_reply_is_refused(self):
         self.store(answer=answer_data(choice="none", note="Which shade?"))
@@ -3905,8 +4128,10 @@ class CloseBatch(FolderCase):
         self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
                         "the refusal does not name the empty reply: " + r.stdout)
 
-    def test_a_close_of_a_question_none_answer_with_a_reply_writes_the_reply_and_its_time(self):
-        self.store(answer=answer_data(choice="none", note="Which shade?"))
+    # Owner, 22:05 CST Dec 13 ("keep that press"): That answers it (act close) closes a none pick with a note, and the reply passed with it is
+    # written with its time. The refusal of the same close without That answers it is in the refusal loop above.
+    def test_a_close_of_a_none_answer_with_a_note_that_answers_it_writes_the_reply_and_its_time(self):
+        self.store(answer=answer_data(choice="none", note="Which shade?", act="close"))
         writes = self.good_payload("--reply", "Red, not grey.")
         item = self.write_for(writes, "items")
         self.assertIsNotNone(item, "the close batch has no single items write")
@@ -3914,6 +4139,20 @@ class CloseBatch(FolderCase):
                                             "reply": "Red, not grey.", "replied": CLOSE_NOW},
                          "the item update does not carry the reply and its time in the same write: %r" % item)
         self.assertEqual(len(writes), 3, "the reply close does not hold the receipt, the item close and the answer delete together: %r" % writes)
+
+    # An item a chat answer already closed is never refused for its answer's note: the close only writes the receipt and deletes the answer
+    # (SKILL.md, "Route and close", step 2). The refusals above are for an open item.
+    def test_a_closed_item_is_never_refused_for_its_answers_note(self):
+        self.store(item=item_data(status="closed"), answer=answer_data(choice="a", note="Why red?", followup=True))
+        writes = self.good_payload()
+        receipt = self.write_for(writes, "receipts")
+        self.assertIsNotNone(receipt, "the close of a closed item has no single receipts write: %r" % writes)
+        self.assertEqual((receipt.get("op"), receipt.get("doc_id"), receipt.get("data")), ("set", CLOSE_ID, {"read": CLOSE_NOW, "filed": CLOSE_NOW}),
+                         "the receipt of a closed item with a note is not a set of read and filed to the given time: %r" % receipt)
+        answer = self.write_for(writes, "answers")
+        self.assertIsNotNone(answer, "the close of a closed item has no single answers write: %r" % writes)
+        self.assertEqual((answer.get("op"), answer.get("doc_id")), ("delete", CLOSE_ID),
+                         "the close of a closed item with a note does not delete its answer: %r" % answer)
 
     def test_a_close_batch_refuses_an_item_on_a_lane_or_with_waits_until_the_act_is_told_done(self):
         with self.subTest(case="plain lane"):  # a plain pick on a lane is not routed, so it closes without a done report
@@ -3991,7 +4230,7 @@ class CloseBatch(FolderCase):
 
     def test_a_close_with_no_version_known_says_unpinned_on_stderr_and_pinned_false_in_the_payload(self):
         self.write_doc("item.json", item_data(), None)
-        self.write_doc("answer.json", answer_data(), None)
+        self.write_doc("answer.json", dropped(answer_data(), "note"), None)  # a plain pick with no note: these cases test the version pins
         r = self.close()
         self.assertEqual(r.returncode, 0, "the unpinned close exited %d, want 0: %s" % (r.returncode, r.stdout + r.stderr))
         self.assertTrue(r.stderr.startswith("unpinned:"), "the close with no version known does not start its stderr with unpinned: %r" % r.stderr)
@@ -4003,7 +4242,7 @@ class CloseBatch(FolderCase):
 
     def test_the_version_flags_pin_each_write_to_the_version_given(self):
         self.write_doc("item.json", item_data(), None)
-        self.write_doc("answer.json", answer_data(), None)
+        self.write_doc("answer.json", dropped(answer_data(), "note"), None)  # a plain pick with no note: these cases test the version pins
         self.write_doc("receipt.json", {"read": CLOSE_AT}, None)
         r = self.close("--receipt", os.path.join(self.folder, "receipt.json"),
                        "--item-version", "9", "--answer-version", "8", "--receipt-version", "6")
@@ -4088,9 +4327,19 @@ class CloseBatch(FolderCase):
         collections = sorted(str(w.get("collection")) for w in self.reply_payload() if isinstance(w, dict))
         self.assertEqual(collections, ["answers", "items", "receipts"],
                          "the reply batch does not hold one receipts, one items and one answers write: %r" % (collections,))
+        # A reply to a kept pick (a follow-up) keeps its record: the page draws that pick until That answers it, so the batch deletes no answer.
+        self.store(answer=answer_data(followup=True))
+        collections = sorted(str(w.get("collection")) for w in self.reply_payload() if isinstance(w, dict))
+        self.assertEqual(collections, ["items", "receipts"],
+                         "a reply to a kept pick deletes its answer, or writes another collection: %r" % (collections,))
+        # A reply to a follow-up on a lane item needs no --done: the reply leaves the item open, so no done report is owed.
+        self.store(item=item_data(**ROUTED_LANE), answer=answer_data(followup=True, note="Blue too?"))
+        collections = sorted(str(w.get("collection")) for w in self.reply_payload() if isinstance(w, dict))
+        self.assertEqual(collections, ["items", "receipts"],
+                         "a reply to a follow-up on a lane item is refused without --done, or deletes its answer: %r" % (collections,))
 
     def test_a_reply_batch_leaves_the_item_open_with_the_answer_in_lastanswer_and_the_reply_and_its_time(self):
-        self.store()
+        self.store(answer=answer_data())  # a plain pick with a note: its lastAnswer keeps the note
         item = self.write_for(self.reply_payload(), "items")
         self.assertIsNotNone(item, "the reply batch has no single items write")
         self.assertEqual((item.get("op"), item.get("doc_id")), ("update", CLOSE_ID), "the items write is not an update of the item: %r" % item)
@@ -4108,6 +4357,13 @@ class CloseBatch(FolderCase):
         self.assertIsNotNone(receipt, "the reply batch has no single receipts write")
         self.assertEqual(receipt.get("data"), {"read": CLOSE_NOW, "delivered": earlier},
                          "the reply receipt drops the deliveries it already holds: %r" % receipt)
+        # A reply to a kept pick keeps the filing its receipt holds: the page still shows the pick acted on, so `filed` is not set to now.
+        self.store(answer=answer_data(followup=True))
+        self.write_doc("receipt.json", {"read": CLOSE_EARLIER, "filed": CLOSE_EARLIER}, 3)
+        receipt = self.write_for(self.reply_payload("--receipt", os.path.join(self.folder, "receipt.json")), "receipts")
+        self.assertIsNotNone(receipt, "the reply batch to a kept pick has no single receipts write")
+        self.assertEqual(receipt.get("data"), {"read": CLOSE_NOW, "filed": CLOSE_EARLIER},
+                         "a reply to a kept pick did not keep its filed time: %r" % receipt)
 
     def test_a_reply_batch_keeps_the_round_it_overwrites_in_earlier(self):
         first = {"answer": {"choice": "c", "note": "", "at": "2026-11-12T09:00:00Z"}, "reply": "Green is not ready.", "replied": "2026-11-12T10:00:00Z"}
@@ -4180,11 +4436,23 @@ class CloseBatch(FolderCase):
         )
         item, thread = item_data(), []
         for step, (mode, note, at, text, now) in enumerate(runs, 1):
-            self.store(item=item, answer=answer_data(choice="b", note=note, at=at))
+            # A close of a note is That answers it (act close), the owner's 22:05 CST Dec 13 ruling; a reply batch keeps the answer as it is.
+            self.store(item=item, answer=answer_data(choice="b", note=note, at=at, **({"act": "close"} if mode == "--close-batch" else {})))
             item = apply_writes(item, self.good_payload("--reply", text, mode=mode, now=now))
             thread += ["answer " + note, "reply " + text]
             self.assertEqual(thread_of(item), thread,
                              "after run %d the thread does not read each answer then its reply, in order, with every earlier reply kept: %r" % (step, item))
+        # A follow-up keeps its answer's time, so two reply batches to it hold the same `at`. The second reply must not overwrite the first: the thread
+        # keeps the reply to the first message, then the reply to the one after it (owner, Dec 13 CST, the kept-pick design).
+        with self.subTest(case="two reply batches to one follow-up keep the first reply in the thread"):
+            answer = answer_data(choice="b", note="Blue first", at=clock("12:00"), followup=True, messages=[{"text": "Blue first", "at": clock("12:00")}])
+            self.store(item=item_data(), answer=answer)
+            item = apply_writes(item_data(), self.good_payload("--reply", "Blue is not ready.", mode="--reply-batch", now=clock("12:30")))
+            answer = dict(answer, messages=answer["messages"] + [{"text": "Blue too?", "at": clock("12:40")}])
+            self.store(item=item, answer=answer)
+            item = apply_writes(item, self.good_payload("--reply", "Blue is ready soon.", mode="--reply-batch", now=clock("12:50")))
+            self.assertEqual(reply_texts(item), ["Blue is not ready.", "Blue is ready soon."],
+                             "the second reply to one follow-up does not keep the first reply in the thread: %r" % (item,))
 
     # A reply in the thread leaves it in no run of either batch, unless a reply newer than the new answer is the one a --reply replaces. The shapes
     # are an older or a newer reply, with or without --reply; the scenarios must reach all four, or the invariant has not been tested on each.
@@ -4220,7 +4488,8 @@ class CloseBatch(FolderCase):
                     held = before["reply"] if isinstance(before.get("reply"), str) and before["reply"].strip() else None
                     found = None if held is None else (before.get("replied") is None or before["replied"] > answered)  # the strict test of reply_newer_than
                     self.assertEqual(found, newer, "run %d finds its thread's reply newer than the answer as %r, not as the scenario names: %r" % (step, found, before))
-                    self.store(item=before, answer=answer_data(choice="b", note="Pick %d" % step, at=answered))
+                    answer = answer_data(choice="b", note="Pick %d" % step, at=answered, **({"act": "close"} if mode == "--close-batch" and with_reply else {}))  # the owner's 22:05 CST Dec 13 ruling: a close of a note is That answers it
+                    self.store(item=before, answer=answer if with_reply else dropped(answer, "note"))  # a close with no reply takes a plain pick with no note
                     writes = self.good_payload(*(["--reply", "Reply %d." % step] if with_reply else []), mode=mode, now=clock(now))
                     after = apply_writes(before, writes)
                     replaced = {held} if held is not None and found and with_reply else set()
@@ -4862,7 +5131,8 @@ class SessionLine(unittest.TestCase):
     differs from main's blob, and nothing when it is equal. With no local stamp either, neither stamp exists, and the line names
     the page and says its freshness is unknown, with no page-built stamp (decision page-stale-publish: an unread state is named,
     never silent). A repo with no waiting page prints nothing. Every run exits 0 and prints no traceback. Each silence case
-    asserts that before it asserts the silence."""
+    asserts that before it asserts the silence. The turn-start cases run the hook (hooks/local_time.py) as a staged install
+    against this same fixture: see staged()."""
 
     run_script = Stale.run_script  # the one script-run helper of this file: it reads no instance state
     RECORD = "roadmap/data/meta/page-built.json"
@@ -4893,6 +5163,28 @@ class SessionLine(unittest.TestCase):
             write_text(os.path.join(root, ".claude", "layout-extras.json"),
                        json.dumps({"kinds": {}, "waiting-page": URL % "sspage"}))
         return root
+
+    def record_root(self, name="record", origin_head=False):
+        """A record-branch checkout: origin/main holds the extras file that names the page, and the checkout's own files do not,
+        so the turn reads the page from the default branch. `origin_head` also sets origin/HEAD to origin/main."""
+        root = self.root(name, extras=False)
+        extras = os.path.join(root, *layout.layout()["extras"].split("/"))
+        write_text(extras, json.dumps({"kinds": {}, "waiting-page": URL % "sspage"}))
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "main")
+        git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        if origin_head:
+            git(root, "update-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        os.remove(extras)
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "record")
+        return root
+
+    def move_default_branch(self, root):
+        """origin/main of `root` moves to a new commit with the same tree, as a merge that adds no file does."""
+        tree = git(root, "rev-parse", "refs/remotes/origin/main^{tree}").stdout.strip()
+        moved = git(root, "commit-tree", tree, "-p", "refs/remotes/origin/main", "-m", "moved").stdout.strip()
+        git(root, "update-ref", "refs/remotes/origin/main", moved)
 
     def roadmap(self, root, record):
         """origin/roadmap of `root` is a commit that holds the record file with the text `record`, or no record file when None."""
@@ -5042,6 +5334,320 @@ class SessionLine(unittest.TestCase):
         r = self.session_run(root)
         self.assert_clean(r)
         self.assertEqual(r.stdout, "", "a repo with no waiting page and no stamp printed a line:\n" + r.stdout)
+
+    # The turn-start hook (hooks/local_time.py, UserPromptSubmit) prints the behind line once per page version per session.
+    # Each case runs the hook as a staged install (staged) against this class's fixture: the clone, the repo and the stamps.
+    TURN_NOW = "2026-12-13T13:17:00-06:00"  # the hook's clock (LOCAL_TIME_NOW), so no case reads the real time (P5)
+    READ_VERBS = ("cat-file", "show", "rev-parse", "for-each-ref", "config", "log", "rev-list", "symbolic-ref")
+    NETWORK_VERBS = ("fetch", "ls-remote", "pull", "clone", "push", "remote")
+    TURN_GIT_BOUND = 2  # git starts one turn may make: the measured count (hooks/local_time.py docstring, decision page-stale-publish)
+    TURN_GIT_BOUND_NO_EXTRAS = 3  # a checkout with no extras file and origin/HEAD set (the same docstring)
+    TURN_GIT_BOUND_NO_EXTRAS_NO_HEAD = 4  # a checkout with no extras file and no origin/HEAD (the same docstring)
+
+    def staged(self):
+        """The hook's staged install, built once per case: a fake ~/.claude with this repo's hooks and lint folders linked
+        (link_repo_dirs), the skill's script and splice copied in as the installer copies them, and a pointer to the fixture
+        clone. The copied script starts with one line that writes self.probe, so a case sees the page tool being imported.
+        Returns (home, claude)."""
+        if getattr(self, "staged_home", None) is None:
+            home = os.path.join(self.tmp.name, "home")
+            claude = os.path.join(home, ".claude")
+            installed = os.path.join(claude, "skills", "waiting-page")
+            os.makedirs(installed)
+            self.probe = os.path.join(self.tmp.name, "page-tool-imported")
+            with open(CMD, encoding="utf-8") as f:
+                script = f.read()
+            write_text(os.path.join(installed, "stale_pages.py"), "open(%r, 'a').close()\n" % self.probe + script)
+            shutil.copy2(SPLICE, os.path.join(installed, "splice.py"))
+            link_repo_dirs(claude)
+            write_text(os.path.join(claude, "CLAUDE.md"), "@%s/CLAUDE.md\n" % self.main)
+            self.staged_home = (home, claude)
+        return self.staged_home
+
+    def git_shim(self):
+        """A `git` on PATH that appends its arguments to a log, then runs the real git. Returns (log path, PATH value)."""
+        if os.name == "nt":
+            self.skipTest("a sh shim does not run on Windows")
+        real = shutil.which("git")
+        bin_dir = os.path.join(self.tmp.name, "shim")
+        os.makedirs(bin_dir)
+        log = write_text(os.path.join(self.tmp.name, "git-calls.log"), "")
+        shim = os.path.join(bin_dir, "git")
+        write_text(shim, '#!/bin/sh\necho "$*" >> "%s"\nexec "%s" "$@"\n' % (log, real))
+        os.chmod(shim, 0o755)
+        return log, bin_dir + os.pathsep + os.environ.get("PATH", "")
+
+    def git_calls(self, log):
+        with open(log, encoding="utf-8") as f:
+            return [ln.strip() for ln in f if ln.strip()]
+
+    def turn(self, root, session, path=None):
+        """One UserPromptSubmit run of the staged hook for `session`, with `root` as the payload's cwd. `path` replaces PATH
+        (the git shim). Returns the completed process."""
+        home, claude = self.staged()
+        body = {"hook_event_name": "UserPromptSubmit", "session_id": session, "prompt": "hello", "cwd": root}
+        env = dict(os.environ, HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=claude, LOCAL_TIME_NOW=self.TURN_NOW,
+                   PYTHONDONTWRITEBYTECODE="1")
+        for name in ("MAILBOX_REPO", "MAILBOX_CACHE"):  # the live mailbox is not this case's
+            env.pop(name, None)
+        env.pop(layout.ACCOUNT_ENV, None)  # the caller's account picks the waiting page; each case names its own
+        if path is not None:
+            env["PATH"] = path
+        return subprocess.run([sys.executable, os.path.join(claude, "hooks", "local_time.py")], input=json.dumps(body),
+                              capture_output=True, text=True, env=env, cwd=home, timeout=60)
+
+    def assert_turn_ran(self, proc):
+        """The turn ran: exit 0, the time line first, and no `local_time:` failure line on stderr. Each case asserts this before its claim."""
+        self.assertEqual(proc.returncode, 0, "the turn exited %d: %s" % (proc.returncode, proc.stderr))
+        self.assertTrue(proc.stdout.startswith("Local time: "), "the turn printed no time line first:\n" + proc.stdout)
+        self.assertNotIn("local_time:", proc.stderr, "the hook failed open: " + proc.stderr)
+
+    def behind_lines(self, proc):
+        return [ln for ln in proc.stdout.splitlines() if self.BEHIND in ln]
+
+    def assert_one_behind_line(self, proc):
+        """The turn ran and printed one line that says the page is behind main's page.html. Returns that line."""
+        self.assert_turn_ran(proc)
+        lines = self.behind_lines(proc)
+        self.assertEqual(len(lines), 1, "want one behind line in the turn:\n" + proc.stdout)
+        self.assertIn(URL % "sspage", lines[0], "the line does not name the repo's page: " + lines[0])
+        return lines[0]
+
+    def new_main_version(self, text):
+        """Commit `text` as main's page.html and move origin/main to it, as a merged page change does."""
+        write_text(os.path.join(self.main, "skills", "waiting-page", "page.html"), text)
+        git(self.main, "add", "-A")
+        git(self.main, "commit", "-q", "-m", "page")
+        git(self.main, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def files_under(self, folder):
+        """The relative paths of every file under `folder`."""
+        names = set()
+        for dirpath, _dirs, files in os.walk(folder):
+            for name in files:
+                names.add(os.path.relpath(os.path.join(dirpath, name), folder))
+        return names
+
+    def test_3_turn_start_prints_the_behind_line_and_says_republish_first(self):  # new: none covers the turn-start page-behind line
+        root = self.root()
+        self.roadmap(root, self.record(self.other_blob))
+        line = self.assert_one_behind_line(self.turn(root, "turn-a"))
+        self.assertTrue("republish" in line.lower() and "first" in line.lower(),
+                        "the behind line does not tell the writer to republish its page first: " + line)
+
+    def test_3_turn_start_prints_the_behind_line_once_per_session_per_version(self):  # new: none covers the turn-start page-behind line
+        root = self.root()
+        self.roadmap(root, self.record(self.other_blob))
+        self.assert_one_behind_line(self.turn(root, "turn-a"))  # scope: the first turn printed the line
+        second = self.turn(root, "turn-a")
+        self.assert_turn_ran(second)
+        self.assertEqual(self.behind_lines(second), [], "the same session got the behind line again for the same version:\n" + second.stdout)
+
+    def test_3_turn_start_prints_the_behind_line_again_for_a_new_main_version(self):  # new: none covers the turn-start page-behind line
+        root = self.root()
+        self.roadmap(root, self.record(self.other_blob))
+        self.assert_one_behind_line(self.turn(root, "turn-a"))
+        self.new_main_version("<!doctype html>\n<title>Queue, newer</title>\n")
+        self.assert_one_behind_line(self.turn(root, "turn-a"))
+
+    def test_3_turn_start_prints_the_behind_line_for_each_session(self):  # new: none covers the turn-start page-behind line
+        root = self.root()
+        self.roadmap(root, self.record(self.other_blob))
+        self.assert_one_behind_line(self.turn(root, "turn-a"))
+        self.assert_one_behind_line(self.turn(root, "turn-b"))  # one session's mark never hides the line from another
+
+    def test_3_turn_start_prints_nothing_for_a_current_page(self):  # new: none covers the turn-start page-behind line
+        root = self.root()
+        self.roadmap(root, self.record(self.main_blob))  # equals main's blob: current
+        quiet = self.turn(root, "turn-a")
+        self.assert_turn_ran(quiet)
+        self.assertEqual(self.behind_lines(quiet), [], "a current page printed the behind line, or the hook read another main:\n" + quiet.stdout)
+        behind = self.root("behind")
+        self.roadmap(behind, self.record(self.other_blob))
+        self.assert_one_behind_line(self.turn(behind, "turn-b"))  # control: the same install prints a page that is behind
+
+    def test_3_a_repo_with_no_page_costs_no_page_tool_import_and_no_git(self):  # new: none covers the turn-start page-behind line
+        root = self.root("nopage", extras=False)
+        log, path = self.git_shim()
+        quiet = self.turn(root, "turn-a", path=path)
+        self.assert_turn_ran(quiet)
+        self.assertEqual(self.behind_lines(quiet), [], "a repo with no waiting page printed a behind line:\n" + quiet.stdout)
+        self.assertFalse(os.path.exists(self.probe), "a repo with no waiting page imported the page tool; the gate is one file check")
+        self.assertEqual(self.git_calls(log), [], "a repo with no waiting page started git")
+        behind = self.root("behind")
+        self.roadmap(behind, self.record(self.other_blob))
+        self.assert_one_behind_line(self.turn(behind, "turn-b", path=path))  # control: a page's repo in the same install prints the line
+
+    def test_3_a_turn_with_no_change_to_a_ref_or_record_starts_no_git(self):
+        log, path = self.git_shim()
+        for kind, root in (("checkout", self.root()), ("record", self.record_root())):
+            with self.subTest(kind=kind):
+                self.roadmap(root, self.record(self.other_blob))
+                write_text(log, "")
+                self.assert_one_behind_line(self.turn(root, "turn-" + kind, path=path))
+                self.assertTrue(self.git_calls(log), "the first turn read no git, so it could not read main's page")  # scope
+                write_text(log, "")
+                second = self.turn(root, "turn-" + kind, path=path)
+                self.assert_turn_ran(second)
+                self.assertEqual(self.git_calls(log), [], "a turn with no change to a ref or record started git")
+
+    def test_3_a_moved_origin_main_ref_starts_git_again(self):
+        log, path = self.git_shim()
+        for kind in ("checkout", "record"):
+            with self.subTest(kind=kind):
+                root = self.root() if kind == "checkout" else self.record_root()
+                self.roadmap(root, self.record(self.other_blob))
+                write_text(log, "")
+                self.assert_one_behind_line(self.turn(root, "turn-" + kind, path=path))
+                write_text(log, "")
+                if kind == "checkout":
+                    self.new_main_version("<!doctype html>\n<title>Queue, newer</title>\n")
+                else:
+                    self.move_default_branch(root)
+                second = self.turn(root, "turn-" + kind, path=path)
+                self.assert_turn_ran(second)
+                self.assertTrue(self.git_calls(log), "a moved %s origin/main ref started no git, so the turn could not see the new version" % kind)
+
+    def test_3_the_line_writes_only_the_session_mark_beyond_a_quiet_turn(self):  # new: none covers the turn-start page-behind line
+        quiet = self.root("quiet")
+        self.roadmap(quiet, self.record(self.main_blob))
+        behind = self.root("behind")
+        self.roadmap(behind, self.record(self.other_blob))
+        self.staged()
+        probe = os.path.relpath(self.probe, self.tmp.name)
+
+        def files():
+            return self.files_under(self.tmp.name) - {probe}  # the probe marks an import, so it is not a file a turn writes
+
+        before = files()
+        self.assert_turn_ran(self.turn(quiet, "quiet-session"))
+        quiet_added = {n.replace("quiet-session", "<session>") for n in files() - before}
+        before = files()
+        self.assert_one_behind_line(self.turn(behind, "line-session"))
+        line_added = {n.replace("line-session", "<session>") for n in files() - before}
+        self.assertEqual(len(line_added), len(quiet_added) + 1,
+                         "the line turn wrote %r, a quiet turn wrote %r: want a quiet turn's files and one mark"
+                         % (sorted(line_added), sorted(quiet_added)))
+        self.assertLessEqual(quiet_added, line_added, "the line turn lost a file that a quiet turn writes")
+
+    def test_3_the_turn_reads_git_only_locally_and_within_the_bound(self):  # new: none covers the turn-start page-behind line
+        log, path = self.git_shim()
+        kinds = (("own-extras", self.root(), self.TURN_GIT_BOUND),
+                 ("no-extras-with-head", self.record_root("head", origin_head=True), self.TURN_GIT_BOUND_NO_EXTRAS),
+                 ("no-extras-no-head", self.record_root("record"), self.TURN_GIT_BOUND_NO_EXTRAS_NO_HEAD))
+        for turn, (kind, root, bound) in enumerate(kinds):
+            with self.subTest(kind=kind):
+                self.roadmap(root, self.record(self.other_blob))
+                write_text(log, "")
+                proc = self.turn(root, "turn-%d" % turn, path=path)  # a session's mark keeps the version it printed: one session per kind
+                self.assert_one_behind_line(proc)
+                calls = self.git_calls(log)
+                self.assertTrue(calls, "the line came with no git read")
+                self.assertLessEqual(len(calls), bound, "a %s turn made %d git starts, the bound is %d: %r" % (kind, len(calls), bound, calls))
+                for call in calls:
+                    words = call.split()
+                    if words[:1] == ["-C"]:
+                        words = words[2:]
+                    self.assertIn(words[0], self.READ_VERBS, "a git start that is not a local read: " + call)
+                    self.assertEqual(set(words) & set(self.NETWORK_VERBS), set(), "a git start that reaches the network: " + call)
+
+    def test_3_control_a_behind_page_keeps_exit_zero_and_the_time_line(self):  # green control: passes on the old code
+        root = self.root()
+        self.roadmap(root, self.record(self.other_blob))
+        self.assert_turn_ran(self.turn(root, "turn-a"))
+
+    def test_3_a_repo_whose_default_branch_holds_no_page_starts_no_git_on_a_quiet_turn(self):
+        root = self.root("nopage-main", extras=False)
+        git(root, "commit", "-q", "--allow-empty", "-m", "main")
+        git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        log, path = self.git_shim()
+        first = self.turn(root, "turn-a", path=path)
+        self.assert_turn_ran(first)
+        self.assertEqual(self.behind_lines(first), [], "a repo whose default branch holds no page printed a behind line:\n" + first.stdout)
+        write_text(log, "")
+        quiet = self.turn(root, "turn-a", path=path)
+        self.assert_turn_ran(quiet)
+        self.assertEqual(self.git_calls(log), [], "a quiet turn in a repo whose default branch holds no page started git")
+
+    def session_folder(self, name):
+        """The folder of the session file `name`, which a turn wrote under this case's temp folder."""
+        for dirpath, _dirs, files in os.walk(self.tmp.name):
+            if name in files:
+                return dirpath
+        self.fail("no session file %s: the turn wrote none" % name)
+
+    def test_3_a_failed_mark_write_leaves_the_next_turn_printing(self):
+        root = self.root()
+        self.roadmap(root, self.record(self.other_blob))
+        quiet = self.root("quiet")
+        self.roadmap(quiet, self.record(self.main_blob))
+        self.assert_turn_ran(self.turn(quiet, "turn-probe"))  # a current page writes the session's check file and no mark
+        mark = os.path.join(self.session_folder("turn-probe.pagecheck"), "turn-a.pageshown")
+        os.mkdir(mark)  # a folder stands where the mark file goes, so the mark cannot be written
+        failed = self.turn(root, "turn-a")
+        self.assert_one_behind_line(failed)  # a failed mark still prints the line: only the mark and the check file go unwritten
+        os.rmdir(mark)
+        retry = self.turn(root, "turn-a")
+        self.assert_one_behind_line(retry)
+
+    def test_3_the_turn_reads_the_extras_file_at_the_path_the_layout_names(self):
+        root = self.root("at-layout", extras=False)
+        write_text(os.path.join(root, *layout.layout()["extras"].split("/")),
+                   json.dumps({"kinds": {}, "waiting-page": URL % "sspage"}))
+        self.roadmap(root, self.record(self.other_blob))
+        self.assert_one_behind_line(self.turn(root, "turn-a"))
+
+
+class LintlessInstall(FolderCase):
+    """The step folder modes, run from a skill copy with no lint/ beside it or in the fake home, so `import ruled_store` fails.
+    Each mode must answer with an unknown line that names the step folder reader, and exit 2, not raise. The copy is the script
+    and the skill's modules (see install). Cost: one script run per mode, in this case's folder."""
+
+    def install(self):
+        """The skill copy in a fake home, with no lint/ beside it: the script, splice.py and the skill's own export_page.py and page_check.py,
+        which --items reads through. Returns (home, script)."""
+        home = os.path.join(self.tmp.name, "home")
+        skill = os.path.join(home, ".claude", "skills", "waiting-page")
+        os.makedirs(skill)
+        script = os.path.join(skill, "stale_pages.py")
+        shutil.copy2(CMD, script)
+        shutil.copy2(SPLICE, os.path.join(skill, "splice.py"))
+        for name in ("export_page.py", "page_check.py"):
+            shutil.copy2(os.path.join(HERE, name), os.path.join(skill, name))
+        return home, script
+
+    def test_the_parked_and_unread_modes_name_the_missing_reader_as_unknown_and_exit_2(self):
+        home, script = self.install()
+        steps = os.path.join(self.tmp.name, "steps")
+        os.mkdir(steps)
+        write_text(os.path.join(steps, "windows-live-checks.json"), json.dumps({"status": "open"}))
+        self.write_store({"meta": {"writer": "triage", "parked": [PARKED_GONE]}, "items": [], "answers": []})
+        unread = os.path.join(self.tmp.name, "unread")
+        os.mkdir(unread)
+        for name, value in (("meta", {"writer": "triage"}), ("items", []), ("answers", []), ("receipts", [])):
+            write_text(os.path.join(unread, name + ".json"), json.dumps(value))
+        runs = (("--parked", self.folder, "--now", NOW), ("--unread", unread))
+        for argv in runs:
+            with self.subTest(mode=argv[0]):
+                r = Stale.run_script(self, *argv, script=script, home=home, extra_env={FOUND_ENV: steps})
+                self.assertEqual(r.returncode, 2, "%s with no lint/ exited %d, not 2: %s" % (argv[0], r.returncode, r.stderr))
+                unknown = [line for line in r.stdout.splitlines() if line.startswith("unknown:")]
+                self.assertTrue(any("step folder reader" in line and "could not be loaded" in line for line in unknown),
+                                "%s with no lint/ printed no unknown line for the step folder reader: %r" % (argv[0], r.stdout))
+
+    def test_the_page_items_run_with_the_step_folder_unset_prints_what_the_full_install_prints(self):
+        # ROADMAP_STEPS_FOLDER unset: --items reads no step folder, so the copy with no lint/ must print what the full install prints,
+        # and no found-false line. A single page that loads the step folder reader even when the variable is unset fails here.
+        home, script = self.install()
+        current = write_text(os.path.join(self.tmp.name, "current.html"), NULLED_PAGE)
+        items = write_text(os.path.join(self.tmp.name, "items.json"), json.dumps([home_item(1, "done-home", "step sync-step")]))
+        argv = ("--page", current, "--main", TEMPLATE, "--items", items)
+        full = Stale.run_script(self, *argv)
+        self.assertTrue(full.stdout.startswith("current:"), "the full install's first line is not the page verdict current, so it is no oracle: " + full.stdout + full.stderr)
+        lintless = Stale.run_script(self, *argv, script=script, home=home)
+        self.assertNotIn("found-false:", lintless.stdout, "a copy with no lint/ and the step folder unset printed a found-false line: " + lintless.stdout)
+        self.assertEqual((lintless.returncode, lintless.stdout), (full.returncode, full.stdout),
+                         "a copy with no lint/ and the step folder unset printed other than the full install: " + lintless.stdout + lintless.stderr)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,1 @@
+- freeze-carve-out-no-ruling-time: PR 4834 (batch-outside-queue-window lane) changes the carve-out line of decision `batch-freeze-lane-set` (batch freeze) to read "until they lock". That line gives no time for the lock ruling. The ruling, owner, 2026-12-13 21:44 CST, is cited only in decision `session-tiers` (session roles). Decision `batch-freeze-lane-set`. Seen: 2026-12-14 x1

@@ -1,0 +1,1 @@
+- stale-job-name-in-scope-comment: a comment in .github/scripts/ci-scope.sh (line 122) says the sim-test fixture suite runs in job checks-rest. checks.yml (line 1695) now runs that step in job checks-rest-2. A reason string in .github/scripts/touched-tests.py (line 193) says the same. Text only; no run changes. Seen: 2026-12-14 x1

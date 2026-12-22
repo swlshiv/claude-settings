@@ -1,0 +1,1 @@
+- claim-bracket-unread-by-reader: No case reads a claim with a bracket through the guard's reader (#4740 review). Seen: 2026-12-12 x1

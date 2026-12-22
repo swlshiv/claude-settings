@@ -1,18 +1,24 @@
 """Read a GitHub workflow's jobs and steps by line, stdlib only: no YAML library on a fresh runner or Mac.
 
 The one home of the step parser. lint/test_windows_split.py reads the Windows split with it, and
-bin/ci-job runs a job's steps locally with it. It reads the layout checks.yml keeps: jobs at 2 spaces,
+bin/ci-job runs a job's steps locally with it. It is also the one home of the reader of an `if:` and of
+the step-to-flag derivation: .github/scripts/ci-scope.sh runs it as a command (main) for the flags a
+picked suite needs to run. It reads the layout checks.yml keeps: jobs at 2 spaces,
 `      - ` steps, step keys at 8 spaces, `env:` keys and `run: |` bodies at 10.
 """
+import ast
+import collections
 import os
 import re
 import sys
+from itertools import combinations
 
-# The Linux jobs that hold the suites of the one old `checks` job, split for wall time: the lint family (`checks`, `checks-2` and
-# `checks-3`, named by merge.lintJobs in .github/stamp.json), the hooks/ suites (checks-hooks), the other suites (checks-rest), the
-# merge and install suites (checks-merge-install), the install.sh checkout-detection suite (checks-install-checkout, in 3 shard jobs) and the merge tool git-half suite (checks-merge-git).
+# The Linux jobs that hold the suites of the one old `checks` job, split for wall time: the lint family (`checks`, `checks-2`, `checks-3`
+# and `checks-4`, named by merge.lintJobs in .github/stamp.json), the hooks/ suites (checks-hooks and checks-hooks-2), the other suites (checks-rest and checks-rest-2), the
+# merge and install suites (checks-merge-install), the install.sh checkout-detection suite (checks-install-checkout, in 3 shard jobs), the merge tool git-half suite (checks-merge-git, in 2 shard jobs)
+# and the guard progress beat suite (checks-guard-progress).
 # lint/test_windows_split.py checks that each suite runs in one of them.
-CHECKS_SUITE_JOBS = ("checks", "checks-2", "checks-3", "checks-hooks", "checks-rest", "checks-merge-install", "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-merge-git", "checks-debt-retire")
+CHECKS_SUITE_JOBS = ("checks", "checks-2", "checks-3", "checks-4", "checks-hooks", "checks-hooks-2", "checks-rest", "checks-rest-2", "checks-merge-install", "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-merge-git", "checks-merge-git-2", "checks-guard-progress", "checks-debt-retire")
 
 
 def job_re(name):
@@ -21,8 +27,10 @@ def job_re(name):
 
 
 def job_block(text, name):
-    """Raw text of one job: from its `  name:` line to the next job line. None when the job is absent."""
-    m = job_re(re.escape(name)).search(text)
+    """Raw text of one job: from its `  name:` line to the next job line. None when the job is absent. Only text under `jobs:` holds jobs
+    (a top-level `defaults:` has a `  run:` line too); a text with no `jobs:` line is read whole."""
+    top = re.search(r"^jobs:", text, re.M)
+    m = job_re(re.escape(name)).search(text, top.end() if top else 0)
     return m.group(1) if m else None
 
 
@@ -53,6 +61,37 @@ def job_workflow(top, job):
 WAKE_STEP = re.compile(r"uses:\s*\$/actions/ci-done-comment\s*\n\s*with:\s*\n\s*job:")
 
 
+def job_name(text, job):
+    """The name a job's check row and job row carry: its `name:` line, quotes and an inline comment removed, else its id. A name written with an
+    expression reads as the id, since the text of its rows is not in the file."""
+    m = re.search(r"^    name:[ \t]*(.*?)[ \t]*$", job_block(text, job) or "", re.M)
+    value = drop_comment(m.group(1)).strip() if m else ""
+    if len(value) > 1 and value[0] in "'\"" and value[-1] == value[0]:
+        value = value[1:-1]
+    return job if not value or "${{" in value else value
+
+
+def job_names(text):
+    """{job id: its check name} for each job under `jobs:`. The one reader that maps an id (the stamp, the ready rows, `needs:`) to the name a check row carries."""
+    top = re.search(r"^jobs:", text, re.M)
+    ids = re.findall(r"^  ([\w-]+):[ \t]*$", text[top.end():] if top else "", re.M)
+    return {job: job_name(text, job) for job in ids}
+
+
+def folder_job_names(folder):
+    """job_names over each workflow file in `folder`, merged; an id that two files hold keeps the first file's name. {} when the folder cannot be read."""
+    found = {}
+    try:
+        for name in sorted(os.listdir(folder)):
+            if name.endswith((".yml", ".yaml")):
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    for job, label in job_names(f.read()).items():
+                        found.setdefault(job, label)
+    except (OSError, UnicodeError):
+        pass
+    return found
+
+
 def step_blocks(block):
     """Each `      - ` step of a job block, as raw text. Block scalars stay whole.
 
@@ -64,10 +103,68 @@ def step_blocks(block):
             if p.startswith("      - ") and not WAKE_STEP.search(p)]
 
 
+# A `shell:` line that runs a step under bin/hang-shell (decision hang-stop): the shell it wraps is the word before the script argument `{0}`.
+# With no word, it is the runner's own default shell, and the line is a workflow's `defaults.run.shell`. A Windows job's line starts `python`, the launcher its jobs use; every other line starts `python3`.
+# Group 1 is the `-c` snippet, which must run the wrapper (runs_the_wrapper); group 2 is the shell word.
+HANG_SHELL = re.compile(r'python3? -I -c "([^"]*)"(?: (bash|pwsh|powershell))? \{0\}')
+
+
+def names_the_wrapper(node, names):
+    """True when a parsed expression is the wrapper's path: a string that ends in bin/hang-shell, a `+` whose right side is one, or a name in `names`."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        node = node.right
+    if isinstance(node, ast.Name):
+        return node.id in names
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.endswith("bin/hang-shell")
+
+
+def runs_the_wrapper(snippet):
+    """True when a `-c` snippet hands bin/hang-shell to runpy.run_path with run_name='__main__', in a statement of its own or as the last part of an `and`.
+    With no such run_name the wrapper's main never runs. Read as Python, so a string that only mentions the path or the call is no run."""
+    try:
+        tree = ast.parse(snippet)
+    except (SyntaxError, ValueError):
+        return False
+    paths = set()
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and names_the_wrapper(node.value, paths):
+            paths.update(target.id for target in node.targets if isinstance(target, ast.Name))
+        elif isinstance(node, ast.Expr):
+            call = node.value
+            if isinstance(call, ast.BoolOp) and isinstance(call.op, ast.And):
+                call = call.values[-1]
+            if (isinstance(call, ast.Call) and ast.unparse(call.func) == "runpy.run_path" and call.args
+                    and names_the_wrapper(call.args[0], paths)
+                    and any(k.arg == "run_name" and isinstance(k.value, ast.Constant) and k.value.value == "__main__" for k in call.keywords)):
+                return True
+    return False
+
+
+def hang_shell_line(value):
+    """The match of a `shell:` value that runs bin/hang-shell, or None."""
+    m = HANG_SHELL.fullmatch(value or "")
+    return m if m and runs_the_wrapper(m.group(1)) else None
+
+
+def shell_name(value):
+    """The shell a `shell:` value names: the one a hang-shell line wraps, else the value as written. None stays None."""
+    m = hang_shell_line(value)
+    return m.group(2) if m and m.group(2) else value
+
+
+def is_hang_shell_default(value):
+    """True when a `shell:` value runs bin/hang-shell with no shell name, so each step that names none runs the runner's own default shell, as without it."""
+    m = hang_shell_line(value)
+    return bool(m) and m.group(2) is None
+
+
 def step_key(step, key):
-    """A step's own `key:` value (`        key:` or inline `      - key:`), or None. Body lines sit deeper."""
+    """A step's own `key:` value (`        key:` or inline `      - key:`), or None. Body lines sit deeper. A `shell:` value reads as
+    the shell it names (shell_name)."""
     m = re.search(rf"^(?:      - |        ){re.escape(key)}:[ \t]*(.*?)[ \t]*$", step, re.M)
-    return m.group(1) if m else None
+    if not m:
+        return None
+    return shell_name(m.group(1)) if key == "shell" else m.group(1)
 
 
 def block_scalar(style, lines, floor):
@@ -204,3 +301,254 @@ def gating_text(text):
         live = "".join(s for s in step_blocks(body) if not disabled(lambda key: step_key(s, key)))
         return job.group(0)[:job.start(1) - job.start(0)] + body[:first.start()] + live
     return job_re(r"[\w-]+").sub(keep, text)
+
+
+_IF_TOKEN = re.compile(r"==|!=|&&|\|\||\(|\)|!|,|'[^']*'|[A-Za-z_][\w.\-]*(?:\(\))?")
+_IF_FUNCTIONS = {"always()": True, "cancelled()": False, "success()": True}
+
+
+def _as_text(value):
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def _truthy(value):
+    return value if isinstance(value, bool) else _as_text(value) != ""
+
+
+class _IfParser:
+    """Recursive descent over one if: expression, without its ${{ }} wrapper. Precedence as GitHub's: ! binds first, then
+    == and !=, then &&, then ||. A name the env does not hold reads as empty, as a missing scope output does."""
+
+    def __init__(self, src, env):
+        self.toks = _IF_TOKEN.findall(src)
+        # Whitespace outside a quoted string is no token; a quoted string keeps its spaces (the suites term pads its suite with them).
+        bare = re.sub(r"'[^']*'|\s+", lambda m: m.group(0) if m.group(0).startswith("'") else "", src)
+        if bare != "".join(self.toks):
+            raise ValueError(f"an if: form this reader does not know: {src!r}")
+        self.env = env
+        self.i = 0
+
+    def peek(self):
+        return self.toks[self.i] if self.i < len(self.toks) else None
+
+    def take(self):
+        tok = self.peek()
+        if tok is None:
+            raise ValueError("an if: ends early")
+        self.i += 1
+        return tok
+
+    def parse(self):
+        value = self.disjunction()
+        if self.peek() is not None:
+            raise ValueError(f"an if: has text after its end: {self.peek()!r}")
+        return _truthy(value)
+
+    # Both operands are parsed before they combine: a short-circuit would leave the right side's tokens unread.
+    def disjunction(self):
+        value = self.conjunction()
+        while self.peek() == "||":
+            self.take()
+            right = self.conjunction()
+            value = _truthy(value) or _truthy(right)
+        return value
+
+    def conjunction(self):
+        value = self.comparison()
+        while self.peek() == "&&":
+            self.take()
+            right = self.comparison()
+            value = _truthy(value) and _truthy(right)
+        return value
+
+    def comparison(self):
+        value = self.unary()
+        if self.peek() in ("==", "!="):
+            op = self.take()
+            same = _as_text(value).lower() == _as_text(self.unary()).lower()
+            return same if op == "==" else not same
+        return value
+
+    def unary(self):
+        if self.peek() == "!":
+            self.take()
+            return not _truthy(self.unary())
+        return self.primary()
+
+    def primary(self):
+        tok = self.take()
+        if tok == "(":
+            value = self.disjunction()
+            if self.take() != ")":
+                raise ValueError("an if: has an open parenthesis")
+            return value
+        if tok.startswith("'"):
+            return tok[1:-1]
+        if tok in _IF_FUNCTIONS:
+            return _IF_FUNCTIONS[tok]
+        if tok == "contains":  # contains(haystack, needle): GitHub's case-insensitive substring test, on two values
+            if self.take() != "(":
+                raise ValueError("an if: has contains without its arguments")
+            haystack = self.primary()
+            if self.take() != ",":
+                raise ValueError("an if: has contains with one argument")
+            needle = self.primary()
+            if self.take() != ")":
+                raise ValueError("an if: has contains with more than two arguments")
+            return _as_text(needle).lower() in _as_text(haystack).lower()
+        if tok.endswith("()"):
+            raise ValueError(f"an if: calls {tok}, which this reader does not know")
+        return self.env.get(tok, "")
+
+
+def if_env(outs, event, results=None, draft=False):
+    """The names an if: reads: the event, the pull request's draft flag, each scope output of the run, and each job's result.
+    The scope job succeeded unless `results` says otherwise. A name the env does not hold reads as empty."""
+    env = {"github.event_name": event, "github.event.pull_request.draft": draft if event == "pull_request" else None}
+    env.update({f"needs.scope.outputs.{name}": value for name, value in outs.items()})
+    env.update({f"needs.{job}.result": result for job, result in {"scope": "success", **(results or {})}.items()})
+    return env
+
+
+def job_if(text, job):
+    """A job's job-level if: expression, without its ${{ }} wrapper. None when the job has no job-level if."""
+    m = re.search(r"^    if: (.*)$", job_block(text, job) or "", re.M)
+    if m is None:
+        return None
+    raw = m.group(1).strip()
+    wrapped = re.fullmatch(r"\$\{\{(.*)\}\}", raw)
+    return (wrapped.group(1) if wrapped else raw).strip()
+
+
+def job_runs(expr, outs, event, results=None, draft=False):
+    """True when the job starts on this run: it has no job-level if, or its if: is true on the run's outputs and job results."""
+    return True if expr is None else _IfParser(expr, if_env(outs, event, results, draft)).parse()
+
+
+def step_runs(raw, outs, event, draft=False):
+    """True when a step whose if: is `raw` (with its ${{ }}) runs on this run. A step with no if: runs, as success() is its default."""
+    if raw is None:
+        return True
+    wrapped = re.fullmatch(r"\$\{\{(.*)\}\}", raw.strip())
+    return _IfParser((wrapped.group(1) if wrapped else raw).strip(), if_env(outs, event, draft=draft)).parse()
+
+
+# A suite step runs a test file with python, node or bash: `python3 <path>/test_<name>.py`, `node <path>/test_<name>.mjs`,
+# `node --test <path>/<name>.test.mjs` or `bash <path>/test_<name>.sh`. A lint (check_*.py, map-check.sh), a mod runner
+# (mod-tests.sh) and a mutation script (mutate_sweep.py) are no suite, so they may run on any delta.
+SUITE_CMD = re.compile(r"\b(?:python3?|node|bash)\s+(?:--test\s+)?((?:\S*/)?(?:test_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh))\b")  # group 1: the suite's path
+
+
+def step_commands(step):
+    """The command lines of a step's run: a comment line is no command. A block scalar's body is read through run_body, so each
+    line of a multi-line run is a command. The one home of that reading."""
+    return [line.strip() for line in (run_body(step) or "").split("\n") if line.strip() and not line.lstrip().startswith("#")]
+
+
+def suite_paths(step):
+    """The repo path of each test suite a step runs (SUITE_CMD's group 1), in run order, one per command line that names one."""
+    return [m.group(1) for m in (SUITE_CMD.search(line) for line in step_commands(step)) if m]
+
+
+def starting_flags(job_expr, step_if, flags, names, event="pull_request", draft=False):
+    """-> the smallest tuple of the off flags in `names` that starts the step on an `event` run, or None when no set of them does. A
+    step that no flag starts on that event (a schedule or dispatch job) has no flag to set, so it is no miss."""
+    off = [n for n in sorted(names) if flags.get(n) == "false"]
+    for size in range(1, len(off) + 1):
+        for combo in combinations(off, size):
+            trial = dict(flags, **{n: "true" for n in combo})
+            if job_runs(job_expr, trial, event, draft=draft) and step_runs(step_if, trial, event, draft=draft):
+                return combo
+    return None
+
+
+PLATFORMS = ("ubuntu", "windows", "macos")  # a job's runs-on, the cheapest first
+SLICE_ENV = ("GUARD_TESTS", "GUARD_FAMILY", "MERGE_TESTS")  # a step with one of these in its env runs a part of its suite
+SuiteStep = collections.namedtuple("SuiteStep", "platform job_if step_if suites sliced")
+
+
+def suite_step_rows(text):
+    """-> a SuiteStep for each step of the workflow `text` that runs a suite, in file order. Raises on a text with no job, or a job
+    with such a step whose runs-on names no platform of PLATFORMS."""
+    jobs = job_names(text)
+    if not jobs:
+        raise ValueError("the workflow holds no job")
+    rows = []
+    for job in jobs:
+        block = job_block(text, job)
+        for step in step_blocks(block):
+            suites = set(suite_paths(step))
+            if suites:
+                runs_on = re.search(r"^    runs-on: ([a-z]+)", block, re.M)
+                rows.append(SuiteStep(PLATFORMS.index(runs_on.group(1) if runs_on else None), job_if(text, job), step_key(step, "if"),
+                                      suites, bool(set(step_env(step)) & set(SLICE_ENV))))
+    return rows
+
+
+def step_starts(row, outs, event):
+    """True when a SuiteStep starts, job and step, on a run that picks: a pull request picks only while it is a draft."""
+    draft = event == "pull_request"
+    return job_runs(row.job_if, outs, event, draft=draft) and step_runs(row.step_if, outs, event, draft=draft)
+
+
+def picked_outs(picks, flags, event):
+    """-> the scope outputs the `if:` lines read on a run that picks `picks` with `flags`. checks_windows_rest_2 repeats
+    checks_windows_rest, and a draft's pr_full is false."""
+    outs = dict(flags, checks_windows_rest_2=flags.get("checks_windows_rest", "false"), suites=" %s " % " ".join(sorted(picks)))
+    if event == "pull_request":
+        outs["pr_full"] = "false"
+    return outs
+
+
+def picked_flags(text, picks, flags, event):
+    """-> the off flags to set so that each suite of `picks` has a step of the workflow `text` that runs it on an `event` run. `flags`
+    maps each job and suite flag to "true" or "false". A suite that some step already runs on those flags adds none. A step on any
+    platform counts, so a suite that only Windows or macOS jobs run counts only there. A step that runs a part of a suite (SLICE_ENV)
+    does not count. A suite no step runs gets the flags of one step: a Linux step before a Windows one before a macOS one, then the
+    fewest flags, then the flags that start the fewest suite steps. Raises on a text or an if: this reader cannot read."""
+    rows = suite_step_rows(text)
+    outs = picked_outs(picks, flags, event)
+    own = {pick: [row for row in rows if pick in row.suites and not row.sliced] for pick in picks}
+    found = set()
+
+    def started(combo):
+        trial = dict(outs, **{name: "true" for name in combo})
+        return sum(step_starts(row, trial, event) and not step_starts(row, outs, event) for row in rows)
+
+    # The suites with the fewest steps go first, so a flag one of them needs can serve a suite that has a choice.
+    for pick in sorted(own, key=lambda name: (len(own[name]), name)):
+        if any(step_starts(row, outs, event) for row in own[pick]):
+            continue
+        choices = []
+        for row in own[pick]:
+            reads = set(re.findall(r"needs\.scope\.outputs\.(\w+)", f"{row.step_if or ''} {row.job_if or ''}"))
+            # Only a flag of `flags` (or checks_windows_rest_2, its copy) can be turned on. pr_full, the draft's form of the run, is no flag.
+            reads &= set(flags) | {"checks_windows_rest_2"}
+            combo = starting_flags(row.job_if, row.step_if, outs, reads, event, draft=event == "pull_request")
+            if combo is not None:
+                choices.append((row.platform, len(combo), combo))
+        if choices:
+            combo = min(choices, key=lambda choice: (choice[0], choice[1], started(choice[2]), choice[2]))[2]
+            combo = {"checks_windows_rest" if name == "checks_windows_rest_2" else name for name in combo}
+            found |= combo
+            outs.update({name: "true" for name in combo})
+            outs["checks_windows_rest_2"] = outs.get("checks_windows_rest", "false")
+    return found
+
+
+def main(argv):
+    """`WORKFLOW EVENT FLAGS ON PICKS`, the last three space-separated lists: print the flags of FLAGS, off in ON, that a suite of
+    PICKS needs to run in WORKFLOW (picked_flags), on one line. An unreadable workflow or if: raises, so the exit is not 0."""
+    workflow, event, names, on, picks = argv
+    flags = {name: "true" if name in on.split() else "false" for name in names.split()}
+    with open(workflow, encoding="utf-8") as f:
+        print(" ".join(sorted(picked_flags(f.read(), set(picks.split()), flags, event))))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

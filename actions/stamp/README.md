@@ -298,16 +298,16 @@ meets each item below. What the tool does when it runs is written in `confirm` i
    standing merge grant for the repo: `standing-merge-grant`, the coordinator's standing merge grant.
    Absent means true. When it is false, a cloud session's `merge <pr> --confirm` stops.
 8. `merge.readyChecks` is an optional list of step names. A bare name is a step of the repo's `checks` job. `<job>:<step>`, such as
-   `checks-rest:project-ops skill scaffold suite`, is a step of another job. On a draft, `merge <pr> --confirm` runs
+   `checks-2:project-ops skill scaffold suite`, is a step of another job. On a draft, `merge <pr> --confirm` runs
    them through one `bin/ci-job <job> --step NAME ...` per job, jobs in the order the list first names them, before any push and before the ready mark. A FAIL or unknown stops the
    draft: `lanes-run-no-full-ci-job`, a lane runs no full CI job. Absent: no ready check runs, and one line says so.
    With the list present, the same run also reads two more checks: the debt-close lint and the open-PR clash. That run is the pre-ready run:
    `merge <pr> --ready`, or `--confirm` on a draft.
    The clash compares the PR's head with every other open PR on its base. It counts a clash only with a PR that is not a draft.
    A draft is read by its changed files alone, with no merge-tree. A file it shares with the head is a report line: `#N shares files: a, b`.
-   One switch sets that: `PRE_READY_CLASH_SCOPE` in `merge/merge.py`.
-   The pre-ready run covers the declared steps, the debt-close lint and the open-PR clash. The project-ops scaffold suite lives in the `checks-rest` job and is a
-   declared step: `checks-rest:project-ops skill scaffold suite`. A job's steps are read from that job's own ci-job lines. The state of the run is fail over unknown over pass.
+   One switch sets that: `PRE_READY_CLASH_SCOPE` in `merge/merge_ready_pass.py`.
+   The pre-ready run covers the declared steps, the debt-close lint and the open-PR clash. The project-ops scaffold suite lives in the `checks-2` job and is a
+   declared step: `checks-2:project-ops skill scaffold suite`. A job's steps are read from that job's own ci-job lines. The state of the run is fail over unknown over pass.
    It reads the list through the merge tool's own host,
    GitHub REST `GET pulls`, which a lane or a runner can call. A PR whose changed paths meet none of this head's is skipped before any merge-tree.
    A draft whose changed files cannot be read (its head is not in the clone) reads `unknown open-PR clash`, never a pass.
@@ -329,7 +329,7 @@ meets each item below. What the tool does when it runs is written in `confirm` i
    The files written are ci-job's log and the temporary worktrees.
 9. `merge.lintSuites` is an optional list of step names, read as `merge.readyChecks` reads them: a bare name is a step of the repo's `checks` job, and `<job>:<step>` is a step of another job. Local lane lint (`merge --lane-lint`) runs each listed step the change reaches, whatever its language. It reads the list from the tree under test, not from the base that item 1 names. A listed name the workflow lacks is a FAIL. Absent or empty: nothing is listed (decision `lanes-run-no-full-ci-job`).
 10. `merge.lintJobs` is an optional list of job names, the lint family: the jobs that hold the repo's lint steps, when it splits them over more than one job. Local lane lint (`merge --lane-lint`) runs `bin/ci-job <first name> --lint`, which also plans and runs the lint steps of every other job in the list, from one selector pick. It reads the list from the tree under test. A name the workflow lacks is a FAIL; a job on a runner that is not `ubuntu-*` is unknown; a value that is not a non-empty list of names stops at preview. Absent: the family is `["checks"]`, the job named on the command line (decision `lanes-run-no-full-ci-job`). A new key lands after the merge tool that reads it is on the stable branch (decision `config-lands-after-its-reader`).
-11. `merge.readyDiffChecks` is an optional list of step names, in `merge.readyChecks`' form: the ready checks that go red from the change's own lines (STE lint, Comment narration check, Ruling kind check and Silent undo check). `bin/cheap-lints --diff <base>` runs only these, through the same pre-ready path, with the base the PR targets. Absent: `--diff` prints `unknown` and runs nothing. The merge tool checks the list for shape. Add the key in a second pull request, after the stable branch holds the tool that reads it (decision `config-lands-after-its-reader`).
+11. `merge.readyDiffSkip` is an optional object that maps a `merge.readyChecks` row, spelled as `readyChecks` spells it, to the reason that row cannot run on a lane's laptop tree. `bin/cheap-lints --diff <base>` runs every `merge.readyChecks` row except these, through the same pre-ready path, with the base the PR targets: the diff run holds no list of its own. Absent: it runs every row. The merge tool checks the shape: each key is one of the `readyChecks` rows and each reason is a non-empty string. Add the key in a second pull request, after the stable branch holds the tool that reads it (decision `config-lands-after-its-reader`).
 
 ## Adoption checklist, the merge tool
 

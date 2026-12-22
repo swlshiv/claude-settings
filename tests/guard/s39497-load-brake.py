@@ -14,7 +14,7 @@ import guard_load_brake as _lb_brake  # the sweep line's one home (LOAD_SWEEP, h
 #         null, a number) is refused. Any Workflow is refused. The refusal says to wait for the load to drop, or
 #         to make this an Agent call that leaves run_in_background out or sets it false. A disk reading
 #         names free disk space instead.
-#   full  memory over 90%, or disk free under the smaller of 5% of the disk and 5 GB. Every lane call is refused,
+#   full  memory over 90%, or disk free under the smaller of 15% of the disk and 5 GB. Every lane call is refused,
 #         an Agent or Task call too. In a cloud session a full disk or memory over 90% refuses a start (CLOUD, below).
 # The refusal names the reading that tripped it. A read that fails, or a reading left unread, counts as normal.
 # CPU CONTRACT (the names the CPU cases below pin). load_verdict(caller) in hooks/guard_load_brake.py returns a dict:
@@ -564,12 +564,13 @@ def lb_reader(spec_check):
     return check
 
 
-def lb_reader_fake(fake, spec_check, side_check=False):
+def lb_reader_fake(fake, spec_check, side_check=False, limits_rows=None):
     """The real read_load under THE FAKE HOST, called alone. `spec_check(reading)` returns (ok, note), or
     `spec_check(side)` when side_check is set, for the probe's own counts. The read must start no child
     process and write no file, and must not raise."""
     def check():
-        got, reason, side = lb_run(None, {"mode": "reader", "fake": fake}, tool_input={})
+        got, reason, side = lb_run(None, {"mode": "reader", "fake": fake}, tool_input={},
+                                   limits_rows=limits_rows() if callable(limits_rows) else limits_rows)
         if got == "error":
             return False, reason
         if side.get("missing"):
@@ -827,7 +828,7 @@ lb_add("Agent, 3.1 GB free of 926 GB, run_in_background false: full, refused, na
                          background=False))
 
 # THE DISK LINE, on the real reader under THE FAKE HOST. Busy is free under the smaller of 10% of the disk and
-# 15 GB; full is free under the smaller of 5% and 5 GB. A share rule would brake the 926 GB disk with 119 GB
+# 15 GB; full is free under the smaller of 15% and 5 GB. A share rule would brake the 926 GB disk with 119 GB
 # free (12.85%) and the 100 GB disk with 12 GB free (12%), which this line lets run.
 lb_add("disk 926 GB, 119 GB free, run_in_background true: not busy, allowed",
        lb_decision_check("Agent", None, "allow", background=True,
@@ -865,9 +866,9 @@ lb_add("Agent, darwin host at memory 80%, load 1.0 and CPU ticks 90% busy, run_i
 
 
 def lb_no_tick_check(side):
-    """The reader read no CPU tick: on a host whose ticks would read 90% busy, the host_statistics and
-    /proc/stat counts stay at zero."""
-    reads = side.get("tick_reads")
+    """The reader read no CPU tick: on a host whose ticks would read 90% busy, the host_statistics, /proc/stat and (on
+    Windows) GetSystemTimes counts stay at zero."""
+    reads = (side.get("tick_reads") or 0) + (side.get("GetSystemTimes") or 0)
     if reads:
         return False, "read_load made %s CPU tick read(s), want none" % reads
     return True, "no CPU tick read"
@@ -883,6 +884,18 @@ lb_add("CPU on darwin: read_load makes no host_statistics tick read on a host wh
        lb_reader_fake(lb_fake("darwin", busy=90.0), lb_no_tick_check, side_check=True))
 lb_add("CPU on linux: read_load makes no /proc/stat read on a host whose ticks would read 90% busy",
        lb_reader_fake(lb_fake("linux", busy=90.0), lb_no_tick_check, side_check=True))
+LB_WIN_FIXTURE = 0.8   # a fixture win32 Busy row: a stand-in, not the owner's value (hooks/limits.json has no win32 row)
+LB_WIN_UNIT = "busy share, 0 to 1"   # the win32 rows' unit: the share of CPU time busy, never a load per CPU
+LB_CPU_UNIT = "load per CPU"         # the darwin rows' unit
+
+
+def lb_win_rows():
+    """The rows of hooks/limits.json plus a win32 Busy fixture row, for a case that reads the Windows CPU rows."""
+    return lb_limit_rows() + [lb_cpu_row(LB_WIN_FIXTURE, row_id="load-per-cpu-win32", platform="win32", unit=LB_WIN_UNIT)]
+
+
+lb_add("CPU on win32: read_load makes no GetSystemTimes read with a fixture win32 row, on a host whose ticks would read 90% busy",
+       lb_reader_fake(lb_fake("win32", busy=90.0, no_loadavg=True), lb_no_tick_check, side_check=True, limits_rows=lb_win_rows))
 lb_add("the reader returns no cpu_pct key on darwin", lb_reader_fake(lb_fake("darwin"), lb_no_cpu_key))
 lb_add("the reader returns no cpu_pct key on linux", lb_reader_fake(lb_fake("linux"), lb_no_cpu_key))
 
@@ -898,7 +911,7 @@ LB_CPU_FULL_ROW = "load-per-cpu-full-darwin"
 LB_CPU_LIMIT = 4.0
 LB_CPU_FULL_LIMIT = 8.0
 LB_CALLER_ACTIONS = (("agent", "refuse"), ("lint", "wait"), ("ready-checks", "wait"), ("combine", "merge alone"),
-                   ("compile-queue", "wait"), ("sim-lease", "wait"))
+                   ("compile-queue", "wait"), ("sim-lease", "wait"), ("ready-rows", "ci"))
 LB_CPU_OVER = lb_fake("darwin", load5=61.5)            # 4.1 per CPU on 15 CPUs
 LB_CPU_UNDER = lb_fake("darwin", load5=58.5)           # 3.9 per CPU
 LB_CPU_EDGE = lb_fake("darwin", load5=60.0)            # exactly 4.0 per CPU
@@ -908,11 +921,12 @@ LB_CPU_FULL_UNDER = lb_fake("darwin", load5=118.5)     # 7.9 per CPU: under the 
 LB_CPU_FIXTURE = 3.0   # a fixture limit row: 3.5 per CPU is over it, and under the real 4.0 it is not
 
 
-def lb_cpu_row(value, row_id=LB_CPU_ROW):
-    """A darwin CPU row for a case's limits file: every field set, so the file validates (limits.rows). `row_id` names the row:
-    the Busy row by default, or the Full row."""
-    return {"id": row_id, "value": value, "unit": "load per CPU", "imposer": "owner", "owner_picked": True,
-            "platform": "darwin", "source": "owner, 23:48 CST Dec 9 2026: a fixture row of this case",
+def lb_cpu_row(value, row_id=LB_CPU_ROW, platform="darwin", unit=LB_CPU_UNIT):
+    """A CPU row for a case's limits file: every field set, so the file validates (limits.rows). `row_id` names the row: the
+    Busy row by default, or the Full row. `platform` is the row's platform (darwin by default). `unit` is the row's unit: a load
+    per CPU by default, or the busy share for a win32 row (LB_WIN_UNIT)."""
+    return {"id": row_id, "value": value, "unit": unit, "imposer": "owner", "owner_picked": True,
+            "platform": platform, "source": "owner, 23:48 CST Dec 9 2026: a fixture row of this case",
             "date": "2026-12-06", "source_kind": "owner-ruling"}
 
 
@@ -940,7 +954,7 @@ def lb_cpu_verdict_check(caller, fake, want, limits_rows=None, scope=True):
     """load_verdict(caller)["cpu"] is `want` under the fake host. With `scope`, the platform has a row, so the verdict
     branches on the load: the brake must first read the load average, and a verdict with no read fails on that cause."""
     def check():
-        verdict, served, error = lb_verdict(caller, fake, limits_rows)
+        verdict, served, error = lb_verdict(caller, fake, limits_rows() if callable(limits_rows) else limits_rows)
         if error:
             return False, error
         if scope and not served.get("loadavg"):
@@ -949,6 +963,57 @@ def lb_cpu_verdict_check(caller, fake, want, limits_rows=None, scope=True):
         cpu = verdict.get("cpu") if isinstance(verdict, dict) else None
         return cpu == want, "load_verdict(%r) gives cpu %r at %s, want %r" % (caller, cpu, lb_cpu_text(fake), want)
     return check
+
+
+lb_add("CPU on win32: load_verdict judges no CPU with a fixture win32 row and no load average",
+       lb_cpu_verdict_check("agent", lb_fake("win32", busy=90.0, no_loadavg=True), "ok", limits_rows=lb_win_rows, scope=False))
+
+LB_WIN_BIG = 4.0        # a win32 Busy row above 1: a load per CPU's number, which no busy share reaches
+LB_WIN_BIG_FULL = 8.0   # a win32 Full row above 1, for the same reason
+
+
+def lb_win_refused_check():
+    """A win32 Busy or Full row above 1 is refused: a busy share is 0 to 1, so no share reaches 4.0 or 8.0. The brake serves
+    no win32 row, cpu_limit and cpu_full_limit give None, and judge_cpu judges the CPU at 0.99 with the no-row verdict. Scope
+    first: the limits file serves the 4.0 row as given, so the refusal is what this check reads."""
+    import limits
+    rows = lb_limit_rows() + [lb_cpu_row(LB_WIN_BIG, row_id="load-per-cpu-win32", platform="win32", unit=LB_WIN_UNIT),
+                              lb_cpu_row(LB_WIN_BIG_FULL, row_id="load-per-cpu-full-win32", platform="win32", unit=LB_WIN_UNIT)]
+    # judge_cpu reads the host's brake-mode file in this process, so the mode is pinned to normal: a light or turbo file must not move it.
+    with mock.patch.object(limits, "rows", lambda path=None: rows), \
+            mock.patch.object(_lb_brake, "brake_mode", return_value=_lb_brake.MODE_NORMAL):
+        served = limits.platform_limit(_lb_brake.CPU_LIMIT_BASE, "win32")
+        if served != LB_WIN_BIG:
+            return False, "scope: the limits file serves %r for the win32 Busy row of %s, want %s" % (served, LB_WIN_BIG, LB_WIN_BIG)
+        busy = _lb_brake.cpu_limit("win32")
+        full = _lb_brake.cpu_full_limit("win32")
+        if busy is not None or full is not None:
+            return False, ("cpu_limit('win32') gives %r and cpu_full_limit('win32') %r for win32 rows of %s and %s: want None "
+                           "for both, the rows are refused (a busy share is 0 to 1)" % (busy, full, LB_WIN_BIG, LB_WIN_BIG_FULL))
+        verdict = _lb_brake.judge_cpu(0.99, "lint", "win32")
+    want = {"cpu": "ok", "action": _lb_brake.CPU_NO_ACTION, "mode": _lb_brake.MODE_NORMAL}
+    return verdict == want, ("judge_cpu(0.99, 'lint', 'win32') gives %r with the win32 row refused, want the no-row verdict %r"
+                             % (verdict, want))
+
+
+def lb_win_served_check():
+    """A win32 Busy row that is a busy share, 0.8 (the fixture) or the edge 1.0, is served as given. A darwin row of 4.0 is
+    served too: only a win32 row above 1 is refused."""
+    import limits
+    for value in (LB_WIN_FIXTURE, 1.0):
+        rows = lb_limit_rows() + [lb_cpu_row(value, row_id="load-per-cpu-win32", platform="win32", unit=LB_WIN_UNIT)]
+        with mock.patch.object(limits, "rows", lambda path=None, rows=rows: rows):
+            busy = _lb_brake.cpu_limit("win32", _lb_brake.MODE_NORMAL)
+            darwin = _lb_brake.cpu_limit("darwin", _lb_brake.MODE_NORMAL)
+        if busy != value:
+            return False, "cpu_limit('win32') gives %r for a busy share row of %s, want %s served as given" % (busy, value, value)
+        if darwin != LB_CPU_LIMIT:
+            return False, "cpu_limit('darwin') gives %r, want the darwin row %s served as given" % (darwin, LB_CPU_LIMIT)
+    return True, "win32 busy share rows 0.8 and 1.0 are served as given, and the darwin row 4.0 is served"
+
+
+lb_add("CPU on win32: a Busy or Full row above 1 is refused, so judge_cpu judges the CPU ok (no row)", lb_win_refused_check)
+lb_add("CPU on win32: a busy share row of 0.8 or 1.0 is served as given, and the darwin row 4.0 too", lb_win_served_check)
 
 
 def lb_table_check():
@@ -976,6 +1041,18 @@ def lb_unlisted_wait_check():
         return False, "the brake read no load average at %s, so the unlisted caller is not judged" % lb_cpu_text(LB_CPU_OVER)
     action = verdict.get("action") if isinstance(verdict, dict) else None
     return action == "wait", "an unlisted caller over the CPU limit gets action %r, want 'wait'" % action
+
+
+def lb_ready_rows_documented_check():
+    """The decision's "Who reads the CPU today." line names the ready-rows caller, quoted or in backticks: that line is the one
+    list of who reads the CPU (docs/decisions/machine-load-brake.md)."""
+    with open(os.path.join(REPO, "docs", "decisions", "machine-load-brake.md"), encoding="utf-8") as handle:
+        lines = [line for line in handle if line.startswith("- **" + LB_WHO_READS)]
+    if len(lines) != 1:
+        return False, "the decision has %d 'Who reads the CPU today.' lines, want one" % len(lines)
+    line = lines[0]
+    named = '"ready-rows"' in line or "`ready-rows`" in line
+    return named, "the 'Who reads the CPU today.' line does not name the ready-rows caller"
 
 
 def lb_real_row_check(row_id=LB_CPU_ROW, value=LB_CPU_LIMIT):
@@ -1053,6 +1130,7 @@ lb_add("actions by caller from one table: over the CPU limit, agent refuses, lin
        "compile-queue and sim-lease wait", lb_table_check)
 lb_add("a caller the table does not list waits when the CPU is over (catch-all: the table lists only the exceptions)",
        lb_unlisted_wait_check)
+lb_add("the decision's 'Who reads the CPU today.' line names the ready-rows caller", lb_ready_rows_documented_check)
 
 
 # THE CALLER NAMES (decision machine-load-brake: the one table CPU_ACTIONS and the one line that says who reads the CPU). A
@@ -1357,6 +1435,8 @@ LB_COMPILE_QUEUE = re.compile(re.escape("compile-queue run"))
 LB_CI_PUSH = re.compile(r"\b[Pp]ush\b.*\bCI\b.*\bweb\b")
 LB_WAIT_LOAD = re.compile(r"[Ww]ait for the load to drop")
 LB_SHELL_RULE = re.compile(r"^load-brake: ")
+LB_CAP_540 = re.compile(r"\b540\b")   # the old cap of a queued run's wait: the refusal names no cap, since that wait has none
+LB_BACKGROUND = re.compile(r"\bbackground\b", re.I)   # the refusal says to start the queued run in the background
 LB_LOAD_SWEEP_CALL = "verdict " + _lb_brake.LOAD_SWEEP.replace("<repo>", "{cwd}")
 
 
@@ -1408,6 +1488,10 @@ lb_add("an agent's 'pytest -q' at 4.1 per CPU: refused by load-brake, names comp
                       lacks=(LB_CI_PUSH,)))
 lb_add("foreground 'verdict pytest -q' at 4.1 per CPU: refused by load-brake, the verdict wrapper does not hide pytest, no CI push",
        lb_shell_check("verdict pytest -q", "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,), lacks=(LB_CI_PUSH,)))
+lb_add("foreground 'pytest -q' at 4.1 per CPU: the refusal names no 540 s cap, as the queued run's wait has none",
+       lb_shell_check("pytest -q", "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,), lacks=(LB_CAP_540,)))
+lb_add("foreground 'pytest -q' at 4.1 per CPU: the refusal says to start the queued run in the background",
+       lb_shell_check("pytest -q", "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_BACKGROUND)))
 for _command in (LB_LOAD_SWEEP_CALL, "compile-queue run -- pytest -q", "merge --help", "bin/ci-job checks --plan",
                  "bin/cheap-lints --diff main", "git status", "gh pr view 1"):
     lb_add("%r at 4.1 per CPU: allowed, a recovery or tool command is never refused here" % _command,
@@ -1680,12 +1764,15 @@ def lb_full_point(total):
 
 
 def lb_cloud_disk_check(tool, free, total, want, side, tool_input=None, background=None, memory=None, fake=False,
-                        reads=1, names=(), lacks=(), agent=None, disk_paths=None, disk_reads=None, remote=LB_CLOUD):
+                        reads=1, names=(), lacks=(), agent=None, disk_paths=None, disk_reads=None, remote=LB_CLOUD,
+                        ruled_point=None):
     """A cloud call on a disk of `total` GB with `free` GB free. `side` is "under" or "above": where the free space
     must sit against the full point. That is checked first, so a case whose numbers drift past the point fails on its
-    scope, not on the verdict. `memory` None leaves memory unread. `fake` runs the real reader on a linux host."""
+    scope, not on the verdict. `ruled_point` (GB), when given, is the point the case reads against, as a literal: a
+    moved share then fails on the verdict, not on the scope. `memory` None leaves memory unread.
+    `fake` runs the real reader on a linux host."""
     def check():
-        point = lb_full_point(total)
+        point = lb_full_point(total) if ruled_point is None else ruled_point
         where = "under" if free < point else "above"
         if where != side:
             return False, "scope: %.2f GB free of %.0f GB is %s the full point %.2f GB, the case wants %s" % (
@@ -1739,10 +1826,10 @@ for _tool, _bg, _say in LB_CLOUD_STARTS:
            "and sweep.py, never says wait" % (_tool, _say),
            lb_cloud_disk_check(_tool, 4.0, 252.0, "deny", "under", background=_bg,
                                names=(lb_gb(4.0, 252.0), LB_SWEEP), lacks=(LB_WAIT,)))
-lb_add("cloud: Agent, run_in_background left out, memory unread, disk 2.0 GB free of 60 GB (under the share point): "
+lb_add("cloud: Agent, run_in_background left out, memory unread, disk 2.0 GB free of 30 GB (under the 15% share, 4.5 GB): "
        "refused, names the disk and sweep.py, never says wait",
-       lb_cloud_disk_check("Agent", 2.0, 60.0, "deny", "under", names=(lb_gb(2.0, 60.0), LB_SWEEP),
-                           lacks=(LB_WAIT,)))
+       lb_cloud_disk_check("Agent", 2.0, 30.0, "deny", "under", names=(lb_gb(2.0, 30.0), LB_SWEEP),
+                           lacks=(LB_WAIT,), ruled_point=4.5))
 lb_add("cloud: Agent, linux disk 3.1 GB free of 926 GB, run_in_background true, the real reader: refused, names the "
        "disk and sweep.py, never says wait",
        lb_cloud_disk_check("Agent", 3.1, 926.0, "deny", "under", background=True, fake=True,
@@ -1771,8 +1858,10 @@ lb_add("cloud: Workflow, memory unread, disk 10.0 GB free of 252 GB (busy, above
        lb_cloud_disk_check("Workflow", 10.0, 252.0, "allow", "above", reads=None))
 lb_add("cloud: Agent, memory unread, disk 500 GB free of 926 GB: allowed",
        lb_cloud_disk_check("Agent", 500.0, 926.0, "allow", "above", reads=None))
-lb_add("cloud: Agent, memory unread, disk 3.5 GB free of 60 GB (above the share point of a small disk): allowed",
-       lb_cloud_disk_check("Agent", 3.5, 60.0, "allow", "above", reads=None))
+lb_add("cloud: Agent, memory unread, disk 3.5 GB free of 60 GB (under the 5 GB full point, 15% of the disk being 9 GB): "
+       "refused, names the disk and sweep.py, never says wait",
+       lb_cloud_disk_check("Agent", 3.5, 60.0, "deny", "under", names=(lb_gb(3.5, 60.0), LB_SWEEP),
+                           lacks=(LB_WAIT,), ruled_point=5.0))
 # Only the exact value "true" is cloud: the other values keep the local brake, so the refusal still stands.
 for _remote in ("1", "TRUE", ""):
     lb_add("CLAUDE_CODE_REMOTE=%r is local: Agent, memory 97.2%%, run_in_background false: full, refused" % _remote,

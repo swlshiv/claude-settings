@@ -2711,7 +2711,7 @@ class BaseModeCase(FinderCase):
         self.assertTrue(any("remedy" in text for text in lines[at[0]:at[0] + 2]),
                         "the new finding at %s:%d has no one-line remedy" % (path, line))
 
-    def test_old_sleep_the_branch_did_not_touch_passes_and_counts_as_old(self):
+    def test_old_sleep_in_an_untouched_file_passes_and_is_not_counted(self):
         self.base({"tests/test_old.py": OLD_SLEEP_FILE})
         self.change({"tests/test_plain.py": "def test_plain():\n    assert 1 == 1\n"})
         _, plain_out = self.plain()
@@ -2720,7 +2720,17 @@ class BaseModeCase(FinderCase):
         code, out = self.new_mode()
         self.assertEqual(code, 0, "--check --base exits %d on an old sleep the branch did not touch, not 0" % code)
         self.assertEqual(self.rows(out), set(), "--check --base lists an old sleep the branch did not touch")
-        self.assertEqual(self.old_count(out), 1, "--check --base does not count the one old sleep it let stand")
+        self.assertEqual(self.old_count(out), 0, "--check --base counts an old sleep in a file the branch did not touch: the file is read")
+
+    def test_unreadable_file_the_branch_did_not_touch_is_not_read_or_listed(self):
+        self.base({"tests/test_bad.py": "def broken(:\n    pass\n"})
+        self.change({"tests/test_plain.py": "def test_plain():\n    assert 1 == 1\n"})
+        _, plain_out = self.plain()
+        self.assertIn("UNREAD tests/test_bad.py: ", plain_out, "scope: today's --check does not read the unreadable file")
+        code, out = self.new_mode()
+        self.assertEqual(code, 0, "--check --base exits %d on an unreadable file the branch did not touch, not 0" % code)
+        self.assertNotIn("UNREAD", out, "--check --base reads or lists an unreadable file the branch did not touch")
+        self.assertIn("0 unread", out, "--check --base does not report 0 unread when the only unreadable file is untouched")
 
     def test_new_sleep_added_to_a_file_with_an_old_one_fails_and_names_file_and_line(self):
         self.base({"tests/test_old.py": OLD_SLEEP_FILE})
@@ -2824,6 +2834,21 @@ class BaseModeCase(FinderCase):
         self.assertEqual(code, 1, "--check --base exits %d on a real new sleep, not 1" % code)
         self.assertEqual(self.rows(out), {real_row},
                          "--check --base lists a sleep that sits in a string or a comment as a finding")
+
+    def test_moved_file_with_a_new_fixed_number_exits_1_and_names_the_new_path(self):
+        self.base({"hooks/old_waiter.py": BASE_PRODUCT})
+        os.makedirs(os.path.join(self.root, "hooks", "moved"))
+        self.git("mv", "hooks/old_waiter.py", "hooks/moved/new_waiter.py")
+        text = BASE_PRODUCT + "FOO_TIMEOUT = 30\n"
+        self.change({"hooks/moved/new_waiter.py": text})
+        status = self.git("diff", "--name-status", "-M", "base", "HEAD")
+        self.assertRegex(status, r"(?m)^R[0-9]*\thooks/old_waiter\.py\thooks/moved/new_waiter\.py$",
+                         "scope: the change is not a rename of hooks/old_waiter.py: %r" % status)
+        new = ("hooks/moved/new_waiter.py", lineno(text, "FOO_TIMEOUT = 30"), "fixed-number")
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, "--check --base exits %d on a new fixed number in a moved file, not 1" % code)
+        self.assertEqual(self.rows(out), {new}, "--check --base does not list the new fixed number at the moved file's new path")
+        self.assert_remedy(out, new[0], new[1])
 
 
     # Category fixed-number (decision outsider-fixed-numbers): an added line that assigns a number literal to a time
@@ -3037,6 +3062,28 @@ class BaseModeCase(FinderCase):
         self.assertNotIn("SyntaxWarning", proc.stderr,
                          "--check --base prints a SyntaxWarning for an added '\\d' literal in a test file: %r"
                          % proc.stderr[-300:])
+
+
+class HangRemedyAndBinTest(BaseModeCase):
+    """A new total-time limit on a subprocess is sent to the shared hang stop, in a bin/ Python script too (decision hang-stop)."""
+
+    CALL = src("import subprocess", "", "def read():", '    return subprocess.run(["git", "log"], timeout=30)')
+    SCRIPT = "#!/usr/bin/env python3\n" + CALL
+
+    def test_the_fixed_number_remedy_names_the_hang_helper(self):
+        self.base({"hooks/a.py": "x = 1\n"})
+        self.change({"hooks/a.py": self.CALL})
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, out)
+        self.assertIn("_nowindow.run_until_hang", out, "the remedy does not name the shared hang stop")
+
+    def test_a_new_limit_in_a_bin_python_script_fails_and_a_bin_shell_script_is_not_read(self):
+        self.base({"bin/tool": "#!/usr/bin/env python3\nx = 1\n", "bin/shell": "#!/bin/sh\n:\n", "bin/bare": "a list\n"})
+        self.change({"bin/tool": self.SCRIPT, "bin/shell": "#!/bin/sh\nTIMEOUT=30\n", "bin/bare": "com.apple bar baz\n"})
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.rows(out), {("bin/tool", lineno(self.SCRIPT, "timeout=30"), "fixed-number")}, out)
+        self.assertIn("0 unread", out, "a bin/ file with no shebang line was read as Python: " + out)
 
 
 if __name__ == "__main__":

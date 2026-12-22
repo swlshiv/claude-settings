@@ -28,14 +28,14 @@ def pr2015_up(name, expected, item, action="set", **extra):
     kw = dict(action=action, collection="items", doc_id="banchi-titles", data=item)
     kw.update(extra)
     add("uniform pick: " + name, expected, "uniform-pick" if expected == "deny" else None,
-        tool="ArtifactData", cwd=PQ_REPO, **{"url": PQ_URL, **kw})
+        tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, **{"url": PQ_URL, **kw})
 
 
 def up(name, expected, item, action="set", **extra):
     kw = dict(action=action, collection="items", doc_id="banchi-titles", data=with_shown(item))
     kw.update(extra)
     add("uniform pick: " + name, expected, "uniform-pick" if expected == "deny" else None,
-        tool="ArtifactData", cwd=PQ_REPO, **{"url": PQ_URL, **kw})
+        tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, **{"url": PQ_URL, **kw})
 
 
 up("today's item (pick names the widening option) is denied", "deny", up_item())
@@ -53,10 +53,10 @@ up("an update of the status only is allowed", "allow", {"status": "closed"}, act
 up("a task is not judged", "allow", up_item(kind="task", context="Banchi's titles differ from the shared form.\n" + TN_WHY))
 up("an items set to another artifact is allowed", "allow", up_item(), url="https://claude.ai/artifact/other")
 add("uniform pick: a batch with today's item among the sets is denied", "deny", "uniform-pick",
-    tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch",
+    tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch",
     writes=[{"op": "set", "collection": "items", "doc_id": "banchi-titles", "data": up_item()}])
 add("uniform pick: the refusal names the ruling and what to pick", "deny", "uniform-pick",
-    carries=("shared tool, never the tool to fit a repo", "pick"), tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="set",
+    carries=("shared tool, never the tool to fit a repo", "pick"), tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="set",
     collection="items", doc_id="banchi-titles", data=up_item())
 
 # Roadmap c135: a multi item (`multi: true`) or ranked item (`ranked: true`) holds `pick` as a list of
@@ -107,7 +107,7 @@ UP_KEYLESS = {k: v for k, v in UP_WIDE.items() if k != "key"}
 
 
 def up_keyless(name, item):
-    add("uniform pick: " + name, "deny", "option-letter-keys", tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL,
+    add("uniform pick: " + name, "deny", "option-letter-keys", tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL,
         action="set", collection="items", doc_id="banchi-titles", data=item)
 
 
@@ -118,11 +118,11 @@ up_keyless("a widening option with no key and an item with a null pick is refuse
 up_keyless("a widening option with no key and a multi item with no pick is refused by option-letter-keys",
            up_item(multi=True, options=[UP_KEYLESS, UP_MATCH, UP_THIRD], pick=None, recommended=["b", "c"]))
 add("uniform pick: a batch with a multi item whose list pick holds the widening option is denied",
-    "deny", "uniform-pick", tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch",
+    "deny", "uniform-pick", tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch",
     writes=[{"op": "set", "collection": "items", "doc_id": "banchi-titles",
              "data": up_item(multi=True, options=UP_THREE, pick=["a", "b"])}])
 add("uniform pick: the refusal of a widening list pick names the ruling and what to pick", "deny",
-    "uniform-pick", carries=("shared tool, never the tool to fit a repo", "pick"), tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL,
+    "uniform-pick", carries=("shared tool, never the tool to fit a repo", "pick"), tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL,
     action="set", collection="items", doc_id="banchi-titles",
     data=up_item(multi=True, options=UP_THREE, pick=["a", "b"]))
 

@@ -10,8 +10,9 @@ waiting-page, decision page-moves-off-claude-artifacts, slice 2).
   asks, groups        whole;
   meta       {"page": the meta/page doc, "lastSend": the stored `at` text of the latest Send over the whole store}.
 A Send is an answer's `at` or an item's `lastAnswer.at`, closed and dropped items included.
-"Ruling", "closed line" and "read" are the page's own definitions: this file runs the page's `isRuling`, `isClosedLine` and
-`isRead` lines from page.html in node, so the view and the page cannot disagree. The text is export_page.canonical: sorted
+"Ruling" and "read" are the page's own definitions: this file runs the page's `isRuling` and `isRead` lines from page.html
+in node, so the view and the page cannot disagree. "Closed line" (a closed item, no ruling, with a readable `closed` time)
+is defined here: the page draws no closed item. The text is export_page.canonical: sorted
 keys, two-space indent, a final newline, no build time.
 
 Cost: one node start per build, one read of each doc file. No git, no network, no timer.
@@ -30,7 +31,7 @@ import page_check  # noqa: E402  the one home that runs node; it puts hooks/ on 
 PAGE_FILE = os.path.join(HERE, "page.html")
 VERSION = 1
 NODE_CAP = 60  # seconds for the one node run
-PAGE_NAMES = ("isRuling", "closedAt", "isClosedLine", "readAt", "isRead")  # the page's one-line consts the filter needs
+PAGE_NAMES = ("isRuling", "readAt", "isRead")  # the page's one-line consts the filter needs
 
 # Runs in node: argv[1] is page.html, stdin is {"items": {...}, "answers": {...}}. It evaluates the page's own const lines
 # named in `names`, then prints {"keep": [kept item doc ids], "lastSend": the latest Send's stored text or null}.
@@ -44,9 +45,10 @@ const lines = names.map((name) => {
   return found[0];
 });
 const page = vm.createContext({});
-vm.runInContext(lines.join("\n") + "\nthis.isRuling = isRuling; this.isClosedLine = isClosedLine; this.isRead = isRead;", page);
+vm.runInContext(lines.join("\n") + "\nthis.isRuling = isRuling; this.isRead = isRead;", page);
 const store = JSON.parse(fs.readFileSync(0, "utf8"));
-const kept = (it) => !(it && it.status === "closed") || page.isRuling(it) || (page.isClosedLine(it) && !page.isRead(it));
+const isClosedLine = (it) => it.status === "closed" && !page.isRuling(it) && !isNaN(Date.parse(typeof it.closed === "string" ? it.closed : ""));
+const kept = (it) => !(it && it.status === "closed") || page.isRuling(it) || (isClosedLine(it) && !page.isRead(it));
 let best = null, bestTime = -Infinity;
 const send = (text) => {
   const time = typeof text === "string" ? Date.parse(text) : NaN;

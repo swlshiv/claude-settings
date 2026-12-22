@@ -1,0 +1,1 @@
+- install-lock-timeout-unlogged: When merge/install_from_main.sh cannot take the install lock in time, its take_lock calls fail, which writes only to stderr. The run writes no install-log line, because its start line comes only after the lock is taken. The old note install-early-exit-unlogged covers install.sh, not this script. Seen: 2026-12-17 x1

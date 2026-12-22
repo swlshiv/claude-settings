@@ -1,0 +1,1 @@
+- reg-check1-env-drop-miss: `reg_check1` in `hooks/test_install_src.sh` misses a run whose env drops PATH. Round 1 review of PR 4897 (step 3, Windows PATH in install.sh). Unfixed. Seen: 2026-12-16 x1

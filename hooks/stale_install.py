@@ -14,15 +14,15 @@ installs nothing. Unknown is never reported as current.
   the record again. A record now at the target prints one line naming both 7-character shas. A record still at another
   sha prints "reinstall did not reach <target> (record at <sha>)", never "reinstalled". A second line follows when a
   changed path needs a new session to read it again: CLAUDE.md, output-styles/, and the settings.json keys model and
-  effortLevel. An installer that exits non-zero prints "reinstall failed (exit N)" and is not retried for that head. An
+  effortLevel. An installer that exits non-zero prints "reinstall failed (exit N)[: cause]" and is not retried for that head. An
   installer past its timeout gets SIGTERM, so install.sh's EXIT trap releases its lock, then SIGKILL after a short
-  wait; it prints "reinstall failed (timed out after N s)".
+  wait; it prints "reinstall failed (timed out after N s)[: cause]".
 - source on a detached HEAD, the live pin, that holds merge/install_from_main.sh: runs it once per new head and prints
   one line that states how many commits the pin is behind the ref it read, counted from local objects.
   A refresh runs once per head, whatever its outcome, and the head is marked once the refresh has ended. A later prompt
-  on a head the record still does not cover prints "install still stale", and runs nothing. While another install holds
+  on a head the record still does not cover prints "install still stale[: cause]", and runs nothing. The cause is the failed run's, kept in the seen file. While another install holds
   the install lock (a fresh <config dir>/.claude-settings-install.lock), the pin refresh prints nothing, runs nothing and
-  leaves the head unseen: a later prompt checks again. A pin refresh that times out prints one line: the timeout text,
+  leaves the head unseen: a later prompt checks again. A pin refresh that times out prints one line: the timeout text (with the cause, when the output held one),
   the pin at its short sha, and its commits behind the ref as last fetched, or that the lag is unknown. One that timed
   out behind that lock prints the same line and leaves the head unseen.
 - the clone the config dir's CLAUDE.md points at (an @path line), when its HEAD is behind its own local origin ref:
@@ -32,11 +32,11 @@ writes a record only with --cloud, so a local session has none. With none, the h
 file lives (<clone>-live, or the <clone>-live-<12 hex> worktree it links to) and treats the pin's HEAD as the record:
 ref stable, sha the pin's HEAD. A hook that lives in no pin is silent and makes no git call. The pin refreshes by the
 cloud pin's rules: once per new head, from the local origin/stable ref (or local main), through
-merge/install_from_main.sh, which moves the pin and reinstalls (on Windows it hands off to install.ps1). A local
+merge/install_from_main.sh, which moves the pin and reinstalls (install.sh on every platform, Windows too). A local
 session never runs `install.sh --cloud`, and never reinstalls a source that is not a pin. A record that exists in a
 local session is read as a cloud one is.
 Once per head: the file <config dir>/.claude-settings-refresh-seen holds the last 20 heads a reinstall, a pin refresh
-or a clone flag acted on.
+or a clone flag acted on; a head whose failed run left a cause carries it after a tab.
 The ref comes only from the record: the installer gets it as CLAUDE_SETTINGS_REF, replacing any value in the hook's
 environment. The hook names no branch of its own, bar the pin's fallback (PIN_FALLBACK_BRANCH). The installer also gets a CS_HOOK_INPUT whose source no SessionStart
 entry fires on, so install.sh runs no startup entry for a reinstall in a running session.
@@ -58,6 +58,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 try:
     import _nowindow  # the one home of a no-window child start; a flat hooks/ file
@@ -82,6 +83,13 @@ GIT_TIMEOUT = 10
 # hangs), plus TERM_GRACE, must stay under the hook's own timeout in settings.json, the command-hook-timeout row. The harness
 # ends the advisory hook past it.
 INSTALL_ROW = "stale-install-run-seconds"
+# The cause in a failure line: the last line a known script prefix starts, within the last CAUSE_WINDOW bytes of the output,
+# cut to CAUSE_MAX characters. The window is 256 KiB: far more than any install's few lines of ERROR/WARN, so the cause is
+# found, yet a read of the temp file stays one cheap read even when a script loops on output. The cap is 300: about
+# three terminal lines, enough for a reason and a path, short enough that the one line the model reads with every start
+# stays a notice and does not become a log dump (an installer line can carry a long path or a URL).
+CAUSE_WINDOW = 256 * 1024
+CAUSE_MAX = 300  # time-pinned-ok: a length that only changes how much of the cause a person reads
 # Seconds the installer gets to run its EXIT trap after SIGTERM, before SIGKILL.
 TERM_GRACE = 5
 # The hook input a reinstall passes. install.sh reads the session source from it, and no SessionStart entry
@@ -91,6 +99,14 @@ INSTALL_HOOK_INPUT = '{"source":"stale-install"}'
 RESTART_PATHS = ("CLAUDE.md", "output-styles/")
 RESTART_SETTINGS_KEYS = ("model", "effortLevel")
 PREFIX = "claude-settings: "
+# The prefixes of the lines a script's own code writes for its ERROR/WARN lines. PREFIX is also install.sh's log() prefix.
+# Copies of the strings in install.sh and merge/install_from_main.sh, their home: bash and Python share no source. An
+# ERROR/WARN line with no such prefix comes from a tool the script ran (it can carry a URL with a credential), so it
+# is not a cause.
+SCRIPT_PREFIXES = (PREFIX, "install_from_main.sh: ")
+# install_from_main.sh's fail() line: its whole text after this is the reason, with no ERROR/WARN word.
+FAIL_PREFIX = "install not run: "
+CAUSE_LEVEL = re.compile(r"(?:ERROR|WARN(?:ING)?)\b")
 # The install lock the two installers take, and the age (seconds) past which they remove it as a dead run's. Copies of
 # INSTALL_LOCK in install.sh and merge/install_from_main.sh (their `find -mmin +10`), their home: bash and Python share
 # no source. The hook only reads it, to leave a refresh to the install that holds it.
@@ -186,21 +202,37 @@ def plural(count):
 
 
 def load_seen():
+    """The seen file as {key: cause}, oldest first. A line is `key`, or `key<TAB>cause` once a failed run left a cause; an
+    old file holds keys only, which read as no cause."""
+    seen = {}
     try:
-        with open(os.path.join(config_dir(), SEEN_NAME), encoding="utf-8") as handle:
-            return [line.strip() for line in handle if line.strip()]
+        with open(os.path.join(config_dir(), SEEN_NAME), encoding="utf-8", newline="\n") as handle:
+            # Only \n ends an entry: a lone \r inside a cause is part of it.
+            for line in handle:
+                key, _, cause = line.rstrip("\n").partition("\t")
+                if key:
+                    seen[key] = cause
     except OSError:
-        return []
+        pass
+    return seen
 
 
-def add_seen(seen, key):
-    """Writes the seen file with `key` added. A failed write is not fatal: the act would then repeat on a later prompt."""
-    seen.append(key)
+def add_seen(seen, key, cause=""):
+    """Writes the seen file with `key` added, and its `cause` when the run left one. A failed write is not fatal: the act
+    would then repeat on a later prompt."""
+    # Merge only this one key into the file as it is now. This session's other keys may be old ones that another session
+    # rotated out; writing them back would revive them. The reload-to-replace window stays unlocked (cost: one repeated act).
+    merged = load_seen()
+    merged.pop(key, None)
+    merged[key] = cause.replace("\t", " ")
+    kept = dict(list(merged.items())[-SEEN_KEEP:])
+    seen.clear()
+    seen.update(kept)
     path = os.path.join(config_dir(), SEEN_NAME)
     tmp = "%s.%d" % (path, os.getpid())
     try:
         with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write("".join(item + "\n" for item in seen[-SEEN_KEEP:]))
+            handle.write("".join(k + ("\t" + c if c else "") + "\n" for k, c in list(seen.items())))
         os.replace(tmp, path)
     except OSError:
         pass
@@ -274,40 +306,81 @@ def script_path(path):
 
 
 class Failure(str):
-    """The failure text of run_script, which also says whether the run timed out and the pid it ran as."""
+    """The failure text of run_script, which also says whether the run timed out, the pid it ran as, and the cause the
+    script's output ended on ("" when none)."""
     timed_out = False
     pid = None
+    cause = ""
 
 
 def run_script(record, argv, what, cwd=None):
     """Runs a recorded script once, in `cwd` when given. Returns None on success, else the failure text. Where there are
-    process groups it runs in its own session so a stop reaches its children. Its output goes nowhere: the hook
-    prints its own lines. Windows starts the Git Bash that hooks/git_bash.py finds; elsewhere bash on PATH."""
+    process groups it runs in its own session so a stop reaches its children. Its output goes to a temp file, and only a
+    failed exit reads its last cause line (see last_cause) into the failure text. Windows starts the Git Bash that
+    hooks/git_bash.py finds; elsewhere bash on PATH."""
     limit = install_timeout()
     env = dict(os.environ, CLAUDE_SETTINGS_REF=record["ref"], CS_HOOK_INPUT=INSTALL_HOOK_INPUT)
     own_session = {} if os.name == "nt" else {"start_new_session": True}
     bash = find_git_bash()
     if bash is None and os.name == "nt":  # a bare "bash" on Windows is the WSL launcher (hooks/git_bash.py)
-        return "%s not run (Git Bash not found)" % what
-    try:
-        proc = _nowindow.Popen([bash or "bash", *argv], stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, cwd=cwd, **own_session)
-    except OSError as err:
-        return "%s failed (%s)" % (what, err)
-    try:
-        code = proc.wait(timeout=limit)
-    except subprocess.TimeoutExpired:
-        stop_group(proc)
-        failure = Failure("%s failed (timed out after %g s)" % (what, limit))
-        failure.timed_out, failure.pid = True, proc.pid
-        return failure
-    return None if code == 0 else "%s failed (exit %d)" % (what, code)
+        return Failure("%s not run (Git Bash not found)" % what)
+    # Both streams go to one temp file, in the order the script wrote them. A file never fills, so the script cannot block
+    # on a full pipe, and nothing is read until the script has ended.
+    with tempfile.TemporaryFile() as log_file:
+        try:
+            proc = _nowindow.Popen([bash or "bash", *argv], stdin=subprocess.DEVNULL, stdout=log_file,
+                                   stderr=subprocess.STDOUT, env=env, cwd=cwd, **own_session)
+        except OSError as err:
+            return Failure("%s failed (%s)" % (what, err))
+        try:
+            code = proc.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            stop_group(proc)
+            cause = last_cause(log_file)
+            failure = Failure("%s failed (timed out after %g s)%s" % (what, limit, ": " + cause if cause else ""))
+            failure.timed_out, failure.pid, failure.cause = True, proc.pid, cause
+            return failure
+        if code == 0:
+            return None
+        cause = last_cause(log_file)
+    failure = Failure("%s failed (exit %d)%s" % (what, code, ": " + cause if cause else ""))
+    failure.cause = cause
+    return failure
 
 
-def reinstall_lines(record, target):
-    """The lines for one run of the recorded installer toward `target`."""
+def last_cause(log_file):
+    """The last cause line in the end of the script's output: an ERROR or WARN line after a SCRIPT_PREFIXES prefix, or a
+    FAIL_PREFIX line, with the prefix removed. It is cut to CAUSE_MAX characters and escaped to ASCII, so a non-ASCII
+    character cannot fail the print under a narrow stdout code page. "" when there is none or the file will not read."""
+    try:
+        log_file.seek(0, os.SEEK_END)
+        log_file.seek(max(0, log_file.tell() - CAUSE_WINDOW))
+        text = log_file.read().decode("utf-8", "replace")
+    except (OSError, ValueError):
+        return ""
+    for line in reversed(text.split("\n")):
+        line = line.rstrip()
+        cause = None
+        if line.startswith(FAIL_PREFIX):
+            cause = line[len(FAIL_PREFIX):]
+        else:
+            for prefix in SCRIPT_PREFIXES:
+                if line.startswith(prefix) and CAUSE_LEVEL.match(line, len(prefix)):
+                    cause = line[len(prefix):]
+                    break
+        if cause:
+            cause = cause.replace("\r", " ")  # a progress line's lone CR would split a seen entry and a printed line
+            return cause.encode("ascii", "backslashreplace").decode("ascii")[:CAUSE_MAX]
+    return ""
+
+
+def reinstall_lines(record, target, seen=None, key=None):
+    """The lines for one run of the recorded installer toward `target`. A failure's cause goes into the seen file under
+    `key`, so a later prompt on the same head names it."""
     failure = run_script(record, [record["installer"], "--cloud"], "reinstall")
     if failure:
+        if failure.cause and seen is not None:
+            add_seen(seen, key, failure.cause)
         return [PREFIX + failure]
     now, _ = load_record()
     if now is None or not covered(record["source"], target, now["sha"]):
@@ -335,10 +408,11 @@ def followed_ref(record):
     return (rev, "origin/" + record["ref"], sha) if sha else (None, None, None)
 
 
-def stale_line(record, target, name):
-    """The line for a prompt on a head whose refresh already ran, and the record still does not cover it."""
-    return PREFIX + "install still stale: record at %s, %s at %s; the refresh for that head ran and did not finish" \
-        % (record["sha"][:SHORT], name, target[:SHORT])
+def stale_line(record, target, name, cause=""):
+    """The line for a prompt on a head whose refresh already ran, and the record still does not cover it. `cause` is the
+    one the run left in the seen file, already cut to CAUSE_MAX; none prints no cause text."""
+    return PREFIX + "install still stale: record at %s, %s at %s; the refresh for that head ran and did not finish%s" \
+        % (record["sha"][:SHORT], name, target[:SHORT], ": " + cause if cause else "")
 
 
 def lock_held_by_other(own_pid=None):
@@ -403,7 +477,7 @@ def pin_lines(record, head, seen, local_ref, where):
         # The refresh waited behind another install's lock until the timeout: the pin did not move, so the count read
         # before the run still holds. The head stays unseen, so a later prompt checks again.
         return [timeout_line(record["sha"], failure, before, where)]
-    add_seen(seen, "pin:" + head)
+    add_seen(seen, "pin:" + head, failure.cause if failure else "")
     after = commits_behind(source, "HEAD", local_ref)
     if getattr(failure, "timed_out", False):
         # Name the HEAD the count above used: the refresh may have moved the pin before it hung.
@@ -498,12 +572,12 @@ def check():
         # A head's refresh runs once, whatever its outcome. A later prompt on that head reports the record as stale.
         key = ("pin:" if is_pin(source) else "install:") + head
         if key in seen:
-            lines.append(stale_line(record, head, name))
+            lines.append(stale_line(record, head, name, seen[key]))
         elif key.startswith("pin:"):
             lines += pin_lines(record, head, seen, local_ref, name)
         elif remote:  # a local session never runs install.sh --cloud
             add_seen(seen, key)
-            lines += reinstall_lines(record, head)
+            lines += reinstall_lines(record, head, seen, key)
     return lines + shared_lines(record, seen)
 
 

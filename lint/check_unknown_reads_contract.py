@@ -85,7 +85,7 @@ def session_start_freshness_unknown_member() -> Tuple[bool, str]:
     if not os.path.exists(TEST_INSTALL_SRC):
         return False, "hooks/test_install_src.sh does not exist"
     result = _nowindow.run(
-        ["sh", TEST_INSTALL_SRC, "caseF4", "caseF6"], capture_output=True, text=True, timeout=180,
+        ["sh", TEST_INSTALL_SRC, "caseF4", "caseF6"], capture_output=True, text=True,
     )
     lines = result.stdout.splitlines()
     missing = []

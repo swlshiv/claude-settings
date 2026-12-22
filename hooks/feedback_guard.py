@@ -5,13 +5,16 @@ It also blocks a chat answer to a page item with no send to the page writer, a g
 Reads <config dir>/handoffs/<session_id>.inbox.md, which local_time.py writes for every owner message,
 and the session's handoff beside it. A burst is the messages saved since the last Stop when they are
 two or more, or one message of three or more non-blank lines or two or more bullet lines (BULLET).
-Only a burst's messages need items: a lone short message never triggers the guard. The turn state file
+Only a burst's messages need items: a lone short message never triggers the guard, except a message the owner typed
+while the session ran: local_time.py leaves its key in <session_id>.inbox.mid, and it needs items like a burst's. The turn state file
 <session_id>.inbox.turns (local_time.inbox_paths) holds how many messages earlier Stops saw and which
 were bursts. Each Stop updates it, even with stop_hook_active, so a message is classed once, in the
 turn it arrived. A missing or damaged state file counts every saved message as this turn's. It blocks
 a turn end in these cases:
-  - a burst's message has no item lines under it. The reason gives the inbox file's absolute path, the
-    message's heading line and its line number, and an example item. Items added in any later turn
+  - a burst's message has no item lines under it and no spare item. A spare item has the message's minute
+    in its id (`fb-HHMM-`) and sits under a later heading of another minute, not before the message and before that
+    clock minute on the next calendar day (place_spares); every check judges it as that message's item. The reason gives the feedback log's absolute
+    path, the message's heading line and its line number, and an example item. Items added in any later turn
     count, because each Stop reads the whole file;
   - an item line is not `- <id> [<kind>] -> <home>`, kind one of ruling, task, question, note, standing, page, repo
     (KIND_WORDS: the home each kind without a file home takes);
@@ -67,6 +70,29 @@ a turn end in these cases:
     Cost: one rev-parse and one `grep` of the copy's items, in the git of the Stop
     process, once per Stop that holds an open page item with a proved send and no read-back. The read-back
     uses the transcript the send check read. No file written;
+  - page-answer-clears-queued-send. A page item whose only send to the page writer was queued (the target holds the
+    message and has not run it; Pages._walk state "held") is cleared when the page shows item n answered after the
+    owner's message. Answered: status closed or a non-empty reply, with a replied or closed time at or after the
+    owner record's time (Z or an offset, both read to epoch seconds by _transcript.parse_utc_timestamp; a time with no zone reads as UTC).
+    An item with a `waits` key counts only when closed, by its `closed` time. Three sources:
+    a read-back of the page's items after the message (Pages.read_back_items); the waiting copy at
+    origin/<record branch> (Homes.answered_after reads the item data that Homes.filed_numbers already parsed); and,
+    when the tip holds no item n, the commits after the message that touched its file (Homes.history_items), where
+    an export that deleted the closed item left its answer in the parent. A chat answer (answer_problem) takes the
+    same clearing. Fails closed: a copy or history that cannot be read, no copy, a time that is no time, an answer
+    with no time and an unknown owner time leave the item refused, where the filing check passes on an unreadable
+    copy. An answer with no send clears nothing. The page refusal's queued sentence names this route; a repo item's
+    does not. Risk kind: named incident. Items 1040, 1112, 1077, 1078, 1086 and 1030 blocked the coordinator's Stop
+    from about 14:20 CST Dec 11, 2026 after the page writer had answered them; the owner asked for the fix at
+    16:20 CST. Cost: a held-send refusal in a repo with a page now starts the one `git grep` of the copy's items
+    (cached in Homes._filed), and, for each distinct owner time whose tip lacks item n, the history read (two starts,
+    log and cat-file, cached by time in Homes._history, shared with the filing check). Measured on the cases: the tip
+    holds item n, 1 start; a deleted answer, 3; a read-back that answers first, 0. The bound is one grep plus two starts
+    per distinct owner time. The transcript is already loaded. Each start waits at most ruling_home.GIT_TIMEOUT (10 s).
+    The repeat check's 90 s margin row (judge-margin-repeat-check) counts 54 s of reads; with two distinct owner times
+    every start timing out, these reads reach 1 + 2 x 2 = 5 starts, 50 s, on top of that, so the margin does not hold in
+    that worst case. Accepted: it needs two owner times, every start at its limit and the repeat call at its full wait,
+    and the margin row is itself unmeasured (its row in hooks/limits.json). No new process, file, log or timer;
   - page-chat-answer-lands. An owner block whose whole text is a chat answer to a page item
     (ANSWER: `<n> <letter>` with letters a to h, as `143 b`, `143b`, `143: b` or `143 b.`, an optional
     parenthetical, answers separated by commas or lines), in a repo whose extras name a waiting page
@@ -76,7 +102,7 @@ a turn end in these cases:
     answer "143 b" never reached the page writer) and F43 ("99 a (done)", same shape), in the
     owner-feedback audit. Cost: one git rev-parse per such block, and a transcript read, inside the
     Stop process. No file written. The transcript is read only for such a block in a repo with a
-    waiting page, or for an open page item. The cost case proves it;
+    waiting page, or for an open page item or an open answered question. The cost case proves it;
   - chat-grant-needs-home. An owner block whose text, fenced text left out, holds a grant word
     (GRANT: approval, approve, approved, grant, granted, authorize, authorized, authorised, go ahead,
     go-ahead, "permission to", "permissions to"; whole words, any case; a bare "permission" is none)
@@ -110,6 +136,14 @@ a turn end in these cases:
     one. Cost: the shared reads of Homes.prefetch, inside the Stop process: per repo at most 3 git
     starts, plus one rev-parse per distinct folder an absolute home names, however many closed notes. When the cwd is in no git repo, the check passes and a systemMessage
     says so;
+  - answered-mark-needs-sent-reply. An open `[question] -> answered` item (checked in every block that holds one, burst
+    or not; a `[closed]` one is never checked) needs one assistant text record after the owner record that anchors its
+    block, anchored as a page item's is. The Stop payload's `last_assistant_message` counts too, when it is not the last
+    text before that record: at Stop the last reply may not be in the transcript yet. Any text counts: no model judges
+    whether it answers. Limits: a payload with no transcript_path passes in silence, and a transcript that cannot be
+    read, or with no owner record for the block, passes with a systemMessage. Risk kind: likely risk. A line marked
+    answered with no answer sent (roadmap step answered-mark-needs-sent-reply, Dec 13 2026, relayed and not measured).
+    Cost: one transcript read per Stop that holds such an item, shared with the page check's. No process, file or timer;
   - an open standing item has an id that is not a whole token in the handoff;
   - audit-hold-defer (decision owner-feedback-inbox; decision precompact-handoff, item 16). While the compaction-audit hold
     reads held (reread_check.audit_held), none of the cases above blocks: the reasons go out as a systemMessage that says the
@@ -152,10 +186,10 @@ Repeats (decision owner-feedback-inbox, "Repeats"): on every Stop, `stop_hook_ac
 guard judges the well-formed, open items, except `[repo]` items (feedback for another repo), whose ids
 the turn state's `judged` list does not hold. A
 state file that predates the key counts every item there as judged. One model call per Stop covers
-all new items (`invoke_model`, model REPEAT_MODEL, the command-hook-timeout row's time left less limits row judge-margin-repeat-check, no effort). The model
+all new items (`invoke_model`, the feedback guard row's model and effort, the command-hook-timeout row's time left less limits row judge-margin-repeat-check, no effort). The model
 compares each item's owner message by meaning with at most REPEAT_MAX candidates (REPEAT_SHARES per
 source) of REPEAT_CUT
-characters: roadmap steps at the local ref (one `git grep`, never fetched), the layout's backlog files
+characters: roadmap steps at the local `origin` record-branch ref (one bounded `git cat-file --batch`, never fetched), the layout's backlog files
 in the working tree, this inbox's blocks, and the blocks of the REPEAT_INBOXES newest other
 inboxes whose sidecar `<sid>.inbox.repo` (local_time.bind_repo) names a folder in this repo. Each item
 has its own candidate list: the judge drops the step, debt, note file, todo or old notes file the item's home names
@@ -175,7 +209,7 @@ import posixpath
 import re
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
@@ -190,11 +224,12 @@ if LINT not in sys.path:
 import _transcript  # noqa: E402  the one home of the transcript readers and the owner-record test
 import local_time  # noqa: E402  the one home of the inbox paths
 import report_guard  # noqa: E402  the one home of the Stop output and its correction line
-import override  # noqa: E402  the one home of the roadmap record ref and folder
+import override  # noqa: E402  the one home of the lane's session ids and the fired-task note
+import ruled_store  # noqa: E402  lint/ruled_store.py, the one home of a step file's path
 import ruling_home  # noqa: E402  the one home of "a branch's tree holds this file"
 import swlshiv_precompaction  # noqa: E402  the one home of the handoff path
 import reread_check  # noqa: E402  the one home of the compaction-audit hold's reading (audit_held)
-from shared_names import MACHINE_TAGS, PRE_MOVE_SETTINGS_REPOS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, and the template dir
+from shared_names import BEHIND_BLOCK_HEADS, MACHINE_TAGS, PRE_MOVE_SETTINGS_REPOS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, and the template dir
 from guard_core import SHELL_TOOLS  # noqa: E402  the one home of the shell tool names (Bash, PowerShell)
 
 # The Stop's reminder while the compaction-audit hold reads held (inbox_stop). One `%s`: the reasons found.
@@ -223,7 +258,6 @@ REPO_PAUSED = re.compile(
     % (_PAUSE_DATE, _PAUSE_TIME, _PAUSE_TIME, _PAUSE_ZONE, _PAUSE_DATE))
 REPO_PAUSED_FIELD = re.compile(r"(?<!\S)paused:")
 STEP_HOME = re.compile(r"step:([A-Za-z0-9_-]+)")
-STEP_PATH = override.STEP_DIR + "%s.json"  # where a `step:<slug>` home resolves, as a blob on some ref
 NOT_A_GRANT = "not-a-grant"  # the home of a [note] that says its grant word is no grant
 NOT_PAGE_FORM = "not-page-form"  # the home of a [note] that says its waiting-page comment is not page form (rule page-form-to-template)
 # A chat answer to waiting-page item n: `<n> <letter>` (a to h), an optional parenthetical, one per
@@ -249,6 +283,7 @@ READ_VERBS = ("get", "list", "query")  # the ArtifactData reads whose result hol
 HEADING_PREFIX = local_time.HEADING_PREFIX  # the heading and stamp the writer emits
 HEADER = re.compile(re.escape(HEADING_PREFIX) + local_time.STAMP_PATTERN + "$")
 STAMP_HHMM = re.compile(local_time.STAMP_PATTERN)
+ITEM_MINUTE = re.compile(r"- fb-(\d{4})-")  # an item line's id minute, HHMM
 # The home each kind without a file home takes, as the decision gives it.
 KIND_WORDS = {"question": "answered", "note": "noted (closed: a tracked file, step:<slug> or page:<n>; "
               "not-a-grant when a grant word is no grant)", "standing": "handoff", "page": "page:<n>",
@@ -263,6 +298,8 @@ OLD_NOTES_KEY = "debt-notes"  # the frozen notes file: read for backlog lines an
 NOTES_README = "README.md"  # the notes folder's own file, never a note
 FAIL_OPEN = "Feedback guard: ruling and task homes not checked (%s)."
 FAIL_OPEN_SENDS = "Feedback guard: %s sends not checked (%s)."  # label: page or repo
+ANSWERED_LABEL = "answered"  # the Pages.skip label of an answered question whose reply could not be read
+FAIL_OPEN_ANSWERED = "Feedback guard: answered questions not checked (%s)."
 FAIL_OPEN_CLOSED = "Feedback guard: closed note homes not checked (%s)."
 FAIL_OPEN_FILING = "Feedback guard: page filing not checked (%s)."
 FAIL_OPEN_FORM = "Feedback guard: page form not checked (%s)."
@@ -330,11 +367,25 @@ def read_state(turns, count):
     return seen, burst, judged
 
 
-def burst_indexes(blocks, seen, burst):
+def read_mid_keys(session_id):
+    """The keys (local_time.mid_key) of the messages the owner typed while the session ran, from the file capture
+    writes beside the inbox: the empty set when the file is missing, unreadable or the id has no path."""
+    path = local_time.mid_turn_path(session_id)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return {ln.strip() for ln in f if ln.strip()}
+    except (OSError, TypeError, UnicodeDecodeError):
+        return set()
+
+
+def burst_indexes(blocks, seen, burst, mid=()):
     """Classes the messages saved since the last Stop (those from index `seen`) and returns the
-    indexes of every burst message so far."""
+    indexes of every burst message so far. A message typed mid-turn (its key is in `mid`) needs items
+    whatever its length or its Stop window, so it joins the burst."""
     if is_burst([b["text"] for b in blocks[seen:]]):
         burst = burst | set(range(seen, len(blocks)))
+    elif mid:
+        burst = burst | {i for i in range(seen, len(blocks)) if local_time.mid_key(blocks[i]["stamp"], blocks[i]["text"]) in mid}
     return burst
 
 
@@ -392,10 +443,56 @@ def open_ids(blocks, kinds=OPEN_KINDS):
     return ids
 
 
+def heading_minute(stamp):
+    """The HHMM of a heading stamp, or None."""
+    m = STAMP_HHMM.match(stamp)
+    return m.group(1) + m.group(2) if m else None
+
+
+def heading_time(stamp):
+    """The instant a heading's stamp names, or None for a date that does not exist."""
+    try:
+        return datetime.fromisoformat(stamp[:16] + stamp[-7:-1])  # the date, the time and the UTC offset
+    except ValueError:
+        return None
+
+
+def clock_time(stamp):
+    """The date and time a heading's stamp shows on the local clock, with no offset, or None as in heading_time."""
+    try:
+        return datetime.fromisoformat(stamp[:16])
+    except ValueError:
+        return None
+
+
 def example_item(stamp):
     """An item line the check accepts (ITEM and JOT) for the message at `stamp`: id `fb-HHMM-1`."""
-    m = STAMP_HHMM.match(stamp)
-    return "- fb-%s%s-1 [%s] -> %s" % (m.group(1), m.group(2), EXAMPLE_KIND, EXAMPLE_HOME) if m else None
+    minute = heading_minute(stamp)
+    return "- fb-%s-1 [%s] -> %s" % (minute, EXAMPLE_KIND, EXAMPLE_HOME) if minute else None
+
+
+def place_spares(blocks, burst):
+    """`blocks` as the checks read them. A burst message with no items takes one spare item of its heading's
+    minute from a later heading, and the item is then judged as its own. That heading is of another minute
+    (one of the same minute keeps its items), is not before the message, and shows a date and clock time before
+    the message's clock minute on the next calendar day, when the id's minute comes round again. One item covers
+    one message."""
+    out = [dict(b, items=list(b["items"])) for b in blocks]
+    for n, b in enumerate(out):
+        if b["items"] or n not in burst:
+            continue
+        minute, sent, shown = heading_minute(b["stamp"]), heading_time(b["stamp"]), clock_time(b["stamp"])
+        for later in out[n + 1:]:
+            at = heading_time(later["stamp"])
+            if (heading_minute(later["stamp"]) == minute or sent is None or at is None or at < sent
+                    or clock_time(later["stamp"]) >= shown + timedelta(days=1)):
+                continue
+            found = next((i for i, ln in enumerate(later["items"])
+                          if (m := ITEM_MINUTE.match(ln)) and m.group(1) == minute), None)
+            if found is not None:
+                b["items"].append(later["items"].pop(found))
+                break
+    return out
 
 
 def no_items_problem(block, inbox, homes_line=""):
@@ -453,11 +550,11 @@ def _item_n(found):
     return None
 
 
-def _batch_numbers(out):
-    """The item numbers in the output of `git cat-file --batch`: a header line `<oid> <type> <size>`, then size bytes
-    and a newline, per object. A `missing` line, a header that does not parse and a blob that is no JSON object give
-    no number; the read stops at a header it cannot place, as the sizes after it would be misread."""
-    data, at, numbers = out.encode("utf-8"), 0, set()
+def _batch_items(out):
+    """The item data, one dict per blob, in the output of `git cat-file --batch`: a header line `<oid> <type> <size>`,
+    then size bytes and a newline, per object. A `missing` line, a header that does not parse and a blob that is no JSON
+    object give no item; the read stops at a header it cannot place, as the sizes after it would be misread."""
+    data, at, items = out.encode("utf-8"), 0, []
     while at < len(data):
         end = data.find(b"\n", at)
         if end < 0:
@@ -475,10 +572,9 @@ def _batch_numbers(out):
             found = json.loads(body.decode("utf-8"))
         except ValueError:
             continue
-        v = _item_n(found) if isinstance(found, dict) else None
-        if v is not None:
-            numbers.add(v)
-    return numbers
+        if isinstance(found, dict):
+            items.append(found)
+    return items
 
 
 def waiting_copy(layout, root):
@@ -510,6 +606,8 @@ class Homes:
         self.worked_in = worked_in  # the folder the inbox's sidecar binds: where the session worked
         self._tops = None  # the repo tops of worked_in and cwd, read once per Stop
         self._filed = None  # (numbers or None, branch, folder), read once per Stop
+        self._history = {}  # since -> history_items result, so the filing and the answer reads share one log and one cat-file
+        self._answers = None  # {n: [item data]} from the same parse as _filed; None while the copy is unread or unreadable
         self._top = None  # (the cwd's repo top or None,), read once per Stop
         self._templated = {}  # (branch, slug) -> whether the step file holds TEMPLATE_DIR, read once per Stop
         self._roots = {}  # folder -> its repo top or None, one rev-parse per folder per Stop
@@ -593,7 +691,7 @@ class Homes:
         try:
             step = step_home(rest) if kind == "task" else None
             if step:  # steps hold tasks, so only a task may name one; the step file is the proof
-                err, held = self._held(STEP_PATH % step.group(1))
+                err, held = self._held(ruled_store.step_path(step.group(1)))
                 if held:
                     return None
                 return "%s [task] %s" % (item_id, err) if err else (
@@ -679,7 +777,7 @@ class Homes:
                 if it[1].startswith(("[ruling]", "[task]")):
                     kind = it[1][1:it[1].index("]")]
                     step = step_home(it[1]) if kind == "task" else None
-                    path = STEP_PATH % step.group(1) if step else home_path(it[1])
+                    path = ruled_store.step_path(step.group(1)) if step else home_path(it[1])
                     form = not step
                 elif it[3] and it[1].startswith("[note]"):  # a closed note: the file or step a close names
                     word = home_word(it[1])
@@ -687,7 +785,7 @@ class Homes:
                             or ruling_home._unwrap(word) == ruling_home.PROCESS_ONLY):
                         continue
                     step = step_home(it[1])
-                    path, kind, form = STEP_PATH % step.group(1) if step else home_path(it[1]), None, False
+                    path, kind, form = ruled_store.step_path(step.group(1)) if step else home_path(it[1]), None, False
                 else:
                     continue
                 if os.path.isabs(path):  # an absolute path is read in its own repo
@@ -715,7 +813,7 @@ class Homes:
             return self._closed_reason(item_id)
         step = step_home(rest)
         try:
-            err, held = self._held(STEP_PATH % step.group(1) if step else home_path(rest), True)
+            err, held = self._held(ruled_store.step_path(step.group(1)) if step else home_path(rest), True)
             if err:
                 return "%s [note] %s" % (item_id, err)
             if held:
@@ -736,9 +834,10 @@ class Homes:
         so, as filed_numbers does. One cat-file per step, asked once."""
         key = (branch, slug)
         if key not in self._templated:
-            run = ruling_home._run_git(root, ["cat-file", "-p", "refs/remotes/origin/%s:%s" % (branch, STEP_PATH % slug)])
+            path = ruled_store.step_path(slug)
+            run = ruling_home._run_git(root, ["cat-file", "-p", "refs/remotes/origin/%s:%s" % (branch, path)])
             if run.returncode != 0:
-                self.skip_form = "no step file %s at origin/%s" % (STEP_PATH % slug, branch)
+                self.skip_form = "no step file %s at origin/%s" % (path, branch)
                 self._templated[key] = None
             else:
                 self._templated[key] = TEMPLATE_DIR in run.stdout
@@ -760,7 +859,7 @@ class Homes:
         except (layout.LayoutError, ruling_home._GitFailure):
             return None
 
-    def has_waiting_page(self):
+    def has_page(self):
         """(found, why): `found` is true when the repo of the session's folder names a waiting page
         (layout.waiting_page, the one home of that read). `why` holds the reason the read stood down."""
         try:
@@ -781,7 +880,7 @@ class Homes:
             self._top = (self._root(start) if start else None,)
         return self._top[0]
 
-    def reads_waiting_page(self, urls):
+    def reads_page_url(self, urls):
         """True when one of `urls` names the waiting page of the cwd's repo (layout.artifact_id compares them).
         False when none does, the repo names no page, or the layout or git cannot be read: the copy decides."""
         if not urls:
@@ -827,7 +926,7 @@ class Homes:
             if ln.startswith(prefix):
                 path, _, text = ln[len(prefix):].partition(":")
                 files.setdefault(path, []).append(text)
-        numbers = set()
+        numbers, answers = set(), {}
         for lines in files.values():
             try:
                 found = json.loads("\n".join(lines))
@@ -839,25 +938,45 @@ class Homes:
             v = _item_n(found)
             if v is not None:
                 numbers.add(v)
+                answers.setdefault(v, []).append(found)
         self._filed = (numbers, branch, folder)
+        self._answers = answers
         return self._filed
 
-    def touched_since(self, since, n):
-        """True when a commit on the waiting copy's branch after `since` (epoch seconds) touched the file of item n:
-        an export deletes a closed item, so the tip no longer holds it and that delete is its filing. Reads the tip's
-        history only: two git starts however long the copy is, one `git log` for the touched paths and one
-        `git cat-file --batch` for their blobs, a deleted file read at its parent. Needs filed_numbers to have run.
-        True too when git cannot answer, as filed_numbers stands the check down on an unreadable copy."""
+    def answered_after(self, n, since):
+        """True when the waiting copy shows item n answered at or after `since` (_answer_after): in the tip's item file,
+        or, when the tip holds no item n, in a commit after `since` that touched it, which reads a deleted file at its
+        parent (history_items). False when the copy is missing or unreadable, which differs from the filing check: a
+        send that only queued needs the answer itself, so a copy that cannot be read proves nothing."""
+        numbers, _, _ = self.filed_numbers()
+        if numbers is None or self._answers is None:
+            return False
+        key = str(int(n))
+        rows = self._answers.get(key)
+        if rows is None:
+            rows = [found for found in self.history_items(since) or () if _item_n(found) == key]
+        return any(_answer_after(found, since) for found in rows)
+
+    def history_items(self, since):
+        """The data of each item file that a commit on the waiting copy's branch after `since` (epoch seconds) touched,
+        as that commit left it, or a deleted file as its parent held it: an export deletes a closed item, so the tip no
+        longer holds it. Reads the tip's history only: two git starts however long the copy is, one `git log` for the
+        touched paths and one `git cat-file --batch` for their blobs, once per Stop for each `since`. Needs
+        filed_numbers to have run. None when git cannot answer, and `skip_filing` says why; [] when the copy is
+        unnamed or no commit touched it."""
         _, branch, folder = self._filed or (None, None, None)
         root = self._cwd_root()
         if branch is None or root is None:
-            return False
+            return []
+        if since in self._history:
+            return self._history[since]
+        self._history[since] = None
         try:
             log = ruling_home._run_git(root, ["log", "--since=@%d" % since, "--no-renames", "--name-status",
                                               "--format=%H", "refs/remotes/origin/" + branch, "--", folder + "/items/"])
             if log.returncode != 0:
                 self.skip_filing = "the history of the waiting copy at origin/%s cannot be read" % branch
-                return True
+                return None
             specs, commit = [], None
             for ln in log.stdout.split("\n"):
                 if COMMIT_ID.fullmatch(ln):
@@ -865,15 +984,24 @@ class Homes:
                 elif commit and ln[:2] in ("A\t", "M\t", "D\t"):
                     specs.append("%s%s:%s" % (commit, "^" if ln[0] == "D" else "", ln[2:]))
             if not specs:
-                return False
+                self._history[since] = []
+                return []
             blobs = ruling_home._run_git(root, ["cat-file", "--batch"], input_text="\n".join(specs) + "\n")
         except ruling_home._GitFailure as e:
             self.skip_filing = " ".join(str(e).split()) or type(e).__name__
-            return True
+            return None
         if blobs.returncode != 0:
             self.skip_filing = "the history of the waiting copy at origin/%s cannot be read" % branch
-            return True
-        return str(int(n)) in _batch_numbers(blobs.stdout)
+            return None
+        self._history[since] = _batch_items(blobs.stdout)
+        return self._history[since]
+
+    def touched_since(self, since, n):
+        """True when a commit on the waiting copy's branch after `since` touched the file of item n: an export deletes a
+        closed item, so the tip no longer holds it and that delete is its filing (history_items). True too when git
+        cannot answer, as filed_numbers stands the check down on an unreadable copy."""
+        items = self.history_items(since)
+        return items is None or str(int(n)) in {v for v in map(_item_n, items) if v is not None}
 
     def homes_line(self):
         """`ruling -> <homes>; task -> <homes>; question -> answered; ...` for every kind in KINDS. The file homes
@@ -912,8 +1040,9 @@ class Pages:
     for the systemMessage line. An unreadable transcript stands down every block; a block with no
     owner record stands down alone."""
 
-    def __init__(self, path):
+    def __init__(self, path, last_message=None):
         self.path, self.records, self.owners, self.unread, self.skip = path, None, None, None, {}
+        self.last_message = last_message if isinstance(last_message, str) else ""
         self.failed, self.queued, self.delivered, self.cleared = set(), set(), set(), {}
 
     def _load(self):
@@ -933,10 +1062,23 @@ class Pages:
             self.queued = _transcript.queued_tool_use_ids(self.records, errored) if undelivered else set()
             self.delivered = _transcript.delivered_tool_use_ids(self.records) if undelivered else set()
             for i, rec in enumerate(self.records):
-                text = _transcript.owner_text(rec, MACHINE_TAGS)
+                text = _owner_typed(rec, MACHINE_TAGS)
                 if text is not None:
                     self.owners.append((i, norm(text)))
         return not self.unread
+
+    def replied(self, text, k, stamp):
+        """False only when an assistant text follows nowhere after the owner record that anchors the k-th block with
+        this text: not in the transcript, and not as the hook's last_assistant_message, which the transcript may not
+        hold yet. That message counts only when it differs from the last text before the record. True too when there
+        is no transcript_path, or the check stands down."""
+        if not self.path:
+            return True
+        start = self._start(text, k, stamp, ANSWERED_LABEL)
+        if start is None or _last_text(self.records[start:]):
+            return True
+        last = norm(self.last_message)
+        return bool(last) and last != norm(_last_text(self.records[:start]))
 
     def is_writer(self, session_id):
         """True when the transcript's newest meta/page get names `session_id` as the page writer. False when it
@@ -993,23 +1135,36 @@ class Pages:
     def _uses_after(self, start):
         return (use for use, state in self._walk(start) if state == "ok")
 
-    def queued_note(self, text, k, proof, stamp, label="page"):
-        """The sentence that tells a session what to do next, for a block refused while a queued send that `proof`
-        accepts stands uncleared after the owner's message; "" when none does. A resend of that send's text to its target
-        gets the "queued once already" sentence too."""
+    def _queued_walk(self, text, k, proof, stamp, label):
+        """(use, state) for each held or resend send that `proof` accepts after the anchor; empty when no send was queued
+        or the check stands down."""
         start = self._start(text, k, stamp, label) if self.queued else None
         if start is None:
-            return ""
-        walked = [(use, state) for use, state in self._walk(start) if state != "ok" and proof(use)]
+            return []
+        return [(use, state) for use, state in self._walk(start) if state != "ok" and proof(use)]
+
+    def has_held_send(self, text, k, proof, stamp, label="page"):
+        """True when a queued send that `proof` accepts stands uncleared after the anchor."""
+        return any(state == "held" for _, state in self._queued_walk(text, k, proof, stamp, label))
+
+    def queued_note(self, text, k, proof, stamp, label="page", page_answer=False):
+        """The sentence that tells a session what to do next, for a block refused while a queued send that `proof`
+        accepts stands uncleared after the owner's message; "" when none does. `page_answer` adds the route that the
+        page writer's answer on the page clears it: only for a page item in a repo that has a page. A resend of that send's text to its target
+        gets the "queued once already" sentence too."""
+        walked = self._queued_walk(text, k, proof, stamp, label)
         held = [use for use, state in walked if state == "held"]
         if not held:
             return ""
         targets = ", ".join(sorted(set().union(*(_transcript.send_targets(u) for u in held))))
+        answer = (" when the page writer answers the item on the page after the owner's message (the waiting copy on its"
+                  " record branch, as of the last fetch, or a read-back of the item from the page, shows it closed or"
+                  " replied)," if page_answer else "")
         note = ("The send to %s was only queued: its session holds the message and has not run it, so it proves nothing by"
                 " itself. Send once, do not resend. Set one one-time check-in (%s) for its reply. The item clears when the"
-                " target sends a later message, or when the check-in has fired with no reply and you send once to your"
+                " target sends a later message,%s or when the check-in has fired with no reply and you send once to your"
                 " parent session, then to the owner if the parent does not answer, naming the stuck session (the escalation"
-                " route)." % (targets, ", ".join(shared_names.CI_CHECKIN_TOOLS)))
+                " route)." % (targets, ", ".join(shared_names.CI_CHECKIN_TOOLS), answer))
         if any(state == "resend" for _, state in walked):
             note += " The same text to the same session was queued once already; sending it again does not clear the item."
         return note
@@ -1023,17 +1178,23 @@ class Pages:
             return None
         return any(proof(use) for use in self._uses_after(start))
 
-    def read_back(self, text, k, n, stamp):
-        """The page urls of each ArtifactData get, list or query of collection `items`, after the anchor,
-        whose result returns item n (_reads_items, _returns_n). A result pairs with its read by tool_use_id.
-        Empty when the check stands down."""
+    def read_back_items(self, text, k, n, stamp):
+        """(url, data) for each document that returns item n, in each ArtifactData get, list or query of collection `items`
+        after the anchor (_reads_items, _item_docs). A result pairs with its read by tool_use_id. Empty when the check
+        stands down."""
         start = self._start(text, k, stamp, "page")
         if start is None:
-            return set()
+            return
         results = {b["tool_use_id"]: b for r in self.records if r.get("type") == "user"
                    for b in _transcript.tool_results(r) if isinstance(b.get("tool_use_id"), str)}
-        return {use["input"].get("url") for use in self._uses_after(start)
-                if _reads_items(use) and _returns_n(results.get(use.get("id")), n)}
+        for use in self._uses_after(start):
+            if _reads_items(use):
+                for data in _item_docs(results.get(use.get("id")), n):
+                    yield use["input"].get("url"), data
+
+    def read_back(self, text, k, n, stamp):
+        """The page urls of each read that returns item n (read_back_items). Empty when the check stands down."""
+        return {url for url, _ in self.read_back_items(text, k, n, stamp)}
 
     def owner_time(self, text, k, stamp):
         """The epoch seconds of the owner record that anchors the k-th block with this text, or None when the check
@@ -1092,16 +1253,53 @@ def _reads_items(use):
             and inp.get("collection") == "items" and isinstance(inp.get("url"), str) and not inp.get("out_dir"))
 
 
-def _returns_n(result, n):
-    """True when a tool_result block is no error and returns a document whose data has n == n. The documents
-    are read as the page-note capture reads them (local_time._documents)."""
-    return (isinstance(result, dict) and result.get("is_error") is not True
-            and any(_is_n(data.get("n"), n) for _, data in local_time._documents(result.get("content"))))
+def _item_docs(result, n):
+    """The data of each document in a tool_result block whose n == n. An errored read is never here: Pages._walk drops
+    a tool use that failed. The documents are read as the page-note capture reads them (local_time._documents)."""
+    if not isinstance(result, dict):
+        return []
+    return [data for _, data in local_time._documents(result.get("content")) if _is_n(data.get("n"), n)]
+
+
+def _answer_after(data, since):
+    """True when an item's data shows an answer at or after `since` (epoch seconds): status closed or a non-empty reply,
+    and a replied or closed time. A time is ISO-8601 with Z or an offset; a time with no zone reads as UTC
+    (_transcript.parse_utc_timestamp). The answer needs a time and every time it holds must parse: a time that is no
+    time, or none, leaves the item unanswered. An item with a `waits` key counts only when closed, by its `closed`
+    time: the writer moves `replied` on a change of `waits` too (skills/waiting-page/stale_pages.py distrusts it
+    there), so a `replied` time alone is no answer."""
+    reply = data.get("reply")
+    if data.get("status") != "closed" and not (isinstance(reply, str) and reply.strip()):
+        return False
+    keys = ("closed",) if data.get("waits") is not None else ("replied", "closed")
+    if keys == ("closed",) and data.get("status") != "closed":
+        return False
+    raw_times = [data[key] for key in keys if data.get(key) not in (None, "")]
+    times = [_transcript.parse_utc_timestamp(v) if isinstance(v, str) else None for v in raw_times]
+    return bool(times) and None not in times and max(times) >= since
+
+
+def _page_answered(pages, homes, text, k, n, stamp):
+    """True when the page shows item n answered after the owner's message: a read-back of the waiting page's items after
+    it (Pages.read_back_items, no git) or the waiting copy (Homes.answered_after). False when the owner's time is unknown."""
+    since = pages.owner_time(text, k, stamp)
+    if since is None:
+        return False
+    if any(_answer_after(data, since) and homes.reads_page_url({url})
+           for url, data in pages.read_back_items(text, k, n, stamp)):
+        return True
+    return homes.answered_after(n, since)
+
+
+def _held_send_answered(pages, homes, text, k, n, stamp):
+    """True when the send of page item n is only queued and the page shows the item answered after the owner's message."""
+    return (homes is not None and pages.has_held_send(text, k, lambda use: _proves(use, n), stamp)
+            and _page_answered(pages, homes, text, k, n, stamp))
 
 
 def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
-    """None when the page item's home is page:<n>, the send is proved and n is filed, or the check stood down.
-    The send check decides first; the filing check runs only for a proved send. n is filed when a read-back of
+    """None when the page item's home is page:<n>, the send is proved and n is filed, a queued send is cleared by the
+    page's answer (_page_answered), or the check stood down. The send check decides first; the filing check runs only for a proved send. n is filed when a read-back of
     the waiting page returns it (Pages.read_back), else when the waiting copy holds it (Homes.filed_numbers), else when a
     commit on the copy's branch after the owner's message touched its file (Homes.touched_since)."""
     m = PAGE_HOME.fullmatch(home_word(rest))
@@ -1112,7 +1310,7 @@ def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
     if state is None:
         return None
     if state:
-        if homes is None or homes.reads_waiting_page(pages.read_back(text, k, n, stamp)):
+        if homes is None or homes.reads_page_url(pages.read_back(text, k, n, stamp)):
             return None
         numbers, branch, folder = homes.filed_numbers()
         if numbers is None or str(int(n)) in numbers:
@@ -1126,15 +1324,18 @@ def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
                 " nothing); or read item %s back from the page (an ArtifactData get, list or query of collection"
                 " `items` with no out_dir); then end the turn again"
                 % (item_id, n, branch, n, folder, branch, n))
+    if _held_send_answered(pages, homes, text, k, n, stamp):
+        return None
     return ("%s [page] page:%s: the transcript shows no send of the owner's ruling to the page writer after"
             " the owner's message; send the ruling to the page writer, naming %s in the message, or write"
             " it with ArtifactData with n %s. %s%s" % (item_id, m.group(1), m.group(1), m.group(1), _transcript.send_remedy(),
-                                                      _queued_tail(pages, text, k, lambda use: _proves(use, n), stamp)))
+                                                      _queued_tail(pages, text, k, lambda use: _proves(use, n), stamp,
+                                                                  page_answer=homes is not None and homes.has_page()[0])))
 
 
-def _queued_tail(pages, text, k, proof, stamp, label="page"):
+def _queued_tail(pages, text, k, proof, stamp, label="page", page_answer=False):
     """The queued-send sentence for the end of a refusal, with its leading space, or "" when no queued send stands."""
-    note = pages.queued_note(text, k, proof, stamp, label)
+    note = pages.queued_note(text, k, proof, stamp, label, page_answer)
     return " " + note if note else ""
 
 
@@ -1209,7 +1410,7 @@ def answer_problem(b, text, k, homes, pages):
     numbers = answer_numbers(text)
     if not numbers or homes is None or pages is None:
         return None
-    found, why = homes.has_waiting_page()
+    found, why = homes.has_page()
     if why:
         pages.stand_down("page", why)
     if not found:
@@ -1220,14 +1421,16 @@ def answer_problem(b, text, k, homes, pages):
         m = PAGE_HOME.fullmatch(home_word(it[1])) if it and it[2] and not it[3] and it[1].startswith("[page]") else None
         if m:
             own.add(m.group(1))
-    unsent = [n for n in dict.fromkeys(numbers) if n not in own and not pages.sent(text, k, lambda use: _proves(use, n), b["stamp"])]
+    unsent = [n for n in dict.fromkeys(numbers) if n not in own and not pages.sent(text, k, lambda use: _proves(use, n), b["stamp"])
+              and not _held_send_answered(pages, homes, text, k, n, b["stamp"])]
     if not unsent:
         return None
     return ("the owner's chat answer at %s names page item %s, and the transcript shows no send of it to the"
             " page writer after the owner's message; send each answer to the page writer, naming"
             " the item number in the message, or write it with ArtifactData with n set to it. %s"
             % (b["stamp"], ", ".join(unsent), _transcript.send_remedy())
-            + _queued_tail(pages, text, k, lambda use: any(_proves(use, n) for n in unsent), b["stamp"]))
+            + _queued_tail(pages, text, k, lambda use: any(_proves(use, n) for n in unsent), b["stamp"],
+                            page_answer=True))
 
 
 def unfenced(text):
@@ -1339,18 +1542,28 @@ def page_form_problem(text, items, homes, pages, session):
 
 
 def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", session=None):
-    out, seen = [], {}
+    out, seen, copies, k = [], {}, {}, {}
+    blocks = place_spares(blocks, burst)
     if homes is not None:
         homes.prefetch(blocks)
     for n, b in enumerate(blocks):
+        copies.setdefault((b["stamp"], norm(b["text"])), []).append(n)
+    for n, b in enumerate(blocks):
         text = norm(b["text"])
-        seen[text] = seen.get(text, 0) + 1
-        if not b["items"] and n in burst:
+        # A heading repeated with the same stamp and quote is one message: an item under any copy covers it,
+        # the first copy reports it once, and every copy takes the first copy's place among distinct messages (k).
+        same = copies[(b["stamp"], text)]
+        if n == same[0]:
+            seen[text] = seen.get(text, 0) + 1
+            k[n] = seen[text]
+        k[n] = k[same[0]]
+        if n == same[0] and any(i in burst for i in same) and not any(blocks[i]["items"] for i in same):
             out.append(no_items_problem(b, inbox, homes.homes_line() if homes is not None else ""))
         grant = is_grant(text)
-        for found in (answer_problem(b, text, seen[text], homes, pages),
-                      grant_problem(b, text, [item(ln) for ln in b["items"]]),
-                      page_form_problem(text, [item(ln) for ln in b["items"]], homes, pages, session)):
+        merged = [item(ln) for i in same for ln in blocks[i]["items"]]
+        for found in (answer_problem(b, text, k[n], homes, pages),
+                      grant_problem(b, text, merged) if n == same[0] else None,
+                      page_form_problem(text, merged, homes, pages, session) if n == same[0] else None):
             if found:
                 out.append(found)
         for ln in b["items"]:
@@ -1361,13 +1574,19 @@ def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", sessio
                 out.append("%s needs `[kind] -> home`, kind one of %s%s" % (
                     it[0], ", ".join(KINDS), paused_ignored(it[1]) if it[1].startswith("[repo]") else ""))
             elif it[1].startswith("[page]"):
-                found = None if it[3] else page_problem(it[0], it[1], text, seen[text], b["stamp"], pages, homes)
+                found = None if it[3] else page_problem(it[0], it[1], text, k[n], b["stamp"], pages, homes)
                 if found:
                     out.append(found)
             elif it[1].startswith("[repo]"):
-                found = None if it[3] else repo_problem(it[0], it[1], text, seen[text], b["stamp"], pages)
+                found = None if it[3] else repo_problem(it[0], it[1], text, k[n], b["stamp"], pages)
                 if found:
                     out.append(found)
+            elif it[1].startswith("[question]"):
+                if (pages is not None and not it[3] and home_word(it[1]).rstrip(".,;:").lower() == KIND_WORDS["question"]
+                        and not pages.replied(text, k[n], b["stamp"])):
+                    out.append("%s is marked %s, and the transcript shows no reply after the owner's message at %s:"
+                               " write the answer in the reply, then end the turn again"
+                               % (it[0], KIND_WORDS["question"], b["stamp"]))
             elif homes is not None and it[1].startswith(("[ruling]", "[task]")):
                 found = homes.problem(it[0], it[1][1:it[1].index("]")], it[1], grant)
                 if found:
@@ -1383,7 +1602,6 @@ def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", sessio
 
 
 # ---------------------------------------------------------------------------- repeats
-REPEAT_MODEL = "claude-haiku-5-5"
 REPEAT_MARGIN_ROW = "judge-margin-repeat-check"
 HOOK_STARTED = []  # [the hook's time.monotonic reading at the start of main()]: the repeat check waits the time left after it
 REPEAT_CUT = 300  # characters of one candidate in the prompt
@@ -1451,31 +1669,23 @@ def new_items(blocks, judged):
 
 
 def roadmap_candidates(root):
-    """[(ref, label, text)] for each step record at the local roadmap ref, from one `git grep` that
-    prints every line of every step. Steps whose status is not `done` come first, so the share keeps
-    every open step. No ref, no hit or a git error: none."""
-    run = ruling_home._run_git(root, ["grep", "-I", "-e", ".", override.STEP_REF, "--", override.STEP_DIR])
-    if run.returncode != 0:
+    """[(ref, label, text)] for each step record of the record branch, read by lint/ruled_store.py step_records, the
+    one reader. Steps whose status is not `done` come first, so the share keeps every open step. A record with no
+    title, why or note text, a file that is no JSON object, a record branch that is absent or a failed read: none."""
+    import ruled_store  # lint/ruled_store.py, the one reader of the step folder
+    records, state, _bad = ruled_store.step_records(root, ruling_home.GIT_TIMEOUT)
+    if state != "ok":
         return []
-    files, prefix = {}, override.STEP_REF + ":"
-    for ln in run.stdout.split("\n"):
-        if ln.startswith(prefix):
-            path, _, text = ln[len(prefix):].partition(":")
-            files.setdefault(path, []).append(text)
     out, done = [], set()
-    for path in sorted(files):
-        try:
-            step = json.loads("\n".join(files[path])) if path.endswith(".json") else None
-        except ValueError:
-            continue
-        parts = [step[k] for k in ("title", "why", "note") if isinstance(step.get(k), str)] \
-            if isinstance(step, dict) else []
+    # Sort by file path, not slug: a path sort puts `a-b.json` and `a.b.json` before `a.json`, and the share cut keeps that order.
+    for slug in sorted(records, key=lambda s: s + ".json"):
+        step = records[slug]
+        parts = [step[k] for k in ("title", "why", "note") if isinstance(step.get(k), str)]
         if parts:
-            slug = os.path.basename(path)[:-len(".json")]
             out.append(("roadmap:" + slug, squash(parts[0], 60), squash(" ".join(parts))))
             if step.get("status") == "done":
                 done.add(out[-1][0])
-    return sorted(out, key=lambda c: c[0] in done)  # stable: slug order within open and within done
+    return sorted(out, key=lambda c: c[0] in done)  # stable: file-path order within open and within done
 
 
 def line_candidates(path, prefix):
@@ -1645,8 +1855,8 @@ def judge(homes, inbox, blocks, new):
               + "\nCANDIDATES\n" + "".join("[%s] %s\n" % (ref, text) for ref, _, text in found if ref in used))
     import limits  # the one home of the judge's time left
     started = HOOK_STARTED[0] if HOOK_STARTED else time.monotonic()
-    answer, err = invoke_model(prompt, model=REPEAT_MODEL, timeout=limits.judge_seconds_left(REPEAT_MARGIN_ROW, started),
-                               shape=REPEAT_SHAPE, effort=None, log_as=("Stop", sid))
+    answer, err = invoke_model(prompt, timeout=limits.judge_seconds_left(REPEAT_MARGIN_ROW, started),
+                               shape=REPEAT_SHAPE, row="feedback guard", log_as=("Stop", sid))
     if err is not None or not isinstance(answer, dict) or not isinstance(answer.get("repeats"), list):
         return [], " ".join(str(err or "odd answer").split())
     hits = {}
@@ -1716,6 +1926,9 @@ def judge_stop(homes, inbox, blocks, judged):
         placed = mark_items(inbox, blocks, hits) if hits else set()
     except Exception as e:
         return [], not_checked(" ".join(str(e).split()) or type(e).__name__)
+    home = sys.modules.get("decision_watch")
+    if why is not None and home and home.judge_alert():  # a failed judge call: the shared alert says so, so no second line does
+        why = None
     return [flag_text(*h, h[0] in placed) for h in hits], (None if why is None else not_checked(why))
 
 
@@ -1848,9 +2061,22 @@ def export_check(cwd, transcript_path, session_id):
     return (None, None) if int(out or 0) >= newest else (EXPORT_REASON % (branch, folder), None)
 
 
+def _owner_typed(rec, notice_tags=()):
+    """The one read of an owner record's words here: _transcript.owner_text less the app blocks and view element ahead
+    of the typed words. When what is left is nothing or is not typed (BEHIND_BLOCK_HEADS), the record is read whole, so
+    its app block still marks it a notice."""
+    text = whole = _transcript.owner_text(rec)
+    typed = _transcript.owner_text(rec, app_notes=override.FIRED_TASK)
+    if typed is not None and typed != whole:
+        typed = _transcript.strip_view_note(typed)
+        if typed.strip() and not typed.lstrip().startswith(BEHIND_BLOCK_HEADS):
+            text = typed
+    return None if text is None or (notice_tags and text.strip().startswith(tuple(notice_tags))) else text
+
+
 def _turn_text(rec):
     """The text of a user record or queued owner message, or "" for any other record."""
-    text = _transcript.owner_text(rec)
+    text = _owner_typed(rec)
     if text is None and _transcript.is_incoming(rec):  # a peer message starts a turn too
         content = (rec.get("message") or {}).get("content")
         text = content if isinstance(content, str) else "\n".join(
@@ -1861,7 +2087,7 @@ def _turn_text(rec):
 def _is_notice(rec):
     """True for a message record whose text starts with a machine tag (MACHINE_TAGS): a system reminder, a task
     notification, a hand-back or a framed peer message."""
-    return ((_transcript.owner_text(rec) is not None or _transcript.is_incoming(rec))
+    return ((_owner_typed(rec) is not None or _transcript.is_incoming(rec))
             and _turn_text(rec).strip().startswith(tuple(MACHINE_TAGS)))
 
 
@@ -1871,7 +2097,7 @@ def _turn_records(records):
     queued owner message or an unframed peer message. A notice and a tool result start none."""
     start = None
     for i, rec in enumerate(records):
-        if (_transcript.owner_text(rec) is not None or _transcript.is_incoming(rec)) and not _is_notice(rec):
+        if (_owner_typed(rec) is not None or _transcript.is_incoming(rec)) and not _is_notice(rec):
             start = i
     if start is None:
         return [], []
@@ -1882,11 +2108,6 @@ def _turn_records(records):
 def _on_page(layout, root, url):
     """True when `url` names the repo's page, by layout's one test."""
     return layout.is_waiting_page_url(root, url)  # glossary-ok: layout's function name, a code name the glossary keeps
-
-
-def _page_url(layout, root):
-    """The repo's page URL, read through layout."""
-    return layout.waiting_page(root)  # glossary-ok: layout's function name, a code name the glossary keeps
 
 
 def _last_text(records):
@@ -1907,7 +2128,8 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
     "Print the page link"). `reason` is the block text when this session is the page writer, this turn (the
     records after the last owner or peer message) holds a successful ArtifactData write of an exported
     collection to the repo's waiting page, and the last reply names no claude.ai artifact URL (either form) whose
-    id is the page's id, compared whole by layout.artifact_id. The last reply is `last_message`, the hook's own
+    id is the id of the link the newest write went to, compared whole by layout.artifact_id: another account's link
+    of the page does not answer the write, and the refusal names the written link. The last reply is `last_message`, the hook's own
     field, else the last assistant text of the turn. A repo with no waiting page, a session that is not the
     writer and a transcript that cannot be read pass with no note. A write to meta alone owes no link, and a write
     is covered by a reply after it that names the link when a notice (a wake) comes after that reply. `note` is the systemMessage text only after a
@@ -1934,10 +2156,12 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
         writes = [w for w in writes if _on_page(layout, root, w[2])]
         if not writes:
             return None, None
-        page_id = layout.artifact_id(_page_url(layout, root))
+        # the refusal names the link the newest write went to, whichever account's link of the page that is
+        page_id = layout.artifact_id(writes[-1][2])
 
+        # ruling own-page-link-require-written: only the written link answers; another account's link of the page does not
         def names_page(text):
-            return any(_on_page(layout, root, m.group(0)) for m in ARTIFACT_URL.finditer(text))
+            return any(layout.artifact_id(m.group(0)) == page_id for m in ARTIFACT_URL.finditer(text))
 
         # A write is covered when a reply after it names the link and a notice came after that reply: the owner
         # got the link, and a later wake brings no new write.
@@ -2022,7 +2246,7 @@ def inbox_stop(hook):
         homes, flags, note = Homes(hook.get("cwd"), session_repo(hook.get("session_id"))), [], None
         if blocks is not None:
             seen, burst, judged = read_state(turns, len(blocks))
-            burst = burst_indexes(blocks, seen, burst)
+            burst = burst_indexes(blocks, seen, burst, read_mid_keys(hook.get("session_id")))
             flags, note = judge_stop(homes, inbox, blocks, judged)
             ids = [it[0] for b in blocks for it in map(item, b["items"]) if it is not None and it[2]]
             write_state(turns, len(blocks), burst, list(dict.fromkeys((judged or []) + ids)))
@@ -2038,11 +2262,12 @@ def inbox_stop(hook):
                     handoff = f.read()
             except OSError:
                 handoff = ""
-            pages = Pages(hook.get("transcript_path"))
+            pages = Pages(hook.get("transcript_path"), hook.get("last_assistant_message"))
             found = problems(blocks, handoff, homes, burst, pages, inbox, hook.get("session_id"))
             reasons = found  # a mark never blocks: it goes in systemMessage, ahead of the notes
             notes = flags + ([FAIL_OPEN % homes.skip] if homes.skip else []) + ([note] if note else []) + (
-                [FAIL_OPEN_SENDS % (label, "; ".join(why)) for label, why in sorted(
+                [FAIL_OPEN_ANSWERED % "; ".join(why) if label == ANSWERED_LABEL
+                 else FAIL_OPEN_SENDS % (label, "; ".join(why)) for label, why in sorted(
                     pages.skip.items(), key=lambda kv: kv[0] != "page")])
             if homes.skip_closed:
                 notes.append(FAIL_OPEN_CLOSED % homes.skip_closed)
@@ -2052,8 +2277,8 @@ def inbox_stop(hook):
                 notes.append(FAIL_OPEN_FORM % homes.skip_form)
             if notes:
                 out["systemMessage"] = " ".join(notes)
-        if reasons and reread_check.audit_held(hook)[0] == "held":
-            # The hold refuses the Edits and sends that would file the items, so a block here could never clear.
+        if reasons and reread_check.audit_held(hook)[0] in ("held", "paused"):
+            # The hold, paused or not, refuses the Edits and sends that would file the items, so a block here could never clear.
             # The hold's line leads: it is the remedy. Any note the Stop already carries follows it.
             out["systemMessage"] = fit_text(HOLD_DEFER % "; ".join(r.rstrip(".") for r in reasons),
                                             [out["systemMessage"]] if out.get("systemMessage") else [], inbox)

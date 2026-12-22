@@ -6,7 +6,7 @@ description: >
   base cannot be read, the step is red, never green. A run with no pull request base is skipped.
   The caller needs actions/checkout with fetch-depth 0 so the diff can reach the base. The step
   uses the local origin/<base> when it exists and fetches only when it is missing. A Home:
-  rule:<id> resolves against the caller's CLAUDE.md and this action's own CLAUDE.md.
+  rule:<id> resolves against the caller's rule files (CLAUDE.md and the output style) and this action's own.
 inputs:
   records-dir:
     description: >
@@ -18,7 +18,7 @@ runs:
   using: composite
   steps:
     - name: Check each changed record declares its kind
-      shell: bash
+      shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_ACTION_PATH']+'/../../bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
       env:
         BASE_REF: ${{ github.base_ref }}
         RECORDS_DIR: ${{ inputs.records-dir }}

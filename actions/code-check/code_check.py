@@ -611,6 +611,13 @@ def execute(name, cmd, root, keep=None, project=None):
         return run_commands(name, [c + [config] for c in cmds], root, keep)
 
 
+# How to get a launcher that is not on PATH: the line a lane reads when a ready check reads unknown for it.
+INSTALL_HINTS = {
+    "pipx": " (install pipx: `brew install pipx`, or `python3 -m pip install --user pipx`)",
+    "npx": " (install Node.js, which brings npx)",
+}
+
+
 def run_commands(name, cmds, root, keep):
     for c in cmds:
         try:
@@ -623,7 +630,8 @@ def run_commands(name, cmds, root, keep):
         except FileNotFoundError as e:
             # Windows words it "[WinError 2] The system cannot find the file specified", with no program; POSIX already names it
             program, text = str(e.filename or c[0]), str(e)
-            return ["%s could not start: %s" % (name, text if program in text else "%s: %s" % (text, program))]
+            said = text if program in text else "%s: %s" % (text, program)
+            return ["%s could not start: %s%s" % (name, said, INSTALL_HINTS.get(os.path.basename(program), ""))]
         if p.returncode:
             # keep reads stdout only: stderr holds tool chatter such as npm's update notice, not diagnostics
             lines = (p.stdout if keep else p.stdout + p.stderr).strip().splitlines()

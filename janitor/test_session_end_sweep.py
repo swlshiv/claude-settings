@@ -226,14 +226,6 @@ class RaisingOrHangingSweepFailsOpen(unittest.TestCase):
             raise RuntimeError("this fake sweep always raises")
         """))
 
-        cls.hanging_started = os.path.join(ROOT, "fake_sweep_hangs.started")
-        cls.hanging_sweep = os.path.join(ROOT, "fake_sweep_hangs.py")
-        write(cls.hanging_sweep, textwrap.dedent("""\
-            import time
-            open(%r, "w").close()  # the start marker: the hook really ran this sweep
-            time.sleep(600)
-        """) % cls.hanging_started)
-
     def test_raising_sweep_still_exits_0(self):
         result = run_hook(
             {"hook_event_name": "SessionEnd", "cwd": self.repo},
@@ -242,24 +234,50 @@ class RaisingOrHangingSweepFailsOpen(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_hanging_sweep_still_exits_0_and_does_not_wait_out_the_hang(self):
-        # The fuse is 3 s, the hook's own sweep timeout. It must clear MIN_USEFUL_SWEEP_SECONDS (2 s), or
-        # the hook skips the sweep and this case passes without testing the hang. The start marker proves
-        # the sweep ran. The 10 s cap counts from that marker, so a slow start cannot spend it. The fuse
-        # must end the hook well inside the cap: a fuse honoured late reads as the hang, and the cap ends it.
-        try:
-            result = run_hook(
-                {"hook_event_name": "SessionEnd", "cwd": self.repo},
-                env_extra={"JANITOR_SWEEP_PATH": self.hanging_sweep, "JANITOR_SWEEP_TIMEOUT": "3"},
-                timeout=10,
-                start_after=self.hanging_started,
-            )
-        except AssertionError as hang:
-            if not os.path.exists(self.hanging_started):
-                raise  # no sweep ever started: a start guard, which names itself
-            self.fail("hook did not honor its own sweep timeout: %s" % hang)
-        self.assertTrue(os.path.exists(self.hanging_started),
-                        "the hook never started the sweep, so the hang was never tested")
-        self.assertEqual(result.returncode, 0, result.stderr)
+        """The hook is called in-process with 10 s of its ceiling left, and its sweep hangs. The clock is
+        synthetic: the hook reads time only through the module's `time`, so that name is replaced, and no real
+        time passes. The sweep's run is replaced too. It takes the timeout the hook hands it, moves the clock
+        by that much (the kill comes at the timeout) and raises TimeoutExpired, as subprocess.run does. The
+        claims: the hook starts the sweep once, with a number for its timeout, and it returns inside the time
+        it had left on that clock. A timeout that is None, or that reaches past the time left, fails the case.
+        The kill itself is pinned in hooks/test_nowindow.py. The case names no margin: the time left is what
+        the hook itself reads."""
+        import session_end_sweep
+        time_left = 10.0
+        now = [1000.0]
+        clock = mock.Mock(monotonic=lambda: now[0])
+        real_run = session_end_sweep._nowindow.run
+        sweep_timeouts = []
+
+        def run_or_hang(argv, *args, **kwargs):
+            if argv[1:2] != [session_end_sweep.SWEEP_PATH]:
+                return real_run(argv, *args, **kwargs)  # the scratchpad's `ps` read: a real call, unchanged
+            timeout = kwargs.get("timeout")
+            sweep_timeouts.append(timeout)
+            if isinstance(timeout, (int, float)):
+                now[0] += timeout  # the hang runs until its timeout, and the kill comes then
+            raise subprocess.TimeoutExpired(argv, timeout)
+
+        hook = {"hook_event_name": "SessionEnd", "cwd": self.repo}
+        cfg = tempfile.mkdtemp(prefix="hang_cfg_", dir=ROOT)
+        self.addCleanup(shutil.rmtree, cfg, True)
+        started = now[0]
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": cfg}), \
+                mock.patch.object(session_end_sweep, "time", clock), \
+                mock.patch.object(session_end_sweep, "_nowindow", mock.Mock(run=run_or_hang)):
+            try:
+                session_end_sweep.handle(
+                    hook, elapsed_seconds=session_end_sweep.SESSION_END_CEILING_SECONDS - time_left)
+            except Exception as error:  # the hook never raises: a raise past it is the claim failing
+                self.fail("the hook raised %r instead of returning inside its time" % (error,))
+        self.assertEqual(len(sweep_timeouts), 1,
+                         "the hook started the sweep %d times, want once: the hang was not tested" % len(sweep_timeouts))
+        self.assertIsInstance(sweep_timeouts[0], (int, float),
+                              "the sweep got timeout %r, not a bound, so the hang would run on" % (sweep_timeouts[0],))
+        spent = now[0] - started
+        self.assertLessEqual(spent, time_left,
+                             "the hook returned %.2f s after it started, with %.1f s left: it waited out the hang"
+                             % (spent, time_left))
 
 
 class SweepsOnlyTheEndingSessionsRepository(unittest.TestCase):
@@ -345,10 +363,57 @@ class SweepsOnlyTheEndingSessionsRepository(unittest.TestCase):
                       "a sibling repository must not be touched")
 
 
+class SessionEndBudgetReadFromTheRows(unittest.TestCase):
+    """session_end_sweep reads its ceiling, its exit margin and its least useful sweep from hooks/limits.json, through
+    hooks/limits.py. A fixture file gives each one a value that no real row holds, so a build that types its own number
+    fails here. The module is reloaded under the fixture, and again from the real file after each case."""
+
+    CEILING, MARGIN, MIN_USEFUL = 47.0, 5.0, 2.0
+
+    def setUp(self):
+        import importlib
+        import limits
+        import session_end_sweep
+        with open(os.path.join(REPO_ROOT, "hooks", "limits.json"), encoding="utf-8") as handle:
+            real = json.load(handle)["rows"]
+        ceiling_row = next(row for row in real if row["id"] == "session-end-hook-timeout-most")
+        fixture_rows = [dict(ceiling_row, id=row_id, value=value) for row_id, value in (
+            ("session-end-hook-timeout-most", self.CEILING),
+            ("session-end-exit-margin", self.MARGIN),
+            ("session-end-min-useful-sweep", self.MIN_USEFUL))]
+        folder = tempfile.mkdtemp(prefix="session_end_rows_", dir=ROOT)
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "limits.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"rows": fixture_rows}, handle)
+        self.mod = session_end_sweep
+        patcher = mock.patch.object(limits, "limits_path", return_value=path)
+        patcher.start()
+        self.addCleanup(importlib.reload, session_end_sweep)  # registered first, so it runs last: from the real file
+        self.addCleanup(patcher.stop)
+        importlib.reload(session_end_sweep)
+
+    def test_the_ceiling_is_the_row_value(self):
+        self.assertEqual(self.mod.SESSION_END_CEILING_SECONDS, self.CEILING,
+                         "the hook's ceiling is %r, not the value of its row (%r)" % (self.mod.SESSION_END_CEILING_SECONDS, self.CEILING))
+
+    def test_the_sweep_gets_the_whole_time_left_under_the_row_values(self):
+        self.assertAlmostEqual(self.mod.remaining_sweep_timeout_seconds(0.0), self.CEILING - self.MARGIN,
+                               msg="at 0 s spent the sweep timeout is %r, want the ceiling less the exit margin row"
+                                   % (self.mod.remaining_sweep_timeout_seconds(0.0),))
+
+    def test_a_sweep_with_less_than_the_least_useful_time_left_is_skipped_at_the_row_boundary(self):
+        boundary = self.CEILING - self.MARGIN - self.MIN_USEFUL  # the elapsed time at which exactly MIN_USEFUL is left
+        self.assertIsNone(self.mod.remaining_sweep_timeout_seconds(boundary + 0.01),
+                          "0.01 s under the least useful sweep is still run: the sweep is not skipped at the row's floor")
+        got = self.mod.remaining_sweep_timeout_seconds(boundary - 0.01)
+        self.assertIsNotNone(got, "0.01 s over the least useful sweep is skipped: the floor is above the row's value")
+        self.assertAlmostEqual(got, self.MIN_USEFUL + 0.01, places=6)
+
+
 class HookBudgetFitsUnderItsHostCeiling(unittest.TestCase):
-    """The hook's own worst-case run time (`session_end_sweep.HOOK_WORST_CASE_SECONDS`) must be
-    STRICTLY SMALLER than the timeout settings.json actually gives this hook -- proven against
-    the real settings.json in this checkout, not a copy of the number typed into this file."""
+    """The timeout settings.json gives this hook is the hook's own ceiling and the limits row that names it. The
+    numbers are read from the real settings.json and the real limits.json in this checkout, never copied into this file."""
 
     SETTINGS_PATH = os.path.join(REPO_ROOT, "settings.json")
 
@@ -405,29 +470,22 @@ class HookBudgetFitsUnderItsHostCeiling(unittest.TestCase):
             real_timeout, self.mod.GUARD_GIT_CALL_TIMEOUT_SECONDS,
             "git_reads._git's real subprocess timeout (%r) no longer matches "
             "session_end_sweep.GUARD_GIT_CALL_TIMEOUT_SECONDS (%r); update the hand-typed "
-            "constant (and RESOLVE_ROOT_WORST_CASE_SECONDS / HOOK_WORST_CASE_SECONDS follow it)"
+            "constant"
             % (real_timeout, self.mod.GUARD_GIT_CALL_TIMEOUT_SECONDS),
         )
 
-    def test_settings_json_gives_this_hook_a_timeout_strictly_above_its_worst_case(self):
+    def test_settings_json_timeout_is_the_ceiling_the_row_names(self):
+        """The hook's own ceiling is the timeout settings.json gives it, and that number is the limits row
+        `session-end-hook-timeout-most`. The hook stops on time against the ceiling, so a wired timeout
+        above it would leave the hook's own exit nothing to do."""
+        import limits
         timeout = self._wired_timeout()
-        self.assertGreater(
-            timeout, self.mod.HOOK_WORST_CASE_SECONDS,
-            "settings.json's SessionEnd timeout (%r) must exceed this hook's own worst-case "
-            "run time (%r), or Claude Code's own ceiling could cut the hook off before it "
-            "reaches its own fail-open exit" % (timeout, self.mod.HOOK_WORST_CASE_SECONDS),
-        )
-
-    def test_settings_json_timeout_leaves_a_real_margin_not_a_sliver(self):
-        """Strictly-greater alone would let a 45.01s ceiling "pass" for a 45s worst case, which
-        leaves no room for process-start and interpreter-import overhead neither number above
-        counts. Require at least SESSION_END_TIMEOUT_MIN_HEADROOM_SECONDS of headroom -- the real
-        constant the module states beside its arithmetic, never a copy of the number."""
-        timeout = self._wired_timeout()
-        self.assertGreaterEqual(
-            timeout - self.mod.HOOK_WORST_CASE_SECONDS,
-            self.mod.SESSION_END_TIMEOUT_MIN_HEADROOM_SECONDS,
-        )
+        row = limits.limit("session-end-hook-timeout-most")
+        self.assertEqual(float(timeout), float(row),
+                         "settings.json's SessionEnd timeout (%r) is not the limits row's value (%r)" % (timeout, row))
+        self.assertEqual(float(timeout), self.mod.SESSION_END_CEILING_SECONDS,
+                         "the hook's ceiling (%r) is not the timeout settings.json gives it (%r)"
+                         % (self.mod.SESSION_END_CEILING_SECONDS, timeout))
 
 # Candidate basenames for the permission deny list, for Read and for Edit. Each one is checked at the
 # root and in a folder. The expected verdict is the guard's own predicate, so a name is denied exactly
@@ -567,24 +625,27 @@ class SweepReceivesTheRemainingBudgetNotAFixedNumber(unittest.TestCase):
         import session_end_sweep
         self.mod = session_end_sweep
 
-    def test_plenty_of_budget_left_gets_the_fixed_cap(self):
-        # elapsed=1s of a 55s ceiling, 3s margin reserved -> 51s left, capped at the fixed 25s.
-        self.assertEqual(
-            self.mod.remaining_sweep_timeout_seconds(1.0), self.mod.SWEEP_TIMEOUT_SECONDS
-        )
+    def test_plenty_of_budget_left_is_not_capped_at_a_fixed_number(self):
+        """With plenty left, the sweep's timeout is the time left, not a fixed cap: nine more seconds of budget
+        give nine more seconds of timeout, so no number the module types can cap it."""
+        earlier = self.mod.remaining_sweep_timeout_seconds(1.0)
+        later = self.mod.remaining_sweep_timeout_seconds(10.0)
+        self.assertIsNotNone(earlier)
+        self.assertIsNotNone(later)
+        self.assertAlmostEqual(earlier - later, 9.0,
+                               msg="the sweep timeout did not follow the time left: at 1 s spent it is %.2f s, "
+                                   "at 10 s spent %.2f s" % (earlier, later))
 
     def test_much_of_the_budget_already_spent_shrinks_the_timeout_to_match(self):
-        """The hook starts with much of its budget already spent (45s of a 55s ceiling): the
-        timeout the sweep receives must have shrunk to match what is actually left, not stayed
-        pinned at the fixed SWEEP_TIMEOUT_SECONDS guess."""
-        elapsed = 45.0
-        got = self.mod.remaining_sweep_timeout_seconds(elapsed)
-        self.assertIsNotNone(got)
-        self.assertLess(got, self.mod.SWEEP_TIMEOUT_SECONDS)
-        self.assertAlmostEqual(
-            got,
-            self.mod.SESSION_END_CEILING_SECONDS - elapsed - self.mod.EXIT_MARGIN_SECONDS,
-        )
+        """The hook starts with much of its budget already spent: the timeout the sweep receives
+        falls by exactly the time spent. Five more seconds spent take five seconds off the timeout,
+        whatever the ceiling and margin are, so the case names no constant."""
+        earlier = self.mod.remaining_sweep_timeout_seconds(40.0)
+        later = self.mod.remaining_sweep_timeout_seconds(45.0)
+        self.assertIsNotNone(earlier)
+        self.assertIsNotNone(later)
+        self.assertAlmostEqual(earlier - later, 5.0,
+                               msg="five more seconds spent took %.2f s off the sweep timeout, want 5" % (earlier - later))
 
     def test_too_little_budget_left_returns_none(self):
         """When nothing usable remains, the function must say so (None), not a near-zero or
@@ -977,15 +1038,8 @@ class SessionEndFetchThrottle(unittest.TestCase):
         self.saved_cfg = os.environ.get("CLAUDE_CONFIG_DIR")
         os.environ["CLAUDE_CONFIG_DIR"] = self.cfg
         _nowindow.run = self._counting_run
-        # A slow machine must not end a pass at "not judged: deadline" and fake a keep.
-        self.saved_budget = sweep.JUDGE_BUDGET_SECONDS
-        sweep.JUDGE_BUDGET_SECONDS = 600
-        self.saved_timeout = session_end_sweep.SWEEP_TIMEOUT_SECONDS
-        session_end_sweep.SWEEP_TIMEOUT_SECONDS = 600  # the budget is then the ceiling less its tails
 
     def tearDown(self):
-        self.sweep.JUDGE_BUDGET_SECONDS = self.saved_budget
-        self.hook.SWEEP_TIMEOUT_SECONDS = self.saved_timeout
         self.nowindow.run = self.real_run
         if self.saved_cfg is None:
             os.environ.pop("CLAUDE_CONFIG_DIR", None)
@@ -1599,8 +1653,8 @@ class HookRunIsCapped(unittest.TestCase):
         self.addCleanup(kill_sweep, pid_path)  # runs first: the sweep this case started, by its own pid
         with self.assertRaises(AssertionError) as caught:
             run_hook({"hook_event_name": "SessionEnd", "cwd": repo},
-                     env_extra={"JANITOR_SWEEP_PATH": patient, "JANITOR_SWEEP_TIMEOUT": "60",
-                                "FAKE_SWEEP_PID": pid_path}, timeout=2, start_after=beat)
+                     env_extra={"JANITOR_SWEEP_PATH": patient, "FAKE_SWEEP_PID": pid_path},
+                     timeout=2, start_after=beat)
         self.assertIn("hang guard", str(caught.exception))
 
 

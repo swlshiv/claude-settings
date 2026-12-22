@@ -5,6 +5,11 @@ hook on AskUserQuestion. A prompt hook sees only the call's JSON. An agent hook 
 returns ok. Neither has a command field, so neither runs guard_core.refuse, the one home of the owner
 override (decision owner-override).
 
+An Agent spawn gets a model call only when it is an Explore spawn whose model field is haiku, or is missing on a brief with no
+`Audit:` first-line marker (spawn_judged), or its
+brief names the page (names_page, which adds PAGE_ITEM_CLAUSE to the prompt); every other spawn passes with no
+call (owner, 23:58 CST Dec 12, 2026; decision haiku-prompt-hooks).
+
 An AskUserQuestion box runs hooks/question_form.py chat_hit first. A hit refuses with the rule it
 names, through the same refuse(), and makes no model call; the model sees only a box that passes.
 Each call that passes gets one model verdict through decision_watch.invoke_model, the one model caller.
@@ -29,8 +34,9 @@ only plain words, unexplained ids and pointers outside the item, and never to fl
 option. The ArtifactData str_replace field is one top-level string key, so only `context` occurs in
 practice (note page-judge-dead-fragment-fields).
 
-Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus. That
-is the Explore row of agent-model-cap, a model guard. Every other refusal is liftable.
+Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus, except a missing one on
+an `Audit:` brief, which the guard fills. That is the Explore row of agent-model-cap, a model guard. Every other refusal
+is liftable.
 
 A question (a box with 2+ options, a page decision) also gets item 8, the past-ruling check: question_form.past_rulings
 adds the decision, debt and step rulings to the same one model call. The check always runs; a task gets it too. When it cannot
@@ -38,21 +44,42 @@ run (a model error, a source that exists and cannot be read, or a refusal that c
 shown), the question is refused with the Unvetted remedy, unless its own text carries an `Unvetted:` line. An absent
 source allows, with one stderr line.
 
+A judged page write with non-empty `options` adds YES_NO_CLAUSE. When the model answers `yes_no: true`, the hook prints
+YES_NO_HINT as additionalContext, once per call, on an allow (the past-ruling pass included). On the question-judge refusal
+of the model's own answer it prints YES_NO_REFUSAL_HINT instead, in the refusal's one JSON output (the deny, or the lift
+line when an override lifts it). The reply-miss and bogus-cite refusals carry none. Neither text refuses or changes a
+refusal's reason, and an AskUserQuestion box never gets either (decision question-form). Cost: no new process, file or
+model call.
+
+A page reply (question_form.reply_item_writes: an update or str_replace of `reply` on a page item, closed or not, or on an ask;
+a set writes a whole document, such as a restore, and its reply is not judged) is judged beside
+the owner's words, an item's `lastAnswer` or an ask's `text`, for proportion (decision page-reply-in-proportion, rule `page-reply-in-proportion`). The rule text is
+read at judge time from output-styles/shiv-stylisms.md (reply_rule), never copied here. A reply-only call runs on
+Sonnet, reads no past ruling and starts no git process. A call that also judges a question folds the replies into that
+one prompt, and a refusal marked `reply` names the reply rule. A missing file or anchor allows, with one stderr line
+that names it. Cost: one model call per hook run, and one read of the style file for a reply write; none for others.
+
+A session never writes an ask's `text`, and a hook cannot read the page's database, so the words are read from the last
+read of that ask in the writer's transcript (ask_words). A transcript that holds no such read refuses the write, with no
+model call, and says to read each such ask. No readable transcript allows it, with one stderr line. Cost: one backwards read
+of the transcript for each ask reply, as far as that read, and the whole file when there is none. An agent's own transcript
+is read first, then the main one.
+
 Fail open. Any other model error, odd answer or unreadable input allows, with one stderr line.
 
 The plain asks (decision owner-override) are the owner's own words, so a model error, a timeout or an odd answer never
 grants anything, with one stderr line. model_ask() reads the owner's choice of one model of MODEL_FAMILIES (decision
 agent-model-cap, the owner's model name), Opus and Fable included: there is no keyword form for any of them. It tells a no
 from an error, because override.grant_model_ask keeps a held model on a no and ends it on an error. override.grant_model_ask
-calls it, from the prompt hook hooks/local_time.py, only for an owner prompt that names a model. Cost: one haiku call (low
-effort, OPUS_ASK_TIMEOUT s), none for any other prompt. override_ask() reads the owner's present ask to override a refusal and
+calls it, from the prompt hook hooks/local_time.py, only for an owner prompt that names a model. Cost: one model call (the
+local_time row's model and effort, OPUS_ASK_TIMEOUT s), none for any other prompt. override_ask() reads the owner's present ask to override a refusal and
 fails CLOSED through _ask_judge, which holds the one call. override.grant_override_ask calls it only for an owner prompt that
-carries the whole word `override` outside code spans, has no whole word `opus`, and passes the gates. Cost: one such haiku
+carries the whole word `override` outside code spans, has no whole word `opus`, and passes the gates. Cost: one such model
 call, none for any other.
 Its companion opus_scope() only narrows: for a plain ask that model_ask said yes to for Opus or Fable, that names no role,
 and that has earlier owner prompts, it names the roles those prompts name. It fails OPEN to every role (None) with one
 stderr line, because the rule is "scope from context, fall back to every role" (decision owner-override).
-Cost: one more haiku call (low effort, OPUS_SCOPE_TIMEOUT s) for such an ask, none for any other.
+Cost: one more model call (the local_time row's model and effort, OPUS_SCOPE_TIMEOUT s) for such an ask, none for any other.
 """
 import json
 import os
@@ -69,20 +96,28 @@ if HERE not in sys.path:
 # shared_names is standard library only and adds about 2 ms.
 import shared_names  # noqa: E402
 from shared_names import EXPLORE_AUDIT_MARKER  # noqa: E402
-from shared_names import DATA_TOOL, MODEL_FAMILIES, SETTINGS_REPO  # noqa: E402  stdlib only: the one home of the tool name, the model list and the settings repo
+from shared_names import DATA_TOOL, MODEL_FAMILIES  # noqa: E402  stdlib only: the one home of the tool name and the model list
 
 OK_SHAPE = {"ok": (True, False)}
 SPAWN_RULE, QUESTION_RULE = "spawn-judge", "question-judge"
 # The record each refusal cites. The spawn judge has its own; every other rule here (the model's question verdict
 # and the code rules question_form.chat_hit names) is the question reviewer's.
-SPAWN_CITE = "(decision haiku-prompt-hooks, the spawn judge refuses a brief that breaks the spawn rules)"
+SPAWN_CITE = "(decision haiku-prompt-hooks, the spawn judge refuses an audit Explore on haiku and a brief that orders a page item)"
 QUESTION_CITE = "(decision question-reviewer-agent-hook, a question is reviewed before it reaches the owner)"
+REPLY_RULE = "page-reply-in-proportion"
+REPLY_CITE = "(decision page-reply-in-proportion, a reply on the page is in proportion to the owner's comment)"
+# The anchors of output-styles/shiv-stylisms.md the reply judge reads. Without REPLY_ANCHOR no reply is judged; a
+# neighbour that is missing is named on stderr and left out.
+REPLY_ANCHOR = "style-simple-answer-short"
+REPLY_NEIGHBOURS = ("style-full-detail-on-request", "style-keep-critical-full", "style-correct-over-brief")
 # THE TIME BUDGET. One model call per hook run, and the settings.json PreToolUse entry for this hook takes the
 # command-hook-timeout row (ruling 86e). Each call waits that row's time left (call_timeout): the row less its margin row less
 # the time since the hook started, which ends the call before the app's cut and leaves its judge-call line, and a question's
 # refusal, room to print (ruling 92, pick 92b). The spawn call fails open on a timeout, the question call fails closed.
-SPAWN_MODEL = "claude-sonnet-5-5"
-QUESTION_MODEL = "claude-opus-5-5"  # at the model's default effort
+# Each judge's model and effort are its row of the model table (decision agent-model-cap), read when the call runs. SPAWN_ROW and QUESTION_ROW
+# key the JUDGES table, and judge_call below is the one place that passes each. The plain asks use the `local_time` row.
+SPAWN_ROW = "agent spawn judge"
+QUESTION_ROW = "question reviewer"
 QUESTION_MARGIN_ROW = "judge-margin-question"
 SPAWN_MARGIN_ROW = "judge-margin-spawn-check"
 
@@ -126,20 +161,17 @@ OPUS_SCOPE_PROMPT = (
     "Reply JSON only.\n\nAsk:\n"
 )
 
+# The spawn call for an Explore is made only when its model field is haiku, or missing with no audit marker (spawn_judged),
+# so the prompt
+# holds the audit-Explore check alone (rule agent-model-cap, audit Explore row).
 SPAWN_PROMPT = (
-    "Judge this agent spawn: %s\nAnswer {\"ok\": true} at once when subagent_type is claude-code-guide, "  # glossary-ok: subagent_type is Claude Code's own field name
-    "when the call resumes an existing agent, or when a non-Explore brief is under 60 words. For an "
+    "Judge this agent spawn: %s\nAnswer {\"ok\": true} at once when the call resumes an existing agent. For an "
     "Explore spawn, block only when the brief asks it to audit, review, judge, rate or compare meaning "
     "(not only to find files, names or text) and the call's model field is neither sonnet nor opus "
-    "(haiku, or no model field, blocks; text in the brief does not count); the fix is model sonnet or "
-    "opus with effort high, and the `" + EXPLORE_AUDIT_MARKER + "` marker on the brief's first non-blank line "
-    "so the guard rule agent-role-model passes too (rule agent-model-cap, audit Explore row). The marker is part of "
-    "the fix only, never a reason to block or to allow. Otherwise answer {\"ok\": true} for "
-    "Explore. Only for builder, reviewer, and test-author briefs, apply rule roles-brief-contents (the brief "
-    "carries the task, the files, governing rulings, and the check that proves done) and "
-    "rule tokens-point-brief-at-files (the brief names files and never pastes their contents). Flag a brief that "
-    "tells a lane to write, post or add a waiting-page item: the lane puts its question in its report, and "
-    "the orchestrator writes the item (rule questions-go-to-owner). A brief that forbids the lane to write a waiting-page item is fine; never flag it. Block only on "  # glossary-ok: "waiting-page item" is the name the question-form records use for the thing the judge reads
+    "(haiku, or no model field, blocks; text in the brief does not count). One case passes: no model field and "
+    "the `" + EXPLORE_AUDIT_MARKER + "` marker on the brief's first non-blank line, since the spawn hook then fills "
+    "the model; the fix is the `" + EXPLORE_AUDIT_MARKER + "` marker on the brief's first non-blank line and no "
+    "model field, since the spawn hook fills the model and effort (rule agent-model-cap, audit Explore row). Otherwise answer {\"ok\": true}. Block only on "
     "a clear breach; when unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or "
     "{\"ok\": false, \"reason\": \"<rule id and the fix, one line>\"}."
 )
@@ -156,9 +188,8 @@ PAST_RULING_ITEM = (
     "also carries \"item\": 8, and \"questions\": the labels of every question the ruling covers, such as [\"Q2\"]. "
     "Never count the questions yourself."
 )
-# The question-judge call of lint/report_guard.py (a Stop whose reply asks the owner something): Sonnet. It waits the row's
+# The question-judge call of lint/report_guard.py (a Stop whose reply asks the owner something; its own row). It waits the row's
 # time left less limits row PAST_RULING_MARGIN_ROW (limits.judge_seconds_left, called there).
-PAST_RULING_MODEL = SPAWN_MODEL
 PAST_RULING_MARGIN_ROW = "judge-margin-past-ruling"
 # The seven items, then the eighth, a question to the owner is judged on: one text, for the chat box and the page.
 JUDGE_ITEMS = (
@@ -201,6 +232,22 @@ PAGE_PROMPT = (
     "the Problem or a recommended option, because a task has none of them. "
     "Block only on a clear miss; when unsure answer {\"ok\": true}.\n" + JUDGE_ITEMS
 )
+# The reply check's text. The rule itself is read at judge time (reply_rule) into the first `%s`; the second holds the
+# reply writes. The answer line differs: a call that also judges a question marks which check missed.
+REPLY_PROMPT = (
+    "Judge each page reply to the owner against this rule:\n%s\n"
+    "The replies, each as {op, doc_id, data}: %s\n`data.reply` is what the page sends him. `data.lastAnswer` is his "
+    "latest comment on that item: `note`, and `messages` when he sent several, so read them all. `ask` is the question "
+    "he typed himself, which the reply answers. A `choice` with no "
+    "note is a plain pick with no comment. An entry with no `lastAnswer` and no `ask` has a comment you cannot see (a str_replace "
+    "also carries only a fragment of the reply, in `new_str`): never refuse it for its length or detail. Block only "
+    "on a clear miss; when unsure answer {\"ok\": true}.\n"
+)
+REPLY_ANSWER = "Reply JSON only: {\"ok\": true} or {\"ok\": false, \"reason\": \"<the miss and the fix, one line>\"}."
+REPLY_WITH_QUESTION = (
+    "This call has a second check, apart from the items above. When a page reply misses it, answer "
+    "{\"ok\": false, \"reply\": true, \"reason\": \"<the miss and the fix, one line>\"} with no item.\n"
+)
 # A re-ask write gives an answered item new options and carries the owner's `lastAnswer` note with no picked choice. The text is appended to
 # the formatted PAGE_PROMPT, only for such a call (skill waiting-page, "Route and close"). It has no `%`, so it is
 # never formatted.
@@ -218,18 +265,14 @@ WIDENING_TEMPLATE = (
     "This call sets options. An option that widens what a shared tool accepts (a second accepted form, an allow-list "
     "entry, a per-repo exception) must carry `%s: true`, the JSON boolean true, not the string \"true\". Block an unmarked widening option, and name its option key in "
     "the reason. An option that only names a repo, or changes a repo to fit the shared tool, is not widening. "
-    "Widening means a shared tool is made so that the differing form of a repo other than %s passes. "
-    "Never flag a change to the shared tool that every repo gets alike, with no repo named as its reason. "
-    "Also never flag a change that names only %s, the tool's home, as where it applies, unless it lets the "
-    "differing form of a repo other than %s pass. A marked "
-    "option passes this rule. When unsure, allow."
+    + shared_names.WIDENING_DEFINITION + " A marked option passes this rule. When unsure, allow."
 )
 
 
 def widening_rule():
     """The widening rule's text, with the mark's key from question_form.WIDENS_KEY."""
     import question_form
-    return WIDENING_TEMPLATE % (question_form.WIDENS_KEY, SETTINGS_REPO, SETTINGS_REPO, SETTINGS_REPO)
+    return WIDENING_TEMPLATE % (question_form.WIDENS_KEY,)
 
 
 def __getattr__(name):  # PEP 562: the module constant WIDENING_RULE costs no import until it is read
@@ -238,17 +281,38 @@ def __getattr__(name):  # PEP 562: the module constant WIDENING_RULE costs no im
     raise AttributeError("module %r has no attribute %r" % (__name__, name))
 
 
-# tool name -> (prompt, model, timeout, rule, fallback reason)
+# A pick that fits yes or no is nudged to that form (rule style-question-form). The clause is appended like
+# WIDENING_RULE; the hint is what the writer reads.
+YES_NO_CLAUSE = (
+    "Apart from `ok`, say whether the pick these writes ask fits a yes-or-no question: when it does, also add "
+    "\"yes_no\": true beside `ok` in your answer. It is never a reason to answer {\"ok\": false}."
+)
+YES_NO_HINT = (
+    "%s hint, not a refusal: this pick fits yes/no. Re-file it as one or more yes/no items. A shown option is never "
+    "dropped from an item (rule option-letters-frozen)." % QUESTION_RULE
+)
+# The refusal's own text: it prints beside permissionDecision deny, so it never says "not a refusal". Both texts hold `yes/no`.
+YES_NO_REFUSAL_HINT = (
+    "%s hint: this write is refused for the reason given; the pick also fits yes/no, so re-file it as one or more "
+    "yes/no items. A shown option is never dropped from an item (rule option-letters-frozen)." % QUESTION_RULE
+)
+
+# tool name -> (prompt, model row, timeout, rule, fallback reason)
 JUDGES = {
-    "Agent": (SPAWN_PROMPT, SPAWN_MODEL, None, SPAWN_RULE,  # None: main reads call_timeout() for this call
-              "the spawn brief breaks roles-brief-contents or the Explore row of agent-model-cap "
-              "(an audit Explore: model sonnet or opus with effort high, and `" + EXPLORE_AUDIT_MARKER
-              + "` on the brief's first non-blank line)."),
-    "AskUserQuestion": (QUESTION_PROMPT, QUESTION_MODEL, None, QUESTION_RULE,
+    "Agent": (SPAWN_PROMPT, SPAWN_ROW, None, SPAWN_RULE,  # None: main reads call_timeout() for this call
+              "the spawn breaks the Explore row of agent-model-cap or tells a lane to write a page item "
+              "(an audit Explore: `" + EXPLORE_AUDIT_MARKER + "` on the brief's first non-blank line and no model field, "
+              "which the spawn hook fills)."),
+    "AskUserQuestion": (QUESTION_PROMPT, QUESTION_ROW, None, QUESTION_RULE,
                         "the question box misses an item of the question format."),
-    DATA_TOOL: (PAGE_PROMPT, QUESTION_MODEL, None, QUESTION_RULE,
+    DATA_TOOL: (PAGE_PROMPT, QUESTION_ROW, None, QUESTION_RULE,
                 "the waiting-page item misses an item of the question format."),
 }
+# The refusal of an ask's reply whose words the session never read.
+ASK_UNREAD = (
+    "this session has not read ask %s, so the owner's words there are unknown. Run ArtifactData get on collection "
+    "`asks` with each doc_id named and no out_dir, then send this write again. Never write `text`: it is the owner's."
+)
 # The ArtifactData actions that write an item. Any other action exits before a heavy import.
 PAGE_WRITE_ACTIONS = ("set", "update", "str_replace", "batch")
 
@@ -274,11 +338,17 @@ def call_timeout(tool, started):
 
 
 def writes_an_item(args):
-    """True when the call has a write on collection `items`. Plain dict reads, so no heavy import."""
-    if args.get("action") == "batch":
-        writes = args.get("writes")
-        return any(isinstance(w, dict) and w.get("collection") == "items" for w in writes or [])
-    return args.get("collection") == "items"
+    """True when the call has a write on collection `items`, or an ask write that can carry a reply. Plain dict reads,
+    so no heavy import."""
+    writes = args.get("writes") if args.get("action") == "batch" else [args]
+    return any(isinstance(w, dict) and (w.get("collection") == "items" or w.get("collection") == "asks" and _may_reply(w))
+               for w in writes or [])
+
+
+def _may_reply(write):
+    """False for an ask write that plainly carries no reply, such as a read mark. A `file_path` write may carry one."""
+    data = write.get("data")
+    return write.get("field") == "reply" or "file_path" in write or isinstance(data, dict) and "reply" in data
 
 
 def sets_options(write):
@@ -302,18 +372,116 @@ def is_reask(write):
     return isinstance(note, str) and bool(note.strip())
 
 
+def reply_rule():
+    """The rule text a page reply is judged by, read now from output-styles/shiv-stylisms.md. "" when it cannot be read:
+    one stderr line says why, a missing anchor by its name, and the replies pass unjudged."""
+    try:
+        root = shared_names.install_root(HERE)
+        lint = os.path.join(root, "lint")
+        if lint not in sys.path:
+            sys.path.insert(0, lint)
+        import rule_audit  # the one home of the anchor reader (lint/rule_audit.py)
+        with open(os.path.join(root, "output-styles", "shiv-stylisms.md"), encoding="utf-8") as handle:
+            found = rule_audit.anchor_sentences(handle.read(), None)
+        text = [found[REPLY_ANCHOR]]  # raises, naming the anchor, when it is missing
+        if not text[0]:
+            raise ValueError("anchor %s has no sentence" % REPLY_ANCHOR)
+    except Exception as exc:
+        print("call judge: %s not judged: %s" % (REPLY_RULE, " ".join(str(exc).split())), file=sys.stderr)
+        return ""
+    missing = [slug for slug in REPLY_NEIGHBOURS if not found.get(slug)]
+    if missing:
+        print("call judge: %s judged without anchor %s" % (REPLY_RULE, ", ".join(missing)), file=sys.stderr)
+    return "\n".join(text + [found[slug] for slug in REPLY_NEIGHBOURS if found.get(slug)])
+
+
+def ask_words(payload, doc_id):
+    """The owner's words on ask `doc_id`, from the last read of it in the writer's transcript: an ArtifactData get, list
+    or query result, one JSON line per document. An agent's own transcript is read first. "" when the transcripts hold no
+    such read, None when none can be read."""
+    main_path = payload.get("transcript_path")
+    if not (isinstance(main_path, str) and main_path and isinstance(doc_id, str) and doc_id):
+        return None
+    import _transcript
+    import local_time  # _documents: the one reader of a get's result lines
+    paths = [main_path]
+    agent = payload.get("agent_id")
+    if isinstance(agent, str) and re.fullmatch(r"[A-Za-z0-9_-]+", agent):
+        import own_session
+        paths.insert(0, own_session.agent_transcript_path(main_path, agent))
+    needle, read = doc_id.encode("utf-8"), None
+    for path in paths:
+        try:
+            with open(path, "rb") as handle:
+                read = ""
+                for line in _transcript.lines_backwards_of(handle):
+                    if needle not in line:
+                        continue
+                    try:
+                        record = json.loads(line)
+                        blocks = list(_transcript.tool_results(record))
+                    except (ValueError, AttributeError):
+                        continue
+                    for block in blocks:
+                        for found, data in local_time._documents(block.get("content")):
+                            text = data.get("text")
+                            if found == doc_id and isinstance(text, str) and text.strip():
+                                return text
+        except OSError:
+            continue
+    return read
+
+
+def ask_replies(payload, entries):
+    """(entries to judge, ids of the asks the session never read) for the reply `entries` of collection `asks`. Each
+    judged entry holds the owner's words in `ask`, only as a read of the ask showed them: a `text` in the write is the
+    session's own, so it is never taken for his."""
+    judged, unread = [], []
+    for entry in entries:
+        words = ask_words(payload, entry.get("doc_id"))
+        if words is None:
+            print("call judge: %s not judged for ask %s: no transcript to read its words from"
+                  % (REPLY_RULE, entry.get("doc_id")), file=sys.stderr)
+            continue
+        if not words:
+            unread.append(str(entry.get("doc_id")))
+            continue
+        if "data" in entry:
+            judged.append(dict(entry, data=dict(entry["data"], ask=words)))
+        else:
+            judged.append(dict(entry, ask=words))
+    return judged, unread
+
+
 def invoke_model(*args, **kwargs):
     """The model call. A module-level name, so a test can replace it."""
     from decision_watch import invoke_model as home
     return home(*args, **kwargs)
 
 
-def _ask_verdict(head, text):
+def judge_call(row, prompt, timeout, log_as):
+    """The one model call of a JUDGES entry: its row's model and effort, with the row key written out for each judge so
+    lint/check_agent_models.py can read it."""
+    if row == SPAWN_ROW:
+        return invoke_model(prompt, timeout=timeout, shape=OK_SHAPE, row="agent spawn judge", log_as=log_as)
+    if row == QUESTION_ROW:
+        return invoke_model(prompt, timeout=timeout, shape=OK_SHAPE, row="question reviewer", log_as=log_as)
+    raise ValueError("no judge row %r: add its call here" % (row,))
+
+
+def _local_time_call(prompt, timeout, log_as):
+    """The one model call of the local_time row. A caller with no session id (a test) passes no `log_as`, so the call writes
+    no judge-call line; the row is written out in each call so lint/check_agent_models.py can read it."""
+    if log_as is None:
+        return invoke_model(prompt, timeout=timeout, shape=OK_SHAPE, row="local_time")
+    return invoke_model(prompt, timeout=timeout, shape=OK_SHAPE, row="local_time", log_as=log_as)
+
+
+def _ask_verdict(head, text, log_as=None):
     """The model's parsed answer, a dict with a true or false `ok`, to the owner's prompt `text` read under the prompt
-    `head`: the one call of the plain asks. Raises ValueError for an error, a timeout or an answer with no true or false ok."""
-    import decision_watch  # lazy: the one home of the model's name
-    verdict, error = invoke_model(head + text, model=decision_watch.MODEL,
-                                  timeout=OPUS_ASK_TIMEOUT, shape=OK_SHAPE, effort="low")
+    `head`: the one call of the plain asks. Raises ValueError for an error, a timeout or an answer with no true or false ok.
+    `log_as` is (label, session id): the call then writes its judge-call line (decision_watch.invoke_model)."""
+    verdict, error = _local_time_call(head + text, OPUS_ASK_TIMEOUT, log_as)
     if error:
         raise ValueError(" ".join(str(error).split()))
     ok = verdict.get("ok") if isinstance(verdict, dict) else None
@@ -322,15 +490,25 @@ def _ask_verdict(head, text):
     return verdict
 
 
-def _ask_judge(head, text, what):
+def _ask_judge(head, text, what, log_as=None):
     """True only when the model answers {"ok": true} to the owner's prompt `text` read under the prompt `head`. The one
     fail-closed call of the plain asks: an error, a timeout or an odd answer is False with one stderr line naming
     `what`; a plain {"ok": false} is False with none."""
     try:
-        return _ask_verdict(head, text)["ok"] is True
+        return _ask_verdict(head, text, log_as)["ok"] is True
     except Exception as exc:
         print("call judge: %s grants nothing: %s" % (what, " ".join(str(exc).split())), file=sys.stderr)
         return False
+
+
+def note_odd_answer(cause):
+    """Record an answer the prompt-time reader cannot take as a failed local_time judge call, so its alert names it
+    (decision judge-fail-alert). The call's own shape check passed it, so invoke_model recorded nothing. `cause` is a fixed
+    plain string, never the model's words. decision_watch is read from sys.modules: it is loaded by the judge call that
+    answered, and a light hook pays no import for it."""
+    home = sys.modules.get("decision_watch")
+    if home:
+        home.note_judge_failure("local_time", "error", cause)
 
 
 class AskedModel(str):
@@ -340,17 +518,18 @@ class AskedModel(str):
     timing = ""
 
 
-def model_ask(text):
+def model_ask(text, log_as=None):
     """The model family the owner chose in the prompt `text`, when the model says it is his own present choice of one model
     for the agents (MODEL_ASK_PROMPT); False for a plain no; None for an error, a timeout, an odd answer or a yes that names no
     family of MODEL_FAMILIES, with one stderr line. The caller tells the three apart: a no keeps a held model, an
     error ends it (override.grant_model_ask)."""
     try:
-        verdict = _ask_verdict(MODEL_ASK_PROMPT, text)
+        verdict = _ask_verdict(MODEL_ASK_PROMPT, text, log_as)
         if verdict["ok"] is False:
             return False
         family = str(verdict.get("model")).strip().lower()
         if family not in MODEL_FAMILIES:
+            note_odd_answer("the answer names no model of the list")
             raise ValueError("the answer names no model of the list")
         from decision_watch import with_durations
         asked = AskedModel(family)
@@ -361,29 +540,28 @@ def model_ask(text):
         return None
 
 
-def override_ask(text):
+def override_ask(text, log_as=None):
     """True only when the model says the owner's prompt `text` is a present request to override a refusal. Fails closed
     (_ask_judge)."""
-    return _ask_judge(OVERRIDE_ASK_PROMPT, text, "override ask")
+    return _ask_judge(OVERRIDE_ASK_PROMPT, text, "override ask", log_as)
 
 
-def opus_scope(text, context):
+def opus_scope(text, context, log_as=None):
     """The roles the owner's earlier prompts `context` (a list of strings, oldest first) name for the plain ask `text`,
     as the model's raw role strings (a list), or None for every role. Fails open to None with one stderr line: an
     error, a timeout or an odd answer. It does not filter: override._scoped_roles is the one filter, against ASK_ROLES."""
     try:
-        import decision_watch  # lazy: the one home of the model's name
         from override import ASK_ROLES  # the one home of the roles; a copy would drift
         prompt = (OPUS_SCOPE_PROMPT % ", ".join(ASK_ROLES) + text + "\n\nEarlier prompts:\n"
                   + "\n".join("- " + " ".join(entry.split()) for entry in context))
-        verdict, error = invoke_model(prompt, model=decision_watch.MODEL, timeout=OPUS_SCOPE_TIMEOUT,
-                                      shape=OK_SHAPE, effort="low")
+        verdict, error = _local_time_call(prompt, OPUS_SCOPE_TIMEOUT, log_as)
         if error:
             raise ValueError(" ".join(str(error).split()))
         if verdict.get("ok") is not True:
             return None
         roles = verdict.get("roles")
         if not isinstance(roles, list) or not all(isinstance(role, str) for role in roles):
+            note_odd_answer("the answer has no list of roles")
             raise ValueError("the answer has no list of roles")
         return roles
     except Exception as exc:
@@ -391,22 +569,75 @@ def opus_scope(text, context):
         return None
 
 
+# The page-item brief rule (rule questions-go-to-owner) is PAGE_ITEM_CLAUSE, a prompt clause the model reads; it adds one
+# sentence to the spawn prompt. Code only picks the briefs that get that call: a brief that names the page. Measured by the
+# round-3 reviewer on 4,810 real Agent calls since Dec 6, 2026 (read Dec 13, 2026): 788 (16%) match NAMES_PAGE; with the
+# Explore spawns on haiku or no model, 906 (19%) reach the model. A brief that does not name the page cannot order an item on it.
+NAMES_PAGE = re.compile(r"waiting[- ]?page|export_page", re.I)  # glossary-ok: matches the words a brief uses
+BRIEF_WORDS_MIN = 60  # a non-Explore brief under this many words was never read for the rule
+PAGE_ITEM_CLAUSE = (
+    "\nThis brief names the page, so judge one more rule. Flag a brief that tells a lane to write, post or add a "
+    "waiting-page item: the lane puts its question in its report, and the orchestrator writes the item (rule "
+    "questions-go-to-owner). A brief that forbids the lane to write a waiting-page item is fine; never flag it. A brief that only "
+    "cites or reads an item, or says who else writes it, is fine. Block only on a clear breach; when unsure answer "
+    "{\"ok\": true}. Same reply JSON as above."  # glossary-ok: "waiting-page item" is the name the question-form records use for the thing the judge reads
+)
+
+
+def names_page(args):
+    """True for a spawn whose brief names the page, so the model reads it for the page-item rule. Skips
+    claude-code-guide, a resume, and a non-Explore brief under BRIEF_WORDS_MIN words, as main's prompt did, and any brief that is no string."""
+    brief = args.get("prompt")
+    kind = str(args.get("subagent_type")).strip().lower()
+    if not isinstance(brief, str) or args.get("resume") or kind == "claude-code-guide":
+        return False
+    if kind != "explore" and len(brief.split()) < BRIEF_WORDS_MIN:
+        return False
+    return bool(NAMES_PAGE.search(brief))
+
+
+def filled_audit(args):
+    """True for a call with no model whose brief's first non-blank line carries the audit marker: the guard fills the audit
+    Explore row's model (spawn_fill), so no model rule is left to judge. Its callers have checked the role."""
+    if str(args.get("model") or "").strip():
+        return False
+    from guard_agent_spawn import marker_hits  # lazy: it imports guard_core, paid for only by an Explore with no model
+    return ("audit", None) in marker_hits(args.get("prompt"))
+
+
+def spawn_judged(args):
+    """True for the one spawn the model reads: an Explore spawn whose model field names haiku, or is missing with no audit
+    marker (filled_audit), for the audit-Explore row of agent-model-cap. A builder, reviewer, test-author or any other
+    role, and an Explore on sonnet, opus or any other model, pass with no call. explore_off_model is the wider test
+    (neither sonnet nor opus, a filled audit aside) the override veto uses."""
+    if str(args.get("subagent_type")).strip().lower() != "explore":
+        return False
+    model = str(args.get("model") or "").strip().lower()
+    if filled_audit(args):
+        return False
+    return not model or "haiku" in model
+
+
 def explore_off_model(tool, args):
-    """True for an Explore spawn whose model field is neither sonnet nor opus: a model guard."""
+    """True for an Explore spawn whose model field is neither sonnet nor opus, and not left to the fill (filled_audit): a
+    model guard."""
     if tool != "Agent" or str(args.get("subagent_type")).strip().lower() != "explore":
         return False
     model = str(args.get("model") or "").lower()
-    return "sonnet" not in model and "opus" not in model
+    return "sonnet" not in model and "opus" not in model and not filled_audit(args)
 
 
-def refuse(payload, tool, args, rule, reason, verdict=None):
+def refuse(payload, tool, args, rule, reason, verdict=None, context=""):
     """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits. A refusal the model
-    gave passes its `verdict`, whose durations open the line's matched field (decision_watch.with_durations)."""
+    gave passes its `verdict`, whose durations open the line's matched field (decision_watch.with_durations).
+    A non-empty `context` is the refusal's own hint: it rides the deny, or the lift line when an override lifts the
+    refusal, as additionalContext. It never changes the decision or reason."""
     reason = reason.strip()
     if reason.startswith(rule):
         reason = reason[len(rule):].lstrip(" :-")
     vetoed = explore_off_model(tool, args)
-    text = reason + " " + {SPAWN_RULE: SPAWN_CITE}.get(rule, QUESTION_CITE)  # the text both paths below carry
+    cite = {SPAWN_RULE: SPAWN_CITE, REPLY_RULE: REPLY_CITE}.get(rule, QUESTION_CITE)
+    text = reason + " " + cite  # the text both paths below carry
     try:
         import guard_core
         guard_core.set_log_session(payload.get("session_id"))
@@ -416,12 +647,26 @@ def refuse(payload, tool, args, rule, reason, verdict=None):
         if verdict:  # a refusal made before any model call imports nothing more, so an import error cannot cost it its override check or log line
             from decision_watch import with_durations
             matched = with_durations(verdict)
-        guard_core.refuse(tool, "deny", rule, text, matched)
+        guard_core.refuse(tool, "deny", rule, text, matched, context=context)
     except Exception:  # no guard_core: no override can be read, so the refusal stands
         pass
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                             "permissionDecision": "deny",
-                                             "permissionDecisionReason": rule + ": " + text}}))
+    out = {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                  "permissionDecision": "deny",
+                                  "permissionDecisionReason": rule + ": " + text}}
+    if context:
+        out["hookSpecificOutput"]["additionalContext"] = context
+    home = sys.modules.get("decision_watch")  # guard_core is missing here, so its merge (guard_core.with_judge_alert) cannot run
+    if home:
+        out = home.with_judge_alert(out)
+    print(json.dumps(out))
+    PRINTED.append(True)  # hook_main() adds the alert only to a call that printed nothing; this object carries its own
+    return 0
+
+
+def allow(context):
+    """Allow the call. A non-empty `context` is printed as PreToolUse additionalContext."""
+    if context:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": context}}))
     return 0
 
 
@@ -501,6 +746,39 @@ def _artifact_data(tool, args):
     return _transcript.as_artifact_data(tool, args)
 
 
+def _box_route_refusal(payload):
+    """lint/report_guard.py box_problem for this box, or "" (step question-reaches-writer). A transcript that cannot be
+    read or judged passes: the model judge below still reviews the question."""
+    path = payload.get("transcript_path")
+    if not path:
+        return ""
+    try:
+        lint = os.path.join(shared_names.install_root(HERE), "lint")
+        if lint not in sys.path:
+            sys.path.insert(0, lint)
+        import _transcript
+        import report_guard
+        return report_guard.box_problem(_transcript.read_transcript(path),
+                                        {"transcript_path": path, "cwd": payload.get("cwd")}) or ""
+    except Exception as exc:
+        print("box route check failed open: %s" % type(exc).__name__, file=sys.stderr)
+        return ""
+
+
+PRINTED = []  # [True] once the no-guard_core refusal in refuse() has printed its object
+
+
+def hook_main():
+    """The hook's entry: main() judges the call and, when it printed nothing, a failed judge call's alert goes out. A refusal
+    through guard_core.refuse exits after it prints, with the alert inside its object."""
+    code = main()
+    if not PRINTED:
+        home = sys.modules.get("decision_watch")  # loaded by a judge call; a call that made none pays no import
+        if home:
+            home.emit_judge_alert()
+    return code
+
+
 def main():
     started = time.monotonic()
     try:
@@ -513,15 +791,24 @@ def main():
                 return 0
         if not isinstance(args, dict):
             raise ValueError("tool_input is not an object")
-        prompt, model, timeout, rule, fallback = JUDGES[tool]
+        page_named = tool == "Agent" and names_page(args)
+        if tool == "Agent" and not (page_named or spawn_judged(args)):
+            return 0
+        prompt, row, timeout, rule, fallback = JUDGES[tool]
         units = []  # (Unvetted marker text, words) of each question this call asks the owner
         reask = widening = False
+        shown = ruled = ""  # `ruled` is the reply rule's text, set only when `replies` are judged
+        replies = []
         if tool == "AskUserQuestion":
             import question_form
             code_rule, matched = question_form.chat_hit(args)
             if code_rule:
                 reason = "%s (%s)" % (question_form.CHAT_REASONS[code_rule], matched)
                 return refuse(payload, tool, args, code_rule, reason)
+            if not payload.get("agent_id"):  # an agent's box is not this session's question
+                why = _box_route_refusal(payload)
+                if why:
+                    return refuse(payload, tool, args, QUESTION_RULE, why)
             shown = json.dumps(args, ensure_ascii=False)
             units = question_form.chat_units(args)
             if units:  # a none of the sheet or the repo in a box rests on an item-search 0 hits line, or the box is refused
@@ -529,6 +816,14 @@ def main():
                 why = guard_search_claim.box_refusal("\n".join(words for _, words in units), payload.get("transcript_path"))
                 if why:
                     return refuse(payload, tool, args, guard_search_claim.RULE, why)
+                why = guard_search_claim.prior_box_refusal([words for _, words in units], payload.get("transcript_path"))
+                if why:
+                    return refuse(payload, tool, args, guard_search_claim.PRIOR_BOX_RULE, why)
+                if not payload.get("agent_id"):  # an agent's box is not this session's question
+                    why = guard_search_claim.consult_refusal(question_form.consult_units(args),
+                                                             payload.get("transcript_path"), payload.get("cwd") or "")
+                    if why:
+                        return refuse(payload, tool, args, guard_search_claim.CONSULT_RULE, why)
         elif tool == DATA_TOOL:
             if args.get("action") not in PAGE_WRITE_ACTIONS or not writes_an_item(args):
                 return 0
@@ -536,9 +831,19 @@ def main():
             import override  # the writer's record id, as guard.py reads it; the payload's id is a local UUID
             hit, writes = question_form.page_item_hit(args, payload.get("cwd") or "", override.remote_session_id())
             judged = [] if hit[0] else question_form.judged_item_writes(writes, payload.get("cwd") or "")
-            if not judged:  # guard.py refuses a hit; no write carries options, context or steps
+            replies = [] if hit[0] else question_form.reply_item_writes(writes, payload.get("cwd") or "")
+            asked = [] if hit[0] else question_form.reply_item_writes(
+                question_form.ask_writes(args, payload.get("cwd") or ""), payload.get("cwd") or "")
+            ruled = reply_rule() if replies or asked else ""
+            if not ruled:
+                replies = asked = []
+            asked, unread = ask_replies(payload, asked)
+            if unread:
+                return refuse(payload, tool, args, REPLY_RULE, ASK_UNREAD % ", ".join(unread))
+            replies += asked
+            if not (judged or replies):  # guard.py refuses a hit; no write carries a question or a reply to judge
                 return 0
-            shown = json.dumps(judged, ensure_ascii=False)
+            shown = json.dumps(judged, ensure_ascii=False) if judged else ""
             units = question_form.page_units(judged)
             reask = any(is_reask(w) for w in judged)
             widening = any(sets_options(w) for w in judged)
@@ -549,16 +854,25 @@ def main():
             tail, ids, unreadable, candidates = past_ruling_context(payload, units)
             if unreadable:
                 return unvetted(payload, tool, args, rule, "; ".join(unreadable), units)
-        full = prompt % shown
+        full = prompt % shown if shown else ""
+        if page_named:
+            full += PAGE_ITEM_CLAUSE
         if reask:
             full += "\n" + NONE_DIRECTION_RULE  # after `%`, so the rule's text never meets the formatter
         if widening:
-            full += "\n" + widening_rule()
+            full += "\n" + widening_rule() + "\n" + YES_NO_CLAUSE
+        full += tail  # the past rulings stay right after the judge items' reply line
+        if replies:
+            check = REPLY_PROMPT % (ruled, json.dumps(replies, ensure_ascii=False))
+            if shown:
+                full += "\n" + REPLY_WITH_QUESTION + check
+            else:
+                full, row, rule = check + REPLY_ANSWER, SPAWN_ROW, REPLY_RULE
+                fallback = "the reply is not in proportion to the owner's comment."
         if timeout is None:
             timeout = call_timeout(tool, started)  # read last: the reads above count against the time left
         try:
-            verdict, error = invoke_model(full + tail, model=model, timeout=timeout, shape=OK_SHAPE, effort=None,
-                                          log_as=(tool, payload.get("session_id")))
+            verdict, error = judge_call(row, full, timeout, (tool, payload.get("session_id")))
         except Exception as exc:  # the model call's own modules did not load (a lost limits.py is one cause)
             if not units:
                 raise
@@ -572,9 +886,15 @@ def main():
     if error:
         print("call judge failed open: %s" % " ".join(str(error).split()), file=sys.stderr)
         return 0
+    # `widening` is true only for judged page writes with options, so a box never gets the hint. The hint rides an
+    # allow and the refusal of the model's own answer, once per call.
+    marked = bool(widening and verdict.get("yes_no") is True)
+    hint = YES_NO_HINT if marked else ""
     if verdict.get("ok") is False:
         reason = verdict.get("reason")
         reason = reason if isinstance(reason, str) and reason.strip() else fallback
+        if replies and verdict.get("reply") is True:  # a marked reply miss in a call that also judged a question
+            return refuse(payload, tool, args, REPLY_RULE, reason, verdict)
         cite = question_form.ruling_cite(reason, ids) if units else ""
         if cite == "bogus":  # the answer cites a record the model was not shown: no usable verdict
             return unvetted(payload, tool, args, rule, "the review cited a record that was not in the list", units, verdict)
@@ -587,12 +907,12 @@ def main():
             reason = question_form.past_ruling_text(reason, ids, candidates, texts, verdict.get("questions"),
                                                     "\n".join(texts))
             if not reason:
-                return 0
+                return allow(hint)
         if units and not past and past_ruling_item(verdict, reason):
             reason = question_form.NO_RULING_NAMED_TEXT  # an item-8 answer that names no listed ruling: none of its words go in
-        return refuse(payload, tool, args, question_form.PAST_RULING_RULE if past else rule, reason, verdict)
-    return 0
+        return refuse(payload, tool, args, question_form.PAST_RULING_RULE if past else rule, reason, verdict, YES_NO_REFUSAL_HINT if marked else "")
+    return allow(hint)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(hook_main())

@@ -16,6 +16,9 @@ from here, so its UserPromptSubmit path loads no guard module. No other file hol
 
 It also holds `BRIEF_FIELDS`, the header fields every agent brief carries. Its cases read the tuple and check it
 against the items roles-brief-contents asks a brief to carry. The brief template's own case reads it from here too.
+
+It also holds `WIDENING_DEFINITION`, the three sentences that define widening. The reply and call judges' prompts carry
+it verbatim, and its case reads the three anchor phrases from here.
 """
 
 import ast
@@ -644,6 +647,61 @@ def case_brief_fields_cover_the_brief_contents_in_rule_order():
     return True, "every roles-brief-contents item has a field, in the rule's order"
 
 
+# The three sentences that define widening sit in one constant, shared_names.WIDENING_DEFINITION, which the reply and call
+# judges' prompts carry verbatim. The anchors are phrases those sentences keep. The repo's name is the full slug the
+# sentence prints, so the last anchor is built from SETTINGS_REPO.
+def _widening_definition():
+    """shared_names.WIDENING_DEFINITION, or None while the name is missing or is not a string."""
+    value = getattr(_shared(), "WIDENING_DEFINITION", None)
+    return value if isinstance(value, str) else None
+
+
+def case_widening_definition_holds_the_three_sentences():
+    definition = _widening_definition()
+    if definition is None:
+        return False, "shared_names has no WIDENING_DEFINITION string, so the widening sentences have no one home"
+    if not definition.strip():
+        return False, "WIDENING_DEFINITION is blank"
+    anchors = ("Widening means", "every repo gets alike", "names only " + _shared().SETTINGS_REPO)
+    missing = [anchor for anchor in anchors if anchor not in definition]
+    if missing:
+        return False, "WIDENING_DEFINITION has no sentence with %r" % (missing[0],)
+    return True, "WIDENING_DEFINITION holds the three widening sentences"
+
+
+def case_brief_line_marks_a_lane_start():
+    """is_lane_create_session reads a lane start by its brief line as well as by its lane tag (decision lease, slice 2).
+    A create_session whose first non-blank line after its Grant line starts with LANE_BRIEF_MARKER is a lane start with
+    no lane tag. The lane tag still reads. A marker on a later line, or inside a code fence, does not. start_session and
+    the other tools are not judged. The names come from shared_names, never a copy."""
+    shared = _shared()
+    fn = getattr(shared, "is_lane_create_session", None)
+    if not callable(fn):
+        return False, "shared_names.is_lane_create_session is absent"
+    create = shared.CREATE_SESSION_TOOL
+    grant = shared.LANE_GRANT_MARKER + " B is good, 13:19 CST Nov 10"
+    brief = shared.lane_brief_line("lane-x", "alpha")
+    briefed = {"prompt": grant + "\n" + brief + "\n\nDo the task."}
+    if not fn(create, briefed):
+        return False, "is_lane_create_session(create_session, a brief line, no lane tag) is not True"
+    start = "mcp__ccd_session__start_session"  # the tool guard_rule9.SESSION_TOOL names
+    controls = (
+        ("a lane tag still reads as a lane start", create, {"tags": [shared.LANE_TAG], "prompt": "do the task"}, True),
+        ("a call with no lane tag and no brief line is no lane start", create,
+         {"prompt": grant + "\nDo the task."}, False),
+        ("a brief line past a preamble line is no lane start", create,
+         {"prompt": grant + "\nRead the brief file first.\n" + brief}, False),
+        ("a brief line inside a code fence is no lane start", create,
+         {"prompt": grant + "\n```\n" + brief + "\n```"}, False),
+        ("start_session is not judged", start, briefed, False),
+        ("another tool is not judged", shared.REMOTE_SERVER + "__send_message", briefed, False),
+    )
+    for why, tool, tool_input, want in controls:
+        if bool(fn(tool, tool_input)) != want:
+            return False, "%s: is_lane_create_session reads %r, want %r" % (why, not want, want)
+    return True, "a brief line with no lane tag is a lane start; the tag read and the non-lanes hold"
+
+
 CASES = [
     ("(a) shared_names.py exists", case_module_exists),
     ("(a) shared_names.py imports only the standard library", case_stdlib_only),
@@ -690,6 +748,10 @@ CASES = [
      case_brief_fields_is_a_tuple_of_names),
     ("(r2) BRIEF_FIELDS has a field for each item roles-brief-contents asks a brief to carry, in the rule's order",
      case_brief_fields_cover_the_brief_contents_in_rule_order),
+    ("(s) shared_names holds WIDENING_DEFINITION: a non-empty string with the three widening sentences",
+     case_widening_definition_holds_the_three_sentences),
+    ("(t) is_lane_create_session reads a brief-line start with no lane tag, and the tag read and the non-lanes hold",
+     case_brief_line_marks_a_lane_start),
 ]
 
 

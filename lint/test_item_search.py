@@ -24,6 +24,7 @@ Run with:
 
     python3 lint/test_item_search.py -v
 """
+import gzip
 import json
 import os
 import re
@@ -459,16 +460,22 @@ class InWordsTests(unittest.TestCase):
 # verbs. Each case runs the tool in a fixture repo of this run's run folder, so no run reaches the network or a real origin.
 PRIOR_WORD = "prune"
 SOURCES = re.compile(r"^sources searched: (\d+)/(\d+)$")
+# The sources pattern an installed guard holds. A frozen copy of the pattern that lint/search_claims.py held at origin/main, not the
+# live constant: an installed guard reads the output of the tool it was installed with, so this copy must not move with the tool.
+OLDER_SOURCES = re.compile(r"^sources searched: (\d+)/(\d+)\r?$", re.M)
+# The last-line pattern an installed guard holds, frozen the same way. A closest id rides on the last line, so this must still match it.
+OLDER_ITEM_LAST = re.compile(r"^(?P<count>\d+) hits? in (?P<stores>.+?) for (?P<words>.+?)\r?$", re.M)
 NETWORK_VERBS = ("fetch", "ls-remote", "pull", "push", "clone")
 GH_PR_MARKER = "pr-marker-p1"
 BRANCH_MARKER = "marker-b1"  # the branch archive/prune-marker-b1: a branch of the archive/ kind, named in the run's branch read
 GH_PR_OUT = json.dumps([{"number": 4471, "title": "Prune the feed, %s." % GH_PR_MARKER, "state": "OPEN",
                          "headRefName": "prune-feed"}])
 # Each source of the run, with the marker its fixture line holds. A hit of that source prints its marker.
+COMMIT_MARKER = "commit-marker-m1"
 SOURCE_MARKERS = (
     ("pull request (gh)", GH_PR_MARKER),
     ("branch (archive/*)", BRANCH_MARKER),
-    ("commit message", "commit-marker-m1"),
+    ("commit message", COMMIT_MARKER),
     ("decision", "decision-marker-d1"),
     ("debt", "debt-marker-t1"),
     ("note", "note-marker-n1"),
@@ -577,14 +584,74 @@ def prior_repo():
     git_run(repo, "branch", "archive/prune-marker-b1")
     side = git_run(repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Prune the lane, commit-marker-m1").strip()
     git_run(repo, "update-ref", "refs/heads/side-commit", side)
-    index = os.path.join(repo, ".git", "roadmap-index")  # a temporary index, so the checkout is left as it is
-    blob = git_run(repo, "hash-object", "-w", "--stdin", stdin=ROADMAP_TEXT).strip()
-    git_run(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, ROADMAP_FILE), index=index)
-    ruling = git_run(repo, "hash-object", "-w", "--stdin", stdin=RULING_TEXT).strip()
-    git_run(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (ruling, RULING_FILE), index=index)
+    roadmap_ref(repo, {ROADMAP_FILE: ROADMAP_TEXT, RULING_FILE: RULING_TEXT})
+    return repo
+
+
+ROADMAP_REF = "refs/remotes/origin/roadmap"  # the default record branch, as the checkout holds it: a ref, never fetched
+
+
+def roadmap_ref(repo, files, ref=ROADMAP_REF):
+    """Build `ref` (refs/remotes/origin/roadmap by default) in `repo` from `files` ({repo path: text}), without a checkout: a
+    temporary index holds the files, so the checkout is left as it is. Each ref has its own index file, so two refs in one repo
+    each hold only their own files."""
+    index = os.path.join(repo, ".git", ref.rsplit("/", 1)[1] + "-index")
+    for rel, text in files.items():
+        blob = git_run(repo, "hash-object", "-w", "--stdin", stdin=text).strip()
+        git_run(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, rel), index=index)
     tree = git_run(repo, "write-tree", index=index).strip()
     roadmap = git_run(repo, "commit-tree", tree, "-m", "roadmap fixture").strip()
-    git_run(repo, "update-ref", "refs/remotes/origin/roadmap", roadmap)
+    git_run(repo, "update-ref", ref, roadmap)
+
+
+EXTRAS_FILE = ".claude/layout-extras.json"  # the layout extras file; its "record-branch" key names the record branch lint/layout.py reads
+FORK_BRANCH = "roadmap-fork"
+FORK_REF = "refs/remotes/origin/" + FORK_BRANCH
+FORK_STEP = "roadmap/data/steps/fork-step.json"  # a step that only the fork branch holds
+FORK_TEXT = '{"why": "Prune the feed, fork-marker-f1."}\n'
+
+
+def record_branch_repo(key, refs):
+    """A fixture repo of FILES and PRIOR_FILES whose layout extras file names `key` as its record branch, with each ref of `refs`
+    ({ref name: {repo path: text}}) built by roadmap_ref."""
+    files = dict(FILES, **PRIOR_FILES)
+    files[EXTRAS_FILE] = json.dumps({"kinds": {}, "record-branch": key}) + "\n"
+    repo = fixture_repo(files)
+    for ref, held in refs.items():
+        roadmap_ref(repo, held, ref=ref)
+    return repo
+
+
+# The closest-match cases: a repo where no line holds all of CLOSEST_WORDS, so the run is a none with no hit. Each record and
+# step holds one or two of the words. beta-step holds two (stale, feed) and is the closest step; the others hold stale only.
+# feed-queue holds two (feed, queue) and is the closest record; queue-debt and stale-note hold one each.
+CLOSEST_WORDS = ("stale", "queue", "feed")
+CLOSEST_FILES = {
+    "docs/decisions/feed-queue.md": "# Feed queue\n\nFeed the queue later.\n",
+    "docs/debts/queue-debt.md": "# Queue debt\n\nWhat: the queue is long.\n",
+    "docs/notes/stale-note.md": "- stale-note: stale sweep of the lanes.\n",
+}
+CLOSEST_STEPS = {
+    "roadmap/data/steps/beta-step.json": '{"why": "Feed the stale lanes."}\n',
+    "roadmap/data/steps/gamma-step.json": '{"why": "Stale branches wait."}\n',
+    "roadmap/data/steps/kappa-step.json": '{"why": "Stale notes sit."}\n',
+    "roadmap/data/steps/omega-step.json": '{"why": "Stale sweep."}\n',
+}
+
+
+# The step whose words sit on two of its lines: six of the eleven SPLIT_WORDS on its first line, five on its second, so no line holds
+# all eleven. solo-step holds seven of them on one line, so a step scored on its first line alone falls behind solo-step.
+SPLIT_WORDS = ("amber", "basil", "cobalt", "dingo", "ember", "fennel", "gravel", "harbor", "ivory", "jasper", "kelp")
+SPLIT_STEPS = {
+    "roadmap/data/steps/split-step.json": '{"title": "amber basil cobalt dingo ember fennel",\n  "why": "gravel harbor ivory jasper kelp."}\n',
+    "roadmap/data/steps/solo-step.json": '{"why": "amber basil cobalt dingo ember fennel gravel."}\n',
+}
+
+
+def closest_repo(steps=CLOSEST_STEPS):
+    """A fixture repo of CLOSEST_FILES, with `steps` (CLOSEST_STEPS by default) as its roadmap ref (refs/remotes/origin/roadmap)."""
+    repo = fixture_repo(CLOSEST_FILES)
+    roadmap_ref(repo, steps)
     return repo
 
 
@@ -594,19 +661,33 @@ def run_with(repo, env, *args):
     return done.returncode, [line for line in done.stdout.splitlines() if line.strip()], done.stderr
 
 
-def piped_run(repo, env, pipe=""):
-    """(command, stdout) of the --prior-work run in `repo` with `pipe` (such as ` | tail -20`) after it, run by a shell as an
-    agent runs it. `command` is the command a transcript records; `stdout` is the text its tool result holds: the pipe's output."""
-    line = "%s %s --prior-work %s%s" % (shlex.quote(sys.executable), shlex.quote(TOOL), PRIOR_WORD, pipe)
+def piped_run(repo, env, pipe="", words=(PRIOR_WORD,)):
+    """(command, stdout) of the --prior-work run of `words` in `repo` with `pipe` (such as ` | tail -20`) after it, run by a shell
+    as an agent runs it. `command` is the command a transcript records; `stdout` is the text its tool result holds: the pipe's output."""
+    text = " ".join(words)
+    line = "%s %s --prior-work %s%s" % (shlex.quote(sys.executable), shlex.quote(TOOL), text, pipe)
     done = subprocess.run(["sh", "-c", line], cwd=repo, capture_output=True, text=True, env=env, timeout=120)
-    return "bin/item-search --prior-work %s%s" % (PRIOR_WORD, pipe), done.stdout
+    return "bin/item-search --prior-work %s%s" % (text, pipe), done.stdout
 
 
-def bash_transcript(command, text):
-    """The transcript records of one Bash call of `command` and its result `text`, as `search_claims.searches` reads them."""
-    use = {"type": "tool_use", "id": "run1", "name": "Bash", "input": {"command": command}}
+def bash_transcript(command, text, name="Bash"):
+    """The transcript records of one `name` call (Bash, or PowerShell) of `command` and its result `text`, as
+    `search_claims.searches` reads them."""
+    use = {"type": "tool_use", "id": "run1", "name": name, "input": {"command": command}}
     result = {"type": "tool_result", "tool_use_id": "run1", "content": text}
     return [{"type": "assistant", "message": {"content": [use]}}, {"type": "user", "message": {"content": [result]}}]
+
+
+def backing_gap(command, text, name="Bash"):
+    """(searches, gap) of one call of `command` with result `text`: the gap is None when a --prior-work run of that call backs
+    PRIOR_WORD, else the sentence `prior_run_gap` gives for the refusal."""
+    found = search_claims.searches(bash_transcript(command, text, name))
+    return found, search_claims.prior_run_gap(found, [PRIOR_WORD])
+
+
+def crlf(text):
+    """The text as a Windows console prints it: each line ends in CRLF."""
+    return "".join(line + "\r\n" for line in text.splitlines())
 
 
 def logged(log, tool):
@@ -632,6 +713,53 @@ def git_verb(argv):
         else:
             return arg
     return ""
+
+
+STALE_HIT_FILE = "docs/decisions/stale-feed-queue.md"  # a file hit of CLOSEST_WORDS, printed beside the closest step beta-step
+PAREN_HIT = "docs/decisions/feed (old)" + " " * 8 + "notes.md"  # a hit path with a parenthesis and a run of spaces in it
+PRINT_END = re.compile(r"^(total: \d+|showing \d+ of \d+|none \(total: 0\))$")  # the line a --prior-work run prints after its hits
+PRINT_SKIP = re.compile(r"^(sources searched: |unknown: |unreadable: )")
+PR_HIT = re.compile(r"^pull request (?P<id>#\d+) ")
+COMMIT_HIT = re.compile(r"^commit (?P<id>[0-9a-f]{4,}): ")
+BRANCH_HIT = re.compile(r"^branch (?P<id>\S.*)$")
+
+
+def printed_hits(lines):
+    """The hit lines of a --prior-work run, in print order: each line before its total line, except the sources line and the
+    unknown and unreadable lines."""
+    hits = []
+    for line in lines:
+        if PRINT_END.match(line):
+            break
+        if not PRINT_SKIP.match(line):
+            hits.append(line)
+    return hits
+
+
+def hit_id(line):
+    """(kind, id) of one printed hit: a file hit's path before its first colon, a pull request's `#N`, a commit's short hash, a
+    branch's name. A line of no hit shape gives (other, None)."""
+    pr = PR_HIT.match(line)
+    if pr:
+        return "pull request", pr.group("id")
+    commit = COMMIT_HIT.match(line)
+    if commit:
+        return "commit", commit.group("id")
+    branch = BRANCH_HIT.match(line)
+    if branch:
+        return "branch", branch.group("id")
+    hit = HIT.match(line)
+    if hit:
+        return "file", hit.group("path")
+    return "other", None
+
+
+def closest_hit_repo():
+    """A fixture repo of CLOSEST_FILES and STALE_HIT_FILE, a file hit of CLOSEST_WORDS, with CLOSEST_STEPS as its roadmap ref: a run
+    of CLOSEST_WORDS prints that hit and names the closest step beta-step."""
+    repo = fixture_repo(dict(CLOSEST_FILES, **{STALE_HIT_FILE: "# Stale feed queue\n\nThe stale feed queue waits.\n"}))
+    roadmap_ref(repo, CLOSEST_STEPS)
+    return repo
 
 
 class PriorWorkTests(unittest.TestCase):
@@ -682,25 +810,26 @@ class PriorWorkTests(unittest.TestCase):
         self.assertTrue(any(HIT.match(line) for line in lines[1:-1]), "no hit line follows the sources line: %s" % lines)
         self.assertRegex(lines[-1], r"^\d+ hits in .+ for prune$", "the last line is not the unchanged `N hits in ... for prune`")
 
-    def test_prior_work_prints_at_most_100_hit_rows_then_a_count_of_the_rest(self):
-        # Catches: a run that prints fewer than 100 hit rows, or prints them before the sources line, or names no count of the
-        # rows it did not print. A run of 150 pull requests prints 100 rows after the sources line, then `... N more` as the
-        # line before the last, where N is the rest of the count.
+    def test_prior_work_prints_at_most_100_hit_rows_then_a_showing_line(self):
+        # Catches: a run that prints fewer than 100 hit rows, or prints them before the sources line, or ends the rows with
+        # no `showing K of N` line for a cut. A run of 150 pull requests prints 100 rows after the sources line, then
+        # `showing 100 of 150` as the line before the last: K is the rows printed, N the whole count of hit lines.
         self.assert_tool()
         env, _, folder = stub_env(gh_rows=150)
         self.addCleanup(shutil.rmtree, folder, True)
         code, lines, _ = run_with(self.repo, env, "--prior-work", PRIOR_WORD)
         self.sources_line(lines)
-        # A sources line printed again near the end is no hit row: the rows, the `... N more` line and the last line are read without it.
+        # A sources line printed again near the end is no hit row: the rows, the `showing` line and the last line are read without it.
         body = [line for line in lines if not SOURCES.match(line)]
-        more = [i for i, line in enumerate(body) if re.match(r"^\.\.\. \d+ more$", line)]
-        self.assertTrue(more, "no `... N more` line follows the hits of a run with 150 pull-request hits: %s" % body[:3])
-        self.assertEqual(more[0], len(body) - 2, "the `... N more` line is not the line before the last: %r" % body[more[0]:])
-        rows = body[:more[0]]
+        showing = [i for i, line in enumerate(body) if re.match(r"^showing \d+ of \d+$", line)]
+        self.assertTrue(showing, "no `showing K of N` line follows the hits of a run with 150 pull-request hits: %s" % body[:3])
+        self.assertEqual(showing[0], len(body) - 2, "the `showing K of N` line is not the line before the last: %r" % body[showing[0]:])
+        rows = body[:showing[0]]
         self.assertEqual(len(rows), 100, "the run printed %d hit rows after the sources line, not 100" % len(rows))
-        shown_more = int(re.match(r"^\.\.\. (\d+) more$", body[more[0]]).group(1))
-        self.assertEqual(shown_more, hit_count(body) - 100,
-                         "the `... N more` line counts %d rows, not the %d rest of the count" % (shown_more, hit_count(body) - 100))
+        shown, total = (int(n) for n in re.match(r"^showing (\d+) of (\d+)$", body[showing[0]]).groups())
+        self.assertEqual(shown, 100, "the `showing` line says %d shown, not 100: %r" % (shown, body[showing[0]]))
+        self.assertEqual(total, hit_count(body), "the `showing` line counts %d hits, not the run's %d: %r"
+                         % (total, hit_count(body), body[showing[0]]))
 
     def test_prior_work_lists_pull_requests_in_every_state(self):
         # Catches: a pull-request listing of open pull requests only: the spawn check needs every state, so the run reads all.
@@ -783,14 +912,15 @@ class PriorWorkTests(unittest.TestCase):
         searched, total = self.sources_line(lines)
         self.assertLess(searched, total, "the sources line reads %d/%d with four stores unread" % (searched, total))
 
-    def test_prior_work_reads_pull_requests_with_a_limit_of_5000(self):
+    def test_prior_work_reads_pull_requests_with_the_limit_of_the_search(self):
         # Catches: a pull-request read capped at 40 rows (PR_LIMIT), which drops every older pull request of a longer history.
+        # GitHub's search returns at most 1000 rows whatever --limit says (measured Dec 11, 2026), so 1000 is the most a read gets.
         self.assert_tool()
         run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
         limits = [int(argv[i + 1]) for argv in logged(self.log, "gh") for i, arg in enumerate(argv[:-1]) if arg == "--limit"]
         self.assertTrue(limits, "the pull-request read passed no --limit: gh calls %r" % logged(self.log, "gh"))
-        self.assertGreaterEqual(max(limits), 5000,
-                                "the pull-request read is capped at %d rows, under the 5000 that every pull request needs" % max(limits))
+        self.assertEqual(max(limits), 1000,
+                         "the pull-request read asks for %d rows, not the 1000 a GitHub search returns at most" % max(limits))
 
     def test_prior_work_counts_every_pull_request_row_the_read_returns(self):
         # Catches: a pull-request read that keeps 40 of 45 matching rows, so the run's count misses the five after them. The
@@ -809,33 +939,609 @@ class PriorWorkTests(unittest.TestCase):
     def test_prior_work_at_the_pull_request_cap_says_unknown_capped_and_leaves_a_gap(self):
         # Catches: a pull-request read that fills its cap and reads as complete, so the sources line reads N/N over a list cut short.
         self.assert_tool()
-        env, _, folder = stub_env(gh_rows=5000)
+        env, _, folder = stub_env(gh_rows=1000)  # the stand-in cuts its answer to the --limit, as the search's own cap does
         self.addCleanup(shutil.rmtree, folder, True)
         code, lines, _ = run_with(self.repo, env, "--prior-work", PRIOR_WORD)
         capped = [line for line in lines
                   if line.startswith("unknown:") and "capped" in line and re.search(r"pull request|\bPRs?\b|\bgh\b", line, re.I)]
-        self.assertTrue(capped, "a pull-request read at its 5000 cap printed no `unknown ... (capped)` line: %s" % lines[:3])
+        self.assertTrue(capped, "a pull-request read at its 1000 cap printed no `unknown ... (capped)` line: %s" % lines[:3])
         searched, total = self.sources_line(lines)
         self.assertLess(searched, total, "the sources line reads %d/%d for a pull-request list cut at its cap" % (searched, total))
+
+    def index_path(self):
+        return os.path.join(self.repo, ".git", "prior-work-index.json.gz")
+
+    def git_verbs(self):
+        return [git_verb(argv) for argv in logged(self.log, "git")]
+
+    def fresh_log(self):
+        if os.path.isfile(self.log):
+            os.remove(self.log)
+
+    def test_prior_work_saves_an_index_and_a_run_with_nothing_new_reads_refs_only(self):
+        # Catches: a --prior-work run that reads every commit and the roadmap again each time (the saved index of decision
+        # shared-savings-every-surface, S2b): the second run of an unchanged repo starts one git read (the refs), writes no file,
+        # and prints the same commit and roadmap hits as the first, which reads and writes the index once.
+        self.assert_tool()
+        _, first, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertTrue(os.path.isfile(self.index_path()), "the first run saved no index at %s" % self.index_path())
+        saved = os.stat(self.index_path()).st_mtime_ns
+        self.fresh_log()
+        _, second, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertEqual(self.git_verbs(), ["for-each-ref"], "an unchanged repo cost git reads %s, not the refs alone" % self.git_verbs())
+        self.assertEqual(os.stat(self.index_path()).st_mtime_ns, saved, "a run with nothing new rewrote the index")
+        self.assertEqual(second, first, "the run from the index printed other lines than the run that built it")
+
+    def test_prior_work_reads_only_the_commits_since_the_index(self):
+        # Catches: an index that is never refreshed (a commit made after it is missed), or one rebuilt whole on each change:
+        # one `log` of what the old tips do not reach and one `rev-list` count, and the new hit prints beside the old.
+        self.assert_tool()
+        run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        head = git_run(self.repo, "rev-parse", "HEAD").strip()
+        later = git_run(self.repo, "commit-tree", "HEAD^{tree}", "-p", head, "-m", "Prune again, commit-marker-m9").strip()
+        git_run(self.repo, "update-ref", "refs/heads/later-commit", later)
+        self.fresh_log()
+        _, lines, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertTrue(any("commit-marker-m9" in line for line in lines), "a commit made after the index is not found: %s" % lines)
+        self.assertTrue(any(COMMIT_MARKER in line for line in lines), "a commit the index holds is gone: %s" % lines)
+        self.assertEqual(self.git_verbs(), ["for-each-ref", "log", "rev-list"],
+                         "a change of one ref cost git reads %s" % self.git_verbs())
+
+    def bulk_tips(self, count, tag):
+        """`count` commits, each on its own branch under refs/heads/bulk-<tag>/, built by one fast-import so the fixture is one git start."""
+        lines = []
+        for number in range(count):
+            message = "%sbulk %s-%d, commit-marker-%s%d" % ("Prune " if number == count - 1 else "", tag, number, tag, number)  # only the last holds the search word, so the hits stay under the display cut
+            lines += ["commit refs/heads/bulk-%s/%d" % (tag, number), "committer fixture <fixture@example.invalid> %d +0000" % (1000 + number),
+                      "data %d" % len(message.encode()), message, ""]
+        done = subprocess.run(["git", "-C", self.repo, "fast-import", "--quiet"], input=("\n".join(lines) + "\n").encode(),
+                              capture_output=True, env=ENV)  # bytes: text mode would write CRLF on Windows and fast-import reads it into the ref name
+        self.assertEqual(done.returncode, 0, "the fixture import failed: %s" % done.stderr[-300:].decode())
+
+    def test_prior_work_names_no_tip_on_a_git_command_line_so_a_clone_with_many_refs_still_reads(self):
+        # Catches: tips named as git arguments (the first read, the `--not` read of the old tips, the count), so a clone with
+        # thousands of refs passes the 32,767-character Windows command line and git never starts: `unknown: commit messages` on
+        # every run (q_max, 7,541 refs). The case below reads the argument length with a faked git start, because the stand-in's log stays empty on Windows.
+        self.assert_tool()
+        self.bulk_tips(900, "a")  # 900 tips of 41 characters each pass the limit when named as arguments
+        _, first, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertTrue(any("commit-marker-a899" in line for line in first), "the first read lost a commit of a bulk ref: %s" % first[:3])
+        self.assertFalse(any(line.startswith("unknown:") and "commit messages" in line for line in first), "commit messages read unknown: %s" % first[:3])
+        self.bulk_tips(1, "b")
+        self.fresh_log()
+        _, second, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertTrue(any("commit-marker-b0" in line for line in second), "the incremental read lost the new commit: %s" % second[:3])
+
+    def test_prior_work_reads_commits_with_the_tips_on_input_not_as_arguments(self):
+        # Catches: a tip named as a git argument in the first read, the `--not` read of the old tips, or the count, so a clone with
+        # thousands of refs passes the 32,767-character Windows command line. The case fakes the git start, so it reads the
+        # arguments and input of each call on any OS, where the stand-in's log stays empty on Windows.
+        self.assert_tool()
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
+        import git_reads
+        import search_claims
+        old = {"refs/heads/old": "%040x" % 1}
+        tips = {"refs/heads/old": "%040x" % 1}
+        for number in range(2, 902):
+            tips["refs/heads/n%d" % number] = "%040x" % number
+        calls = []
+
+        def fake(where, *args, stdin=None, **kwargs):
+            calls.append((args, stdin))
+            if args[0] == "rev-list":
+                return subprocess.CompletedProcess(["git"], 0, stdout="2\n", stderr="")
+            return subprocess.CompletedProcess(["git"], 0, stdout="\x1eabc1234\x1fnew commit\n", stderr="")
+
+        real = git_reads._git
+        self.addCleanup(setattr, git_reads, "_git", real)
+        git_reads._git = fake
+        index = {"tips": old, "commits": [["def5678", "old commit"]]}
+        rows, why = search_claims._indexed_commits(self.repo, index, tips)
+        self.assertIsNone(why, "the incremental read failed: %s" % why)
+        self.assertEqual([call[0][0] for call in calls], ["log", "rev-list"], "the incremental read made calls %s" % [c[0][0] for c in calls])
+        for args, stdin in calls:
+            self.assertLess(len(" ".join(args)), 32767, "git %s was started with %d characters of arguments" % (args[0], len(" ".join(args))))
+            self.assertIn("--stdin", args)
+            self.assertTrue(all(tip in stdin for tip in tips.values()), "git %s was not given every tip on its input" % args[0])
+        self.assertIn("^%040x" % 1, calls[0][1], "the old tip is not excluded on the log's input")
+
+    def test_prior_work_names_a_timeout_and_a_failed_start_apart(self):
+        # Catches: one text for a git read that ran past its timeout and a git that never started, which hid a 32,767-character
+        # command line (q_max) behind a line that read as a slow clone.
+        self.assert_tool()
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
+        import git_reads
+        import search_claims
+        real = git_reads._git
+
+        def failing(error):
+            def fake(where, *args, why=None, **kwargs):
+                why.append(error)
+                return None
+            return fake
+        self.addCleanup(setattr, git_reads, "_git", real)
+        git_reads._git = failing(subprocess.TimeoutExpired("git", 60))
+        slow = search_claims._child(["git", "log"], self.repo)
+        git_reads._git = failing(FileNotFoundError(206, "The filename or extension is too long"))
+        broken = search_claims._child(["git", "log"], self.repo)
+        self.assertIn("did not finish", slow)
+        self.assertIn("could not start", broken)
+        self.assertNotEqual(slow, broken)
+
+    def test_prior_work_rebuilds_the_index_when_a_ref_is_deleted(self):
+        # Catches: an index that keeps the commits of a deleted branch, so a prior-work run reports work that is gone.
+        self.assert_tool()
+        run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        git_run(self.repo, "update-ref", "-d", "refs/heads/side-commit")
+        git_run(self.repo, "reflog", "expire", "--expire=now", "--all")
+        git_run(self.repo, "gc", "--prune=now", "--quiet")
+        _, lines, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertFalse(any(COMMIT_MARKER in line for line in lines), "a commit of a deleted branch is still reported: %s" % lines)
+
+    def test_prior_work_finds_a_commit_only_a_tag_reaches_after_the_index_is_saved(self):
+        # Catches: an index keyed on branch tips only, so a commit that only a tag (or the stash, or a janitor ref) holds is
+        # missed until a branch moves: a false none from a source the run names as read.
+        self.assert_tool()
+        run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        only = git_run(self.repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Prune by tag, commit-marker-t7").strip()
+        git_run(self.repo, "update-ref", "refs/tags/only-tag", only)
+        _, lines, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertTrue(any("commit-marker-t7" in line for line in lines), "a tag-only commit is not found: %s" % lines)
+
+    def test_prior_work_rebuilds_a_damaged_index_instead_of_crashing(self):
+        # Catches: a saved index whose bytes are damaged (zlib.error) that crashes every later run until someone deletes it.
+        self.assert_tool()
+        run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        with open(self.index_path(), "rb") as handle:
+            data = bytearray(handle.read())
+        for offset in range(len(data) // 3, len(data) // 3 + 8):
+            data[offset] ^= 0xFF
+        with open(self.index_path(), "wb") as handle:
+            handle.write(bytes(data))
+        code, lines, err = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertEqual(code, 0, "a damaged index crashed the run: %s" % err[-300:])
+        self.assertTrue(any(COMMIT_MARKER in line for line in lines), "the rebuilt run lost the commit hit: %s" % lines)
+
+    def test_prior_work_index_holds_repo_text_only(self):
+        # Catches: an index that copies text from outside the committed history (an untracked file, the environment) into a file
+        # the owner may share: decision public-paths-no-scrub, ruling 6.
+        self.assert_tool()
+        with open(os.path.join(self.repo, "untracked-secret.txt"), "w", encoding="utf-8") as handle:
+            handle.write("untracked-secret-marker prune\n")
+        env = dict(self.env, PRIOR_WORK_ENV_MARKER="env-secret-marker")
+        run_with(self.repo, env, "--prior-work", PRIOR_WORD)
+        with gzip.open(self.index_path(), "rt", encoding="utf-8") as handle:
+            text = handle.read()
+        for marker in ("untracked-secret-marker", "env-secret-marker"):
+            self.assertNotIn(marker, text, "the index holds %s, which no commit holds" % marker)
+        self.assertIn(COMMIT_MARKER, text)
 
     def test_prior_work_run_piped_through_tail_20_still_backs_its_line(self):
         # Catches: a --prior-work run of more than 20 lines whose output a pipe into `tail -20` cuts. The sources line prints first,
         # so the tail loses it, and the guard pairs no sources line with the call: a Prior work line that names this run backs
         # nothing. The controls, the same run with no pipe and with `tail -100`, back the line, so the cut is the one cause.
+        # `tail -2` is the blessed short form: the run prints its sources line again just before the last line, so it keeps both.
         self.assert_tool()
         env, _, folder = stub_env(gh_rows=50)
         self.addCleanup(shutil.rmtree, folder, True)
         _, whole = piped_run(self.repo, env)
         self.assertGreater(len(whole.splitlines()), 20, "the run printed %d lines, not more than 20" % len(whole.splitlines()))
-        for pipe in ("", " | tail -100", " | tail -20"):
+        for pipe in ("", " | tail -100", " | tail -20", " | tail -2"):
             with self.subTest(pipe=pipe or "no pipe"):
                 command, text = piped_run(self.repo, env, pipe)
                 found = search_claims.searches(bash_transcript(command, text))
                 self.assertEqual(len(found), 1, "the call pairs with %d searches, not its one last line: %r" % (len(found), text[-80:]))
+                # Version gap: an installed guard reads this output with the patterns it was installed with. Its sources pattern and
+                # its last-line pattern must both still match the output of each pipe, or the older guard counts no run.
+                self.assertIsNotNone(OLDER_SOURCES.search(text), "an older guard's reader finds no `sources searched: N/N` line in "
+                                     "the output of `%s`, so it counts no run" % command)
+                self.assertIsNotNone(OLDER_ITEM_LAST.search(text), "an older guard's reader finds no `N hits in ... for ...` last line "
+                                     "in the output of `%s`, so it counts no run" % command)
                 self.assertTrue(any(SOURCES.match(line) for line in text.splitlines()),
                                 "the output of `%s` holds no `sources searched: N/N` line, so no run backs the line" % command)
                 gap = search_claims.prior_run_gap(found, [PRIOR_WORD])
                 self.assertIsNone(gap, "the run through `%s` backs no line: %s" % (command, gap))
+
+    def assert_backs(self, command, text, name="Bash"):
+        """The run in the transcript of `command` with output `text` backs PRIOR_WORD: one search pairs with the call, no gap."""
+        found, gap = backing_gap(command, text, name)
+        self.assertEqual(len(found), 1, "the output of `%s` pairs with %d searches, not its one last line: %r"
+                         % (command, len(found), text[-80:]))
+        self.assertIsNone(gap, "the run through `%s` backs no line: %s" % (command, gap))
+
+    def test_prior_work_run_piped_into_a_filter_that_keeps_both_lines_backs_its_line(self):
+        # Catches: a --prior-work run piped into a filter other than `tail -N` (`2>&1 | head`, `cut | head`, `grep -v`, or
+        # PowerShell's `Select-Object -First`) refused, though its output still holds its sources line and its last line. The
+        # run prints 16 lines, so a head of 20 cuts none. The PowerShell form is the same output with CRLF line ends.
+        self.assert_tool()
+        _, whole = piped_run(self.repo, self.env)
+        self.assertLessEqual(len(whole.splitlines()), 20, "the run printed %d lines, more than 20" % len(whole.splitlines()))
+        for pipe in (" 2>&1 | head -20", " | cut -c1-300 | head -20", " | grep -v zzzz"):
+            with self.subTest(pipe=pipe):
+                command, text = piped_run(self.repo, self.env, pipe)
+                self.assert_backs(command, text)
+        with self.subTest(pipe=" | Select-Object -First 20 (PowerShell, CRLF)"):
+            _, text = piped_run(self.repo, self.env, " | head -20")
+            self.assert_backs("bin/item-search --prior-work %s | Select-Object -First 20" % PRIOR_WORD, crlf(text), "PowerShell")
+
+    def test_prior_work_run_piped_into_a_filter_that_cuts_its_last_line_is_refused_naming_the_pipe(self):
+        # Catches: a --prior-work run whose output a filter cuts before its last line (`2>&1 | head -12`, `cut | head -14`, an
+        # empty `head -0`, `tail -1`, or PowerShell's `Select-Object -First 20` on CRLF output). Its refusal said only that no
+        # run came through, so the agent could not see which pipe cut the run. The refusal must quote the filter after the `|`.
+        self.assert_tool()
+        env, _, folder = stub_env(gh_rows=50)
+        self.addCleanup(shutil.rmtree, folder, True)
+        _, whole = piped_run(self.repo, env)
+        lines = whole.splitlines()
+        self.assertGreater(len(lines), 20, "the run printed %d lines, not more than 20" % len(lines))
+        self.assertLess(len(lines[-1]), 300, "the last line is %d characters, so `cut -c1-300` would cut it too" % len(lines[-1]))
+        for pipe, named in ((" 2>&1 | head -12", "head -12"), (" | cut -c1-300 | head -14", "head -14"),
+                            (" | head -0", "head -0"), (" | tail -1", "tail -1")):
+            with self.subTest(pipe=pipe):
+                command, text = piped_run(self.repo, env, pipe)
+                _, gap = backing_gap(command, text)
+                self.assertIsNotNone(gap, "the run through `%s` backs its line, so the cut was not refused" % command)
+                self.assertIn(named, gap, "the refusal of `%s` does not name the pipe `%s`: %s" % (command, named, gap))
+        with self.subTest(pipe=" | Select-Object -First 20 (PowerShell, CRLF)"):
+            _, text = piped_run(self.repo, env, " | head -20")
+            command = "bin/item-search --prior-work %s | Select-Object -First 20" % PRIOR_WORD
+            _, gap = backing_gap(command, crlf(text), "PowerShell")
+            self.assertIsNotNone(gap, "the run through `%s` backs its line, so the cut was not refused" % command)
+            self.assertIn("Select-Object -First 20", gap, "the refusal does not name the pipe: %s" % gap)
+
+    def test_prior_work_prints_up_to_three_closest_steps_and_two_closest_records_best_first(self):
+        # Catches: a run with no hit that prints no closest roadmap step or record, so a none has no closest id to name. The contract:
+        # a closest line starts `closest step:` or `closest record:`. Four steps hold a word of CLOSEST_WORDS and three print,
+        # the one that holds two words first; three records hold one or two, and two print, the one that holds two first. No
+        # line holds all three words, so the run has no hit, and its count is 0 with the closest lines printed.
+        self.assert_tool()
+        repo = closest_repo()
+        self.addCleanup(shutil.rmtree, repo, True)
+        code, lines, _ = run_with(repo, self.env, "--prior-work", *CLOSEST_WORDS)
+        self.assertEqual(code, 0, "a run with no hit exited %d, which reads as a failed call" % code)
+        steps = [line for line in lines if line.startswith("closest step:")]
+        records = [line for line in lines if line.startswith("closest record:")]
+        self.assertEqual(len(steps), 3, "the run printed %d closest steps, not 3 of the 4 that hold a word: %s" % (len(steps), lines))
+        self.assertIn("beta-step", steps[0], "the first closest step is not beta-step, the one that holds two words: %r" % steps[:1])
+        self.assertEqual(len(records), 2, "the run printed %d closest records, not 2 of the 3 that hold a word: %s" % (len(records), lines))
+        self.assertIn("feed-queue", records[0], "the first closest record is not feed-queue, the one that holds two words: %r" % records[:1])
+        self.assertEqual(hit_count(lines), 0, "the closest lines changed the hit count of a run with no hit: %r" % lines[-1:])
+
+    def test_prior_work_last_line_names_the_first_closest_step_and_tail_two_keeps_it(self):
+        # Catches: a run whose first closest step id rides only on its closest line, which `tail -2` cuts, so a guard that reads the
+        # two lines the tail keeps finds no step named. The last line names it and `tail -2` keeps that line. The sources lines stay
+        # plain, so an older guard's sources pattern still finds them (the piped-run case holds that).
+        self.assert_tool()
+        repo = closest_repo()
+        self.addCleanup(shutil.rmtree, repo, True)
+        _, whole = piped_run(repo, self.env, "", CLOSEST_WORDS)
+        lines = whole.splitlines()
+        self.assertRegex(lines[-1], r"^0 hits in .+ for %s \(closest: beta-step\)$" % re.escape(" ".join(CLOSEST_WORDS)),
+                         "the last line does not name the first closest step: %r" % lines[-1])
+        self.assertRegex(lines[-2], r"^sources searched: \d+/\d+$",
+                         "the line before the last is not a plain sources line: %r" % lines[-2:])
+        command, tail = piped_run(repo, self.env, " | tail -2", CLOSEST_WORDS)
+        self.assertIn("(closest: beta-step)", tail, "`tail -2` of the run drops the closest id: %r" % tail)
+        # The run printed no hit, so the none that names the closest step is allowed over the tail too: no hit id is owed.
+        claim = search_claims.none_claim("none found for stale queue feed (closest: beta-step, unrelated because it holds the lanes)")
+        gap = search_claims.prior_none_gap(claim, search_claims.searches(bash_transcript(command, tail)), "Stale queue feed.")
+        self.assertIsNone(gap, "a none that names the closest step is refused over the `tail -2` of a run that printed no hit: %s" % gap)
+
+    def test_prior_work_scores_a_closest_step_on_the_words_of_all_its_lines(self):
+        # Catches: a closest step scored on its first line only (`in_text(lines[0])` in lint/search_claims.py `_closest`, where the
+        # unit's lines are joined). split-step holds six of the eleven words on its first line and five on its second, so scored on
+        # its first line it holds six, and solo-step, which holds seven on one line, prints first. Joined, split-step holds all eleven.
+        self.assert_tool()
+        repo = closest_repo(SPLIT_STEPS)
+        self.addCleanup(shutil.rmtree, repo, True)
+        code, lines, _ = run_with(repo, self.env, "--prior-work", *SPLIT_WORDS)
+        self.assertEqual(code, 0, "a run with no hit exited %d, which reads as a failed call" % code)
+        steps = [line for line in lines if line.startswith("closest step:")]
+        self.assertTrue(steps, "the run printed no closest step, so no step names the words: %s" % lines)
+        self.assertIn("split-step", steps[0], "the first closest step is not split-step, whose words sit on two of its lines: %r" % steps[:1])
+
+    def run_found(self, rows):
+        """(lines, searches) of a --prior-work run of PRIOR_WORD in the prior repo, with `rows` pull-request rows: the lines the run
+        printed and the searches its transcript holds."""
+        env, _, folder = stub_env(gh_rows=rows)
+        self.addCleanup(shutil.rmtree, folder, True)
+        command, text = piped_run(self.repo, env)
+        return text.splitlines(), search_claims.searches(bash_transcript(command, text))
+
+    def test_a_none_over_a_run_that_showed_fewer_hits_than_it_found_is_refused(self):
+        # Catches: a none that rests on a --prior-work run whose printed hits stop at 100 (`showing 100 of N`): the hits not shown may
+        # hold the work the none says is absent, so the none is refused. The run is the real output of 150 pull-request rows.
+        self.assert_tool()
+        lines, found = self.run_found(150)
+        self.assertTrue(any(re.match(r"^showing 100 of \d+$", line) for line in lines),
+                        "the run printed no `showing 100 of N` line, so the none is not over a cut run: %r" % lines[-3:])
+        gap = search_claims.prior_none_gap(search_claims.none_claim("none found for prune"), found, "Prune.")
+        self.assertIsNotNone(gap, "a none over a run that showed 100 of its hits is allowed, though its hits not shown may hold the work")
+
+    def printed_run(self, repo, env, words):
+        """(hits, found): the hit lines a --prior-work run of `words` in `repo` printed, in print order, and the searches its
+        transcript holds."""
+        command, text = piped_run(repo, env, "", words)
+        return printed_hits(text.splitlines()), search_claims.searches(bash_transcript(command, text))
+
+    def hit_runs(self):
+        """(shape, words, brief, hits, found) for four --prior-work runs, each whose first printed hit is of its shape: a file
+        (`prune` on prior_repo, no pull-request row), a pull request (`row`, one pull-request row), a commit (`zephyr`, one
+        commit and no file) and a branch (`zephyr`, a branch of that name and no other hit). The first hit's shape is asserted by
+        each case that reads it."""
+        env, _, folder = stub_env(gh_rows=0)
+        self.addCleanup(shutil.rmtree, folder, True)
+        hits, found = self.printed_run(self.repo, env, (PRIOR_WORD,))
+        runs = [("file", PRIOR_WORD, "Prune.", hits, found)]
+        env, _, folder = stub_env(gh_rows=1)
+        self.addCleanup(shutil.rmtree, folder, True)
+        hits, found = self.printed_run(self.repo, env, ("row",))
+        runs.append(("pull request", "row", "Row.", hits, found))
+        repo = fixture_repo({"docs/decisions/new-gripe-rule.md": "# A new gripe rule\n\nThe new rule adds a check.\n"})
+        self.addCleanup(shutil.rmtree, repo, True)
+        git(repo, "commit", "--allow-empty", "-q", "-m", "Zephyr the lane, commit-marker-z1")
+        env, _, folder = stub_env()
+        self.addCleanup(shutil.rmtree, folder, True)
+        hits, found = self.printed_run(repo, env, ("zephyr",))
+        runs.append(("commit", "zephyr", "Zephyr.", hits, found))
+        repo = fixture_repo(FILES)
+        self.addCleanup(shutil.rmtree, repo, True)
+        git(repo, "branch", "zephyr")
+        env, _, folder = stub_env()
+        self.addCleanup(shutil.rmtree, folder, True)
+        hits, found = self.printed_run(repo, env, ("zephyr",))
+        runs.append(("branch", "zephyr", "Zephyr.", hits, found))
+        return runs
+
+    def test_a_bare_none_over_a_run_that_printed_a_hit_is_refused_and_names_that_hit(self):
+        # Catches: a bare `none found` over a --prior-work run that printed a hit passing, though the none names no hit to say why
+        # the work is absent. A none over such a run names its first printed hit and says why that hit is unrelated. One subtest per
+        # hit shape: a file, a pull request, a commit and a branch.
+        self.assert_tool()
+        for shape, words, brief, hits, found in self.hit_runs():
+            with self.subTest(shape=shape):
+                self.assertTrue(hits, "the %s run printed no hit line: %r" % (shape, hits))
+                self.assertEqual(hit_id(hits[0])[0], shape, "the run's first printed hit is not a %s hit: %r" % (shape, hits[:1]))
+                first = hit_id(hits[0])[1]
+                gap = search_claims.prior_none_gap(search_claims.none_claim("none found for %s" % words), found, brief)
+                self.assertIsNotNone(gap, "a bare none over a run whose first hit is %s is allowed" % first)
+                self.assertIn(first, gap, "the refusal does not name the first printed hit %s: %s" % (first, gap))
+                self.assertIn("unrelated because", gap, "the refusal does not ask why the hit is unrelated: %s" % gap)
+
+    def test_a_none_naming_the_first_printed_hit_as_a_whole_token_is_allowed(self):
+        # Catches: a none that names the first printed hit by part of its id passing, or that names the second hit passing. The id is
+        # matched as a whole token, as the closest id is: a directory, a remote prefix or a suffix that makes a longer id is no
+        # match. The none that names the first hit whole, with its why, is the control, and so is the id at a sentence end.
+        self.assert_tool()
+        for shape, words, brief, hits, found in self.hit_runs():
+            first = hit_id(hits[0])[1]
+            cases = [("the first hit whole", first, True)]
+            if shape == "file":
+                cases += [("the file name alone", first.rsplit("/", 1)[1], False),
+                          ("the path without its extension", first.rsplit(".", 1)[0], False),
+                          ("the path under a directory", "old/" + first, False),
+                          ("the path with a suffix", first + ".bak", False),
+                          ("the path at a sentence end", first + ".", True),
+                          ("the second printed hit", hit_id(hits[1])[1], False)]
+            elif shape == "pull request":
+                cases += [("the number with a digit added", first + "0", False)]
+            elif shape == "branch":
+                cases += [("the branch under a remote", "origin/" + first, False),
+                          ("the branch with a suffix", first + ".bak", False),
+                          ("the branch at a sentence end", first + ".", True)]
+            else:
+                cases += [("the first four hex digits of the hash", first[:4], False)]
+            for label, named, allowed in cases:
+                with self.subTest(shape=shape, named=label):
+                    text = "none found for %s (hit: %s, unrelated because it is not this lane)" % (words, named)
+                    gap = search_claims.prior_none_gap(search_claims.none_claim(text), found, brief)
+                    if allowed:
+                        self.assertIsNone(gap, "a none that names %s is refused: %s" % (named, gap))
+                    else:
+                        self.assertIsNotNone(gap, "a none that names %s is allowed, though the first printed hit is %s" % (named, first))
+
+    def test_a_none_over_a_run_with_a_closest_step_and_hits_names_both_ids(self):
+        # Catches: a none over a run that printed both a closest step and a hit passing when it names only one of the two ids, or
+        # names one with a suffix or a path prefix (`beta-step.json`, `old/beta-step`). Either order inside the one parenthesis
+        # passes. The closest id alone, the hit alone and a longer id are each refused; the id at a sentence end passes.
+        self.assert_tool()
+        repo = closest_hit_repo()
+        self.addCleanup(shutil.rmtree, repo, True)
+        env, _, folder = stub_env()
+        self.addCleanup(shutil.rmtree, folder, True)
+        command, text = piped_run(repo, env, "", CLOSEST_WORDS)
+        lines = text.splitlines()
+        hits = printed_hits(lines)
+        self.assertTrue(hits and hit_id(hits[0])[0] == "file", "the run's first printed hit is not a file hit: %r" % hits[:1])
+        self.assertTrue(any(line.startswith("closest step: beta-step:") for line in lines), "the run printed no closest step beta-step: %r" % lines)
+        found = search_claims.searches(bash_transcript(command, text))
+        self.assertTrue(any(s.closest == "beta-step" for s in found), "the run's last line names no closest step beta-step: %r" % lines[-1:])
+        hit = hit_id(hits[0])[1]
+        closest, both = "closest: beta-step", "closest: beta-step, hit: %s" % hit
+        for label, qualifier, allowed in (
+                ("the closest id then the hit", "%s, unrelated because it holds the lanes, not the feed" % both, True),
+                ("the hit then the closest id", "hit: %s, closest: beta-step, unrelated because it holds the lanes" % hit, True),
+                ("the closest id alone", "%s, unrelated because it holds the lanes" % closest, False),
+                ("the hit alone", "hit: %s, unrelated because it is a stale note" % hit, False),
+                ("the closest id with a suffix", "closest: beta-step.json, hit: %s, unrelated because it holds the lanes" % hit, False),
+                ("the closest id under a path", "closest: old/beta-step, hit: %s, unrelated because it holds the lanes" % hit, False),
+                ("the closest id at a sentence end", "closest: beta-step., hit: %s, unrelated because it holds the lanes" % hit, True)):
+            with self.subTest(names=label):
+                claim = search_claims.none_claim("none found for stale queue feed (%s)" % qualifier)
+                gap = search_claims.prior_none_gap(claim, found, "Stale queue feed.")
+                if allowed:
+                    self.assertIsNone(gap, "a none that names %s is refused: %s" % (label, gap))
+                else:
+                    self.assertIsNotNone(gap, "a none that names %s is allowed, though the run printed both %s and %s" % (label, hit, "beta-step"))
+
+    def test_a_none_over_a_pipe_that_cut_the_hit_lines_is_refused(self):
+        # Catches: a none over a --prior-work run piped into `tail -2` passing when the tail cut the run's hit lines, so the none cannot
+        # name the first printed hit. The two lines the tail keeps are the second sources line and the count line, so the run's hit is
+        # not in the output at all. A bare none, and a none that names only the closest step, are both refused. The same closest none
+        # unpiped names the hit it printed, which is the control.
+        self.assert_tool()
+        with self.subTest("a bare none over the tail -2 of a run that printed a hit"):
+            env, _, folder = stub_env(gh_rows=0)
+            self.addCleanup(shutil.rmtree, folder, True)
+            command, tail = piped_run(self.repo, env, " | tail -2")
+            found = search_claims.searches(bash_transcript(command, tail))
+            gap = search_claims.prior_none_gap(search_claims.none_claim("none found for prune"), found, "Prune.")
+            self.assertIsNotNone(gap, "a bare none over the tail -2 of a run that printed a hit is allowed: %r" % tail.splitlines())
+            self.assertIn("first hit", gap, "the refusal does not say the run's first hit is not shown: %s" % gap)
+        repo = closest_hit_repo()
+        self.addCleanup(shutil.rmtree, repo, True)
+        env, _, folder = stub_env()
+        self.addCleanup(shutil.rmtree, folder, True)
+        closest_none = "none found for stale queue feed (closest: beta-step, unrelated because it holds the lanes)"
+        with self.subTest("a none naming only the closest step over the tail -2 of a run with a hit"):
+            command, tail = piped_run(repo, env, " | tail -2", CLOSEST_WORDS)
+            self.assertTrue(tail.splitlines()[-1].endswith("(closest: beta-step)"), "the tail does not keep the closest id: %r" % tail)
+            found = search_claims.searches(bash_transcript(command, tail))
+            gap = search_claims.prior_none_gap(search_claims.none_claim(closest_none), found, "Stale queue feed.")
+            self.assertIsNotNone(gap, "a none naming only the closest step is allowed over a tail that cut the hit: %r" % tail.splitlines())
+            self.assertIn("first hit", gap, "the refusal does not say the run's first hit is not shown: %s" % gap)
+        with self.subTest("the same none unpiped names the hit the run printed"):
+            command, text = piped_run(repo, env, "", CLOSEST_WORDS)
+            hits = printed_hits(text.splitlines())
+            found = search_claims.searches(bash_transcript(command, text))
+            gap = search_claims.prior_none_gap(search_claims.none_claim(closest_none), found, "Stale queue feed.")
+            self.assertIsNotNone(gap, "the closest-only none is allowed over the unpiped run, which printed the hit %r" % hits[:1])
+            self.assertIn(hit_id(hits[0])[1], gap, "the unpiped refusal does not name the hit the run printed: %s" % gap)
+
+    def test_a_none_over_a_redirected_run_that_was_then_tailed_is_refused(self):
+        # Catches: a none over `--prior-work words > f; tail -2 f` passing. The command holds no pipe, yet the output shows no
+        # hit line, so the none cannot name the first printed hit. The refusal's remedy names no tail, since no tail keeps it.
+        self.assert_tool()
+        env, _, folder = stub_env(gh_rows=0)
+        self.addCleanup(shutil.rmtree, folder, True)
+        command, text = piped_run(self.repo, env, "")
+        output = "\n".join(text.splitlines()[-2:])
+        found = search_claims.searches(bash_transcript(command + " > run.txt; tail -2 run.txt", output))
+        gap = search_claims.prior_none_gap(search_claims.none_claim("none found for prune"), found, "Prune.")
+        self.assertIsNotNone(gap, "a bare none over a redirected, tailed run is allowed: %r" % output)
+        self.assertIn("first hit", gap)
+        self.assertIn("no pipe and no redirect", gap)
+        self.assertNotIn("longer tail", gap)
+        self.assertNotIn("tail long enough", gap)
+
+    def test_a_file_hit_whose_path_begins_with_branch_is_not_read_as_a_branch(self):
+        # Catches: a file hit whose path begins `branch ` and holds a space (`branch plan.md:3: ...`) read as a branch line, so its id
+        # is the rest of the line and the none that names the file by its path is refused. A branch id holds no space, so a line that
+        # starts `branch ` and holds a `:<line>: ` after a space is a file hit. The run is synthetic: the stores are docs paths, so no
+        # real run prints such a line.
+        self.assert_tool()
+        text = "\n".join(["sources searched: 7/7",
+                          "branch plan.md:3: Zephyr the plan, plan-marker-p1.",
+                          "total: 1",
+                          "sources searched: 7/7",
+                          "1 hits in docs/decisions for zephyr"]) + "\n"
+        found = search_claims.searches(bash_transcript("bin/item-search --prior-work zephyr", text))
+        for label, claim_text, allowed in (
+                ("the file hit by its path", "none found for zephyr (hit: branch plan.md, unrelated because it is a plan)", True),
+                ("the bare words", "none found for zephyr", False)):
+            with self.subTest(names=label):
+                gap = search_claims.prior_none_gap(search_claims.none_claim(claim_text), found, "Zephyr.")
+                if allowed:
+                    self.assertIsNone(gap, "a none that names the file hit `branch plan.md` is refused: %s" % gap)
+                else:
+                    self.assertIsNotNone(gap, "a bare none over a run whose first hit is the file `branch plan.md` is allowed")
+                    self.assertIn("branch plan.md", gap, "the refusal does not name the file hit `branch plan.md`: %s" % gap)
+
+    def test_a_hit_path_with_a_parenthesis_and_spaces_is_named_whole(self):
+        # Catches: a hit path holding a parenthesis and a run of spaces, cut at the parenthesis, so the none that names the whole path
+        # is refused, or the bare none over that run passes. The whole path, named with its why, is the control; the part before the
+        # parenthesis is refused.
+        self.assert_tool()
+        repo = fixture_repo({PAREN_HIT: "# Feed\n\nPrune the feed, paren-marker-q1.\n"})
+        self.addCleanup(shutil.rmtree, repo, True)
+        env, _, folder = stub_env()
+        self.addCleanup(shutil.rmtree, folder, True)
+        hits, found = self.printed_run(repo, env, (PRIOR_WORD,))
+        self.assertTrue(hits and hit_id(hits[0]) == ("file", PAREN_HIT), "the run's first printed hit is not %s: %r" % (PAREN_HIT, hits[:1]))
+        for label, text, allowed in (
+                ("the whole path, with its why", "none found for prune (hit: %s, unrelated because it is the feed prune)" % PAREN_HIT, True),
+                ("the bare words", "none found for prune", False),
+                ("the part before the parenthesis", "none found for prune (hit: docs/decisions/feed, unrelated because it is the feed prune)", False)):
+            with self.subTest(names=label):
+                gap = search_claims.prior_none_gap(search_claims.none_claim(text), found, "Prune.")
+                if allowed:
+                    self.assertIsNone(gap, "a none that names the whole paren path is refused: %s" % gap)
+                else:
+                    self.assertIsNotNone(gap, "a none that names %s is allowed, though the first printed hit is %s" % (label, PAREN_HIT))
+                    self.assertIn(PAREN_HIT, gap, "the refusal does not name the whole first hit: %s" % gap)
+
+    def test_a_none_with_an_inner_parenthesis_over_a_run_with_no_hit_is_allowed(self):
+        # Catches: a none whose closest qualifier holds an inner parenthesis being refused. The qualifier cut stops at the first `(`,
+        # so the words after an inner one become search terms that no run holds, and a none the run backs is refused. The run prints
+        # no hit line, so the none needs no hit id: the hit rule applies only to a run that prints a hit.
+        self.assert_tool()
+        with self.subTest("qualifier with an inner parenthesis over the closest run"):
+            repo = closest_repo()
+            self.addCleanup(shutil.rmtree, repo, True)
+            command, text = piped_run(repo, self.env, "", CLOSEST_WORDS)
+            found = search_claims.searches(bash_transcript(command, text))
+            self.assertTrue(any(s.closest == "beta-step" for s in found),
+                            "the run named no closest step beta-step, so the none has no closest id to name: %r" % text.splitlines()[-1:])
+            nested = "none found for stale queue feed (closest: beta-step, unrelated because it holds the lanes (the lane step, ruling gamma))"
+            gap = search_claims.prior_none_gap(search_claims.none_claim(nested), found, "Stale queue feed.")
+            self.assertIsNone(gap, "the none with an inner parenthesis in its qualifier is refused: %s" % gap)
+
+    def test_prior_work_searches_the_record_branch_the_layout_extras_name(self):
+        # Catches: a --prior-work run that reads origin/roadmap only, so a checkout whose layout extras name a fork record branch
+        # misses the steps and rulings that fork holds. The default branch's line must not print: the run reads the named branch.
+        self.assert_tool()
+        repo = record_branch_repo(FORK_BRANCH, {ROADMAP_REF: {ROADMAP_FILE: ROADMAP_TEXT}, FORK_REF: {FORK_STEP: FORK_TEXT}})
+        self.addCleanup(shutil.rmtree, repo, True)
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        self.assertEqual(layout.record_branch(repo), FORK_BRANCH, "scope: the extras file does not name the fork branch")
+        self.assertEqual(git_run(repo, "cat-file", "-t", "%s:%s" % (FORK_REF, FORK_STEP)).strip(), "blob",
+                         "scope: the fork branch holds no step file")
+        code, lines, _ = run_with(repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertRegex(lines[-1], r"^\d+ hits in .+ for prune$", "scope: the run did not end on its last line: %r" % lines[-1:])
+        self.assertTrue(any("fork-marker-f1" in line and FORK_STEP in line for line in lines),
+                        "the --prior-work run printed no hit from %s, the record branch the extras name: %s" % (FORK_STEP, lines))
+        self.assertFalse(any("roadmap-marker-r1" in line for line in lines),
+                         "the run searched origin/roadmap, not the record branch the extras name: %s" % lines)
+        self.assertTrue(any("decision-marker-d1" in line for line in lines), "the decision hit is gone from the run: %s" % lines)
+
+    def test_prior_work_prints_the_roadmap_source_as_unknown_when_the_record_branch_key_is_no_branch_name(self):
+        # Catches: a run that ignores the record-branch key and reads origin/roadmap, so a key that is no branch name prints the
+        # default branch's hits with no gap. The layout error must print the roadmap source as unknown, with its reason.
+        self.assert_tool()
+        repo = record_branch_repo("roadmap fork", {ROADMAP_REF: {ROADMAP_FILE: ROADMAP_TEXT}})
+        self.addCleanup(shutil.rmtree, repo, True)
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        with self.assertRaises(layout.BranchNameError, msg="scope: layout.record_branch must reject the key"):
+            layout.record_branch(repo)
+        self.assertEqual(git_run(repo, "cat-file", "-t", "%s:%s" % (ROADMAP_REF, ROADMAP_FILE)).strip(), "blob",
+                         "scope: the default branch holds no step file")
+        code, lines, _ = run_with(repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertEqual(code, 0, "a run with a bad record-branch key exited %d, so the other sources did not run" % code)
+        unknown = [line for line in lines if line.startswith("unknown: %s (" % search_claims.SRC_ROADMAP)]
+        self.assertTrue(unknown, "no `unknown` line names the roadmap source for a bad record-branch key: %s" % lines)
+        searched, total = self.sources_line(lines)
+        self.assertLess(searched, total, "the sources line reads %d/%d for a run whose roadmap source did not run" % (searched, total))
+
+
+class WordWeightHomeTests(unittest.TestCase):
+    def weight_defs(self, path):
+        """The names of the functions of the Python file `path` that call math.log: the rare-word weight is a log of counts."""
+        import ast
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        return sorted(node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and any(
+            isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "log"
+            and isinstance(call.func.value, ast.Name) and call.func.value.id == "math" for call in ast.walk(node)))
+
+    def test_the_word_weight_formula_is_not_kept_in_question_form(self):
+        # Catches: the rare-word scorer copied, or left, in hooks/question_form.py beside its one home in lint/search_claims.py.
+        path = os.path.join(HERE, "..", "hooks", "question_form.py")
+        self.assertEqual(self.weight_defs(path), [], "hooks/question_form.py still holds the word-weight formula")
+
+    def test_the_word_weight_formula_is_in_search_claims(self):
+        # Catches: the scorer moved nowhere, so no one home holds it for hooks/question_form.py to call.
+        path = os.path.join(HERE, "search_claims.py")
+        self.assertTrue(self.weight_defs(path), "lint/search_claims.py holds no word-weight formula for hooks/question_form.py to call")
 
 
 def hit_count(lines):

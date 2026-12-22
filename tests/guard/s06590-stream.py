@@ -207,6 +207,8 @@ for _name, _command in (
     ("a pipe in a command substitution, to tail", "x=$(verdict pytest | tail -5)"),
     ("a pipe in a double-quoted substitution, to tail", 'echo "$(verdict x | tail)"'),
     ("a pipe in bash -c, to tail", "bash -c 'verdict x | tail'"),
+    # Two levels below the typed call: the nested reader stops at one, so the bash -c reader reads this pipe.
+    ("a pipe in bash -c inside bash -c, to tail", "bash -c \"bash -c 'verdict x | tail'\""),
     ("a pipe in sh -c, to head", 'sh -c "verdict x | head"'),
     ("the .cmd runner, piped to tail", "verdict.cmd pytest | tail -5"),
 ):

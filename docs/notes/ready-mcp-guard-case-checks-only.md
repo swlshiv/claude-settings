@@ -1,0 +1,1 @@
+- ready-mcp-guard-case-checks-only: docs/decisions/ready-mcp-mark-guard.md names a case that covers checks only (#4740 review). Seen: 2026-12-12 x1

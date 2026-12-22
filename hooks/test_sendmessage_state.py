@@ -54,6 +54,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the
 ROOT = _test_temp.run_folder()  # every temp file of this run, fixture repos included, lives under it
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+import lease_fixture  # noqa: E402  the lease record fixtures (testing/lease_fixture.py)
 sys.path.insert(0, os.path.join(HERE, "..", "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
@@ -271,7 +272,7 @@ class Run:
         self.agents_calls = [a for a in self.calls if a[:2] == ["agents", "--json"]]
         self.git_starts = record_lines(os.path.join(base, "calls"), "git")
         self.rulings_reads = [a for a in self.git_starts if "grep" in a and any("roadmap/rulings" in x for x in a)]  # the store read
-        self.roster_reads = [a for a in self.git_starts if "cat-file" in a and ROSTER_SHOWN in a]  # the Standing sessions read
+        self.roster_reads = [a for a in self.git_starts if is_lease_read(a)]  # the hat lease read: one for-each-ref of the lease refs
 
     def deny(self):
         """The hookSpecificOutput of a deny, or None when stdout is empty."""
@@ -373,6 +374,14 @@ def load_hook():
     return mod
 
 
+def wording_row():
+    """(model, effort) of the SendMessage wording judge's row, read by the reader the call uses (guard_agent_spawn.judge_rows
+    on the record beside this checkout). The hook types neither, so the
+    expected model is the row's, and None when the row is gone."""
+    from guard_agent_spawn import judge_rows
+    return (judge_rows(os.path.dirname(HERE)) or {}).get("sendmessage wording judge")
+
+
 # ---- the hook, run as a child with the harness's stdin shape
 
 def case_idle_and_waiting_allow_with_no_model_call():
@@ -394,10 +403,8 @@ def case_busy_flag_rows():
           r.code == 0 and r.out == "" and r.err == "" and not r.model_calls and not r.reader_calls
           and len(r.wording_calls) == 1, detail(r))
     r = run_hook(hook_input(), rows=[row(SID_A, PEER, "busy")], wording='{"ok": false, "reason": "   "}')
-    d = r.deny()
-    check("busy receiver + wording FLAG with a blank reason: deny with the default reason, no busy call",
-          r.code == 0 and d is not None and d.get("permissionDecision") == "deny"
-          and d.get("permissionDecisionReason", "").startswith("parallelism-no-mid-task-talk")
+    check("busy receiver + wording FLAG with a blank reason: a note with the default reason, no busy call",
+          is_note(r) and "the receiver must hear only what changes its work." in (note_of(r) or "")
           and not r.model_calls and not r.reader_calls, detail(r))
 
 
@@ -431,7 +438,7 @@ def case_advisor_named_receiver_is_a_peer():
     for name in ("advisor-ab", "advisorx", "advisor-asks-xx", "advisor-a", "advisor-abcdefg"):
         r = run_hook(hook_input(to=name, message="Chat."), rows=[row(SID_A, name, "busy")], wording=FLAG)
         check("%s is a peer, judged by the wording judge, no busy call" % name,
-              r.deny() is not None and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
+              is_note(r) and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
 
 
 def case_malformed_input_fails_open_with_no_deny():    # direct=True runs the script as shipped, so its __main__ line is under test. The first two raise
@@ -451,10 +458,8 @@ def case_malformed_input_fails_open_with_no_deny():    # direct=True runs the sc
               and r.reader_calls == [] and ("failed open" in r.err) == opened, detail(r))
     r = run_hook('{"session_id": "%s", "tool_input": {"to": "peer", "summary": "chat about X", "message": {"type": "x"}}}'
                  % SID_A, wording=FLAG, direct=True)
-    d = r.deny()
-    check("a structured message the wording judge flags: one deny, no board read",
-          d is not None and d.get("permissionDecision") == "deny" and len(r.wording_calls) == 1
-          and r.reader_calls == [], detail(r))
+    check("a structured message the wording judge flags: one note, no board read",
+          is_note(r) and len(r.wording_calls) == 1 and r.reader_calls == [], detail(r))
 
 
 def case_busy_receiver_never_starts_a_hanging_reader():
@@ -483,20 +488,21 @@ def case_busy_receiver_never_starts_a_holding_reader():
 
 def case_model_failures_fail_open_with_no_deny():
     # The wording judge is the only model call a send makes. A failure of it fails open, and no busy call runs.
+    # A failed wording call prints the shared alert (decision judge-fail-alert, owner 23:32 CST Dec 16, 2026).
     r = run_hook(hook_input(), rows=[row(SID_A, PEER, "busy")], model_fail=True)
-    check("busy receiver + model exits non-zero: exit 0, no deny, wording failed-open line, no busy call",
-          r.code == 0 and r.out == "" and "failed open" in r.err and len(r.wording_calls) == 1
-          and not r.model_calls, detail(r))
+    check("busy receiver + model exits non-zero: exit 0, no deny, wording failed-open line, no busy call, shared alert",
+          r.code == 0 and "Judge call failed: sendmessage wording judge error" in r.out and "failed open" in r.err
+          and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
     r = run_hook(hook_input(), rows=[row(SID_A, PEER, "busy")], wording='{"verdict": "FLAG"}')
-    check("busy receiver + off-shape wording answer: exit 0, no deny, failed-open line, no busy call",
-          r.code == 0 and r.out == "" and "failed open" in r.err and len(r.wording_calls) == 1
-          and not r.model_calls, detail(r))
+    check("busy receiver + off-shape wording answer: exit 0, no deny, failed-open line, no busy call, shared alert",
+          r.code == 0 and "Judge call failed: sendmessage wording judge error" in r.out and "failed open" in r.err
+          and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
 
 
 def case_model_row_names_the_call():
     # The model-per-role table has one row per model call of this hook; each row's model and effort
-    # must equal what the call uses. Busy judge: decision_watch.MODEL at invoke_model's default effort.
-    # Wording judge: the hook's WORDING_MODEL, and no --effort (the model's default).
+    # must equal what the call uses.
+    # Wording judge: its row's model, and no --effort (the model's default).
     # The busy judge is retired for SendMessage, so its row goes from the table.
     record = os.path.join(os.path.dirname(HERE), "docs", "decisions", "agent-model-cap.md")
     try:
@@ -513,15 +519,15 @@ def case_model_row_names_the_call():
           repr(wording_rows)[:200])
     if len(wording_rows) == 1:
         cells = [c.strip() for c in wording_rows[0].strip().strip("|").split("|")]
-        model = getattr(load_hook(), "WORDING_MODEL", None)  # None on a hook with no wording judge: a FAIL
-        check("model table: wording row model is the call's model (%s)" % model,
+        model = (wording_row() or (None, None))[0]  # None when the row is gone: a FAIL
+        check("model table: wording row names the model its row reads (%s)" % model,
               bool(model) and model in cells[1], repr(cells[1:2]))
         check("model table: wording row effort is the model default", cells[2].startswith("model default"),
               repr(cells[2:3]))
 
 
 def case_wording_call_carries_its_model_and_no_effort():
-    model = getattr(load_hook(), "WORDING_MODEL", None)
+    model = (wording_row() or (None, None))[0]
     r = run_hook(hook_input(), reader_mode="idle")
     argv = r.wording_calls[0] if len(r.wording_calls) == 1 else []
     pairs = list(zip(argv, argv[1:]))
@@ -529,30 +535,52 @@ def case_wording_call_carries_its_model_and_no_effort():
           bool(model) and ("--model", model) in pairs and "--effort" not in argv, detail(r) + " argv=%r" % argv)
 
 
-def case_wording_judge_denies_any_receiver():
-    # The wording judge reads every send, so an idle, busy or unseen receiver is denied on its FLAG. The deny names the
-    # rule twice: as its lead, and in the scoped offer line that names it (the override is offered for the targeted
-    # bypass of the specific blocker). The line is hooks/override.py's, its one home.
-    import override
-    offer = override.offer("parallelism-no-mid-task-talk").strip()
+NOTE_HEAD = "parallelism-no-mid-task-talk: this message was sent; note: "  # the wording note's lead (hooks/sendmessage_state.py note)
+
+
+def note_of(r):
+    """The additionalContext of a wording note on stdout, or None when stdout holds no note (a deny has a
+    permissionDecision, so it is no note)."""
+    try:
+        hook_out = json.loads(r.out)["hookSpecificOutput"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(hook_out, dict) or "permissionDecision" in hook_out:
+        return None
+    text = hook_out.get("additionalContext")
+    return text if isinstance(text, str) else None
+
+
+def is_note(r):
+    """True for a run that lets the send through and prints one wording note: exit 0, a note on stdout, no deny."""
+    note = note_of(r)
+    return r.code == 0 and note is not None and note.startswith(NOTE_HEAD)
+
+
+def noted_lines(r):
+    """The guard.log lines of the wording finding itself (the judge-call line of the model call is not one)."""
+    return [line for line in r.log.split("\n") if "\tnoted\tparallelism-no-mid-task-talk\t" in line]
+
+
+def case_wording_judge_notes_any_receiver():
+    # The wording judge reads every send, so an idle, busy or unseen receiver gets a note on its FLAG. The send goes
+    # through: exit 0, no deny. The note names the rule once, says the message was sent, and ends with the record it
+    # cites (NOTE_CITE, the hook's one home).
+    cite = getattr(load_hook(), "NOTE_CITE", None)
     for label, kwargs in (("idle", {"reader_mode": "idle"}),
                           ("unseen", {"rows": [row(SID_B, OTHER, "busy")]}),
                           ("busy, busy judge ok", {"rows": [row(SID_A, PEER, "busy")], "answer": ALLOW})):
         r = run_hook(hook_input(message="Chat."), wording=FLAG, **kwargs)
-        d = r.deny()
-        reason = (d or {}).get("permissionDecisionReason", "")
-        check("wording FLAG (%s): one deny carrying the rule and its scoped offer line" % label,
-              r.code == 0 and d is not None and d.get("permissionDecision") == "deny"
-              and reason.startswith("parallelism-no-mid-task-talk: ")
-              and reason.count("parallelism-no-mid-task-talk") == 2
-              and reason.rstrip().endswith(offer)
+        note = note_of(r) or ""
+        check("wording FLAG (%s): one note carrying the rule and where to send, the send goes through" % label,
+              is_note(r) and bool(cite) and note.rstrip().endswith(cite)
+              and note.count("parallelism-no-mid-task-talk") == 1
               and len(r.wording_calls) == 1, detail(r))
     r = run_hook(hook_input(message="Chat."), reader_mode="idle", wording=FLAG)
-    check("wording FLAG: the deny writes one guard.log line", "\tdeny\tparallelism-no-mid-task-talk\t" in r.log,
-          detail(r) + " log=%r" % r.log)
-    refuse_lines = [line for line in r.log.split("\n") if "\tdeny\tparallelism-no-mid-task-talk\t" in line]
-    fields = refuse_lines[0].split("\t") if refuse_lines else []
-    check("wording FLAG: the deny line's matched field opens with the envelope's durations (ruling 86e)",
+    check("wording FLAG: the note writes one noted line for the rule, and no deny line",
+          len(noted_lines(r)) == 1 and "\tdeny\t" not in r.log, detail(r) + " log=%r" % r.log)
+    fields = noted_lines(r)[0].split("\t") if noted_lines(r) else []
+    check("wording FLAG: the noted line's matched field opens with the envelope's durations (ruling 86e)",
           len(fields) >= 5 and fields[4].startswith(cost_probe.LINE_DURATIONS), detail(r) + " fields=%r" % (fields,))
 
 
@@ -566,53 +594,86 @@ def claims(r):
     return [n for n in os.listdir(folder) if n.endswith(".claim")] if os.path.isdir(folder) else []
 
 
-def case_override_lifts_a_deny():
-    # decision owner-override: an active override lifts either judge.
+def case_override_does_not_touch_a_wording_note():
+    # decision owner-override lifts a refusal. A wording finding is a note, never a refusal, so no override state changes
+    # it: the send goes through with its note, no override line is written, and no one-act override is spent.
     both = {"rows": [row(SID_A, PEER, "busy")], "answer": FLAG, "wording": FLAG}
-    for label, override, inp, kwargs, lifted in (
-        ("timed override, both judges FLAG", (SID_A, TIMED), hook_input(), both, True),
-        ("timed override, an agent's call", (SID_A, TIMED), hook_input(agent="a1"), both, True),
-        ("one-act override, wording FLAG", (SID_A, ONCE), hook_input(), {"reader_mode": "idle", "wording": FLAG}, True),
-        ("one-act override, busy receiver, wording FLAG", (SID_A, ONCE), hook_input(), {"rows": [row(SID_A, PEER, "busy")], "wording": FLAG}, True),
-        ("one-act override, an agent's call", (SID_A, ONCE), hook_input(agent="a1"), both, False),
-        ("an ended override", (SID_A, dict(TIMED, until=PAST)), hook_input(), both, False),
-        ("another session's override", (SID_B, TIMED), hook_input(), both, False),
-        ("a corrupt override file", (SID_A, "{not json"), hook_input(), both, False),
-        ("no override", None, hook_input(), both, False),
+    for label, override, inp, kwargs in (
+        ("timed override, both judges FLAG", (SID_A, TIMED), hook_input(), both),
+        ("timed override, an agent's call", (SID_A, TIMED), hook_input(agent="a1"), both),
+        ("one-act override, wording FLAG", (SID_A, ONCE), hook_input(), {"reader_mode": "idle", "wording": FLAG}),
+        ("one-act override, busy receiver, wording FLAG", (SID_A, ONCE), hook_input(), {"rows": [row(SID_A, PEER, "busy")], "wording": FLAG}),
+        ("one-act override, an agent's call", (SID_A, ONCE), hook_input(agent="a1"), both),
+        ("an ended override", (SID_A, dict(TIMED, until=PAST)), hook_input(), both),
+        ("another session's override", (SID_B, TIMED), hook_input(), both),
+        ("a corrupt override file", (SID_A, "{not json"), hook_input(), both),
+        ("no override", None, hook_input(), both),
     ):
         r = run_hook(inp, override=override, **kwargs)
-        if lifted:
-            check("%s: lifted, one stdout line that names the rule, one override log line" % label,
-                  r.code == 0 and lift_line.names_lift(r.out.strip(), "parallelism-no-mid-task-talk")
-                  and r.log.count("\toverride\tparallelism-no-mid-task-talk\t") == 1
-                  and "\tdeny\t" not in r.log, detail(r) + " log=%r" % r.log)
-        else:
-            d = r.deny()
-            check("%s: the deny stands" % label,
-                  r.code == 0 and d is not None and d.get("permissionDecision") == "deny"
-                  and "\toverride\t" not in r.log, detail(r) + " log=%r" % r.log)
-    r = run_hook(hook_input(), override=(SID_A, ONCE), reader_mode="idle", wording=FLAG)
-    check("one-act override: the lift spends it (one claim marker)", len(claims(r)) == 1, detail(r))
+        check("%s: the send goes through with its note, no override line, no claim spent" % label,
+              is_note(r) and "\toverride\t" not in r.log and not claims(r), detail(r) + " log=%r" % r.log)
     r = run_hook(hook_input(), override=(SID_A, ONCE), reader_mode="idle", wording=ALLOW)
     check("one-act override: an allowed send leaves it unspent", r.out == "" and claims(r) == [], detail(r))
 
 
-def case_deny_ends_with_the_override_line():
-    # step c80 of decision owner-override: a refusal an override can lift ends with the line that names its typed word.
-    # The line names the rule and offers no blanket `override 15m`: the override is offered for the targeted bypass of
-    # the specific blocker.
-    import override
-    offer = override.offer("parallelism-no-mid-task-talk").strip()
-    r = run_hook(hook_input(), reader_mode="idle", wording=FLAG)
-    d = r.deny() or {}
-    reason = d.get("permissionDecisionReason", "")
-    check("a deny names `override <rule>` for the main session, and no blanket `override 15m`",
-          d.get("permissionDecision") == "deny" and reason.rstrip().endswith(offer) and "override 15m" not in reason,
-          detail(r))
-    r = run_hook(hook_input(agent="a1"), reader_mode="idle", wording=FLAG)
-    reason = (r.deny() or {}).get("permissionDecisionReason", "")
-    check("a deny for an agent's call names `override <rule>`, and no blanket `override 15m`",
-          reason.rstrip().endswith(offer) and "override 15m" not in reason, detail(r))
+ACT_MESSAGE = "Act: merge PR 4752 once the checks are green.\nThe owner's yes covers this one merge."
+AGENT_ID = "a3f9c1d07e2b4a851"  # an agent's id: `a` and 16 hex digits (hooks/sendmessage_state.py AGENT_ID_TO)
+
+
+def case_note_names_where_to_go_and_offers_no_override():
+    # A note ends with where to send instead (GO_INSTEAD, the hook's one home). It offers no override: it refuses nothing,
+    # so there is nothing an override would lift.
+    go_instead = getattr(load_hook(), "GO_INSTEAD", None)
+    for label, inp in (("main session", hook_input()), ("agent's call", hook_input(agent="a1"))):
+        r = run_hook(inp, reader_mode="idle", wording=FLAG)
+        note = note_of(r) or ""
+        check("a note for the %s names where to send instead and offers no override" % label,
+              is_note(r) and bool(go_instead) and go_instead in note and "override" not in note, detail(r))
+
+
+def case_a_wording_note_never_denies():
+    # A note refuses nothing. Across each receiver state, a busy receiver, an override in place and a structured message,
+    # a wording FLAG leaves exit 0 and one note, and no permissionDecision.
+    runs = [run_hook(hook_input(message="Chat."), reader_mode=state, wording=FLAG) for state in ("idle", "waiting")]
+    runs.append(run_hook(hook_input(message="Chat."), rows=[row(SID_A, PEER, "busy")], wording=FLAG))
+    runs.append(run_hook(hook_input(message="Chat."), override=(SID_A, ONCE), reader_mode="idle", wording=FLAG))
+    runs.append(run_hook('{"session_id": "%s", "tool_input": {"to": "peer", "summary": "chat", "message": {"type": "x"}}}'
+                         % SID_A, wording=FLAG, direct=True))
+    check("a wording FLAG across receivers, an override and a structured message: each is a note, none a deny",
+          all(is_note(r) and r.deny() is not None and "permissionDecision" not in r.deny() for r in runs),
+          detail(runs[-1]))
+
+
+def case_act_message_skips_the_wording_judge():
+    # A lane instruction opens with `Act:` on its first non-blank line, and the wording judge never reads it: no call,
+    # no note, no output. Controls: the marker on a later line is read like any message, and a past-ruling refusal still
+    # comes first (the skip runs after it).
+    r = run_hook(hook_input(message=ACT_MESSAGE), reader_mode="idle", wording=FLAG)
+    check("Act: on the first non-blank line: exit 0, no wording call, no note, empty stdout",
+          r.code == 0 and r.out == "" and r.err == "" and not r.wording_calls and not r.model_calls, detail(r))
+    r = run_hook(hook_input(message="\n  \n" + ACT_MESSAGE), reader_mode="idle", wording=FLAG)
+    check("Act: after blank lines is still the first non-blank line: no wording call, empty stdout",
+          r.code == 0 and r.out == "" and not r.wording_calls, detail(r))
+    r = run_hook(hook_input(message="Status: the step is done.\n" + ACT_MESSAGE), reader_mode="idle", wording=FLAG)
+    check("control: Act: on a later line is read by the wording judge, one call and one note",
+          is_note(r) and len(r.wording_calls) == 1, detail(r))
+    text = settled_text(SETTLING[0][1], "`decision %s`" % SLUG)
+    r = run_hook(hook_input(message="Act: " + text, cwd=store("roster")), reader_mode="idle", cwd=store("plain"),
+                 wording=FLAG)
+    reason = denied(r) or ""
+    check("Act: with a settling message that cites a superseded decision: past-ruling still denies, no wording call",
+          reason.startswith("past-ruling: ") and not r.wording_calls, detail(r))
+
+
+def case_agent_id_recipient_skips_the_wording_judge():
+    # A send to an agent's id (`a` and 16 hex digits) is never read by the wording judge: no call, no note, no output.
+    # Control: a 15-digit id is no agent id, so the wording judge reads the send and its FLAG notes it.
+    r = run_hook(hook_input(to=AGENT_ID, message=ROLE_MESSAGE), reader_mode="idle", wording=FLAG)
+    check("send to an agent id: exit 0, no wording call, no note, empty stdout",
+          r.code == 0 and r.out == "" and not r.wording_calls and not r.model_calls, detail(r))
+    r = run_hook(hook_input(to=AGENT_ID[:-1], message=ROLE_MESSAGE), reader_mode="idle", wording=FLAG)
+    check("control: a 15-digit id is no agent id, the wording judge reads it and its FLAG notes it",
+          is_note(r) and len(r.wording_calls) == 1, detail(r))
 
 
 # ---- the past-ruling check: a settling message that cites a decision a ruling superseded
@@ -636,6 +697,8 @@ SLUG = "action-pins-follow-sessions"  # the decision R44 supersedes: the inciden
 KEPT = "kept-decision"  # cited by no ruling's ref line
 FREE = "free-text-decision"  # named only in r46's free ruling text
 PREFIX = "action-pins"  # a true prefix of SLUG, cited by no ruling
+FORK = "roadmap-fork"  # a fork worktree's record branch, which the layout extras key record-branch names
+BAD_KEY = "roadmap fork"  # a record-branch key that is no branch name: it has a space
 R44_PATH = "roadmap/rulings/r44.json"
 R44_REF = ('docs/decisions/%s.md: "Pins stay current on demand: the session that runs the tool sees the drift '
            'and moves the pin. No bot and no schedule."' % SLUG)
@@ -658,14 +721,28 @@ CITE_FORMS = ("docs/decisions/%s.md", "`docs/decisions/%s`", "decision %s", "dec
 GIT_IDENT = {"GIT_AUTHOR_NAME": "fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
              "GIT_COMMITTER_NAME": "fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid"}
 STORES = {}  # one fixture repo per kind, built on first use and shared by the cases of this run
-ROLE_IDS = (("Coordinator", "session_0c01"), ("Triage", "session_0t01"), ("Consultant", "session_0k01"),
-            ("Batch runner", "session_0b01"), ("Resource manager", "session_0r01"))  # one Standing sessions row per role
+# The roster store (decision lease). The send check reads each hat's lease ref on origin, and the record's Standing sessions
+# rows are stale hand rows that name no lease: a send to a lease holder passes, and a send to a hand row is judged.
+HAND_ROW_IDS = (("Coordinator", "session_0c01"), ("Triage", "session_0t01"), ("Consultant", "session_0k01"),
+                ("Batch runner", "session_0b01"), ("Resource manager", "session_0r01"))  # the rows the record still holds
+LOCAL_COORD = "local_1c0a2e4f-6b8d-4f10-9a2c-3e5f7a9b1d20"  # the coordinator's desktop id, in no hand row: its lease's local line names it
+ROLE_IDS = (("Coordinator", LOCAL_COORD), ("Triage", "session_0t01"), ("Batch runner", "session_0b02"))  # a hat lease holder's send id
+NO_LEASE_IDS = (("Consultant", "session_0k01"), ("Batch runner", "session_0b01"),
+                ("Resource manager", "session_0r01"))  # a hand row's id: no lease names it, so the send is judged
 ROLE_SID = dict(ROLE_IDS)
-ROSTER_MD = ("# Fixture record\n\n## Standing sessions\n\n"  # the row shape of the record (own_session.roster_rows)
+LEASES = {"coordinator": lease_fixture.lease_text("coordinator", LOCAL_COORD[len("local_"):], "coordinator", local=LOCAL_COORD),
+          "triage": lease_fixture.lease_text("triage", "session_0t01", "triage"),
+          "batch-runner": lease_fixture.lease_text("batch-runner", "session_0b02", "batch runner 10")}
+ROSTER_MD = ("# Fixture record\n\n## Standing sessions\n\n"  # the stale row shape of the record, which no reader reads for a send
              + "".join('- %s (a standing session): "fixture %s", %s, since 2026-11-10 14:29 CST.\n'
-                       % (role, role.lower(), sid) for role, sid in ROLE_IDS)
+                       % (role, role.lower(), sid) for role, sid in HAND_ROW_IDS)
              + "\n## Next\n\n- nothing\n")
-ROSTER_SHOWN = "refs/remotes/origin/roadmap:CLAUDE.md"  # the record own_session.roster_record reads, the one git read of a roster
+
+
+def is_lease_read(argv):
+    """True for the one git start that reads the hat lease refs: a for-each-ref of refs/remotes/origin/lease/ (decision lease)."""
+    return "for-each-ref" in argv and any(str(a).startswith("refs/remotes/origin/lease") for a in argv)
+
 FROM_CLOUD, FROM_DESKTOP, OTHER_PEER = "session_0p01", "session_0p02", "session_0p09"  # peers that sent a reply
 
 
@@ -711,13 +788,17 @@ def ref_resolves(repo, ref):
     return git_out(repo, "rev-parse", "--verify", "--quiet", ref, check=False).returncode == 0
 
 
-def make_repo(name, rulings=None, ref="roadmap", origin_extra=None, record=None):
+def make_repo(name, rulings=None, ref="roadmap", origin_extra=None, record=None, leases=None, branch="roadmap", extras=None):
     """A repo under the run folder, with a main commit. `rulings` (file name -> JSON text) makes a store commit
-    under roadmap/rulings/. `ref` names the store commit: "roadmap" (the local branch), "origin" (the
-    remote-tracking ref refs/remotes/origin/roadmap) or None (no store ref). With no rulings, the store commit
+    under roadmap/rulings/. `ref` names the store commit: "roadmap" (the local branch `branch`, roadmap unless a
+    case names its record branch), "origin" (the remote-tracking ref refs/remotes/origin/roadmap) or None (no store
+    ref). `extras` (a dict) is written, uncommitted, as .claude/layout-extras.json, the file lint/layout.py reads.
+    With no rulings, the store commit
     is the main commit, so the ref holds no rulings. `origin_extra` (file name -> JSON text) is committed on top
     of the store as origin/roadmap, so the local ref can lack a ruling that origin has. `record` (the text of
-    CLAUDE.md) is committed on top of the store as origin/roadmap: the Standing sessions rows the send judge reads."""
+    CLAUDE.md) is committed on top of the store as origin/roadmap: its stale Standing sessions rows, which no send reads (decision
+    lease). `leases` (hat -> lease record text) makes each hat's tracking ref refs/remotes/origin/lease/<hat>, the lease the
+    standing-session pass reads."""
     repo = os.path.join(ROOT, name)
     os.makedirs(repo)
     git_out(repo, "init", "-q")
@@ -737,7 +818,7 @@ def make_repo(name, rulings=None, ref="roadmap", origin_extra=None, record=None)
         tree = git_out(repo, "write-tree").stdout.strip()
         store = git_out(repo, "commit-tree", tree, "-p", main, "-m", "store").stdout.strip()
     if ref == "roadmap":
-        git_out(repo, "update-ref", "refs/heads/roadmap", store)
+        git_out(repo, "update-ref", "refs/heads/%s" % branch, store)
     elif ref == "origin":
         git_out(repo, "update-ref", "refs/remotes/origin/roadmap", store)
     if origin_extra:
@@ -757,6 +838,13 @@ def make_repo(name, rulings=None, ref="roadmap", origin_extra=None, record=None)
         tree = git_out(repo, "write-tree").stdout.strip()
         origin = git_out(repo, "commit-tree", tree, "-p", store, "-m", "record").stdout.strip()
         git_out(repo, "update-ref", "refs/remotes/origin/roadmap", origin)
+    if extras is not None:
+        os.makedirs(os.path.join(repo, ".claude"), exist_ok=True)
+        with open(os.path.join(repo, ".claude", "layout-extras.json"), "w", encoding="utf-8") as f:
+            json.dump(extras, f)
+    for hat, text in (leases or {}).items():
+        sha = git_out(repo, "commit-tree", lease_fixture.EMPTY_TREE, "-m", text).stdout.strip()
+        git_out(repo, "update-ref", lease_fixture.lease_ref(hat), sha)
     return repo
 
 
@@ -783,8 +871,12 @@ def store(kind):
             full = store_files()
             STORES[kind] = make_repo("stale-local", {k: v for k, v in full.items() if k != "r44.json"},
                                      ref="roadmap", origin_extra={"r44.json": full["r44.json"]})
-        elif kind == "roster":  # the rulings store, and a CLAUDE.md on origin/roadmap with one Standing sessions row per role
-            STORES[kind] = make_repo("roster", store_files(), ref=None, record=ROSTER_MD)
+        elif kind == "roster":  # the rulings store, the stale hand rows on origin/roadmap, and each hat's lease ref
+            STORES[kind] = make_repo("roster", store_files(), ref=None, record=ROSTER_MD, leases=LEASES)
+        elif kind == "fork":  # the store on the record branch the extras key names; the default branch roadmap has no ref
+            STORES[kind] = make_repo("fork", store_files(), branch=FORK, extras={"kinds": {}, "record-branch": FORK})
+        elif kind == "bad-key":  # a record-branch key that is no branch name, over a roadmap that holds the full store
+            STORES[kind] = make_repo("bad-key", store_files(), extras={"kinds": {}, "record-branch": BAD_KEY})
         elif kind == "broken":
             STORES[kind] = make_repo("broken", store_files())
             drop_blob(STORES[kind], "roadmap", R44_PATH)
@@ -817,8 +909,9 @@ def store_text(repo, ref, path):
 def check_allow_with_no_git(r, label):
     check("%s: allow (exit 0, no output, no stderr)" % label, r.code == 0 and r.out == "" and r.err == "", detail(r))
     check("%s: the send reaches the wording judge once" % label, len(r.wording_calls) == 1, detail(r))
-    # The send reads the Standing sessions record once (the one git read a send may make), and never the rulings store.
-    check("%s: no rulings store read, and at most one git start, the Standing sessions read" % label,
+    # These two sends make at most one git start, the hat lease read (one for-each-ref of refs/remotes/origin/lease/), and never reads
+    # the rulings store.
+    check("%s: no rulings store read, and at most one git start, the hat lease read" % label,
           not r.rulings_reads and len(r.git_starts) <= 1 and len(r.roster_reads) == len(r.git_starts),
           detail(r) + " git=%r" % r.git_starts)
 
@@ -940,6 +1033,39 @@ def case_broken_store_fails_open_with_one_stderr_line():
     check("broken store: allow (exit 0, no output, no deny)", r.code == 0 and r.out == "", detail(r))
     check("broken store: exactly one stderr line", len(r.err.strip().splitlines()) == 1, detail(r))
     check("broken store: the send reaches the wording judge once", len(r.wording_calls) == 1, detail(r))
+
+
+def extras_key(repo):
+    """The record-branch value of the layout extras file in a fixture repo, None when the file or the key is absent."""
+    with open(os.path.join(repo, ".claude", "layout-extras.json"), encoding="utf-8") as f:
+        return json.load(f).get("record-branch")
+
+
+def case_record_branch_key_names_the_store_read():
+    """The rulings are read on the record branch the layout extras key names, and roadmap is not read in its place."""
+    repo = store("fork")
+    check("fixture: the extras key names %s, which holds the full store, and roadmap has no ref" % FORK,
+          extras_key(repo) == FORK and ref_resolves(repo, "refs/heads/%s" % FORK) and not ref_resolves(repo, "refs/heads/roadmap"),
+          "key=%r" % extras_key(repo))
+    r = past_run(settled_text(SETTLING[0][1], "`decision %s`" % SLUG), "fork")
+    reason = denied(r)
+    check("record branch %s holds r44: deny naming %s and r44" % (FORK, SLUG),
+          reason is not None and SLUG in reason and "r44" in reason, detail(r))
+    check("record branch %s: the store is read by one git start, on that branch" % FORK,
+          len(r.rulings_reads) == 1 and "refs/heads/%s" % FORK in r.rulings_reads[0], detail(r) + " git=%r" % r.git_starts)
+
+
+def case_bad_record_branch_key_allows_with_one_stderr_line():
+    """A record-branch key that is no branch name reads no store: the send allows with one stderr line, and roadmap, which
+    holds the superseded ruling, is not read in its place."""
+    repo = store("bad-key")
+    check("fixture: the extras key is %r, which is no branch name, and roadmap holds r44" % BAD_KEY,
+          extras_key(repo) == BAD_KEY and '"ref": "docs/decisions/%s.md' % SLUG in store_text(repo, "roadmap", R44_PATH),
+          "key=%r" % extras_key(repo))
+    r = past_run(settled_text(SETTLING[0][1], "`decision %s`" % SLUG), "bad-key")
+    check("bad record-branch key: allow (exit 0, no output, no deny)", r.code == 0 and r.out == "", detail(r))
+    check("bad record-branch key: exactly one stderr line", len(r.err.strip().splitlines()) == 1, detail(r))
+    check("bad record-branch key: the send reaches the wording judge once", len(r.wording_calls) == 1, detail(r))
 
 
 def case_free_text_decision_is_not_superseded():
@@ -1145,9 +1271,12 @@ def case_mid_text_code_ref_does_not_refuse_per_decision():
 def case_hook_runs():
     for case in (case_model_row_names_the_call,
                  case_wording_call_carries_its_model_and_no_effort,
-                 case_wording_judge_denies_any_receiver,
-                 case_override_lifts_a_deny,
-                 case_deny_ends_with_the_override_line,
+                 case_wording_judge_notes_any_receiver,
+                 case_a_wording_note_never_denies,
+                 case_override_does_not_touch_a_wording_note,
+                 case_note_names_where_to_go_and_offers_no_override,
+                 case_act_message_skips_the_wording_judge,
+                 case_agent_id_recipient_skips_the_wording_judge,
                  case_idle_and_waiting_allow_with_no_model_call,
                  case_busy_flag_rows,
                  case_busy_allows_when_the_model_does_not_flag,
@@ -1174,6 +1303,8 @@ def case_hook_runs():
                  case_cite_forms_are_caught,
                  case_absent_store_allows_silently,
                  case_broken_store_fails_open_with_one_stderr_line,
+                 case_record_branch_key_names_the_store_read,
+                 case_bad_record_branch_key_allows_with_one_stderr_line,
                  case_free_text_decision_is_not_superseded,
                  case_prefix_slug_does_not_match,
                  case_second_slug_in_a_list_is_caught,
@@ -1200,10 +1331,10 @@ def case_hook_runs():
 
 
 # ---- the standing-role pass and the reply pass (the fast loosening of
-# parallelism-no-mid-task-talk). A send to a standing role on the roadmap record's Standing sessions rows passes with no
-# judge call. So does a reply: its target is the from of a peer record in the sender's own transcript. A role is read from
-# origin/roadmap:CLAUDE.md in the payload's cwd (the one git read a send makes); a reply is read from the payload's
-# transcript_path in process, with no start.
+# parallelism-no-mid-task-talk). A send to a standing session passes with no judge call: a hat lease holder's send id (decision
+# lease). So does a reply: its target is the from of a peer record in the sender's own transcript. A standing session is read
+# from the lease refs refs/remotes/origin/lease/<hat> in the payload's cwd (one local git for-each-ref, the one git start that
+# pass makes); a reply is read from the payload's transcript_path in process, with no start.
 
 def peer_transcript(name, records):
     """A transcript file under the run folder, one JSON record per line."""
@@ -1231,18 +1362,25 @@ ROLE_MESSAGE = "Status: the step is done, no change for you."
 
 
 def case_standing_role_target_passes_with_no_judge_call():
-    # Each standing role's row is busy on the board, and the wording judge would flag the send: a pass means the send
-    # reached neither judge and no board read ran. Control: an id on no row still reaches the wording judge, and is refused.
+    # A send to a hat lease holder's send id passes with no judge call, one git start and no board read: that start is the
+    # for-each-ref of the lease refs (decision lease). A send to a hand row that no lease names is judged, so its FLAG notes it.
+    # Control: an id on no roster source still reaches the wording judge, and its FLAG notes it.
     roster = store("roster")
     for role, sid in ROLE_IDS:
         r = run_hook(hook_input(to=sid, message=ROLE_MESSAGE, cwd=roster), rows=[row(sid, role, "busy")],
                      answer=FLAG, wording=FLAG)
-        check("standing role %s: allow, no wording call, no busy call, no board read" % role,
+        check("lease holder %s: allow, no wording call, no busy call, no board read" % role,
               r.code == 0 and r.out == "" and r.err == "" and not r.wording_calls and not r.model_calls
               and not r.reader_calls, detail(r))
+        check("lease holder %s: one git start, the for-each-ref of the lease refs" % role,
+              len(r.git_starts) == 1 and len(r.roster_reads) == 1, detail(r) + " git=%r" % r.git_starts)
+    for role, sid in NO_LEASE_IDS:
+        r = run_hook(hook_input(to=sid, message=ROLE_MESSAGE, cwd=roster), rows=[row(sid, role, "busy")], wording=FLAG)
+        check("hand row with no lease (%s): the send reaches the wording judge once, and its FLAG notes it" % role,
+              is_note(r) and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
     r = run_hook(hook_input(to=OTHER_PEER, message=ROLE_MESSAGE, cwd=roster), wording=FLAG)
-    check("control: an id on no roster row still reaches the wording judge, and its FLAG refuses",
-          denied(r) is not None and len(r.wording_calls) == 1, detail(r))
+    check("control: an id on no roster source still reaches the wording judge, and its FLAG notes it",
+          is_note(r) and len(r.wording_calls) == 1, detail(r))
 
 
 def case_reply_to_a_peer_passes_with_no_judge_call():
@@ -1262,8 +1400,8 @@ def case_reply_to_a_peer_passes_with_no_judge_call():
                             ("no transcript_path", FROM_CLOUD, None),
                             ("a missing transcript", FROM_CLOUD, missing)):
         r = run_hook(hook_input(to=to, message=REPLY, transcript=path), wording=FLAG)
-        check("control, %s: the wording judge reads the reply, and its FLAG refuses" % label,
-              denied(r) is not None and len(r.wording_calls) == 1, detail(r))
+        check("control, %s: the wording judge reads the reply, and its FLAG notes it" % label,
+              is_note(r) and len(r.wording_calls) == 1, detail(r))
 
 
 def own_send_record(to, n):
@@ -1301,12 +1439,12 @@ def case_a_peer_message_answered_or_overtaken_is_no_reply():
     m1 = cloud_peer_record(FROM_CLOUD)
     answered = peer_transcript("f2-answered.jsonl", [m1, own_send_record(FROM_CLOUD, 1)])
     r = run_hook(hook_input(to=FROM_CLOUD, message=REPLY, transcript=answered), wording=FLAG)
-    check("M1 answered by the sender's own SendMessage to its sender: a further send is no reply, the wording judge refuses",
-          denied(r) is not None and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
+    check("M1 answered by the sender's own SendMessage to its sender: a further send is no reply, the wording judge notes it",
+          is_note(r) and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
     overtaken = peer_transcript("f2-owner.jsonl", [m1, owner_record("Owner text.")])
     r = run_hook(hook_input(to=FROM_CLOUD, message=REPLY, transcript=overtaken), wording=FLAG)
-    check("M1, then a newer owner record: a send to M1's sender is no reply, the wording judge refuses",
-          denied(r) is not None and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
+    check("M1, then a newer owner record: a send to M1's sender is no reply, the wording judge notes it",
+          is_note(r) and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
     pending = peer_transcript("f2-pending.jsonl", [m1])
     r = run_hook(hook_input(to=FROM_CLOUD, message=REPLY, transcript=pending), wording=FLAG)
     check("M1 with nothing after it: a send to M1's sender is a reply, allow with no judge call",
@@ -1321,8 +1459,8 @@ def case_mid_turn_peer_attachments_license_replies_by_their_from():
     m2 = attachment_peer_record(OTHER_PEER)
     mixed = peer_transcript("f3-mixed.jsonl", [m1, m2])
     r = run_hook(hook_input(to=FROM_CLOUD, message=REPLY, transcript=mixed), wording=FLAG)
-    check("M1 top-level, then M2 as an attachment from another session: a send to M1's sender is no reply, the wording judge refuses",
-          denied(r) is not None and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
+    check("M1 top-level, then M2 as an attachment from another session: a send to M1's sender is no reply, the wording judge notes it",
+          is_note(r) and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
     r = run_hook(hook_input(to=OTHER_PEER, message=REPLY, transcript=mixed), wording=FLAG)
     check("M2 as an attachment is the latest peer message: a send to its sender passes with no judge call",
           r.code == 0 and r.out == "" and r.err == "" and not r.wording_calls and not r.model_calls
@@ -1342,8 +1480,8 @@ def case_only_the_latest_peer_record_licenses_a_reply():
              for _ in range(40)]
     path = peer_transcript("latest-peer.jsonl", [cloud_peer_record(FROM_CLOUD)] + turns + [cloud_peer_record(OTHER_PEER)])
     r = run_hook(hook_input(to=FROM_CLOUD, message=REPLY, transcript=path), wording=FLAG)
-    check("reply to M1's sender, 40 turns after M1 and M2 since: not a reply, the wording judge reads it and refuses",
-          denied(r) is not None and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
+    check("reply to M1's sender, 40 turns after M1 and M2 since: not a reply, the wording judge reads it and notes it",
+          is_note(r) and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
     r = run_hook(hook_input(to=OTHER_PEER, message=REPLY, transcript=path), wording=FLAG)
     check("reply to M2's sender, the latest peer record: allow, no wording call, no busy call, no board read",
           r.code == 0 and r.out == "" and r.err == "" and not r.wording_calls and not r.model_calls
@@ -1420,7 +1558,8 @@ class CostTests(unittest.TestCase):
     @POSIX_ONLY
     def test_a_plain_message_to_a_busy_receiver_costs_one_wording_call_and_no_reader_child(self):
         # The busy judge is retired for SendMessage: the send costs its wording call only, and no
-        # node reader starts. The one git start a send may make is the Standing sessions read, and this send names no cwd.
+        # node reader starts. The hat lease read is the one git start of the standing-session pass; it needs a session-id
+        # target and a payload cwd, and this send has neither, so it starts no git process.
         run = self.hook(self.send("peer", "Done"), state="busy")
         self.assertEqual(len(run["models"]), 1, "the wording call only; got %r" % run["models"])
         self.assertNotIn("node", cost_probe.names(run["children"]), "no reader child: got %r" % run["children"])
@@ -1433,7 +1572,8 @@ class CostTests(unittest.TestCase):
         # The busy judge is retired for SendMessage: no busy model call, whatever the clock.
         fast = self.hook(self.send("peer", "Done"), state="busy", clock=(1000.0, 0))
         slow = self.hook(self.send("peer", "Done"), state="busy", clock=(1000.0, 10))
-        busy = [m for runs in (fast, slow) for m in runs["models"] if m["model"] != self.sm.WORDING_MODEL]
+        wording = (wording_row() or (None, None))[0]
+        busy = [m for runs in (fast, slow) for m in runs["models"] if m["model"] != wording]
         self.assertEqual(busy, [], "no busy call in either run; got %r" % busy)
 
     def test_the_wording_call_and_join_wait_the_time_left_of_the_deadline_on_every_platform(self):
@@ -1501,9 +1641,9 @@ class CostTests(unittest.TestCase):
         self.assertEqual(named, {"wording": ("SendMessage", "cost-send")},
                          "the wording call names its log (tool, session), and no busy call runs; got %r" % (named,))
 
-    def test_a_wording_refusal_prints_inside_the_app_cut_when_the_wording_call_runs_to_its_limit(self):
-        # The wording call refuses after running to the limit it was given. main() prints that refusal after its judge
-        # calls return, so the limit sets when it prints. That limit must end inside the app's cut for this hook (the
+    def test_a_wording_note_prints_inside_the_app_cut_when_the_wording_call_runs_to_its_limit(self):
+        # The wording call returns its finding after running to the limit it was given. main() prints that note after its
+        # judge calls return, so the limit sets when it prints. That limit must end inside the app's cut for this hook (the
         # command-hook-timeout row), or the app kills the hook first and the send passes. The clock is fake: the stub adds
         # the limit it was given, and no wall-clock time passes. main() runs in this process, so the case holds on Windows
         # too. No busy call runs, so the only time added is the wording call's.
@@ -1529,8 +1669,9 @@ class CostTests(unittest.TestCase):
             except SystemExit:  # guard_core.refuse prints its deny and exits
                 pass
         printed = out.getvalue()
-        self.assertIn('"deny"', printed, "the wording refusal prints a deny; stdout %r" % printed[:300])
-        self.assertIn(reason, printed, "the deny carries the wording refusal's reason; stdout %r" % printed[:300])
+        self.assertIn("additionalContext", printed, "the wording note prints one stdout note; stdout %r" % printed[:300])
+        self.assertNotIn('"permissionDecision"', printed, "the wording note refuses nothing; stdout %r" % printed[:300])
+        self.assertIn(reason, printed, "the note carries the wording finding's reason; stdout %r" % printed[:300])
         self.assertLess(clock["seconds"], row,
                         "the refusal prints when the wording call returns, at %r s, but the app cuts the hook at %r s"
                         % (clock["seconds"], row))
@@ -1606,10 +1747,11 @@ class CostTests(unittest.TestCase):
         self.assertEqual(log.argvs, [argv], "group_members starts no child that children() counts; got %r" % log.argvs)
         self.assertEqual(members, [child.pid], "the one live member of the group it was given; got %r" % members)
 
-    def send_once(self, breakage):
-        """One plain send to a busy receiver, in this process, with the limits read broken as `breakage` says: "none" (the
-        repo's limits file), "import" (limits cannot be imported) or "json" (the limits file is not JSON). The judge calls
-        answer ok, so only the limits read can refuse. Returns (exit code, stdout, the exception the hook raised or None)."""
+    def send_once(self, breakage, to="peer", message="Done"):
+        """One send to a busy receiver, `to` with `message` (a plain peer message by default), in this process, with the limits
+        read broken as `breakage` says: "none" (the repo's limits file), "import" (limits cannot be imported) or "json" (the
+        limits file is not JSON). The judge calls answer ok, so only the limits read can refuse. Returns (exit code, stdout,
+        the exception the hook raised or None)."""
         import contextlib
         import io
         folder = self.folder()
@@ -1617,7 +1759,7 @@ class CostTests(unittest.TestCase):
         with open(bad_file, "w", encoding="utf-8") as handle:
             handle.write("{ not json")
         payload = json.dumps({"session_id": "cost-send", "tool_name": "SendMessage",
-                              "tool_input": {"to": "peer", "message": "Done"}})
+                              "tool_input": {"to": to, "message": message}})
 
         def ask_ok(answers, key, prompt, **kwargs):
             answers[key] = ({"ok": True}, None)
@@ -1659,6 +1801,19 @@ class CostTests(unittest.TestCase):
                               % (breakage, printed[:300]))
                 self.assertIn(self.sm.RULE, printed, "the refusal does not name rule %s; stdout %r"
                               % (self.sm.RULE, printed[:300]))
+        # The limits read runs before the wording skips (an `Act:` first line, an agent id as the recipient), so unreadable
+        # limits refuse those sends too. The control is the same send with healthy limits, which passes.
+        for to, message in (("peer", ACT_MESSAGE), (AGENT_ID, "Done")):
+            with self.subTest(to=to, first_line=message.split("\n")[0][:12]):
+                code, printed, error = self.send_once("none", to=to, message=message)
+                self.assertEqual((code, printed, error), (0, "", None),
+                                 "control: healthy limits let this send through; got code %r, stdout %r, error %r"
+                                 % (code, printed, error))
+                for breakage in ("import", "json"):
+                    code, printed, error = self.send_once(breakage, to=to, message=message)
+                    self.assertIsNone(error, "the hook crashed with %r when its limits were %s" % (error, breakage))
+                    self.assertIn('"deny"', printed, "unreadable limits (%s) let the send to %s through; stdout %r"
+                                  % (breakage, to, printed[:300]))
 
 
 if __name__ == "__main__":

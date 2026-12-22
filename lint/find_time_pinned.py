@@ -69,7 +69,7 @@ guard the owner keeps (item 345), so it never fails the check. Its summary count
 them out of the time-pinned total and the file count.
 With `--check --base REF` the check fails only on a sleep or an elapsed-assert that sits on a line the branch adds
 since its merge base with REF, so the old ones stay until a change touches their line. Each new one prints as the
-usual row, then a line that starts with `remedy`; the summary counts the rest as `N old`. Added lines come from
+usual row, then a line that starts with `remedy`; the summary counts the rest as `N old`. This mode reads only the files the branch touches (a whole-tree read took 22 to 30 s on a small diff), so `N old`, the hang guard count and the unread count cover those files alone; the verdict reads only added lines, so it is the same. Added lines come from
 check_comment_narration.added_lines, the one home of the diff reader (a moved line is not added). A hang guard is never
 listed in this mode. A ref or a diff that cannot be read prints a line that starts with `unknown` and exits 2. An unread
 file fails (exit 2) only when the branch touches it. The `.git` folder must be at or above <root>. Limit: a statement
@@ -78,7 +78,7 @@ Python only: an `.elapsed` attribute in an assert is an elapsed-assert, also ins
 (`to_ms(r.elapsed) < 100`, `assertLess(to_ms(r.elapsed), 100)`). An exact `==` or `assertEqual` on it is a value
 check, so it is not listed. JS and Swift list no `.elapsed` read, only a clock call or a name that holds one.
 A file over 8 MiB is not scanned and is listed unread.
-Fixed numbers (`--check --base REF` only): the non-test `.py` files the branch touches are read through `ast`. A
+Fixed numbers (`--check --base REF` only): the non-test `.py` files and `bin/` Python scripts the branch touches are read through `ast`. A
 fixed-number is an added line that binds a number literal (or a sum, product or the like of literals, both arms of a
 conditional, or a literal default in an `os.environ.get(...)` or `os.getenv(...)` read, cast or not) to a name of any
 case with a time or size word in it (timeout, poll, interval, ttl, age, wait, delay, sleep, limit, cap, max, size, bytes,
@@ -118,7 +118,7 @@ TEXT_MAX = 120
 REMEDY = {
     "sleep": "remedy: wait on the event, or inject a fake clock; a real wait needs `time-pinned-ok: <reason>` in a comment on that line",
     "elapsed-assert": "remedy: inject a synthetic clock and assert on it; time-pinned-ok does not keep an elapsed-assert",
-    FIXED: "remedy: read an outsider's number from hooks/limits.json with limits.limit(\"<id>\"); a number that only changes what a person reads needs `time-pinned-ok: <reason>` in a comment on that line; any other number goes",
+    FIXED: "remedy: a time limit on a subprocess goes, and the run stops on a hang with _nowindow.run_until_hang; read an outsider's number from hooks/limits.json with limits.limit(\"<id>\"); a number that only changes what a person reads needs `time-pinned-ok: <reason>` in a comment on that line; any other number goes",
 }
 
 
@@ -143,10 +143,26 @@ def kind_of(rel):
 
 
 def source_kind(rel):
-    """"python-source" for a non-test .py file, which only the fixed-number category reads, else None."""
-    if rel.endswith(".py") and kind_of(rel) is None:
+    """"python-source" for a non-test .py file or a bin/ file with no extension, which only the fixed-number category reads, else None.
+    A bin/ file is judged only when its first line names Python (is_python_script)."""
+    if (rel.endswith(".py") or is_bin_script(rel)) and kind_of(rel) is None:
         return "python-source"
     return None
+
+
+def is_bin_script(rel):
+    """A file directly in bin/ with no extension: a Python or a shell script, told apart by is_python_script."""
+    return rel.startswith("bin/") and "." not in rel[len("bin/"):] and "/" not in rel[len("bin/"):]
+
+
+def is_python_script(path):
+    """True when the first line is a shebang that names Python. A file that cannot be read is True too, so scan_file reports it unread."""
+    try:
+        with open(path, "rb") as f:
+            first = f.readline(200)
+    except OSError:
+        return True
+    return first.startswith(b"#!") and b"python" in first
 
 
 def list_files(root):
@@ -1568,16 +1584,20 @@ def scan_file(root, rel, kind):
     return found - held, re.split(r"\r\n|\r|\n", text), held
 
 
-def report_new_only(root, base, findings, unread, counts, kept_total):
-    """--check --base: print each sleep or elapsed-assert on an added line, then the summary; the exit code."""
-    import check_comment_narration as narration  # the one home of the added-line reader; loaded only by this mode
+def read_added(root, base):
+    """--check --base: -> (added, None) from check_comment_narration.added_lines, the one home of the added-line reader (loaded only by this mode), or (None, 2) after the `unknown` line when `base` cannot be read."""
+    import check_comment_narration as narration
     try:
-        added = narration.added_lines(base, None, cwd=root, classify=lambda rel: kind_of(rel) or source_kind(rel))
+        return narration.added_lines(base, None, cwd=root, classify=lambda rel: kind_of(rel) or source_kind(rel)), None
     except narration.Unread as e:
         print(f"unknown: base {base} cannot be read ({' '.join(str(e).split())})")
-        return 2
+        return None, 2
+
+
+def report_new_only(root, added, findings, unread, counts, kept_total):
+    """--check --base: print each sleep or elapsed-assert on an added line, then the summary; the exit code. `added` is read_added's map."""
     for rel in sorted(added):  # only a touched source file is read: an old number never fails
-        if source_kind(rel) is None:
+        if source_kind(rel) is None or (is_bin_script(rel) and not is_python_script(os.path.join(root, rel))):
             continue
         found, detail, held = scan_file(root, rel, "python-source")
         if found is None:
@@ -1626,6 +1646,12 @@ def main(argv=None):
     if files is None:
         print(f"unknown: git ls-files failed in {root}")
         return 2
+    added = None
+    if args.base is not None:  # the verdict reads only added lines, so only the files the branch touches are read
+        added, failed = read_added(root, args.base)
+        if failed:
+            return failed
+        files = [rel for rel in files if rel in added]
     findings = []
     kept_total = 0
     for rel in files:
@@ -1643,7 +1669,7 @@ def main(argv=None):
                              "text": src[:TEXT_MAX]})
     counts = {c: sum(1 for f in findings if f["category"] == c) for c in CATEGORIES}
     if args.base is not None:
-        return report_new_only(root, args.base, findings, unread, counts, kept_total)
+        return report_new_only(root, added, findings, unread, counts, kept_total)
     if args.json:
         print(json.dumps({"findings": findings, "unread": unread, "counts": counts}, indent=1))
     else:

@@ -1,0 +1,1 @@
+- brake-bad-input-test-weak: PR 4596 (brake read-out and `/brake`), review finding. The bad-input case in `mods/session-board/session-board.test.mjs` matches `88 90 92 95` from the reply's own example, so a reply that dropped the lines in force would stay green. Seen: 2026-12-13 x1

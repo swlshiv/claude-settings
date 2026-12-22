@@ -21,7 +21,6 @@ other line of any workflow may name the variable or a self-hosted runner, except
 
     python3 lint/test_lane_touched_fetch.py
 """
-import ast
 import importlib.util
 import json
 import os
@@ -54,7 +53,7 @@ import _nowindow  # noqa: E402  the one home of the hang stop's default (HANG_SE
 from test_windows_split import yaml_scalar  # noqa: E402  the one home of the scalar reader (a step env value's quotes and comment)
 
 RUN_FOLDER = None  # set by setUpModule
-CI_JOB = os.path.join(ROOT, "bin", "ci-job")  # HANG_DEFAULT_SKIP is read from this file, never copied
+CI_JOB = os.path.join(ROOT, "bin", "ci-job")  # the source that ci_job_text copies into the sandbox
 HANG_SECONDS = str(_nowindow.HANG_SECONDS_DEFAULT)  # the value each leg's step gives VERDICT_HANG_SECONDS (no number of its own)
 FULL_LOG = "1"  # the value each leg's step gives VERDICT_FULL_LOG
 
@@ -69,7 +68,11 @@ LINUX_FIVE = ["lint/test_lin_%02d.py" % i for i in range(5)]  # a Linux pick of 
 LINUX_CMD = "python3"  # the interpreter a Linux test runs under, in the selector's map
 LINUX_SHARD_1 = "ubuntu-latest, shard 1 of 3"  # the name of a Linux shard's matrix entry: the run job's check run carries it
 LINUX_SHARD_2 = "ubuntu-latest, shard 2 of 3"
+LINUX_SHARD_3 = "ubuntu-latest, shard 3 of 3"
 LINUX_SHARD_1_FILES = [LINUX_FIVE[i] for i in (0, 3)]  # shard i mod 3 over the sorted pick: shard 1 takes positions 0 and 3
+REACHED_SUITE = "hooks/test_checks_never_raise.py"  # a reached suite: its Linux command names the changed modules after `--modules`
+EDITED_HOOK = "hooks/test_lease.py"  # an edited hook test that checks.yml runs on Linux and Windows
+EDITED_LONG_LINUX = "hooks/test_ci_wake.py"  # a long Linux file (cases: false in suite-seconds.json) that owes a ci-pending red
 MATRIX_COMMANDS = "${{matrix.commands}}"  # squashed: a step env value reads its own shard's command map
 
 COMMANDS_MACOS = "${{needs.touched.outputs.commands_macos}}"  # squashed: a step env value reads the macOS command map
@@ -177,12 +180,14 @@ def read_outputs(path):
     return found
 
 
-def selector_outputs(windows, macos, linux=()):
-    """The selector's GITHUB_OUTPUT values for these lists, written by the selector's own write_outputs."""
+def selector_outputs(windows, macos, linux=(), linux_commands=None):
+    """The selector's GITHUB_OUTPUT values for these lists, written by the selector's own write_outputs. `linux_commands`
+    ({path: command}) gives a Linux file a command other than its interpreter, as a reached suite's `--modules` command is."""
     spec = importlib.util.spec_from_file_location("touched_tests", SELECTOR)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    cmds = {"windows": {f: WIN_CMD for f in windows}, "macos": {f: MAC_CMD for f in macos}, "linux": {f: LINUX_CMD for f in linux}}
+    named = linux_commands or {}
+    cmds = {"windows": {f: WIN_CMD for f in windows}, "macos": {f: MAC_CMD for f in macos}, "linux": {f: named.get(f, LINUX_CMD) for f in linux}}
     out = os.path.join(fresh_dir(), "select-output.txt")
     with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": out}):
         module.write_outputs(list(windows), list(macos), cmds, list(linux))
@@ -257,27 +262,19 @@ def read_lines(path):
         return f.read().splitlines()
 
 
-def ci_job_text(skip=None):
-    """bin/ci-job's source, copied into the sandbox as the harness copies its other stubs. With `skip`, its HANG_DEFAULT_SKIP line
-    names that value instead. The edit must hit that line once, or it raises, so no case passes on a copy that did not change."""
+def ci_job_text():
+    """bin/ci-job's source, copied into the sandbox as the harness copies its other stubs."""
     with open(CI_JOB, encoding="utf-8") as f:
-        text = f.read()
-    if skip is None:
-        return text
-    edited, n = re.subn(r'^HANG_DEFAULT_SKIP = "[^"]*"', lambda _: 'HANG_DEFAULT_SKIP = "%s"' % skip, text, count=1, flags=re.M)
-    if n != 1:
-        raise AssertionError("bin/ci-job has no HANG_DEFAULT_SKIP line to change")
-    return edited
+        return f.read()
 
 
-def run_step(step, env_values, runner_os, hang=None, skip=None):
+def run_step(step, env_values, runner_os, hang=None):
     """(process, recorded lines, verdict calls) of one run step's script. `python` and `python3` are recording stubs: a
     recorded line is `<interpreter> <file>`, so a run shows which interpreter ran which file. `bin/verdict` in the step's
     folder is a recording stub (VERDICT_STUB) that passes its command through: each verdict call is (VERDICT_HANG_SECONDS,
     VERDICT_FULL_LOG, the command it wrapped), so a file that runs through bin/verdict shows here. `hang` names the command
-    the verdict stub stops with exit 124. `bin/ci-job` in the folder is a copy of the real file, with HANG_DEFAULT_SKIP set to
-    `skip` when one is given (ci_job_text). The caller's VERDICT_* variables never reach the step, and each step value reads as
-    the runner gives it (its quotes and comment gone)."""
+    the verdict stub stops with exit 124. `bin/ci-job` in the folder is a copy of the real file (ci_job_text). The caller's
+    VERDICT_* variables never reach the step, and each step value reads as the runner gives it (its quotes and comment gone)."""
     folder = fresh_dir()
     bindir = os.path.join(folder, "stubs")
     os.makedirs(bindir)
@@ -292,7 +289,7 @@ def run_step(step, env_values, runner_os, hang=None, skip=None):
         f.write(VERDICT_STUB)
     os.chmod(verdict, 0o755)
     with open(os.path.join(folder, "bin", "ci-job"), "w", encoding="utf-8", newline="\n") as f:
-        f.write(ci_job_text(skip))
+        f.write(ci_job_text())
     record = os.path.join(folder, "record.txt")
     verdict_record = os.path.join(folder, "verdicts.txt")
     env = {k: v for k, v in os.environ.items() if not k.startswith("VERDICT_")}
@@ -713,7 +710,8 @@ class LaneTokenMask(unittest.TestCase):
 
 
 class LegsMatrix(unittest.TestCase):
-    """The `legs` step, run on the selector's matrix: it keeps the Windows entry and now the macOS entry too."""
+    """The `legs` step, run on the selector's matrix: it keeps every leg the selector lists, the macOS, Linux and Windows entries, each with
+    the files it lists. A Linux or Windows leg runs the test files a pull request edits, so the step must keep those legs too."""
 
     def test_a_macos_list_keeps_a_macos_leg(self):
         sel = selector_outputs(WIN_FULL, MAC_FULL)
@@ -725,22 +723,50 @@ class LegsMatrix(unittest.TestCase):
         self.assertTrue(macos, "the legs step drops the macos-latest entry, so a draft PR that touches a macOS-tested file starts no macOS leg")
         self.assertEqual(json.loads(macos[0]["files"]), sorted(MAC_FULL))
 
-    def test_the_windows_entry_is_unchanged(self):
-        sel = selector_outputs(WIN_FULL, MAC_ONE)
+    def test_an_edited_hook_test_keeps_its_windows_entry(self):
+        """Re-pointed from LegsMatrix.test_the_windows_entry_is_dropped, whose assert named the old drop. An edited hook test that checks.yml
+        runs on Windows keeps its windows-latest entry, so the draft run runs the file there."""
+        sel = selector_outputs([EDITED_HOOK], [])
         code, err, out = legs_run(sel["matrix"])
         self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
-        want = [e for e in entries_of(sel["matrix"]) if e.get("os") == "windows-latest"]
-        got = [e for e in entries_of(out.get("matrix")) if e.get("os") == "windows-latest"]
-        self.assertEqual(got, want, "the legs step changes the windows-latest entry")
+        windows = [json.loads(e["files"]) for e in entries_of(out.get("matrix")) or [] if e.get("os") == "windows-latest"]
+        self.assertEqual(windows, [[EDITED_HOOK]],
+                         f"the legs step drops the windows-latest entry for the edited hook test {EDITED_HOOK}: {out.get('matrix')}")
         self.assertEqual(out.get("any"), "true")
 
-    def test_no_macos_files_means_no_macos_leg(self):
+    def test_an_edited_long_linux_file_keeps_its_linux_entry(self):
+        """An edited long Linux file keeps its ubuntu-latest entry. hooks/test_ci_wake.py runs whole on Linux (cases: false in
+        suite-seconds.json), so a ci-pending red on it can be proven only when its Linux entry runs."""
+        sel = selector_outputs([], [], [EDITED_LONG_LINUX])
+        code, err, out = legs_run(sel["matrix"])
+        self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
+        linux = [json.loads(e["files"]) for e in entries_of(out.get("matrix")) or [] if e.get("os") == "ubuntu-latest"]
+        self.assertEqual(linux, [[EDITED_LONG_LINUX]],
+                         f"the legs step drops the ubuntu-latest entry for the edited {EDITED_LONG_LINUX}, so its draft run never runs it: "
+                         f"{out.get('matrix')}")
+        self.assertEqual(out.get("any"), "true", "the legs step sets any to %r for a Linux-only pick, so the run job does not start" % out.get("any"))
+
+    def test_all_three_legs_are_kept_for_a_linux_pick_of_five(self):
+        """Extended from test_only_the_macos_entry_is_kept. The legs step keeps the macOS, Windows and Linux entries, and each Linux shard."""
+        sel = selector_outputs(WIN_ONE, MAC_ONE, LINUX_FIVE)
+        self.assertEqual(sorted({e.get("os") for e in entries_of(sel["matrix"])}), ["macos-latest", "ubuntu-latest", "windows-latest"],
+                         "the selector must list all three legs for this case to show a drop")
+        code, err, out = legs_run(sel["matrix"])
+        self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
+        kept = sorted({e.get("os") for e in entries_of(out.get("matrix"))})
+        self.assertEqual(kept, ["macos-latest", "ubuntu-latest", "windows-latest"], "the legs step drops a leg the selector lists: %r" % kept)
+        shards = sorted(e.get("name") for e in entries_of(out.get("matrix")) if e.get("os") == "ubuntu-latest")
+        self.assertEqual(shards, [LINUX_SHARD_1, LINUX_SHARD_2, LINUX_SHARD_3],
+                         "the legs step does not keep each Linux shard of the pick: %r" % shards)
+
+    def test_windows_files_alone_start_a_leg(self):
+        """Extended from test_windows_files_alone_start_no_leg. A draft that edits only Windows-tested files starts the Windows leg."""
         sel = selector_outputs(WIN_ONE, [])
         code, err, out = legs_run(sel["matrix"])
         self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
-        self.assertEqual([e for e in entries_of(out.get("matrix")) if e.get("os") == "macos-latest"], [],
-                         "the legs step writes a macos-latest entry with no macOS files")
-        self.assertEqual(out.get("any"), "true")
+        windows = [json.loads(e["files"]) for e in entries_of(out.get("matrix")) or [] if e.get("os") == "windows-latest"]
+        self.assertEqual(windows, [WIN_ONE], "the legs step drops the Windows entry for a draft that edits only Windows-tested files")
+        self.assertEqual(out.get("any"), "true", "the legs step sets any to %r with the Windows entry kept, so the run job does not start" % out.get("any"))
 
     def test_no_files_starts_no_leg(self):
         sel = selector_outputs([], [])
@@ -817,40 +843,133 @@ class RunStepBinding(unittest.TestCase):
                 self.assertIsNotNone(if_problem(mutated, IF_VALUES[MACOS_STEP]),
                                      f"the whole compare passed the negated if value {mutant!r}")
 
-    def test_the_windows_run_step_still_runs_the_listed_windows_files(self):
+    def run_windows_shards(self, windows, macos=MAC_ONE):
+        """-> [(the shard's items, process, recorded lines, verdict calls)], one per windows-latest entry the selector writes for `windows`.
+        Each shard runs through the Windows run step with its own matrix values."""
         bash = [s for s in run_steps() if has_value(s, COMMANDS_WINDOWS) and (step_key(s, "shell") or "").strip() == "bash"]
         self.assertTrue(bash, "no bash run step reads commands_windows")
-        sel = selector_outputs(WIN_FULL, MAC_ONE)
-        entry = next((e for e in entries_of(sel["matrix"]) if e.get("os") == "windows-latest"), None)
-        self.assertIsNotNone(entry, "the selector wrote no windows-latest entry for a Windows list")
+        sel = selector_outputs(windows, macos)
+        entries = [e for e in entries_of(sel["matrix"]) if e.get("os") == "windows-latest"]
+        self.assertTrue(entries, "the selector wrote no windows-latest entry for these Windows items")
         outputs = job_outputs(job_block(read_lane(), "touched"))
-        env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bash[0]).items()}
-        proc, recorded, calls = run_step(bash[0], env_values, "Windows")
-        self.assertEqual(proc.returncode, 0, f"the Windows run step exits {proc.returncode}: {proc.stderr.strip()}")
-        self.assertEqual(recorded, [f"{WIN_CMD} {f}" for f in WIN_FULL],
-                         "the Windows run step runs other files or another interpreter than the listed Windows files")
-        self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{WIN_CMD} {f}") for f in WIN_FULL],
-                         "the Windows run step does not run each listed file through bin/verdict with the hang stop and the full log")
+        shards = []
+        for entry in entries:
+            env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bash[0]).items()}
+            proc, recorded, calls = run_step(bash[0], env_values, "Windows")
+            shards.append((json.loads(entry["files"]), proc, recorded, calls))
+        return shards
+
+    def test_the_windows_run_step_still_runs_the_listed_windows_files(self):
+        ran = []
+        for n, (files, proc, recorded, calls) in enumerate(self.run_windows_shards(WIN_FULL)):
+            with self.subTest(shard=n):
+                self.assertEqual(proc.returncode, 0, f"the Windows run step exits {proc.returncode}: {proc.stderr.strip()}")
+                self.assertEqual(recorded, [f"{WIN_CMD} {f}" for f in files],
+                                 "the Windows run step runs other files or another interpreter than its shard's listed Windows files")
+                self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{WIN_CMD} {f}") for f in files],
+                                 "the Windows run step does not run each listed file through bin/verdict with the hang stop and the full log")
+            ran += files
+        self.assertEqual(sorted(ran), sorted(WIN_FULL), "the Windows shards together do not run each listed Windows file once")
+
+    def test_a_windows_class_half_runs_through_class_shard_with_its_i_of_n(self):
+        unit = "merge/test_merge.py::RedMainBrake"  # the real table gives this class the parts its row names
+        with open(os.path.join(os.path.dirname(SELECTOR), "suite-seconds.json"), encoding="utf-8") as f:
+            parts = json.load(f)["windows_units"][unit]["parts"]
+        shards = self.run_windows_shards([unit])
+        items = sorted(item for files, _, _, _ in shards for item in files)
+        self.assertEqual(items, sorted(f"{unit}::{i}/{parts}" for i in range(1, parts + 1)),
+                         "the Windows items are not the halves the split class's row gives")
+        want = []
+        for item in items:
+            path, cls, half = item.split("::")
+            want.append(f"{WIN_CMD} .github/scripts/class-shard.py {path} {cls} {half}")
+        ran = [line for _, _, recorded, _ in shards for line in recorded]
+        self.assertEqual(sorted(ran), sorted(want), "a half does not run through class-shard.py with its class and its i/n")
+        self.assertEqual(sorted(c for _, _, _, calls in shards for (_, _, c) in calls), sorted(want),
+                         "a half does not reach bin/verdict as its class-shard.py command")
+
+    def test_a_whole_windows_class_runs_by_name_with_no_class_shard(self):
+        unit = "merge/test_merge.py::Plain"  # the real table does not split this class: one item, run whole
+        shards = self.run_windows_shards([unit])
+        items = [item for files, _, _, _ in shards for item in files]
+        self.assertEqual(items, [unit], "the whole class is not one Windows item")
+        ran = [line for _, _, recorded, _ in shards for line in recorded]
+        self.assertEqual(ran, [f"{WIN_CMD} merge/test_merge.py Plain"], "a whole class is not run by name, or runs through class-shard.py")
 
     def test_the_linux_run_step_reads_its_own_shards_commands_and_files(self):
         bound = [s for s in run_steps() if has_value(s, MATRIX_COMMANDS)]
         self.assertTrue(bound, "no step of the run job reads matrix.commands, so a Linux shard has no command map of its own")
         self.assertTrue(has_value(bound[0], MATRIX_FILES), "the Linux run step does not read matrix.files")
 
+    def run_one_linux_file(self, step, path, command):
+        """(process, recorded lines, verdict calls) of the Linux run step for a one-file shard: `path` with its `command` as the
+        selector writes it, the step's matrix values read from that shard's entry."""
+        sel = selector_outputs([], [], [path], {path: command})
+        entry = next((e for e in entries_of(sel["matrix"]) if e.get("os") == LINUX_OS), None)
+        self.assertIsNotNone(entry, f"the selector wrote no Linux entry for {path}: {sel['matrix']}")
+        outputs = job_outputs(job_block(read_lane(), "touched"))
+        env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(step).items()}
+        return run_step(step, env_values, "Linux")
+
     def test_the_linux_run_step_runs_only_its_shards_list(self):
         bound = [s for s in run_steps() if has_value(s, MATRIX_COMMANDS)]
         self.assertTrue(bound, "no step of the run job reads matrix.commands, so a Linux shard has no command map of its own")
-        sel = selector_outputs(WIN_ONE, MAC_ONE, LINUX_FIVE)
-        entry = next((e for e in entries_of(sel["matrix"]) if e.get("name") == LINUX_SHARD_1), None)
-        self.assertIsNotNone(entry, f"the selector wrote no {LINUX_SHARD_1!r} entry for a Linux pick of five: {sel['matrix']}")
-        outputs = job_outputs(job_block(read_lane(), "touched"))
-        env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bound[0]).items()}
-        proc, recorded, calls = run_step(bound[0], env_values, "Linux")
-        self.assertEqual(proc.returncode, 0, f"the Linux run step exits {proc.returncode}: {proc.stderr.strip()}")
-        self.assertEqual(recorded, [f"{LINUX_CMD} {f}" for f in LINUX_SHARD_1_FILES],
-                         "the Linux run step runs other files than its shard's list, or another interpreter")
-        self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{LINUX_CMD} {f}") for f in LINUX_SHARD_1_FILES],
-                         "the Linux run step does not run each file of its shard through bin/verdict with the hang stop and the full log")
+        with self.subTest(arm="shard"):
+            sel = selector_outputs(WIN_ONE, MAC_ONE, LINUX_FIVE)
+            entry = next((e for e in entries_of(sel["matrix"]) if e.get("name") == LINUX_SHARD_1), None)
+            self.assertIsNotNone(entry, f"the selector wrote no {LINUX_SHARD_1!r} entry for a Linux pick of five: {sel['matrix']}")
+            outputs = job_outputs(job_block(read_lane(), "touched"))
+            env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bound[0]).items()}
+            proc, recorded, calls = run_step(bound[0], env_values, "Linux")
+            self.assertEqual(proc.returncode, 0, f"the Linux run step exits {proc.returncode}: {proc.stderr.strip()}")
+            self.assertEqual(recorded, [f"{LINUX_CMD} {f}" for f in LINUX_SHARD_1_FILES],
+                             "the Linux run step runs other files than its shard's list, or another interpreter")
+            self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{LINUX_CMD} {f}") for f in LINUX_SHARD_1_FILES],
+                             "the Linux run step does not run each file of its shard through bin/verdict with the hang stop and the full log")
+        # A reached suite's command names its changed modules after `--modules`. The step passes those paths after the file.
+        for modules in (["hooks/guard_core.py"], ["hooks/guard_core.py", "hooks/guard_stream.py"]):
+            with self.subTest(arm="modules", modules=modules):
+                command = " ".join([LINUX_CMD, "--modules", *modules])
+                proc, recorded, calls = self.run_one_linux_file(bound[0], REACHED_SUITE, command)
+                self.assertEqual(proc.returncode, 0, f"the Linux run step exits {proc.returncode} for {command!r}: {proc.stdout.strip()}")
+                want = f"{LINUX_CMD} {REACHED_SUITE} --modules {' '.join(modules)}"
+                self.assertEqual(recorded, [want], "the Linux run step does not pass the --modules paths after the file")
+                self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, want)],
+                                 "the --modules run of the reached suite is not run through bin/verdict with the hang stop and the full log")
+        # A command whose module word is no plain hooks/ path is refused, so nothing runs for it: a command substitution, a glob, a
+        # bash form in the interpreter's place. The substitution's sentinel is the proof that nothing ran it.
+        sentinel = os.path.join(fresh_dir(), "injected")
+        refusals = (
+            ("a command substitution", f"{LINUX_CMD} --modules $(touch {sentinel})"),
+            ("a glob", f"{LINUX_CMD} --modules hooks/*.py"),
+            ("a bash form", "bash --modules hooks/guard_core.py"),
+        )
+        for label, command in refusals:
+            with self.subTest(refusal=label):
+                proc, recorded, calls = self.run_one_linux_file(bound[0], REACHED_SUITE, command)
+                self.assertEqual(proc.returncode, 1, f"the Linux run step exits {proc.returncode}, not 1, for {label} in {command!r}")
+                self.assertIn(f"FAIL {REACHED_SUITE} (exit 1)", proc.stdout,
+                              f"the Linux run step does not name {REACHED_SUITE} as failed for {label}: {proc.stdout.strip()}")
+                self.assertEqual(recorded, [], f"the Linux run step ran {REACHED_SUITE} for {label}: {recorded}")
+                self.assertFalse(os.path.exists(sentinel), f"the Linux run step ran the command substitution in {command!r}")
+
+
+class MutateSinceOneStep(unittest.TestCase):
+    """The mutate entry's base, MUTATE_SINCE, reaches the Linux run step's env and no other line of the workflow. A job, workflow or
+    GITHUB_ENV setting would reach every later step, and hooks/test_mutate_mutants.py passes its environment to a child run, so a
+    wider setting would reach that child's mutation run too. No shard word is set (MUTATE_SHARD)."""
+
+    def test_mutate_since_is_set_on_the_linux_run_step_only(self):
+        text = read_lane()
+        linux = leg_step("Linux")
+        self.assertIsNotNone(linux, "no run step reads the Linux leg's command map, so the mutate entry has no run step")
+        raw = step_env(linux).get("MUTATE_SINCE")
+        self.assertIsNotNone(raw, "the Linux run step sets no MUTATE_SINCE, so the mutate entry's run has no merge base")
+        self.assertIn("matrix", squash(raw), f"the Linux run step's MUTATE_SINCE is not read from the matrix entry: {raw!r}")
+        outside = [line for line in live_lines(text) if "MUTATE_SINCE" in line and line not in linux]
+        self.assertEqual(outside, [], "a line outside the Linux run step names MUTATE_SINCE, so the base reaches other steps or the job")
+        sharded = [line for line in live_lines(text) if "MUTATE_SHARD" in line]
+        self.assertEqual(sharded, [], "a line of the lane workflow names MUTATE_SHARD: the mutate run is whole, not sharded")
 
 
 class ReaderIgnoresComments(unittest.TestCase):
@@ -945,13 +1064,17 @@ class ContinueOnErrorAbsent(unittest.TestCase):
         problem = continue_on_error_problem(text)
         self.assertIsNone(problem, problem)
         step = named_run_step(text, WINDOWS_STEP)
+        self.assertIsNotNone(step, f"the run job has no step named {WINDOWS_STEP!r}")
         job = job_block(text, "run")
-        on_step = mutate_block(text, step, "        shell: bash\n", "        shell: bash\n        continue-on-error: true\n")
+        own_shell = re.search(r"^        shell: .*\n", step, re.M)  # the step's own shell line, wrapped by bin/hang-shell or not
+        self.assertIsNotNone(own_shell, f"the step {WINDOWS_STEP!r} has no shell: line to anchor the mutants on")
+        line = own_shell.group(0)
+        on_step = mutate_block(text, step, line, line + "        continue-on-error: true\n")
         on_job = mutate_block(text, job, "    strategy:\n", "    continue-on-error: true\n    strategy:\n")
         for where, mutated in (("on a run step", on_step), ("on the run job", on_job)):
             with self.subTest(where=where):
                 self.assertIsNotNone(continue_on_error_problem(mutated), f"the check passed continue-on-error: true {where}")
-        off = mutate_block(text, step, "        shell: bash\n", "        shell: bash\n        continue-on-error: false\n")
+        off = mutate_block(text, step, line, line + "        continue-on-error: false\n")
         self.assertIsNone(continue_on_error_problem(off), "the check refused continue-on-error: false, which fails nothing")
 
 
@@ -1086,8 +1209,8 @@ class OtherJobsNameNoMacVariable(unittest.TestCase):
 
     def test_a_name_in_another_job_is_caught(self):
         text = read_lane()
-        touched = mutate_block(text, job_block(text, "touched"), "    timeout-minutes: 5\n",
-                               "    timeout-minutes: 5\n    env:\n      MAC: self-hosted\n")
+        touched = mutate_block(text, job_block(text, "touched"), "    runs-on: ubuntu-latest\n",
+                               "    runs-on: ubuntu-latest\n    env:\n      MAC: self-hosted\n")
         self.assertIsNotNone(other_jobs_problem(touched, "run"), "the scan passed a self-hosted runner name in the touched job")
         run_env = mutate_block(text, job_block(text, "run"), "    strategy:\n", "    env:\n      MAC: ${{ vars.MAC_RUNS_ON }}\n    strategy:\n")
         self.assertIsNotNone(other_jobs_problem(run_env, "run"), "the scan passed the variable read in the macOS leg's env, not its runs-on")
@@ -1148,17 +1271,6 @@ class DesignShape(unittest.TestCase):
         self.assertIsNone(other_jobs_problem(text, "run"), "the design expression trips the scan of other lines")
 
 
-def hang_default_skip():
-    """bin/ci-job's HANG_DEFAULT_SKIP, read from its source with the ast module: the file's code never runs here, and no copy of
-    the value lives in this test."""
-    with open(CI_JOB, encoding="utf-8") as f:
-        tree = ast.parse(f.read(), CI_JOB)
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "HANG_DEFAULT_SKIP" for t in node.targets):
-            if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-                return node.value.value
-    raise AssertionError("bin/ci-job has no top-level string constant HANG_DEFAULT_SKIP")
-
 
 LEG_NAMES = ("Windows", "macOS", "Linux")
 LEG_CMD = {"Windows": WIN_CMD, "macOS": MAC_CMD, "Linux": LINUX_CMD}
@@ -1190,17 +1302,17 @@ def leg_env(leg, step, files):
     return env
 
 
-def run_leg(leg, files, hang=None, skip=None):
+def run_leg(leg, files, hang=None):
     """(process, recorded lines, verdict calls) of one leg's run step on `files`, in this order."""
     step = leg_step(leg)
     if step is None:
         raise AssertionError("no run step reads the %s leg's command map" % leg)
-    return run_step(step, leg_env(leg, step, files), leg, hang, skip)
+    return run_step(step, leg_env(leg, step, files), leg, hang)
 
 
 class VerdictWrapLegs(unittest.TestCase):
-    """Each leg's per-file loop, run on stubs. A file that exits 124 prints HANG, not FAIL, and the loop runs on. A file whose
-    path names the bin/ci-job skip value runs without bin/verdict, and each other file runs through it."""
+    """Each leg's per-file loop, run on stubs. A file that exits 124 prints HANG, not FAIL, and the loop runs on. Every listed file runs
+    through bin/verdict, a file whose path names mutate too: a mutation suite gets the same hang stop as any file."""
 
     def test_a_file_that_exits_124_prints_hang_not_fail_and_the_loop_runs_on(self):
         hung, ok = PAIR
@@ -1216,42 +1328,21 @@ class VerdictWrapLegs(unittest.TestCase):
                                 "the %s leg stopped at the hung file: %s did not run" % (leg, ok))
                 self.assertNotEqual(proc.returncode, 0, "the %s leg exits 0 with a hung file: a hang is red" % leg)
 
-    def test_a_file_whose_path_names_the_skip_value_runs_without_bin_verdict(self):
+    def test_a_file_whose_path_names_mutate_runs_through_bin_verdict(self):
         plain = PAIR[0]
-        skip_file = "lint/test_%s_probe.py" % hang_default_skip()
+        mutate_file = "lint/test_mutate_probe.py"  # a mutation suite gets the hang stop as any file does (owner, 23:30 CST Dec 13, 2026)
         for leg in LEG_NAMES:
             with self.subTest(leg=leg):
-                _proc, recorded, calls = run_leg(leg, [plain, skip_file])
+                _proc, recorded, calls = run_leg(leg, [plain, mutate_file])
                 cmd = LEG_CMD[leg]
-                self.assertEqual(recorded, [f"{cmd} {plain}", f"{cmd} {skip_file}"],
+                self.assertEqual(recorded, [f"{cmd} {plain}", f"{cmd} {mutate_file}"],
                                  "the %s leg runs other files or another interpreter than the listed pair" % leg)
-                self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{cmd} {plain}")],
-                                 "the %s leg wraps the file that names the skip value, or does not wrap %s" % (leg, plain))
+                self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{cmd} {plain}"), (HANG_SECONDS, FULL_LOG, f"{cmd} {mutate_file}")],
+                                 "the %s leg runs the file whose path names mutate without bin/verdict, so it has no hang stop" % leg)
 
-    def test_the_step_takes_its_skip_value_from_bin_ci_job(self):
-        """The sandbox's bin/ci-job names zzskip as HANG_DEFAULT_SKIP: a file whose path holds zzskip runs bare, and a file whose
-        path holds the real constant (read from the real bin/ci-job by hang_default_skip) is wrapped. A step that keeps a literal
-        skip value gets both wrong."""
-        real = hang_default_skip()
-        self.assertNotIn("zzskip", real, "the real HANG_DEFAULT_SKIP is zzskip: the sandbox value would name the wrapped file too")
-        bare, wrapped = "lint/test_zzskip_probe.py", "lint/test_%s_probe.py" % real
-        files = [PAIR[0], bare, wrapped]
-        for leg in LEG_NAMES:
-            with self.subTest(leg=leg):
-                _proc, recorded, calls = run_leg(leg, files, skip="zzskip")
-                cmd = LEG_CMD[leg]
-                self.assertEqual(recorded, [f"{cmd} {f}" for f in files],
-                                 "the %s leg runs other files or another interpreter than the listed trio" % leg)
-                want = [f"{cmd} {PAIR[0]}", f"{cmd} {wrapped}"]
-                got = [c[2] for c in calls]
-                self.assertEqual(got, want,
-                                 "the %s leg's skip ignores bin/ci-job's HANG_DEFAULT_SKIP (zzskip): it wraps %r, want %r"
-                                 % (leg, got, want))
-
-
-# Each job's job-level timeout-minutes, written out here as the expected set. None is no cap: the run job has none, so
-# GitHub's own job limit is its only net under the hang stop (decision ci-job-caps).
-EXPECTED_JOB_CAPS = {"touched": "5", "run": None}
+# The jobs of this workflow, written out here as the expected set. No job sets a time cap: the global scan in
+# lint/test_checks_step_scope.py holds every workflow to none (decision time-limits-end-hangs-only).
+EXPECTED_JOBS = ("run", "touched")
 
 
 def job_names(text):
@@ -1260,109 +1351,14 @@ def job_names(text):
     return re.findall(r"^  ([\w-]+):[ \t]*$", m.group(1), re.M) if m else []
 
 
-def job_cap(text, name):
-    """The job-level timeout-minutes of one job as written (`60`), or None when the job has none."""
-    m = re.search(r"^    timeout-minutes:[ \t]*([^\s#]+)", job_block(text, name) or "", re.M)
-    return m.group(1) if m else None
-
-
-LINUX_RUN_NAME = "Run the touched Linux tests"
-LINUX_LOG = "${{runner.temp}}/touched-linux.log"  # squashed: the file the Linux run's VERDICT_LOG names, one per job
-NAMES_SCRIPT = ".github/scripts/mutation-names.py"  # the check that reads that log after the Linux run
-NAMES_IF = "!cancelled()&&runner.os=='Linux'"  # squashed, as if_value_problem reads it: the check runs on Linux, even after a failed run
-
-
-def names_problem(text):
-    """None when the run job's steps name the check of the Linux log: VERDICT_LOG on the Linux run step, and after that step a
-    step that runs NAMES_SCRIPT, gated to Linux and not cancelled, with an env value that names the same log. Else the one cause."""
-    steps = step_blocks(job_block(text, "run"))
-    linux = [s for s in steps if step_key(s, "name") == LINUX_RUN_NAME]
-    if not linux:
-        return "no step named %r" % LINUX_RUN_NAME
-    log = squash(step_env(linux[0]).get("VERDICT_LOG"))
-    if log != LINUX_LOG:
-        return "the Linux run step's VERDICT_LOG is %r, not %r" % (log, LINUX_LOG)
-    checks = [s for s in steps[steps.index(linux[0]) + 1:] if NAMES_SCRIPT in (run_body(s) or "")]
-    if not checks:
-        return "no step after the Linux run runs %s" % NAMES_SCRIPT
-    check_problem = if_value_problem("the names step", step_key(checks[0], "if"), NAMES_IF)
-    if check_problem:
-        return check_problem
-    if LINUX_LOG not in {squash(v) for v in step_env(checks[0]).values()}:
-        return "the names step names no env value of the Linux log %r" % LINUX_LOG
-    return None
-
-
-# A three-step run job: the Linux run step, and the names step as the names_problem fixtures set it.
-LINUX_STEP_FIXTURE = """      - name: Run the touched Linux tests
-        if: ${{ runner.os == 'Linux' }}
-        env:
-          VERDICT_LOG: ${{ runner.temp }}/touched-linux.log
-        run: |
-          bin/verdict python3 hooks/test_x.py
-"""
-NAMES_STEP_FIXTURE = """      - name: Check the mutation names
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        env:
-          VERDICT_LOG: ${{ runner.temp }}/touched-linux.log
-        run: |
-          python3 .github/scripts/mutation-names.py "$VERDICT_LOG"
-"""
-
-
-def run_job_fixture(*steps):
-    return "jobs:\n  run:\n    runs-on: ubuntu-latest\n    steps:\n" + "".join(steps)
-
-
-class MutationNamesStep(unittest.TestCase):
-    """The Linux leg writes its verdict lines to one log per job, and a step after it checks each row's required name against
-    that log (hooks/mutate_guard.py's rows, read by .github/scripts/mutation-names.py). The step is a check: it is gated to
-    Linux and not cancelled, and it runs after the Linux run. names_problem reads the step with lint/workflow_steps.py."""
-
-    def test_the_linux_run_step_writes_its_verdict_lines_to_the_runner_temp_log(self):
-        linux = [s for s in run_steps() if step_key(s, "name") == LINUX_RUN_NAME]
-        self.assertTrue(linux, "the run job has no step named %r" % LINUX_RUN_NAME)
-        self.assertEqual(squash(step_env(linux[0]).get("VERDICT_LOG")), LINUX_LOG,
-                         "the Linux run step does not set VERDICT_LOG to the runner temp log, so its suites' case lines are lost")
-
-    def test_the_names_check_runs_after_the_linux_run_on_the_log_that_step_writes(self):
-        self.assertIsNone(names_problem(read_lane()),
-                          "the workflow has no names check after the Linux run on that step's log")
-
-    def test_the_check_is_gated_to_linux_and_not_cancelled(self):
-        """An in-memory control: the check's `if:` is read as the file reads it, so a missing `!cancelled()` or a wrong OS is caught."""
-        self.assertIsNone(names_problem(run_job_fixture(LINUX_STEP_FIXTURE, NAMES_STEP_FIXTURE)),
-                          "the fixture's good run job is judged wrong, so the other cases here probe nothing")
-        skipped = NAMES_STEP_FIXTURE.replace("!cancelled() && ", "")
-        self.assertIsNotNone(names_problem(run_job_fixture(LINUX_STEP_FIXTURE, skipped)),
-                             "a names check that a failed run skips (no !cancelled()) passed the check")
-        self.assertIsNotNone(names_problem(run_job_fixture(LINUX_STEP_FIXTURE, NAMES_STEP_FIXTURE.replace("'Linux'", "'Windows'"))),
-                             "a names check gated to Windows passed the check")
-
-    def test_the_check_runs_after_the_linux_run_and_on_its_log(self):
-        """In-memory controls: a check placed before the Linux run, or reading another log, is caught."""
-        self.assertIsNotNone(names_problem(run_job_fixture(NAMES_STEP_FIXTURE, LINUX_STEP_FIXTURE)),
-                             "a names check placed before the Linux run passed the check")
-        other_log = NAMES_STEP_FIXTURE.replace("touched-linux.log", "other.log")
-        self.assertIsNotNone(names_problem(run_job_fixture(LINUX_STEP_FIXTURE, other_log)),
-                             "a names check on another log passed the check")
-        no_log = LINUX_STEP_FIXTURE.replace("          VERDICT_LOG: ${{ runner.temp }}/touched-linux.log\n", "")
-        self.assertIsNotNone(names_problem(run_job_fixture(no_log, NAMES_STEP_FIXTURE)),
-                             "a Linux run step with no VERDICT_LOG passed the check")
-
-
 class RunJobCap(unittest.TestCase):
-    """The run job has no job-level cap, and each other job keeps the cap main gives it: the workflow's jobs are main's set."""
+    """No job in this workflow sets a time cap, and the workflow's jobs are the set pinned here."""
 
-    def test_the_run_job_has_no_cap_and_each_other_job_keeps_main_cap(self):
+    def test_the_lane_touched_workflow_has_the_touched_and_run_jobs(self):
+        # Named failure: a job is added to or dropped from the lane-touched workflow, so the jobs this file pins no longer match it.
         text = read_lane()
-        self.assertEqual(sorted(job_names(text)), sorted(EXPECTED_JOB_CAPS),
-                         "the workflow's jobs differ from main's set, so a job was added or dropped without its cap being pinned here")
-        for name, want in sorted(EXPECTED_JOB_CAPS.items()):
-            with self.subTest(job=name):
-                got = job_cap(text, name)
-                self.assertEqual(got, want, "the %s job's timeout-minutes is %s, want %s: the run job has no cap (ruling 102a), "
-                                 "and every other job keeps main's" % (name, got or "none", want or "none"))
+        self.assertEqual(sorted(job_names(text)), sorted(EXPECTED_JOBS),
+                         "the workflow's jobs differ from main's set, so a job was added or dropped without being pinned here")
 
 
 if __name__ == "__main__":

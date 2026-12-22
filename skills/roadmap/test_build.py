@@ -35,6 +35,7 @@ import layout  # noqa: E402  the waiting page and record branch readers (lint/la
 import shared_names  # noqa: E402  the one home of the tag names (hooks/shared_names.py), on the path build set
 import guard_merge  # noqa: E402  the guard's lane-form rule (_on_lane_form), which the ready-pull case reads (hooks/guard_merge.py)
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
+import spot_check_pack  # noqa: E402  the one home of the last-run fields (lint/spot_check_pack.py LAST_RUN_FIELDS)
 
 # Made in setUpModule, not at import, so a helper that imports make_repo leaks no folder.
 RUN_FOLDER = None
@@ -106,6 +107,53 @@ def run_build_streams(*argv):
 def run_build(*argv):
     code, out, err = run_build_streams(*argv)
     return code, out + err
+
+
+PAGE_SENTINEL = "a page from an earlier build\n"  # seeded at --out: a refused --status-json build leaves it as it is
+KEPT_STATUS = "a status file from an earlier good build\n"  # seeded at --status-json: a build with no data leaves it as it is
+FILE_PARENT_WORDS = r"not a folder|is a file|regular file|not a directory"
+
+
+def run_status_build(*argv):
+    """(code, out, err, crash) of build.main(argv) for a --status-json case. A message on SystemExit is exit 1 with the
+    message on stderr, as the interpreter prints it. An exception the build lets out is `crash`, so a case can check what
+    the build wrote before it crashed."""
+    out, err = io.StringIO(), io.StringIO()
+    code, crash = 0, None
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            build.main(list(argv))
+        except SystemExit as e:
+            code = e.code
+        except Exception as e:
+            crash = "%s: %s" % (type(e).__name__, e)
+    if isinstance(code, str):
+        err.write(code + "\n")
+        code = 1
+    return (0 if code is None else code), out.getvalue(), err.getvalue(), crash
+
+
+def snapshot(path):
+    """What a path holds: its bytes, a folder's names, or nothing. A None path holds nothing a case can read."""
+    if path is None:
+        return ("no path",)
+    p = pathlib.Path(path)
+    if p.is_dir():
+        return ("folder", sorted(os.listdir(p)))
+    if p.is_file():
+        return ("file", p.read_bytes())
+    return ("absent",)
+
+
+def can_write_into(folder):
+    """True when this account can create a file in `folder`. The unwritable-parent row needs a folder it cannot write."""
+    probe = pathlib.Path(folder) / "probe"
+    try:
+        probe.write_text("x", encoding="utf-8")
+    except OSError:
+        return False
+    probe.unlink()
+    return True
 
 
 def fixture_env():
@@ -227,6 +275,7 @@ class Fixture(unittest.TestCase):
         self.repo = make_repo(self.tmp.name, steps=self.STEPS)
         self.data = self.repo / "roadmap" / "data"
         self.out = pathlib.Path(self.tmp.name) / "page.html"
+        self.status = pathlib.Path(self.tmp.name) / "status.json"
         self.live = pathlib.Path(self.tmp.name) / "live.json"
         # The one home of the GitHub read's environment and seam: no case reads a caller's token or the network.
         # A case that needs a read sets a token and serves pages through serve_pulls (UpkeepFixture).
@@ -238,6 +287,17 @@ class Fixture(unittest.TestCase):
         seam = mock.patch.object(build, "rest_get", create=True, return_value=([], headers_of()))
         self.rest_get = seam.start()
         self.addCleanup(seam.stop)
+        # The step-lease read is a network read of origin (build.read_step_leases, slice 5a): no case reaches a remote. The default
+        # is no lease; a case sets self.step_leases.return_value, or calls self.drop_lease_seam() to read real leases (StepLeaseLiveness).
+        self.lease_seam = mock.patch.object(build, "read_step_leases", create=True, return_value=({}, None))
+        self.step_leases = self.lease_seam.start()
+        self.addCleanup(self.drop_lease_seam)
+
+    def drop_lease_seam(self):
+        """Stop the step-lease seam, once: a case that reads real leases calls this, and the cleanup calls it again."""
+        if self.lease_seam is not None:
+            self.lease_seam.stop()
+            self.lease_seam = None
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -261,6 +321,16 @@ class Fixture(unittest.TestCase):
         self.code = code
         self.assertIn(code, expect, out)
         return self.out.read_text(encoding="utf-8"), out
+
+    def status_from_main(self, *extra):
+        """(text, output) of a build from main that writes --status-json to self.status, with no --out. The build must take
+        the flag and write the file; both are checked before any content is read."""
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--status-json", str(self.status), *extra)
+        self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+        self.assertIn(code, (0, None), out)
+        self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+        return self.status.read_text(encoding="utf-8"), out
 
     def write_live(self, value):
         self.live.write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
@@ -1774,6 +1844,164 @@ class StaleInProgress(UpkeepFixture):
         self.commit_step("c2", status="doing", order=2)  # control: listed
         self.publish(sessions=[session_row("session_test01", "SESSION_STATUS_RUNNING", "cs-repo:Owner/Fixture", "cs-step:c1")])
         self.assertEqual(self.stale(self.out_with_live(expect=(1,))), (1, "c2 (set to todo)"))
+
+
+class StepLeaseLiveness(UpkeepFixture):
+    """A live `step-<slug>` lease marks its step live in live_work (slice 5a of the step-lease readers plan). Only `liveSteps` and
+    `sessionSteps` take the slug: `liveRows` (keyed by a tagged session's id) is left alone, because a local lane's bare-uuid holder never
+    equals a live-file `session_` id. A failed read (`build.read_step_leases` gives (None, why)) adds nothing and says why in `leaseWhy`.
+    The tag read stays beside it. Most cases stub the read (self.step_leases); the real-lease case reads leases on a bare origin."""
+
+    LOCAL_UUID = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"
+    LOCAL_ID = "local_" + LOCAL_UUID  # the host's name for a local session: the id a send names (the record's `local:` line)
+    CLOUD_ID = "session_0123456789abcdef"  # a cloud lane's holder: the id a send names
+    WHY = "unknown (the step leases could not be read: the remote did not answer)"
+
+    def doing(self, *ids):
+        """Commit each id as a doing step, in the order given."""
+        for n, sid in enumerate(ids, start=1):
+            self.commit_step(sid, status="doing", order=n)
+
+    def tagged_c3(self):
+        """The live file with one tagged live session on c3: the tag read still holds c3 and nothing else."""
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c3")])
+
+    def built(self):
+        """(live block, no-live-lane row) of a build from main that reads the --live file."""
+        page, out = self.build_from_main("--live", str(self.live), expect=(0, 1, None))
+        return build_info(page)["live"], self.row(out, StaleInProgress.ROW)
+
+    def test_a_live_step_lease_alone_holds_its_step_in_live_work_and_off_the_no_live_lane_row(self):
+        # c1 has only a lease, c2 has nothing (listed, so an empty row cannot pass), c3 has only a tagged live session.
+        self.doing("c1", "c2", "c3")
+        self.tagged_c3()
+        self.step_leases.return_value = ({"c1": self.LOCAL_ID}, None)
+        live, (count, detail) = self.built()
+        self.assertEqual(live["liveRows"], {"session_test01": ["c3"]},
+                         "scope: liveRows holds only the tagged session's row, the lease adds none")
+        self.assertIn("c3", live["liveSteps"], "control: the tagged session's step is not in liveSteps")
+        self.assertIn("c1", live["liveSteps"], "the live lease on c1 did not add c1 to liveSteps")
+        self.assertIn("c1", live["sessionSteps"], "the live lease on c1 did not add c1 to sessionSteps")
+        self.assertEqual((count, self.listed_ids(detail)), (1, ["c2"]),
+                         "the no-live-lane row lists %r, not only c2 (c1 has a live lease, c3 a tagged session)" % (self.listed_ids(detail),))
+
+    def test_a_failed_lease_read_adds_no_liveness_reads_as_today_and_names_its_reason(self):
+        self.doing("c1", "c2", "c3")
+        self.tagged_c3()
+        self.step_leases.return_value = ({}, None)  # control: a read that found no lease
+        today, today_row = self.built()
+        self.assertIsNone(today.get("leaseWhy"), "control: a read that found no lease names a reason")
+        self.step_leases.return_value = (None, self.WHY)
+        live, (count, detail) = self.built()
+        self.assertEqual(live.get("leaseWhy"), self.WHY, "a failed lease read left no reason in leaseWhy")
+        for key in ("liveSteps", "sessionSteps", "liveRows", "staleWhy"):
+            self.assertEqual(live[key], today[key], "a failed lease read changed %s from what no lease gives" % key)
+        self.assertEqual((count, self.listed_ids(detail)), (2, ["c1", "c2"]),
+                         "a failed lease read changed the no-live-lane row: it lists %r, not c1 and c2" % (self.listed_ids(detail),))
+
+    def use_real_leases(self):
+        """Read leases on a bare origin that this fixture's clone pushes them to: its path ends owner/fixture.git, so the slug still reads
+        owner/fixture. -> the lease module."""
+        import lease
+        self.drop_lease_seam()
+        for key in ("CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID"):
+            os.environ.pop(key, None)  # the caller's lease variables: the env patch in setUp restores them
+        bare = pathlib.Path(self.tmp.name) / "owner" / "fixture.git"
+        bare.parent.mkdir()
+        subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True, capture_output=True)
+        git(self.repo, "remote", "set-url", "origin", bare.as_uri())
+        return lease
+
+    def take(self, lease, slug, holder, local=None, pid=None):
+        """Take `step-<slug>` as `holder`; the record gets a `local:` line only when `local` is given. A fixture: the real take writes the record."""
+        os.environ.pop("CLAUDE_CODE_HOST_SESSION_ID", None)
+        if local:
+            os.environ["CLAUDE_CODE_HOST_SESSION_ID"] = local
+        got = lease.take(str(self.repo), "origin", shared_names.step_lease_name(slug), holder, pid=pid)
+        self.assertEqual(got.status, "taken", "fixture: the take of step-%s read %r" % (slug, got.status))
+
+    def test_real_lease_records_mark_a_step_live_only_while_the_lease_holds(self):
+        lease = self.use_real_leases()
+        self.doing("c1", "c2", "c3", "c4", "c5", "c6")
+        self.publish(sessions=[])
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        self.take(lease, "c1", self.LOCAL_UUID, local=self.LOCAL_ID)  # control: given back below, so it is released
+        self.assertEqual(lease.give(str(self.repo), "origin", "step-c1", self.LOCAL_UUID), "given", "fixture: c1 not given back")
+        self.take(lease, "c2", "act-holder", pid=gone.pid)  # control: an act lease whose pid is dead
+        self.take(lease, "c3", self.LOCAL_UUID, local=self.LOCAL_ID)  # the measured local shape: a bare uuid holder and a `local:` line
+        self.take(lease, "c4", self.CLOUD_ID)  # a cloud lane: the holder is the id a send names
+        self.take(lease, "c5", self.LOCAL_UUID)  # a bare uuid and no `local:` line: live, but no send id
+        self.assertEqual(sorted(lease.tips(str(self.repo), "origin", "step-")), ["step-c3", "step-c4", "step-c5"],
+                         "scope: the live leases on the fixture origin are not c3, c4 and c5")
+        live, (count, detail) = self.built()
+        self.assertIsNone(live.get("leaseWhy"), "the read of the fixture origin's leases failed: %r" % (live.get("leaseWhy"),))
+        self.assertEqual(live["liveSteps"], ["c3", "c4", "c5"], "liveSteps is not the steps with a live lease")
+        self.assertEqual((count, self.listed_ids(detail)), (3, ["c1", "c2", "c6"]),
+                         "the no-live-lane row lists %r, not the released, dead-pid and lease-less steps c1, c2 and c6" % (self.listed_ids(detail),))
+        leases, why = build.read_step_leases(self.repo)
+        self.assertIsNone(why, "the read of the fixture origin's leases gave a reason: %r" % (why,))
+        self.assertEqual(leases, {"c3": self.LOCAL_ID, "c4": self.CLOUD_ID, "c5": ""},
+                         "read_step_leases is not {slug: send id} (the `local:` line, else a session_ holder, else empty)")
+
+
+    def one_live_lease(self):
+        """A doing step c1 under a live standing lease on the fixture's bare origin, c2 doing with none. -> the lease module."""
+        lease = self.use_real_leases()
+        self.doing("c1", "c2")
+        self.publish(sessions=[])
+        self.take(lease, "c1", self.LOCAL_UUID, local=self.LOCAL_ID)
+        return lease
+
+    def test_a_checkout_whose_origin_names_another_repo_reads_no_lease_and_says_which(self):
+        self.one_live_lease()
+        self.assertEqual(build.read_step_leases(self.repo, "owner/fixture"), ({"c1": self.LOCAL_ID}, None),
+                         "control: the origin is the named repo and its live lease was not read")
+        leases, why = build.read_step_leases(self.repo, "other/repo")
+        self.assertIsNone(leases, "an origin that is another repo still gave leases: %r" % (leases,))
+        self.assertEqual(why, "unknown (the step leases could not be read: origin is owner/fixture, not other/repo)")
+
+    def test_a_slug_that_differs_from_the_origin_only_by_letter_case_still_reads_the_leases(self):
+        self.one_live_lease()
+        self.assertEqual(build.read_step_leases(self.repo, "Owner/Fixture"), ({"c1": self.LOCAL_ID}, None),
+                         "GitHub names ignore case, but a slug in other case read as another repo")
+
+    def test_a_lease_read_that_raises_reads_unknown_and_the_page_keeps_todays_output(self):
+        lease = self.one_live_lease()
+        today, today_row = self.built()
+        self.assertIn("c1", today["liveSteps"], "control: a working read did not mark c1 live")
+        for error in (lease.Unknown("the remote did not answer"), OSError("git did not start")):
+            with self.subTest(error=type(error).__name__), mock.patch.object(lease, "tips", side_effect=error):
+                self.assertEqual(build.read_step_leases(self.repo, "owner/fixture"),
+                                 (None, "unknown (the step leases could not be read: %s)" % error),
+                                 "a lease.tips that raised did not read as (None, why)")
+                live, (count, detail) = self.built()
+                self.assertEqual(live.get("leaseWhy"), "unknown (the step leases could not be read: %s)" % error)
+                self.assertEqual(live["liveSteps"], [], "a failed lease read left c1 live")
+                self.assertEqual((count, self.listed_ids(detail)), (2, ["c1", "c2"]), "a failed read changed the no-live-lane row")
+
+    def test_a_live_file_with_no_sessions_list_or_an_unknown_read_adds_no_lease_slug(self):
+        steps = {"c1": dict(STEP, status="doing")}
+        leases = ({"c1": self.LOCAL_ID}, None)
+        self.publish(sessions=[])
+        control = build.live_work(str(self.live), steps, self.SLUG, leases)
+        self.assertEqual((control["liveSteps"], control["sessionSteps"]), (["c1"], ["c1"]),
+                         "control: a read live file with a sessions list did not take the lease slug")
+        for name, kwargs in (("no sessions list", {"sessions": None}), ("a readAt that is not a time", {"sessions": [], "read_at": "yesterday"})):
+            with self.subTest(live_file=name):
+                self.publish(**kwargs)
+                work = build.live_work(str(self.live), steps, self.SLUG, leases)
+                self.assertEqual((work["liveSteps"], work["sessionSteps"]), ([], []), "a lease slug entered liveness from %s" % name)
+
+    def test_a_live_file_with_no_sessions_list_never_asks_for_the_leases(self):
+        self.doing("c1")
+        self.publish(sessions=[])
+        self.built()
+        self.assertEqual(self.step_leases.call_count, 1, "control: a live file with a sessions list did not ask for the leases")
+        self.step_leases.reset_mock()
+        self.publish(sessions=None)
+        self.built()
+        self.assertEqual(self.step_leases.call_count, 0, "a live file with no sessions list still ran the lease read")
 
 
 class StalledStep(UpkeepFixture):
@@ -5093,6 +5321,150 @@ def baked(text, key):
     return json.JSONDecoder().raw_decode(text, at)[0]
 
 
+class SpotCheckRow(UpkeepFixture):
+    """The upkeep row `test spot check`: the weekly spot check of the added tests (lint/spot_check_pack.py). Its last-run file
+    is roadmap/data/meta/test-spot-check.json on the record branch: {"commit": the commit judged, "since": the commit the run
+    started from, "time": ISO UTC when the run judged it, "packCount": the packs the run wrote, "notChecked": the packs that
+    held no plant, "packs": [{"pack": id, "score": text, "trusted": bool}, ...]}.
+    Over 7 days old with every pack present and trusted: due, with the pack command for the commit judged. A pack untrusted,
+    or fewer packs than the run wrote: due, with the pack command from "since". A missing file: due, from the seed commit.
+    A cut-off file, or one that parses but lacks a field: unknown. Each row that reads a whole file ends with the pack tally,
+    "N packs, N checked, N not checked". The row shows only in a checkout that holds the plants file
+    (lint/spot_check_labelled.json). The clock is fake (P5)."""
+
+    ROW = "test spot check"
+    PLANTS = "lint/spot_check_labelled.json"
+    NOW = "2026-12-12T14:50:00Z"
+    OLD = "2026-12-04T14:50:00Z"  # 8 days before NOW: due
+    FRESH = "2026-12-06T14:50:00Z"  # 6 days before NOW: not due
+    COMMIT = "5bbe377cc4"
+    SINCE = "7f3a9c1e20"  # the commit the run started from
+
+    def setUp(self):
+        super().setUp()
+        clock = mock.patch.object(build, "datetime", fixed_clock(self.NOW))
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def plants_file(self):
+        """Commit the plants file on main. The row shows only in a checkout that holds it."""
+        self.on_main()
+        (self.repo / "lint").mkdir()
+        (self.repo / self.PLANTS).write_text("[]\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "plants")
+
+    def meta_file(self, stem, text):
+        """Commit `text` as roadmap/data/meta/<stem>.json on the record branch, raw, so a case can write bad JSON."""
+        git(self.repo, "checkout", "-q", "roadmap")
+        (self.data / "meta" / (stem + ".json")).write_text(text, encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "meta " + stem)
+
+    def last_run(self, text):
+        """Commit `text` as the last-run file on the record branch, raw, so a case can write bad JSON."""
+        self.meta_file("test-spot-check", text)
+
+    def last_run_json(self, when, packs=(("p1", "found 2 of 2", True),), count=1, not_checked=0):
+        packs_list = [{"pack": p, "score": s, "trusted": t} for p, s, t in packs]
+        fields = dict(zip(spot_check_pack.LAST_RUN_FIELDS,
+                          (when, packs_list, self.COMMIT, self.SINCE, count, not_checked)))
+        return json.dumps(fields)
+
+    def test_last_run_eight_days_old_with_trusted_packs_is_due_with_the_pack_command(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.OLD))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)  # scope: the row is in the output before its text is read (P7)
+        self.assertEqual(count, 1, out)
+        self.assertIn("due", detail, "an eight-day-old last-run file is not due:\n" + out)
+        self.assertIn("lint/spot_check_pack.py --since %s" % self.COMMIT, detail,
+                      "the due row names no pack command:\n" + out)
+
+    def test_last_run_six_days_old_is_not_due(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.FRESH))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 0, out)
+        self.assertEqual(detail, "1 packs, 1 checked, 0 not checked", "the green row does not end with the pack tally:\n" + out)
+
+    def test_untrusted_pack_is_due_even_when_the_last_run_is_old(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.OLD, packs=(("p1", "found 1 of 2", False),)))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("due (not trusted: p1; 1 packs, 1 checked, 0 not checked): "),
+                        "an untrusted pack row is not due with its tally:\n" + out)
+        self.assertIn("--since %s " % self.SINCE, detail, "an untrusted pack does not print the command from since:\n" + out)
+
+    def test_pack_missing_from_the_last_run_is_due(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.OLD, packs=(("p1", "found 2 of 2", True),), count=2))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("due (the run wrote 2 packs, the last-run file holds 1): "),
+                        "a pack the run wrote is missing, and the row is not due:\n" + out)
+        self.assertIn("--since %s " % self.SINCE, detail, "fewer packs than the run wrote do not print the command from since:\n" + out)
+        self.assertNotIn(self.COMMIT, detail, "fewer packs than the run wrote print the commit judged:\n" + out)
+
+    def test_missing_last_run_is_due(self):
+        self.plants_file()
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("due (no last run"), "a missing last-run file is not due:\n" + out)
+        self.assertIn("--since 816aaff2d7 ", detail, "a missing last-run file does not print the command from the seed:\n" + out)
+
+    def test_malformed_last_run_does_not_stop_the_build_and_reads_unknown(self):
+        self.plants_file()
+        self.last_run('{"commit": "%s", "time": ' % self.COMMIT)  # cut off, as a half-written file is
+        self.on_main()
+        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
+        self.assertIsNone(crash, "the build crashed on a malformed last-run file: %s" % crash)
+        self.assertEqual(code, 0, out + err)
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("unknown"), "a cut-off last-run file is not unknown:\n" + out)
+        self.assertIn("cut off", detail, "a cut-off last-run file reads unknown with no cause:\n" + out)
+        self.assertIn("--since 816aaff2d7 ", detail, "a cut-off last-run file does not print the command from the seed:\n" + out)
+
+    def test_a_cut_off_meta_file_other_than_the_last_run_stops_the_build(self):
+        self.meta_file("phases", '{"phases": [')  # cut off, as a half-written file is; the last-run file above still builds
+        self.on_main()
+        self.out.write_text(PAGE_SENTINEL, encoding="utf-8")
+        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
+        self.assertTrue(crash is not None or code != 0, "the build finished on a cut-off phases.json:\n" + out + err)
+        self.assertEqual(self.out.read_text(encoding="utf-8"), PAGE_SENTINEL, "the build wrote a page past a cut-off phases.json")
+
+    def test_last_run_that_parses_but_lacks_a_field_reads_unknown(self):
+        self.plants_file()
+        text = json.loads(self.last_run_json(self.OLD))
+        del text["time"]  # parses, and holds every other field
+        self.last_run(json.dumps(text))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("unknown"), "a last-run file without its time does not read unknown:\n" + out)
+
+    def test_the_due_row_prints_the_whole_command_from_origin_main(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.OLD))
+        _, out = self.build_from_main()
+        _, detail = self.row(out, self.ROW)
+        self.assertIn('git fetch origin main && python3 lint/spot_check_pack.py --since %s --head origin/main --out "$(mktemp -d)/packs"'
+                      % self.COMMIT, detail,
+                      "the due row does not print the whole command from origin/main:\n" + out)
+
+    def test_no_plants_file_means_no_row(self):
+        """Control: a checkout without the plants file shows no spot-check row, even with a stale last-run file."""
+        self.last_run(self.last_run_json(self.OLD))
+        _, out = self.build_from_main()
+        self.assertNotIn(self.ROW, out, "a checkout with no plants file shows the row:\n" + out)
+
+
 class BlockOnly(Fixture):
     """--block writes only the roadmap data block, for the page writer to splice in
     (one-page notes, "Build constraints": the build never publishes and never writes ROADMAP_DB)."""
@@ -5134,6 +5506,8 @@ class BlockOnly(Fixture):
         got, want = baked(block, "window.ROADMAP_BUILD = "), build_info(page)
         got.pop("builtAt"), want.pop("builtAt")  # the build time differs between the two builds
         self.assertEqual(got, want)
+        status, _ = self.status_from_main()
+        self.assertEqual(json.loads(status), data, "--status-json wrote other data than render_block embeds")
 
     def test_no_record_branch_bakes_null_data_and_says_why(self):
         self.on_main()
@@ -5147,12 +5521,35 @@ class BlockOnly(Fixture):
         steps = next(p for p in baked(block, "window.ROADMAP_BUILD = ")["panels"] if p["name"] == "Steps")
         self.assertTrue(steps["read"].startswith("unknown"), steps)
         self.assertIn("no-such-branch", steps["read"])
+        # --status-json on the same missing record branch writes nothing: it never replaces a good status file with null.
+        self.on_main()
+        absent = pathlib.Path(self.tmp.name) / "absent-status.json"
+        self.status.write_text(KEPT_STATUS, encoding="utf-8")
+        ref = subprocess.run(["git", "-C", str(self.repo), "rev-parse", "--verify", "--quiet", "no-such-branch"],
+                             capture_output=True)
+        self.assertNotEqual(ref.returncode, 0, "the fixture has a no-such-branch ref, so the record branch is not missing")
+        for label, path in (("a status file that is there", self.status), ("no status file", absent)):
+            with self.subTest(status=label):
+                before = snapshot(path)
+                code, out, err, crash = run_status_build("--repo", str(self.repo), "--record-branch", "no-such-branch",
+                                                         "--status-json", str(path))
+                self.assertIn("steps unknown", out + err, "the build did not reach the no-record-branch report:\n" + out + err)
+                self.assertIsNone(crash, "the build crashed: %s" % crash)
+                self.assertEqual(snapshot(path), before, "--status-json changed %s on a missing record branch" % label)
+                self.assertEqual(code, 1, "--status-json exited %s on a missing record branch, not 1:\n%s" % (code, out + err))
+                self.assertIn("no-such-branch", err, "the reason for the missing record branch is not on stderr:\n" + err)
 
     def test_on_the_record_branch_it_still_writes_only_the_out_file(self):
         code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out))
         self.assertIn(code, (0, None), out)
         self.assertTrue(self.out.exists())
         self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the page was written too")
+        with self.subTest(flag="--status-json"):
+            code, out = run_build("--repo", str(self.repo), "--status-json", str(self.status))
+            self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+            self.assertIn(code, (0, None), out)
+            self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+            self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "--status-json wrote the page too")
 
     def test_markup_in_the_data_cannot_end_the_block_early(self):
         # A closing script tag, comment openers, a lone quote and a second line, all in one note.
@@ -5163,6 +5560,102 @@ class BlockOnly(Fixture):
         self.assertEqual(block.count("</script>"), 1)
         self.assertEqual(block.count("<!--"), 2, "a comment opener from the data reached the block")
         self.assertEqual(baked(block, "window.ROADMAP_DATA = ")["steps"]["c1"]["note"], note)
+
+
+def unsorted_keys(text):
+    """The key lists, in file order, of each JSON object in `text` whose keys are not sorted. Canonical JSON sorts them."""
+    bad = []
+
+    def pairs_hook(pairs):
+        keys = [k for k, _ in pairs]
+        if keys != sorted(keys):
+            bad.append(keys)
+        return dict(pairs)
+
+    json.loads(text, object_pairs_hook=pairs_hook)
+    return bad
+
+
+class StatusJson(Fixture):
+    """--status-json PATH writes the data render_block embeds (window.ROADMAP_DATA) to PATH, as canonical JSON. The data and
+    the page rule are pinned in BlockOnly; these cases pin determinism, the bad PATHs that refuse before anything is written,
+    and the flag with --block."""
+
+    def test_two_runs_on_one_store_write_identical_bytes_in_sorted_key_order(self):
+        # Two clocks hours apart: a build time in the file would make the two runs write different bytes.
+        with mock.patch.object(build, "datetime", fixed_clock("2026-12-11T10:00:00Z")):
+            first_text, _ = self.status_from_main()
+        first = self.status.read_bytes()
+        self.status.unlink()
+        with mock.patch.object(build, "datetime", fixed_clock("2026-12-11T16:30:00Z")):
+            self.status_from_main()
+        self.assertEqual(self.status.read_bytes(), first, "two runs on one store wrote different bytes")
+        self.assertIn("c1", json.loads(first_text)["steps"], "the status file holds no steps, so the order check would pass")
+        self.assertEqual(unsorted_keys(first_text), [], "the status file does not sort its keys at every level")
+
+    def test_bad_status_path_refuses_before_anything_is_written(self):
+        # Five PATHs: a missing folder (the green control), a folder, a parent that is a regular file, an unwritable parent,
+        # and the empty PATH. Each runs from main with --out, so a page written before the PATH is judged shows as a change.
+        self.on_main()
+        base = pathlib.Path(self.tmp.name)
+        folder = base / "a-folder"
+        folder.mkdir()
+        parent_file = base / "a-file"
+        parent_file.write_text("in the way\n", encoding="utf-8")
+        locked = base / "locked"
+        locked.mkdir()
+        self.assertTrue(folder.is_dir(), "the fixture folder is not a folder")
+        self.assertTrue(parent_file.is_file(), "the fixture parent is not a regular file")
+        rows = [
+            ("missing folder", base / "no-such-folder" / "status.json", base / "no-such-folder", "no-such-folder", False),
+            ("PATH is a folder", folder, folder, "a-folder", False),
+            ("parent is a regular file", parent_file / "status.json", parent_file, "a-file", True),
+            ("unwritable parent", locked / "status.json", locked, "locked", False),
+            ("empty PATH", "", None, "the PATH is empty", False),
+        ]
+        locked.chmod(0o500)
+        try:
+            for label, arg, target, must_name, parent_is_file in rows:
+                with self.subTest(row=label):
+                    if label == "unwritable parent" and can_write_into(locked):
+                        self.skipTest("this account writes into a read-only folder, so the unwritable row cannot be made here")
+                    self.assert_refused(label, str(arg), target, must_name, parent_is_file)
+        finally:
+            locked.chmod(0o700)
+
+    def assert_refused(self, label, arg, target, must_name, parent_is_file):
+        """A bad --status-json PATH from main, with --out. In order: the page and the target are as they were, the build
+        did not crash, it exits non-zero, its message names `must_name`, and it prints no traceback or usage text. A parent
+        that is a file must say so, not say the folder does not exist (F5)."""
+        self.out.write_text(PAGE_SENTINEL, encoding="utf-8")
+        before = snapshot(target)
+        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out), "--status-json", arg)
+        self.assertNotIn("unrecognized arguments", out + err, "the build does not take --status-json:\n" + out + err)
+        self.assertEqual(self.out.read_text(encoding="utf-8"), PAGE_SENTINEL,
+                         "%s: the page was written before the PATH was refused" % label)
+        self.assertEqual(snapshot(target), before, "%s: the build changed the PATH it refused" % label)
+        self.assertIsNone(crash, "%s: the build crashed instead of refusing: %s" % (label, crash))
+        self.assertNotIn(code, (0, None), "%s: the build exited 0 for a PATH it cannot use:\n%s" % (label, out + err))
+        self.assertIn(must_name, err, "%s: the message does not name %s:\n%s" % (label, must_name, err))
+        self.assertNotIn("Traceback", out + err, "%s: the build printed a traceback" % label)
+        self.assertNotIn("usage:", err, "%s: the message is argparse's usage text, not the build's own" % label)
+        if parent_is_file:
+            self.assertNotIn("does not exist", err, "%s: the message says the folder does not exist, but the parent is a file" % label)
+            self.assertRegex(err, FILE_PARENT_WORDS, "%s: the message does not say the parent is a file:\n%s" % (label, err))
+        self.assertEqual(git(self.repo, "status", "--porcelain").strip(), "", "%s: the build wrote into the checkout" % label)
+
+    def test_block_and_status_json_together_each_give_their_output(self):
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out), "--status-json", str(self.status))
+        self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+        self.assertIn(code, (0, None), out)
+        self.assertTrue(self.out.exists(), "--block wrote no file:\n" + out)
+        self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+        block = self.out.read_text(encoding="utf-8")
+        data = baked(block, "window.ROADMAP_DATA = ")
+        self.assertEqual(data["steps"]["c1"], STEP, "the block holds no step, so the equality below would pass on two empties")
+        self.assertEqual(json.loads(self.status.read_text(encoding="utf-8")), data, "the two outputs carry different data")
+        self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the build wrote the page")
 
 
 class ForkRecord(Fixture):
@@ -6277,6 +6770,20 @@ class IdleLanes(UpkeepFixture):
         rows = build.live_work(str(self.live), steps, self.SLUG)["pageItems"]
         self.assertEqual([row.get("owner") for row in rows], ["session_a"],
                          "live_work dropped the owner of an items row, so the lane that asked cannot be seen")
+
+    def test_live_items_keep_the_home_step_of_a_page_item(self):
+        # A waiting-page item names its receiver in `home`, the roadmap step its answer feeds. The receiver is a step, not
+        # a session, so an item carries no `owner`. The live file's copy must keep `home`, or the step that receives the
+        # answer cannot be seen. The copy is the items row in live_work.
+        self.land({"c1": {"status": "done", "order": 1}})
+        self.publish(sessions=[self.lane("session_a", "c1")],
+                     items=[{"n": 1, "status": "open", "home": "step c1"}])
+        source, why = build.record_source(self.repo, "roadmap")
+        self.assertIsNotNone(source, why)
+        steps = build.load(source)["steps"]
+        rows = build.live_work(str(self.live), steps, self.SLUG)["pageItems"]
+        self.assertEqual([row.get("home") for row in rows], ["step c1"],
+                         "live_work dropped the home step of an items row, so the step that receives the answer cannot be seen")
 
     def test_an_open_page_item_owned_by_a_lane_session_holds_that_lane(self):
         # The item names no lane, so the lane is still waiting on its own question. session_b is the control.

@@ -1,4 +1,4 @@
-Grant: <owner words that asked for the standing build>, <time>
+Grant: "<exact words>" (owner, <time>) covers <act>
 Coordinator brief: {{repo}}. Standing build: {{build}}.
 
 The owner starts this session with a request for a standing build. The session picks coordinator from that
@@ -14,6 +14,8 @@ Run the build of {{repo}}. Start triage and the batch runner together, as a trio
 lane in roadmap order, with its brief, effort `high`, `model` set to the lane row of decision
 `agent-model-cap`, and the tags `cs-repo`, `cs-build:lane`, `cs-step` and `cs-topic`. Keep lane state, write each lane
 brief and talk with the owner.
+
+It keeps only lane state, the briefs and the talk with the owner, and hands the rest to agents: one agent per read over a few files; one agent per log or page scan; one agent per check, and per audit. Each agent's brief form: a record-writer agent for a record write; a plain read-only Explore agent (no marker) for a read or scan; an Explore agent with `Audit:` as the first line only for an audit or a judgment of meaning. Before the first spawn but a record-writer's or an Explore's, run `~/.claude/bin/item-search --prior-work <words>` and write the `Prior work:` line from its result.
 
 Limits:
 - It merges its own pull request under the standing merge grant (decision `standing-merge-grant`; ruling `own-tiny-fixes-b`).

@@ -1,7 +1,7 @@
 """Bake a repo's roadmap into one read-only page that opens straight from disk.
 
     python3 ~/.claude/skills/roadmap/build.py --repo <checkout> [--record-branch NAME] [--out FILE] [--block]
-        [--sessions-source NAME]
+        [--status-json FILE] [--sessions-source NAME]
 
 --sessions-source NAME (default live-file) names where the stale-draft row reads the live sessions. live-file is the
 live file's own sessions list. A name in SESSION_SOURCES replaces it for the lane check (live_lane_holds): its reader
@@ -22,6 +22,10 @@ With --block this script writes only the marked data block (window.ROADMAP_DATA 
 never ROADMAP_DB) to --out. The one page of a repo is the waiting page: its writer splices that block into
 the live page and alone publishes (skills/waiting-page/splice.py). This script publishes nothing.
 
+With --status-json FILE this script also writes the same data ROADMAP_DATA holds, as canonical JSON (sorted keys, a
+trailing newline, no build time), to FILE. Without --out or --block it writes only that file, and needs no --out.
+The folder of FILE must exist: a missing folder stops the build before anything is written.
+
 The viewer in page/index.html reads its data through the artifact database (window.claude.use('db')).
 This script puts a small read-only stand-in for that database (window.ROADMAP_DB), holding every JSON
 file, in front of the page's own script, so the same viewer runs from disk and as the published
@@ -32,6 +36,9 @@ and branches, which the publisher reads with its own tools just before the build
 reach either itself, so it only checks the file's shape and bakes it in. A step has landed by a `Step:` trailer on
 main (landed_marks) or by a row in the file's optional `landedPulls` list (pull_landed_marks): the closed pull requests
 of the last 14 days with their head ref, head sha and merged flag, which the publisher fills from GitHub.
+With a live file, the build also reads the repo's live `step-<slug>` leases from origin (read_step_leases): each marks its step
+live beside the session tags. Cost: one `git remote get-url` for the origin check, plus the processes `lease.tips` starts (one `ls-remote`, plus one `fetch` and one `log` for a
+record new to the process, inside its READ_BUDGET_S; five on a git without `--porcelain`, unmeasured), once per build run.
 
 After it runs, this script prints an upkeep list for the triage thread (step c55): open-step notes over
 NOTE_WORDS words; in phases that hold a doing or active step (a live phase), todo, ready, doing and
@@ -150,7 +157,7 @@ The upkeep row "open debts" (debts_summary) counts the debt files of the checkou
 `lint/check_record_slugs.py --next-debt` names (open_debts and next_debt). It never changes the exit code. Cost: one folder
 listing and one file read per debt, inside the build; no process start, no file written.
 
-The last upkeep row, "done without check", names each done step that closed without showing its Done check green on
+The upkeep row "done without check" names each done step that closed without showing its Done check green on
 main (step done-needs-check). Only a done step whose updatedAt is on or after DONE_CHECK_SINCE (an ISO UTC time) is read.
 Its note, why and ask are searched for the whole phrase `Done check` (any case; `Done checks` does not count). With no
 such phrase the entry is `<step id>`. With the phrase, one of the three texts must hold exactly `Done check green on
@@ -159,6 +166,17 @@ main:` (any case, single spaces), then optional spaces, then a ref that DONE_REF
 With none the entry is `<step id> (not shown green on main)`. A missing or
 unparsable updatedAt gives `<step id> (updatedAt unreadable)`. The row reads the step files only, so it needs no live
 file. It adds no process, file, timer or log: it reads the notes already loaded.
+
+The last upkeep row, "test spot check" (spot_check_summary, decision test-spot-check), shows only in a checkout that holds
+lint/spot_check_labelled.json. It reads roadmap/data/meta/test-spot-check.json (the last-run file), which triage copies there
+from the file lint/spot_check_pack.py writes in score mode. It reads `due`, and prints the whole pack command (it starts with
+`git fetch origin main &&`, then the start commit and `--head origin/main`), when the last run is over 7 days old (the command
+starts at the commit judged), when a pack of it was not trusted or the file holds fewer packs than the run wrote (the command
+starts at the commit the run started from, "since"), and when there is no file (the command starts at the seed commit
+SPOT_CHECK_SEED). A file that parses and lacks a field reads `unknown`; so does a cut-off one, which prints the command from
+the seed commit. Each row that read a whole file ends with the pack tally ("35 packs, 34 checked, 1 not checked"; a pack with
+no plant is not checked). A cut-off meta file is skipped with a line on stderr and never stops the build.
+It adds no process, file, timer or log: the last-run file is read with the other meta files.
 
 Before it builds, it refuses a record branch with git conflict markers (step c72) in any file under
 SCANNED, and writes no page.
@@ -280,7 +298,6 @@ DONE_CHECK_SINCE = "2026-11-10T06:00:00Z"
 DONE_CHECK = re.compile(r"(?<![\w-])done check(?![\w-])", re.I)
 # The whole phrase a close writes to show its Done check green; DONE_REF_RE then reads the ref after it.
 GREEN_PHRASE = re.compile(r"(?<![\w-])done check green on main: *", re.I)
-DATA = "roadmap/data"
 # roadmap.html is left out: this script rewrites it, so a conflict there is resolved by building.
 SCANNED = ("roadmap", "briefs", "plans", "handoffs")
 OUTPUT = "roadmap/roadmap.html"
@@ -318,6 +335,7 @@ try:
     from report_guard import DONE_REF_RE  # noqa: E402  the one home of a source ref in a Done line (lint/report_guard.py)
     import ruled_store  # noqa: E402  the one home of the ruling store reader (lint/ruled_store.py)
     import check_record_slugs  # noqa: E402  the one home of Seen dates, expired notes and open debts (lint/check_record_slugs.py)
+    import spot_check_pack  # noqa: E402  the one home of the pack tally line the spot-check row prints (lint/spot_check_pack.py)
 finally:
     sys.path.remove(str(LINT))
 
@@ -355,7 +373,7 @@ class Tree:
         return sorted(set(filter(None, out.split("\0"))))
 
     def jsons(self, folder):
-        return sorted(p.relative_to(self.repo).as_posix() for p in (self.repo / DATA / folder).glob("*.json"))
+        return ruled_store.data_files(self.repo, folder)
 
     def read(self, names):
         found = {}
@@ -380,8 +398,10 @@ class Ref:
         return sorted(set(filter(None, out.split("\0"))))
 
     def jsons(self, folder):
-        prefix = "%s/%s/" % (DATA, folder)
-        return [n for n in self.names(prefix) if n.endswith(".json") and "/" not in n[len(prefix):]]
+        names = ruled_store.data_names(self.repo, self.ref, folder)
+        if names is None:
+            raise SystemExit("git ls-tree failed on %s" % self.ref)
+        return names
 
     def read(self, names):
         """Every blob in one git cat-file process."""
@@ -441,7 +461,7 @@ def record_source(repo, branch, fetch=False):
     warning on stderr; with no local record the build exits non-zero. A read-only caller never starts network.
     """
     here = git(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
-    if here is not None and here.strip() == branch and (repo / DATA).is_dir():
+    if here is not None and here.strip() == branch and ruled_store.has_data_dir(repo):
         return Tree(repo), None
     local = next((ref for ref in ("origin/" + branch, branch)
                   if git(repo, "rev-parse", "--verify", "--quiet", ref + "^{commit}") is not None), None)
@@ -480,6 +500,15 @@ def conflict_markers(source):
     return hits
 
 
+class Meta(dict):
+    """The meta files, {file stem: JSON}, and `unreadable`: the stems of the spot check file when it was skipped as cut off. Page data
+    stays as it was, since a skipped file is not in it."""
+
+    def __init__(self):
+        super().__init__()
+        self.unreadable = set()
+
+
 def load(source):
     """{steps, topics, meta}, each {file stem: JSON}, in file-name order."""
     folders = ("steps", "topics", "meta")
@@ -487,10 +516,21 @@ def load(source):
     texts = source.read([n for folder in folders for n in names[folder]])
     data = {}
     for folder in folders:
-        data[folder] = {}
+        data[folder] = Meta() if folder == "meta" else {}
         for name in names[folder]:
-            if name in texts:
+            if name not in texts:
+                continue
+            try:
                 data[folder][pathlib.PurePosixPath(name).stem] = json.loads(texts[name])
+            except ValueError as err:
+                # The spot check's last-run file is written by a script and may be cut off. It is left out of the data, and its
+                # stem is kept for the row that reads it, so it never stops the build. Every other file stays a hard error: a
+                # step or a topic, since the whole page rests on it, and each other meta file, since the page reads it.
+                stem = pathlib.PurePosixPath(name).stem
+                if folder != "meta" or stem != SPOT_CHECK_LAST_RUN:
+                    raise
+                data[folder].unreadable.add(stem)
+                print("%s: unreadable, skipped (%s)" % (name, err), file=sys.stderr)
     return data
 
 
@@ -649,7 +689,8 @@ def homes(repo):
             sys.path.remove(str(LINT))
 
 
-DEFAULT_RECORD_BRANCH = "roadmap"  # the same default as lint/layout.py, for when layout.py cannot be imported
+# copy-of: lint/layout.py: the same default as layout.py, for when layout.py cannot be imported
+DEFAULT_RECORD_BRANCH = "roadmap"
 
 
 def default_record_branch(repo):
@@ -807,7 +848,26 @@ def session_row_ok(row):
             and (row.get("tags") is None or isinstance(row["tags"], list)))
 
 
-def live_work(path, steps, slug=None):
+def read_step_leases(repo, slug=None):
+    """({step slug: send id}, None) of the live `step-<slug>` leases on the checkout's origin, or (None, why). A released lease or an act
+    lease with a dead pid is not live (`lease.tips`), so it adds nothing. The send id is `own_session.record_send_id` of the record, and
+    is "" when the holder is a bare local uuid that no send can name: the lease still marks its step live. With `slug` given, an origin
+    that is a different repo (compared without case, as repo_tag_names does) reads unknown. Cost: one `git remote get-url` for the origin
+    check, plus the processes `lease.tips` starts (one `ls-remote`, plus one `fetch` and one `log` for a record new to the process,
+    inside its READ_BUDGET_S; five on a git without `--porcelain`, unmeasured), once per build run."""
+    import lease, own_session  # lease loads own_session and override: only a build that reads leases pays for them
+    from shared_names import step_lease_name
+    origin = git_reads.github_repo(repo, {})
+    if slug and (origin or "").casefold() != slug.casefold():
+        return None, "unknown (the step leases could not be read: origin is %s, not %s)" % (origin, slug)
+    try:
+        got = lease.tips(str(repo), "origin", step_lease_name(""))
+    except Exception as err:  # lease.Unknown, or a git that did not start: the read is unknown, never an empty list
+        return None, "unknown (the step leases could not be read: %s)" % err
+    return {name[len(step_lease_name("")):]: own_session.record_send_id(rec.fields) for name, rec in got.items()}, None
+
+
+def live_work(path, steps, slug=None, leases=(None, None)):  # leases: the answer, or a no-argument function that gives it
     """window.ROADMAP_BUILD.live: the publisher's threads, pull requests and branches, or why unknown.
 
     Shape: {"readAt": ISO, "threads"?: [{"title", "state", "lastActivity"?, "step"?, "pr"?}],
@@ -821,13 +881,18 @@ def live_work(path, steps, slug=None):
     cs-repo tag) feeds liveness: `sessionSteps` holds their step ids and `laneTags` their topic and build tags, for an
     item's lane; `liveSteps` holds the step ids of those rows not ended (ENDED_BUCKETS), for a step's lane and a
     draft; `liveRows` maps each such row's session id to its step ids, so a reader can leave one lane's own row out.
+    `leases` is `read_step_leases`' answer, ({slug: send id}, why), or a function with no argument that gives it: live_work calls it
+    only when the live file's read is not unknown and its sessions list is a list, so a build that cannot use the answer starts no process.
+    Each live lease adds its step slug to `liveSteps` and
+    `sessionSteps` only (a local lane's bare-uuid holder never equals a live-file session id, so `liveRows` is left alone), when
+    the sessions list is read. A failed read (None, why) adds nothing and `leaseWhy` says why; the tag read stays beside it.
     `staleWhy` says why the live reading is unknown, or None. `pullWhy` says why the todo-with-open-PR line reads
     unknown, or None; it reads only readAt and the pulls list, never the sessions.
     A live file with no sessions list still renders Live work.
     "items" (optional, the waiting page's rows `{"n", "status", "home", "lane"?, "owner"?}`) feeds the page-ruling upkeep
     row, the stalled items and the lanes-to-archive row: `pageItems` holds the rows, or None with `itemsWhy` saying why
-    they read unknown. `lane` is where the item's answer went (text, or null for none) and `owner` is the session that
-    reads the answer; a row keeps each only when the file has the key.
+    they read unknown. `lane` is where the item's answer went (text, or null for none) and `owner` is a session id that only
+    an older item carries (a new item's receiver is its `home` step); a row keeps each only when the file has the key.
     `laneTags` holds the cs-topic: and cs-build: tags of the live sessions, for lane_live.
     Two more optional keys feed the lanes-to-archive row (idle_lanes): a sessions row's `status_bucket` (list_sessions'
     enum name; missing reads as not completed) and a pulls row's `head` (the head commit sha). `laneSessions` holds the
@@ -843,7 +908,7 @@ def live_work(path, steps, slug=None):
     GitHub: a merged lane branch is gone from the open pulls and may leave no Step trailer on main. `landedPulls` holds
     the kept rows, which pull_landed_marks reads. A row that is not an object, whose number is not an int, whose
     branch is not text, whose `merged` is present and not a JSON bool or whose `replacedBy` is present and not an int is counted in `skipped`; a value that is not a
-    list adds one skipped entry; an absent key adds nothing. Each skipped row makes staleWhy and pullWhy read unknown.
+    list adds one skipped entry and reads as no list (`landedPulls` is None); an absent key adds nothing. Each skipped row makes staleWhy and pullWhy read unknown.
     A pulls row's optional `held` (the batch runner's hand-in or hold list names the pull) and `reviewLog` (the
     pull carries a posted review log) are JSON bools that triage fills; a present non-bool value skips the row.
     stale_drafts skips a draft pull whose `held` or `reviewLog` is true.
@@ -959,6 +1024,12 @@ def live_work(path, steps, slug=None):
         why.append("unknown (%d landedPulls rows skipped)" % landed_skipped)
         pull_why = pull_why or why[-1]
     stale_why = why[0] if why else None
+    lease_map, lease_why = None, None
+    if not read.startswith("unknown") and isinstance(raw.get("sessions"), list):
+        lease_map, lease_why = leases() if callable(leases) else leases
+    if lease_map:
+        session_steps = sorted(set(session_steps) | set(lease_map))
+        live_steps = sorted(set(live_steps) | set(lease_map))
     keep, keep_why = keep_sessions(raw)
     page_items, items_why = None, None
     if read_why:
@@ -979,8 +1050,8 @@ def live_work(path, steps, slug=None):
             "branches": branches, "skipped": skipped, "strays": strays,
             "sessionSteps": session_steps, "liveSteps": live_steps, "liveRows": live_rows, "laneTags": lane_tags, "staleWhy": stale_why, "pullWhy": pull_why,
             "pageItems": page_items, "itemsWhy": items_why, "laneSessions": lane_rows,  # glossary-ok: the returned key stays laneSessions, the name its readers use
-            "landedPulls": landed_pulls, "keepSessions": keep, "keepWhy": keep_why,
-            "lastReadAt": raw.get("lastReadAt")}
+            "landedPulls": landed_pulls if isinstance(raw.get("landedPulls"), list) else None, "keepSessions": keep, "keepWhy": keep_why,
+            "lastReadAt": raw.get("lastReadAt"), "leaseWhy": lease_why}
 
 
 def keep_sessions(raw):
@@ -1196,6 +1267,32 @@ def render_block(data, info):
         MARK_OPEN, as_script(data), as_script(info), MARK_CLOSE)
 
 
+def status_json(data):
+    """The data render_block embeds as ROADMAP_DATA, as canonical JSON: sorted keys at every level, a trailing newline.
+    It carries no build info, so two runs on one store write the same bytes."""
+    return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+
+
+def status_path_refusal(raw):
+    """Why `raw`, the --status-json PATH, cannot be written, else None. main asks this before it writes anything, so a bad PATH
+    leaves the page and the PATH as they were. The empty string is a PATH the caller named, not a missing flag."""
+    if not raw:
+        return "the PATH is empty. Name a file"
+    path = pathlib.Path(raw)
+    if path.is_dir():
+        return "%s is a folder. Name a file in it" % path
+    parent = path.resolve().parent
+    if parent.exists() and not parent.is_dir():
+        return "the parent %s is a regular file, not a folder. Name a file in a folder" % parent
+    if not parent.is_dir():
+        return "the folder %s does not exist. Make it, or name a file in a folder that exists" % parent
+    if not os.access(parent, os.W_OK | os.X_OK):
+        return "the folder %s is not writable. Name a file in a folder you can write to" % parent
+    if path.exists() and not os.access(path, os.W_OK):
+        return "%s is not writable. Name another file" % path
+    return None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Bake a repo's roadmap into one read-only page.")
     ap.add_argument("--repo", default=".", help="the checkout to read (default: the current folder)")
@@ -1209,7 +1306,15 @@ def main(argv=None):
     ap.add_argument("--out", help="the page to write; needed unless the checkout stands on the record branch")
     ap.add_argument("--block", action="store_true",
                     help="write only the roadmap data block (needs --out), for the page writer to splice in")
+    ap.add_argument("--status-json", metavar="FILE",
+                    help="write the roadmap data as canonical JSON to FILE; with no --out it writes only FILE")
     args = ap.parse_args(argv)
+    status_path = pathlib.Path(args.status_json) if args.status_json is not None else None
+    refusal = status_path_refusal(args.status_json) if status_path is not None else None
+    if refusal:
+        print("--status-json: %s, so nothing was written." % refusal, file=sys.stderr)
+        raise SystemExit(1)
+    page_wanted = not status_path or bool(args.out) or args.block
     repo = pathlib.Path(args.repo).resolve()
     if args.record_branch is None:
         args.record_branch = default_record_branch(repo)
@@ -1218,6 +1323,8 @@ def main(argv=None):
         raise SystemExit("--block writes the data block to a file, so name it with --out FILE.")
     if args.out:
         out = pathlib.Path(args.out)
+    elif not page_wanted:
+        out = status_path
     elif isinstance(source, Tree):
         out = repo / OUTPUT
     else:
@@ -1238,7 +1345,8 @@ def main(argv=None):
     slug, found = github_slug(repo, extra), homes(repo)
     info["records"] = records(repo, found, slug, args.main_branch)
     info["health"] = health(repo, extra, where, slug, args.main_branch)
-    info["live"] = live_ledger(args.live, live_work(args.live, data["steps"] if data else None, slug))
+    info["live"] = live_ledger(args.live, live_work(args.live, data["steps"] if data else None, slug,
+                                           lambda: read_step_leases(repo, slug)))
     marks = add_marks(marks, pull_landed_marks(repo, ref, data["steps"] if data else None, info["live"]))
     info["landed"] = marks
     info["stalled"] = (stalled(data["steps"], marks, info["live"]) if data else
@@ -1250,12 +1358,19 @@ def main(argv=None):
                               "read": "unknown (%s)" % unread if unread else short(repo, ref) or "unknown (git could not name the commit)"})
     info["ready"] = (ready_steps(data["steps"], info["live"], marks, unread) if data else
                      {"why": "unknown (steps unknown)", "steps": None, "unknown": []})
-    out.write_text(render_block(data, info) if args.block else render(data, info), encoding="utf-8")
+    if page_wanted:
+        out.write_text(render_block(data, info) if args.block else render(data, info), encoding="utf-8")
+    if status_path is not None and data is not None:
+        status_path.write_text(status_json(data), encoding="utf-8")
     if data is None:
         print(f"{out.name}: steps unknown ({why})")
         print("%s: unknown (steps unknown)" % PAIR_LINE)
         print("\n".join(stalled_lines(info["stalled"])))
         print("\n".join(ready_lines(info["ready"])))
+        if status_path is not None:
+            # A null status file would replace a good one with nothing, so none is written and the run fails.
+            print("--status-json: no status file was written, because the steps are unknown (%s)." % why, file=sys.stderr)
+            raise SystemExit(1)
         return
     print(f"{out.name}: {len(data['steps'])} steps, {len(data['topics'])} topics, {len(data['meta'])} meta")
     pairs = todo_pairs(data["steps"], info["live"])
@@ -1269,7 +1384,8 @@ def main(argv=None):
     for sid, mid, why in unread_files:
         print("%s: %s %s (%s)" % (MOCKUP_UNREAD_LINE, sid, mid, why))
     upkeep(data["steps"], added_at(source), marks, strays if not unread else ["unknown (%s)" % unread], info["live"],
-           slug, repo, args.main_branch, unread, ref, source.ref if source is not None else None, args.sessions_source)
+           slug, repo, args.main_branch, unread, ref, source.ref if source is not None else None, args.sessions_source,
+           data["meta"])
     lines = stalled_lines(info["stalled"])
     if lines:
         print("\n".join(lines))
@@ -1414,16 +1530,7 @@ def mockup_misses(repo, steps):
 
 def added_at(source):
     """Each step's first-commit time, from one git log; empty when git cannot answer."""
-    out = git(source.repo, "log", source.ref, "--diff-filter=A", "--format=@%aI", "--name-only", "--", DATA + "/steps")
-    if out is None:
-        return {}
-    seen, when = {}, None
-    for line in out.splitlines():
-        if line.startswith("@"):
-            when = datetime.datetime.fromisoformat(line[1:])
-        elif line.endswith(".json"):
-            seen.setdefault(pathlib.PurePosixPath(line).stem, when)
-    return seen
+    return ruled_store.step_first_commits(source.repo, source.ref) or {}
 
 
 def is_feel(d):
@@ -2076,7 +2183,7 @@ def stale_by_phase(stale, ages, steps):
     label = "untouched %d days in a live phase" % STALE_DAYS
     out = ["  %s: %d in %d phase%s, largest first" % (label, len(stale), len(by), "" if len(by) == 1 else "s")]
     for ph in order[:STALE_PHASES]:
-        oldest = sorted(by[ph], key=lambda k: (ages[k] is not None, -(ages[k] or 0), k))[:STALE_OLDEST]
+        oldest = sorted(by[ph], key=lambda k: (ages[k] is not None, -(ages[k] or 0), k))[:STALE_OLDEST]  # cut-ok: the count leads the line; these are its oldest
         out.append("    %s: %d (%s)" % (ph, len(by[ph]), ", ".join(
             "%s (%s)" % (k, "?" if ages[k] is None else "%dd" % ages[k]) for k in oldest)))
     rest = order[STALE_PHASES:]
@@ -2099,6 +2206,61 @@ def debts_summary(repo):
         return len(found), ("next: " + check_record_slugs.next_debt(repo, found)) if found else ""
     except (check_record_slugs.layout.LayoutError, OSError, ValueError):
         return 1, "unknown (the debt folder could not be read)"
+
+
+SPOT_CHECK_ROW = "test spot check"
+SPOT_CHECK_PLANTS = "lint/spot_check_labelled.json"
+SPOT_CHECK_LAST_RUN = "test-spot-check"  # the stem of roadmap/data/meta/test-spot-check.json
+SPOT_CHECK_DAYS = 7  # time-pinned-ok: only when the roadmap row reads due, a line a person reads; it stops no run. The cadence the owner set (14:18 CST Dec 12, 2026): once a week
+# The commit the first run starts at: main a week before the cost was measured (decision test-spot-check, "Who runs it").
+SPOT_CHECK_SEED = "816aaff2d7"
+COMMIT_WORD = re.compile(r"[0-9a-fA-F]{7,40}")
+
+
+def spot_check_command(since):
+    """The whole pack command, runnable as printed from any checkout: it fetches origin/main first, because a checkout with
+    an old origin/main reads an empty week. Each run takes a new folder, because a pack run refuses a folder that holds an
+    earlier run; the key folder is the default, beside the packs."""
+    return 'git fetch origin main && python3 lint/spot_check_pack.py --since %s --head origin/main --out "$(mktemp -d)/packs"' % since
+
+
+def spot_check_summary(repo, meta):
+    """(count, detail) of the upkeep row SPOT_CHECK_ROW, or None when the checkout holds no plants file (a repo that does
+    not run the spot check shows no row, never a permanent unknown). The last-run file is meta[SPOT_CHECK_LAST_RUN]:
+    {"commit", "since", "time", "packCount", "notChecked", "packs": [{"pack", "score", "trusted"}]}, written by
+    lint/spot_check_pack.py's score mode ("since" is the commit the run started from; "commit" is the commit judged, or, when a
+    pack was not trusted, "since"; "notChecked" is the packs that held no plant). The row is due, with the whole pack command,
+    when the file is over SPOT_CHECK_DAYS old, holds a pack not trusted, or holds fewer packs than the run wrote (the command
+    then starts at "since"), or is missing (the command starts at SPOT_CHECK_SEED). Every row that reads a whole file ends its
+    detail with the pack tally, "35 packs, 34 checked, 1 not checked". A file that load() skipped as cut off, and a file that
+    parses but lacks a field, read unknown; the cut-off one prints the command from SPOT_CHECK_SEED. No process, no file
+    written: the file is read by load()."""
+    if repo is None or not (pathlib.Path(repo) / SPOT_CHECK_PLANTS).is_file():
+        return None
+    now = datetime.datetime.now(datetime.timezone.utc)
+    where = "roadmap/data/meta/%s.json" % SPOT_CHECK_LAST_RUN
+    if SPOT_CHECK_LAST_RUN in getattr(meta, "unreadable", ()):
+        return 1, "unknown (the last-run file at %s is cut off or not JSON): %s" % (where, spot_check_command(SPOT_CHECK_SEED))
+    last = (meta or {}).get(SPOT_CHECK_LAST_RUN)
+    if last is None:
+        return 1, "due (no last run at %s): %s" % (where, spot_check_command(SPOT_CHECK_SEED))
+    fields = [last.get(k) if isinstance(last, dict) else None for k in spot_check_pack.LAST_RUN_FIELDS]
+    at, packs, commit, since, count, not_checked = zoned_time(fields[0]), *fields[1:]
+    if (at is None or not isinstance(packs, list) or not all(isinstance(p, dict) for p in packs)
+            or not all(isinstance(c, str) and COMMIT_WORD.fullmatch(c) for c in (commit, since))
+            or any(isinstance(n, bool) or not isinstance(n, int) for n in (count, not_checked))
+            or not 0 <= not_checked <= count):
+        return 1, "unknown (no readable last run at %s)" % where
+    if len(packs) != count:
+        return 1, "due (the run wrote %d packs, the last-run file holds %d): %s" % (count, len(packs), spot_check_command(since))
+    tally = spot_check_pack.pack_tally(count, not_checked)
+    untrusted = [str(p.get("pack")) for p in packs if p.get("trusted") is not True]
+    if untrusted:
+        return 1, "due (not trusted: %s; %s): %s" % (", ".join(untrusted), tally, spot_check_command(since))
+    age = now - at
+    if age <= datetime.timedelta(days=SPOT_CHECK_DAYS):
+        return 0, tally
+    return 1, "due (judged %d days ago; %s): %s" % (age.days, tally, spot_check_command(commit))
 
 
 def shown_green(text):
@@ -2478,7 +2640,7 @@ def idle_lanes_report(repo, live, record_branch=None, main_branch="main"):
     marks, _strays, unread = landed_marks(repo, ref, main_branch, steps)
     extra, _where = extras(repo, source)
     slug = github_slug(repo, extra)
-    work = live_work(live, steps, slug)
+    work = live_work(live, steps, slug)  # idle_lanes reads no lease: slice 5a leaves it alone
     marks = add_marks(marks, pull_landed_marks(repo, ref, steps, work))
     return idle_lanes(work, steps, marks, slug, repo, main_branch, unread, source.ref)
 
@@ -2588,7 +2750,7 @@ def status_drift(steps, work, repo, main_branch, ref):
 
 
 def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_branch="main", unread=None, ref=None,
-           record_ref=None, sessions_source=LIVE_FILE_SOURCE):
+           record_ref=None, sessions_source=LIVE_FILE_SOURCE, meta=None):
     now = datetime.datetime.now(datetime.timezone.utc)
     open_ = open_steps(steps)
     live = {d.get("phase") for _, d in open_ if d.get("status") in LIVE_STATUS and d.get("phase")}
@@ -2646,6 +2808,9 @@ def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_br
             (NOTES_ROW, summary_row(*notes_summary(repo))),  # summary rows name no item per line
             (DEBTS_ROW, summary_row(*debts_summary(repo))),
             ("done without check", done_without_check(steps))]
+    spot = spot_check_summary(repo, meta)
+    if spot is not None:  # only a checkout that holds the plants file runs the spot check
+        rows.append((SPOT_CHECK_ROW, summary_row(*spot)))
     stale_lines = stale_by_phase(stale, stale_age, steps) if len(stale) > STALE_LIST_MAX else None
     # A hold line is shown, never counted as a lane to archive.
     print("upkeep: " + "; ".join(
