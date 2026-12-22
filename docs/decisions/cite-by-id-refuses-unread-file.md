@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Owner, 2026-10-17 11:40 CDT (guard audit, finding 7): the guard refuses `git commit -F <file>` when it cannot read the file at hook time. The cost is one retry with `-m`. A named file that feeds stdin of `-F -` is refused the same way. Stdin that names no such file is not read, so a cite there passes, as in a heredoc piped from `cat`; decision `scratchpad-commit-msg-owner` lists those forms.
+Owner, 2026-10-17 11:40 CDT (guard audit, finding 7): the guard refuses `git commit -F <file>` when it cannot read the file at hook time. The cost is one retry with `-m`. A named file that feeds stdin of `-F -` is refused the same way. A heredoc on the commit itself is read. A pipe or redirect the guard cannot trace to a file is not read, so a cite there passes, as in a heredoc piped from `cat`; decision `scratchpad-commit-msg-owner` lists those forms.
 
 Reason: a message file may cite a record by its path. The same command often writes the file, so the guard cannot read it yet, cannot check the cite, and an allow would let that cite through.
 
