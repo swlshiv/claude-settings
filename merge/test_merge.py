@@ -19090,18 +19090,21 @@ class MergeRoleCheck(CloudSession):
                 self.assert_refused(CLAUDE_CODE_REMOTE_SESSION_ID=session)
 
     def test_the_refusal_goes_to_stderr_and_hands_the_pr_to_the_batch_runner(self):
-        # The review record lives on the PR, and the batch runner finds PRs itself. So the refusal
-        # names the review record and says the batch runner finds the PR. It does not hand over the number and the head.
+        # The review record lives on the PR, and the session tells the active batch runner (ruling own-sessions-hand-ready-prs-to-batch-runner).
+        # So the refusal names both steps. It does not hand over the number and the head.
         rc, out, err = self.run_main("7", "--confirm")
         self.assertEqual(rc, 1, out + err)
         # Ruling 113 a, pr-review-record: the handoff text (the pull request number and its head) is retired. The lint step is not.
         self.assertRegex(err, r"(?i)review record")
-        self.assertRegex(err, r"(?i)batch[ -]runner finds")
+        with self.subTest("says to message"):
+            self.assertRegex(err, r"(?i)message the active batch runner", "the --confirm refusal does not tell the session to message the runner")
+        with self.subTest("no finds claim"):
+            self.assertNotRegex(err, r"(?i)batch[ -]runner finds", "the --confirm refusal says the runner finds the pull request itself")
         self.assertNotRegex(out, r"(?i)batch[ -]runner")  # stdout carries no part of the refusal
         # git-remedy-never-names-target: the text never names the command it refused
         self.assertNotIn("--confirm", err)
         self.assertNotRegex(err, r"\bmerge\s+[<\d]")
-        # A session without a role must not learn which role to claim: the text names the batch runner only as the one that finds the PR.
+        # A session without a role must not learn which role to claim: the text names the batch runner only as the one to message.
         self.assertNotIn("coordinator", err.lower())
         self.assertNotIn("batch-runner", err.lower())
         self.assertNotIn("standing", err.lower())  # ruling own-tiny-fixes-b: the tier word is no hint either
@@ -19246,6 +19249,11 @@ class MergeRoleCheck(CloudSession):
     def test_the_role_refusal_names_the_lane_lint_step(self):
         err = self.assert_writer_refused("--role", "lane")
         self.assertIn("merge --lane-lint", err, "the --role refusal does not name merge --lane-lint")
+        self.assertNotIn("--confirm", err, "the --role refusal names the confirm flag")
+        with self.subTest("says to message"):
+            self.assertRegex(err, r"(?i)message the active batch runner", "the --role refusal does not tell the session to message the runner")
+        with self.subTest("no finds claim"):
+            self.assertNotRegex(err, r"(?i)batch[ -]runner finds", "the --role refusal says the runner finds the pull request itself")
 
     def test_a_refused_role_leaves_an_earlier_role_file_as_it_was(self):
         self.put_role("lane", step="feat")  # the lane tier is the one the writer records, so the earlier record it must leave alone is a lane's
