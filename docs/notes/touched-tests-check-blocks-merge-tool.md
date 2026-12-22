@@ -1,0 +1,1 @@
+- touched-tests-check-blocks-merge-tool: the merge tool counts every check on a head. A red draft-run check on a lane head blocks a merge of that head, and only a new push clears it (merge/merge_host.py `Host.classify`). Decision: draft-until-reviewed. Fix: PR 2 (workflow half), after this PR.

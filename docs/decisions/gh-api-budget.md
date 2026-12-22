@@ -9,7 +9,7 @@ slug: gh-api-budget
 
 Incident: at 12:05 CST on Nov 15, 2026 the REST core budget of the shared token read 15,000 of 15,000 spent. Every `gh` call of every session then failed until the hourly reset. No record named which tool spent it.
 
-`merge/merge.py` is the one home of the repo's GitHub reads, through `Host.gh`, `Host.api` and `Host.pages`. It does six things there. A seventh is outside it: the `gh` shim, `bin/gh`, which sends a session's own REST reads through read-only Apps. `hooks/gh_app.py` is the one home of the App code that both read: the mint, the App folder read, the repo check, the 25-minute floor and `net_method`.
+`merge/merge_host.py` (class `Host`) is the one home of the repo's GitHub reads, through `Host.gh`, `Host.api` and `Host.pages`. It does six things there. A seventh is outside it: the `gh` shim, `bin/gh`, which sends a session's own REST reads through read-only Apps. `hooks/gh_app.py` is the one home of the App code that both read: the mint, the App folder read, the repo check, the 25-minute floor and `net_method`.
 
 - **Measured limit.** The limit is set for each identity and read from `X-Ratelimit-Limit` in the replies. The tool never holds the number. The owner's login has a REST core limit of 5,000 an hour (`gh api rate_limit`, read 02:34 CST Dec 13, 2026: used=5000). On Dec 13, 2026 its 5,000 were all spent at about 00:23 CST, and again at about 01:16 CST. The Nov 15, 2026 incident read 15,000 on the shared token then; that number is not the owner's limit now. The App token reads a limit of 15,000 (probe, 12:58 CST Dec 13, 2026).
 - **The App reads.** Owner ruling, 11:27 CST Dec 13, 2026: "agreed on fewer calls + a github app you can spawn a session to navigate me through that".
