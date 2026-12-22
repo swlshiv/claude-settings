@@ -1,5 +1,6 @@
 {
   "added": "2026-12-22T15:10:25-06:00",
+  "closed": "2026-12-22T15:15:45-06:00",
   "context": "Goal: every guard rule sits in its family file, held by a check and not a habit.\nProblem (rule): should a check also fail a rule in the wrong family file, since that needs a new list naming each rule's family?\nBased on (assumed): one guard file names 98 rules and the merge guard names 5, the lane's count, which I did not rerun.\nBased on (ruling): own-guard-rule-family-file-enforced (2026-12-21), may be stale: the check built since covers only new rules in one file.\nDeparts from: main checks only new rules in hooks/guard.py \u2014 option a adds a family list and fails a rule outside its file.\nWaiting on: nothing stopped; the shrink-rules lane acts next.",
   "home": "step guard-rule-family-file-check",
   "id": "guard-rule-wrong-family-check",
@@ -28,6 +29,8 @@
   "rank": 96,
   "rankWhy": "Nothing is stopped on it.",
   "recommended": "b",
+  "replied": "2026-12-22T15:15:45-06:00",
+  "reply": "You answered \"Yes\" in the shrink-rules session. It is building the check.",
   "repo": "swlshiv/claude-settings",
   "short": "Wrong-family check",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a check also fail a guard rule placed in the wrong family file?",
   "why": "The lane's lean: a list of about 100 rules costs more than it saves."
 }
