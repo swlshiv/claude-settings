@@ -125,21 +125,25 @@ gh_print_allow("env with a command and an option, not a listing", "/usr/bin/env 
 gh_print_allow("command env that drops the variable for one command", "command env -u GH_TOKEN gh pr list --limit 1")
 
 
-def hook_written_line():
-    """The one line that hooks/session_gh_login.py writes into an empty env file, run with a stand-in gh on PATH.
+FAKE_TOKEN = "gho_Fake0123456789abcdefghijklmnopqrstuv"  # what the stand-in gh prints
 
-    The hook makes no gh call, so the stand-in is never run, and the line holds no token. The line is read from the
-    tree under test, so the controls built from it are never a copy of the hook's text.
+
+def hook_written_line():
+    """The two plain lines that hooks/session_gh_login.py writes into an empty env file, run with a stand-in gh on PATH.
+
+    The hook runs `gh auth token -u <login>` once, so the stand-in prints a fake token shaped like a real one; no real
+    token is read. The text is read from the tree under test, so the controls built from it are never a copy of the
+    hook's text.
     """
     folder = os.path.join(RUNNER_RUN, "gh-login-hook")
     bin_dir = os.path.join(folder, "bin")
     os.makedirs(bin_dir, exist_ok=True)
     gh_path = os.path.join(bin_dir, "gh")
     with open(gh_path, "w") as handle:
-        handle.write("#!/bin/sh\nexit 0\n")
+        handle.write("#!/bin/sh\necho %s\nexit 0\n" % FAKE_TOKEN)
     os.chmod(gh_path, 0o755)
     with open(os.path.join(bin_dir, "gh.cmd"), "w") as handle:
-        handle.write("@exit /b 0\r\n")
+        handle.write("@echo %s\r\n@exit /b 0\r\n" % FAKE_TOKEN)
     env_file = os.path.join(folder, "env.txt")
     with open(env_file, "w"):
         pass
@@ -154,11 +158,11 @@ def hook_written_line():
                    timeout=60, check=True)
     with open(env_file, encoding="utf-8") as handle:
         rows = handle.read().splitlines()
-    if len(rows) != 1:
-        raise RuntimeError("the session login hook wrote %d lines, not one" % len(rows))
-    return rows[0]
+    if len(rows) != 2:
+        raise RuntimeError("the session login hook wrote %d lines, not the two plain lines" % len(rows))
+    return "\n".join(rows)
 
 
 HOOK_LINE = hook_written_line()
-gh_print_allow("the line the session login hook writes", HOOK_LINE)
+gh_print_allow("the lines the session login hook writes", HOOK_LINE)
 gh_print_refuse("echo of the variable after the hook's line", HOOK_LINE + "\necho $GH_TOKEN")
