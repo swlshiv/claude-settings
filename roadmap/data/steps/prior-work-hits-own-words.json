@@ -1,12 +1,12 @@
 {
  "id": "prior-work-hits-own-words",
  "title": "The guard takes the search words from the brief itself, runs the search and adds the hits block",
- "status": "doing",
+ "status": "done",
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-21T16:50:31-06:00",
- "why": "Prior-work planner session, 14:42 CST Dec 21, relayed; its reads are its report, not checked by triage. The hits block (PR 5108) is built only for a spawn whose Prior work line a session run backed, and the guard re-runs that run's words (run.literal). New design: the guard takes the search words from the brief itself (brief_key_words, PR 5021), runs the search and adds the block, so a spawn needs no Prior work line and no session run. After that, step retire-prior-work-line-refusal can go. Order picked by triage (14:46 CST Dec 21): this first, then the retirement.",
- "note": "Claimed by lane relaxed-moore-23550e (branch claude/relaxed-moore-23550e), 15:12 CST Dec 21 (its commit 9a2847ec973, filed by triage). The lane reports an owner pick at 15:02 CST Dec 21, 'Own-words first'; triage has not seen his words. Related: step prior-work-hits-in-brief.",
+ "updatedAt": "2026-12-21T19:34:49-06:00",
+ "why": "Prior-work planner session, 14:42 CST Dec 21, relayed; its reads are its report, not checked by triage. The hits block (PR 5108) is built only for a spawn whose Prior work line a session run backed, and the guard re-runs that run's words (run.literal). New design: the guard takes the search words from the brief itself (brief_key_words, PR 5021), runs the search and adds the block, so a spawn needs no Prior work line and no session run. After that, step retire-prior-work-line-refusal can go. Order picked by triage (14:46 CST Dec 21): this first, then the retirement.\n\nOlder note text (moved Dec 21): Claimed by lane relaxed-moore-23550e (branch claude/relaxed-moore-23550e), 15:12 CST Dec 21 (its commit 9a2847ec973, filed by triage). The lane reports an owner pick at 15:02 CST Dec 21, 'Own-words first'; triage has not seen his words. Related: step prior-work-hits-in-brief.",
+ "note": "Done: PR 5265 merged 19:27 CST Dec 21 as 75abc133b (read on GitHub).",
  "source": "prior-work planner message to triage, 14:42 CST Dec 21"
 }
