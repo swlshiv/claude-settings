@@ -8,9 +8,9 @@ Rule index:
   cite-by-id          deny. A commit message or PR body that cites a record by its path.
   lane-by-slug         deny. A commit message or PR text that names a lane by a session number.
                        (lane-by-slug)
-  scratchpad-commit-msg-owner  deny. A commit from an agent's call whose -F message file resolves
-                       into any session's scratchpad. `-F -`, `-m`, an orchestrator's call and a file
-                       elsewhere pass. (scratchpad-commit-msg-owner)
+  scratchpad-commit-msg-owner  deny. A commit from an agent's call whose message file, by -F or
+                       fed to stdin, resolves into any session's scratchpad. `-m`, an orchestrator's
+                       call and a file elsewhere pass. (scratchpad-commit-msg-owner)
 """
 import itertools
 import json
@@ -18,12 +18,12 @@ import os
 import re
 
 from guard_core import (
-    _absolute, _segment_git_c_target, dir_before_segment, heredoc_heads, norm, own_heredoc_bodies, record, segment_tokens,
-    shell_abs,
+    _absolute, _segment_git_c_target, basename, dir_before_segment, heredoc_heads, norm, own_heredoc_bodies, raw_tokens,
+    record, redirect_width, resolve_command, segment_tokens, shell_abs, split_segments, walk_quotes, without_closers,
 )
 from guard_shared_tree import in_any_session_scratchpad
 from guard_merge import gh_call_of, git_call_of, settings_roots
-from guard_env import is_env
+from guard_env import _substitutions, is_env
 from guard_rm_var import _rm_values
 
 
@@ -83,6 +83,7 @@ MESSAGE_VALUE_FLAGS = {"--message", "--body"}
 MESSAGE_FILE_FLAGS = {"--file", "--body-file"}
 TITLE_FLAGS = {"--title", "--subject"}
 MESSAGE_FILE_MAX = 64 * 1024
+STDIN_NAMES = {"-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"}   # a file value that means stdin
 
 CITE_REASON = (
     "Rule (Git): this message cites a record by its path. A record is cited by its id, with a "
@@ -111,7 +112,8 @@ SHORT_FLAGS = {
 def message_sources(args, act, titles=False):
     """Return (texts, files, stdin) the message flags of a commit or PR call carry.
 
-    `texts` are the inline values, `files` the named files, `stdin` True for `-F -`. Reads a long
+    `texts` are the inline values, `files` the named files, `stdin` True for `-F -`, or
+    for a commit any STDIN_NAMES value. Reads a long
     flag (`--message x`, `--message=x`) or any unique prefix of one of at least four characters
     (git takes `--mess=x`), and a short cluster such as `-am x`, `-amx`, `-mx`, `-m=x`, `-bx`,
     `-Fx`: the walk reads each letter of `act`'s SHORT_FLAGS until one takes a value, and what
@@ -155,7 +157,7 @@ def message_sources(args, act, titles=False):
             index += 1
         if name not in MESSAGE_FILE_FLAGS:
             texts.append(value)
-        elif value == "-":
+        elif value == "-" or (act == "commit" and value in STDIN_NAMES):
             stdin = True
         else:
             files.append(value)
@@ -182,13 +184,133 @@ SCRATCH_MSG_REASON = (
 _SCRATCH_EXPANSION = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
 
 
-def scratchpad_commit_file(segments, number: int, cwd: str, ends, scope: str) -> str:
+def _readings(name: str, values: dict, where):
+    """The paths a file name may stand for: a name the command binds to literals (`values`, `_rm_values`)
+    is expanded, any other variable stays as the environment gives it, and a relative path is joined to
+    `where`. It stays relative when `where` is None."""
+    names = sorted({a or b for a, b in _SCRATCH_EXPANSION.findall(name) if values.get(a or b)})
+    picks = list(itertools.product(*(values[n] for n in names)))[:64]
+    for pick in picks or [()]:
+        mapping = dict(zip(names, pick))
+        path = _SCRATCH_EXPANSION.sub(lambda m: mapping.get(m.group(1) or m.group(2), m.group(0)), name)
+        yield _absolute(path, where)
+
+
+# ---- the files that feed a commit's stdin
+_STDIN_OPERATOR = re.compile(r"^0?(<<<|<<-?|<>|<&|<)")
+
+
+def _redirects(segment: str):
+    """Return (words, stdin): the segment's words without its redirects, and its last stdin redirect as
+    (operator, target, the target with its quotes) or None. A word that starts with a quote is text."""
+    tokens = segment_tokens(segment) or []
+    raw = raw_tokens(segment, len(tokens)) or tokens
+    words, stdin, at = [], None, 0
+    while at < len(tokens):
+        width = 0 if raw[at][:1] in ("'", '"') else redirect_width(tokens, at)
+        if not width:
+            words.append(tokens[at])
+            at += 1
+            continue
+        found = _STDIN_OPERATOR.match(tokens[at])
+        if found:
+            if width == 1:
+                stdin = (found.group(1), tokens[at][found.end():], raw[at][found.end():])
+            elif at + 1 < len(tokens):
+                stdin = (found.group(1), tokens[at + 1], raw[at + 1])
+        at += width
+    return words, stdin
+
+
+def _redirect_file(stdin):
+    """The file a `< file` stdin redirect names, else None. `< <(cmd)` names none."""
+    if not stdin or stdin[0] != "<" or stdin[1].startswith(("(", "<(")):
+        return None
+    return next(iter(without_closers([stdin[1]])), None)
+
+
+def _single_quoted_here_string(segment: str) -> bool:
+    """True when the last here-string of the segment is single-quoted, so it is text. Read from the
+    segment itself: shlex cannot line up a glued `<<<'a b'` with its quotes kept."""
+    marks = [at for at, _, quote in walk_quotes(segment) if not quote and segment.startswith("<<<", at)]
+    return bool(marks) and segment[marks[-1] + 3:].lstrip().startswith("'")
+
+
+def _reader_files(segment: str):
+    """The files a plain reader hands on: `cat`'s operands, or its `< file` when it has none or names
+    `-`; a bare `< file` with no command. Any other command hands on no named file."""
+    words, stdin = _redirects(segment)
+    files, dashed = [], False
+    if words:
+        start = resolve_command(words)
+        if start is None or basename(words[start]) not in ("cat", "cat.exe"):
+            return []
+        operands = without_closers(words[start + 1:])
+        dashed = "-" in operands
+        files = [word for word in operands if not word.startswith("-")]
+    fed = _redirect_file(stdin)
+    if fed and (dashed or not files):
+        files.append(fed)
+    return files
+
+
+def _pipeline_head(segments, ends, number: int):
+    """The index of the first stage of the pipe into `segments[number]`, or None when nothing is piped
+    in or a stage between redirects its own stdin."""
+    head = None
+    for at in range(number - 1, -1, -1):
+        if not segments[at].strip() and ends[at] == "\n":
+            continue   # a newline after `|` leaves an empty part
+        if ends[at] != "|":
+            break
+        if head is not None and _redirects(segments[head])[1]:
+            return None
+        head = at
+    return head
+
+
+def stdin_message_files(segments, number: int, cwd: str, ends, scope: str, raw: str, before: int):
+    """The files that feed the stdin message of the commit at `segments[number]`, as a list of messages,
+    each a list of (name, paths) (`_readings`). Empty for any other call. The commit's last stdin
+    redirect wins over a pipe. A redirect or a pipe from a plain reader gives one message. An unquoted
+    heredoc or a here-string gives one for each plain reader its substitutions run. A relative path is
+    read from the shell's directory, never from git's own `-C`."""
+    call = git_call_of(segments[number])
+    if call is None or call[0] != "commit" or not message_sources(call[1], "commit")[2]:
+        return []
+    stdin = _redirects(segments[number])[1]
+    source, messages = number, []
+    if stdin is None:
+        source = _pipeline_head(segments, ends, number)
+        if source is not None:
+            messages = [_reader_files(segments[source])]
+    elif stdin[0] == "<":
+        messages = [[_redirect_file(stdin)]]
+    else:
+        bodies = []
+        if stdin[0] == "<<<":
+            bodies = [] if _single_quoted_here_string(segments[number]) else [stdin[2]]
+        elif stdin[0].startswith("<<"):
+            heads = heredoc_heads(segments[number])[0]
+            if heads and not heads[-1][0]:
+                bodies = own_heredoc_bodies(segments[number], raw, before)
+        for body in bodies:
+            for inner, _ in _substitutions(body, heredoc=stdin[0] != "<<<")[0][:-1]:
+                messages.append(_reader_files(split_segments(inner)[0]))
+    messages = [[name for name in names if name and name not in STDIN_NAMES] for names in messages]
+    if not any(messages):
+        return []
+    where = dir_before_segment(segments, source, cwd, ends)
+    values = _rm_values(scope)
+    return [[(name, list(_readings(name, values, where))) for name in names] for names in messages if names]
+
+
+def scratchpad_commit_file(segments, number: int, cwd: str, ends, scope: str, fed=()) -> str:
     """Return the first message file of this commit segment that resolves into any session's
     scratchpad, else ''. The path alone decides, never the file's text, and a link is judged by the
-    file it resolves to. A relative path is read from the directory the shell is in when the segment
-    runs (`dir_before_segment`, then the call's own `-C`); a name `scope` binds to literals is
-    expanded (`_rm_values`), and any other variable stays as the environment gives it. When that
-    directory cannot be told, only an absolute path is judged."""
+    file it resolves to. A relative `-F` path is read from the directory the shell is in when the segment
+    runs (`dir_before_segment`, then the call's own `-C`); `fed` is what `stdin_message_files` gave.
+    When the directory cannot be told, only an absolute path is judged."""
     segment = segments[number]
     call = git_call_of(segment)
     if call is None or call[0] != "commit":
@@ -199,14 +321,10 @@ def scratchpad_commit_file(segments, number: int, cwd: str, ends, scope: str) ->
     if named is not None:
         where = None if _unexpanded(named) else shell_abs(named, where)
     values = _rm_values(scope)
-    for name in message_sources(call[1], "commit")[1]:
-        names = sorted({a or b for a, b in _SCRATCH_EXPANSION.findall(name) if values.get(a or b)})
-        picks = list(itertools.product(*(values[n] for n in names)))[:64]
-        for pick in picks or [()]:
-            mapping = dict(zip(names, pick))
-            path = _SCRATCH_EXPANSION.sub(lambda m: mapping.get(m.group(1) or m.group(2), m.group(0)), name)
-            absolute = _absolute(path, where)
-            if os.path.isabs(absolute) and in_any_session_scratchpad(os.path.normpath(absolute)):
+    found = [(name, _readings(name, values, where)) for name in message_sources(call[1], "commit")[1]]
+    for name, paths in found + [pair for message in fed for pair in message]:
+        for path in paths:
+            if os.path.isabs(path) and in_any_session_scratchpad(os.path.normpath(path)):
                 return name
     return ""
 
@@ -231,6 +349,15 @@ def heredoc_offsets(segments, ends, bodies_kept=True):
             queue += [d for d in found if not any(line.strip() == d for line in segment.split("\n")[1:])]
             reading = bodies_kept and bool(queue) and end == "\n"
     return offsets
+
+
+def _read_message(path: str):
+    """The text of a message file, or None when it cannot be read."""
+    try:
+        with open(os.path.normpath(path), encoding="utf-8", errors="replace") as handle:
+            return handle.read(MESSAGE_FILE_MAX)
+    except Exception:
+        return None
 
 
 def message_texts(segment: str, raw: str, where: str, before: int, titles: bool = False):
@@ -259,22 +386,20 @@ def message_texts(segment: str, raw: str, where: str, before: int, titles: bool 
     for name in files:
         if is_env(name):
             continue   # never opened here: the environment-file rule judges it, and refuses
-        try:
-            with open(os.path.normpath(_absolute(name, where)), encoding="utf-8",
-                      errors="replace") as handle:
-                texts.append(handle.read(MESSAGE_FILE_MAX))
-        except Exception:
+        text = _read_message(_absolute(name, where))
+        if text is None:
             return call is not None, texts, name   # unknown, never a pass
+        texts.append(text)
     if "<<" in segment:
         texts.extend(own_heredoc_bodies(segment, raw, before))
     return call is not None, texts, ""
 
 
-def cited_record_path(segment: str, raw: str, where: str, before: int) -> str:
+def cited_record_path(segment: str, raw: str, where: str, before: int, fed=()) -> str:
     """Return the first record path a commit message or PR body cites, else ''. A message file
     that cannot be read returns UNREAD_MARK + its name.
 
-    Acts: `git commit` and `gh pr create|edit`.
+    Acts: `git commit` and `gh pr create|edit`. `fed` is what `stdin_message_files` gave.
     """
     read = message_texts(segment, raw, where, before)
     if read is None:
@@ -282,25 +407,39 @@ def cited_record_path(segment: str, raw: str, where: str, before: int) -> str:
     is_commit, texts, unread = read
     if unread:
         return UNREAD_MARK + unread
+    messages = [texts]
+    for message in fed:
+        parts = []
+        for name, paths in message:
+            if is_env(name):
+                continue   # never opened here, as above
+            # a relative path left here has no known folder: it is unread, never read from the hook's own
+            found = [text for text in (_read_message(path) for path in paths if os.path.isabs(path))
+                     if text is not None]
+            if not found:
+                return UNREAD_MARK + name
+            parts.extend(found)
+        messages.append(parts)
     pattern = record_path_pattern()
     if pattern is None:
         # An unread folder list is logged, as every unread subject is, and the rule stands down.
         record("Bash", "noted", "subject-unread", "cite-by-id: record folders unread")
         return ""
-    if is_commit:
-        # Owner ruling 2026-10-12: a commit's trailer `Drops-lines: <path> -- <reason>`, the shape
-        # lint/check_silent_undo.py reads, may name its path. Git joins -m values as paragraphs and
-        # reads trailers from the last one only, never from a lone subject. Only a token that is one
-        # whole record path is blanked: `a.md,b.md` stays judged, as the lint keys on the token.
-        paras = re.split(r"\n\s*\n", "\n\n".join(texts).strip())
-        if len(paras) > 1:
-            paras[-1] = DROPS_LINES_PATH.sub(
-                lambda m: m.group(1) if pattern.fullmatch(m.group(2)) else m.group(0), paras[-1])
-        texts = ["\n\n".join(paras)]
-    for text in texts:
-        found = pattern.search(norm(text))
-        if found:
-            return found.group(0)
+    for texts in messages:
+        if is_commit:
+            # A commit's trailer `Drops-lines: <path> -- <reason>`, the shape
+            # lint/check_silent_undo.py reads, may name its path. Git joins -m values as paragraphs and
+            # reads trailers from the last one only, never from a lone subject. Only a token that is one
+            # whole record path is blanked: `a.md,b.md` stays judged, as the lint keys on the token.
+            paras = re.split(r"\n\s*\n", "\n\n".join(texts).strip())
+            if len(paras) > 1:
+                paras[-1] = DROPS_LINES_PATH.sub(
+                    lambda m: m.group(1) if pattern.fullmatch(m.group(2)) else m.group(0), paras[-1])
+            texts = ["\n\n".join(paras)]
+        for text in texts:
+            found = pattern.search(norm(text))
+            if found:
+                return found.group(0)
     return ""
 
 
