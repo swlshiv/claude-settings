@@ -1,0 +1,12 @@
+{
+ "id": "own-ci-hygiene-runs-test-pick-check",
+ "at": "2026-12-21T19:43:00-06:00",
+ "title": "A ci-hygiene run forces the test-pick check on the repo it runs on, and it is built now",
+ "ruling": "Owner, typed in the test-map session's chat and relayed by it (triage did not read the chat). 19:41 CST Dec 21: 'i mean it's more like the ci hygiene skill itself when ran should force this kind of check ran on the repo that i run the skill on, make sense?' 19:43 CST: 'yes' to 'Should I build that check into the ci-hygiene skill now?'.",
+ "quote": "i mean it's more like the ci hygiene skill itself when ran should force this kind of check ran on the repo that i run the skill on, make sense?",
+ "source": "Test-map session local_d8ecd140 messages to triage, 19:43 CST Dec 21.",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "test-map-design"
+}
