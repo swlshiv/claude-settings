@@ -46,6 +46,43 @@ for _name, _command in (
 ):
     sh("cite-by-id: %s is unread at hook time, and denies" % _name, _command, "deny",
        "cite-by-id", carries="could not be read", cwd=NOGIT, config=MERGECFG)
+# The same file fed to stdin of `commit -F -` is read the same way as `-F <file>`.
+MSG_GONE = slash(ROOT) + "/no-such-message.txt"
+STDIN = VCS + " commit -F -"
+for _name, _command in (
+    ("a redirect", STDIN + " < " + slash(MSG_BAD)),
+    ("a relative redirect after cd, with -C elsewhere",
+     "cd " + slash(ROOT) + " && " + VCS + " -C " + slash(NOGIT) + " commit -F - < msg_bad.txt"),
+    ("a cat pipe", "cat " + slash(MSG_BAD) + " | " + STDIN),
+    ("the second file of a cat pipe", "cat " + slash(MSG_OK) + " " + slash(MSG_BAD) + " | " + STDIN),
+    ("a $(cat file) in an unquoted heredoc", STDIN + " <<EOF\n$(cat " + slash(MSG_BAD) + ")\nEOF"),
+):
+    sh("cite-by-id: a citing message fed by %s denies" % _name, _command, "deny", "cite-by-id",
+       cwd=NOGIT, config=MERGECFG)
+for _name, _command in (
+    ("a redirect", STDIN + " < " + MSG_GONE),
+    ("a cat pipe", "cat " + MSG_GONE + " | " + STDIN),
+):
+    sh("cite-by-id: a stdin message file that cannot be read, fed by %s, denies" % _name, _command,
+       "deny", "cite-by-id", carries="could not be read", cwd=NOGIT, config=MERGECFG)
+MSG_DROPS = os.path.join(ROOT, "msg_drops.txt")  # a message file whose one record path is a Drops-lines trailer
+
+
+def _build_drops_msg():
+    write(MSG_DROPS, "title\n\nbody\n\nDrops-lines: debts/a.md -- replaced by a decision\n")
+
+
+lazy_fixture([MSG_DROPS], _build_drops_msg)
+for _name, _command in (
+    ("a clean file by redirect", STDIN + " < " + slash(MSG_OK)),
+    ("a clean file by pipe", "cat " + slash(MSG_OK) + " | " + STDIN),
+    ("a Drops-lines trailer in a -F file", VCS + " commit -F " + slash(MSG_DROPS)),
+    ("a Drops-lines trailer fed by redirect", STDIN + " < " + slash(MSG_DROPS)),
+    ("a Drops-lines trailer fed by pipe", "cat " + slash(MSG_DROPS) + " | " + STDIN),
+    ("a quoted heredoc that names $(cat file)",
+     STDIN + " <<'EOF'\ntitle\n\nran $(cat " + slash(MSG_BAD) + ")\nEOF"),
+):
+    sh("cite-by-id: %s is allowed" % _name, _command, "allow", cwd=NOGIT, config=MERGECFG)
 sh("cite-by-id: a PowerShell commit denies too", VCS + ' commit -m "cites ' + CITE + '"', "deny",
    "cite-by-id", tool="PowerShell", cwd=NOGIT, config=MERGECFG)
 for _name, _command in (
