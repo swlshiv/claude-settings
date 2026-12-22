@@ -1,12 +1,12 @@
 {
  "id": "guard-rule-family-file-check",
  "title": "A check holds each guard rule in its family file",
- "status": "doing",
+ "status": "done",
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-21T23:51:16-06:00",
- "why": "Owner, Dec 21: a habit is not enforcement (ruling own-guard-rule-family-file-enforced).",
- "note": "The shrink-rules side session local_9783a05e builds the check after a refuter. Queue no second lane.",
+ "updatedAt": "2026-12-22T15:10:25-06:00",
+ "why": "Owner, Dec 21: a habit is not enforcement (ruling own-guard-rule-family-file-enforced). Earlier note: The shrink-rules side session local_9783a05e builds the check after a refuter. Queue no second lane.",
+ "note": "Done: merged as PR 5330. Two limits (lane, 15:09 CST Dec 22): a new block under a rule id guard.py already holds passes, and reverting a family move fails the check. Whether it should also fail a wrong-family rule is page card 1269.",
  "source": "Shrink-rules side session message to triage, Dec 21."
 }
