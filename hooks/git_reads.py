@@ -72,16 +72,17 @@ def _default_bound():
     return None, None
 
 
-def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=None):
+def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=None, capped=True):
     """One git read on `where`. `stdin` is text fed to git (a `--stdin` read); None leaves stdin alone. `env` is the child's
     environment; None inherits ours. `why` is a list: a read that raised appends the exception to it, so a caller can name
     the cause. `hang`: N seconds of no output and no CPU that end the read (0: no stop); it takes the place of `timeout`.
     `timeout`: the seconds the read may run in all. A read that names neither takes `_default_bound` (decision hang-stop).
+    `capped=False`: where no default bound applies, the read runs uncapped instead of on the 10 s cap.
     A read that is stopped is None. An install with no _nowindow has no hang stop, and a read with `hang` runs uncapped."""
     named = hang is not None  # the caller's own hang= runs as _until_hang; a default window runs as _nowindow.run(hang=)
     if timeout is None and hang is None:
         timeout, hang = _default_bound()
-        if timeout is None and hang is None:
+        if timeout is None and hang is None and capped:
             timeout = 10  # time-pinned-ok: no silence window applies, so one git read keeps the total-time cap it had
     extra = dict(_TREE) if stdin is None else {"input": stdin, **_TREE}
     if env is not None:
@@ -725,10 +726,10 @@ def branch_ancestry(where: str, base: str, branch: str, timeout=None, hang=None)
     `--is-ancestor` exits 1 both for "not an ancestor" and for a shallow clone that cut the history
     between the two, so a shallow clone's exit 1 is unknown, never False. The shallow probe runs only
     on that exit or on an exit 128, so an ancestor answer costs no extra process. A probe that fails is unknown too.
-    `timeout` and `hang` bound each of the two reads (see _git); with neither, each takes `_git`'s default.
+    `timeout` and `hang` bound each of the two reads (see _git); with neither, each takes `_git`'s default bound, and runs uncapped where there is none.
     The helper never fetches: guards call it, and a read must not change the clone."""
     raised = []
-    read = {"timeout": timeout, "why": raised, **({"hang": hang} if hang is not None else {})}
+    read = {"timeout": timeout, "why": raised, "capped": False, **({"hang": hang} if hang is not None else {})}
     answer = _git(where, "merge-base", "--is-ancestor", branch, base, **read)
     if answer is None:
         if raised and isinstance(raised[0], subprocess.TimeoutExpired):
