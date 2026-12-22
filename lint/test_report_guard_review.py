@@ -12,7 +12,7 @@ review record for its live head. Choices pinned here:
 - The pull requests: each PR number on a claim line, as `#<n>`, `PR <n>`, a backticked `#<n>`, or a github pull URL,
   on the line. Each one is checked. A claim line with no PR is refused, and the reason asks for one.
 - The record: the newest comment whose first line is the review marker, read by merge/merge_review_log.py parse_review, that
-  names the pull request (PR: #N) and the live head, and that merge/merge.py review_state calls done for that head.
+  names the pull request (PR: #N) and the live head, and that merge/merge_review_read.py review_state calls done for that head.
   The newest record decides. The check takes merge's verdict, never a PASS word of its own. A newest record that does
   not parse is refused with wording that says so, never with the no-record wording. It names the CI line as the cause
   only when text follows the CI line; the parser stays strict. The remedy re-posts through `merge <n> --review-record`.
