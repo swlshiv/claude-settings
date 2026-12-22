@@ -29,9 +29,11 @@ Departs from: `docs/decisions/guard-split-by-family.md`. It gave "installers cop
 
 Departs from: the rule in "What it means" that a family's tests move with it. The seventh family, the ready pass, keeps its 189 test cases in `merge/test_merge.py` and `merge/test_lane_lint.py`. A new file would run at least 505 s on one Windows machine (the upper bound is unmeasured).
 
-Departs from: the rule in "What it means" that a family's code and tests move whole. The ninth family moves 34 names and three test classes. Most reader tests stay in `merge/test_merge.py`, which runs slow real git. Windows time for the moved classes is unmeasured. The PR list and the release readers stay in `merge/merge.py` for a later cut.
+Departs from: the rule in "What it means" that a family's code and tests move whole. The ninth family moves 34 names and three test classes. Most reader tests stay in `merge/test_merge.py`, which runs slow real git. Windows time for the moved classes is unmeasured. The PR list and the release readers moved in the eleventh family.
 
 Departs from: the rule in "What it means" that a family's tests move with it. The tenth family, `Host`, keeps its tests in `merge/test_merge.py`, as the seventh family's did. They share `FakeHost` and `Env` there, and a new file would add Windows time.
+
+Departs from: the rule in "What it means" that a family's tests move with it. The eleventh family keeps its tests in place. `merge/test_pr_ledger.py` is already the PR list's own file, and the `ReleaseCheck` (67 cases) and `ReviewedList` (39 cases) classes use fixtures in `merge/test_merge.py`.
 
 ## Why flat
 
@@ -55,8 +57,9 @@ Departs from: the rule in "What it means" that a family's tests move with it. Th
 - Built: the sixth family, in PR 5184 (the queue family move): the enqueue, the clash read, the take-out and the queue hint, in `merge/merge_queue.py`, loaded as `_q`. `combine_hint` and the ready list stay in `merge.py`, because the lane lint family calls `combine_hint`.
 - Built: the seventh family, the ready pass (58 names), in PR 5204 (the ready pass family move), merged as commit e521e7f26e0: `merge/merge_ready_pass.py`, loaded as `_rp`. Its tests stay in their files, as the lost-work family's did.
 - Built in PR 5258, merged as commit 39dcc4b78fc: the eighth family, the review log parser (18 names: 10 functions, 8 constants), in `merge/merge_review_log.py`, loaded as `_rl`. Its tests moved to `merge/test_merge_review_log.py`.
-- Built in PR 5345, merged as commit fea8dc490fd: the ninth family, the review log readers (34 names), in `merge/merge_review_read.py`, loaded as `_rr`. `round_three_refusal` and `edits_outside_conflict` stay in `merge/merge.py`, because a moved list line reads as a copy. Three test classes move to `merge/test_merge_review_read.py`. The PR list and the release readers stay in `merge/merge.py` for a later cut.
+- Built in PR 5345, merged as commit fea8dc490fd: the ninth family, the review log readers (34 names), in `merge/merge_review_read.py`, loaded as `_rr`. `round_three_refusal` and `edits_outside_conflict` stay in `merge/merge.py`, because a moved list line reads as a copy. Three test classes move to `merge/test_merge_review_read.py`.
 - Built in PR 5357: the tenth family, the class `Host` (1,335 lines, 86 methods; `merge.py` lines 1447 to 2781 at origin/main `3e575db75d4`), in `merge/merge_host.py`, loaded as `_ho`, above the `_ll` line. The module holds only `_m` and the class. No helper moves. Its loader test reads the file from a method's `__code__.co_filename`, because `load_family` does not register the module, and a class is not a module function. Its tests stay in their files.
+- Built in this PR (its number is set at merge): the eleventh family, the PR list and the release readers (15 names: five `PR_` constants, five helper functions, `reviewed_read`, three `RELEASE_` constants and `release_check`), in `merge/merge_pr_ledger.py`, loaded as `_pl`, after the `_rr` line. `rollup_green` stays in `merge/merge.py`. Its tests stay in their files, as the tenth family's did.
 - The owner asked for the split. The flat layout is the lane's pick, not an owner ruling.
 - Next: the rest of `merge/merge.py` and `merge/test_merge.py`, one PR per family.
 
