@@ -711,12 +711,12 @@ async function intercomPress($, work, at = []) {
 const filterToken = f => [...f.repos.map(r => 'repo:' + r), ...f.states, ...f.windows.map(w => `active:${w.n}${w.unit}`), ...f.skips.map(k => 'skip:' + k)].join(',')
 
 // The answer to a pick or a drop whose drawn draft is no longer the stored one.
-const unsaved = (draft, at) => ({ rows: ['Nothing was saved. ' + (draft ? 'The draft changed, so check it again.' : 'The draft is gone.')], color: 'warning', at })
+const stale = (lead, draft, at) => ({ rows: [lead + (draft ? ' The draft changed, so check it again.' : ' The draft is gone.')], color: 'warning', at })
 
 // A pick writes the drawn draft back with a new filter. A tree whose draft is no longer the stored one writes nothing.
 const pickPress = ($, drawn, terms, at) => intercomPress($, async () => {
   const { key, raw, draft } = await storedDraft($)
-  if (!draft || !sameDraft(draft, drawn)) { intercomSaid = unsaved(draft, at); return }
+  if (!draft || !sameDraft(draft, drawn)) { intercomSaid = stale('Nothing was saved.', draft, at); return }
   const filter = filterToken(terms)
   await bounded($, $.store.set(key, { ...raw, v: filter ? 2 : 1, filter }))
   intercomSaid = null
@@ -767,7 +767,7 @@ const yesPress = ($, shown) => intercomPress($, async () => {
 const dropPress = ($, drawn) => intercomPress($, async () => {
   const { key, raw, draft } = await storedDraft($)
   if (!draft && intercomDropped) return // a second press: the pane already says the draft is dropped
-  if (!draft || !sameDraft(draft, drawn)) { intercomSaid = unsaved(draft, ['send']); return }
+  if (!draft || !sameDraft(draft, drawn)) { intercomSaid = stale('Nothing was dropped.', draft, ['send']); return }
   await bounded($, $.store.delete(key))
   intercomDropped = raw
   intercomSaid = null
