@@ -14,7 +14,7 @@ Coordinator, 2026-11-07 12:33 CST: the proposal is accepted as written (the owne
 
 The intake rule:
 
-- owner, 2026-12-21 20:36 CST: sessions reach out to the batch runner when it is active. The batch runner does not take ready PRs on its own; it takes one only when the owner says so.
+- owner, 2026-12-21 20:36 CST: sessions reach out to the batch runner when it is active. The batch runner takes a ready PR that no session handed in only when the owner says so.
 - A PR joins a batch only through its review record (owner ruling 113 a, waiting-page item 113 a, 2026-11-01 04:26 CST; decision `pr-review-record`).
 
 Later coordinator rulings, Nov 7:
