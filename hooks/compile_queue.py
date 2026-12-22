@@ -1076,7 +1076,7 @@ def _put(data, drain):
             if not drain or _child["got"]:
                 break
             if on_windows():  # select takes sockets only there
-                time.sleep(0.05)
+                time.sleep(0.05)  # time-pinned-ok: how often a full pipe is retried; it stops no run
             else:
                 select.select([], [1], [], 0.5)
     return data
