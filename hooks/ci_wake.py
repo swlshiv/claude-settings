@@ -1160,6 +1160,24 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
         return "main run %s: unknown. %s: %s" % (ident, type(e).__name__, e)
 
 
+def opened_line(command, powershell, reply):
+    """The `rev` title line (hooks/title_status.py) when a `gh pr create` in a desktop session printed a PR URL, else
+    None. It reads the call alone: no process."""
+    try:
+        import title_status
+        if not title_status.desktop():
+            return None
+        from guard_merge import gh_call_of
+        import stall_watch
+        if not any((gh_call_of(segment) or [])[:2] == ["pr", CREATE_WORD] for segment in shell_segments(command, powershell)):
+            return None
+        if not any(stall_watch.PR_FULL_URL.fullmatch(line.strip()) for line in streams(reply)[0].splitlines()):
+            return None
+        return title_status.reminder("rev")
+    except Exception:  # advisory: the watch of the same call still runs
+        return None
+
+
 def preload(merge):
     """Loads what a watch imports only after its wait, while the tree it runs from is there: merge/install_from_main.sh
     `prune_trees` removes it after two later installs. A load that fails is left to the read that needs it."""
@@ -1180,6 +1198,7 @@ def main():
             return 0
     cwd = data.get("cwd") if isinstance(data.get("cwd"), str) and os.path.isdir(data["cwd"]) else None
     calls, merges, ready_merges, drafts = [], [], [], []
+    opened = []   # the title line for a pull request this call opened
     background = False   # a shell call run in the background: its PR is read at launch, before the call has done its work
     if data["tool_name"] == MCP_READY_TOOL:
         calls = mcp_ready_calls(data.get("tool_input"))
@@ -1195,12 +1214,14 @@ def main():
         calls = triggers(command, data["tool_name"] == "PowerShell") if READY_WORD in command else []
         ready_merges = merge_ready_calls(command, cwd, data["tool_name"]) if READY_FLAG in command else []
         merges = merge_calls(command, data["tool_name"], cwd) if CONFIRM_WORD in command else []
+        if created:
+            opened = [x for x in [opened_line(command, data["tool_name"] == "PowerShell", reply)] if x]
         if pushed or created:
             powershell = data["tool_name"] == "PowerShell"   # a backgrounded call has no output to read
             drafts = background_pushes(command, powershell, cwd) if background else draft_calls(command, powershell, reply, cwd)
     calls = [(selector, repo, None) for selector, repo in calls] + drafts
     if not calls and not merges and not ready_merges:
-        return 0
+        return emit(opened)
     try:
         budget = float(os.environ.get("CI_WAKE_DEADLINE") or DEFAULT_DEADLINE)
     except ValueError:
@@ -1234,7 +1255,7 @@ def main():
             t.join()
     finally:
         READ_DEADLINE[0] = None
-    return emit([x for x in lines if x])
+    return emit(opened + [x for x in lines if x])
 
 
 if __name__ == "__main__":

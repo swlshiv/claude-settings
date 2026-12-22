@@ -43,5 +43,6 @@ shared_names.py
 stale_install.py
 stall_watch.py
 swlshiv_precompaction.py
+title_status.py
 utf8_streams.py
 wait_common.py

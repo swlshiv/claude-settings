@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""The session title status codes (decision session-title-status): the one home of the codes and the separator.
+
+A title is `<code> - <rest>`. `code_of` splits one. `reminder` is the printed line that asks a session to rename
+itself: hooks/ci_wake.py (`rev`) and the merge tool (`mq`, `fin`) print it. `cleared_title` is the title
+hooks/local_time.py sets when the owner's typed message removes a `!!` or `??`.
+
+`--wrap-up` is the PostToolUse hook of the next-step box (matcher mcp__ccd_turn__wrap_up). An ask that blocks wants
+`!!`, any other ask wants `??`, and no ask removes either. It prints a line only when the code differs from the one
+the title shows, and only in a desktop session.
+
+Cost: no child process and no file written. `--wrap-up` is one process per next-step box, and reads the end of the
+transcript. A title under a `!!` or `??` is looked for backward through the transcript, as far as it sits.
+
+Any bad input or failed read is silent: no line and no title.
+"""
+import json
+import os
+import re
+import sys
+
+CODES = ("!!", "??", "held", "rev", "mq", "wait", "fin")  # highest first
+SEP = " - "
+OWNER_CLEARS = ("!!", "??")  # the codes the owner's message removes
+COMES_BACK = ("held", "rev", "mq", "wait")  # the codes that show again once a code above them is removed
+TOOL = "mcp__ccd_session_mgmt__set_session_title"
+_TITLE_LINE = re.compile(rb'"custom-title"')
+
+
+def code_of(title):
+    """-> (code, rest) for `<code> - <rest>` with a known code, else ("", title)."""
+    code, sep, rest = title.partition(SEP)
+    return (code, rest) if sep and code in CODES else ("", title)
+
+
+def desktop():
+    """True in a desktop session, the only place a printed line shows."""
+    return os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("claude-desktop")
+
+
+def reminder(code, rest="<rest of the title>", when=""):
+    """The line that asks for the title `<code> - <rest>`, or `<rest>` when `code` is "". `when` states a condition
+    the session judges."""
+    title = code + SEP + rest if code else rest
+    return ("Title code: %sset this session's title to `%s` (%s).\n"
+            "The rest of the title stays unchanged. Codes, highest first: %s." % (when, title, TOOL, ", ".join(CODES)))
+
+
+def _titles(transcript):
+    """The transcript's custom titles, newest first. An unreadable transcript yields none."""
+    import override  # its backward reader: the one home of that read
+    for record in override._records_backward(transcript, _TITLE_LINE):
+        if isinstance(record, dict) and record.get("type") == "custom-title" and isinstance(record.get("customTitle"), str):
+            yield record["customTitle"]
+
+
+def _title_without_ask(rest, transcript):
+    """The title to show once `!!` or `??` leaves `rest`: the code under it, read from the earlier titles of `rest`,
+    else `rest` alone. None when the transcript cannot be read, so the code under it is unknown."""
+    try:
+        with open(transcript, "rb"):
+            pass
+    except (OSError, TypeError, ValueError):
+        return None
+    for title in _titles(transcript):
+        code, other = code_of(title)
+        if other == rest and code not in OWNER_CLEARS:
+            return code + SEP + rest if code in COMES_BACK else rest
+    return rest
+
+
+def cleared_title(hook):
+    """The title an owner's message leaves, or None when it changes none. `hook` is the UserPromptSubmit payload."""
+    transcript = hook.get("transcript_path")
+    title = hook.get("session_title")
+    if not isinstance(title, str):
+        title = next(_titles(transcript), "")
+    code, rest = code_of(title)
+    return _title_without_ask(rest, transcript) if code in OWNER_CLEARS else None
+
+
+def wrap_up_line(hook):
+    """The rename line for one next-step box, or None when the title already shows the right code."""
+    box = hook.get("tool_input") if isinstance(hook, dict) else None
+    if not isinstance(box, dict) or not box:
+        return None
+    transcript = hook.get("transcript_path")
+    title = next(_titles(transcript), None)
+    if title is None:
+        return None
+    code, rest = code_of(title)
+    if box.get("ask"):
+        want = "!!" if box.get("blocked") else "??"
+        return None if code == want else reminder(want, rest)
+    if code not in OWNER_CLEARS:
+        return None
+    under = _title_without_ask(rest, transcript)
+    return None if under is None else reminder(*code_of(under))
+
+
+def main(argv):
+    try:
+        if "--wrap-up" in argv and desktop():
+            line = wrap_up_line(json.loads(sys.stdin.buffer.read().decode("utf-8")))
+            if line:
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": line}}))
+    except Exception:  # advisory: a title is never worth an error in the session
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

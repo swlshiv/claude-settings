@@ -13,6 +13,8 @@ Modes:
   A plain typed ask that holds the word `override` may grant one too, after a model call
   (decision owner-override; hooks/override.py). It prints one more line.
   When the session's folder is gone, it also prints a line that says so.
+  A typed message removes a `!!` or `??` title code (hooks/title_status.py; decision session-title-status). That turn's
+  stdout is then one JSON object with `sessionTitle`, and the text above as `additionalContext`.
 - --agent: Gives an agent the time in US Central as context. settings.json no longer runs it at SubagentStart,
   because hooks/agent_brief.py prints the same text (`agent_context`) in the brief. The flag stays for a session that
   read its hook list before that change.
@@ -427,7 +429,8 @@ def _past_app_blocks(prompt):
 
 
 def capture(raw, stamp):
-    """Saves one owner prompt to the inbox. `raw` is the hook's stdin as bytes."""
+    """Saves one owner prompt to the inbox. `raw` is the hook's stdin as bytes. -> True when a person typed the
+    prompt: it passed the inbox's skips and no app frame (shared_names.BEHIND_BLOCK_HEADS) is at its head."""
     hook = json.loads(raw.decode("utf-8"))
     prompt = hook.get("prompt")
     paths = inbox_paths(hook.get("session_id"))
@@ -451,16 +454,31 @@ def capture(raw, stamp):
     rec, is_last = own_prompt_record(prompt, hook.get("transcript_path"))
     if is_harness_record(rec, is_last):
         return  # a session's own timed check-in is no owner message
+    try:
+        from shared_names import BEHIND_BLOCK_HEADS
+        typed = not words.strip().startswith(BEHIND_BLOCK_HEADS)
+    except ImportError:
+        typed = False  # unknown: the title keeps its code
     err = save_message(paths[0], stamp, words)
     if err is not None:
         print(not_saved("message", err))
-        return
+        return typed
     if is_mid_turn_record(rec):
         mark_mid_turn(hook.get("session_id"), stamp, words)
     try:
         bind_repo(hook.get("session_id"), hook.get("cwd"))
     except (OSError, ValueError) as e:  # the message is saved; only the repeat check loses this inbox
         print("local_time: repo sidecar: %s" % e, file=sys.stderr)
+    return typed
+
+
+def cleared_title(raw):
+    """The session title an owner's typed message sets (hooks/title_status.py), or None."""
+    try:
+        import title_status
+        return title_status.cleared_title(json.loads(raw.decode("utf-8")))
+    except Exception:  # advisory and quiet: the title keeps its code
+        return None
 
 
 def _strings(obj):
@@ -622,6 +640,7 @@ class Printed:
     def __init__(self, out):
         self.out = out
         self.written = []
+        self.title = None  # the session title this prompt sets, if any
 
     def write(self, text):
         self.written.append(text)
@@ -639,13 +658,18 @@ class Printed:
         one JSON object: the shared alert as `systemMessage`, and the judge line ahead of the held text as `additionalContext`.
         Otherwise each chunk goes out in its own try, so a chunk stdout cannot encode becomes one stderr line and the rest still print."""
         dw = sys.modules.get("decision_watch")
+        output = {"hookEventName": "UserPromptSubmit", "additionalContext": self.text().rstrip("\n")}
+        if self.title is not None:
+            output["sessionTitle"] = self.title
         try:
             if dw is not None and dw.judge_alert():
-                dw.emit_judge_alert({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
-                                                            "additionalContext": self.text().rstrip("\n")}})
+                dw.emit_judge_alert({"hookSpecificOutput": output})
                 return
         except Exception as e:  # the alert is advisory: the plain text still goes out
             print("local_time: judge alert: %s" % e, file=sys.stderr)
+        if self.title is not None:  # only the JSON form carries a title
+            self.out.write(json.dumps({"hookSpecificOutput": output}) + "\n")
+            return
         for chunk in self.written:
             try:
                 self.out.write(chunk)
@@ -787,7 +811,8 @@ def main(argv):
         if not agent:
             raw = sys.stdin.buffer.read()
             try:
-                capture(raw, stamp[len("Local time: "):])
+                if capture(raw, stamp[len("Local time: "):]):
+                    seen.title = cleared_title(raw)
             except Exception as e:  # a capture error never stops the grant
                 print("local_time: capture: %s" % e, file=sys.stderr)
             try:
