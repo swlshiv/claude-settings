@@ -1521,7 +1521,7 @@ jobs:
         run: python3 hooks/test_local_time.py
 
       - name: Session title status fixture suite
-        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_title_status.py ')) }}
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_title_status.py ')) }}
         run: python3 hooks/test_title_status.py
 
       - name: Guard probe helper fixture suite

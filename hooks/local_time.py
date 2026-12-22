@@ -13,8 +13,7 @@ Modes:
   A plain typed ask that holds the word `override` may grant one too, after a model call
   (decision owner-override; hooks/override.py). It prints one more line.
   When the session's folder is gone, it also prints a line that says so.
-  A typed message removes a `!!` or `??` title code (hooks/title_status.py; decision session-title-status). That turn's
-  stdout is then one JSON object with `sessionTitle`, and the text above as `additionalContext`.
+  A typed message removes a `!!` or `??` title code (decision session-title-status).
 - --agent: Gives an agent the time in US Central as context. settings.json no longer runs it at SubagentStart,
   because hooks/agent_brief.py prints the same text (`agent_context`) in the brief. The flag stays for a session that
   read its hook list before that change.
