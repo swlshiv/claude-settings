@@ -234,7 +234,7 @@ A flag prefix is an error, not the flag it starts (`merge 5 --conf` fails; write
   neither, it clones the public repo into a temporary folder. The checkout must have `origin`
   set to `swlshiv/claude-settings`. Any other result stops before a pull request read. A
   repo's own wrapper, such as a `make merge` target, may hold the same lookup instead.
-* **Another checkout.** A batch runner that merges in a second checkout runs
+* **Another checkout.** A session that merges in a second checkout runs
   `~/.claude/bin/merge -C <checkout> <pr> --confirm`, never `cd <checkout> && merge ...`. The flag
   is `-C` (or `--repo-dir`); the tool refuses a prefix such as `--repo`. It runs in the
   foreground (Bash timeout up to 600000), never with `run_in_background`. Measured 2026-11-03
@@ -389,7 +389,7 @@ After its own boot it tries to disable the Siri, intelligence, Mail and Spotligh
 ## Session tiers and a roadmap record for a repo
 
 The `project-ops` skill packages how the claude-settings project on claude.ai runs. It holds the
-session roles (a coordinator that starts triage and the batch runner, then lanes), one roster,
+session roles (a coordinator that starts triage, then lanes), one roster,
 rotation of a standing session that goes stale or breaks, and autopilot deferral. It also holds a record branch for the roadmap data, briefs and role handoff notes. Its
 `scripts/scaffold.py` writes the record-branch skeleton. Its `templates/` hold the operating model,
 the roster, a brief and a role handoff note. A repo adopts it only on the owner's grant. See

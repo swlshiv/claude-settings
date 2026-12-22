@@ -92,7 +92,7 @@ GitHub, so the publisher reads them just before the build and passes one file:
   optional. A missing or unreadable `createdAt` is not a wrong shape. Only the joint line reads it; the
   stale-draft row reads GitHub itself. `head` is the pull's head commit sha, also optional: the lanes-to-archive row reads it to
   release a lane whose draft pull is already in the default branch. `held` and `reviewLog` are optional JSON
-  bools (absent means false) that triage fills: `held` is true when the batch runner's hand-in or hold list names
+  bools (absent means false) that triage fills: `held` is true when a hold list (no role keeps one now) names
   the pull, `reviewLog` when the pull has a posted review log. The stale-draft row skips a draft with either
   true, matched by pull number. A present key must be a JSON bool (`null` counts as non-bool); a pull row with a non-bool value is skipped, so the
   stale-draft, pair, unlaned and lanes-to-archive rows read unknown. `branches`: lane branches with no open pull request.
@@ -109,7 +109,7 @@ GitHub, so the publisher reads them just before the build and passes one file:
   holds a `sessions` list; any other live file starts none. A live file with no `sessions` list still renders Live work.
 - `items`: `ArtifactData list items` of the repo's page, every page, each row copied with only
   `n`, `status`, `home`, `lane` and `owner`. `lane` is where the item's answer went: the lane's slug, a tier name
-  such as `batch-runner`, or `null` for none. Copy it when the item has one; leave the key out when the
+  such as `consultant`, or `null` for none. Copy it when the item has one; leave the key out when the
   page row has none. `owner` is a session id that only an older item carries, also optional: a new item's receiver is its `home`, a roadmap step. The build keeps each
   exactly when its key is present. The upkeep list reads the items for page rulings and for lanes to archive,
   and the red line reads `lane` for stalled items. A live file with no `items` list still renders Live work.
@@ -187,7 +187,7 @@ read stripped, as idle_lanes reads it. A `cs-topic:` tag never keeps a step live
 
 An open waiting-page item whose `lane` is a non-empty text and has no live work is stalled too. It
 prints `stalled step: item <n> (lane <slug>: re-route, close or resume)` and exits 1. The lane is live
-by the same `cs-step:` tag and pulls, and also by `cs-topic:<slug>`, or `cs-build:<tier>` for a tier lane such as `batch-runner`. A closed item is
+by the same `cs-step:` tag and pulls, and also by `cs-topic:<slug>`, or `cs-build:<tier>` for a tier lane such as `consultant`. A closed item is
 never stalled, and a `null` lane names no lane.
 
 With no usable live read the lines read `stalled step: unknown (<why>)` and `stalled step: items
@@ -348,7 +348,7 @@ After each build the roadmap build script prints the upkeep list for the triage 
   So does an open pull on a `lane/<slug>-*` branch (the archive guard counts it as the lane's own). The lane's session
   row needs `idle_since` (ISO time with a zone) over 12 h before `readAt`. It also needs `unarchived_epoch` as the JSON
   int 0 (not false, 0.0 or text). One open pull whose title or branch holds the word
-  `records` stops every joint line. The batch runner pushes each branch to `archive/<branch>`, closes each draft, then
+  `records` stops every joint line. Triage pushes each branch to `archive/<branch>`, closes each draft, then
   archives the lane. The joint pass reads rows already loaded: no process, file or log of its own.
 
   The live file's optional `keepSessions` (`[{id, reason}]`, the lanes the owner keeps) names the sessions to leave. A kept session that
@@ -375,7 +375,7 @@ After each build the roadmap build script prints the upkeep list for the triage 
   - the record branch has no steps;
   - the repo's GitHub name cannot be read.
 
-  `merge --idle-lanes --live FILE` prints the same list for the batch runner: lane lines and hold lines, then
+  `merge --idle-lanes --live FILE` prints the same list: lane lines and hold lines, then
   a summary line that gives the held count when there are holds. A lane tagged `cs-archive-ready:<slug>` whose `roadmap/outbox/<slug>-handoff.md` is not on the record branch
   ends with `HOLD: handoff <slug> is not on the record branch`. The summary then reads `N lanes to archive, M held`. N counts only the clear lanes. M counts the hold lines and the HOLD-flagged lanes. The held lanes count only in M. The page row lists every flagged lane, with no count of its own. An empty slug,
   or one with `/` or `..`, or a handoff read that fails, reads the lane unknown. It exits 1, with no summary line, when every entry is unknown;

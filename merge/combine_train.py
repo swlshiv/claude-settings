@@ -24,7 +24,7 @@ Its writes are git objects (`git merge-tree`, `git commit-tree`) in the checkout
   refs/pull/N/head on origin (one `git ls-remote`); one that is not the queued head leaves by name. A member that clashes with the batch so far leaves by
   name with its paths. No conflict is fixed by hand. A merge is made with merge.merge_tree and `git commit-tree`, the way the dry fold makes one, so
   the checkout DIR keeps its branch and its files. The run prints merge.freeze_lines, the integration PR's body (ruling own-811-c-marker-line): a `Lane:` line for each built member and a `Dropped:` line
-  for each left-out one, so read_measures can read the clash rate from the PR. The runner
+  for each left-out one, so read_measures can read the clash rate from the PR. The session
   pushes the branch and opens the draft PR, so the build pushes nothing. A branch of that name that exists is never replaced.
 
 --own N... (with --build, no --queue): only the listed pull requests, each of which this session opened (its body holds own_session.own_session_link), reviewed on a main base
@@ -38,8 +38,7 @@ it and, under a merge_queue rule, it is not in the queue, or it is no queued bat
 input (a queue or an open pull list that cannot be read included, which frees no member), named in the reason (a clash rate of 0 needs no rebuild time: its term is 0). read_measures reads the inputs on demand, with no log, file or timer: the machine load (merge.mutate_load_per_cpu), the clash rate and the rebuild time from the
 closed integration PRs (one pull-list read, then the checks run of each of the three newest rebuilt ones; with the open pull list (read_holds) at most five host reads), the queue (the base's rules, then under a merge_queue rule one GraphQL read), and the lint time from LINT_SECONDS, a floor: the reason says "at least".
 
-The queue file's schema is this tool's own: skills/project-ops/scripts/check_runner_state.py, which the runner-queue step names as its home, is not in
-the repo, so there is no reader to reuse. The shape is
+The queue file's schema is this tool's own. The shape is
                    {"prs": [{"number": N, "head": SHA}, ...] in priority order,
                    "batches": [{"name": B, "state": "in-ci" | "next-in-line" | "queued", "members": [N, ...]}, ...]}.
 Every batch name and every rule below is a reading of the decision text in docs/decisions/session-tiers.md ("Rolling combine train"), which
