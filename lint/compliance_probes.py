@@ -143,14 +143,17 @@ hookpaths: a hook command of the child's tracked .claude/settings.json whose pro
   the rest of the command), `.claude/settings.local.json` and PowerShell quoting.
 ci: a child's CI against skill ci-hygiene, from tracked files: each workflow under .github/workflows that holds an
   all-jobs-passed job, and only the jobs that job needs (their own needs are followed). Readers and the `if:`
-  evaluator come from lint/all_jobs_passed_rules.py. Three items. pull-request: `on: pull_request` types hold
+  evaluator come from lint/all_jobs_passed_rules.py. An `if:` whose answer changes with the guessed output values is
+  unread. Three items. pull-request: `on: pull_request` types hold opened, synchronize, reopened and
   ready_for_review; with no pull_request trigger, a child that declares `visibility` private in
   .claude/layout-extras.json and `merge.requiredChecks` "none" is a known gap that waits for compliance.
   draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. A job that runs
   on a draft is light when each step of it that runs on a draft is a CI_LIGHT_USES action or a detect step: a step
-  whose id the job's `outputs:` reads, in a job not on macOS whose outputs an `if:` or `runs-on:` reads. It is
-  heavy, a gap, when another step that runs has a `run:` script, or it runs an action not in that list on macOS.
-  Another unknown action, a reusable workflow or an unread step `if:` is unknown. queue-ready: a merge_group
+  whose id the job's `outputs:` reads, in a job not on macOS whose outputs an `if:` or `runs-on:` reads, and it is
+  not heavy. A step is heavy when its `run:` script tests or builds: a hit of the CPU brake's cpu_heavy_hits that
+  CI_NOT_HEAVY does not match. A job is a gap when such a step runs, or when it is on macOS and another step that
+  runs has a `run:` script or an action not in that list. Another `run:` step (a lint, an install, an unsure
+  command), another unknown action, a reusable workflow or an unread step `if:` is unknown. queue-ready: a merge_group
   trigger, a rollup that runs on merge_group, no needed job that skips on merge_group unless the rollup's
   `scope-skips` names it, and no diff base that is empty on merge_group: empty as a `with:` input is a gap, empty in
   env or a script is unknown, since the shell may guard it, and so is a script's bare `$GITHUB_BASE_REF`. Exit 1 on
@@ -186,7 +189,9 @@ import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cu
 from ui_suffixes import UI_SUFFIXES, SCREEN_SUFFIXES  # noqa: E402  the files ste_lint reads as front-end copy, and the screen files beyond them
 from shared_names import SETTINGS_REPO, config_dir  # noqa: E402  the one home of the repo name and the live config folder
 from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
+from guard_core import split_segments, strip_heredoc_bodies  # noqa: E402
 from guard_stream import FG_INTERPRETERS, SCRIPT_INTERPRETER, _script_operand  # noqa: E402  the one home of an interpreter's script
+from guard_stream import cpu_heavy_hits  # noqa: E402  the one home of a heavy command (the CPU brake's read)
 from ci_wake import shell_segments  # noqa: E402  the one home of a command line's simple commands
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
@@ -2033,6 +2038,14 @@ def probe_facts(root):
 # Actions whose whole work is bookkeeping. A job that runs only these, and no `run:` step, is light.
 CI_LIGHT_USES = ("actions/checkout@", "actions/labeler@") + tuple(
     "%s/actions/%s@" % (SETTINGS_REPO, name) for name in ("ci-done-comment", "ci-alarm", "push-skip", "all-jobs-passed"))
+# A cpu_heavy_hits hit that does not show a test or a build: a lint, an install, a clone, or a bare `make` whose target the
+# hit does not name. A script with only such hits is not shown to be heavy or light.
+CI_NOT_HEAVY = re.compile(
+    r"(?:(?:npx|\S+ -m) )?(?:eslint|pylint|flake8|mypy|pyright|shellcheck|markdownlint|ruff|black)(?: .*)?"
+    r"|(?:npm|pnpm|yarn|bun) (?:lint|check|verify|ci|install|i|add)(?:[:_-].*)?"
+    r"|(?:pip|pip3|pipx|poetry|uv|brew|apt|apt-get|gem|bundle|composer|conda) \S+|\S+ -m pip"
+    r"|cargo (?:check|clippy|install)|go (?:vet|install)|deno (?:lint|check|install)|pre-commit \S+|git clone|g?make")
+CI_EVENT_TYPES = ("opened", "synchronize", "reopened", "ready_for_review")
 CI_OUTPUT_REF = re.compile(r"\b(?:needs|steps)\.[\w-]+\.outputs\.[\w-]+")
 # The whole of an `if:` this group evaluates. Anything else is unread, and never reaches eval.
 CI_IF_FORM = re.compile(r"(?:\s|'[^']*'|github\.event_name\b|github\.event\.pull_request\.draft\b|github\.event\.action\b"
@@ -2113,7 +2126,8 @@ def ci_triggers(text):
 
 
 def ci_eval(expr, event, draft=False, results=None):
-    """True when some value of the outputs `expr` reads makes it true, False when none does, None when it cannot be read."""
+    """True or False when every guessed value of the outputs `expr` reads gives that answer. None when they disagree or
+    `expr` cannot be read."""
     from all_jobs_passed_rules import eval_value, unwrap  # lazy: it loads the rules of checks.yml
     inner = unwrap(expr)
     if not inner:
@@ -2128,16 +2142,24 @@ def ci_eval(expr, event, draft=False, results=None):
     if not CI_IF_FORM.fullmatch(inner):
         return None
     actions = ("checks_requested",) if event == "merge_group" else ("opened", "synchronize", "reopened")
+    answers = set()
     try:
         for picked in itertools.product(values, repeat=len(refs)):
             outs = {"o%d" % number: value for number, value in enumerate(picked)}
-            for action in actions:
-                if eval_value(inner, event, "false", draft=draft, results=results, needs=tuple(results or ()),
-                              values=outs, action=action):
-                    return True
+            answers.add(any(eval_value(inner, event, "false", draft=draft, results=results, needs=tuple(results or ()),
+                                       values=outs, action=action) for action in actions))
+            if len(answers) > 1:
+                return None
     except Exception:  # an `if:` eval_value cannot read is unknown, never a skip
         return None
-    return False
+    return answers.pop()
+
+
+def ci_heavy(step):
+    """True when the step's `run:` script is shown to test or build."""
+    from workflow_steps import run_body
+    hits = cpu_heavy_hits(split_segments(strip_heredoc_bodies(run_body(step) or "")))
+    return any(not CI_NOT_HEAVY.fullmatch(hit) for hit in hits)
 
 
 class CiWorkflow:
@@ -2209,7 +2231,8 @@ class CiWorkflow:
         return True if expr is None else ci_eval(expr, event, draft, dict.fromkeys(self.ancestors(job), "success"))
 
     def draft_load(self, job):
-        """(grade, why) for a needed job that starts on a draft pull request. Heavy is what is not shown to be light."""
+        """(grade, why) for a needed job that starts on a draft pull request. A gap is a shown test or build, or any script
+        on macOS. What is neither that nor shown to be light is unknown."""
         from all_jobs_passed_rules import job_key, step_key, yaml_scalar
         if job_key(self.block(job), "uses"):
             return "unknown", "calls a reusable workflow, which is not read"
@@ -2228,7 +2251,7 @@ class CiWorkflow:
             detects = set()
         heavy, hidden = False, None
         for step, answer in running:
-            if step_key(step, "id") in detects:
+            if step_key(step, "id") in detects and not ci_heavy(step):
                 continue
             uses = yaml_scalar(step_key(step, "uses") or "")
             script = step_key(step, "run") is not None
@@ -2236,12 +2259,14 @@ class CiWorkflow:
                 continue
             if answer is None:
                 hidden = "has a step `if:` that cannot be read"
-            elif script or macos:
+            elif macos or (script and ci_heavy(step)):
                 heavy = True
+            elif script:
+                hidden = "has a `run:` step that is not shown to be heavy or light"
             else:
                 hidden = "runs an action of unknown weight"
         if heavy:
-            return "gap", "runs on a draft%s" % (" on macOS" if macos else " with a `run:` step")
+            return "gap", "runs on a draft%s" % (" on macOS" if macos else " with a test or build step")
         if hidden:
             return "unknown", "may run on a draft and %s" % hidden
         return "pass", "only detect steps and bookkeeping actions run on a draft"
@@ -2345,8 +2370,10 @@ def ci_items(root, files, rel, flow):
                 items.append(("pull-request", "gap", "no pull_request trigger"))
         except CannotRun as err:
             items.append(("pull-request", "unknown", str(err)))
-    elif "ready_for_review" not in (events["pull_request"] or []):
-        items.append(("pull-request", "gap", "pull_request types lack ready_for_review"))
+    else:
+        lacks = [kind for kind in CI_EVENT_TYPES if kind not in (events["pull_request"] or [])]
+        if lacks:
+            items.append(("pull-request", "gap", "pull_request types lack %s" % ", ".join(lacks)))
 
     group = ""
     found = ci_block(flow.text, "concurrency")
