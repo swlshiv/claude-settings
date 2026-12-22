@@ -12,7 +12,7 @@ Owner, 21:46 CST Dec 5, 2026, typed in the Sim Manager session's chat and relaye
 
 Reading, not owner words: "the gripes file" means the owner-decisions sheet, `ledger/claude-settings-gripes-owner-decisions.md` (waiting-page item 989's wording). This is the first reading.
 
-It answers waiting-page item 989 (the owner's question on solved gripes whose cause was a non-compliant repo), pick a: "such findings become repo notes and the gripes decisions sheet is archived". The owner-decisions sheet is retired. Its archive push waits on nothing. The owner answered waiting-page item 991 (21:47 CST Dec 5, 2026), on the work tool and work item names in the old ledger sheets: they are not a privacy concern, so there is no scrub (decision `public-paths-no-scrub`).
+It answers waiting-page item 989 (the owner's question on solved gripes whose cause was a non-compliant repo), pick a: "such findings become repo notes and the gripes decisions sheet is archived". The owner-decisions sheet is retired. The owner answered waiting-page item 991 (21:47 CST Dec 5, 2026), on the work tool and work item names in the old ledger sheets: they are not a privacy concern, so there is no scrub (decision `public-paths-no-scrub`).
 
 Sim Manager's reading of 18:16, file not named by owner: every gripes file on the ledger. The open gripes port as open-work rows. The owner-decisions sheet is retired (21:46 CST, above). Not built.
 
