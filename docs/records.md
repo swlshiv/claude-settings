@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 7bc5642a95f22ed9f41878e4507aa263c39cf13f
+Built from commit 33619dff32cc0cc810bd27070be58c2c3f310a31
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -460,7 +460,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `post-merge-hook-is-a-fallback` | owner, 2026-12-15 11:12 CST: no installer writes a git post-merge hook. | [`docs/decisions/post-merge-hook-is-a-fallback.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/post-merge-hook-is-a-fallback.md) |
 | `pr-create-session-link` | Question: may a session open a pull request whose body does not name that session? | [`docs/decisions/pr-create-session-link.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/pr-create-session-link.md) |
 | `pr-ledger` | Owner, 2026-11-07 12:22 CST, in chat to the coordinator. | [`docs/decisions/pr-ledger.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/pr-ledger.md) |
-| `private-repos-no-ci` | This record says how CI works in a private (paid) repo, under the owner's 2026-12-03 ruling, which replaces the Nov 16 and Nov 28 rulings on hosted CI. | [`docs/decisions/private-repos-no-ci.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/private-repos-no-ci.md) |
+| `private-repos-no-ci` | This record says how CI works in a private (paid) repo. | [`docs/decisions/private-repos-no-ci.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/private-repos-no-ci.md) |
 | `protected-path` | A repo lists paths that no session may write, in `.claude/layout-extras.json`. | [`docs/decisions/protected-path.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/protected-path.md) |
 | `ready-mcp-mark-guard` | Question: may a session mark a pull request ready by the GitHub MCP update tool (draft false) when `merge <pr> --ready` has not passed its ready checks on that pull request's current head? | [`docs/decisions/ready-mcp-mark-guard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/ready-mcp-mark-guard.md) |
 | `record-cites-live-code` | Owner ruling, waiting-page item 386, titled "Make merges keep pace with reviews: which parts do you want?", answered 2026-11-08T04:25:43Z, which is 2026-11-07 22:25 CST. | [`docs/decisions/record-cites-live-code.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/record-cites-live-code.md) |
