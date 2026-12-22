@@ -821,6 +821,23 @@ def case_new_rules_are_judged_rules_and_counted():
           prompt_head(only.prompt())[:120])
 
 
+def case_keep_going_reads_next_and_unstarted_in_every_prompt():
+    # The judge is the only keep-going check (decision keep-going-check-one-concept), so both the older and the
+    # newer-rules prompt ask it to judge each Next and Unstarted item, and neither tells it to skip a wait or work
+    # because such a line lists it.
+    config = sample_config("keep-going-next")
+    full = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1: the full prompt
+    only = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 2: the new rules only
+    for label, run in (("older", full), ("new only", only)):
+        sentences = rule_sentences(run, MARK)
+        check("keep going, %s: each Next and Unstarted line is read" % label,
+              has_pin(sentences, ("next line",), ("unstarted line",), ("each item",)), sentences)
+        check("keep going, %s: one item's wait excuses no other" % label,
+              has_pin(sentences, ("excuses no other",)), sentences)
+        check("keep going, %s: no line exempts a wait or work" % label,
+              not has_pin(sentences, ("unstarted",), ("next",), ("never flag",), ("wait",)), sentences)
+
+
 def case_new_rules_prompt_names_the_exemptions():
     config = sample_config("new-exempt")
     run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1, sampled
@@ -3881,6 +3898,7 @@ CASES = (
     case_older_rule_finding_still_prints_its_note,
     case_failed_new_rules_call_prints_nothing_and_exits_zero,
     case_new_rules_are_judged_rules_and_counted,
+    case_keep_going_reads_next_and_unstarted_in_every_prompt,
     case_new_rules_prompt_names_the_exemptions,
     case_note_holds_older_reason_and_each_new_entry_led_by_its_id,
     case_full_prompt_answer_carries_note_and_new_entry,
