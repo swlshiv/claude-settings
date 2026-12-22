@@ -41,6 +41,12 @@ def _until_hang(args, hang, env):
         return subprocess.CompletedProcess(args, code, out, err.read().decode("utf-8", errors="replace"))
 
 
+def _temp_file_failed(done):
+    """True when the hang stop's temp file may have failed the read, not git: a 128 with no `fatal:` line, or a full disk."""
+    err = done.stderr or ""
+    return (done.returncode == 128 and not err.strip()) or (done.returncode != 0 and "No space left on device" in err)
+
+
 READ_SILENCE_ROW = "hook-read-silence-seconds"  # the row of hooks/limits.json that holds a hook read's silence window
 _process_bound = None  # (timeout, hang) for a read that names neither, inside `reads_bounded`; None in a hook
 
@@ -78,8 +84,9 @@ def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=N
     `timeout`: the seconds the read may run in all. A read that names neither takes `_default_bound` (decision hang-stop).
     `capped=False`: where no default bound applies, the read runs uncapped instead of on the 10 s cap.
     A read that is stopped is None. An install with no _nowindow has no hang stop, and a read with `hang` runs uncapped.
-    The hang stop writes to temp files. Where one cannot be made (a full disk), the read runs on pipes instead, on `timeout`,
-    else the 10 s cap, else (`capped=False`) uncapped."""
+    The hang stop writes to temp files. The read runs on pipes instead where one cannot be made (a full disk) or there is no
+    bin/verdict, and once more on pipes where `_temp_file_failed`. A pipe read takes `timeout`, else the 10 s cap, else
+    (`capped=False`) uncapped."""
     named = hang is not None  # the caller's own hang= runs as _until_hang; a default window runs as _nowindow.run(hang=)
     pipe_timeout = timeout  # the bound of this read where no hang stop applies
     if pipe_timeout is None and capped:
@@ -98,12 +105,17 @@ def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=N
 
     try:
         if hang and _nowindow is not subprocess:
-            try:
-                if named and stdin is None:
-                    return _until_hang(["git", "-C", where, *args], hang, env)
-                return read(None, {**extra, "hang": hang})  # no time limit
-            except getattr(_nowindow, "NoTempFile", ()):  # raised before git starts, so git runs once
-                timeout = pipe_timeout
+            if os.path.isfile(_nowindow.VERDICT_PATH):
+                try:
+                    if named and stdin is None:
+                        got = _until_hang(["git", "-C", where, *args], hang, env)
+                    else:
+                        got = read(None, {**extra, "hang": hang})  # no time limit
+                    if not _temp_file_failed(got):
+                        return got
+                except getattr(_nowindow, "NoTempFile", ()):  # raised before git starts
+                    pass
+            timeout = pipe_timeout  # no hang stop, or its temp file failed the read
         return read(timeout, extra)
     except Exception as error:
         if isinstance(error, getattr(_nowindow, "ChildHung", ())):
