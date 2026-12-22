@@ -77,9 +77,10 @@ reads; one lock file per PR and sha.
 Merge watch. `merge <N> --confirm` (the one recogniser is stall_watch `ci_events`) starts a watch of the merge's own push
 run. It reads the PR once, by REST, and the base's rules once. A base with a merge_queue rule is watched on the PR's
 merge_group runs (`watch_queue`: one PR read and one run list per `pauses` gap, plus at most one read of the PR's issue
-events per poll, none while the newest group run is still going except before `still queued` (one API request per 100
-events), and one more PR read when they show a removal; wakes on a merge during the watch, on a red group run with its
-failed jobs (ejected, when the PR is closed unmerged), on a PR dropped from the queue unmerged, and `still queued` at
+events per poll, none while the newest group run is still going except on a closed PR and before `still queued` (one API
+request per 100 events), and one more PR read, REMOVAL_SETTLE later, when they show a removal; wakes on a merge during the
+watch, on a red group run with its failed jobs (ejected, when the PR is closed unmerged), on a PR dropped from the queue unmerged (a removal from before
+the launch is ignored; a foreground confirm also counts one up to REMOVAL_LOOKBACK before it), and `still queued` at
 the deadline; ends silent when QUEUE_WINDOW from launch passes with no group run and no events that show the PR queued,
 or, for a background confirm, when neither shows by the deadline; a foreground confirm takes the queue lock at once, a
 background one when a group run shows or it wakes on a drop). On that base a PR already MERGED at the watch's first read is the after-merge confirm: it starts the main watch below.
@@ -98,7 +99,7 @@ line (`main run <sha9>: <outcome>. <detail>`) for every outcome but no verdict, 
 closed nor opened by it. An unknown that says a run is still going (the judged run, its covering run when a newer push cancelled
 it, or the run before it) is read again on the `pauses` schedule until the deadline, and so is one whose line is a GitHub rate
 limit (merge.py RATE_LIMIT: the merge tool's own read ran out its retries); any other unknown wakes at once.
-The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR (a background confirm on a base with no queue reads it once per pause until it merges), the run list (on the
+The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR (a background confirm on a base with no queue reads it once per pause until it merges) and one of the base's rules, the run list (on the
 `pauses` schedule until a push run shows, then once more at once), one status read and one view per push run, then the
 verdict's own reads (merge/merge_main_run.py `main_run_verdict`), made once, and again on each pause while a run it reads is still going or a rate limit refused it
 (at most one per pause up to the deadline: 8 at 30 s, then gaps growing to 120 s, about 35 reads in 3300 s). The read of the merge config is one `git fetch` of main and one file read per
@@ -155,7 +156,8 @@ RUN_FIELDS = "databaseId,name,status,conclusion,workflowName,headSha,event"
 QUEUE_WINDOW = 120        # seconds a foreground confirm's merge_group run may take to show before the watch gives up, unless the PR's events show it queued (a background one waits to the deadline)
 QUEUE_ADDED, QUEUE_REMOVED = "added_to_merge_queue", "removed_from_merge_queue"   # the queue's PR issue events
 REMOVAL_SETTLE = 5        # seconds: a merge writes the removed event too, up to a second before the PR reads merged
-GOOD =("success", "skipped", "neutral")
+REMOVAL_LOOKBACK = 60     # seconds: a foreground confirm's hook starts after the call, so its own removal may come before that start
+GOOD = ("success", "skipped", "neutral")
 # The git subcommands that move no local branch. Any other git call before a backgrounded push, in the same command, may
 # change the tip after the hook has read it at launch.
 # These and guard_checkout's READ_ONLY_GIT_WORDS.
@@ -1090,8 +1092,9 @@ def watch_queue(pr, number, repo, cwd, deadline, lock_dir, background=False, sin
     `merged as <sha>` (`watch_merge` sends a PR already merged at its first read to the main watch, not here). A group run that completed red wakes red with
     its failed jobs, and says ejected when the PR is closed unmerged. With no red run, a PR whose events show it removed
     from the queue (`queue_removed`) and that still reads unmerged wakes `dropped`; the events are not read while the
-    newest group run is still going, except once before `still queued`. Otherwise a closed PR, or an open one with no
-    group run inside QUEUE_WINDOW whose events do not show it queued, ends silent. background: the confirm ran in the
+    newest group run is still going, except on a closed PR and before `still queued`. A failed events read keeps the last
+    answer. Otherwise a closed PR, or an open one with no group run inside QUEUE_WINDOW whose events do not show it queued,
+    ends silent. background: the confirm ran in the
     background, so its PR may not be queued yet: a run that never shows is waited on to the deadline, not QUEUE_WINDOW,
     and then ends silent. since: see queue_removed.
     The queue lock is taken at the first poll for a foreground confirm, and for a background one only when a group run
@@ -1099,6 +1102,7 @@ def watch_queue(pr, number, repo, cwd, deadline, lock_dir, background=False, sin
     gaps = pauses()
     window = deadline if background else time.monotonic() + QUEUE_WINDOW
     locked = False
+    queued = False   # the last events answer: a failed read says nothing, so it must not end the watch
     while True:
         sha = pr.get("mergeCommitSha")
         if pr["state"] == "MERGED" and isinstance(sha, str) and sha:
@@ -1124,17 +1128,23 @@ def watch_queue(pr, number, repo, cwd, deadline, lock_dir, background=False, sin
         left = deadline - time.monotonic()
         going = red is not None and red["status"] != "completed"
         removed = None
-        if pr["state"] != "MERGED" and (not going or left <= 0):
+        if pr["state"] != "MERGED" and (not going or left <= 0 or pr["state"] == "CLOSED"):   # a closed PR may end the watch now
             removed = queue_removed(number, repo, cwd, since)
+        if removed is not None:
+            queued = not removed
         if removed:
-            time.sleep(max(0, min(REMOVAL_SETTLE, deadline - time.monotonic())))
+            time.sleep(REMOVAL_SETTLE)   # never cut at the deadline: a merge's own removal would read as a drop
             pr = read_pr(number, repo, cwd, merge=True)
             if pr["state"] == "MERGED":
                 continue
             if not locked and not lock_key("queue-%s-%s" % (repo or pr["url"], number), lock_dir):
                 return None
             return "PR %s dropped from the merge queue, not merged" % number
-        if pr["state"] == "CLOSED" or (not runs and removed is not False and window - time.monotonic() <= 0):
+        if pr["state"] == "CLOSED":
+            ended = removed is not None or not queued or left <= 0   # only a failed read of a queued PR earns another poll
+        else:
+            ended = not queued and not runs and window - time.monotonic() <= 0
+        if ended:
             return None   # closed with no drop to report, or never queued
         if left <= 0:
             return "PR %s still queued at the deadline" % number
@@ -1150,7 +1160,7 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
     until it reads MERGED. The merge commit's own lock then decides. On a queue base, a PR that is not MERGED is watched (`watch_queue`), and one already MERGED
     at the first read is the after-merge confirm: it starts the main watch."""
     ident = "PR" + number
-    since = time.time() if background else None   # before the first read: a later removal is this confirm's
+    since = time.time() - (0 if background else REMOVAL_LOOKBACK)   # before the first read: a later removal is this confirm's
     try:
         pr = read_pr(number, repo, cwd, merge=True)
         sha = pr.get("mergeCommitSha")
