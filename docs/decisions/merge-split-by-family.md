@@ -33,7 +33,7 @@ Departs from: the rule in "What it means" that a family's code and tests move wh
 
 Departs from: the rule in "What it means" that a family's tests move with it. The tenth family, `Host`, keeps its tests in `merge/test_merge.py`, as the seventh family's did. They share `FakeHost` and `Env` there, and a new file would add Windows time.
 
-Departs from: the rule in "What it means" that a family's tests move with it. The eleventh family keeps its tests in place. `merge/test_pr_ledger.py` is already the PR list's own file, and the `ReleaseCheck` (67 cases) and `ReviewedList` (39 cases) classes use fixtures in `merge/test_merge.py`.
+Departs from: the rule in "What it means" that a family's tests move with it. The eleventh family moved without its tests; `ReviewedList`, `ReleaseCheck` and `ReviewedRoots` followed to `merge/test_merge_pr_ledger.py`. `UnparsedRecordStanding` stays in `merge/test_merge.py`, because the code it tests has not moved.
 
 ## Why flat
 
