@@ -1,0 +1,12 @@
+{
+ "id": "own-quote-check-measure-first",
+ "at": "2026-12-21T23:25:00-06:00",
+ "title": "The new-quote check on records is measured before anything is built",
+ "ruling": "Owner, about 23:25 CST Dec 21 (relayed), to card 1248 (should the record check refuse new quotes of him): 'measure first probs?'. Nothing is built. It is not a yes or a no.",
+ "quote": "measure first probs?",
+ "source": "Shrink-rules side session message to triage, 23:28 CST Dec 21, quoting the owner's typed reply in its chat (relayed; triage did not read the chat).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "prose-judge-refuses-new-owner-quotes"
+}

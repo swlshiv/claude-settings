@@ -6,6 +6,6 @@
  "blockedBy": [],
  "why": "Decision cull-rules says a tracked file does not quote him except a grant; hooks/prose_judge.py does not name that.",
  "source": "Side session message to triage, 21:42 CST Dec 21.",
- "note": "Waits on the owner's pick (card 1248). Nothing built.",
- "updatedAt": "2026-12-21T21:42:54-06:00"
+ "note": "23:25 CST Dec 21: 'measure first probs?' (own-quote-check-measure-first); build nothing. Same reply, a view and not a ruling: 'idk if ruling is the firmest wording i wanna use it's moreso quoting is token wasteful so there's no reason for it usually i coudl care less really but keeping quoitng for grants maybe makes it more efficient? (send a refuter on this)'. The side session runs the refuter and the measure.",
+ "updatedAt": "2026-12-21T23:28:46-06:00"
 }
