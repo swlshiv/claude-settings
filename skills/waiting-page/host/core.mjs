@@ -3,7 +3,8 @@
    code the Worker runs. No `node:` import: that would need the nodejs_compat flag and test another runtime.
 
    Routes: POST /send writes one mail file through the GitHub Contents API, GET / serves a bare send form, and GET
-   /state and GET /status read the store (the view and status files, and the open mail). env: DEVICE_KEY_HASHES
+   /state and GET /status read the store (the view and status files, and the open mail). POST /undo {addr, id} deletes
+   one open mail the page wrote: its first line says it is from page/<label>, for any label. env: DEVICE_KEY_HASHES
    (comma-joined `label:sha256hex`), ALLOWED_ADDRS (comma-joined page addresses), STORE_REPOS (comma-joined
    `addr=owner/repo@branch`, where the view and status files live), MAILBOX_REPO, APP_ID, INSTALLATION_ID,
    APP_PRIVATE_KEY (PKCS#8 PEM). deps: fetch, now, readView(addr), readStatus(addr). */
@@ -56,7 +57,7 @@ async function deviceOf(key, env) {
 }
 
 class ConfigError extends Error {}
-/* A PUT whose reply never came: the file may be on the branch. */
+/* A PUT or DELETE whose reply never came: the branch may have changed. */
 class WriteUncertain extends Error {}
 
 async function importAppKey(pem) {
@@ -149,16 +150,22 @@ async function putMessage(env, deps, token, path, text, id) {
 
 const uncertainText = (id) => `send ${id} may have gone through; send the same id again to find out`;
 
+/* One file on the mail branch: {status, text, sha}, text and sha only on a 200. A thrown fetch or a 200 with no
+   readable content rejects. */
+async function readMailFile(env, deps, token, path) {
+  const res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/contents/${path}?ref=${MAIL_BRANCH}`, { headers: ghHeaders(token) });
+  if (res.status !== 200) return { status: res.status };
+  const file = await res.json();
+  if (file.encoding !== "base64" || typeof file.content !== "string") throw new Error("file reply unreadable");
+  const bytes = Uint8Array.from(atob(file.content.replace(/\s/g, "")), (c) => c.charCodeAt(0));
+  return { status: 200, text: new TextDecoder().decode(bytes), sha: file.sha };
+}
+
 /* True only when the file on the mail branch decodes to exactly `text`. A missing file, other text, or a failed or
    thrown read all give false, so the caller never calls the send done on a guess. */
 async function storedTextIs(env, deps, token, path, text) {
   try {
-    const res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/contents/${path}?ref=${MAIL_BRANCH}`, { headers: ghHeaders(token) });
-    if (res.status !== 200) return false;
-    const file = await res.json();
-    if (file.encoding !== "base64" || typeof file.content !== "string") return false;
-    const bytes = Uint8Array.from(atob(file.content.replace(/\s/g, "")), (c) => c.charCodeAt(0));
-    return new TextDecoder().decode(bytes) === text;
+    return (await readMailFile(env, deps, token, path)).text === text;
   } catch {
     return false;
   }
@@ -222,6 +229,72 @@ async function send(request, env, deps) {
   } catch (err) {
     if (err instanceof ConfigError) return reply({ error: err.message }, 500);
     if (err instanceof WriteUncertain) return reply({ error: uncertainText(id) }, 502);
+    return reply({ error: "mailbox unreachable" }, 502);
+  }
+}
+
+/* ---------- POST /undo ---------- */
+
+// The header line of a message the page wrote (message.mjs buildMessage, sender page/<label>). No `m` flag: a header
+// quoted in a body does not count.
+const FROM_PAGE = /^Msg \S+ from page\/\S+ to /;
+
+/* Read the open file, then delete it with that read's sha. A 409 or 404 on the DELETE means the branch changed under
+   it, so the file is read and judged again before one more DELETE. */
+async function deleteOpenMail(env, deps, token, addr, id) {
+  const openPath = `mail/${addr}/${id}.md`;
+  const refused = (what, status) => {
+    if (status === 401) tokenCache.delete(`${env.APP_ID}:${env.INSTALLATION_ID}`);
+    return reply({ error: `mailbox ${what} refused (${status}); undo ${id} not done` }, 502);
+  };
+  for (let attempt = 1; ; attempt++) {
+    const file = await readMailFile(env, deps, token, openPath);
+    if (file.status === 404) {
+      const taken = await readMailFile(env, deps, token, `done/${addr}/${id}.md`);
+      if (taken.status === 200) return reply({ error: `mail ${id} is already taken` }, 409);
+      if (taken.status === 404) return reply({ error: `no open mail ${id}` }, 404);
+      return refused("read", taken.status);
+    }
+    if (file.status !== 200) return refused("read", file.status);
+    if (!FROM_PAGE.test(file.text)) return reply({ error: `mail ${id} was not written by the page` }, 403);
+
+    let res;
+    try {
+      res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/contents/${openPath}`, {
+        method: "DELETE",
+        headers: { ...ghHeaders(token), "content-type": "application/json" },
+        body: JSON.stringify({ message: `page undo ${id}`, sha: file.sha, branch: MAIL_BRANCH }),
+      });
+    } catch {
+      throw new WriteUncertain();
+    }
+    if (res.status === 200) return reply({ id }, 200);
+    if (res.status === 502 || res.status === 504) throw new WriteUncertain();
+    if (res.status !== 409 && res.status !== 404) return refused("delete", res.status);
+    if (attempt === 2) return reply({ error: "mailbox busy, try again" }, 503);
+  }
+}
+
+async function undo(request, env, deps) {
+  if (!(await authorize(request, env))) return reply({ error: "unauthorized" }, 401);
+
+  let input;
+  try {
+    input = await request.json();
+  } catch {
+    return reply({ error: "bad body" }, 400);
+  }
+  const { addr, id } = input && typeof input === "object" ? input : {};
+  if (!addrAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
+  if (!safeId(id)) return reply({ error: "bad id" }, 400);
+
+  try {
+    return await deleteOpenMail(env, deps, await installationToken(env, deps), addr, id);
+  } catch (err) {
+    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+    if (err instanceof WriteUncertain) {
+      return reply({ error: `undo ${id} may have gone through; undo the same id again to find out` }, 502);
+    }
     return reply({ error: "mailbox unreachable" }, 502);
   }
 }
@@ -415,6 +488,7 @@ export async function route(request, env, deps = {}) {
   const path = new URL(request.url).pathname;
   if (path === "/") return request.method === "GET" ? formPage(env) : reply({ error: "method not allowed" }, 405);
   if (path === "/send") return request.method === "POST" ? send(request, env, d) : reply({ error: "method not allowed" }, 405);
+  if (path === "/undo") return request.method === "POST" ? undo(request, env, d) : reply({ error: "method not allowed" }, 405);
   if (path === "/state" || path === "/status") {
     return request.method === "GET" ? readRoute(path.slice(1), request, env, d) : reply({ error: "method not allowed" }, 405);
   }
