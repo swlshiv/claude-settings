@@ -23,6 +23,7 @@ RUN_FOLDER = trg.RUN_FOLDER  # this run's one folder (test-temp-standard); every
 SHA = "1a2b3c4"
 LANDING_REPLY = "Landed it."  # a reply with no report, on a turn that lands
 QUIET_REPLY = "Nothing landed."  # a reply on a turn that lands nothing
+MISSING_REPORT = "does not end with the report"  # the missing-report reason alone
 # A call that lands on main, so the guard blocks it there. A control runs it first: if the witness does
 # not block, the fixture never reached the guard and an empty output below proves nothing.
 WITNESS_BASH = ("Bash", {"command": "git commit -m x"})
@@ -284,6 +285,104 @@ class LandingToolTests(unittest.TestCase):
         run = trg.run_guard(trg.REPORT_GUARD, hook)
         self.assertEqual(run.returncode, 0, "the guard crashed: %s" % run.stderr[-300:])
         self.assertEqual(run.stdout.strip(), "", "a blob copy of an old commit landed a turn that ran nothing")
+
+
+class ReportAlreadyGivenTests(unittest.TestCase):
+    """The calls that owe no report: a landing an accepted report already covered, a call refused before it
+    ran, and a fast-forward to origin's default branch."""
+
+    def stop(self, records, **how):
+        folder = tempfile.mkdtemp(dir=RUN_FOLDER)
+        path = trg.write_transcript(records, folder)
+        hook = {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": False}
+        run = trg.run_guard(trg.REPORT_GUARD, hook, **how)
+        self.assertEqual(run.returncode, 0, "the guard crashed: %s" % run.stderr[-300:])
+        out = json.loads(run.stdout) if run.stdout.strip() else {}
+        return out.get("reason", "") if out.get("decision") == "block" else ""
+
+    def bash(self, command, result="ok", is_error=False, n=0):
+        return [trg.tool_use_msg("Bash", {"command": command}, id_="land%d" % n),
+                trg.tool_result_msg("land%d" % n, result, is_error)]
+
+    def after_report(self, *later, between=()):
+        """One owner turn: a commit, a report, `between`, then a notice and what follows it."""
+        return [trg.human("land it"), *self.bash("git commit -m x"), trg.assistant_text(trg.GOOD_REPORT),
+                *between, trg.peer_msg("the agent ended"), *later]
+
+    def test_lt_red_a_reported_landing_asks_for_no_second_report(self):
+        # Catches: a landing the accepted report covers keeps asking for a report on every later reply.
+        reason = self.stop(self.after_report(trg.assistant_text(QUIET_REPLY)))
+        self.assertNotIn(MISSING_REPORT, reason, "the landing came before the accepted report: %r" % reason)
+
+    def test_lt_green_a_reported_turn_still_counts_as_landed(self):
+        # Catches: the whole turn read as unlanded after a report, which drops the report's other checks.
+        reason = self.stop(self.after_report(trg.assistant_text("It ran at 14:00 UTC.")))
+        self.assertIn("UTC", reason, "the turn landed, so its other report checks still run: %r" % reason)
+
+    def test_lt_green_a_landing_after_the_report_or_after_a_refused_report_blocks(self):
+        later = self.after_report(*self.bash("git push", n=1), trg.assistant_text(QUIET_REPLY))
+        feedback = {"type": "user", "isMeta": True, "isSidechain": False,
+                    "message": {"role": "user", "content": "Stop hook feedback:\nfix the report"}}
+        refused = self.after_report(trg.assistant_text(QUIET_REPLY), between=(feedback,))
+        for label, records in (("a push after the report", later), ("a refused report", refused)):
+            with self.subTest(case=label):
+                self.assertIn(MISSING_REPORT, self.stop(records), "%s must still ask for the report" % label)
+
+    def test_lt_red_a_report_written_mid_turn_is_no_accepted_report(self):
+        # Catches: a report-shaped text that a tool call follows counts as accepted, though no Stop judged it.
+        written = [trg.human("land it"), *self.bash("git commit -m x"),
+                   trg.assistant_text("> **Done** BUILT the guard\n> **Next** ship it"), *self.bash("ls", n=1)]
+        for label, later in (("the same turn", ()), ("after a notice", (trg.peer_msg("the agent ended"),))):
+            with self.subTest(case=label):
+                reason = self.stop([*written, *later, trg.assistant_text("done")])
+                self.assertIn(MISSING_REPORT, reason, "no Stop judged that text, so the report is still owed")
+
+    def test_lt_red_a_call_refused_before_it_ran_lands_nothing(self):
+        # Catches: a push that a hook or a permission turned away is read as a landing.
+        for refusal in ("PreToolUse:Bash hook error: [guard] blocked: a force push",
+                        "Permission to use Bash has been denied.",
+                        "Permission for this action has been denied. Reason: not allowed",
+                        "The user doesn't want to proceed with this tool use. The tool use was rejected."):
+            with self.subTest(refusal=refusal):
+                records = [trg.human("land it"), *self.bash("git push", refusal, True),
+                           trg.assistant_text(QUIET_REPLY)]
+                self.assertEqual(self.stop(records), "", "the call never ran, so nothing landed")
+
+    def test_lt_red_a_landing_tool_refused_before_it_ran_lands_nothing(self):
+        tool = "mcp__github__create_pull_request"
+        records = [trg.human("land it"), trg.tool_use_msg(tool, {"title": "x"}, id_="pr0"),
+                   trg.tool_result_msg("pr0", "PreToolUse:%s hook error: [guard] blocked" % tool, True),
+                   trg.assistant_text(QUIET_REPLY)]
+        self.assertEqual(self.stop(records), "", "the tool call never ran, so nothing landed")
+
+    def test_lt_green_a_call_that_ran_and_failed_still_lands(self):
+        # Catches: every error result read as a refusal. A failed call may have written before it failed.
+        for failure in ("Exit code 1\n ! [rejected] main -> main (fetch first)",
+                        "Exit code 1\nerror: the pre-push hook declined"):
+            with self.subTest(failure=failure):
+                records = [trg.human("land it"), *self.bash("git push", failure, True),
+                           trg.assistant_text(QUIET_REPLY)]
+                self.assertIn(MISSING_REPORT, self.stop(records), "a call that ran and failed still counts")
+
+    def merge_reason(self, command):
+        # refuse_process: the guard reads no default branch from a git process.
+        records = [trg.human("sync"), *self.bash(command), trg.assistant_text(QUIET_REPLY)]
+        return self.stop(records, refuse_process=True)
+
+    def test_lt_red_a_fast_forward_to_origins_default_branch_lands_nothing(self):
+        self.assertIn(MISSING_REPORT, self.merge_reason("git commit -m x"),
+                      "scope: with no process start the guard still blocks a commit")
+        # Catches: bringing a checkout up to date is read as a landing.
+        for command in ("git merge --ff-only origin/main", "git -C /x merge --ff-only origin/master"):
+            with self.subTest(command=command):
+                self.assertEqual(self.merge_reason(command), "", "%r lands nothing" % command)
+
+    def test_lt_green_other_merges_still_land(self):
+        # Catches: every --ff-only merge, or every merge of origin/main, read as no landing.
+        for command in ("git merge --ff-only origin/feature", "git merge --ff-only feature/origin/main",
+                        "git merge origin/main", "git merge --ff-only origin/main && git push"):
+            with self.subTest(command=command):
+                self.assertIn(MISSING_REPORT, self.merge_reason(command), "%r lands" % command)
 
 
 if __name__ == "__main__":

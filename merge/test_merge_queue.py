@@ -937,7 +937,7 @@ class TakeOut(tm.Env):
             self.assertEqual(merge.read_merge_record(self.co), {"role": "lane", "step": "other"}, "scope: the lane role does not read as the lane's record")
             rc, text = self.take_out()
         self.assertEqual(self.host.dequeued, [], "a lane took out a pull request its step does not carry: " + text)
-        self.assertIn("this session may merge only the pull request its own step carries", text, "the refusal does not name the step check: " + text)
+        self.assertIn("this session may act only on the pull request its own step carries", text, "the refusal does not name the step check: " + text)
         self.assertIn(merge.ROLE_CITE, text, "the refusal does not cite the session-tiers decision: " + text)
         self.assertEqual(rc, 1, text)
 

@@ -41,6 +41,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # the layout mo
 HOOKS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks")  # where guard_core lives; a caller puts it on sys.path
 if HOOKS_DIR not in sys.path:
     sys.path.append(HOOKS_DIR)  # last, so no hooks module shadows a lint one; cut_list is the only one read here
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 import ruled_store  # noqa: E402  the one home of the reads of the record branch: its refs, steps and ruled store
@@ -1707,11 +1708,7 @@ def main(argv):
     count covers it. So is a path that holds no text file to read: a file with a NUL byte near its start is binary and is
     skipped quietly, and a folder walk does not enter PRUNED_DIRS. A text file of any size is searched line by line.
     Exit 0 on hits and on none, so the exit code never tells one from the other; 2 for a call with no word or with no store at all."""
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
-        except (AttributeError, ValueError):
-            pass
+    utf8_streams.force_utf8_streams(errors="replace")
     prior = PRIOR_FLAG in argv
     extra, rest = _split_in([a for a in argv if a != PRIOR_FLAG])
     words = query_words(rest)

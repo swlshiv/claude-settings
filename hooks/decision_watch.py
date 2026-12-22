@@ -845,19 +845,43 @@ def judge_outcome(verdict, error):
     return "verdict" if verdict is not None else "timeout" if error == MODEL_TIMEOUT_ERROR else "error"
 
 
-JUDGE_FAILURES = []  # [(judge name, outcome, cause)] of this process's failed judge calls, in call order. No file, no log: it lives as long as the hook
+JUDGE_FAILURES = []  # [(judge name, outcome, cause, hook event or None)] of this process's failed judge calls, in call order. No file, no log: it lives as long as the hook
 JUDGE_ALERT_HEAD = "Judge call failed"  # the lead of the shared alert; every judge hook shows it through with_judge_alert
+JUDGE_ALERT_ASK = ("The owner asked to be told of this in the reply to him. One line is enough, and the earlier reply is not sent "
+                   "again. A failure already reported in this chat needs no second line. An agent puts the line in its report, "
+                   "and the session that started it tells the owner.")  # what the context line asks of Claude (decision judge-fail-alert)
 
 
-def note_judge_failure(row, outcome, cause=None):
+def _label_event(log_as):
+    """The hook event a call's `log_as` label names: Stop, UserPromptSubmit, or else a tool name, which means PreToolUse."""
+    if not log_as:
+        return None
+    return log_as[0] if log_as[0] in ("Stop", "UserPromptSubmit") else "PreToolUse"
+
+
+def note_judge_failure(row, outcome, cause=None, log_as=None):
     """Record one failed judge call of this process: `row` is the judge's name (its row of the model table), `outcome` the word
     judge_outcome gives (`timeout` or `error`), `cause` the call's error text for an `error` (the CLI's own reason, scrubbed by
-    _run_model). The alert (judge_alert) reads the record. A call that answered records nothing."""
+    _run_model), `log_as` the call's label and session (invoke_model), whose label gives the hook event. The alert (judge_alert)
+    reads the record. A call that answered records nothing."""
     if outcome == "verdict":
         return
     cause = " ".join(cause.split()) if outcome == "error" and cause else ""
-    if (row, outcome, cause) not in JUDGE_FAILURES:
-        JUDGE_FAILURES.append((row, outcome, cause))
+    failure = (row, outcome, cause, _label_event(log_as))
+    if failure not in JUDGE_FAILURES:
+        JUDGE_FAILURES.append(failure)
+
+
+def drop_judge_events():
+    """Keep the alert of the failures noted so far on screen only: with no event, with_judge_alert tells Claude nothing. For a
+    Stop hook that would judge the same item again on the turn that telling Claude starts."""
+    JUDGE_FAILURES[:] = [failure[:3] + (None,) for failure in JUDGE_FAILURES]
+
+
+def _failure_list(causes=True):
+    """JUDGE_ALERT_HEAD, then each failure as `<judge> <outcome>`, with its cause in brackets when it has one and `causes` is set."""
+    return "%s: %s" % (JUDGE_ALERT_HEAD, "; ".join(
+        "%s %s%s" % (row, outcome, " (%s)" % cause if cause and causes else "") for row, outcome, cause, _ in JUDGE_FAILURES))
 
 
 def judge_alert():
@@ -865,20 +889,42 @@ def judge_alert():
     Each failure reads `<judge> <outcome>`, then its cause in brackets when it has one."""
     if not JUDGE_FAILURES:
         return ""
-    return "%s: %s. A judge timeout or error is no pass: the check it stands for did not run." % (
-        JUDGE_ALERT_HEAD, "; ".join("%s %s%s" % (row, outcome, " (%s)" % cause if cause else "")
-                                    for row, outcome, cause in JUDGE_FAILURES))
+    return "%s. A judge timeout or error is no pass: the check it stands for did not run." % _failure_list()
+
+
+def _context_with_alert(held):
+    """additionalContext for a failed judge call: the failure and the ask on one line, then `held`, the text the field already
+    had. The line goes first, so a field already full keeps it. The causes are left out when the whole passes the field's cap;
+    `held` is never cut."""
+    def joined(causes):
+        return "\n".join(filter(None, ["%s. %s" % (_failure_list(causes), JUDGE_ALERT_ASK), held]))
+    text = joined(True)
+    try:
+        import hook_text
+        import limits
+        cap = limits.field_cap("additionalContext")
+        if cap is not None and hook_text._size(text) > cap:
+            return joined(False)
+    except Exception as error:  # the cap cannot be read: the causes stay
+        print("decision_watch: judge alert not fitted: %s" % error, file=sys.stderr)
+    return text
 
 
 def with_judge_alert(out):
     """`out`, the hook's one stdout object (a dict, or None for a hook that has nothing else to print), with the alert in its
-    `systemMessage`, after any message it already holds. With no failed call it returns `out` as it came. The one merge every
-    judge hook's final output goes through."""
+    `systemMessage`, after any message it already holds, and the request to report it in `hookSpecificOutput.additionalContext`.
+    The event is the one `out` names, else the one a failed call recorded; with neither, the alert is the `systemMessage` alone.
+    With no failed call it returns `out` as it came. The one merge every judge hook's final output goes through."""
     alert = judge_alert()
     if not alert:
         return out
     out = dict(out or {})
     out["systemMessage"] = " ".join(filter(None, [out.get("systemMessage"), alert]))
+    specific = dict(out.get("hookSpecificOutput") or {})
+    event = specific.get("hookEventName") or next((f[3] for f in JUDGE_FAILURES if f[3]), None)
+    if event:
+        specific.update(hookEventName=event, additionalContext=_context_with_alert(specific.get("additionalContext")))
+        out["hookSpecificOutput"] = specific
     return out
 
 
@@ -900,7 +946,7 @@ def judge_gave_up():
     for call in list(IN_FLIGHT):
         IN_FLIGHT.remove(call)
         row, model, timeout, log_as = call
-        note_judge_failure(row, judge_outcome(None, MODEL_TIMEOUT_ERROR))
+        note_judge_failure(row, judge_outcome(None, MODEL_TIMEOUT_ERROR), log_as=log_as)
         if log_as is not None:
             log_judge_call(log_as, None, MODEL_TIMEOUT_ERROR, timeout, model)
 
@@ -951,6 +997,8 @@ def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE,
     A verdict carries the envelope's `duration_ms` and `duration_api_ms` when it holds both (DURATION_FIELDS); the return stays two values.
     `log_as` is (label, session id) for a judge hook's call: the call then writes its line (log_judge_call) on every path
     where _run_model returns. An exception that escapes _run_model propagates, and no line is written.
+    The label also names the hook event of a failed call (_label_event), which the failure alert needs: Stop, UserPromptSubmit,
+    or a tool name for PreToolUse.
     """
     row = row or DECISION_WATCH_ROW
     row_model, row_effort = judge_row(row)
@@ -966,7 +1014,7 @@ def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE,
             IN_FLIGHT.remove(call)
     if given_up:
         return verdict, error
-    note_judge_failure(row, judge_outcome(verdict, error), error)
+    note_judge_failure(row, judge_outcome(verdict, error), error, log_as)
     if log_as is not None:
         log_judge_call(log_as, verdict, error, timeout, model)
     return verdict, error

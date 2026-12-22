@@ -88,6 +88,7 @@ sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the pin note's nam
 from pin_note import ENV as PIN_NOTE_ENV  # noqa: E402  the one home of the pin note's variable (hooks/pin_note.py)
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
 from test_ci_scope import suites_term  # noqa: E402  the suites term every suite step carries (decision scope-queue-steps)
+import pin_files  # noqa: E402  the walk the key must not run (hooks/pin_files.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py): on Windows PATH's bash may be the WSL launcher, which drops the env
 RUN_FOLDER = _test_temp.run_folder()
 CHECKOUT = os.path.abspath(os.path.join(HERE, ".."))
@@ -4766,10 +4767,13 @@ class RerunCache(CpuWaitRecord, unittest.TestCase):
                       "step's own env, which does not hold FOO\n%s" % out)
 
     def test_an_edit_to_a_tool_file_ci_job_runs_misses_its_saved_pass(self):
-        for rel in ("bin/verdict", "bin/ste-changed", "hooks/pin_note.py", "lint/workflow_steps.py"):
+        facts = "skills/plain-english-map/scripts/lib/py-facts.py"  # stale_cites loads it by path: no import names it
+        for rel in ("bin/verdict", "bin/ste-changed", "hooks/pin_note.py", "lint/workflow_steps.py", facts):
             with self.subTest(file=rel):
                 self.fixture()
                 script, cfg = self.install(CHECKOUT, folder=os.path.join(self.sandbox, "tool"))
+                if rel == facts:  # the copy has no skills/ folder
+                    self.plant(cfg, rel)
                 steps = (rerun_step("check-a"),)
                 _, _, first, out = self.lane_run(*steps, script=script)
                 self.assertEqual(first, ["check-a"], "the first run should run check-a, got %r\n%s" % (first, out))
@@ -4781,6 +4785,42 @@ class RerunCache(CpuWaitRecord, unittest.TestCase):
                 _, _, ran, out = self.lane_run(*steps, script=script)
                 self.assertIn("check-a", ran, "check-a printed PASS (cached) after %s changed in the copy that runs it: the key holds "
                               "ci-job's own bytes only\n%s" % (rel, out))
+
+    def plant(self, cfg, rel):
+        """A one-line file at cfg/rel, in a folder the copied install does not have."""
+        os.makedirs(os.path.dirname(os.path.join(cfg, rel)))
+        write_lf(os.path.join(cfg, rel), "X = 1\n")
+
+    def test_an_unreadable_lint_hand_never_reuses_a_pass_across_an_edit_to_a_hand_file(self):
+        facts = "skills/plain-english-map/scripts/lib/py-facts.py"  # in LINT_HAND, outside the hashed folders
+        with open(os.path.join(HERE, "..", "bin", "ste-changed"), encoding="utf-8") as f:
+            real = f.read()
+        self.assertEqual(real.count("LINT_HAND = ("), 1, "scope: the non-literal break below finds no one assignment")
+        states = (("missing", None), ("unparsable", real + "\ndef (:\n"),
+                  ("not a literal", real.replace("LINT_HAND = (", "LINT_HAND = () + (")),
+                  ("control: no LINT_HAND", "X = 1\n"))
+        for label, source in states:
+            with self.subTest(ste_changed=label):
+                self.fixture()
+                script, cfg = self.install(CHECKOUT, folder=os.path.join(self.sandbox, "tool"))
+                self.plant(cfg, facts)
+                changed = os.path.join(cfg, "bin", "ste-changed")
+                if source is None:
+                    os.remove(changed)
+                else:
+                    write_lf(changed, source)
+                steps = (rerun_step("check-a"),)
+                _, lines, first, out = self.lane_run(*steps, script=script)
+                self.assertEqual((first, state_of(lines, "check-a")), (["check-a"], "PASS"), out)
+                if label.startswith("control"):  # no hand list at all: the folders alone give a key
+                    _, lines, ran, out = self.lane_run(*steps, script=script)
+                    self.assertEqual((ran, state_of(lines, "check-a")), ([], "PASS (cached)"), out)
+                    continue
+                with open(os.path.join(cfg, facts), "a", encoding="utf-8", newline="\n") as f:
+                    f.write("# edit\n")
+                _, _, ran, out = self.lane_run(*steps, script=script)
+                self.assertEqual(ran, ["check-a"], "a saved pass was reused after py-facts.py changed while LINT_HAND was "
+                                 "unreadable (ste-changed %s)\n%s" % (label, out))
 
     def test_a_step_after_a_writing_step_keys_on_the_tree_it_sees_not_the_run_start_tree(self):
         self.fixture()
@@ -4832,9 +4872,9 @@ class RerunCache(CpuWaitRecord, unittest.TestCase):
         self.assertEqual(sorted(ran), ["check-a", "check-b"],
                          "after an amend that dropped the trailer, with the same tree, the saved passes were reused: the key holds no commit\n%s" % out)
 
-    def zizmor_edit_misses(self, script, run_sh, config):
-        """The remote zizmor step, run by `script`, whose run.sh is run_sh. The first run runs it, a rerun prints PASS (cached) and
-        runs nothing, and an edit to run.sh makes the next run run it again. `config` is the CLAUDE_CONFIG_DIR the copy reads its pointer from."""
+    def zizmor_edit_misses(self, script, edited, config):
+        """The remote zizmor step, run by `script`. The first run runs it, a rerun prints PASS (cached) and
+        runs nothing, and an edit to `edited` (a tool file: its run.sh, or another file the key hashes) makes the next run run it again. `config` is the CLAUDE_CONFIG_DIR the copy reads its pointer from."""
         ambient = {"CLAUDE_CONFIG_DIR": config, "PATH": stub_pipx()[0]}  # a stub pipx: the zizmor branch needs one on PATH, and run.sh is the probe
         steps = (step("zizmor", uses="swlshiv/claude-settings/actions/zizmor@main"),)
         _, _, first, out = self.lane_run(*steps, script=script, ambient=ambient)
@@ -4842,11 +4882,11 @@ class RerunCache(CpuWaitRecord, unittest.TestCase):
         _, lines, ran, out = self.lane_run(*steps, script=script, ambient=ambient)
         self.assertEqual(ran, [], "scope: the rerun with no edit ran %r, so its saved pass was not reused\n%s" % (ran, out))
         self.assertEqual(state_of(lines, "zizmor"), "PASS (cached)", out)
-        with open(run_sh, "a", encoding="utf-8", newline="\n") as f:
+        with open(edited, "a", encoding="utf-8", newline="\n") as f:
             f.write("# edit\n")
         _, _, ran, out = self.lane_run(*steps, script=script, ambient=ambient)
-        self.assertEqual(ran, ["zizmor"], "the zizmor step printed PASS (cached) after its run.sh changed, under the install or pointer "
-                         "it runs from: the key holds bin/, hooks/ and lint/ only\n%s" % out)
+        self.assertEqual(ran, ["zizmor"], "the zizmor step printed PASS (cached) after %s changed, under the install or pointer "
+                         "it runs from: the key does not hold that file\n%s" % (os.path.relpath(edited, self.sandbox), out))
 
     def test_an_edit_to_the_zizmor_run_sh_in_the_install_misses_its_saved_pass(self):
         self.fixture()
@@ -4856,13 +4896,37 @@ class RerunCache(CpuWaitRecord, unittest.TestCase):
         script, _ = self.install(empty, folder=cfg)  # the copy's own actions/ holds run.sh; its pointer holds none
         self.zizmor_edit_misses(script, self.plant_run_sh(cfg), cfg)
 
-    def test_an_edit_to_the_zizmor_run_sh_in_the_pointer_checkout_misses_its_saved_pass(self):
-        self.fixture()
-        pointer = os.path.join(self.sandbox, "pointer")
-        run_sh = self.plant_run_sh(pointer)
-        cfg = os.path.join(self.sandbox, "tool")
-        script, _ = self.install(pointer, folder=cfg)  # the copy has no actions/: run.sh comes from the pointer checkout
-        self.zizmor_edit_misses(script, run_sh, cfg)
+    def test_an_edit_to_the_zizmor_run_sh_in_the_pointer_checkout_misses_its_saved_pass(self):  # and to a lint/ or hooks/ file there
+        for rel in ("actions/zizmor/run.sh", "lint/ste_lint.py", "hooks/_nowindow.py"):
+            with self.subTest(file=rel):
+                self.fixture()
+                pointer = os.path.join(self.sandbox, "pointer")
+                self.plant_run_sh(pointer)
+                target = os.path.join(pointer, *rel.split("/"))
+                if not os.path.exists(target):
+                    os.makedirs(os.path.dirname(target))
+                    write_lf(target, "X = 1\n")
+                cfg = os.path.join(self.sandbox, "tool")
+                script, _ = self.install(pointer, folder=cfg)  # the copy has no actions/: run.sh comes from the pointer checkout
+                self.zizmor_edit_misses(script, target, cfg)
+
+    def test_building_the_key_runs_no_import_walk(self):
+        # Named failure: tool_key parses every file the linter imports, once per root, in each ci-job process.
+        sandbox = tempfile.mkdtemp(prefix="walk_", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, sandbox, True)
+        other = os.path.join(sandbox, "pointer")
+        os.makedirs(other)
+        for label, pointer in (("the tool's own install", CHECKOUT), ("another pointer checkout", other)):
+            with self.subTest(label):
+                cfg = tempfile.mkdtemp(prefix="cfg_", dir=sandbox)
+                write_lf(os.path.join(cfg, "CLAUDE.md"), "@%s/CLAUDE.md\n" % pointer)
+                mod = load_ci_job()  # a new module each time: TOOL_KEYS starts empty
+                real = os.path.normcase(os.path.realpath(pointer))
+                with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": cfg}), \
+                        mock.patch.object(pin_files, "imports", wraps=pin_files.imports) as walk:
+                    self.assertIn(real, [os.path.normcase(r) for r in mod.tool_roots()], "scope: the pointer checkout is not a root")
+                    self.assertIsNotNone(mod.tool_key(), "scope: no key was built")
+                self.assertEqual(walk.call_count, 0, "building the key parsed %d files in an import walk" % walk.call_count)
 
     def worktree_rerun_hits(self, steps, first, args=(), ambient=None):
         """The fixture repo's HEAD run twice: once in the repo, then in a second worktree at another path. The second run runs no step, so

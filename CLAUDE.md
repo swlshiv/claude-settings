@@ -51,7 +51,7 @@ Decision `<name>` is `docs/decisions/<name>.md` beside this file, in the folder 
 - Prefer a headless or isolated browser over my own, and use my login only when needed.<!-- rule:verification-browser-login-only-needed -->
 - Before a window or a screen capture lands on my screen, say so in one line.<!-- rule:verification-announce-own-screen -->
 - Trust a guard only once it goes red on the defect it guards.<!-- rule:verification-trust-guard-after-red -->
-- A guard that goes red when nothing is wrong is spent, because the reader learns to scroll past it. Before you route around a refusal, read the guard's record. If it seems to allow the act, your report flags a possible false alarm. Record it with `guard-outcome <rule> false-alarm`.<!-- rule:verification-cry-wolf-guard-is-spent -->
+- A guard that goes red when nothing is wrong is spent, because the reader learns to scroll past it. Before you route around a refusal, read the guard's record. If it seems to allow the act, your report flags a possible false alarm. Record it with `guard-outcome <rule> false-alarm --why "<reason>"`.<!-- rule:verification-cry-wolf-guard-is-spent -->
 - A green check proves only its platform and the states its fixtures build.<!-- rule:verification-green-proves-only-its-fixtures -->
 - A recovery control must not depend on the state it recovers, or it fails on the one day it is needed.<!-- rule:verification-recovery-independent-of-state -->
 - Verify long work against the repo, not your status line.<!-- rule:verification-verify-against-repo -->

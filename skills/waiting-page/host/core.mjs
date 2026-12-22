@@ -12,6 +12,10 @@ import { buildMessage, safe, safeId } from "./message.mjs";
 const GITHUB = "https://api.github.com";
 const MAX_BODY_BYTES = 64 * 1024;
 const MAIL_BRANCH = "mail";
+// The mail kinds a device key may write. buildMessage takes any path-safe kind, so the limit is here.
+const SEND_KINDS = ["answer", "ask", "read"];
+// The collections a read mark may name.
+const MARK_COLLS = ["items", "asks"];
 const TOKEN_MARGIN_MS = 60e3;
 const JWT_BACKDATE_S = 60; // GitHub advises an iat in the past, for clock drift
 const JWT_LIFETIME_S = 600; // GitHub's cap on a JWT's life is 10 minutes
@@ -100,6 +104,21 @@ async function installationToken(env, deps) {
   return token;
 }
 
+// An ISO time with a zone, as toISOString writes it.
+const isTime = (v) => typeof v === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(v) && !Number.isNaN(Date.parse(v));
+
+/* A read mark's body: JSON {coll, id, dismissed, at}. dismissed null means unread. */
+function isMark(text) {
+  let mark;
+  try {
+    mark = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  const { coll, id, dismissed, at } = mark || {};
+  return MARK_COLLS.includes(coll) && safeId(id) && (dismissed === null || isTime(dismissed)) && isTime(at);
+}
+
 function reply(body, status) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 }
@@ -167,16 +186,18 @@ async function send(request, env, deps) {
   } catch {
     return reply({ error: "bad body" }, 400);
   }
-  const { addr, id, re = null, body } = input && typeof input === "object" ? input : {};
+  const { addr, id, re = null, body, kind = "answer" } = input && typeof input === "object" ? input : {};
   if (typeof body !== "string") return reply({ error: "bad body" }, 400);
+  if (!SEND_KINDS.includes(kind)) return reply({ error: "bad kind" }, 400);
   if (!addrAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
   if (!safeId(id)) return reply({ error: "bad id" }, 400);
   // Bytes, not characters: the file holds UTF-8.
   if (enc.encode(body).length > MAX_BODY_BYTES) return reply({ error: "body over 64 KB" }, 413);
+  if (kind === "read" && !isMark(body)) return reply({ error: "bad mark" }, 400);
 
   let text;
   try {
-    text = buildMessage(id, `page/${label}`, addr, "answer", re, 1, body);
+    text = buildMessage(id, `page/${label}`, addr, kind, re, 1, body);
   } catch (err) {
     // A label from DEVICE_KEY_HASHES that is not path-safe is config, not the caller's input.
     return safe(`page/${label}`) ? reply({ error: String(err.message) }, 400) : reply({ error: "device label is not path-safe" }, 500);
