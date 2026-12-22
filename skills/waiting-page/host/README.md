@@ -29,10 +29,11 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
   ISO time with a zone, or `null` to mark unread, and `at` is such a time. Anything else gets 400 before any call to
   GitHub.
 - An undo mail is kind `undo`. Its `body` is the JSON text of `{coll, id, of, prior, at, act?}`, and decision
-  `page-moves-off-claude-artifacts`, "Capture", says what each field holds. The Worker gets 400, before any call to
-  GitHub, for a body that `store_write.py` `undo_body` would refuse, an `id` that its `DOC_ID` does not match, or an
-  `at`, `of` or `prior` time that is not an ISO time with a zone (`of` is not read for `unwithdraw`). Capture can still
-  refuse a body the Worker took: it also runs the private-data scan, and checks the address and the lease. Cite:
+  `page-moves-off-claude-artifacts`, "Capture", says what each field holds. A send gets 400, before any call to
+  GitHub, for a body that breaks a shape rule of `store_write.py` `undo_body`, an `id` that its `DOC_ID` does not match,
+  or an `at`, `of` or `prior` time that is not an ISO time with a zone (`of` is not read for `unwithdraw`). Capture can
+  still refuse a body the Worker took: for a time such as 30 February, which the Worker does not catch, or by the
+  private-data scan, the address check or the lease check. Cite:
   core.mjs `isUndo`; core.test.mjs "an undo mail with <what> gets 400 and makes no upstream call".
 - Kind `undo` and `POST /undo` differ. `POST /undo` deletes a mail that is still open. An undo mail changes the store
   when it is captured (`store_write.py` `undo_writes`).

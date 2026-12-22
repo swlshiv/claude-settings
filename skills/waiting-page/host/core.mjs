@@ -123,9 +123,9 @@ function isMark(text) {
   return MARK_COLLS.includes(coll) && safeId(id) && (dismissed === null || isTime(dismissed)) && isTime(at);
 }
 
-/* An undo's body: JSON {coll, id, of, prior, at, act?}. A port of store_write.py `undo_body`, the home, plus the id
-   (`capture`, DOC_ID). Stricter than capture on times: each is an ISO time with a zone, and `at` must be one. Capture's
-   private-data scan is not ported. */
+/* An undo's body: JSON {coll, id, of, prior, at, act?}. The shape rules are a port of store_write.py `undo_body`, the
+   home, plus the id (`capture`, DOC_ID). The time check is isTime, not Python's: it wants a zone and an `at`, and takes
+   a day such as 30 February, which capture refuses. Capture's private-data scan is not ported. */
 function isUndo(text) {
   let undo;
   try {
