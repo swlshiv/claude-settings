@@ -1160,6 +1160,20 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
         return "main run %s: unknown. %s: %s" % (ident, type(e).__name__, e)
 
 
+def preload(merge):
+    """Loads what a watch imports only after its wait, while the tree it runs from is there: merge/install_from_main.sh
+    `prune_trees` removes it after two later installs. A load that fails is left to the read that needs it, which says unknown."""
+    try:
+        import git_reads  # noqa: F401  the merge tool's Host.named_repo imports it at a read
+    except Exception:
+        pass
+    try:
+        if merge is not None:
+            merge.load_clear_rule()
+    except Exception:
+        pass
+
+
 def main():
     data = json.load(sys.stdin)
     if not isinstance(data, dict):
@@ -1198,7 +1212,7 @@ def main():
     deadline = time.monotonic() + budget
     lock_dir = os.environ.get("CI_WAKE_LOCK_DIR") or os.path.join(tempfile.gettempdir(), "ci-wake-locks")
     from guard_merge import merge_module
-    merge_module()   # load once here, before the threads
+    preload(merge_module())   # load once here, before the threads
     lines = [None] * (len(calls) + len(merges) + len(ready_merges))
 
     wait = {"background": True} if background else {}   # the PR may not show the call's work yet
