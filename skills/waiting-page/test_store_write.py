@@ -179,17 +179,26 @@ class StoreCase(unittest.TestCase):
                          "the write is not one commit on the branch tip")
         return new
 
-    def close_batch(self, item_doc, answer):
-        """The batch stale_pages.py --close-batch prints for this item and answer."""
+    def close_batch(self, item_doc, answer, reply=None):
+        """The batch stale_pages.py --close-batch prints for this item and answer; with `reply`, its --reply-batch."""
         files = {}
         for name, data in (("item", item_doc), ("answer", answer)):
             files[name] = os.path.join(self.base, name + ".json")
             with open(files[name], "w", encoding="utf-8") as handle:
                 json.dump({"id": item_doc["id"], "data": data}, handle)
-        made = subprocess.run([sys.executable, STALE, "--close-batch", "--item", files["item"], "--answer", files["answer"],
+        mode = ["--close-batch"] if reply is None else ["--reply-batch", "--reply", reply]
+        made = subprocess.run([sys.executable, STALE, *mode, "--item", files["item"], "--answer", files["answer"],
                                "--now", "2026-12-01T01:00:00Z"], env=self.env, capture_output=True, text=True)
         self.assertEqual(made.returncode, 0, "setup: no close batch: " + made.stdout + made.stderr)
         return json.loads(made.stdout[made.stdout.index("{"):])
+
+    def refuse_pushes(self, repo):
+        """A pre-receive hook that refuses each push to the bare `repo`; returns its path."""
+        hook = os.path.join(repo, "hooks", "pre-receive")
+        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("#!/bin/sh\necho denied >&2\nexit 1\n")
+        os.chmod(hook, 0o755)
+        return hook
 
     def assertViewMatches(self, new):
         copy = os.path.join(self.base, "copy")
@@ -460,14 +469,6 @@ class MailSide(StoreCase):
         self.mailbox = test_mail.Store(self.base, "mailbox")
         self.env.update(MAILBOX_REPO=self.mailbox.url, MAILBOX_CACHE=os.path.join(self.base, "mail-cache.git"),
                         MAILBOX_HOLD_OFF="1")
-
-    def refuse_pushes(self, repo):
-        """A pre-receive hook that refuses each push to the bare `repo`; returns its path."""
-        hook = os.path.join(repo, "hooks", "pre-receive")
-        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write("#!/bin/sh\necho denied >&2\nexit 1\n")
-        os.chmod(hook, 0o755)
-        return hook
 
     def mail(self, mid, kind, body, re="-", sender="page/phone", addr=PAGE_ADDR):
         text = body if isinstance(body, str) else json.dumps(body)
@@ -751,6 +752,13 @@ class UndoCapture(MailSide):
         """Capture one record as the page sent it."""
         self.assertTaken(self.take(self.mail(mid, kind, body, re=re)), mid)
 
+    def reply(self, doc_id, answer):
+        """The writer replies to `answer`: the item stays open and holds it as `lastAnswer`."""
+        at = self.tip()
+        batch = self.close_batch(self.doc("items/" + doc_id), answer, reply="Because.")
+        self.assertWrote(self.store(batch.pop("writes"), tip=at, **batch), parent=at)
+        self.assertEqual(self.doc("items/" + doc_id)["lastAnswer"]["at"], answer["at"], "setup: the reply kept no answer")
+
     def take_back(self, mid, body, doc, *also):
         """The undo `mid` is one commit that changes `doc` and `also` alone."""
         since = self.tip()
@@ -785,9 +793,12 @@ class UndoCapture(MailSide):
         self.assertEqual(self.doc("receipts/item-0003"), {"filed": WHEN}, "a restored answer lost its receipt")
 
     def test_undo_of_an_added_message_goes_by_the_message_time(self):
-        first = answer(3, T1, choice="a")
-        added = answer(3, T1, choice="a", followup=True, messages=[{"text": "and this?", "at": T2}])
+        first = answer(3, T1, choice="a", followup=True)
+        added = dict(first, messages=[{"text": "and this?", "at": T2}])
         self.give("ans-first", first, "item-0003")
+        # a reply keeps a follow-up's answer stored, with the same `at` as `lastAnswer`: the Undo still restores it
+        self.reply("item-0003", first)
+        self.assertEqual(self.doc("answers/item-0003"), first, "setup: the reply deleted the follow-up")
         self.give("ans-added", added, "item-0003")
         self.take_nothing("undo-before-the-message", undo("item-0003", T1))
         self.assertEqual(self.doc("answers/item-0003"), added)
@@ -836,6 +847,15 @@ class UndoCapture(MailSide):
                 self.assertEqual(self.doc("answers/item-0003"), newer)
         self.assertEqual(self.doc("receipts/item-0003"), {"filed": WHEN}, "an undo that wrote nothing took the receipt")
         self.take_back("undo-newest", undo("item-0003", T2, older), "answers/item-0003")
+        # a reply used the older answer and deleted it: an Undo of a later one must not store the used answer again
+        self.reply("item-0003", older)
+        self.assertIsNone(self.doc("answers/item-0003"), "setup: the reply left the answer")
+        self.give("ans-again", newer, "item-0003")
+        self.take_nothing("undo-to-a-used-answer", undo("item-0003", T2, older))
+        # control: a `prior` newer than `lastAnswer` was never used, so it is restored
+        self.give("ans-third", answer(3, T3, choice="c"), "item-0003")
+        self.take_back("undo-to-an-unused-answer", undo("item-0003", T3, newer), "answers/item-0003")
+        self.assertEqual(self.doc("answers/item-0003"), newer)
 
     def test_undo_after_the_writer_closed_the_item_writes_nothing(self):
         given = answer(3, T1, done=True)
@@ -890,6 +910,11 @@ class UndoCapture(MailSide):
         back = answer(2, T1, done=True)
         self.take_back("unwithdraw-open", undo("item-0002", None, back, act="unwithdraw"), "answers/item-0002")
         self.assertEqual(self.doc("answers/item-0002"), back)
+        # a reply used that answer and deleted it: the item is open, and the used answer must not come back
+        self.reply("item-0002", back)
+        self.assertIsNone(self.doc("answers/item-0002"), "setup: the reply left the answer")
+        self.take_nothing("unwithdraw-a-used-answer", undo("item-0002", None, back, act="unwithdraw"))
+        self.assertIsNone(self.doc("answers/item-0002"), "the used answer is stored again")
 
     def test_undo_rerun_after_a_take_that_failed_commits_once(self):
         mid = self.mail("undo-rerun", "undo", undo("item-0001", WHEN))
