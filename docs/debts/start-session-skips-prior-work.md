@@ -1,6 +1,6 @@
 # A start_session or SendMessage brief is never checked for prior work
 
-**What.** A brief sent in a `start_session` call, or in a built-in `SendMessage` follow-up, is never read for a `Prior work:` line or a `bin/item-search --prior-work` run. The prior-work run check, merged in PR 4530, reads the run for Agent, Task and Workflow spawns, and for lane starts and lane briefs sent through the remote `create_session` and `send_message` tools. Mistake: on 2026-12-16 (18:25-18:35 CST) a lane started eight read-only check sessions. Their briefs asked for a prior-work search with `gh pr list` and file reads. None of the eight transcripts holds a `--prior-work` run. Harm: the owner had to ask for a rerun.
+**What.** A brief sent in a `start_session` call, or in a built-in `SendMessage` follow-up, is never read for a `Prior work:` line or a `bin/item-search --prior-work` run. The prior-work run check, merged in PR 4530, reads the run for Workflow spawns (Agent and Task calls get a hits block instead), and for lane starts and lane briefs sent through the remote `create_session` and `send_message` tools. Mistake: on 2026-12-16 (18:25-18:35 CST) a lane started eight read-only check sessions. Their briefs asked for a prior-work search with `gh pr list` and file reads. None of the eight transcripts holds a `--prior-work` run. Harm: the owner had to ask for a rerun.
 
 **Where.** Two places, one per tool.
 

@@ -31,7 +31,7 @@ blind designer brief is built from its own template (decision blind-briefs-use-a
 `--task-file` and the file of `--plan-file` word for word under `## Task brief` and `## Plan`, then the report-cap line
 and the verdict instruction, and nothing else (decision plan-refuter). A file that is missing, unreadable or empty exits
 1 with the file's name on stderr and prints nothing. The printer does not judge a refuter brief with the guard; the
-guard passes the printed form. `--json` and the step flags (--repo, --ref, --topic, --files, --round, --prior-work,
+guard passes the printed form. `--json` and the step flags (--repo, --ref, --topic, --files, --round, --prior-work)
 fit no refuter run. Every other role needs SLUG.
 `--task-file` and `--plan-file` fit no other role.
 

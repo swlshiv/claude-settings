@@ -734,6 +734,15 @@ class Cli(BriefCase):
                 prior = [line for line in bare.stdout.splitlines() if line.strip().startswith("Prior work:")]
                 self.assertEqual(prior, [], "the %s brief prints a Prior work line" % role)
 
+    def test_role_brief_that_orders_a_tree_discard_exits_3(self):
+        # The printer still refuses what the guard's brief checks refuse: here a step whose Why orders a tree discard.
+        repo = self.make_repo(step=step_doc(why="Then run `git reset --hard`."))
+        done = self.role_run(repo, "builder")
+        self.assertEqual(done.returncode, 3, "a discard order did not exit 3 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        self.assertIn("brief-destructive-git", done.stderr, "the refusal does not name its rule")
+        self.assertEqual(done.stdout, "", "a refused brief was printed")
+
     def test_build_role_with_prior_work_fills_the_prior_work_line(self):
         repo = self.make_repo(step=step_doc())
         done = cli(*role_args(repo, "builder", "--prior-work", PRIOR))

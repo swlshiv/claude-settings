@@ -2276,7 +2276,7 @@ pw_add("prior-work: a design-reviewer spawn with no Prior work line is allowed",
 # judged, since neither is a reader. A `plugin:` prefix does not hide a reader's role, and a `plugin:` builder is still judged.
 pw_add("prior-work: a Plan spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("Plan", "opus", "Plan the change."))
-pw_add("prior-work: an Agent spawn with no subagent_type and no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+pw_add("prior-work: a spawn with no agentType and no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn(None, "sonnet", "Do the task."))
 pw_add("prior-work: a plugin-prefixed reviewer spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("plugin:reviewer", "sonnet", "Round 2 of 3. Review the diff."))
@@ -2361,10 +2361,6 @@ pw_add("prior-work: a reviewer spawn on the copy whose blind reader is missing i
     config=ROLE_REAL_CFG, tool="Agent", guard=BLIND_GONE_GUARD, raw=pw_raw_spawn("reviewer", "sonnet", "Round 2 of 3. Review the diff."))
 # A blind tag reads the same on a Task spawn and on a Workflow agent() call as on an Agent spawn: a real reason exempts, and a
 # bare `-` names nothing. The payloads are raw, so decide() adds no default Prior work line that would pass the spawn anyway.
-pw_add("prior-work: a Task builder spawn whose first line is a Blind tag with a reason is allowed with no Prior work line", "allow",
-    config=ROLE_REAL_CFG, tool="Task", raw=pw_raw_spawn("builder", "sonnet", "Blind: owner asked a blind build\n" + PW_BUILD, tool="Task"))
-pw_add("prior-work: a Task builder spawn whose Blind: line says - and has no Prior work line is allowed", "allow",
-    config=ROLE_REAL_CFG, tool="Task", raw=pw_raw_spawn("builder", "sonnet", "Blind: -\n" + PW_BUILD, tool="Task"))
 # An Agent or Task call needs no line and no run (owner, 15:02 CST Dec 21, 2026: own words first, then retire). Sent raw, so
 # decide() adds no default line. A Workflow agent() call with the same brief is still refused, below and in section 42910.
 for tool in ("Agent", "Task"):
