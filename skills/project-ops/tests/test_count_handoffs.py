@@ -42,7 +42,7 @@ import _transcript  # noqa: E402  the shared transcript readers
 SCRIPT = os.path.join(SKILL, "scripts", "count_handoffs.py")
 RUN = _test_temp.run_folder()
 HANG_CAP = 60  # seconds; the script reads a few KB, so the cap sits far above a run
-SECRET = "SENTINEL-transcript-text-7f3a"
+MARKER = "MARKER-transcript-text-7f3a"
 KINDS = ("commit or push", "GitHub", "page data", "file reads", "agent calls")
 
 
@@ -52,8 +52,8 @@ def at(hm):
 
 
 def record(*calls, hm="10:00", sidechain=False, **extra):
-    """One assistant record holding the (id, name, input) calls, with the secret in its text."""
-    content = [{"type": "text", "text": SECRET}]
+    """One assistant record holding the (id, name, input) calls, with the marker in its text."""
+    content = [{"type": "text", "text": MARKER}]
     content += [{"type": "tool_use", "id": i, "name": n, "input": inp} for i, n, inp in calls]
     return dict({"type": "assistant", "timestamp": at(hm), "isSidechain": sidechain,
                  "message": {"role": "assistant", "content": content}}, **extra)
@@ -66,7 +66,7 @@ def shell(use_id, command, name="Bash"):
 def mixed_records():
     """20 main-session calls: 5 commit or push, 2 GitHub, 3 page data, 1 file read, 3 agent calls, 6 of no kind."""
     commands = [
-        'git commit -m "%s"' % SECRET,
+        'git commit -m "%s"' % MARKER,
         "git -C /repo push origin HEAD:lane/x",
         "cd /repo && git commit -am y",
         """echo "// /* # it's here" && git push""",
@@ -77,12 +77,12 @@ def mixed_records():
     ]
     records = [record(shell("c%d" % n, command)) for n, command in enumerate(commands)]
     records.append(record(shell("ps", "git push", name="PowerShell")))
-    records.append(record(shell("gh", "gh pr view 1"), ("mcp", "mcp__github__pull_request_read", {"note": SECRET})))
-    records.append(record(*[("p%d" % n, prefix, {"action": "get", "collection": SECRET})
+    records.append(record(shell("gh", "gh pr view 1"), ("mcp", "mcp__github__pull_request_read", {"note": MARKER})))
+    records.append(record(*[("p%d" % n, prefix, {"action": "get", "collection": MARKER})
                             for n, prefix in enumerate(_transcript.ARTIFACT_DATA)]))
-    read = record(("r", "Read", {"file_path": "/tmp/%s" % SECRET}))
+    read = record(("r", "Read", {"file_path": "/tmp/%s" % MARKER}))
     records += [read, read]  # one id logged twice is one call
-    records.append(record(("a1", "Agent", {"prompt": SECRET}), ("a2", "Task", {}), ("a3", "Workflow", {})))
+    records.append(record(("a1", "Agent", {"prompt": MARKER}), ("a2", "Task", {}), ("a3", "Workflow", {})))
     records.append(record(("ts", "TaskStop", {}), ("g", "Grep", {"pattern": "x"})))
     records.append(record(("s1", "Read", {}), shell("s2", "git push"), ("s3", "Agent", {}), sidechain=True))
     records.append(record(shell("blob", "git push"), type="api-request-blob"))
@@ -162,7 +162,7 @@ class UnknownCase(unittest.TestCase):
         lines = out.splitlines()
         self.assertEqual((code, len(lines)), (0, 1), "not one line with exit 0: %r" % out)
         self.assertRegex(lines[0], r"^unknown: \S")
-        self.assertNotIn(SECRET, out)
+        self.assertNotIn(MARKER, out)
 
     def test_a_missing_file_is_unknown(self):
         self.assert_unknown(run(os.path.join(tempfile.mkdtemp(dir=RUN), "absent.jsonl")))
@@ -174,7 +174,7 @@ class UnknownCase(unittest.TestCase):
         self.assert_unknown(run(write_bytes(b"")))
 
     def test_lines_that_are_no_record_are_unknown(self):
-        self.assert_unknown(run(write_bytes(("{%s\n[1]\nplain text\n" % SECRET).encode("utf-8"))))
+        self.assert_unknown(run(write_bytes(("{%s\n[1]\nplain text\n" % MARKER).encode("utf-8"))))
 
     def test_a_start_after_the_last_record_is_unknown(self):
         self.assert_unknown(run(transcript(mixed_records()), since="2026-11-26T00:00:00+00:00"))
@@ -184,10 +184,10 @@ class NoTraceCase(unittest.TestCase):
     def test_counting_prints_no_transcript_text(self):
         path = transcript(mixed_records())
         with open(path, "a", encoding="utf-8") as f:
-            f.write("not json %s\n" % SECRET)
+            f.write("not json %s\n" % MARKER)
         code, out = run(path)
         self.assertIn("all: ", out, "scope: nothing was counted")
-        self.assertNotIn(SECRET, out)
+        self.assertNotIn(MARKER, out)
 
     def test_counting_writes_no_file(self):
         path = transcript(mixed_records())
