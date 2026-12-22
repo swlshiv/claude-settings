@@ -1,0 +1,1 @@
+- merge-test-comments-stale: Seen: 2026-12-22 x1. Open: a comment in `merge/test_merge.py` near line 18255 says a lane acts "for its own pull request only". A lane confirm now takes another session's ready pull request.

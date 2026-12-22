@@ -36,7 +36,7 @@ def _until_hang(args, hang, env):
     with _nowindow.temp_file() as err:
         code, out, stopped = _nowindow.run_until_hang(args, hang, env=env, stdin=subprocess.DEVNULL, stderr=err)
         if stopped:
-            raise Hung("stopped on a hang: %s %d s" % (_nowindow.HANG_WORDS, hang))
+            raise Hung("stopped on a hang: %s %d s, or only repeated lines as long" % (_nowindow.HANG_WORDS, hang))
         err.seek(0)
         return subprocess.CompletedProcess(args, code, out, err.read().decode("utf-8", errors="replace"))
 
@@ -785,6 +785,37 @@ def branch_is_ancestor(where: str, base: str, branch: str, timeout=None, hang=No
     None when the question could not be answered (an unresolvable revision, a git that would not
     run, or a shallow clone). branch_ancestry says which. `timeout` and `hang` are passed on."""
     return branch_ancestry(where, base, branch, timeout=timeout, hang=hang)[0]
+
+
+def origin_base(where: str, typed: str, hang=None):
+    """(branch, said) for a base a person typed to a command (`bin/cheap-lints`, `bin/ci-job --base`, `bin/ste-changed`).
+    Only an `origin/` prefix is dropped. `branch` is "main" or a branch of origin, as typed, and `said` is "". A commit id
+    on origin/main gives "main", and `said` is the one line the command prints. Else `branch` is None and `said` says why:
+    a read that failed is named, never guessed. `hang` stops each git read on a hang (see _git). No fetch."""
+    name = typed.removeprefix("origin/")
+    if name == "main":  # no read: a checkout with no origin/main keeps main
+        return name, ""
+    read = {"timeout": None, "hang": hang}
+    ref = _git(where, "show-ref", "--verify", "--quiet", "refs/remotes/origin/" + name, **read)
+    if ref is None or ref.returncode not in (0, 1):
+        return None, "the branches of origin could not be read"
+    if ref.returncode == 0:
+        return name, ""
+    missing = "it is no branch of origin and no commit on origin/main"
+    if not re.fullmatch("[0-9a-fA-F]{4,64}", name):
+        return None, missing
+    commit = _git(where, "rev-parse", "--verify", "--quiet", name + "^{commit}", **read)
+    if commit is None or commit.returncode not in (0, 1):
+        return None, "the commit %s could not be read" % name
+    sha = commit.stdout.strip()
+    if not sha.startswith(name.lower()):  # no such commit, or a local ref whose name looks like an id
+        return None, missing
+    on_main, cause = branch_ancestry(where, "refs/remotes/origin/main", sha, hang=hang)
+    if on_main is None:
+        return None, "whether it is on origin/main is not read: " + cause
+    if not on_main:
+        return None, missing
+    return "main", "base %s is a commit on origin/main: comparing with origin/main" % name
 
 
 def branch_cherry_empty(where: str, base: str, branch: str):

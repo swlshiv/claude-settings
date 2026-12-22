@@ -1960,5 +1960,27 @@ end_case "133 --hold -- CMD, own boot, a pref read hangs with SIM_TEST_NOISE_WAI
 bounded_noise_case STUB_BOOTSTATUS_HANG STUB_BOOTSTATUS_HANG_SECS bootstatus_started lag
 end_case "134 a slow tool after the bound: bootstatus hangs with SIM_TEST_NOISE_WAIT=2 and xcodebuild takes 10 s more; the tool still ends before the hang ends, with xcodebuild's exit code, the booted Duo shut down, and no output about the noise step"
 
+# Case 135: the compile-slot wait has no cap (owner, 14:52 CST Dec 21 2026). A compile-queue stub beside a copy of the tool logs its
+# arguments, then runs the command after `--`. With COMPILE_QUEUE_WAIT_S unset the call carries no --wait, so the 540 s default is
+# gone. The control sets COMPILE_QUEUE_WAIT_S=7: that caller's own cap still goes through, as --wait 7 (the shared budget is 540 s).
+# The lock and lease waits keep their limits (the lock-wait and lease-wait cases above).
+cq_copy() {
+  copy_tool "$work/cqtool"
+  printf '%s\n' '#!/bin/sh' 'echo "$*" > "$RUN/cq_args"' 'while [ "$1" != "--" ]; do shift; done; shift' 'exec "$@"' > "$work/cqtool/bin/compile-queue"
+  chmod +x "$work/cqtool/bin/compile-queue"
+}
+cq_wait_arg() { sed -n 's/.*--wait \([0-9]*\).*/\1/p' "$work/cq_args"; }
+saved_script=$script
+fresh; cq_copy; rm -f "$work/cq_args"; booted "iPhone Duo" $DUO1
+script=$work/cqtool/bin/sim-test; run; script=$saved_script
+need "scope: the queue stub was called" test -s "$work/cq_args"
+need "exit code is xcodebuild's" rc_is 0
+need "no --wait goes to compile-queue when the caller set no cap" test -z "$(cq_wait_arg)"
+fresh; cq_copy; rm -f "$work/cq_args"; booted "iPhone Duo" $DUO1
+script=$work/cqtool/bin/sim-test; run COMPILE_QUEUE_WAIT_S=7; script=$saved_script
+need "control: the queue stub was called" test -s "$work/cq_args"
+need "control: the caller's own cap 7 goes through as --wait 7" test "$(cq_wait_arg)" = 7
+end_case "135 the compile-slot wait has no cap: with no COMPILE_QUEUE_WAIT_S the compile-queue call carries no --wait; a caller's own COMPILE_QUEUE_WAIT_S=7 still goes through as --wait 7"
+
 echo "sim-test suite: $pass_n passed, $fail_n failed${failed:+: $failed}"
 exit $fail

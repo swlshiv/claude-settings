@@ -19,6 +19,7 @@ import os
 import shutil
 import signal
 import socket
+import select
 import subprocess
 import sys
 import tempfile
@@ -1513,11 +1514,11 @@ class CompileCase(LeaseCase):
     def open_latch(self, label):
         open(self.latch_path(label), "w").close()
 
-    def spawn(self, label, args, cmd, env=None, body="", via="queued", host="Darwin", store=True, cwd=None):
+    def spawn(self, label, args, cmd, env=None, body="", via="queued", host="Darwin", store=True, cwd=None, pipe=None):
         """Start one queued run as a child process, with its stdout and stderr in label.out and label.err. `args` are the run's own options
         (--wait, --repo-dir, --remote, --work). With `store` and no --repo-dir, the run takes this case's bare repo: the new store, its own
         --repo-dir with remote `.`. via='queued' runs q.queued (the acquire path, on every OS). via='main' runs q.main (the command path:
-        refusals, the no-op check, signals), with `host` as the uname -s it reads."""
+        refusals, the no-op check, signals), with `host` as the uname -s it reads. `pipe` is launch's."""
         args = list(args)
         if store and "--repo-dir" not in args:
             args += ["--repo-dir", self.remote, "--remote", "."]
@@ -1527,14 +1528,16 @@ class CompileCase(LeaseCase):
                                     "wait": RUN_WAIT_S if opts.wait is None else opts.wait}
         else:
             code = MAIN_LAUNCH % {"hooks": HERE, "body": host_body(host) + "\n" + body, "argv": ["run", *args, "--", *cmd]}
-        return self.launch(label, code, env, cwd)
+        return self.launch(label, code, env, cwd, pipe)
 
-    def launch(self, label, code, env=None, cwd=None):
-        """Start `code` as `python -c` in a child, with its stdout and stderr in label.out and label.err. Drained at cleanup."""
+    def launch(self, label, code, env=None, cwd=None, pipe=None):
+        """Start `code` as `python -c` in a child, with its stdout and stderr in label.out and label.err, or both on the file
+        descriptor `pipe` when given. Drained at cleanup."""
         out = open(os.path.join(self.base, label + ".out"), "w", encoding="utf-8")
         err = open(os.path.join(self.base, label + ".err"), "w", encoding="utf-8")
         try:
-            proc = subprocess.Popen([sys.executable, "-c", code], stdout=out, stderr=err, stdin=subprocess.DEVNULL,
+            proc = subprocess.Popen([sys.executable, "-c", code], stdout=out if pipe is None else pipe,
+                                    stderr=err if pipe is None else pipe, stdin=subprocess.DEVNULL,
                                     env=dict(os.environ, **(env or {})), cwd=cwd)
         finally:
             out.close()
@@ -2152,6 +2155,87 @@ class CompileDiskTest(CompileCase):
         done = self.run_main(full, ["--repo-dir", self.remote, "--remote", missing, "--wait", "0"], self.touch_cmd("U"))
         self.assertNotEqual(done.returncode, 0, "a full disk was granted on the unread path: " + done.stderr)
         self.assertFalse(os.path.exists(self.mark("U")), "the command ran on a full disk on the unread path")
+
+
+class CompileHangTest(CompileCase):
+    """A queued child runs under the hang stop of hooks/_nowindow.py run_until_hang: no output and no CPU for the window ends its tree.
+    The window is VERDICT_HANG_SECONDS (1 s here; the default is HANG_SECONDS_DEFAULT, and 0 is off). Each child writes its pid, and a
+    run it lets finish writes label.end, so a stop shows as no label.end and a dead pid."""
+    WINDOW_S = 1
+    LONG_S = 8  # past the stop (about 2 N s) and under the hang guard HANG_S
+
+    def child_cmd(self, label, body):
+        """A Python command that writes its pid to label.pid, runs `body`, then writes label.end."""
+        code = ("import os, sys, time\n"
+                "open(%r, 'w').write(str(os.getpid()))\n%s\nopen(%r, 'w').write('x')\n"
+                % (os.path.join(self.base, label + ".pid"), body, os.path.join(self.base, label + ".end")))
+        return [sys.executable, "-c", code]
+
+    def end_mark(self, label):
+        return os.path.exists(os.path.join(self.base, label + ".end"))
+
+    def run_child(self, label, body, window):
+        self.need_queue()
+        self.slots(1)
+        env = {} if window is None else {"VERDICT_HANG_SECONDS": str(window)}
+        return self.finish(self.spawn(label, [], self.child_cmd(label, body), env=env, via="main"))
+
+    def test_a_silent_child_is_stopped_with_a_hang_line_and_gives_the_slot_back(self):
+        rc = self.run_child("S", "time.sleep(%d)" % self.LONG_S, self.WINDOW_S)
+        shown = self.text("S") + self.text("S", "out")
+        self.assertFalse(self.end_mark("S"), "scope: the silent child ran to its end, so no hang stop ended it")
+        self.assertNotEqual(rc, 0, "a silent child was not stopped: the run exited 0")
+        hang = [line for line in shown.splitlines() if line.startswith("HANG ")]
+        self.assertEqual(len(hang), 1, "want one HANG line, got %s in: %s" % (hang, shown))
+        pid = int(read_text(os.path.join(self.base, "S.pid")))
+        self.assertFalse(alive(pid), "the stopped child is still running")
+        after = self.spawn("S-after", ["--wait", "1"], self.touch_cmd("S-after"))
+        self.assertEqual(self.finish(after), 0, "the slot was not given back after the hang stop: " + self.text("S-after"))
+
+    def test_a_child_that_prints_is_not_stopped(self):
+        rc = self.run_child("P", "for i in range(8):\n    print('tick', i, flush=True)\n    time.sleep(0.4)", self.WINDOW_S)
+        self.assertEqual(rc, 0, "a child that prints was stopped: rc=%s %s" % (rc, self.text("P")))
+        self.assertTrue(self.end_mark("P"), "the printing child did not run to its end")
+        self.assertIn("tick 7", self.text("P", "out"), "the child's output did not reach the run's stdout")
+
+    @unittest.skipIf(os.name == "nt", "a non-blocking pipe is set with fcntl, a POSIX call")
+    def test_a_non_blocking_pipe_read_slowly_gets_every_byte(self):
+        """A parent may hand the run a pipe set non-blocking, as node does with 2>&1. A full pipe then makes a write fail with
+        EAGAIN, which is no sign that the reader is gone. The reader starts once the pipe is full and the child has ended."""
+        import fcntl
+        self.need_queue()
+        self.slots(1)
+        body = "for i in range(40000):\n    print('~' * 100)\nprint('END', flush=True)"
+        read, write = os.pipe()
+        self.addCleanup(os.close, read)
+        try:
+            fcntl.fcntl(write, fcntl.F_SETFL, fcntl.fcntl(write, fcntl.F_GETFL) | os.O_NONBLOCK)
+            proc = self.spawn("N", [], self.child_cmd("N", body), env={"VERDICT_HANG_SECONDS": "60"}, via="main", pipe=write)
+            self.wait_until(lambda: self.end_mark("N") and not select.select([], [write], [], 0)[1],
+                            "the child never ended with the run's pipe full")
+        finally:
+            os.close(write)
+        got = bytearray()
+        while True:
+            self.assertTrue(select.select([read], [], [], HANG_S)[0], "hang guard: the pipe gave no byte and no end of file")
+            data = os.read(read, 4096)
+            if not data:
+                break
+            got += data
+        rc = self.finish(proc)
+        self.assertEqual(got.count(b"~"), 4000000, "output was lost on a full non-blocking pipe")
+        self.assertIn(b"END", got, "the child's last line did not arrive")
+        self.assertEqual(rc, 0, "the run did not exit 0: rc=%s" % rc)
+
+    def test_a_child_that_computes_is_not_stopped(self):
+        rc = self.run_child("C", "end = time.monotonic() + 3.5\nwhile time.monotonic() < end:\n    pass", self.WINDOW_S)
+        self.assertEqual(rc, 0, "a child that uses CPU was stopped: rc=%s %s" % (rc, self.text("C")))
+        self.assertTrue(self.end_mark("C"), "the computing child did not run to its end")
+
+    def test_a_zero_window_turns_the_stop_off(self):
+        rc = self.run_child("Z", "time.sleep(3.5)", 0)
+        self.assertEqual(rc, 0, "VERDICT_HANG_SECONDS=0 did not turn the stop off: rc=%s %s" % (rc, self.text("Z")))
+        self.assertTrue(self.end_mark("Z"), "the silent child did not run to its end with the stop off")
 
 
 class CompileUnreadTest(CompileCase):

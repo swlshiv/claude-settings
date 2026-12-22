@@ -239,7 +239,7 @@ jobs:
           FILES: ${{ matrix.files }}
           # The Windows map of path to interpreter.
           COMMANDS: ${{ needs.touched.outputs.commands_windows }}
-          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
+          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU, or with only repeated lines (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
           VERDICT_HANG_SECONDS: 600
           VERDICT_FULL_LOG: "1"
         run: |
@@ -257,7 +257,7 @@ jobs:
               *) echo "no runner for the command '$1'"; return 1 ;;
             esac
           }
-          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
+          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU, or only repeated lines, for VERDICT_HANG_SECONDS.
           verdict="$PWD/bin/verdict"
           run_one() {
             case "$1" in
@@ -281,7 +281,7 @@ jobs:
             # No stdin from the loop: a test that reads it would eat the rest of the list.
             if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
             echo "::endgroup::"
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ]; then echo "HANG $f (stopped by bin/verdict on a hang, ${VERDICT_HANG_SECONDS} s: no output and no CPU, or only repeated lines)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
 
@@ -294,7 +294,7 @@ jobs:
           FILES: ${{ matrix.files }}
           # The macOS map of path to interpreter: this step runs only the files the selector listed for macOS.
           COMMANDS: ${{ needs.touched.outputs.commands_macos }}
-          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
+          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU, or with only repeated lines (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
           VERDICT_HANG_SECONDS: 600
           VERDICT_FULL_LOG: "1"
         run: |
@@ -312,7 +312,7 @@ jobs:
               *) echo "no runner for the command '$1'"; return 1 ;;
             esac
           }
-          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
+          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU, or only repeated lines, for VERDICT_HANG_SECONDS.
           verdict="$PWD/bin/verdict"
           run_one() {
             case "$1" in
@@ -334,7 +334,7 @@ jobs:
             # No stdin from the loop: a test that reads it would eat the rest of the list.
             if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
             echo "::endgroup::"
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ]; then echo "HANG $f (stopped by bin/verdict on a hang, ${VERDICT_HANG_SECONDS} s: no output and no CPU, or only repeated lines)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
 
@@ -352,7 +352,7 @@ jobs:
           MUTATE_SINCE: ${{ fromJSON(matrix.env || '{}').MUTATE_SINCE }}
           # The base the scope differential compares against; no other suite reads it. checks.yml runs that suite on Linux only.
           SCOPE_DIFF_BASE: ${{ github.event.pull_request.base.sha }}
-          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
+          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU, or with only repeated lines (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
           VERDICT_HANG_SECONDS: 600
           VERDICT_FULL_LOG: "1"
           # One log per job: bin/verdict appends each suite's printed lines under a header, which the names check below reads.
@@ -380,7 +380,7 @@ jobs:
               *) echo "no runner for the command '$1'"; return 1 ;;
             esac
           }
-          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
+          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU, or only repeated lines, for VERDICT_HANG_SECONDS.
           verdict="$PWD/bin/verdict"
           run_one() {
             case "$1" in
@@ -403,7 +403,7 @@ jobs:
             # No stdin from the loop: a test that reads it would eat the rest of the list.
             if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
             echo "::endgroup::"
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (a PowerShell test: it runs in the Windows PowerShell step, not in this step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ]; then echo "HANG $f (stopped by bin/verdict on a hang, ${VERDICT_HANG_SECONDS} s: no output and no CPU, or only repeated lines)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (a PowerShell test: it runs in the Windows PowerShell step, not in this step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
 

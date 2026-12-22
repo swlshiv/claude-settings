@@ -1043,6 +1043,33 @@ class SteAction(Job):
         rc, lines, out = self.run_job(step("STE lint", uses="$/actions/ste-lint"), args=("--lint",))
         self.assertEqual((rc, self.verdicts(lines)), (1, ["base:", "FAIL"]), out)
 
+    def test_ste_changed_with_a_commit_id_on_origin_main_lints_from_main(self):
+        """The commit is older than origin/main, and main since added b.md with its own finding. Compared with main, only the
+        lane's a.md is linted. The control: `main` itself."""
+        self.branch_with(self.NEGATIVE)
+        old = subprocess.run(["git", "-C", self.root, "rev-parse", "main"], env=ENV, capture_output=True, text=True).stdout.strip()
+        self.git("checkout", "-q", "main")
+        with open(os.path.join(self.root, "b.md"), "w", encoding="utf-8") as f:
+            f.write("# T\n\n" + self.NEGATIVE + "\n")
+        self.git("add", "b.md")
+        self.git("commit", "-qm", "later on main")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-q", "lane")
+        self.git("merge", "-q", "--no-edit", "main")
+
+        def ste_changed(base):
+            done = subprocess.run([sys.executable, os.path.join(HERE, "..", "bin", "ste-changed"), base], cwd=self.root,
+                                  env=ENV, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+            out = done.stdout + done.stderr
+            return (done.returncode, "a.md" in out, "b.md" in out), out
+
+        found, out = ste_changed("main")
+        self.assertEqual(found, (1, True, False), "premise: `ste-changed main` does not name a.md alone:\n" + out)
+        for base in (old, "origin/" + old):
+            with self.subTest(base=base.replace(old, "<commit id>")):
+                found, out = ste_changed(base)
+                self.assertEqual(found, (1, True, False), "a commit id on origin/main did not lint from main:\n" + out)
+
     def test_another_action_is_still_not_run_locally(self):
         rc, lines, out = self.run_job(step("other", uses="actions/checkout@v4"), args=("--base", "origin/main"))
         self.assertEqual(self.verdicts(lines), ["not run locally"], out)
@@ -1118,6 +1145,16 @@ class GithubBaseRef(Job):
     def test_the_base_keeps_every_slash_after_its_remote(self):
         verdicts, seen, out = self.seen_after(step("seen", self.SEEN), args=("--base", "origin/release/1.2"))
         self.assertEqual((verdicts, seen), (["PASS"], "release/1.2"), out)
+
+    def test_a_commit_id_on_origin_main_reads_as_main(self):
+        self.git("commit", "-qm", "older", "--allow-empty")
+        old = subprocess.run(["git", "-C", self.root, "rev-parse", "HEAD"], env=ENV, capture_output=True, text=True).stdout.strip()
+        self.git("commit", "-qm", "newer", "--allow-empty")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        for base in (old, "origin/" + old):
+            with self.subTest(base=base.replace(old, "<commit id>")):
+                verdicts, seen, out = self.seen_after(step("seen", self.SEEN), args=("--base", base))
+                self.assertEqual((verdicts, seen), (["PASS"], "main"), out)
 
     def test_a_base_replaces_a_github_base_ref_the_caller_set(self):
         verdicts, seen, out = self.seen_after(step("seen", self.SEEN), args=("--base", "origin/main"),
@@ -2275,6 +2312,17 @@ class SuiteSteps(Job):
                          "a selector that hangs must read as unknown on the CI step, and the job must exit 2\n" + out + err)
         self.assertIn("the selector printed nothing and used no CPU for %s s, so the hang stop ended it" % self.SELECTOR_HANG_SECONDS, out + err,
                       "the unknown must be the selector's own hang stop at VERDICT_HANG_SECONDS, not another exit\n" + out + err)
+
+    def test_a_selector_stopped_for_repeating_one_line_is_not_called_silent(self):
+        self.make_repo({"hooks/bridge.py": "V = 1\n", "hooks/test_wiring.py": suite_text(("bridge.py",))},
+                       {"hooks/bridge.py": "V = 2\n"})
+        self.assertEqual(self.diff(), ["hooks/bridge.py"], "the scope: the diff holds only the file the suite opens")
+        stub = "import time\nfor _ in range(60):\n    print('hooks/test_wiring.py', flush=True)\n    time.sleep(0.5)\n"
+        rc, lines, out = self.run_job(self.WIRING, args=self.LINT, script=self.stub_ci_job(stub),
+                                      env={"PYTHONDONTWRITEBYTECODE": "1", "VERDICT_HANG_SECONDS": "4"})
+        self.assertEqual((rc, by_step(lines)), (2, {"Wiring suite": "unknown"}), "a stopped selector must read as unknown\n" + out)
+        self.assertNotIn("printed nothing", out, "the reason says the selector printed nothing, but it repeated one line\n" + out)
+        self.assertIn("repeated", out, "the reason does not say the selector only repeated lines\n" + out)
 
     @staticmethod
     def counted(text):
@@ -5661,6 +5709,16 @@ class ScopeLint(Job):
         self.assertTrue(self.ran("code"), "scope: a step gated on a flag from the hung script did not run\n" + out)
         self.assertIn("UNKNOWN scope", out, "scope: the log does not say UNKNOWN scope when the script hangs\n" + out)
         self.assertIn("used no CPU", out, "scope: the UNKNOWN scope line does not say the hang stop ended the script\n" + out)
+
+    def test_a_scope_script_stopped_for_repeating_one_line_is_not_called_silent(self):
+        self.commit_base("for i in $(seq 60); do echo waiting; sleep 0.5; done\n")
+        self.lane({"docs/notes/x.md": "a note\n"})
+        rc, lines, out = self.run_job(self.probe("code"), args=("--lint", "--base", "main"), env={"VERDICT_HANG_SECONDS": "4"})
+        self.assertTrue(self.ran("code"), "scope: a step gated on a flag from the stopped script did not run\n" + out)
+        why = [line for line in out.splitlines() if line.startswith("UNKNOWN scope")]
+        self.assertEqual(len(why), 1, "scope: the log does not say UNKNOWN scope when the script is stopped\n" + out)
+        self.assertNotIn("printed nothing", why[0], "the line says the script printed nothing, but it repeated one line")
+        self.assertIn("repeated", why[0], "the line does not say the script only repeated lines")
 
     def test_ci_job_takes_its_flags_from_the_scope_script_the_repo_holds(self):
         # The stub says code false for a hooks/guard.py change, which the real script calls true, so only a run of the stub skips the step.

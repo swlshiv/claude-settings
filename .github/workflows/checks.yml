@@ -1971,6 +1971,10 @@ jobs:
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_review_log.py
 
+      - name: Merge review state cases suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_merge_review_read.py
+
       - name: Idle-lanes reader fixture suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_idle_lanes.py
@@ -2038,7 +2042,7 @@ jobs:
 
       - name: install.sh checkout-detection suite (shard 1 of 3)
         if: ${{ needs.scope.outputs.code == 'true' }}
-        # No step cap: bin/verdict stops the step only on a hang, 600 s with no output and no CPU (decision hang-stop).
+        # No step cap: bin/verdict stops the step only on a hang, 600 s with no output and no CPU, or with only repeated lines (decision hang-stop).
         env:
           INSTALL_SRC_SHARD: 1/3
           VERDICT_HANG_SECONDS: 600
@@ -2082,7 +2086,7 @@ jobs:
 
       - name: install.sh checkout-detection suite (shard 2 of 3)
         if: ${{ needs.scope.outputs.code == 'true' }}
-        # No step cap: bin/verdict stops the step only on a hang, 600 s with no output and no CPU (decision hang-stop).
+        # No step cap: bin/verdict stops the step only on a hang, 600 s with no output and no CPU, or with only repeated lines (decision hang-stop).
         env:
           INSTALL_SRC_SHARD: 2/3
           VERDICT_HANG_SECONDS: 600
@@ -2126,7 +2130,7 @@ jobs:
 
       - name: install.sh checkout-detection suite (shard 3 of 3)
         if: ${{ needs.scope.outputs.code == 'true' }}
-        # No step cap: bin/verdict stops the step only on a hang, 600 s with no output and no CPU (decision hang-stop).
+        # No step cap: bin/verdict stops the step only on a hang, 600 s with no output and no CPU, or with only repeated lines (decision hang-stop).
         env:
           INSTALL_SRC_SHARD: 3/3
           VERDICT_HANG_SECONDS: 600
@@ -4136,6 +4140,10 @@ jobs:
       - name: Merge review log parser cases suite (Windows)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python merge/test_merge_review_log.py
+
+      - name: Merge review state cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_review_read.py
 
       - name: Merge prose judge cases suite (shard 1 of 10)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}

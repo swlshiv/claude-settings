@@ -372,8 +372,8 @@ class Tree:
             raise SystemExit("git ls-files failed in %s" % self.repo)
         return sorted(set(filter(None, out.split("\0"))))
 
-    def jsons(self, folder):
-        return ruled_store.data_files(self.repo, folder)
+    def data_texts(self, folders):
+        return ruled_store.tree_data_texts(self.repo, folders)
 
     def read(self, names):
         found = {}
@@ -397,34 +397,14 @@ class Ref:
             raise SystemExit("git ls-tree failed on %s" % self.ref)
         return sorted(set(filter(None, out.split("\0"))))
 
-    def jsons(self, folder):
-        names = ruled_store.data_names(self.repo, self.ref, folder)
-        if names is None:
+    def data_texts(self, folders):
+        texts = ruled_store.ref_data_texts(self.repo, self.ref, folders)
+        if texts is None:
             raise SystemExit("git ls-tree failed on %s" % self.ref)
-        return names
+        return texts
 
     def read(self, names):
-        """Every blob in one git cat-file process."""
-        if not names:
-            return {}
-        try:
-            done = _nowindow.run(["git", "-C", str(self.repo), "cat-file", "--batch"], capture_output=True,
-                                  input="".join("%s:%s\n" % (self.ref, n) for n in names).encode("utf-8"))
-        except OSError:
-            return {}
-        raw, at, found = done.stdout, 0, {}
-        for name in names:
-            end = raw.find(b"\n", at)
-            if end < 0:  # cat-file stopped early; the rest reads as missing
-                break
-            head = raw[at:end]
-            at = end + 1
-            if head.endswith(b" missing"):
-                continue
-            size = int(head.rsplit(b" ", 1)[1])
-            found[name] = raw[at:at + size].decode("utf-8", errors="replace")
-            at += size + 1
-        return found
+        return ruled_store.blob_texts(self.repo, self.ref, names)
 
 
 def fetch_origin_record(repo, branch):
@@ -512,16 +492,13 @@ class Meta(dict):
 def load(source):
     """{steps, topics, meta}, each {file stem: JSON}, in file-name order."""
     folders = ("steps", "topics", "meta")
-    names = {folder: source.jsons(folder) for folder in folders}
-    texts = source.read([n for folder in folders for n in names[folder]])
+    texts = source.data_texts(folders)
     data = {}
     for folder in folders:
         data[folder] = Meta() if folder == "meta" else {}
-        for name in names[folder]:
-            if name not in texts:
-                continue
+        for name, text in texts[folder].items():
             try:
-                data[folder][pathlib.PurePosixPath(name).stem] = json.loads(texts[name])
+                data[folder][pathlib.PurePosixPath(name).stem] = json.loads(text)
             except ValueError as err:
                 # The spot check's last-run file is written by a script and may be cut off. It is left out of the data, and its
                 # stem is kept for the row that reads it, so it never stops the build. Every other file stays a hard error: a

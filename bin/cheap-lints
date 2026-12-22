@@ -8,7 +8,8 @@
 # CPU word once (merge.ready_load_word, caller `ready-rows`, the helper `merge --ready` also asks), and at or over the limit it runs no row, prints one `unknown cheap-lints --diff:` line saying the draft run on
 # GitHub runs most of the ready rows, and exits 2 (decision lanes-run-no-full-ci-job). Both refuse at a full disk first (merge.refuse_full_disk), with exit 2 and `unknown cheap-lints: <why>`.
 # It is no hand-off proof: `merge --lane-lint` stays that.
-# base: main (default) or origin/main. Add new files to git first: the comment narration check reads the tracked working-tree diff from the
+# base: main (default) or a branch of origin, with or without `origin/`. A commit id on origin/main reads as main, with one line that says so (git_reads.origin_base).
+# Any other base prints `unknown cheap-lints:`, runs no row and exits 2. Add new files to git first: the comment narration check reads the tracked working-tree diff from the
 # merge base of origin/<base>, so an untracked file is not read; STE lint also reads untracked files.
 # Run it from the repo being changed, not from claude-settings.
 # The list is the repo's own: this file names no check, and no number in this file decides which rows `--diff` runs (merge.ready_diff_rows).
@@ -26,10 +27,10 @@
 # never 1: no list is no proof, never a pass. Report an exit 2 as unknown.
 # A check that FAILs also reads the base, the merge base of HEAD and origin/<base> (merge.base_read_phrases), not the base's tip: its row says `(passes on <sha9>: this change broke it)`, `(also fails on <sha9>)`
 # or `(base not read: <reason>)`, the last also when HEAD and origin/<base> share no merge base. The row stays `fail` and the exit stays 1.
-# Cost: one bin/ci-job run per job of the list (one process per check), one ci-job log, one `gh pr list` read of the open PR of the branch when the plain run's list names the records CI step and PR_BODY is not set (`--diff`: no GitHub read); no push, no timer. Only a failing check adds a temporary
+# Cost: one bin/ci-job run per job of the list (one process per check), one ci-job log, one `gh pr list` read of the open PR of the branch when the plain run's list names the records CI step and PR_BODY is not set (`--diff`: no GitHub read); no push, no timer. A base other than main adds at most four git reads. Only a failing check adds a temporary
 # worktree of the merge base and one git merge-base, and one more ci-job run of that check; a passing check adds none.
 # Windows: bin\cheap-lints.cmd. Checkout: this file's clone, else the one the global CLAUDE.md names (as bin/ste-changed).
-import json, os, re, subprocess, sys
+import json, os, subprocess, sys
 
 MERGE = os.path.join("merge", "merge.py")
 
@@ -109,16 +110,23 @@ def main(argv):
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
     try:
         import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+        import git_reads  # noqa: E402  the one home of a typed base's branch name (hooks/git_reads.py)
         import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
     except ImportError as e:  # a copy install has no hooks/ beside it
         print("unknown cheap-lints: hooks/ is not beside this file (%s). Run the copy in the claude-settings checkout." % e)
         return 2
     utf8_streams.force_utf8_streams()
-    base = re.sub(r"^origin/", "", argv[0]) if argv else "main"
     top = _nowindow.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
     if not top:
         print("unknown cheap-lints: not inside a git checkout")
         return 2
+    typed = argv[0] if argv else "main"
+    base, said = git_reads.origin_base(top, typed, hang=_nowindow.hang_seconds_default())
+    if base is None:
+        print("unknown cheap-lints: origin/%s is not a base to compare with: %s. Pass a branch name, such as main." % (typed.removeprefix("origin/"), said))
+        return 2
+    if said:
+        print(said)
     try:
         with open(os.path.join(top, ".github", "stamp.json"), encoding="utf-8") as f:
             cfg = json.load(f)

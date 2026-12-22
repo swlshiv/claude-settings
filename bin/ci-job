@@ -111,8 +111,9 @@
 # --scoped (only with --step and --base; else a usage error, exit 2) reads the same flags for the named steps: merge's ready pass passes it, so
 # a named step whose flag reads false is skipped as CI skips it, and merge reads that one skip as a pass. Without it a named step with a false if: is unknown.
 # !cancelled(), always() and success() read as true,
-# and github.event_name == 'pull_request' as true only with a base. ${{ github.base_ref }} is --base without
-# its remote; ${{ github.event.pull_request.head.sha }} is CI_JOB_HEAD_SHA when it is set and not blank (the lane lint sets it to the
+# and github.event_name == 'pull_request' as true only with a base. ${{ github.base_ref }} is the branch name of --base (git_reads.origin_base): main or a
+# branch of origin keeps its whole name, and any other base loses the part up to its first `/`. A --base that is a commit id on origin/main reads as
+# origin/main everywhere, with one line on stderr. Cost: none for a base of main, else at most four git reads per run with a base. ${{ github.event.pull_request.head.sha }} is CI_JOB_HEAD_SHA when it is set and not blank (the lane lint sets it to the
 # head the branch holds, since its HEAD is a merge commit), else HEAD; ${{ github.event.pull_request.base.sha }} is the commit of --base. No step's env gets
 # CI_JOB_HEAD_SHA. An `a || b` chain of these reads as its first term with a value, so a later term it never reaches needs none.
 # Any other expression makes the step unknown.
@@ -192,6 +193,7 @@ BIN = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(BIN), "hooks"))
 sys.path.insert(0, os.path.join(os.path.dirname(BIN), "lint"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import git_reads  # noqa: E402  the one home of a typed base's branch name (hooks/git_reads.py)
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 from tree_export import export_tree  # noqa: E402  the one home of the export of a commit's tree (hooks/tree_export.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (never the WSL launcher)
@@ -308,7 +310,8 @@ def select_suites(top, base):
     except OSError as e:
         return None, str(e)
     if stopped:
-        return None, "the selector printed nothing and used no CPU for %d s, so the hang stop ended it" % hang
+        did = "printed %s" % _nowindow.REPEAT_WORDS if stopped == _nowindow.REPEAT_WORDS else "printed nothing and used no CPU for"
+        return None, "the selector %s %d s, so the hang stop ended it" % (did, hang)
     if code == 0:
         return set(text.split()), None
     return None, ((text + errors).strip().splitlines() or ["exit %d with no message" % code])[-1]
@@ -372,7 +375,8 @@ def scope_flags(top, base_sha, head_ref, head_sha, files=None):
     try:
         code, text, stopped = _nowindow.run_until_hang(argv + [slashed(script)], cwd=top, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT)
         if stopped:
-            return None, "the script printed nothing and used no CPU for %d s, so the hang stop ended it" % _nowindow.hang_seconds_default()
+            did = "printed %s" % _nowindow.REPEAT_WORDS if stopped == _nowindow.REPEAT_WORDS else "printed nothing and used no CPU for"
+            return None, "the script %s %d s, so the hang stop ended it" % (did, _nowindow.hang_seconds_default())
         if code != 0:
             return None, (text.strip().splitlines() or ["exit %d with no message" % code])[-1]
         with open(out, encoding="utf-8") as f:
@@ -1811,8 +1815,14 @@ def main(argv, sibling=False, ran_suites=None, family=None):
                 print("unknown         no base resolved (origin/main is absent; pass --base), so these pull-request "
                       "steps are skipped: %s" % ", ".join(unread))
                 no_base = True
+    branch = None
+    if base:
+        branch, said = git_reads.origin_base(top, base, hang=_nowindow.hang_seconds_default())
+        if branch and said:  # a commit id on origin/main: every read below, and each sibling pass, takes origin/main
+            base = "origin/main"
+            print(said, file=sys.stderr)  # not a verdict line
     base_sha = git("rev-parse", "--verify", "-q", base + "^{commit}", cwd=top) if base else None
-    values = {"base": base or "", "github.base_ref": base.split("/", 1)[1] if base and "/" in base else (base or ""),
+    values = {"base": base or "", "github.base_ref": branch or (base.split("/", 1)[1] if base and "/" in base else (base or "")),
               "github.event.pull_request.head.sha": os.environ.get(HEAD_SHA_ENV, "").strip() or git("rev-parse", "HEAD", cwd=top) or "",
               **({"github.event.pull_request.base.sha": base_sha} if base_sha else {}),  # a base that does not resolve leaves the expression unread
               "github.event.merge_group.base_ref": "",  # a local run is no merge group run

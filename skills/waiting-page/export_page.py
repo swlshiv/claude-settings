@@ -27,7 +27,7 @@ page's: another role's `items` collection, and --rebuild or --merge with --colle
 WAITING_DIR is the `waiting-data` folder of the record branch (`layout.py path <root> waiting-data`). With --page,
 the page's bytes land in `page/page.html`, and its designData block in `page/designData.json`. A file is written
 only when its bytes differ.
-The commit step also writes `view.json` beside the copy (view.py: the open items, rulings and unread lines the phone page
+The commit step also writes `view.json` beside the copy (view.py: the open items and rulings the phone page
 reads), in the same commit. It is derived: `changed N` does not count it, and a copy that did not change makes no diff.
 
 An export into a git checkout, --all too, first runs the "Record branch check" below, so a checkout that fails it is
