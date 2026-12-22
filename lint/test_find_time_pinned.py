@@ -3010,6 +3010,15 @@ class BaseModeCase(FinderCase):
         self.assert_flagged_form("hooks/form_default.py", "def f(timeout=30):\n    return timeout\n",
                                  "def f(timeout=30):", "def f(timeout=30):")
 
+    def test_fixed_number_form_timeout_from_a_module_literal_name_is_flagged(self):
+        self.assert_flagged_form("hooks/form_name.py", "BOUND = 30\n\n\ndef reap(proc):\n    proc.communicate(timeout=BOUND)\n",
+                                 "timeout=BOUND", "timeout=BOUND, where BOUND = 30 at module level")
+
+    def test_fixed_number_form_timeout_from_a_module_tuple_target_is_flagged(self):
+        self.assert_flagged_form("hooks/form_tuple.py",
+                                 "LOW, HIGH = 5, 30\n\n\ndef reap(proc):\n    proc.communicate(timeout=HIGH)\n",
+                                 "timeout=HIGH", "timeout=HIGH, where LOW, HIGH = 5, 30 at module level")
+
     def test_fixed_number_control_count_three_stays_clean(self):
         self.assert_clean_form("hooks/ctl_count.py", "def tally():\n    count = 3\n    return count\n", "count = 3")
 
@@ -3025,6 +3034,25 @@ class BaseModeCase(FinderCase):
     def test_fixed_number_control_kept_timeout_with_a_reason_stays_clean(self):
         self.assert_clean_form("hooks/ctl_kept.py", "TIMEOUT = 30  # time-pinned-ok: display only\n",
                                "TIMEOUT = 30 with the keep marker and a reason")
+
+    def test_fixed_number_control_timeout_name_with_a_call_binding_stays_clean(self):
+        self.assert_clean_form("hooks/ctl_name_call.py",
+                               'BOUND = limits.limit("hook-timeout")\nLATE = 30\nLATE = limits.limit("hook-timeout")\n'
+                               "\n\ndef reap(proc):\n    proc.communicate(timeout=BOUND)\n    proc.communicate(timeout=LATE)\n",
+                               "timeout=NAME, where a binding of NAME is a limits.limit(...) call")
+
+    def test_fixed_number_control_timeout_name_shadowed_in_the_function_stays_clean(self):
+        self.assert_clean_form("hooks/ctl_name_shadow.py",
+                               "BOUND = 30\n\n\ndef by_param(proc, BOUND):\n    proc.communicate(timeout=BOUND)\n"
+                               '\n\ndef by_local(proc):\n    BOUND = limits.limit("hook-timeout")\n'
+                               "    proc.communicate(timeout=BOUND)\n",
+                               "timeout=NAME, where a parameter or a local shadows the module name")
+
+    def test_fixed_number_control_timeout_name_of_a_kept_constant_stays_clean(self):
+        self.assert_clean_form("hooks/ctl_name_kept.py",
+                               "BOUND = 30  # time-pinned-ok: display only\n\n\ndef reap(proc):\n"
+                               "    proc.communicate(timeout=BOUND)\n",
+                               "timeout=BOUND, where the BOUND = 30 line holds the keep marker and a reason")
 
     def test_fixed_number_control_unchanged_timeout_line_beside_a_clean_add_stays_clean(self):
         old = BASE_PRODUCT + "\n\ndef wait_old(proc):\n    timeout = 30\n    return timeout\n"
