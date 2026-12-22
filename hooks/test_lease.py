@@ -1003,9 +1003,16 @@ class LeaseCommandTest(LeaseCase):
         self.assertIn("check", line, "the delegate-first line does not name checks: %r" % lines[0])
         self.assertIn(self.delegate_first_text(), lines[0], "the delegate-first line is not lease.DELEGATE_FIRST: %r" % lines[0])
 
+    def test_a_take_of_the_triage_hat_prints_one_delegate_first_line(self):
+        self.need()
+        run = self.command("take", "triage", "--holder", ALPHA)
+        self.assertEqual(run.returncode, 0, "a take of the free triage hat did not exit 0: " + run.stdout + run.stderr)
+        self.assertIn("lease triage: taken by %s" % ALPHA, run.stdout, "control: the take of triage did not read taken")
+        self.assertEqual(self.delegate_lines(run), [self.delegate_first_text()], "a take of the triage hat did not print one delegate-first line: %r" % run.stdout)
+
     def test_a_take_of_another_hat_prints_no_delegate_first_line(self):
         self.need()
-        for hat in ("triage", "consultant", "batch-runner"):
+        for hat in ("consultant", "batch-runner"):
             with self.subTest(hat=hat):
                 run = self.command("take", hat, "--holder", ALPHA)
                 self.assertEqual(run.returncode, 0, "a take of the free hat %s did not exit 0: %s%s" % (hat, run.stdout, run.stderr))

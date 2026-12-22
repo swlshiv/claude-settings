@@ -75,7 +75,7 @@ small, M medium, L large).
 | Waiter guard (`hooks/guard_stream.py`) | In-process. Starts no child. Its remedy names the CI-wake notice or Monitor (checked: `WAITER_REASON`, line 248). | Record its cost. | no | S |
 | SessionEnd sweep | `janitor/session_end_sweep.py` runs `sweep.py <root> --confirm` on one repository. Timeout: row `session-end-hook-timeout-most` (60 s, `hooks/limits.json`), less the time already spent and the exit margin (row `session-end-exit-margin`). Its output goes to DEVNULL (checked: the `subprocess.run` call in `janitor/session_end_sweep.py`). The record says the hook sweeps one repository. The run also reads the process table (`processes_in`) and lists simulators (`sim_read_devices`). | Q4 (decided). | 4 | M |
 | Daily job (launchd and schtasks) | A timer by design. The installers write the job and load nothing (checked: `install_launchd.py` prints the load command; it calls no `launchctl`). Logs go to `launchd-sweep.log` and `launchd-sweep.err.log`. `hooks/daily_note.py` reads the error log. | Q4 (decided). | 4 | S |
-| Idle simulator tier | Lists devices and runs `xcrun simctl shutdown` under `--confirm` (checked: `sim_read_devices` and the `xcrun simctl shutdown` call in `janitor/sweep.py`). The guard `simulator-boot-cap` refuses at two booted devices (record `sweep-shuts-down-idle-simulators`; code unchecked). | Q4 (decided). | 4 | S |
+| Idle simulator tier | Lists devices and runs `xcrun simctl shutdown` under `--confirm` (checked: `sim_read_devices` and the `xcrun simctl shutdown` call in `janitor/sweep.py`). | Q4 (decided). | 4 | S |
 | Agent-end reap | Runs on SubagentStop. `settings.json` gives its entry no `timeout` field, so the app's command-hook limit applies (row `command-hook-timeout`, 600 s). Its build pass deletes trash in a detached child: `janitor/agent_end_reap.py` `reap_build_dirs` starts it with `Popen`, `start_new_session=True` and no time argument, and its code (`DELETE_CHILD`) is a bare `rmtree` loop with no time bound. The hook does not wait for it (record `build-dirs-reaped-at-agent-end`). | Give the child a hang stop, not a time limit (decision `hang-stop`: no arbitrary time limits, only hangs). State the cost. Split the record by stage. | no | M |
 | Agent-end payload log | Written under a lock file, capped at 200 rows. Its reader is `hooks/daily_note.py` (`agent_end_failures`) (record `agent-end-reap-stops-what-a-finished-agent-left`). | None. | no | none |
 | Repo reaper (npm `reap:worktrees`) | Removed. The sweep ignores a repository's `reap:worktrees` script (`janitor/test_sweep.py`). | None. Q7 is decided. | no | none |
@@ -173,7 +173,6 @@ One line each, with the reason the text stays.
 - janitor: "Banchi keeps its own tier 2". A child repo. Not checkable here.
 - janitor: "Each new rule gets a row in rule_mechanisms.json". Unmeasured.
 - GUIDE: "runs against every repository" omits roots detail. The GUIDE covers roots later.
-- idle simulators, ruling 3 (simulator-boot-cap). Lives in `hooks/guard.py`. Unverified here.
 - session-end record: "owner ask, undated" constant. An undated owner ask. Cannot be dated.
 - session-end record title: already says armed. The file name keeps "disarmed" by design. No change.
 - `session_end_sweep.py` comment on the Windows job. Checked true (`checks-windows-sweep` runs the sweep and mutation suites).

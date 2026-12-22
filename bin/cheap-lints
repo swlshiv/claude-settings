@@ -111,9 +111,11 @@ def main(argv):
     try:
         import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
         import git_reads  # noqa: E402  the one home of a typed base's branch name (hooks/git_reads.py)
+        import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
     except ImportError as e:  # a copy install has no hooks/ beside it
         print("unknown cheap-lints: hooks/ is not beside this file (%s). Run the copy in the claude-settings checkout." % e)
         return 2
+    utf8_streams.force_utf8_streams()
     top = _nowindow.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
     if not top:
         print("unknown cheap-lints: not inside a git checkout")

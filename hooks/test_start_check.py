@@ -12,9 +12,9 @@ hooks/guard.py, then runs the hook file, so no case reads the real machine load.
 checks that the same reading at startup prints one flag, so a hook that never ran cannot pass as silent.
 
 It also covers hooks/start_session_audit.py, the PostToolUse audit of a start_session call. It flags a start when the
-calling session's handoff is unread, or when the start names no model (owner, 22:27-22:29 CST Dec 4). The cases here pin
-that a Haiku start gets no flag for its model in either hook, and that the audit's stop text comes only from those two
-readings.
+calling session's handoff is unread, or when a lane start names Opus or Fable with no owner grant. The cases here pin that
+a Haiku start gets no flag for its model in either hook, and that the audit does not stop such a start when the handoff
+is read.
 
 Its UserPromptSubmit side blocks a started session's prompts when its model is above Sonnet, unless the start call with the
 session's first prompt or the owner's typed grant before that call named the model (StartedSessionFirstPrompt). Its
@@ -737,8 +737,8 @@ class OwnersWordForHaiku(unittest.TestCase):
 
 
 class StartSessionAudit(unittest.TestCase):
-    """hooks/start_session_audit.py, run after a start_session call. It stops a start for an unread handoff, or for a start
-    that names no model (that case is in tests/guard/s38500-start-session-audit.py), so a start on haiku is not told to stop
+    """hooks/start_session_audit.py, run after a start_session call. It stops a start for an unread handoff, or for a lane
+    start on Opus or Fable with no owner grant (those cases are in tests/guard/s38500-start-session-audit.py), so a start on haiku is not told to stop
     it, with or without the owner's model name. Each silence has a scope: the same start with its handoff unread is told to
     stop it, so a dead audit cannot pass as silent."""
 

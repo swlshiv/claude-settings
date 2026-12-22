@@ -6,7 +6,7 @@ import {
   AGENTS_TIMEOUT_MS, GC_MS, GIT_IDLE_MS, GIT_TIMEOUT_MS, GRACE_MS, HEARTBEAT_MS, MAX_KEYS, MAX_PATH, MAX_POLLS, READ_BUDGET_MS,
   bandText, baseName, clean, cleanPath, detailLines, gitArgs, headerText, isSessionId, isUserOrigin, makeTracker,
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
-  BRAKE_PY, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
+  BRAKE_PY, START_LOAD_PY, LOCAL_START_TOOLS, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
   accountReading, readSaved, resumeMessage, isPersonPrompt,
   INTERCOM_CHECK_ROW, LATER_FILTERED, intercomDue, filterRows, matchCounts, intercomList, INTERCOM_STATES, activeText, byRepo, clockText, intercomClock, intercomLate, intercomState, intercomMatch, intercomNoMatch, intercomPreview, intercomText, isFresh, parseFilter, parseIntercom, readIntercom, readIntercomDraft, skipClash,
   BRAKE_KEEPS_LINE, BRAKE_MODES, brakeSummary, cpuLimits, cpuLines, hasReset, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
@@ -174,6 +174,13 @@ export function register(on) {
             const verdict = await brakeLift($, id, e.agentId, e.tool, refusal.matched)
             if (!verdict.lifted) return { deny: refusal.reason + (verdict.offer ? ' ' + verdict.offer : '') }
           }
+        }
+      } catch { /* a brake that fails refuses nothing */ }
+      // The load brake at a session start, after the usage brake and apart from its usage test (rule load-brake).
+      try {
+        if (LOCAL_START_TOOLS.includes(e.tool)) {
+          const deny = await startLoadRefusal($, await ident($), e.agentId, e.tool)
+          if (deny) return { deny }
         }
       } catch { /* a brake that fails refuses nothing */ }
       let result
@@ -1499,6 +1506,30 @@ async function brakeLift($, id, agentId, tool, matched) {
     note($, 'usage brake override not read: ' + why.join('; '))
   } catch (err) { note($, 'usage brake override not read: ' + (err && err.message)) }
   return { lifted: false, offer: '' }
+}
+
+// The refusal text when the machine is Full (START_LOAD_PY), else ''. `python` is tried when `python3` does not start,
+// times out or exits nonzero with no `full` marker. A printed marker refuses unless a lift exits 0; a run that times out returns no output, so it counts as no marker.
+async function startLoadRefusal($, id, agentId, tool) {
+  const why = []
+  try {
+    const { config, hooks } = await configFolder($)
+    for (const py of ['python3', 'python']) {
+      try {
+        const args = [py, '-I', '-B', '-c', START_LOAD_PY, hooks, id, agentId || '', tool]
+        const r = await $.process.run(args, { ...(config ? { cwd: config } : {}), timeoutMs: 10_000 })
+        const [marker, reason, last] = String(r.stdout).split(/\r?\n/)
+        if (marker === 'full') {
+          if (r.exitCode === 0 && last === 'override') return ''
+          return clean([reason || 'Load brake (rule load-brake): the machine is full.', r.exitCode === 0 ? String(last || '').replace(/`/g, "'") : ''].filter(Boolean).join(' '), 600)
+        }
+        if (r.exitCode === 0) return ''
+        why.push(clean(String(r.stderr).trim().split('\n').pop(), 100))
+      } catch (err) { why.push(clean(err && err.message, 100)) }
+    }
+  } catch (err) { why.push(clean(err && err.message, 100)) }
+  note($, 'load brake not read: ' + why.join('; '))
+  return ''
 }
 
 // Python that reuses the installed handoff hook's own path functions, so no second copy of

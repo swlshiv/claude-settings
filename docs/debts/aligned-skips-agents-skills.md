@@ -1,6 +1,6 @@
 # The aligned check skips agents/ and most of skills/
 
-**What.** Round 1 review found `agents/reviewer.md` lines 75-77 copy text of `hold-unsafe-after-round-3` and cite it. Probe group `aligned` reads `CLAUDE.md`, `.claude/rules`, `docs/rules`, the root rule files and two skill files (`skills/ci-hygiene/SKILL.md` and `snippets.md`, `CI_SKILL_FILES`), so a record change leaves that copy stale and nothing flags it. Before those two files joined, 29 records were cited only from `agents/`, `skills/`, `hooks/`, `lint/` or `output-styles/` Markdown. Measure: round 1 reviewer's census on `17336c1e`; not re-run.
+**What.** `agents/reviewer.md` copies text of `hold-unsafe-after-round-3` in the paragraphs that open "Rounds." and "Fix verifier.", and cites it there. Probe group `aligned` reads `CLAUDE.md`, `.claude/rules`, `docs/rules`, the root rule files and two skill files (`skills/ci-hygiene/SKILL.md` and `snippets.md`, `CI_SKILL_FILES`), so a record change leaves that copy stale and nothing flags it. At the census, 29 records were cited only from `agents/`, `skills/`, `hooks/`, `lint/` or `output-styles/` Markdown. Measure: round 1 reviewer's census on `17336c1e`; not re-run.
 
 **Where.** `lint/compliance_probes.py`, probe groups `aligned` and `restates`: the rule-file scope (`rule_scope`).
 

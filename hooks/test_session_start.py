@@ -820,9 +820,12 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         told = [s for s in sentences(hook_role_line()) if "~/.claude/bin/merge --idle-lanes --live FILE" in s]
         self.assertTrue(told, "no sentence names ~/.claude/bin/merge --idle-lanes --live FILE")
 
-    def test_the_idle_lanes_sentence_says_to_run_it_after_each_merge(self):
-        told = [s for s in self.idle_lanes_sentences(hook_role_line()) if re.search(r"after (?:each|every) merge", s, re.IGNORECASE)]
-        self.assertTrue(told, "no sentence says to run merge --idle-lanes after each merge")
+    def test_the_idle_lanes_sentence_puts_get_session_not_the_command_after_each_merge(self):
+        # No merge runs or prints the list: after each merge the runner reads the merged lanes; the command is a hand run.
+        sentence = self.idle_lanes_sentence()
+        self.assertRegex(sentence, r"runs get_session after each merge")
+        self.assertNotRegex(sentence, r"after (?:each|every) merge[^(]*merge --idle-lanes")
+        self.assertIn("A landed merge prints no lane list.", hook_role_line())
 
     def test_the_idle_lanes_sentence_says_to_run_get_session_on_each_listed_lane_in_one_message(self):
         told = [s for s in self.idle_lanes_sentences(hook_role_line()) if self.binds(s, r"get_session", r"\bone message\b")]
