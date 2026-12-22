@@ -289,7 +289,8 @@ class Refusals(StoreCase):
 
     def test_no_session_replaces_an_ask(self):
         rows = [("set stored", write("set", "asks/ask-1", {"id": "ask-1", "at": WHEN, "text": "Replaced"})),
-                ("set new", write("set", "asks/ask-2", {"id": "ask-2", "at": WHEN, "text": "New"}))]
+                ("set new", write("set", "asks/ask-2", {"id": "ask-2", "at": WHEN, "text": "New"})),
+                ("set of only an allowed field", write("set", "asks/ask-1", {"reply": "r"}))]
         rows += [("str_replace " + field, write("str_replace", "asks/ask-1", field=field, old_str=old, new_str=new))
                  for field, old, new in (("text", "next", "due"), ("at", "00:00:00", "01:00:00"), ("id", "ask-1", "ask-7"))]
         rows += [("update " + name, write("update", "asks/ask-1", data)) for name, data in (
