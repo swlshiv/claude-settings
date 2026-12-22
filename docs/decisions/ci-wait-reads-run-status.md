@@ -78,7 +78,7 @@ A cloud session marks a PR ready by MCP `update_pull_request` with `draft: false
   - A letter-glued "CI4217" is no mention: "CI4217 and PR 1111" is kept on a merge of 4217.
   - A PR merged by hand or before the session counts as merged only through the waited PR's read, so a check-in that also names another such PR is kept.
   - A bare `gh pr merge` counts as the numbered wait's PR, though the branch may be another's, so the waited PR's check-in may be lost and the merged PR's kept.
-  - The cloud auto-merge line (`AUTO_MERGE_LINE`, `merge/merge.py`) merges nothing but counts as a merge, so a check-in may be lost (cloud sessions stay out of merges).
+  - The cloud auto-merge line (`AUTO_MERGE_LINE`) merges nothing but counts as a merge, so a check-in may be lost (cloud sessions stay out of merges).
 
 Kind: build
 Plan: docs/decisions/ci-wait-reads-run-status.md#the-ruling (all)
