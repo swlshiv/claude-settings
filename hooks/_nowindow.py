@@ -36,13 +36,15 @@ CREATE_NO_WINDOW = 0x08000000  # subprocess has no such name on a non-Windows ru
 # bin/verdict prints the line, bin/ci-job and merge/merge.py read it; none copies a word of it.
 HANG_SECONDS_DEFAULT = 600  # seconds of no output and no CPU before a CI or lane lint step is stopped; bin/ci-job gives it to each step that has no value of its own
 HANG_WORDS = "no output or CPU for"
+REPEAT_WORDS = "only repeated lines for"  # the stop on output that keeps arriving with no new line in it
 HANG_EXIT = 124  # the exit code of a step the hang stop ended
-HANG_LINE = re.compile(r"HANG .+ rc=%d %s \d+s, stopped \(\d+(?:\.\d+)?s\) log=" % (HANG_EXIT, re.escape(HANG_WORDS)))  # only verdict's own line: the fixed words after the step name
+HANG_LINE = re.compile(r"HANG .+ rc=%d (?:%s|%s) \d+s, stopped \(\d+(?:\.\d+)?s\) log=" % (HANG_EXIT, re.escape(HANG_WORDS), re.escape(REPEAT_WORDS)))  # only verdict's own line: the fixed words after the step name
 
 
-def hang_line(shown, rc, seconds, took, log):
-    """The one HANG line bin/verdict prints when it stops a step. HANG_LINE reads it; `rc` is HANG_EXIT, `took` is the run's time as text, such as 61.2s."""
-    return f"HANG {shown} rc={rc} {HANG_WORDS} {seconds}s, stopped ({took}) log={log}"
+def hang_line(shown, rc, seconds, took, log, words=HANG_WORDS):
+    """The one HANG line bin/verdict prints when it stops a step. HANG_LINE reads it; `rc` is HANG_EXIT, `took` is the run's time as text, such as 61.2s,
+    and `words` is HANG_WORDS or REPEAT_WORDS."""
+    return f"HANG {shown} rc={rc} {words} {seconds}s, stopped ({took}) log={log}"
 
 
 VERDICT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "bin", "verdict")
@@ -190,7 +192,8 @@ def run(*args, tree=False, hang=None, **kwargs):
     Elsewhere, with no timeout, and while `subprocess.run` is patched, `tree` changes nothing: a faked run sees every call.
 
     `hang=N` (decision hang-stop): no time limit, and `timeout` is ignored. The child and its tree are stopped, raising ChildHung, after N seconds
-    with no new output and no CPU in the tree; 0 is no stop. Output is what stdout and stderr capture (capture_output or PIPE): output sent
+    with no new output and no CPU in the tree, or with output lines that keep arriving for N seconds with none new (CPU does not count then);
+    0 is no stop. Output is what stdout and stderr capture (capture_output or PIPE): output sent
     elsewhere is not seen, so such a child is judged by its CPU alone. A copy of hooks/ with no bin/verdict has no hang check, and runs with no limit."""
     if hang is not None:
         kwargs.pop("timeout", None)
@@ -247,10 +250,12 @@ def _run_tree(*args, input=None, capture_output=False, check=False, timeout=None
 
 
 class ChildHung(subprocess.TimeoutExpired):
-    """run(hang=N) stopped its child. `timeout` is N, and `output` and `stderr` are the bytes read before the stop."""
+    """run(hang=N) stopped its child. `timeout` is N, `output` and `stderr` are the bytes read before the stop, and `words` is HANG_WORDS or REPEAT_WORDS."""
+
+    words = HANG_WORDS
 
     def __str__(self):
-        return "stopped on a hang: %s %d s" % (HANG_WORDS, self.timeout)
+        return "stopped on a hang: %s %d s" % (self.words, self.timeout)
 
 
 def _run_hang(hang, *args, input=None, capture_output=False, check=False, **kwargs):
@@ -288,7 +293,9 @@ def _run_hang(hang, *args, input=None, capture_output=False, check=False, **kwar
 
         got = [read("stdout"), read("stderr")]
     if stopped:
-        raise ChildHung(proc.args, hang, output=got[0], stderr=got[1])
+        hung = ChildHung(proc.args, hang, output=got[0], stderr=got[1])
+        hung.words = stopped
+        raise hung
     if text:
         got = [None if data is None else io.TextIOWrapper(io.BytesIO(data), **decode).read() for data in got]
     if check and code:
@@ -840,9 +847,9 @@ def hang_seconds_default():
 
 
 def run_until_hang(args, hang=None, cwd=None, env=None, stdin=None, stderr=None):
-    """Run `args` with no time limit, stopped only on a hang: no new stdout and no CPU in its tree for `hang` seconds (bin/verdict hang_wait, the
-    one home of the check). `hang` None reads hang_seconds_default; 0 is no stop. stdout is read back from a temp file; `stderr` is a file, None
-    (ours) or subprocess.STDOUT (into the same file, in order). -> (exit code, stdout text, True when the stop ended the run). A hang ends the tree
+    """Run `args` with no time limit, stopped only on a hang: no new stdout and no CPU in its tree for `hang` seconds, or stdout lines that keep
+    arriving for `hang` seconds with none new (bin/verdict hang_wait, the one home of the check). `hang` None reads hang_seconds_default; 0 is no stop. stdout is read back from a temp file; `stderr` is a file, None
+    (ours) or subprocess.STDOUT (into the same file, in order). -> (exit code, stdout text, HANG_WORDS or REPEAT_WORDS when the stop ended the run, else False). A hang ends the tree
     with exit HANG_EXIT. A SIGTERM or SIGHUP sent to the caller ends the child's tree first and then reaches the caller."""
     hang = hang_seconds_default() if hang is None else hang
     with tempfile.TemporaryFile() as out:
@@ -853,7 +860,7 @@ def run_until_hang(args, hang=None, cwd=None, env=None, stdin=None, stderr=None)
 
 def _watch(hang, output, *args, **kwargs):
     """Popen(*args, **kwargs) under the hang stop at N = `hang`, the child's output being the growth of `output` (an open file, or a tuple of them).
-    -> (proc, exit code, True when the stop ended the run)."""
+    -> (proc, exit code, the stop's HANG words when it ended the run, else False)."""
     watcher = load_verdict()
     warm_job_api()
     proc = Popen(*args, **kwargs)
@@ -868,7 +875,8 @@ def _watch(hang, output, *args, **kwargs):
         raise
     if received:
         signal.raise_signal(received[0])
-    return proc, code, stopped is not None
+    words = stopped is not None and (stopped[2] if len(stopped) > 2 else HANG_WORDS)  # a repeat stop's sample carries its words third
+    return proc, code, words
 
 
 if __name__ == "__main__":
