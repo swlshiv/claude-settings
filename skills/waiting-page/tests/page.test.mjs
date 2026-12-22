@@ -91,7 +91,7 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
       orderBy: () => ({ onSnapshot: (cb) => listen(name, cb) }),
       doc: (id) => ({
         get: async () => { window.__reads.push([name, id]); return dsnap(name, id); },
-        set: async (body) => { if (name === "asks") await holdFor("set"); if (name === "answers") await holdFor("answer"); if (failSet || (name === "answers" && (window.__failAnswers === true || (window.__failAnswerIds || []).includes(id))) || (name === "asks" && failSetText && String(body.text).includes(failSetText))) throw { code: "denied" }; window.__log.push(["set", name, id, body]); (data[name] = data[name] || {})[id] = body; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
+        set: async (body) => { if (name === "asks") await holdFor("set"); if (name === "answers" && window.__hold && window.__hold.answer !== undefined) await holdFor("answer"); if (failSet || (name === "answers" && (window.__failAnswers === true || (window.__failAnswerIds || []).includes(id))) || (name === "asks" && failSetText && String(body.text).includes(failSetText))) throw { code: "denied" }; window.__log.push(["set", name, id, body]); (data[name] = data[name] || {})[id] = body; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
         // A merge write, as the runtime's update: the fields given are set, the rest of the record stays. It is refused when the record is gone.
         // failUpdate refuses every asks update with permission-denied, as a store that cannot write does.
         update: async (body) => { if (failUpdate && name === "asks") throw { code: "permission-denied" }; if (!(data[name] || {})[id]) throw { code: "not-found" }; window.__log.push(["update", name, id, body]); data[name][id] = { ...data[name][id], ...body }; if (name === "asks") keepAsks(); if (name === "items") keepItemsStore(); setTimeout(() => fire(name, id), 0); },
@@ -9028,13 +9028,15 @@ const SR_ABOVE = Array.from({ length: 14 }, (_, i) => mk("sr-above-" + i, 70 + i
 for (const [width, height, whole] of [[360, 300, false], [390, 844, true], [1100, 900, true]]) {
   test(`strip reply: at ${width} by ${height}, ${whole ? "the whole reply form is above the bar" : "the box is in view"} after Reply`, async (t) => {
     const page = await srOpen(t, { answers: SR_KEPT, viewport: { width, height }, hasTouch: width < 500, ...(whole ? { items: [SR_OTHER, SR_ITEM, ...SR_ABOVE] } : {}) }); if (!page) return;
-    await stripMust(page);
-    const all = page.getByRole("button", { name: /^Show all \d+ replies$/ });
-    if (await all.isVisible()) await all.click();
+    if (whole) { // the rows above push SR_ITEM's past the strip's cut
+      await stripMust(page);
+      await page.getByRole("button", { name: /^Show all \d+ replies$/ }).click();
+    }
     const row = await srItemRow(page);
     await need(srReplyPress(row), "the open row has no Reply press");
     // The press sits just above the send bar, the lowest place a thumb reaches it, so a form drawn in its place runs below the view unless the page scrolls to it.
-    const gap = await srReplyPress(row).evaluate((e) => { const d = () => e.getBoundingClientRect().bottom - document.querySelector(".bar").getBoundingClientRect().top + 2; window.scrollBy({ top: d(), behavior: "instant" }); return Math.round(d()); });
+    // Opening the row redraws and refits the strip on later frames, so the scroll waits for those and is read back after two more.
+    const gap = await srReplyPress(row).evaluate(async (e, settle) => { const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const d = () => e.getBoundingClientRect().bottom - document.querySelector(".bar").getBoundingClientRect().top + 2; if (!settle) { window.scrollBy({ top: d(), behavior: "instant" }); return 0; } for (let i = 0; i < 20; i++) { await frames(); if (Math.abs(d()) <= 2) break; window.scrollBy({ top: d(), behavior: "instant" }); } return Math.round(d()); }, whole);
     assert.ok(Math.abs(gap) <= 2, `the case could not put Reply just above the bar: it is ${gap}px off`);
     // A DOM click: a driver's click may scroll the page on its own, and only the page's own scroll counts here.
     await srReplyPress(row).evaluate((e) => e.click());
