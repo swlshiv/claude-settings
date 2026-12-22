@@ -1,0 +1,1 @@
+- cloud-lanes-merge-local-only-line: Seen: 2026-12-21 x1. Open: `.claude/CLAUDE.md` says cloud sessions stay out of merges (owner, 2026-12-12 13:53 CST, decision `merge-needs-current-base`). The merge tool takes a standing session's or a lane's cloud confirm. Only the owner changes the ruling.
