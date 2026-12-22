@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Status: accepted for host, as of 16:46 CST Dec 10, 2026. A Cloudflare Worker hosts the page (the host ruling, 16:16 CST Dec 10, 2026, in the ruled store). The build and any deploy each need their own grant. No Face ID or passkey check on the page (`own-1079-no-face-id`, 11:17 CST Dec 10). Design: a tap sends. Slice 0, the page address and the status file (PR 4649) have landed. The Worker's send and read routes (PR 4667 for the reads), the raw-commit guard (PR 4652) and the view builder (PR 4668) are on main too, so slice 2 is partly landed. The store writer is not on main. Ruling own-1164-a (every page write reaches git, 19:04 CST Dec 11, 2026) is filed under The ruling. No deploy is granted.
+Status: accepted for host, as of 16:46 CST Dec 10, 2026. A Cloudflare Worker hosts the page (the host ruling, 16:16 CST Dec 10, 2026, in the ruled store). The build and any deploy each need their own grant. No Face ID or passkey check on the page (`own-1079-no-face-id`, 11:17 CST Dec 10). Design: a tap sends. Slice 0, the page address and the status file (PR 4649) have landed. The Worker's send and read routes (PR 4667 for the reads), the raw-commit guard (PR 4652) and the view builder (PR 4668) are on main too, so slice 2 is partly landed. The store writer (`skills/waiting-page/store_write.py`) refuses the record branch and the default branch. Ruling own-1164-a (every page write reaches git, 19:04 CST Dec 11, 2026) is filed under The ruling. No deploy is granted.
 
 Owner, 2026-12-06 12:52 CST, relayed in the lane brief (13:23 CST Dec 6): "is it time to graduate off of claude artifacts then for the page itself and move somewehre more durable (it would kill the need for all this account swapping bullshit too frankly, i lean strongly towards having it, especially now that i've learned about stuff like agentaiton that can wake a claude session -- go send a full two rounds of plan and refute on how to move off claude artifact pages)". At 13:23 CST he moved the work to the lane `off-artifacts`. Owner, 2026-12-06 14:17 CST, typed in the lane's chat: "sure conceptually this is fine ... if we pick github/render/cloudflare/home-assistant it wont really matter in terms of the conceptual". The host stayed open until the 16:16 CST Dec 10 ruling.
 
@@ -44,6 +44,24 @@ The lucidity lane keeps item placement, parked lines and filters. The interface 
 - A new guard refuses a hand-made commit to `waiting/`. It is the one home of the ruled guard on `waiting/answers/**` (ruling `own-565-a-poll-30s`), built (decision `waiting-raw-commit`: a hand-made change to the waiting store is refused). Grounds: commit 2c1a483799 was made by hand.
 - `DELETE:` commits are ruled and not followed (`origin/roadmap` has none). The store writer applies the rule.
 
+### The store writer
+
+`store_write.py --branch <b> --tip <sha> --writes <file>`, run by the holder of `lease/triage`. Its contract is the header of the script and of its suite.
+
+- Ref-tip check: a write is refused when a doc it touches changed since `--tip`. An integer `if_version` is ignored.
+- `update` replaces top-level keys (the depth of the ArtifactData update is not modelled in the repo). `update` of a missing doc is refused. A `set` that leaves out a stored `dismissed` keeps it.
+- A session write never names `dismissed` on an item or an ask, and never writes `answers/`. It may delete an answer, to close it.
+- The page creates an ask, and a session never does. The writer refuses (`ask`) every `set` or `delete` on `asks/`, and every `update` or `str_replace` that names a field other than `owner`, `read`, `reply`, `answered`, `home` or `filed` (`ASK_SESSION_FIELDS` and `judge` in `store_write.py`; cases `test_no_session_replaces_an_ask` and `test_no_session_deletes_an_ask`). `dismissed` is refused first, under its own code. The six are the fields a session writes in skill waiting-page, `reference/routing-and-sessions.md`, "Route an ask".
+- The record branch and the default branch are refused in code. The cutover removes the record branch check only.
+- Runs on a store write: the lease check (in place of rule `page-writer-only`), `item_hit` and `park_id_hit` of `hooks/question_form.py`, and the private-data scan of `export_page.py`.
+- Does NOT run on a store write, and is due before cutover. Each is a hook on the ArtifactData call:
+  - `option-labels-match-chat` (`hooks/guard_pages.py`);
+  - `mockup-home` (`hooks/guard_pages.py`);
+  - `page-item-design` (`hooks/guard_pages.py`);
+  - the future-time limit on an item's `added`, part of `message-time-matches-clock` (`hooks/guard.py`);
+  - the model reviews of item questions and ask replies (`hooks/call_judge.py`);
+  - the page-write detection of `hooks/feedback_guard.py` at Stop, which reads ArtifactData calls only.
+
 ### Slices
 
 Each slice names the grant it needs. A slice with no grant line is landed.
@@ -57,7 +75,7 @@ Each slice names the grant it needs. A slice with no grant line is landed.
   2. Worker core with POST `/send` only: a device-key check (a bad key gives 401 and no upstream call), the App-token PUT with the 409 retry, and a bare send form to a test address. The artifact's Send stays live, so one live Send per repo holds. Grant: own-1094-a for the code, no deploy; his deploy grant for the deploy.
   3. His hand acts (below): the GitHub App, the Cloudflare login, the device key. Grant: each is his act, under the deploy grant.
 - page_grant mail mode: `page_grant.py --mail`, with `mail.committer_of` as the one home of the committer read. It counts a mail answer only when `from` starts with `page/` and the committer is the App's bot name. Rules 3 to 9 still apply. It follows the App step, because the bot name exists only then. Grant: his build grant. Until the Q3 reword, a mail answer is not a grant. The Relayed Grant entry in `settings.json` (line 109) counts only answers fetched with ArtifactData and checked by `page_grant --fetched`, and it refuses "a change to the Relayed Grant entry itself".
-- Slice 2, the store writer. It owns the generated view file `waiting/view.json`, the shared hit list, the raw-commit guard, `mail take` capture, and Worker GET for items and Status. It also ports the page's data layer (`hostDb`, which polls GET `/state` every 30 s and on focus). It imports `as_artifact_data` from `lint/_transcript.py`. Each write it makes is one commit (own-1164-a). Grant: own-1097-a (slice 2 build, no deploy, 17:22 CST Dec 11, 2026). A Worker code change needs his deploy grant. A page edit does not. Owner ruling, the answers-and-comments ruling `own-1143-a-answers-comments-slice-two` (2026-12-11 17:05 CST): slice 2 holds answers and comments. It lands later than an answers-only slice would. Landed on main so far: PR 4652 (raw-commit guard), PR 4667 (Worker GET /state and /status), PR 4668 (view builder). The store writer is not on main.
+- Slice 2, the store writer. It owns the generated view file `waiting/view.json`, the shared hit list, the raw-commit guard, `mail take` capture, and Worker GET for items and Status. It also ports the page's data layer (`hostDb`, which polls GET `/state` every 30 s and on focus). The store writer takes the ArtifactData batch shape, so it needs no `as_artifact_data`. Each write it makes is one commit (own-1164-a). Grant: own-1097-a (slice 2 build, no deploy, 17:22 CST Dec 11, 2026). A Worker code change needs his deploy grant. A page edit does not. Owner ruling, the answers-and-comments ruling `own-1143-a-answers-comments-slice-two` (2026-12-11 17:05 CST): slice 2 holds answers and comments. It lands later than an answers-only slice would. Landed on main so far: PR 4652 (raw-commit guard), PR 4667 (Worker GET /state and /status), PR 4668 (view builder). The store writer is under The store writer.
 - Slice 3, cutover of claude-settings. Freeze the artifact's Send, empty its answers once, rewrite `SKILL.md` "Read the answers", and apply the retirements. It also retires `export_page.py`, with the export check (Q4). One live Send per repo at any time. Grant: the Q3 reword must be typed first, because freezing the Send is the cutover for grants. Each retirement needs his word (Q4).
 - Slice 4, other repos: banchi and mailaudit, then degen and home. One PR per repo. Older mockups that exist only in `designData` move out. Each repo gets its own device key. Grant: his grant per repo.
 
@@ -78,7 +96,7 @@ No App credentials are on this Mac. The saved wrangler login's file (`~/Library/
 
 - Doorbell: processes 1, interval 30 s, reads per hour 120, files written 1 (lock), pinned by `hooks/test_mail_wait.py`. Word for word as today. `--also` adds one grep path per address, no process or file.
 - Per answer: one commit on the mail ref, plus on a 409 one re-read and one retry; one fetch and one grep for each `mail wait` running then.
-- Store writer, not pinned yet: one commit and one push per page write. On a push collision it re-reads the tip and retries. Retry count and cost per write: unmeasured, set in slice 2.
+- Store writer: one call is one commit and one push, plus one node start for the view. Per call it starts git for the lease read, one fetch, the doc reads, the commit and the push, and writes no file that stays. A push that loses to another writer repeats the fetch, the reads, node and the push, three pushes at most. Measured 2026-12-22 on this Mac, on a local remote seeded with `waiting/` of origin/roadmap 4e44716ea4 (2,221 files, view 1.22 MB): 0.66, 0.52 and 0.53 s per write. A write to GitHub adds the network time, unmeasured. `skills/waiting-page/test_store_write.py` pins the commit count and the three-push limit, not the time.
 - Status tab: `roadmap build --status-json` writes one file in a build that already runs. New processes: 0. Commits: unmeasured. The Worker's GET `/status` reads the file once per request. How it reads the file is Q2. CPU is U2.
 - Designs, proposal only: one index file per roadmap build, and one new Worker route. Unmeasured.
 - Record-branch commits per day, from `git log origin/roadmap --since=2026-11-28 --format=%ad --date=short` (run 2026-12-10, 16:46 CST): Dec 5, 50; Dec 6, 127; Dec 7, 56; Dec 8, 1; Dec 9, 23; Dec 10 up to 16:46, 29. The command lists no commit dated Nov 28 to Dec 4. The branch's oldest commit is dated 2026-10-22.
@@ -117,8 +135,8 @@ Measured 2026-12-07 21:32 CST by this lane, on main's code after PR 4484: a `mai
 - A script in item text could steal the device key. A content-security policy with a per-load nonce and `connect-src 'self'` helps. Escaping is unverified (U6).
 - iOS may clear the stored key without the home-screen install (after 7 days). Unmeasured (U5).
 - Whether a cloud session on the second account reaches the mailbox is unmeasured (`session-messages.md`, "Reach across GitHub accounts").
-- The page writer no longer learns of an answer from a comment. Who runs `mail take` on page-answer mail is open for slice 2. Ruling `own-1143-a-answers-comments-slice-two` puts comments in slice 2. It does not say who runs `mail take`.
-- `GET /state` reads every `done/` mail file, and that folder only grows. No bound is set. Workers Free allows up to 50 subrequests per request, so slice 2 must set a bound.
+- The page writer no longer learns of an answer from a comment. The page writer runs `mail take` on page-answer mail: only the triage lease holder may push the record branch (rule `roadmap-one-writer`). Ruling `own-1143-a-answers-comments-slice-two` puts comments in slice 2.
+- `GET /state` reads the open mail and skips `done/` (`readMail`, `skills/waiting-page/host/core.mjs`). No bound is set on the open mail. Workers Free allows up to 50 subrequests per request.
 - `designData` (9.07 MB) streams into the page at serve time, so a raw `page.html` holds it empty (the incident). How the Worker serves it, and what that costs per load, is unmeasured. The Designs proposal (Q7) retires it, if granted.
 - mailaudit's Worker holds no token and writes no git, so a Worker with an App token has no precedent.
 - Whether the deploy works from cloud or Windows is unknown.

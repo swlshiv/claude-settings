@@ -2,7 +2,7 @@
 """The view of the waiting copy: `waiting/view.json`, the file the phone page reads in place of the whole store (skill
 waiting-page, decision page-moves-off-claude-artifacts, slice 2).
 
-    build_view(store_dir) -> bytes
+    build_view(store_dir) -> bytes      view_of(docs) -> bytes, the same from docs already read (store_write.py)
 
 `store_dir` is the waiting copy: one folder per collection, each doc a `<doc id>.json`. The view holds
   items      every item the page holds open, and every arbiter ruling. A closed item, or one that a close answer which
@@ -16,7 +16,7 @@ A Send is an answer's `at` or an item's `lastAnswer.at`, closed and dropped item
 the view and the page cannot disagree. The text is export_page.canonical: sorted keys, two-space indent, a final
 newline, no build time.
 
-Cost: one node start per build, one read of each doc file. No git, no network, no timer.
+Cost: one node start per build; build_view also reads each doc file once. No git, no network, no timer.
 """
 import json
 import os
@@ -109,7 +109,11 @@ def run_filter(docs):
 
 def build_view(store_dir):
     """The bytes of `waiting/view.json` for the copy `store_dir`. Raises ViewError when it cannot be built."""
-    docs = read_collections(store_dir)
+    return view_of(read_collections(store_dir))
+
+
+def view_of(docs):
+    """build_view from `docs`, {collection: {doc id: data}} with every collection of export_page.COLLECTIONS."""
     keep, parks, last_send = run_filter(docs)
     records = set(keep) | set(parks)  # the doc ids an answer or a receipt may have in the view
     view = dict(  # every collection, whole unless narrowed here
