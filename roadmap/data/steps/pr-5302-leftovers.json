@@ -1,0 +1,12 @@
+{
+ "id": "pr-5302-leftovers",
+ "title": "Three small leftovers after PR 5302",
+ "status": "todo",
+ "phase": "later",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T04:46:06-06:00",
+ "why": "Lane spawn-model-pick left three items after PR 5302 (its report, not checked by triage).",
+ "note": "(1) merge/merge_audit_prs.py lines 197 and 200 still say 'fix check'. (2) merge/test_merge.py line 22414 still matches 'fix[ -]check'. (3) hooks/guard_review_policy.py line 156: 'a step grant that names Opus' holds only for a grant with no role. No lane.",
+ "source": "Spawn-model-pick session message to triage, 04:45 CST Dec 22."
+}
