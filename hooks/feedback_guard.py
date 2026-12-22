@@ -390,13 +390,15 @@ def burst_indexes(blocks, seen, burst, mid=()):
 
 
 def write_state(turns, count, burst, judged):
-    """Records the turn state. A write failure goes to stderr: the next Stop then counts these
-    messages again, as part of its own turn, and judges these items again."""
+    """Records the turn state and returns True. A write failure goes to stderr and returns False: the next Stop then counts
+    these messages again, as part of its own turn, and judges these items again."""
     try:
         with open(turns, "w", encoding="utf-8") as f:
             json.dump({"seen": count, "burst": sorted(burst), "judged": judged}, f)
     except OSError as e:
         print("feedback_guard: turn state not saved: %s" % e, file=sys.stderr)
+        return False
+    return True
 
 
 def parse(text):
@@ -2249,7 +2251,10 @@ def inbox_stop(hook):
             burst = burst_indexes(blocks, seen, burst, read_mid_keys(hook.get("session_id")))
             flags, note = judge_stop(homes, inbox, blocks, judged)
             ids = [it[0] for b in blocks for it in map(item, b["items"]) if it is not None and it[2]]
-            write_state(turns, len(blocks), burst, list(dict.fromkeys((judged or []) + ids)))
+            saved = write_state(turns, len(blocks), burst, list(dict.fromkeys((judged or []) + ids)))
+            home = sys.modules.get("decision_watch")
+            if not saved and home:
+                home.drop_judge_events()  # telling Claude starts a turn whose Stop would judge these items again, without end
         if hook.get("stop_hook_active"):
             msg = " ".join(flags + ([note] if note else []))
             return {"systemMessage": msg} if msg else {}
