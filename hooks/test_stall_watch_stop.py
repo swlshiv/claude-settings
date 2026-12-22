@@ -7280,7 +7280,9 @@ def CI250_parked_bare_or_branch_ready_wait_merged_by_hand_asks_no_auto_fix():
     PR and drops the ask, as it does for a numbered wait (CI203). Here a draft create of CI_CREATED_PR parks the wait (see
     parked_unnumbered), so the one block must name CI_CREATED_PR and not the parked wait. Per form, scope: every PR open, the
     block names the parked wait. Subject: CI_PR merged by hand. Control: CI_CREATED_PR merged by hand, CI_PR open, so the
-    parked wait's ask stays"""
+    parked wait's ask stays. Another repo: a `cd` into a folder no call showed a repo for, then a ready call that names a
+    branch, names a branch of that repo, not of CI_PR's: no PR is read and the ask stays. Scope: with no cd the branch ties
+    to CI_PR and its merge drops the ask"""
     problems = []
     for label, command, named in (("bare ready", "gh pr ready", THIS_BRANCH),
                                   ("branch ready", "gh pr ready %s" % OWN_HEAD, OWN_HEAD)):
@@ -7293,6 +7295,20 @@ def CI250_parked_bare_or_branch_ready_wait_merged_by_hand_asks_no_auto_fix():
                            f"{label}: PR {CI_PR} is merged by hand, the block still names the parked wait {named!r}: {reason[:200]!r}")
         control = ci_in_process(records, states={CI_CREATED_PR: "merged"})
         problems += ["%s, control, draft PR merged by hand: " % label + p for p in watched_out_problems(control, named)]
+    first = opened("gh", head=OWN_HEAD, draft=False, check_in=False) + checked_out(OWN_HEAD)
+    named_ready = "gh pr ready %s" % OWN_HEAD
+    for label, command, tied in (("scope, branch ready with no cd", named_ready, True),
+                                 ("branch ready after cd to another repo", "cd %s && %s" % (new_dir(), named_ready), False)):
+        records = desktop([dict(r, cwd=SCRATCH) for r in
+                           [prompt("merge when green")] + first + [ready(command=command)] + cron_set(RET_A)[0]])
+        reads = []
+        out = stop_in_process(transcript(records), patch={"pr_state": state_reader({CI_PR: "merged"}, reads)}, remote=True)[1]
+        if tied:
+            problems += expect(reads == [CI_PR] and '"decision"' not in out,
+                               f"{label}: PR {CI_PR} is merged, want one read and no block, read {reads!r}: {out[:200]!r}")
+        else:
+            problems += expect(reads == [], f"{label}: the branch is of an unknown repo, the Stop read PR {reads!r}")
+            problems += ["%s: " % label + p for p in watched_out_problems(out, OWN_HEAD)]
     return problems
 
 
@@ -7357,6 +7373,7 @@ def CI252_stop_reads_each_pr_once_and_a_failed_read_keeps_the_ask():
 
 
 REPO_A_NAME, REPO_B_NAME = "example-org/repo-a", "example-org/repo-b"  # the repos of the Stop's folder and of the ready call's folder
+REPO_C_NAME = "example-org/repo-c"  # a third repo: the folder of a second ready call, or the repo a PR URL names
 
 
 def gh_by_folder(answers, folder_repos, log):
@@ -7394,10 +7411,14 @@ def CI253_state_read_names_the_repo_of_the_asked_pr_not_the_stops_folder():
     a same-numbered PR of repo A decides the wait. The stand-in for gh (gh_by_folder) answers as gh does, by the repo the
     call resolves to. Subject 1: A's N is merged, B's N is open: the ask for B's N must stay. Subject 2: A's N is open, B's N
     is merged by hand: no block. Scope: the ready call ran in the Stop's folder (repo A) and A's N is merged: no block, as
-    CI203 reads. A fix may pass the folder or name the repo, so the stand-in answers either"""
-    folder_b = new_dir()
+    CI203 reads. A fix may pass the folder or name the repo, so the stand-in answers either.
+    Two ready calls in one command: the wait is on the last one, so it reads that call's own folder or repo, after a `cd` of
+    its own (repo C, not repo B) or after a first call that named another repo's PR URL (the record's folder, repo A, not
+    that URL's repo). A `(` in quotes or in a comment is no subshell: the read stays in the folder of the cd, with a number,
+    and with a bare call after a cd to the record's own folder. Control: a real subshell's cd is not read"""
+    folder_b, folder_c = new_dir(), new_dir()
     recs, _ = cron_set(RET_A)
-    folders = {SCRATCH: REPO_A_NAME, folder_b: REPO_B_NAME}
+    folders = {SCRATCH: REPO_A_NAME, folder_b: REPO_B_NAME, folder_c: REPO_C_NAME}
     problems = []
 
     def run(ready_folder, a_state, b_state):
@@ -7416,6 +7437,47 @@ def CI253_state_read_names_the_repo_of_the_asked_pr_not_the_stops_folder():
     out, log = run(folder_b, "open", "merged")
     problems += expect('"decision"' not in out,
                        f"B's PR {CI_PR} is merged by hand and A's is open, a block printed: {out[:200]!r}")
+
+    def stop_with(command, answers, log, before=()):
+        wait = [prompt("merge when green")] + list(before) + [ready(command=command)] + recs
+        return stop_in_process(transcript(desktop([dict(r, cwd=SCRATCH) for r in wait])),
+                               patch={"_nowindow": gh_by_folder(answers, folders, log)}, remote=True)[1]
+
+    def arm(label, command, own, other):
+        """command's wait on CI_PR is of the repo `own`; `other` is the repo a wrong read takes. Each is merged in turn."""
+        found = []
+        for merged in (own, other):
+            answers = {(r, n): "open" for r in (REPO_A_NAME, REPO_B_NAME, REPO_C_NAME) for n in (CI_PR, CI_OTHER_PR)}
+            answers[merged, CI_PR] = "merged"
+            out = stop_with(command, answers, [])
+            if merged == own:
+                found += expect('"decision"' not in out,
+                                f"{label}: {own} PR {CI_PR} is merged and {other}'s is open, a block printed: {out[:200]!r}")
+            else:
+                found += ["%s, %s merged, %s open: " % (label, other, own) + p for p in watched_out_problems(out, CI_PR)]
+        return found
+
+    problems += arm("two ready calls, each after its own cd",
+                    "cd %s && gh pr ready %s && cd %s && gh pr ready %s" % (folder_b, CI_OTHER_PR, folder_c, CI_PR),
+                    REPO_C_NAME, REPO_B_NAME)
+    url = "https://github.com/%s/pull/%s" % (REPO_C_NAME, CI_OTHER_PR)
+    problems += arm("a PR URL ready, then a numbered ready", "gh pr ready %s && gh pr ready %s" % (url, CI_PR),
+                    REPO_A_NAME, REPO_C_NAME)
+    for label, tail in (("a ( in double quotes", ' && echo "(ok)"'), ("a ( in single quotes", " && echo '/* ('"),
+                        ("a ( in a comment", " # (ok)")):
+        problems += arm(label, "cd %s && gh pr ready %s%s" % (folder_b, CI_PR, tail), REPO_B_NAME, REPO_A_NAME)
+
+    own_pr = opened("gh", head=OWN_HEAD, draft=False, check_in=False) + checked_out(OWN_HEAD)
+    log = []
+    out = stop_with('cd %s && gh pr ready && echo "(ok)"' % SCRATCH,
+                    {("%s/%s" % (CI_OWNER, CI_REPO), CI_PR): "merged"}, log, before=own_pr)
+    problems += expect(bool(log) and '"decision"' not in out,
+                       f"bare ready and a quoted (: PR {CI_PR} is merged, want a read and no block, read {log!r}: {out[:200]!r}")
+
+    log = []
+    stop_with("(cd %s) && gh pr ready %s" % (folder_b, CI_PR), {(r, CI_PR): "merged" for r in (REPO_A_NAME, REPO_B_NAME)}, log)
+    problems += expect(folder_b not in [cwd for _, _, cwd in log],
+                       f"control, a real subshell's cd: the Stop read in the subshell's folder: {log!r}")
     return problems
 
 
