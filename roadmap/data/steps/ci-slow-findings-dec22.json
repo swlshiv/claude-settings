@@ -5,8 +5,8 @@
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-22T10:00:49-06:00",
- "why": "Lane ready-stage profiled these at 10:00 CST Dec 22 on origin/main 689c77758; not fixed (its figures, not checked by triage). None shortens the merge queue today: its longest jobs are checks-2 and the Windows wrapper suites (1780 to 1848 s), not yet profiled.",
- "note": "(1) PR 4827's lazy imports in hooks/_nowindow.py grew the ste-lint pin walk from 10 to 105 files: bin/ste-changed still pays it, guard edits read as ste-lint pin drift in other repos, and the STE lint action fixture step went 94 to 151 s. (2) lint/check_agent_models.py near line 648 walks the AST once per function: a checker run went 0.26 s to 6.0 s; its fixture step is about 140 s. (3) The no-window hook test waits in real time, about 81 s (PR 5338). No lane.",
+ "updatedAt": "2026-12-22T15:13:22-06:00",
+ "why": "Lane ready-stage profiled these at 10:00 CST Dec 22 on origin/main 689c77758; not fixed (its figures, not checked by triage). None shortens the merge queue today: its longest jobs are checks-2 and the Windows wrapper suites (1780 to 1848 s), not yet profiled. Earlier note: (1) PR 4827's lazy imports in hooks/_nowindow.py grew the ste-lint pin walk from 10 to 105 files: bin/ste-changed still pays it, guard edits read as ste-lint pin drift in other repos, and the STE lint action fixture step went 94 to 151 s. (2) lint/check_agent_models.py near line 648 walks the AST once per function: a checker run went 0.26 s to 6.0 s; its fixture step is about 140 s. (3) The no-window hook test waits in real time, about 81 s (PR 5338). No lane.",
+ "note": "Three more, lane ready-stage, 15:12 CST Dec 22, profiled on origin/main b6c4d00, not being fixed by that lane: (1) hooks/test_nowindow.py's real-time silent-git waits took its step from 6 s to 125 s (PRs 5315, 5338, 5349). (2) Windows \"Guard wrappers\" (hooks/test_wrappers.py) runs 704 to 847 s against 62 to 80 s on Linux, cause not found. (3) The hookpaths probe cases from PR 5344 took the compliance probes step from 183 s to 249 s. The lane is working bin/ste-changed's import walk and the verdict suite's waits. Earlier findings are in why.",
  "source": "Lane ready-stage message to triage, 10:00 CST Dec 22."
 }
