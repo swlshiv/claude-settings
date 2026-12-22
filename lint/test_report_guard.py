@@ -1274,12 +1274,42 @@ class DoneNamesModelsTests(unittest.TestCase):
         self.assertIsNone(self.verdict("> **Done** BUILT the guard, PR #5\n> **Next** Unstarted: none", [],
                                        denied=[{"subagent_type": "builder", "model": "opus"}]))
 
+    AGENT_ID = "a%016x" % 0x51a7e0000
+    NAMED_FORMS = ("(builder, %s 5.5)", "(builder, claude-%s-5-6)", "(builder " + AGENT_ID + ", %s)",
+                   "(builder " + AGENT_ID + " %s)",
+                   "(builder `" + AGENT_ID + "`, %s)", "(builder round 1, %s)")
+
     def test_dm_false_alarm_other_name_forms_pass(self):
         for done in ("(builder and reviewer sonnet)", "(builder: sonnet, reviewer (sonnet))",
                      "(builder, reviewer sonnet)"):
             self.assertIsNone(self.verdict(
                 "> **Done** BUILT the guard, PR #5 " + done + "\n> **Next** Unstarted: none",
                 [self.BUILDER, self.REVIEWER_R2]), done)
+        # Words between the role and its model: a version, a full id, an agent id, a round.
+        for form in self.NAMED_FORMS:
+            model = "sonnet" if "claude-" in form else "Sonnet"
+            done = "> **Done** BUILT the guard, PR #5 %s\n> **Next** Unstarted: none" % (form % model)
+            with self.subTest(form=form):
+                self.assertIsNone(self.verdict(done, [self.BUILDER]))
+        with self.subTest(form="reviewer round 1, haiku"):
+            self.assertIsNone(self.verdict(
+                "> **Done** BUILT the guard, PR #5 (reviewer round 1, haiku)\n> **Next** Unstarted: none",
+                [{"subagent_type": "reviewer", "model": "haiku", "prompt": "Round 1 of 3"}]))
+
+    def test_dm_red_model_after_those_words_is_read(self):
+        # Catches: the longer forms accepted as named, with the model in them never compared with the spawn.
+        for form in self.NAMED_FORMS:
+            done = "> **Done** BUILT the guard, PR #5 %s\n> **Next** Unstarted: none" % (form % "opus")
+            with self.subTest(form=form):
+                out = self.verdict(done, [self.BUILDER])
+                self.assertIn("'builder opus' matches no builder spawn", out["reason"])
+
+    def test_dm_red_a_comma_before_the_next_role_gives_no_model(self):
+        # Catches: "(sonnet builder, opus reviewer)" read as builder = opus.
+        out = self.verdict("> **Done** BUILT the guard, PR #5 (sonnet builder, opus reviewer)\n> **Next** Unstarted: none",
+                           [{"subagent_type": "builder", "model": "opus", "prompt": "build it"}, self.REVIEWER_R2])
+        self.assertIsNotNone(out, "the opus after the comma was read as the builder's model")
+        self.assertIn("no model named for builder", out["reason"])
 
     def test_dm_false_alarm_no_agent_passes(self):
         self.assertIsNone(self.verdict("> **Done** BUILT the guard, PR #5\n> **Next** Unstarted: none", []))
