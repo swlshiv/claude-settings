@@ -15,6 +15,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 try:
     import _nowindow  # the one home of a no-window child start; a flat hooks/ file, also a guard-set member (the install lists name it)
@@ -33,7 +34,7 @@ class Hung(Exception):
 def _until_hang(args, hang, env):
     """`args` with no time limit, stopped only on a hang (_nowindow.run_until_hang, decision hang-stop), in the shape _nowindow.run returns.
     Raises Hung when the stop ended it. stderr goes to a file of its own, so a caller still reads git's `fatal:` line."""
-    with _nowindow.temp_file() as err:
+    with getattr(_nowindow, "temp_file", tempfile.TemporaryFile)() as err:
         code, out, stopped = _nowindow.run_until_hang(args, hang, env=env, stdin=subprocess.DEVNULL, stderr=err)
         if stopped:
             raise Hung("stopped on a hang: %s %d s, or only repeated lines as long" % (_nowindow.HANG_WORDS, hang))
@@ -105,7 +106,9 @@ def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=N
 
     try:
         if hang and _nowindow is not subprocess:
-            if os.path.isfile(_nowindow.VERDICT_PATH):
+            # A stand-in for _nowindow need hold only `run` and `run_until_hang`, so a git that cannot start is named as itself.
+            verdict = getattr(_nowindow, "VERDICT_PATH", None)
+            if verdict is None or os.path.isfile(verdict):
                 try:
                     if named and stdin is None:
                         got = _until_hang(["git", "-C", where, *args], hang, env)
