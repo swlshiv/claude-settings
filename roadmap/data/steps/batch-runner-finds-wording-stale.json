@@ -1,12 +1,12 @@
 {
  "id": "batch-runner-finds-wording-stale",
  "title": "Code text still says the batch runner finds pull requests itself",
- "status": "doing",
+ "status": "done",
  "repo": "shivinate7/claude-settings",
  "blockedBy": [],
- "why": "Ruling own-sessions-hand-ready-prs-to-batch-runner: sessions reach out to an active batch runner; it does not take ready PRs on its own.",
+ "why": "Ruling own-sessions-hand-ready-prs-to-batch-runner: sessions reach out to an active batch runner; it does not take ready PRs on its own. Older note text (moved Dec 22): Read on origin/main d8a8214507a: hooks/guard_merge.py:2760 and merge/test_merge.py:19038 still say the batch runner finds PRs; a grep found the same phrase nowhere else in merge or hooks. Reported too, not confirmed: merge/merge.py refusal texts (lines 7251, 7842), old Mac wording at lint/test_ci_scope.py:860 and skills/ci-hygiene/SKILL.md:231 (ruling own-mac-ci-wording-fixed). PR 5296 changes records only. Two wording nits from the PR 5296 fix check (grants-list session, relayed 22:11 CST Dec 21): docs/plans/restart-plan.md:166 'It builds and merges.' has no limit (it builds what the owner asks and merges its own PRs); skills/project-ops/templates/operating-model.md:205 and docs/decisions/session-tiers.md:171 say the message to the batch runner goes 'after each round', not after a passing round. 22:12 CST: the lane says those lines exist only on draft PR 5296, so 5296's lane takes them (sent to the grants-list session).",
  "source": "Grants-list session message to triage, 21:51 CST Dec 21.",
- "note": "Read on origin/main d8a8214507a: hooks/guard_merge.py:2760 and merge/test_merge.py:19038 still say the batch runner finds PRs; a grep found the same phrase nowhere else in merge or hooks. Reported too, not confirmed: merge/merge.py refusal texts (lines 7251, 7842), old Mac wording at lint/test_ci_scope.py:860 and skills/ci-hygiene/SKILL.md:231 (ruling own-mac-ci-wording-fixed). PR 5296 changes records only. Two wording nits from the PR 5296 fix check (grants-list session, relayed 22:11 CST Dec 21): docs/plans/restart-plan.md:166 'It builds and merges.' has no limit (it builds what the owner asks and merges its own PRs); skills/project-ops/templates/operating-model.md:205 and docs/decisions/session-tiers.md:171 say the message to the batch runner goes 'after each round', not after a passing round. 22:12 CST: the lane says those lines exist only on draft PR 5296, so 5296's lane takes them (sent to the grants-list session).",
- "updatedAt": "2026-12-21T22:12:41-06:00",
+ "note": "PRs 5314 and 5334 merged (read on GitHub); the lane says it is done. One leftover is step mcp-merge-debt-stale-lines.",
+ "updatedAt": "2026-12-22T06:11:39-06:00",
  "lane": "local_9f91f9a3-07b3-4574-a092-c9bdb299b50e"
 }

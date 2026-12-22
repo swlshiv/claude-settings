@@ -1,0 +1,12 @@
+{
+ "id": "mcp-merge-debt-stale-lines",
+ "title": "Debt mcp-merge-no-repo-tag has two stale lines",
+ "status": "todo",
+ "phase": "later",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T06:11:39-06:00",
+ "why": "The merge tool's prose judge called docs/debts/mcp-merge-no-repo-tag.md lines 3 and 9 stale: repo_proof_hit no longer judges by a record's tags.",
+ "note": "Not read or changed by the sending lane, not checked by triage. No lane.",
+ "source": "batch-runner-wording session message to triage, Dec 22."
+}
