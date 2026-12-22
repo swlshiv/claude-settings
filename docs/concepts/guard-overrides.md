@@ -1,6 +1,6 @@
 # Concept: guard-overrides
 
-Built from commit a2cbefa9ad95d022ee63d7ddb67399dc94e8b68a
+Built from commit 649e7652e94a9fcfb2a748f17ddc90c02e7f5350
 
 Guard overrides covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. This page is split: its sibling, guards, covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -43,9 +43,9 @@ Guard overrides covers the overrides that lift a refusal or an ask, the false al
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 5c600b2ca8a73f01b179ee3ef85b3641f28e31d5
+Built from store commit 98fe1c69d63cc5107e28a0247babddd6410a349f
 
-Built from records commit a2cbefa9ad95d022ee63d7ddb67399dc94e8b68a
+Built from records commit 649e7652e94a9fcfb2a748f17ddc90c02e7f5350
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-15T11:52:54-06:00: `"a"` — store own-879-a-record-print-override, step merge-role-raw-paths
