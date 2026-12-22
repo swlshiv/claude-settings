@@ -4447,7 +4447,7 @@ def owner_wait_lines(records, text):
             sentence = body[begin:stop].strip()
             claim = OWNER_WAIT_CLAIM_RE.search(mask[begin:stop])
             if (sentence.rstrip("*_)\"' ").endswith("?") or not claim
-                    or OWNER_WAIT_NEGATED_RE.search(claim.group("why"))
+                    or OWNER_WAIT_NEGATED_RE.search(" ".join(claim.group("why").split()[-3:]))
                     or UNCHECKED_RE.search(sentence) or OWNER_STAKE_RE.search(sentence) or CANNOT_CHECK_RE.search(sentence)
                     or _measured(sentence) == "ok" or ROUTE_CITE_RE.search(sentence)
                     or _names_rule_id(sentence, ANY_RULE_ID_RE) or _owner_wait_checked(records, sentence)):
