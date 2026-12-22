@@ -17,8 +17,7 @@ Output: lines written to $GITHUB_OUTPUT (stdout when unset):
                                 commands_linux only, and a guard section entry is in matrix only), and whether it is non-empty
   files_windows, any_windows    the tests the Windows jobs run
   files_macos, any_macos        the tests the macOS jobs run, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
-  matrix                        {"include": [{"os", "files"}]}, one entry for a macOS leg that has tests, or one per macOS shard (MACOS_SHARDS)
-                                when the split gains MACOS_SPLIT_GAIN_S, and one per non-empty Windows shard
+  matrix                        {"include": [{"os", "files"}]}, one entry per non-empty macOS shard (MACOS_SHARDS), Windows shard
                                 (WINDOWS_SHARDS) and Linux shard (LINUX_SHARDS); files is a JSON list as text. A shard entry also has "name"
                                 (`ubuntu-latest, shard 1 of 3`, which the run job shows as its name), and a Linux one "commands" ({path: cmd}
                                 over its own files, as JSON text). The Windows and macOS shards are balanced by the seconds of SECONDS_TABLE, and a
@@ -959,11 +958,8 @@ WINDOWS_SHARDS = 3
 SECONDS_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "suite-seconds.json")
 
 # The draft run's macOS pick runs in up to this many shards, one job each, balanced as the Windows pick is (owner, 14:55 CST Dec 21
-# 2026: "explore more sharding opportunities for windows, mac, linux"). It splits only when that moves at least MACOS_SPLIT_GAIN_S
-# off the longest job. A second job costs about 20 s from queue to the end of setup and takes one of the account's few macOS slots
-# (decision draft-until-reviewed), and one file with no row counts a guessed 60 s, which alone must not start it.
+# 2026: "explore more sharding opportunities for windows, mac, linux").
 MACOS_SHARDS = 2
-MACOS_SPLIT_GAIN_S = 120  # time-pinned-ok: only picks one macOS job or two; bounds no wait and drops no test
 
 
 def shard_entries(runner, shards, commands=None):
@@ -1045,18 +1041,15 @@ def windows_entries(items):
 
 
 def macos_entries(files):
-    """The matrix entries of the macOS leg for the non-empty pick `files`: one per shard, balanced by the table's `files` rows (a
-    file with no row counts `windows_unlisted_s`), or one unnamed entry when a split moves under MACOS_SPLIT_GAIN_S off the longest
-    job. The `windows_units` rows are Windows times and class units, so they are not read."""
+    """The matrix entries of the macOS leg for the non-empty pick `files`: one per non-empty shard, balanced by the table's `files`
+    rows (a file with no row counts `windows_unlisted_s`). The `windows_units` rows are Windows times and class units, so they are
+    not read."""
     table = seconds_table("macOS")
     rows, unlisted = table["files"], {"s": table["windows_unlisted_s"]}
     if not isinstance(rows, dict):
         fail(f"{SECONDS_TABLE} holds no `files` map, so the macOS split is unknown")
     seconds = {f: row_seconds(f, rows.get(f, unlisted), "macOS") for f in files}
-    shards = balanced(seconds, MACOS_SHARDS)
-    if sum(seconds.values()) - max(sum(seconds[f] for f in shard) for shard in shards) < MACOS_SPLIT_GAIN_S:
-        return [{"os": "macos-latest", "files": json.dumps(sorted(files))}]
-    return shard_entries("macos-latest", shards)
+    return shard_entries("macos-latest", balanced(seconds, MACOS_SHARDS))
 
 
 def leg_command(suite, word, texts):
