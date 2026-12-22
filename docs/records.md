@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 35e281afbc61f165818bc947dbce9b1a27e7209c
+Built from commit 657708cf03450a5a8d88be090554f6b28636167a
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -917,7 +917,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `windows-lane-lint-cannot-pass` | On Windows, a lane lint cannot PASS today, and it does not finish faster than the PR run (35 to 39 min). | [`docs/debts/windows-lane-lint-cannot-pass.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-lane-lint-cannot-pass.md) |
 | `windows-main-run-flakes` | Two main push runs went red on Windows only, and each blocked the next batch until a rerun went green. | [`docs/debts/windows-main-run-flakes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-main-run-flakes.md) |
 | `windows-merge-dead-pid-trees` | On Windows the merge tool can keep a dead run's merge checkout. | [`docs/debts/windows-merge-dead-pid-trees.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-merge-dead-pid-trees.md) |
-| `windows-sessions-plain-gh` | The gh shim stepped aside on Git Bash, so a Windows session spent the owner's login on every `gh` read. | [`docs/debts/windows-sessions-plain-gh.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-sessions-plain-gh.md) |
 | `windows-slice-marks-incomplete` | On a ready pull request, the guard and merge slices run only the marked Windows tests. | [`docs/debts/windows-slice-marks-incomplete.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-slice-marks-incomplete.md) |
 | `workflow-variable-model-unjudged` | `spawn_inputs` in `hooks/guard.py` drops a Workflow `agent()` call whose `model` or `agentType` the scan cannot read, such as a variable or a constant that holds the model. | [`docs/debts/workflow-variable-model-unjudged.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/workflow-variable-model-unjudged.md) |
 | `worktree-bg-unwatched` | The stall watch hook gives a background Bash call from an isolated worktree agent the marker prefix only, because the harness refuses every wrapped call there (629 of 635 refused since Nov 27). | [`docs/debts/worktree-bg-unwatched.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/worktree-bg-unwatched.md) |
