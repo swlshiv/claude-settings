@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit f7b45970befa5d90f6ae61309ab4d12a5f28cc04
+Built from commit 15e35ee8ca5b78ca00c24053a6cb8db1d7f6226a
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -228,6 +228,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `feel-fix-waits-device-check` | A feel-fix is a change to how a screen feels: its motion, touch, timing or scroll. | [`docs/decisions/feel-fix-waits-device-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/feel-fix-waits-device-check.md) |
 | `fewest-words-mandate` | Fewest words, most of all in front-end copy | [`docs/decisions/fewest-words-mandate.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/fewest-words-mandate.md) |
 | `fg-bash-while-bg` | Owner, 2026-11-16 13:47 CST: "refuse only commands that can run long, such as tests, lint, merges, builds and installs, or anything asking a time limit over 60 s. | [`docs/decisions/fg-bash-while-bg.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/fg-bash-while-bg.md) |
+| `fixture-copies-by-import` | A test that copies a tool into a scratch tree copies the tool and every repo module it imports, found by the import walk. | [`docs/decisions/fixture-copies-by-import.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/fixture-copies-by-import.md) |
 | `frozen-path-resolves-shell-vars` | Before rule 7 (frozen-path) matches the target of a shell write, it reads the command left to right. | [`docs/decisions/frozen-path-resolves-shell-vars.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/frozen-path-resolves-shell-vars.md) |
 | `gh-api-budget` | Incident: at 12:05 CST on Nov 15, 2026 the REST core budget of the shared token read 15,000 of 15,000 spent. | [`docs/decisions/gh-api-budget.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/gh-api-budget.md) |
 | `git-env-set-refused` | No agent command may set `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE`. | [`docs/decisions/git-env-set-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/git-env-set-refused.md) |

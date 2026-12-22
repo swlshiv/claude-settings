@@ -1,6 +1,6 @@
 # Concept: testing
 
-Built from commit f7b45970befa5d90f6ae61309ab4d12a5f28cc04
+Built from commit 15e35ee8ca5b78ca00c24053a6cb8db1d7f6226a
 
 Testing covers test practices, red runs, and mutants. A record or ruling belongs here when it governs how a test is written, how it is isolated, how it is proven red, how mutants score it, how it is timed, or how its cases are kept from being lost in a merge. Where suites run, how browsers install, and how CI steps stop belong on other pages. Each ruling or record that governs these things is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -31,13 +31,14 @@ Testing covers test practices, red runs, and mutants. A record or ruling belongs
 - ruling: mutation-harness-lane-run
 - record: verified-trailer
 - record: test-spot-check
+- record: fixture-copies-by-import
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
 Built from store commit cefc33ec74cf6005cfb728bb623f62ea42c41dd8
 
-Built from records commit f7b45970befa5d90f6ae61309ab4d12a5f28cc04
+Built from records commit 15e35ee8ca5b78ca00c24053a6cb8db1d7f6226a
 
 - owner, 2026-11-15T11:33:40-06:00: `"a"` — store own-red-run-keep-refuse-a, step red-run-warn-before-commit
 - owner, 2026-11-12T21:59:00-06:00: `"q4 A"` — store builder-test-comments, step builder-test-comment-edit
@@ -65,4 +66,5 @@ Built from records commit f7b45970befa5d90f6ae61309ab4d12a5f28cc04
 - record, no date: A list-form subprocess call ignores a PATH shim on Windows, ruling text: `A blind-command fixture cannot shadow a real executable for a list-form subprocess call on Windows.` — list-form-subprocess-ignores-a-path-shim-on-windows, no step
 - record, no date: A commit says how it was verified, in a Verified line, ruling text: `Each non-merge, non-revert commit on a lane carries a Verified line in its message.` — verified-trailer, no step
 - record, no date: Once a week, an agent reads every new test for repeats, ruling text: `Owner, 14:18 and 14:53 CST Dec 12, 2026.` — test-spot-check, no step
+- record, 2026-12-16: A fixture copies a tool by its imports, never by a typed list, ruling text: `A test that copies a tool into a scratch tree copies the tool and every repo module it imports, found by the import walk.` — fixture-copies-by-import, no step
 <!-- concept-rulings:end -->
