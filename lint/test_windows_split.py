@@ -189,7 +189,7 @@ SCOPE_DOC_ANY = doc_scope_condition(("any",))
 SCOPE_DOC_DECISIONS = doc_scope_condition(("decisions",))
 SCOPE_DOC_RULES = doc_scope_condition(("rules",))
 SCOPE_DOC_SKILLS = doc_scope_condition(("skills",))
-SCOPE_DOC_AGENTS = doc_scope_condition(("agents",))
+SCOPE_DOC_RULES_AGENTS = doc_scope_condition(("rules", "agents"))
 SCOPE_DOC_DECISIONS_RULES = doc_scope_condition(("decisions", "rules"))
 SCOPE_DOC_DECISIONS_OTHER = doc_scope_condition(("decisions", "other"))
 SCOPE_DOC_DECISIONS_MAP_OTHER = doc_scope_condition(("decisions", "map", "other"))
@@ -220,7 +220,7 @@ LINUX_SUITES = {
     "python3 hooks/test_call_judge.py": (SCOPE_DOC_RULES, None),
     "python3 hooks/test_question_form.py": (SCOPE_DOC_ANY, None),
     "python3 hooks/test_rm_prompt_answer.py": (NO_MD_SCOPE_CONDITION, None),
-    "python3 hooks/test_agent_brief.py": (SCOPE_DOC_AGENTS, None),
+    "python3 hooks/test_agent_brief.py": (SCOPE_DOC_RULES_AGENTS, None),
     "python3 hooks/test_blind_brief.py": (SCOPE_DOC_SKILLS_AGENTS, None),
     "python3 hooks/test_local_time.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_probe.py": (None, None),
