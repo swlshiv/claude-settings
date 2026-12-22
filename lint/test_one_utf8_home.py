@@ -96,7 +96,8 @@ class Rules(unittest.TestCase):
         self.assertEqual(chk.product_kind("hooks/a.py", b""), "py")
         self.assertIsNone(chk.product_kind("hooks/test_a.py", b""))
         self.assertIsNone(chk.product_kind(chk.HELPER_FILE, b""))
-        self.assertIsNone(chk.product_kind("docs/a.py", b""))
+        self.assertEqual(chk.product_kind("docs/a.py", b""), "py")  # the scope is every tracked Python file, in any folder
+        self.assertIsNone(chk.product_kind("docs/a.md", b""))
 
 
 class Repo(unittest.TestCase):
