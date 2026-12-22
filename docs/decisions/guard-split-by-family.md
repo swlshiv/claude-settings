@@ -13,6 +13,8 @@
 
 - **Owner approved merging four overlapping rule pairs.** Owner, 2026-11-25 20:53 CST, relayed by the coordinating session (Sim Manager), on merging four pairs of overlapping rules (records-page-ready into ready-mcp-mark-guard, verdict-pipe into check-tail, push-main into force-push, ask-alone into agent-model-cap): "Approved"
 
+- **A check enforces the family rule.** Owner, 2026-12-21 23:38 CST, chat: a check, not habit, enforces that each guard rule goes in its family's module. The Nov 25 refusal of a size budget stands.
+
 ## What it means
 
 The lane reads the rulings this way; the owner's words are quoted above.
