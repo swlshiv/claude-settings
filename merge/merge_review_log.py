@@ -42,7 +42,7 @@ def grant_pr(text):
 def review_body(n, head, rounds, net, fix=None, grant=None, kind="normal"):
     """-> the record text, one field per line, in the order of the form. `rounds` is a list of (number, role, model, verdict). `kind` is printed as a
     `Kind: docs-only` line directly after Head, and only for docs-only. `fix` is None or the
-    fix check (reviewed head, role, model, verdict), printed after the rounds and before Net value. `grant` is None or the Grant text
+    fix verifier (reviewed head, role, model, verdict), printed after the rounds and before Net value. `grant` is None or the Grant text
     `#<pr>, <cite>`, printed directly after Head (after the Kind line)."""
     return "\n".join([_m.REVIEW_MARKER, f"PR: #{n}", f"Head: {head}",
                       *(["Kind: docs-only"] if kind == "docs-only" else []),
@@ -95,7 +95,7 @@ def parse_review(text):
     ceiling = _m.REVIEW_LAST_ROUND + bool(grant)
     rounds, last, fix = [], 0, None
     for line in lines[start + bool(grant):-tail]:
-        if fix:  # nothing follows the fix check line
+        if fix:  # nothing follows the Fix check line
             return None
         f = _m.re.fullmatch(rf"Fix check: ({_m.REVIEW_SHA}), ({_m.REVIEW_ROLES[0]}), ({REVIEW_MODEL}), ({'|'.join(REVIEW_FIX_VERDICTS)})", line, _m.re.ASCII)
         if f:
@@ -172,6 +172,6 @@ def last_design_line(recs):
 def review_next_round(rec, earlier, last):
     """-> the round a record that is not done owes next: one past the highest round any of this pull request's records holds (`rec`, and `earlier`, the earlier
     parsed records, None entries skipped), or None when no round is left: `last` is the review row's last round, and a granted round on `rec` is one past it.
-    The one home of "which round is next": review_state, pr_next_round and restart_remedies read it. A record with only a fix check line stands on the rounds of the earlier ones."""
+    The one home of "which round is next": review_state, pr_next_round and restart_remedies read it. A record with only a Fix check line stands on the rounds of the earlier ones."""
     seen = max([0, *(i for e in (rec, *earlier) if e for i, *_ in e["rounds"])])
     return seen + 1 if seen < last + bool(rec.get("grant")) else None
