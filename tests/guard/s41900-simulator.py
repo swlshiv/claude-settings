@@ -86,6 +86,12 @@ def write_sim_records(config_dir, records):
           "".join(json.dumps(r) + "\n" for r in records))
 
 
+if os.name == "nt":
+    # Section 42840 calls the functions below on POSIX. Without this row Windows credits no check to this file,
+    # and a GUARD_SECTIONS run that names it is refused.
+    skip_case("section 41900 (simulator): the case functions section 42840 registers on POSIX", NO_SIMULATOR)
+
+
 def register_simulator_boot_cases():
     twin_idle_rec = {"udid": SIM_UT0, "name": "Idle Pro", "deviceTypeIdentifier": SIM_TYPE_PRO,
                      "runtime": SIM_RT, "at": sim_iso(2 * 3600),
