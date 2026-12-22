@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-21T19:48:24-06:00",
+ "context": "Goal: stop hung reads in hooks without cutting a slow read that is still working.\nProblem (rule): how long may a read in a hook stay silent before it is stopped, given that only you pick a number that stops a run?\nBased on (read): the hook timeout is 600 seconds, at hooks/limits.json:46, and the silent window for CI and lane lint steps is 600 seconds, at hooks/_nowindow.py:36.\nDeparts from: main (the guard's ancestry reads stop after 10 seconds in total) \u2014 option a stops them after 10 silent seconds instead.\nWaiting on: the part of the shared hang helper that covers hook reads; the lane that builds it acts next.",
+ "home": "step time-limits-end-hangs-only",
+ "id": "hook-read-silent-window",
+ "kind": "decision",
+ "n": 1230,
+ "options": [
+  {
+   "key": "a",
+   "id": "ten",
+   "label": "10 seconds",
+   "how": "A read in a hook is stopped after 10 seconds with no output and no processor use.",
+   "gain": "A hung read stalls a tool call no longer than today.",
+   "lose": "On a very loaded machine a read that gets no processor time for 10 seconds is still cut."
+  },
+  {
+   "key": "b",
+   "id": "sixty",
+   "label": "60 seconds",
+   "how": "A read in a hook is stopped after 60 seconds with no output and no processor use.",
+   "gain": "A slow machine almost never cuts a good read.",
+   "lose": "A truly hung read stalls a tool call for a minute."
+  }
+ ],
+ "owner": "local_79c7c475-3897-4880-8765-44f3c9660fcb",
+ "port": false,
+ "rank": 74,
+ "rankWhy": "A lane waits on it for one part.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Hook read hang window",
+ "shown": [
+  {
+   "key": "a",
+   "id": "ten",
+   "label": "10 seconds"
+  },
+  {
+   "key": "b",
+   "id": "sixty",
+   "label": "60 seconds"
+  }
+ ],
+ "status": "open",
+ "title": "How long may a read in a hook stay silent before it is stopped?",
+ "why": "The lane's lean: a hung read then stalls no longer than today."
+}
