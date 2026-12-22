@@ -16,6 +16,7 @@
     python3 lint/compliance_probes.py hooks <child root>
     python3 lint/compliance_probes.py facts <child root>
     python3 lint/compliance_probes.py hookpaths <child root>
+    python3 lint/compliance_probes.py ci <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
 
 Each group reads only: tracked files (`git ls-files`), and the files it names. One line per item,
@@ -140,6 +141,20 @@ hookpaths: a hook command of the child's tracked .claude/settings.json whose pro
   with an open quote, is unknown. Not read: a launcher such as `uv run` or `npx`, `$(...)` inside a word,
   a shell option that takes a value (`bash -o pipefail x.sh`), `perl`, `$PWD/x`, a `cd` in a subshell (it counts for
   the rest of the command), `.claude/settings.local.json` and PowerShell quoting.
+ci: a child's CI against skill ci-hygiene, from tracked files: each workflow under .github/workflows that holds an
+  all-jobs-passed job, and only the jobs that job needs (their own needs are followed). Readers and the `if:`
+  evaluator come from lint/all_jobs_passed_rules.py. Three items. pull-request: `on: pull_request` types hold
+  ready_for_review; with no pull_request trigger, a child that declares `visibility` private in
+  .claude/layout-extras.json and `merge.requiredChecks` "none" is a known gap that waits for compliance.
+  draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. A job that runs
+  on a draft is light when no step of it runs on a draft, when it is a detect job (not macOS, with `outputs:` that
+  an `if:` or `runs-on:` reads), or when each step that runs is a CI_LIGHT_USES action. It is heavy, a gap, when a
+  step that runs has a `run:` script, or it runs an action not in that list on macOS. Another unknown action, a
+  reusable workflow or an unread step `if:` is unknown. queue-ready: a merge_group trigger, a rollup that runs on
+  merge_group, and no diff base that is empty on merge_group: empty as a `with:` input is a gap, empty in env or a
+  script is unknown, since the shell may guard it. Exit 1 on any gap, else 2 on any unknown. No tracked workflow is
+  n/a. No rollup job is unknown. Not read: a base an action reads itself, a needed job that skips on merge_group,
+  rulesets and branch protection.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. It adds the row
   for the STE lint's gap on UI files, a known gap.
@@ -147,6 +162,7 @@ scorecard: not a probe. It reads the group lines from stdin and rewrites the lay
 import bisect
 import difflib
 import http.client
+import itertools
 import json
 import os
 import posixpath
@@ -2013,10 +2029,373 @@ def probe_facts(root):
     return finish("facts", gaps, "in shape - %d claim(s) checked in %d record(s)" % (checked, files), 0)
 
 
+CI_ROLLUP = "all-jobs-passed"
+# Actions whose whole work is bookkeeping. A job that runs only these, and no `run:` step, is light.
+CI_LIGHT_USES = ("actions/checkout@", "actions/labeler@") + tuple(
+    "swlshiv/claude-settings/actions/%s@" % name for name in ("ci-done-comment", "ci-alarm", "push-skip", "all-jobs-passed"))
+CI_OUTPUT_REF = re.compile(r"\b(?:needs|steps)\.[\w-]+\.outputs\.[\w-]+")
+# The whole of an `if:` this group evaluates. Anything else is unread, and never reaches eval.
+CI_IF_FORM = re.compile(r"(?:\s|'[^']*'|github\.event_name\b|github\.event\.pull_request\.draft\b|github\.event\.action\b"
+                        r"|needs\.[\w-]+\.result\b|needs\.scope\.outputs\.\w+|(?:always|success|failure|cancelled)\(\)"
+                        r"|contains\b|True\b|False\b|==|!=|&&|\|\||!|\(|\)|,)*")
+CI_BASE_REF = re.compile(r"github\.event\.pull_request\.base\.\w+|github\.base_ref\b|github\.event\.before\b"
+                         r"|github\.event\.merge_group\.base_(?:sha|ref)\b")
+CI_BASE_KEY = re.compile(r"(?:^|[_-])base(?:[_-]|$)", re.I)
+CI_EXPR = re.compile(r"\$\{\{(.*?)\}\}")
+CI_MAX_OUTPUTS = 5  # time-pinned-ok: a count of outputs one `if:` reads, no time
+
+
+def ci_block(text, key):
+    """(inline value, body lines) of the top-level `key:` of an uncommented workflow, or None."""
+    found = re.search(r"""^(["']?)%s\1:[ \t]*(.*?)[ \t]*$""" % key, text, re.M)
+    if not found:
+        return None
+    body = []
+    for line in text[found.end():].split("\n")[1:]:
+        if line.strip() and not line.startswith((" ", "- ")):
+            break
+        body.append(line)
+    return found.group(2), [line for line in body if line.strip()]
+
+
+def ci_list(inline, body):
+    """The names of a YAML list: a flow list, one scalar, or `- item` lines. None for another shape."""
+    if inline.startswith("[") and inline.endswith("]"):
+        words = inline[1:-1].split(",")
+    elif inline:
+        words = [inline]
+    else:
+        words = [line.strip()[2:] for line in body if line.strip().startswith("- ")]
+        if len(words) != len(body):
+            return None
+    words = [word.strip().strip("\"'") for word in words if word.strip()]
+    return words if all(re.fullmatch(r"[\w-]+", word) for word in words) else None
+
+
+def ci_triggers(text):
+    """{event: its `types` list, or None when it names none}. None when `on:` has a shape this does not read."""
+    found = ci_block(text, "on")
+    if found is None:
+        return None
+    inline, body = found
+    if inline or not body or body[0].lstrip().startswith("- "):
+        names = ci_list(inline, body)
+        return None if names is None else dict.fromkeys(names)
+    indent = len(body[0]) - len(body[0].lstrip())
+    events, event = {}, None
+    for line in body:
+        if len(line) - len(line.lstrip()) == indent:
+            entry = re.fullmatch(r"""["']?([\w-]+)["']?:[ \t]*(.*?)""", line.strip())
+            if not entry or (entry.group(1) == "pull_request" and entry.group(2).startswith(("{", "*", "&"))):
+                return None
+            event = entry.group(1)
+            events[event] = []
+        elif event is None:
+            return None
+        else:
+            events[event].append(line)
+    for name, lines in events.items():
+        types = None
+        for at, line in enumerate(lines):
+            entry = re.fullmatch(r"(\s*)types:[ \t]*(.*?)[ \t]*", line)
+            if entry:
+                depth, items = len(entry.group(1)), []
+                for later in lines[at + 1:]:
+                    if len(later) - len(later.lstrip()) < depth or not later.lstrip().startswith("- "):
+                        break
+                    items.append(later)
+                types = ci_list(entry.group(2), items)
+                if types is None and name == "pull_request":
+                    return None
+        events[name] = types
+    return events
+
+
+def ci_eval(expr, event, draft=False, results=None):
+    """True when some value of the outputs `expr` reads makes it true, False when none does, None when it cannot be read."""
+    from all_jobs_passed_rules import eval_value, unwrap  # lazy: it loads the rules of checks.yml
+    inner = unwrap(expr)
+    if not inner:
+        return None
+    refs = list(dict.fromkeys(CI_OUTPUT_REF.findall(inner)))
+    if len(refs) > CI_MAX_OUTPUTS:
+        return None
+    values = list(dict.fromkeys(["true", "false", ""] + re.findall(r"'([^']*)'", inner)))
+    for number, ref in enumerate(refs):
+        inner = re.sub(re.escape(ref) + r"(?![\w-])", "needs.scope.outputs.o%d" % number, inner)
+    inner = re.sub(r"'[^']*'|\b(true|false)\b", lambda m: m.group(1).title() if m.group(1) else m.group(0), inner)
+    if not CI_IF_FORM.fullmatch(inner):
+        return None
+    actions = ("checks_requested",) if event == "merge_group" else ("opened", "synchronize", "reopened")
+    try:
+        for picked in itertools.product(values, repeat=len(refs)):
+            outs = {"o%d" % number: value for number, value in enumerate(picked)}
+            for action in actions:
+                if eval_value(inner, event, "false", draft=draft, results=results, needs=tuple(results or ()),
+                              values=outs, action=action):
+                    return True
+    except Exception:  # an `if:` eval_value cannot read is unknown, never a skip
+        return None
+    return False
+
+
+class CiWorkflow:
+    """One uncommented workflow and the run state of its jobs."""
+
+    def __init__(self, text):
+        self.text = text
+        self.states = {}
+
+    def block(self, job):
+        from all_jobs_passed_rules import job_block
+        return job_block(self.text, job)
+
+    def needs(self, job):
+        from all_jobs_passed_rules import needs_of
+        return needs_of(self.block(job)) or []
+
+    def ancestors(self, job):
+        seen, queue = [], list(self.needs(job))
+        while queue:
+            name = queue.pop(0)
+            if name not in seen and self.block(name) is not None:
+                seen.append(name)
+                queue += self.needs(name)
+        return seen
+
+    def condition(self, job):
+        """The job-level `if:`, "" when there is none, or None when it goes on past its line."""
+        block = self.block(job)
+        found = re.search(r"^    if:[ \t]*(.*?)[ \t]*$", block, re.M)
+        if not found:
+            return ""
+        after = next((line for line in block[found.end():].split("\n")[1:] if line.strip()), "")
+        return None if after.startswith("     ") or not found.group(1) else found.group(1)
+
+    def runs(self, job, event, draft):
+        """True, False or None (cannot tell): does `job` start on a run of `event`?"""
+        key = (job, event, draft)
+        if key not in self.states:
+            self.states[key] = None  # a cycle reads as unknown
+            self.states[key] = self._runs(job, event, draft)
+        return self.states[key]
+
+    def _runs(self, job, event, draft):
+        from test_windows_split import condition_of
+        if self.block(job) is None or any(self.block(name) is None for name in self.needs(job)):
+            return None
+        expr = self.condition(job)
+        if expr is None:
+            return None
+        ancestors = self.ancestors(job)
+        states = [self.runs(name, event, draft) for name in ancestors]
+        # An ancestor that may or may not run is tried both ways: the answer holds only when both agree.
+        answers = set()
+        for guess in ("success", "skipped"):
+            results = {name: guess if state is None else "success" if state else "skipped"
+                       for name, state in zip(ancestors, states)}
+            answers.add(ci_eval(condition_of(expr or "${{ success() }}"), event, draft, results))
+        return answers.pop() if len(answers) == 1 else None
+
+    def steps(self, job):
+        from all_jobs_passed_rules import step_blocks, steps_part
+        return step_blocks(steps_part(self.block(job)))
+
+    def step_runs(self, job, step, event, draft):
+        from all_jobs_passed_rules import step_key
+        expr = step_key(step, "if")
+        return True if expr is None else ci_eval(expr, event, draft, dict.fromkeys(self.ancestors(job), "success"))
+
+    def draft_load(self, job):
+        """(grade, why) for a needed job that starts on a draft pull request. Heavy is what is not shown to be light."""
+        from all_jobs_passed_rules import job_key, step_key, yaml_scalar
+        if job_key(self.block(job), "uses"):
+            return "unknown", "calls a reusable workflow, which is not read"
+        steps = self.steps(job)
+        if not steps:
+            return "unknown", "has no step that can be read"
+        running = [(step, answer) for step in steps
+                   for answer in [self.step_runs(job, step, "pull_request", True)] if answer is not False]
+        if not running:
+            return "pass", "no step runs on a draft"
+        macos = "macos" in (job_key(self.block(job), "runs-on") or "")
+        read_in_if = re.search(r"^ *(?:- )?(?:if|runs-on):.*needs\.%s\.outputs\." % re.escape(job), self.text, re.M)
+        if not macos and read_in_if and re.search(r"^    outputs:", self.block(job), re.M):
+            return "pass", "a detect job: its outputs gate other work"
+        heavy, hidden = False, None
+        for step, answer in running:
+            uses = yaml_scalar(step_key(step, "uses") or "")
+            script = step_key(step, "run") is not None
+            if not script and uses.startswith(CI_LIGHT_USES):
+                continue
+            if answer is None:
+                hidden = "has a step `if:` that cannot be read"
+            elif script or macos:
+                heavy = True
+            else:
+                hidden = "runs an action of unknown weight"
+        if heavy:
+            return "gap", "runs on a draft%s" % (" on macOS" if macos else " with a `run:` step")
+        if hidden:
+            return "unknown", "may run on a draft and %s" % hidden
+        return "pass", "only bookkeeping actions run on a draft"
+
+    def queue_bases(self, job):
+        """(grade, why) for each diff base a needed job reads that is empty or unreadable on a merge_group run."""
+        from workflow_steps import step_with
+        if self.runs(job, "merge_group", False) is False:
+            return []
+        head = re.split(r"^    steps:[ \t]*$", self.block(job), flags=re.M)[0]
+        workflow_env = ci_block(self.text, "env")
+        found = ci_base_values("\n".join([head, *(workflow_env[1] if workflow_env else [])]), {}, True)
+        steps = self.steps(job)
+        if not steps and re.search(r"^    steps:", self.block(job), re.M):
+            found.append(("unknown", "its steps cannot be read"))
+        for step in steps:
+            answer = self.step_runs(job, step, "merge_group", False)
+            if answer is not False:
+                found += ci_base_values(step, step_with(step), answer is None)
+        return found
+
+
+def ci_base_values(text, with_map, unsure):
+    """(grade, why) for each base expression in `text` that a merge_group run leaves empty or that cannot be read. Only
+    a `with:` input shows that an empty value reaches the tool as it is: the shell may guard an env or script value."""
+    found = []
+    for line in text.split("\n"):
+        key = re.match(r"\s*(?:- )?([\w-]+):", line)
+        if key and key.group(1) in ("if", "name"):
+            continue
+        for expr in CI_EXPR.findall(line):
+            if not CI_BASE_REF.search(expr) and not (key and CI_BASE_KEY.search(key.group(1))):
+                continue
+            value, shown = ci_base_value(expr), expr.strip()
+            if value is None:
+                found.append(("unknown", "diff base `%s` cannot be read" % shown))
+            elif value:
+                continue
+            elif not unsure and any(expr in item for item in with_map.values()):
+                found.append(("gap", "diff base `%s` is empty on merge_group" % shown))
+            else:
+                found.append(("unknown", "diff base `%s` is empty on merge_group unless a script guards it" % shown))
+    return found
+
+
+def ci_base_value(expr):
+    """The value `expr` has on a merge_group run, or None when it cannot be read."""
+    from all_jobs_passed_rules import eval_value
+    value = CI_BASE_REF.sub(lambda m: "'queue-base'" if ".merge_group." in m.group(0) else "''", expr)
+    if re.sub(r"'[^']*'|github\.event_name\b|==|!=|&&|\|\||!|\(|\)|\s", "", value):
+        return None
+    try:
+        return str(eval_value(value, "merge_group", "false") or "")
+    except Exception:
+        return None
+
+
+def ci_waiting(root, files):
+    """True when the child declares itself private with `merge.requiredChecks` "none": it runs no CI until compliance."""
+    declared = []
+    for rel, keys in ((layout.layout()["extras"], ("visibility",)), (".github/stamp.json", ("merge", "requiredChecks"))):
+        value = None
+        if rel in files:
+            try:
+                value = json.loads((read(root, rel) or "").lstrip("\ufeff"))
+                for key in keys:
+                    value = None if value is None else value.get(key)
+            except (ValueError, AttributeError):
+                raise CannotRun("%s cannot be read as a JSON object" % rel)
+        declared.append(value)
+    return declared == ["private", "none"]
+
+
+def ci_items(root, files, rel, flow):
+    """(item lines, grades) for one workflow that holds the rollup."""
+    items = []
+    events = ci_triggers(flow.text)
+    if events is None:
+        items.append(("pull-request", "unknown", "`on:` has a shape that is not read"))
+    elif "pull_request" not in events:
+        try:
+            if ci_waiting(root, files):
+                items.append(("pull-request", "known gap", "waits for compliance: private repo, no required check"))
+            else:
+                items.append(("pull-request", "gap", "no pull_request trigger"))
+        except CannotRun as err:
+            items.append(("pull-request", "unknown", str(err)))
+    elif "ready_for_review" not in (events["pull_request"] or []):
+        items.append(("pull-request", "gap", "pull_request types lack ready_for_review"))
+
+    group = ""
+    found = ci_block(flow.text, "concurrency")
+    if found:
+        group, body = found
+        at = next((n for n, line in enumerate(body) if line.lstrip().startswith("group:")), None)
+        if at is not None:
+            depth = len(body[at]) - len(body[at].lstrip())
+            tail = itertools.takewhile(lambda line: len(line) - len(line.lstrip()) > depth, body[at + 1:])
+            group = " ".join([body[at], *tail])
+    if "github.event.pull_request.draft" not in group:
+        items.append(("draft-skip", "gap", "the concurrency group lacks the draft state"))
+    needed = flow.needs(CI_ROLLUP)
+    if not needed:
+        items.append(("draft-skip", "unknown", "%s needs no job that can be read" % CI_ROLLUP))
+    for job in needed:
+        state = flow.runs(job, "pull_request", True)
+        if state is None:
+            items.append(("draft-skip", "unknown", "job %s: its `if:` or a job it needs cannot be read" % job))
+        elif state:
+            grade, why = flow.draft_load(job)
+            if grade != "pass":
+                items.append(("draft-skip", grade, "job %s %s" % (job, why)))
+
+    if events is None:
+        items.append(("queue-ready", "unknown", "`on:` has a shape that is not read"))
+    elif "merge_group" not in events:
+        items.append(("queue-ready", "gap", "no merge_group trigger"))
+    state = flow.runs(CI_ROLLUP, "merge_group", False)
+    if state is None:
+        items.append(("queue-ready", "unknown", "the %s `if:` cannot be read" % CI_ROLLUP))
+    elif not state:
+        items.append(("queue-ready", "gap", "%s does not run on merge_group" % CI_ROLLUP))
+    for job in needed:
+        if flow.block(job) is not None:
+            items += [("queue-ready", grade, "job %s: %s" % (job, why)) for grade, why in flow.queue_bases(job)]
+    for name, fine in (("pull-request", "runs on ready_for_review"), ("draft-skip", "a draft runs no heavy needed job"),
+                       ("queue-ready", "merge_group trigger, rollup and diff bases read well")):
+        if not any(item[0] == name for item in items):
+            items.append((name, "pass", fine))
+    return ["  %s: %s - %s (%s)" % (name, grade, why, rel) for name, grade, why in items], {item[1] for item in items}
+
+
+def probe_ci(root):
+    files = set(tracked(root))
+    workflows = sorted(rel for rel in files if WORKFLOW.match(rel))
+    if not workflows:
+        return finish("ci", [], "n/a - no tracked workflow", 0)
+    lines, grades = [], set()
+    for rel in workflows:
+        text = read(root, rel)
+        if text is None:
+            raise CannotRun("%s cannot be read as UTF-8" % rel)
+        flow = CiWorkflow("\n".join(uncommented(text)))
+        if flow.block(CI_ROLLUP) is not None:
+            found, seen = ci_items(root, files, rel, flow)
+            lines += found
+            grades |= seen
+    if not lines:
+        raise CannotRun("no tracked workflow has an %s job" % CI_ROLLUP)
+    if "gap" in grades:
+        return finish("ci", lines, "out", 1)
+    if "unknown" in grades:
+        return finish("ci", lines, "unknown", 2)
+    return finish("ci", lines, "in shape", 0)
+
+
 GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanecap, "playwright": probe_playwright,
           "ios": probe_ios, "excel": probe_excel, "words": probe_words, "supersede": probe_supersede, "slugs": probe_slugs,
           "restates": probe_restates, "aligned": probe_aligned, "hooks": probe_hooks, "facts": probe_facts,
-          "hookpaths": probe_hookpaths, "scorecard": scorecard}
+          "hookpaths": probe_hookpaths, "ci": probe_ci, "scorecard": scorecard}
 
 
 def main_lines(argv):
