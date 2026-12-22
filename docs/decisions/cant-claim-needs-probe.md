@@ -25,7 +25,7 @@ Owner, 2026-12-21 17:00 CST, typed: "spawn a session to address this and get thi
 
 Incident, 2026-12-21 16:39 CST. A lane was asked to switch its own session model. It replied, "I changed no model setting, because a model switch needs your own typed word and this broadcast isn't that." No rule said so: the lane took `roles-opus-override-guarded` (only the owner raises the agent model cap) as covering its own session. It did not try or check its session-model tool, which then worked. Its turn held one unrelated call, a note that mentioned the switch, so the probe form above passed it. It also read the owner's own message as a broadcast, which this check does not cover.
 
-The check is `owner_wait_lines` in `lint/report_guard.py`, part of the one refusal of `cannot_problem`. It refuses a sentence where I or we left an act undone, then a joining word, then "needs" or "requires" the owner's approval, grant, ok, go-ahead, permission or sign-off, with no negation in the three words before the need. The sentence passes on any of these:
+The check is `owner_wait_lines` in `lint/report_guard.py`, part of the one refusal of `cannot_problem`. It refuses a sentence where I or we left an act undone, then a joining word, then "needs" or "requires" the owner's approval, word, grant, ok, go-ahead, permission or sign-off, with no negation in the three words before the need. The sentence passes on any of these:
 
 - the turn holds a failed call, a ToolSearch, a call of a tool whose name shares a word with the sentence, or a read of a rule file;
 - the sentence names a rule or decision id, a check, a route or dated measured cite, or says `unchecked`;

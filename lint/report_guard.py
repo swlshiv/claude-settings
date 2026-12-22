@@ -5292,7 +5292,7 @@ MODEL_LINE_REASON = (
     "The owner's model hold is on (model %s) and this turn started agents: open your reply with one line that says so, in "
     "this form: `Model %s is on for %s; say \"no %s\" to end it.` Only the reply that is your report, which ends the "
     "hold, goes without it. (rule agent-model-cap, the owner's model name)")
-MODEL_LINE_WHY_MAX = 80  # characters of the owner's grants the reason offers as the line's <why>
+MODEL_LINE_WHY_MAX = 80  # characters of the owner's words the reason offers as the line's <why>
 
 
 def _turn_spawned(records, hook):
