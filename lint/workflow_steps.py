@@ -626,11 +626,10 @@ def is_plain_step(step):
     return bool(commands) and all(PLAIN_COMMAND.fullmatch(command) for command in commands)
 
 
-def queue_outputs(event):
-    """-> the scope outputs that are no flag, with the values .github/scripts/ci-scope.sh writes on a queue or push run."""
-    fixed = dict.fromkeys(("install_pr", "queued_ready", "draft_proven", "draft_unqueued", "records_only_skip", "records_only_short_run",
-                           "skip_comment_delta"), "false")
-    return dict(fixed, pr_full="true", mutation_report="true" if event == "push" else "false")
+# The scope outputs that are no flag and that the lint and heavy jobs' if: lines read, with the values .github/scripts/ci-scope.sh
+# writes on a queue or push run. An if: that reads any other such output is doubt.
+QUEUE_VALUES = {"pr_full": "true", "records_only_skip": "false", "records_only_short_run": "false", "draft_proven": "false",
+                "skip_comment_delta": "false"}
 
 
 def reads_only(expr, outputs):
@@ -649,7 +648,7 @@ def touched_step_flags(old, new, flags, event):
     off = {name for name, value in flags.items() if value == "false"}
 
     def mirrored(values):
-        return {**queue_outputs(event), **values, "checks_windows_rest_2": values.get("checks_windows_rest", "false"), "suites": "all"}
+        return {**QUEUE_VALUES, **values, "checks_windows_rest_2": values.get("checks_windows_rest", "false"), "suites": "all"}
 
     try:
         (top, jobs), (new_top, new_jobs) = workflow_parts(old), workflow_parts(new)
