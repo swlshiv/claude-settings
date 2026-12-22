@@ -1,0 +1,12 @@
+{
+ "id": "own-consultant-rulings-marked-as-consultant",
+ "at": "2026-12-21T20:36:00-06:00",
+ "title": "The consultant role still speaks with his authority, and its rulings are marked as the consultant's",
+ "ruling": "Owner, received 20:36 CST Dec 21 (relayed), to 'yes, for whoever holds the consultant role': 'approved but it's still not owner rulings its just consultant can rule more often for me and it counts with the smae autority, i just want the distinguishment so i can verify it in backlog checks'. So a consultant ruling is filed marked as the consultant's, never as his. (Card 1237.)",
+ "quote": "approved but it's still not owner rulings its just consultant can rule more often for me and it counts with the smae autority, i just want the distinguishment so i can verify it in backlog checks",
+ "source": "Grants-list session message to triage, about 20:37 CST Dec 21, quoting the owner's typed words in its chat (received 20:36 CST; relayed; triage did not read the chat).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "grants-list-rulings-dec21"
+}

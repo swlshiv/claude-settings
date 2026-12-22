@@ -42,7 +42,10 @@
    "label": "Turn them back on"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Should macOS tests stay off on pushes and pull requests?",
- "why": "The session's lean: the current setup costs less."
+ "why": "The session's lean: the current setup costs less.",
+ "closed": "2026-12-21T20:38:10-06:00",
+ "replied": "2026-12-21T20:38:10-06:00",
+ "reply": "Filed: leave it and fix the old wording. You answered in the grants-list chat."
 }

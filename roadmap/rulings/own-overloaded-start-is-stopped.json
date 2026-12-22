@@ -1,0 +1,12 @@
+{
+ "id": "own-overloaded-start-is-stopped",
+ "at": "2026-12-21T20:36:00-06:00",
+ "title": "A session start on an overloaded computer is stopped, not only warned",
+ "ruling": "Owner, received 20:36 CST Dec 21 (relayed), to 'stop it': 'approved, but i also think it truly does stop like we have load brake and usage brake do those snot stop?' The question in it is open. (Card 1242.)",
+ "quote": "approved, but i also think it truly does stop like we have load brake and usage brake do those snot stop?",
+ "source": "Grants-list session message to triage, about 20:37 CST Dec 21, quoting the owner's typed words in its chat (received 20:36 CST; relayed; triage did not read the chat).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "overloaded-start-stops"
+}

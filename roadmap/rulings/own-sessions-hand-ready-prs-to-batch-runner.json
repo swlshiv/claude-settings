@@ -1,0 +1,12 @@
+{
+ "id": "own-sessions-hand-ready-prs-to-batch-runner",
+ "at": "2026-12-21T20:36:00-06:00",
+ "title": "Sessions reach out to an active batch runner; it does not take ready PRs on its own",
+ "ruling": "Owner, received 20:36 CST Dec 21 (relayed), to the batch runner pick: 'sessions need to reach out to the batch runner if its active, it's not that the batch runner just steals them that are ready (unless if the owner says so for some reason)'. (Card 1241.)",
+ "quote": "sessions need to reach out to the batch runner if its active, it's not that the batch runner just steals them that are ready (unless if the owner says so for some reason)",
+ "source": "Grants-list session message to triage, about 20:37 CST Dec 21, quoting the owner's typed words in its chat (received 20:36 CST; relayed; triage did not read the chat).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "grants-list-rulings-dec21"
+}
