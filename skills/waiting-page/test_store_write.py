@@ -847,11 +847,15 @@ class UndoCapture(MailSide):
                 self.assertEqual(self.doc("answers/item-0003"), newer)
         self.assertEqual(self.doc("receipts/item-0003"), {"filed": WHEN}, "an undo that wrote nothing took the receipt")
         self.take_back("undo-newest", undo("item-0003", T2, older), "answers/item-0003")
-        # a reply used the older answer and deleted it: an Undo of a later one must not store the used answer again
+        # a reply used the older answer and deleted it: an Undo of a later one takes that one back and restores nothing
         self.reply("item-0003", older)
         self.assertIsNone(self.doc("answers/item-0003"), "setup: the reply left the answer")
         self.give("ans-again", newer, "item-0003")
-        self.take_nothing("undo-to-a-used-answer", undo("item-0003", T2, older))
+        receipt = self.doc("receipts/item-0003")
+        self.assertIsNotNone(receipt, "setup: the reply left no receipt")
+        self.take_back("undo-to-a-used-answer", undo("item-0003", T2, older), "answers/item-0003")
+        self.assertIsNone(self.doc("answers/item-0003"), "an Undo to a used answer left an answer stored")
+        self.assertEqual(self.doc("receipts/item-0003"), receipt, "an Undo to a used answer changed the receipt")
         # control: a `prior` newer than `lastAnswer` was never used, so it is restored
         self.give("ans-third", answer(3, T3, choice="c"), "item-0003")
         self.take_back("undo-to-an-unused-answer", undo("item-0003", T3, newer), "answers/item-0003")
