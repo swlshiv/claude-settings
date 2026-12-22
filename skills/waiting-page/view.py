@@ -20,8 +20,8 @@ Cost: one node start per build, one read of each doc file. No git, no network, n
 import json
 import os
 import shutil
-import subprocess  # TimeoutExpired only; the child starts through _nowindow
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
@@ -30,7 +30,6 @@ import page_check  # noqa: E402  the one home that runs node; it puts hooks/ on 
 
 PAGE_FILE = os.path.join(HERE, "page.html")
 VERSION = 1
-NODE_CAP = 60  # seconds for the one node run
 PAGE_NAMES = ("isRuling", "readAt", "isRead")  # the page's one-line consts the filter needs
 
 # Runs in node: argv[1] is page.html, stdin is {"items": {...}, "answers": {...}}. It evaluates the page's own const lines
@@ -82,17 +81,21 @@ def run_filter(docs):
     node = shutil.which("node")
     if node is None:
         raise ViewError(page_check.NODE_MISSING)
-    payload = json.dumps({"items": docs["items"], "answers": docs["answers"]})
     try:
-        run = _nowindow.run([node, "-e", NODE_SCRIPT, PAGE_FILE, json.dumps(PAGE_NAMES)], input=payload,
-                            capture_output=True, text=True, encoding="utf-8", timeout=NODE_CAP)
-    except subprocess.TimeoutExpired:
-        raise ViewError("node gave no answer in %d s" % NODE_CAP)
+        with tempfile.TemporaryFile() as payload, tempfile.TemporaryFile() as errors:
+            payload.write(json.dumps({"items": docs["items"], "answers": docs["answers"]}).encode("utf-8"))
+            payload.seek(0)
+            code, out, hung = _nowindow.run_until_hang([node, "-e", NODE_SCRIPT, PAGE_FILE, json.dumps(PAGE_NAMES)],
+                                                       stdin=payload, stderr=errors)
+            errors.seek(0)
+            said = errors.read().decode("utf-8", errors="replace").strip().splitlines()
     except OSError as err:
         raise ViewError(str(err.strerror or err))
-    if run.returncode != 0:
-        raise ViewError("the view filter failed: %s" % (run.stderr.strip().splitlines() or ["exit %d" % run.returncode])[-1])
-    found = json.loads(run.stdout)
+    if hung:
+        raise ViewError("node hung and was stopped")
+    if code != 0:
+        raise ViewError("the view filter failed: %s" % (said or ["exit %d" % code])[-1])
+    found = json.loads(out)
     return found["keep"], found["lastSend"]
 
 
