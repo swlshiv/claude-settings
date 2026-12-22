@@ -91,20 +91,20 @@ def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=N
     extra = dict(_TREE) if stdin is None else {"input": stdin, **_TREE}
     if env is not None:
         extra["env"] = env
-    args = ["git", "-C", where, *args]
-
-    def run(**bound):
-        return _nowindow.run(args, capture_output=True, encoding="utf-8", errors="replace", **bound, **extra)
+    def read(timeout, extra):  # one call for both reads, so a mutant of it reaches both
+        return _nowindow.run(
+            ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, **extra
+        )
 
     try:
         if hang and _nowindow is not subprocess:
             try:
                 if named and stdin is None:
-                    return _until_hang(args, hang, env)
-                return run(hang=hang)  # no time limit
+                    return _until_hang(["git", "-C", where, *args], hang, env)
+                return read(None, {**extra, "hang": hang})  # no time limit
             except getattr(_nowindow, "NoTempFile", ()):  # raised before git starts, so git runs once
                 timeout = pipe_timeout
-        return run(timeout=timeout)
+        return read(timeout, extra)
     except Exception as error:
         if isinstance(error, getattr(_nowindow, "ChildHung", ())):
             error = Hung(str(error))
