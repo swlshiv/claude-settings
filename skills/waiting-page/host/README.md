@@ -16,7 +16,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 
 ## Send rules
 
-- The `kind` field is `answer` (the default), `ask` or `read`. Any other value gets 400 before any call to GitHub. The message's
+- The `kind` field is `answer` (the default), `ask`, `read` or `undo`. Any other value gets 400 before any call to GitHub. The message's
   `re` is the request's `re`. Asks are one of the writes that go to the mailbox (decision
   `page-moves-off-claude-artifacts`, "Store"); slice 2 is granted by ruling `own-1097-a` (17:22 CST Dec 11, 2026).
 - A comment and a park are sent as kind `answer` (ruling `own-1143-a-answers-comments-slice-two`). The Worker does not
@@ -28,6 +28,14 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
   `{coll, id, dismissed, at}`: `coll` is `items` or `asks`, `id` is one file name (the id rule below), `dismissed` is an
   ISO time with a zone, or `null` to mark unread, and `at` is such a time. Anything else gets 400 before any call to
   GitHub.
+- An undo mail is kind `undo`. Its `body` is the JSON text of `{coll, id, of, prior, at, act?}`, and decision
+  `page-moves-off-claude-artifacts`, "Capture", says what each field holds. The Worker gets 400, before any call to
+  GitHub, for a body that `store_write.py` `undo_body` would refuse, an `id` that its `DOC_ID` does not match, or an
+  `at`, `of` or `prior` time that is not an ISO time with a zone (`of` is not read for `unwithdraw`). Capture can still
+  refuse a body the Worker took: it also runs the private-data scan, and checks the address and the lease. Cite:
+  core.mjs `isUndo`; core.test.mjs "an undo mail with <what> gets 400 and makes no upstream call".
+- Kind `undo` and `POST /undo` differ. `POST /undo` deletes a mail that is still open. An undo mail changes the store
+  when it is captured (`store_write.py` `undo_writes`).
 - The id is one file name: `[A-Za-z0-9._-]` only, no `/`, and not `.` or `..`. Anything else gets 400.
 - The `body` field is at most 64 KB (65536 bytes of UTF-8). A larger one gets 413 before any call to GitHub.
 - The id is the retry key. When GitHub answers 422 (the file exists), the Worker reads the file back from the `mail`
