@@ -135,13 +135,14 @@ Text: `ANSWERED_REASON`, rule `answered-needs-source` (a claim of "answered" nee
 
 ### Test-churn guard (any reply)
 
-Text: `TEST_CHURN_REASON`, rule `outcomes-tests-are-statements` with `outcomes-judge-by-outcome` (a red test is re-pointed, never a reason to keep a worse outcome for the person served).
+Text: `TEST_CHURN_REASON` (read lint/report_guard.py:1398), rule `outcomes-tests-are-statements` with `outcomes-judge-by-outcome` (a red test is re-pointed, never a reason to keep a worse outcome for the person served).
 
 - On each listed line, change the outcome and re-point the tests, red then green. Or give the real reason to keep it: an owner ruling, with its time.
-- One sentence trips it when it holds a keep act (kept, left, unchanged, "did not change"), a causal word (because, to avoid) and test churn ("test churn", "turn tests red", "break the tests"). A pick line whose `Gain:` says no test churn trips it alone.
-- A negated rule ("never a reason"), inline code spans, fenced code, links and the guard's own printed name are skipped.
-- Read: the session's reply and pick at Stop. Not read: spawn briefs (`hooks/guard_brief.py`) and a builder's own report (SubagentStop); the reviewer line in `agents/reviewer.md` covers the builder report.
-- Cost: one regex pass over the reply the Stop hook already holds; no file, process, log, timer or model call. It fails open.
+- One sentence trips it when, in this order, it holds a keep act (kept, left, unchanged, "did not change"), a causal word (because, so, to avoid, to keep) and test churn ("test churn", "turn tests red", "tests would fail", "so the suite stays green"). A pick line whose `Gain:` says no test churn, or says tests stay green, trips it alone (test lint/test_report_guard.py::TestChurnGuardTests.test_test_churn_red_incident_wording_blocks) (read lint/report_guard.py:1404).
+- Skipped: a negated rule ("never a reason"), inline code spans, fenced code, links, the guard's own printed name, and a sentence that holds re-point, ruling, mutant, red run, "red then green", "as intended", test-author, flag or refuse. The exemption reads the sentence, never the whole line (test lint/test_report_guard.py::TestChurnGuardTests.test_test_churn_green_honest_text_passes) (read lint/report_guard.py:1390).
+- Not read, by design: a keep act, a cause and churn spread over different sentences, since reading across sentences would refuse honest text (lane spawner's ruling, 2026-12-21; the owner has not ruled on it). "Kept the PR small so the suite stays green." is refused, because no pattern tells it from the incident's own wording (test lint/test_report_guard.py::TestChurnGuardTests.test_test_churn_red_near_wordings_block).
+- Read: the session's reply and pick at Stop (read lint/report_guard.py:5726). Not read: spawn briefs (read hooks/guard_brief.py, which never calls the check) and a builder's own report (report_guard runs at Stop only, read settings.json:143, not at SubagentStop); the reviewer line in `agents/reviewer.md` covers the builder report.
+- Cost: one regex pass over the reply the Stop hook already holds; no file, process, log, timer or model call. It fails open (read lint/report_guard.py:5725).
 
 ### Notification-markup guard (any reply)
 
