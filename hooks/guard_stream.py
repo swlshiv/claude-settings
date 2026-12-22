@@ -20,6 +20,7 @@ from guard_core import (
 from guard_env import _substitutions
 from guard_paths import WORKFLOW_PYTEST_VALUE_FLAGS
 from merge_options import MERGE_OPTIONS
+from shared_names import MAKE_VALUE_FLAGS
 
 
 # ------------------------------------------------------------------ a stream that never ends
@@ -1834,7 +1835,6 @@ FG_BUILD_TEST_SCRIPT_NAME = re.compile(FG_BUILD_TEST_SCRIPT)
 FG_SCRIPT_NAME = re.compile(FG_BUILD_TEST_SCRIPT + "|lint|check|install|verify|ci$")
 # A make target that lints or installs, and no build or test: `make lint` is not required. `make check` often runs tests, so it is.
 FG_MAKE_LINT_TARGET = re.compile(r"lint|format|fmt|install")
-FG_MAKE_VALUE_FLAGS = ("-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--makefile")
 FG_INTERPRETERS = frozenset(("node", "bash", "sh", "zsh", "ruby", "deno", "pwsh", "powershell"))
 FG_TEST_FILE = re.compile(r"(?:^tests?\.\w+$|^test[_-]|[_-]tests?\.\w+$|\.(?:test|spec)\.\w+$|^run[_-]?tests?\.\w+$)")
 FG_TEST_DIR = re.compile(r"(?:^|/)tests?/")  # a script kept in a test folder, such as tests/run.sh
@@ -2038,7 +2038,7 @@ def _fg_make_lints_only(args) -> bool:
             break
         if skip:
             skip = False
-        elif arg in FG_MAKE_VALUE_FLAGS:
+        elif arg in MAKE_VALUE_FLAGS:
             skip = True
         elif not arg.startswith("-") and "=" not in arg and not arg.isdigit():
             targets.append(arg)

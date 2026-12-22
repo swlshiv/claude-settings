@@ -32,6 +32,18 @@ def command(shell, script):
     return [shell or "pwsh", "-command", ". '%s.ps1'" % script]
 
 
+def pump(src, log):
+    """Copy the child's pipe to our stdout as bytes arrive; the log's size is what the hang check reads as output."""
+    while True:
+        b = os.read(src, 65536)
+        if not b:
+            return
+        log.write(b)
+        view = memoryview(b)
+        while view:
+            view = view[os.write(1, view):]
+
+
 def main(args):
     verdict = _nowindow.load_verdict()
     script = args[-1]
@@ -48,7 +60,7 @@ def main(args):
         proc = _nowindow.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if hang:
             _nowindow.put_in_job(proc)
-        copier = threading.Thread(target=_nowindow.pump, args=(proc.stdout.fileno(), log), daemon=True)
+        copier = threading.Thread(target=pump, args=(proc.stdout.fileno(), log), daemon=True)
         copier.start()
         try:
             with _nowindow.forward_signals(proc):

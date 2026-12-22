@@ -43,8 +43,8 @@ free space fell kills CMD's tree at once (no TERM, no grace), prints one `DISK .
 wrapper that can stop; a recovery act (merge, git, `ci-job --lint` or `--plan`, the janitor sweep) is never stopped.
 Hang: a queued run's CMD (a taken or unread grant, never a skip or a nested run) runs under the hang stop (HangWatch): no new stdout and
 no CPU in its tree for hooks/_nowindow.py hang_seconds_default seconds ends the tree, prints one `HANG ` line on stdout, exits 124 and
-gives the slot back. VERDICT_HANG_SECONDS=0 turns it off. With the stop on, CMD's stdout is a pipe that the run copies on as bytes
-arrive; its stderr is the run's own.
+gives the slot back. VERDICT_HANG_SECONDS=0 turns it off. With the stop on, CMD's stdout is a temp file whose new bytes the run
+copies on at each step of its wait (at most 0.5 s late); its stderr is the run's own.
 Unread: when the store cannot be read, the run takes no slot, prints one stderr line, runs CMD and logs kind=unread, at the first failed
 read (decision lease, unknown reads; compile kind only). A store that cannot be made on first use reads so for that run, and so does a push the store refused
 while a young `.lock` (younger than PUSH_TIMEOUT_S) sits on the cell's ref in a local bare repo. A refused push with no such lock still refuses. A lost take (another run took the cell first) never refuses: the run tries the next free or dead
@@ -89,7 +89,7 @@ The CPU log adds no process start: two getrusage calls on a Mac, a Job Object cr
 one log line about 37 bytes longer, and `prog=`, at most 120 bytes; no process start, no file. A stop (INT, TERM, HUP to the run) reads the process list once with `ps -A` on POSIX, to TERM CMD's whole tree, and once more
 for the KILL after the grace; a run that is not stopped starts no such process. On Windows the wait also reads the process list (one ctypes snapshot) every 0.25 s.
 The hang stop starts no process while output grows; a silent window reads the process table (`ps` on a Mac) about four times. It writes one
-temp file, a copy of CMD's stdout, removed unless the stop ended the run.
+temp file, which holds CMD's stdout, removed unless the stop ended the run.
 Files written: the log line (on Windows too, under a byte lock); per take and per give back one loose commit object and the cell's ref (through its
 `.lock`); whatever `git gc --auto` writes when git's thresholds say so. The read's fetch writes no FETCH_HEAD. No daemon and no timer.
 """
@@ -105,7 +105,6 @@ import statistics
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from collections import namedtuple
 
@@ -1068,17 +1067,16 @@ class _WinTimes:
 
 class HangWatch:
     """A queued CMD's hang stop (decision hang-stop): no new stdout and no CPU in its tree for `hang` seconds ends the tree, as
-    hooks/_nowindow.py run_until_hang judges it. The check and the stop are bin/verdict's. CMD's stdout is a pipe that a thread copies
-    on to this run's stdout and into a temp log, whose size is what the check reads as output. Its stderr stays ours and counts for
-    nothing: a `verdict` inside prints its beat there, which would hide a hung step. `open` -> None when there is no stop."""
+    hooks/_nowindow.py run_until_hang judges it, and as there CMD's stdout is a temp file, so nothing waits on a pipe that a
+    background process holds. The check and the stop are bin/verdict's. The run's wait loop copies the file's new bytes to this
+    run's stdout. CMD's stderr stays ours and counts for nothing: a `verdict` inside prints its beat there, which would hide a
+    hung step. `open` -> None when there is no stop."""
 
-    DRAIN_S = 5  # a background process may hold the pipe open after CMD ends: do not wait for its end
-
-    def __init__(self, verdict, hang, log, path):
-        self.verdict, self.hang, self.log, self.path = verdict, hang, log, path
+    def __init__(self, verdict, hang, out, back, path):
+        self.verdict, self.hang, self.out, self.back, self.path = verdict, hang, out, back, path
         self.step = min(120, max(1.0, hang / 4))
         self.state = {"seen": 0, "quiet": None, "base": None}
-        self.copier, self.tree, self.due = None, None, None
+        self.tree, self.due, self.reader_gone = None, None, False
 
     @classmethod
     def open(cls, hang):
@@ -1088,25 +1086,36 @@ class HangWatch:
             verdict = _nowindow.load_verdict()
             fd, path = tempfile.mkstemp(prefix="compile-queue-", suffix=".log")
             os.close(fd)
-            log = open(path, "ab", buffering=0)
+            out, back = open(path, "ab", buffering=0), open(path, "rb", buffering=0)
         except Exception as err:  # no stop is better than no run
             say("the hang stop is off for this run (%s)" % err)
             return None
         _nowindow.warm_job_api()
-        return cls(verdict, hang, log, path)
+        return cls(verdict, hang, out, back, path)
 
     def started(self, proc):
         _nowindow.put_in_job(proc)
-        self.copier = threading.Thread(target=self.copy, args=(proc.stdout,), daemon=True)
-        self.copier.start()
         self.due = time.monotonic() + self.step
 
-    def copy(self, pipe):
+    def copy(self, proc):
+        """Writes CMD's new output to our stdout. When our reader is gone, CMD's tree gets SIGPIPE, as it would have from the pipe."""
+        if self.reader_gone:
+            return
+        if os.fstat(self.back.fileno()).st_size < self.back.tell():  # CMD truncated its own stdout
+            self.back.seek(0)
         try:
-            _nowindow.pump(pipe.fileno(), self.log)
-        except (OSError, ValueError):
-            with contextlib.suppress(OSError):
-                pipe.close()  # our reader is gone: CMD gets the broken pipe, as it would with no copy between
+            while True:
+                data = self.back.read(65536)
+                if not data:
+                    return
+                view = memoryview(data)
+                while view:
+                    view = view[os.write(1, view):]
+        except OSError:
+            self.reader_gone = True
+            if proc.poll() is None:
+                with contextlib.suppress(OSError):
+                    _signal_child(proc, getattr(signal, "SIGPIPE", signal.SIGTERM))
 
     def stopped(self, proc):
         """One look when due. True when this look ended CMD's tree."""
@@ -1114,17 +1123,18 @@ class HangWatch:
         if now < self.due:
             return False
         self.due = now + self.step
-        tree = self.verdict.hang_check(proc, self.log, self.state, self.hang, now)
-        if tree is None or not self.verdict.hang_stop(proc, self.log, 0, tree, full=True):
+        tree = self.verdict.hang_check(proc, self.out, self.state, self.hang, now)
+        if tree is None or not self.verdict.hang_stop(proc, self.out, 0, tree, full=True):
             return False
         self.tree = tree
         return True
 
-    def close(self):
-        """Waits for the copy to end. The log is kept only after a stop, as the HANG line names it."""
-        if self.copier:
-            self.copier.join(self.DRAIN_S)
-        self.log.close()
+    def close(self, proc=None):
+        """Copies what is left. The log is kept only after a stop, as the HANG line names it."""
+        if proc is not None:
+            self.copy(proc)
+        self.out.close()
+        self.back.close()
         if self.tree is None:
             with contextlib.suppress(OSError):
                 os.remove(self.path)
@@ -1145,14 +1155,14 @@ def run_cmd(cmd, slot, cost=None, watch=None, hang=0):
     if slot:
         env["COMPILE_SLOT_HELD"] = slot
     quiet = HangWatch.open(hang)
-    pipes = {"stdout": subprocess.PIPE} if quiet else {}
+    out = {"stdout": quiet.out} if quiet else {}
     meter = CpuMeter()
     meter.open()
     started = time.monotonic()
     _child["starting"] = True  # a stop from here until the child is held is recorded, not raised: a raise would leave a started child unwaited
     try:
         # nowindow: CMD is the caller's build or test run and needs the caller's terminal; the wrapper's no-window flag and empty stdin would break it
-        proc = subprocess.Popen(cmd, env=env, **pipes)
+        proc = subprocess.Popen(cmd, env=env, **out)
     except OSError as err:
         _child["starting"] = False
         if quiet:
@@ -1180,6 +1190,8 @@ def run_cmd(cmd, slot, cost=None, watch=None, hang=0):
             break
         except subprocess.TimeoutExpired:
             meter.look()
+            if quiet:
+                quiet.copy(proc)
             if next_read is not None and time.monotonic() >= next_read:
                 next_read = time.monotonic() + watch.tick_s
                 if _child["kill_at"] is None:  # no stop is under way
@@ -1201,7 +1213,7 @@ def run_cmd(cmd, slot, cost=None, watch=None, hang=0):
         cost.update(measured)
     _child["proc"] = None
     if quiet:
-        quiet.close()
+        quiet.close(proc)
     if _child["got"]:
         return 128 + _child["got"]
     if disk:

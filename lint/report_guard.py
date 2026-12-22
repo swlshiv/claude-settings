@@ -306,6 +306,7 @@ def _hooks_on_path():
 
 
 _hooks_on_path()
+from shared_names import MAKE_VALUE_FLAGS  # noqa: E402
 from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
 from shared_names import QUIET_REPORT_MARK  # noqa: E402  the one home of the quiet-report mark, shared with hooks/start_check.py
@@ -3773,8 +3774,8 @@ CANNOT_TEST_SCRIPT_RE = re.compile(r"^test[-_]|[-_.]test\b")
 CANNOT_INTERPRETER_RE = re.compile(r"^(?:bash|sh|zsh|node|python[\d.]*)$")  # a script runs as the word after these
 # The runners that name a script or target as an argument, with the flags that take a value, which are skipped.
 CANNOT_RUNNERS = {
-    "make": {"-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--include-dir", "--old-file", "--what-if"},
-    "gmake": {"-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--include-dir", "--old-file", "--what-if"},
+    "make": MAKE_VALUE_FLAGS,
+    "gmake": MAKE_VALUE_FLAGS,
     "npm": {"--prefix", "-w", "--workspace"}, "yarn": {"--cwd"}, "pnpm": {"-C", "--dir", "--filter", "-F"}}
 # The input fields that name a GitHub MCP call's target, read in this order.
 CANNOT_TARGET_FIELDS = ("pullNumber", "pull_number", "branch", "head")
