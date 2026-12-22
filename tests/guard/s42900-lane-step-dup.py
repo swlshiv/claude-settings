@@ -123,11 +123,11 @@ STEPDUP_LINES = {
                           + stepdup_failed_create("c1", STEP_CREATE_TAGS,
                                                   body=json.dumps({"ccr": {"id": "session_NEST03", "title": "x"}}), is_error=True),
     # A brief's lease arm: a whole read with no carrier, or with one, then the record of a target that carries no step.
-    "stepdup-send-empty": stepdup_list("l1", stepdup_fill(40))
+    "stepdup-brief-empty": stepdup_list("l1", stepdup_fill(40))
                           + role_target_call("t2", STEPDUP_NEW_TAGS, target=STEPDUP_NEW, wrapped=True),
-    "stepdup-send-holder-empty": stepdup_list("l1", stepdup_fill(40))
+    "stepdup-brief-holder-empty": stepdup_list("l1", stepdup_fill(40))
                                  + role_target_call("t2", STEPDUP_NEW_TAGS, target="session_1STEPDUPHOLD01", wrapped=True),
-    "stepdup-send-holder-carrier": stepdup_list("l1", stepdup_fill(39) + [STEPDUP_CARRIER_ROW])
+    "stepdup-brief-holder-carrier": stepdup_list("l1", stepdup_fill(39) + [STEPDUP_CARRIER_ROW])
                                    + role_target_call("t2", STEPDUP_NEW_TAGS, target="session_1STEPDUPHOLD01", wrapped=True),
     "stepdup-error-flat-id": stepdup_list("l1", stepdup_fill(40))
                              + stepdup_failed_create("c1", STEP_CREATE_TAGS, body='{"id":"session_ERR01"}', is_error=True),
@@ -351,16 +351,16 @@ def stepdup_lease_send(name, expected, transcript, target, cwd, carries=(), lack
 
 
 stepdup_lease_send("a brief to a lane with no step tag is refused while another session holds the step's lease, though the whole read holds no carrier",
-                   "deny", "stepdup-send-empty", STEPDUP_NEW, STEPDUP_HELD, carries=STEPDUP_LEASE_REMEDY, lacks=("lease lift",))
+                   "deny", "stepdup-brief-empty", STEPDUP_NEW, STEPDUP_HELD, carries=STEPDUP_LEASE_REMEDY, lacks=("lease lift",))
 # Refused: the target is no lane (cs-build:triage), and the step is still another session's.
 stepdup_lease_send("a lane brief to a cs-build:triage target is refused while another session holds the step's lease",
                    "deny", "step-triage-listed", ROLE_OTHER, STEPDUP_HELD, carries=STEPDUP_LEASE_REMEDY, lacks=("lease lift",))
 # Allowed: the target is the holder, so the brief starts no second lane, though its tags name no step.
 stepdup_lease_send("a brief to the step lease's own holder, whose tags name no step, is allowed",
-                   "allow", "stepdup-send-holder-empty", STEPDUP_HOLDER, STEPDUP_HELD)
+                   "allow", "stepdup-brief-holder-empty", STEPDUP_HOLDER, STEPDUP_HELD)
 # Refused: holding the lease lifts no tag refusal. Another live session carries the step.
 stepdup_lease_send("a brief to the step lease's holder is still refused while another live session carries the step",
-                   "deny", "stepdup-send-holder-carrier", STEPDUP_HOLDER, STEPDUP_HELD, carries=STEPDUP_CARRIER)
+                   "deny", "stepdup-brief-holder-carrier", STEPDUP_HOLDER, STEPDUP_HELD, carries=STEPDUP_CARRIER)
 # Allowed, the green control: no lease ref on the step, so the tags decide.
 stepdup_lease_send("a brief to a lane with no step tag is allowed when no lease is taken on the step and the whole read holds no carrier",
-                   "allow", "stepdup-send-empty", STEPDUP_NEW, STEPDUP_FREE)
+                   "allow", "stepdup-brief-empty", STEPDUP_NEW, STEPDUP_FREE)
