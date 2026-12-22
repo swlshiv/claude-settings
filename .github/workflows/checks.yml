@@ -536,6 +536,13 @@ jobs:
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_agent_models.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_agent_models.py
 
+      # Pull requests only: the range is base..HEAD, and the checkout is full-depth. It reads the lines the range adds, so no scope flag narrows it.
+      - name: Model row restated check
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 lint/check_agent_models.py --base "origin/$BASE_REF"
+
       - name: Agent push form fixture suite
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_agent_push_form.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_agent_push_form.py
