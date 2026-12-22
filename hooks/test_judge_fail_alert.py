@@ -377,7 +377,8 @@ def check_context(test, row, obj, message):
     failures = message[message.index(ALERT_HEAD):].split(". A judge timeout or error")[0]
     test.assertTrue(context.startswith(failures), "%s: additionalContext must lead with %r; it is %r"
                     % (row.name, failures, context[:300]))
-    test.assertIn(TELL_OWNER, context, "%s: additionalContext does not ask Claude to tell the owner" % row.name)
+    # One line: hooks/test_feedback_inbox.py ran_central drops the first line of additionalContext.
+    test.assertIn(TELL_OWNER, context.split("\n")[0], "%s: the first line does not ask Claude to tell the owner" % row.name)
 
 
 def check_control(test, row, stdout, stderr, calls):
@@ -810,13 +811,16 @@ class ContextTests(unittest.TestCase):
 
     def test_cause_over_the_cap_is_dropped_and_the_held_text_stays(self):
         cap = limits.field_cap("additionalContext")
-        held = "h" * (cap - 1000)
-        out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": held}}
-        context = (self.merged(out, cause="c" * (cap + 5)).get("hookSpecificOutput") or {}).get("additionalContext") or ""
-        self.assertTrue(context.startswith("Judge call failed: prose judge error"), "no judge line first: %r" % context[:80])
-        self.assertIn(TELL_OWNER, context, "the ask to tell the owner is lost over the cap")
-        self.assertIn(held, context, "the held text is lost over the cap")
-        self.assertLessEqual(len(context), cap, "additionalContext passes its cap")
+        # Held text that leaves room for the judge line, then held text that already fills the field to its cap.
+        for room, fits in ((1000, True), (50, False)):
+            held = "h" * (cap - room)
+            out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": held}}
+            context = (self.merged(out, cause="c" * (cap + 5)).get("hookSpecificOutput") or {}).get("additionalContext") or ""
+            self.assertTrue(context.startswith("Judge call failed: prose judge error"), "no judge line first: %r" % context[:80])
+            self.assertIn(TELL_OWNER, context.split("\n")[0], "the ask to tell the owner is lost over the cap")
+            self.assertIn(held, context, "the held text is lost over the cap")
+            if fits:  # held text and line that pass the cap with no cause go out uncut (hook_text.fit)
+                self.assertLessEqual(len(context), cap, "additionalContext passes its cap")
 
     def test_a_model_call_records_its_event_and_the_object_s_own_event_wins(self):
         for label, event in LABEL_EVENTS:

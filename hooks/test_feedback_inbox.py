@@ -561,7 +561,7 @@ def ran_central(p):
     if line.startswith("{"):
         try:
             line = json.loads(line)["hookSpecificOutput"]["additionalContext"].strip()
-            if line.startswith("Judge call failed"):  # decision_watch.JUDGE_ALERT_HEAD; hooks/test_judge_fail_alert.py pins the line
+            if line.startswith("Judge call failed"):  # decision_watch.JUDGE_ALERT_HEAD; hooks/test_judge_fail_alert.py pins it as one line
                 line = line.partition("\n")[2].strip()
         except (ValueError, KeyError, TypeError, AttributeError):
             return False
