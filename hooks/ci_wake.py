@@ -101,6 +101,11 @@ verdict's own reads (merge/merge_main_run.py `main_run_verdict`), made once, and
 (at most one per pause up to the deadline: 8 at 30 s, then gaps growing to 120 s, about 35 reads in 3300 s). The read of the merge config is one `git fetch` of main and one file read per
 watch, not per verdict read. It reads no job log itself. The process is the one a ready watch is.
 
+Title line. In a desktop session, a `gh pr create` that printed a PR URL also gets the `rev` title line
+(hooks/title_status.py; decision session-title-status) and exit 2, draft or not. It prints after the watch lines, so with a
+draft watch it arrives when that watch ends. It starts no process. A command that matches two `if` rows (a push and a
+create) may print it from each process.
+
 Seams: CI_WAKE_DEADLINE, the watch budget in seconds (default DEFAULT_DEADLINE, under the hook
 timeout in settings.json). CI_WAKE_LOCK_DIR, the folder of the per-PR lock files.
 The cancelled-twin rule is merge.py's `Host.judge_runs`, loaded through guard_merge.merge_module.
@@ -1173,7 +1178,7 @@ def opened_line(command, powershell, reply):
             return None
         if not any(stall_watch.PR_FULL_URL.fullmatch(line.strip()) for line in streams(reply)[0].splitlines()):
             return None
-        return title_status.reminder("rev")
+        return title_status.reminder("rev", when="if this pull request is still in review and no higher code applies, ")
     except Exception:  # advisory: the watch of the same call still runs
         return None
 
@@ -1255,7 +1260,7 @@ def main():
             t.join()
     finally:
         READ_DEADLINE[0] = None
-    return emit(opened + [x for x in lines if x])
+    return emit([x for x in lines if x] + opened)
 
 
 if __name__ == "__main__":
