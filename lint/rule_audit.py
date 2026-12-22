@@ -777,7 +777,7 @@ def guard_rule_names(text: str, path: str = "<source>"):
     """The rule ids Python source writes to guard.log, read with `ast` so a comment or a string
     that shows a call names nothing. Three shapes write an id: a string literal in refuse() or
     record() (third argument) or ask_command() (first), by position or as `rule=`; the table in
-    diff_rule(); and the `code, why = {...}` role-scope table. A call that passes a variable names
+    diff_rule(); and the first string of each (id, reason) row of the `code, why = {...}` role-scope table. A call that passes a variable names
     no id. An f-string id cannot be listed, so it raises ValueError naming `path:line`: a rule
     that can fire but is not listed would hide from a never-fired cull."""
     ids = set()
@@ -802,7 +802,8 @@ def guard_rule_names(text: str, path: str = "<source>"):
                     ids |= _string_constants(stmt)
         elif (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Tuple)
               and [getattr(e, "id", "") for e in node.targets[0].elts] == ["code", "why"]):
-            ids |= _string_constants(node.value)
+            ids |= {row.elts[0].value for row in ast.walk(node.value) if isinstance(row, ast.Tuple) and row.elts
+                    and isinstance(row.elts[0], ast.Constant) and isinstance(row.elts[0].value, str)}  # a row is (id, reason)
     return ids
 
 
