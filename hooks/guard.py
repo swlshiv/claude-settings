@@ -248,7 +248,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        another live session, not the brief's target, carries that step and shares a cs-repo tag with the
                        subject (the target's record, or the create's own tags), read from this transcript's
                        list_sessions reads. A session whose newest row is archived is not live. The reason names the
-                       carrier. A brief to a target that carries the step passes. With no carrier found, no whole
+                       carrier. A brief to a target that carries the step needs no list read. A call is refused too while
+                       the step's lease on origin is live: a create whoever holds it, a brief when its target is not
+                       the holder (a record with no send id refuses no brief). With no carrier found, no whole
                        list_sessions read (a chain from no cursor, each next read's after_id the page before's last
                        row id, the last has_more false, none filtered), a target with no current record, and a
                        subject with no cs-repo tag are refusals. Steps and tags match without case. The same call is also
