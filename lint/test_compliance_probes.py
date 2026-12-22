@@ -1843,6 +1843,48 @@ class ChildCi(unittest.TestCase):
         text = self.reader(self.detect(self.green()), "needs.s.outputs.full == 'true'", needed=False)
         self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
 
+    def detect_grades(self, step):
+        """(draft-skip grades, output) when the needed job `s` has `step` as the step `d` whose output `full` is read."""
+        text = self.swap(self.detect(self.green()), "run: %s\n" % self.CHEAP_DETECT, step + "\n")
+        _, out = self.repo(self.reader(text, "needs.s.outputs.full == 'true'", needed=False)).run("ci")
+        lines = [line for line in out.splitlines() if line.startswith("  draft-skip: ")]
+        self.assertTrue(lines, "no `draft-skip` item line: %r" % out)
+        return {line.split(": ", 1)[1].split(" - ")[0] for line in lines}, out
+
+    def test_a_detect_step_with_an_unknown_command_is_not_excused(self):
+        for case, step in (
+                ("yarn jest", "run: yarn jest"),
+                ("bundle exec rspec", "run: bundle exec rspec"),
+                ("vite build", "run: vite build"),
+                ("maven wrapper", "run: ./mvnw verify"),
+                ("indented block scalar", "run: |2\n          npm test"),
+                ("a light command, then an unknown one", "run: git diff --name-only && yarn jest"),
+                ("inside a substitution", 'run: echo "full=$(yarn jest)" >> "$GITHUB_OUTPUT"'),
+                ("inside shell control words", "run: if true; then vite build; fi"),
+                ("a script outside .github/scripts", "run: bash scripts/scope.sh"),
+                ("an action outside the bookkeeping list", "uses: example/detect@v1")):
+            with self.subTest(case=case):
+                grades, out = self.detect_grades(step)
+                self.assertTrue(grades and grades <= {"gap", "unknown"}, "the step was excused: %r" % out)
+
+    def test_a_detect_step_of_only_light_commands_is_excused(self):
+        block = ("run: |\n"
+                 "          if [ -n \"$BASE\" ] && test -f x; then\n"
+                 "            git diff --name-only | grep -v md | sed 's/a/b/' | awk '{print}' | cut -c1 | cat\n"
+                 "          else\n"
+                 "            printf '%s' \"$(jq -r .a x.json)\"\n"
+                 "          fi\n"
+                 "          echo \"full=true\" >> \"$GITHUB_OUTPUT\"")
+        for case, step in (
+                ("git diff", 'run: git diff --name-only HEAD^ >> "$GITHUB_OUTPUT"'),
+                ("a bash script under .github/scripts", "run: bash .github/scripts/ci-scope.sh"),
+                ("a python script under .github/scripts", "run: python3 .github/scripts/ci_scope.py"),
+                ("light commands and control words", block),
+                ("a bookkeeping action", "uses: actions/checkout@v4")):
+            with self.subTest(case=case):
+                grades, out = self.detect_grades(step)
+                self.assertEqual(grades, {"pass"}, out)
+
     def test_a_heavy_step_that_sets_an_output_is_not_a_detect_step(self):
         text = self.reader(self.detect(self.green(), run=self.HEAVY), "needs.s.outputs.full == 'true'", needed=False)
         code, out = self.repo(text).run("ci")
