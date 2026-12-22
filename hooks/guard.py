@@ -2135,7 +2135,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
 
 
 # judge() reads the first two tool names; DATA_TOOL is re-exported, and the page rules that read it live in hooks/guard_pages.py.
-from shared_names import CLAUDE_ARTIFACTS_DB, COMMENTS_TOOL, DATA_TOOL  # noqa: E402  the one home of the tool name, shared with hooks/call_judge.py
+from shared_names import CLAUDE_ARTIFACTS_DB, COMMENTS_TOOL, DATA_TOOL  # noqa: E402, F401  the one home of the tool name, shared with hooks/call_judge.py
 
 
 # ------------------------------------------------------------------ SendMessage to a cloud session
