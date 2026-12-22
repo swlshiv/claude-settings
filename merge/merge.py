@@ -7248,7 +7248,7 @@ def write_merge_role(role, step=None):
     if not sid:
         raise Stop("--role needs CLAUDE_CODE_REMOTE_SESSION_ID, and it is not set. " + ROLE_CITE)
     if role != LANE_ROLE or not step:  # a bare lane and any other role get the same hint-free refusal
-        raise Stop("this session may not record a merge role. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request. Once the review passes, message the active batch runner. " + ROLE_CITE)  # names no valid tier: a lane must not learn which to claim
+        raise Stop("this session may not record a merge role. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request. Once the review passes, message the active batch runner. " + ROLE_CITE)  # names no valid session role: a lane must not learn which to claim
     path = role_path()
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")  # replace, so a reader never sees half a file
     try:
