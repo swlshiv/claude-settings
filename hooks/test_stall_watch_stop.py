@@ -7268,7 +7268,9 @@ def CI251_parked_ready_wait_merged_by_hand_prints_the_cancel_line_for_its_checki
     A check-in that the open wait also holds (set in the turn of the draft create, before its result, so both waits hold
     it) is the open wait's: its CI run still needs it. The parked wait's cancel line never names it, whether its text is
     generic or names both PRs. Scope per text: the Stop asks for CI_PR while it reads open and for CI_CREATED_PR once it
-    reads merged, so both waits hold a check-in. Control: the parked wait's own check-in is still listed beside it"""
+    reads merged, so both waits hold a check-in. Control: the parked wait's own check-in is still listed beside it.
+    A third draft PR (CI_EARLIER_PR) that replaces the CI_CREATED_PR wait changes nothing: the replaced draft wait still
+    holds the shared check-in. Scope: the third wait has no check-in, so the Stop asks for it"""
     problems = []
     for label, records, open_pr in parked_routes(UNFIRED_AHEAD):
         scope = ci_in_process(records)
@@ -7306,6 +7308,27 @@ def CI251_parked_ready_wait_merged_by_hand_prints_the_cancel_line_for_its_checki
             if own:
                 problems += ["%s, control: " % label + p
                              for p in cancel_text_problems(msg, CI_PR, ids=[RET_A], tool="CronCreate", says=["delete"])]
+    third = opened("gh", number=CI_EARLIER_PR, head="feat-third", check_in=False)
+    for text_label, text in texts:
+        label = f"{text_label}, the open wait replaced by a third draft"
+        shared_call, shared_result = cron_set(RET_SHARED, text=text)[0]
+        records = desktop([prompt("merge when green"), ready()] + cron_set(RET_A)[0]
+                          + [prompt("open the next one"), create_call, shared_call, create_result, shared_result,
+                             prompt("and one more")] + third)
+        out = ci_in_process(records, states={CI_PR: "merged"})
+        try:
+            body = json.loads(out)
+            reason, msg = body["reason"], body["hookSpecificOutput"]["additionalContext"]
+        except (ValueError, KeyError, TypeError):
+            problems.append(f"{label}: no block with a cancel line printed: {out[:200]!r}")
+            continue
+        problems += expect(re.search(r"\b%s\b" % CI_EARLIER_PR, reason) is not None,
+                           f"{label}, scope: the block does not ask for PR {CI_EARLIER_PR}: {reason!r}")
+        problems += expect(RET_SHARED not in msg,
+                           f"{label}: the cancel line of PR {CI_PR} names check-in {RET_SHARED}, which the replaced draft "
+                           f"wait on PR {CI_CREATED_PR} holds: {msg!r}")
+        problems += ["%s, control: " % label + p
+                     for p in cancel_text_problems(msg, CI_PR, ids=[RET_A], tool="CronCreate", says=["delete"])]
     return problems
 
 
