@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit b6c4d0019b9799397165f0f1b4af483d23c3923f
+Built from commit 0934d9fc23aa66db0123c43e1ff314ac33213b78
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -146,9 +146,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 590cd4536b3853bca503866e2bbc60cf192ae82d
+Built from store commit fadde9e667111fee4899807ece676c737508d8ec
 
-Built from records commit b6c4d0019b9799397165f0f1b4af483d23c3923f
+Built from records commit 0934d9fc23aa66db0123c43e1ff314ac33213b78
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -301,7 +301,7 @@ Built from records commit b6c4d0019b9799397165f0f1b4af483d23c3923f
 - record, 2026-11-08: A spawn brief never orders a working-tree discard, ruling text: `` Rule `brief-destructive-git` in `hooks/guard_brief.py` refuses an Agent, Task or Workflow spawn to a writing role whose brief orders a working-tree discard (rul… `` — brief-destructive-git, no step
 - record, 2026-12-17: A spawn gets or names the prior work, unless exempt or blind, ruling text: `` An Agent or Task spawn needs no `Prior work:` line: the guard runs the search itself and adds the hits to the brief (see What the guard adds). `` — spawn-searches-existing-builds, no step
 - record, 2026-11-23: An agent runs only its own read copy of a scratchpad file, and never overwrites another agent's, ruling text: `` The rule `scratchpad-owner` in `hooks/guard.py` refuses when an agent runs a scratchpad file that another agent of its session wrote, writes over it, removes it… `` — scratchpad-owner, no step
-- record, no date: An agent commits the message it wrote itself, never a file from the shared scratchpad, ruling text: `` The guard refuses a `git commit` from an agent's call when a `-F` or `--file` message file (not `-`) resolves, by real path, into any session's scratchpad. `` — scratchpad-commit-msg-owner, no step
+- record, no date: An agent commits the message it wrote itself, never a file from the shared scratchpad, ruling text: `` The guard refuses a `git commit` from an agent's call when its message file resolves, by real path, into any session's scratchpad. `` — scratchpad-commit-msg-owner, no step
 - record, 2026-11-07: Two worktrees never hold one branch, ruling text: `Coordinator, 2026-11-07 14:29 CST, under lane override-plain-ask: the incident below gets its guard now.` — two-worktrees-one-branch, no step
 - record, no date: Which tools an agent may call, ruling text: `An agent never starts, messages, tags or archives a session.` — agent-no-remote-tools, no step
 - record, 2026-10-13: A background server or watcher needs an end condition at start, ruling text: `Owner, 2026-10-13 23:41 CDT: "End condition at start."` — background-needs-end-note, no step

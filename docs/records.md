@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit b6c4d0019b9799397165f0f1b4af483d23c3923f
+Built from commit 0934d9fc23aa66db0123c43e1ff314ac33213b78
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -357,7 +357,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `runner-state-on-record` | The batch runner's working state (merge queue order, folds and their members, gos, holds with their end events, archive pass) lives in one file, `plans/runner-state.json` on the record branch, `roadmap` by default. | [`docs/decisions/runner-state-on-record.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/runner-state-on-record.md) |
 | `safe-stop-queues-one-prompt` | `/safe-stop` is a command of the session-board mod (`session-board-mod-limits`, session-board keeps small records). | [`docs/decisions/safe-stop-queues-one-prompt.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/safe-stop-queues-one-prompt.md) |
 | `same-check-kinds` | Owner, 2026-10-30 15:03 CDT, waiting item 87: every owner repo runs the same kinds of checks, judged by the same outcomes. | [`docs/decisions/same-check-kinds.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/same-check-kinds.md) |
-| `scratchpad-commit-msg-owner` | The guard refuses a `git commit` from an agent's call when a `-F` or `--file` message file (not `-`) resolves, by real path, into any session's scratchpad. | [`docs/decisions/scratchpad-commit-msg-owner.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/scratchpad-commit-msg-owner.md) |
+| `scratchpad-commit-msg-owner` | The guard refuses a `git commit` from an agent's call when its message file resolves, by real path, into any session's scratchpad. | [`docs/decisions/scratchpad-commit-msg-owner.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/scratchpad-commit-msg-owner.md) |
 | `scratchpad-owner` | The rule `scratchpad-owner` in `hooks/guard.py` refuses when an agent runs a scratchpad file that another agent of its session wrote, writes over it, removes it or moves it, or when an `rm` or `mv` names a folder holding one. | [`docs/decisions/scratchpad-owner.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/scratchpad-owner.md) |
 | `search-claim-matches-search` | A reply line that starts `Sheet check: <words searched> -> <lines found or none>` claims a search ran. | [`docs/decisions/search-claim-matches-search.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/search-claim-matches-search.md) |
 | `section-number-clash-ready` | Question: how does a branch learn that another branch took the same guard test section number? | [`docs/decisions/section-number-clash-ready.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/section-number-clash-ready.md) |
