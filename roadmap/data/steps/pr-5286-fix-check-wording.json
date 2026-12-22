@@ -1,0 +1,12 @@
+{
+ "id": "pr-5286-fix-check-wording",
+ "title": "Wording findings from the PR 5286 fix check on same-check-kinds",
+ "status": "todo",
+ "phase": "later",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T00:17:19-06:00",
+ "why": "The PR 5286 fix check reported gaps in docs/decisions/same-check-kinds.md.",
+ "note": "Line 21 'The 2026-11-15 19:08 CST removal' no longer says what was removed. Lines 9 and 21 both say the setting is not read live. Line 10 'still runs' and \"the repo's own checks\" now follow 'Other repos: unmeasured'. Older than the PR: line 21 says the rollup runs on a ready pull request only, while .github/workflows/checks.yml:5110 also runs it on merge_group and unqueued drafts. Not checked by triage.",
+ "source": "Grants-list session message to triage, 00:17 CST Dec 22."
+}
