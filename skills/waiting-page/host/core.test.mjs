@@ -367,6 +367,12 @@ const BAD_MARKS = {
   "no coll": JSON.stringify({ id: "q-1", dismissed: AT, at: AT }),
   "a body that is not JSON": "mark q-1 read",
   "a body of JSON null": "null",
+  "an unsafe id": JSON.stringify({ coll: "items", id: "../q-1", dismissed: AT, at: AT }),
+  "no id": JSON.stringify({ coll: "items", dismissed: AT, at: AT }),
+  "no dismissed": JSON.stringify({ coll: "items", id: "q-1", at: AT }),
+  "a dismissed time with no zone": JSON.stringify({ coll: "items", id: "q-1", dismissed: "2031-01-01T00:00:00", at: AT }),
+  "no at": JSON.stringify({ coll: "items", id: "q-1", dismissed: AT }),
+  "an at that is no time": JSON.stringify({ coll: "items", id: "q-1", dismissed: AT, at: "yesterday" }),
 };
 
 for (const [what, body] of Object.entries(BAD_MARKS)) {
