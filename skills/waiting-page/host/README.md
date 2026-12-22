@@ -18,7 +18,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
   `re` is the request's `re`. Asks are one of the writes that go to the mailbox (decision
   `page-moves-off-claude-artifacts`, "Store"); slice 2 is granted by ruling `own-1097-a` (17:22 CST Dec 11, 2026).
 - A comment and a park are sent as kind `answer` (ruling `own-1143-a-answers-comments-slice-two`). The Worker does not
-  read `body`, so a comment keeps its `commentOnly` mark, which stops it reading as a pick. A comment must never read
+  read the `body` of an `answer` or `ask`, so a comment keeps its `commentOnly` mark, which stops it reading as a pick. A comment must never read
   as a grant; the mail mode of `page_grant.py`, not built yet, has to hold that.
 - A read mark is kind `read` (decision `page-moves-off-claude-artifacts`, "Mark read"). Its `body` is the JSON text of
   `{coll, id, dismissed, at}`: `coll` is `items` or `asks`, `id` is one file name (the id rule below), `dismissed` is an
