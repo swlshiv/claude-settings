@@ -54,8 +54,10 @@ A closed item has no row in the strip, so it has no Reply.
    message only, and never act on the pick again. That needs a change in `SKILL.md` (see "Outside this folder").
    Gain: one thread per item, and an open question is never hidden in Sent. Loss: he must press That
    answers it on the card to close the item. Departs from: `writeAdd`, which refuses an answer that asked
-   nothing (`asksBack`). Basis: his words of Dec 13 in `kept-pick-followup-notes.md`, "if there's a
-   quesiton on an answreed item, that should mean it's not considered closed". Pick: keep.
+   nothing (`asksBack`). Basis: his words of Dec 13 in `kept-pick-followup-notes.md`, below. Pick: keep.
+
+   > "if there's a quesiton on an answreed item, that should mean it's not considered closed"
+
 4. **Undo for each item reply.** Send reply on an item runs `sendAll([it], it)`, so the bar's receipt gives
    Undo send for 8 seconds, in main's words ("Message added. Waiting on triage."). Departs from:
    `addToQuestion`, the card's own Send reply, which has no Undo. Pick: keep.
@@ -68,7 +70,7 @@ A closed item has no row in the strip, so it has no Reply.
    today. Hide: Your words above the answer. Pick: keep.
 7. **Words not sent keep their row (`f-unsent`).** A row whose words he typed in the strip stays there after
    a fold, a Close or a reload. Its second line reads "Not sent:" with the words, and the strip's head adds
-   "unless a reply is not sent". Words typed on a card or in the Ask area bring no row back: the page keeps
+   `unless a reply is not sent`. Words typed on a card or in the Ask area bring no row back: the page keeps
    the keys of the rows he typed in beside the drafts, in this browser. Gain: a typed reply is never lost
    from sight. Loss: Close does not remove that row until he sends or clears the words. Departs from: the
    `replyRows` filter and `close` in `replyRow`, and item 3 of `replies-and-settled-notes.md` (a row leaves
