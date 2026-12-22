@@ -420,6 +420,7 @@ Other tools, in `judge` order:
                        writer; an override that lifts it moves the record. The reason names no path. A call that names no scratchpad touches no file. An override lifts it.
                        (scratchpad-owner)
   agent-tree-scratch  deny. Text: hooks/guard_agent_tree_scratch.py
+  waiting-raw-commit  deny. Text: hooks/guard_waiting_raw.py
   spawn-searches-existing-builds
                        deny. An Agent or Task spawn of any role but a reviewer, Explore, refuter, design-reviewer, claude-code-guide, web-fetch or record-writer, a `create_session` tagged cs-build:lane and a
                        lane brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text
@@ -506,15 +507,10 @@ Other tools, in `judge` order:
                        `model` or no `source_url`; a value that is not text, or is empty or only whitespace once
                        stripped, counts as missing. A call that is no lane start passes. The deny reason names both
                        fields. Runs after lane-repo-tag. An override lifts it. (agent-model-cap)
-  lane-title-slug      deny. A `create_session` call that is a lane start (as for lane-effort-pin) whose `title` does
-                       not open, after leading blanks, with LANE_TITLE_OPENING (shared_names), cut from the
-                       form LANE_TITLE_FORM the deny reason prints: `Lane <branch slug>:`. A missing, empty or
-                       non-text title is refused. A call that is no lane start passes. Runs after lane-start-settings.
-                       An override lifts it. (agent-model-cap)
   lane start, one pass
                        A `create_session` call that is a lane start, from a session, is judged by every lane-start rule
                        at once, in this order: lane-one-topic, brief-ids-in-roster, agent-model-floor,
-                       lane-effort-pin, lane-repo-tag, lane-start-settings, lane-title-slug, then lane-step-dup
+                       lane-effort-pin, lane-repo-tag, lane-start-settings, then lane-step-dup
                        part one (`lane_start_hits`). The open-pull-request part of lane-step-dup stays a rule of its own.
                        It is refused once, under the first broken rule's name. With two or more broken, the reason
                        opens with `N lane-start rules broken:` and lists each as `<rule>: <remedy>`, each remedy
@@ -638,7 +634,7 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start",
@@ -1202,6 +1198,8 @@ while True:
             AGENT_TREE_SCRATCH_REASON,
             agent_tree_scratch_hit,
         )
+        _loading = "guard_waiting_raw"
+        import guard_waiting_raw  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_pages"
         import guard_pages  # noqa: F401  its name comes in by the from-import below
         from guard_pages import (

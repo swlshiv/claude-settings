@@ -270,7 +270,7 @@ class LaneStartHelper(unittest.TestCase):
 
     def test_a_start_prints_one_json_object_with_the_create_session_fields(self):
         fields = self.start("--repo", OWNER_REPO)
-        self.assertEqual(fields["title"], "Lane %s: %s" % (SLUG, TOPIC))
+        self.assertEqual(fields["title"], "%s: %s" % (SLUG, TOPIC))
         self.assertCountEqual(fields["tags"], ["cs-build:lane", "cs-topic:" + TOPIC, "cs-step:" + SLUG, "cs-repo:" + OWNER_REPO])
         self.assertEqual(fields["model"], LANE_MODEL_VALUE)
         self.assertEqual(fields["effort"], LANE_EFFORT_VALUE)
@@ -329,7 +329,7 @@ class LaneStartHelper(unittest.TestCase):
     def test_a_full_size_32_character_slug_prints_its_title(self):
         self.assertEqual(len(FULL_SLUG), 32, "fixture setup failed: FULL_SLUG is %d characters" % len(FULL_SLUG))
         fields = self.start("--repo", OWNER_REPO, slug=FULL_SLUG)
-        self.assertEqual(fields["title"], "Lane %s: %s" % (FULL_SLUG, TOPIC))
+        self.assertEqual(fields["title"], "%s: %s" % (FULL_SLUG, TOPIC))
         self.assertIn("cs-step:" + FULL_SLUG, fields["tags"])
 
     def test_the_repo_defaults_to_the_origin_of_the_checkout(self):
@@ -371,11 +371,12 @@ class LaneStartHelper(unittest.TestCase):
         run = self.run_helper(SLUG, TOPIC, "", self.brief("Do the task.\n"), "--repo", OWNER_REPO)
         self.assert_refused(run, "lane-effort-pin")
 
-    def test_a_slug_with_an_underscore_or_a_capital_is_refused_under_lane_title_slug(self):
+    def test_a_slug_with_an_underscore_or_a_capital_still_prints_since_titles_are_free(self):
         for slug in ("fan_settings", "Fan-Settings"):
             with self.subTest(slug=slug):
                 run = self.run_helper(slug, TOPIC, GRANT, self.brief("Do the task.\n"), "--repo", OWNER_REPO)
-                self.assert_refused(run, "lane-title-slug")
+                self.assertEqual(run.returncode, 0, "the helper refuses the slug: %s" % run.stderr)
+                self.assertEqual(json.loads(run.stdout)["title"], "%s: %s" % (slug, TOPIC))
 
     def test_a_brief_that_names_a_bare_session_id_is_refused_under_brief_ids_in_roster(self):
         run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Report to session_4711 when done.\n"), "--repo", OWNER_REPO)

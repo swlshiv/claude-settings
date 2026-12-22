@@ -214,7 +214,7 @@ that holds `round <N>` or `reviewer` and a capital PASS or PASSED claims a PASS,
 "did not PASS") claims nothing, nor does a PASS whose clause places it in the past ("was before the fix", "went stale"). Clauses split on `,`, `;` and `--`; a
 history word in another clause hides no claim. The line claims it for each PR it names, as
 `#<N>`, `PR <N>` or a github pull URL. The Stop is refused unless each such PR has a review record comment for its live head: the newest comment whose first line is
-the review marker, read by merge/merge.py parse_review (never retyped here), naming the PR, and that merge/merge.py live_review_state calls done for the live head,
+the review marker, read by merge/merge_review_log.py parse_review (never retyped here), naming the PR, and that merge/merge.py live_review_state calls done for the live head,
 the one read `merge --reviewed` makes: a record survives clean merges of main, and a clean-merge read that cannot run keeps it stale, so it still blocks. A claim with no
 PR on its line is refused and asks for the PR. With no record for the live head, the remedy names the act (`~/.claude/bin/merge <pr> --review-record ... --post`, which posts the
 review log) and never the live head; a record live_review_state reads open or held is refused with that state and its why, and no post act. A newest record that exists but does not parse is refused in its own words (PR named, "does not parse", the same
@@ -2719,7 +2719,7 @@ def consult_problem(records, turn, text, hook):
     else ''. The reply is an ask, with a question box in the turn or none, in a repo with a waiting page or with none. A
     consult is a refuter run that the pick cites by agent id or whose brief holds its options, or a delivered send to the
     consultant (hooks/guard_search_claim.py consult_gap, the one reader, shared with the box). A turn that relays the pick
-    is not judged: a send to the page writer or the parent, or a write of the waiting page's items, hands the question to
+    is not judged: a send to the page writer or the parent, or a write of the waiting page's items (a repo with no page has none), hands the question to
     another session; a send to any other session does not. A peer's ack of this turn's send starts no turn (_turn_acks),
     so that send stays in it. A pick that declares `Owner-only: meaning` or `Owner-only: test` passes. Cost: one regex
     read of the item; the records are read only for such a pick, plus the reads of _turn_acks. Only when no refuter run
@@ -2733,8 +2733,7 @@ def consult_problem(records, turn, text, hook):
     writes = [u for u in uses if str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(u.get("input"), dict)
               and items_write(u["input"], tool_verb(u.get("name")))]
     if writes:
-        page = layout.waiting_page(root) if root else "unknown"
-        if any(page == "unknown" or layout.is_waiting_page_url(root, str(u["input"].get("url", ""))) for u in writes):
+        if not root or any(layout.is_waiting_page_url(root, str(u["input"].get("url", ""))) for u in writes):
             return ""
     if any(t & ({page_writer_id(records)} - {None, ""} | PARENT_TARGETS) for t in sends):
         return ""
@@ -3970,8 +3969,8 @@ def _joined_blocker(act, lead, so, after, tail):
 _RULE_IDS = []  # (roots, anchors), read once per hook run on the first slug that follows a claim
 
 
-def _names_rule_id(clause):
-    """True when a slug in parentheses in `clause` (CANNOT_RULE_ID_RE) is a real rule or decision id: a `rule:<id>`
+def _names_rule_id(clause, slug_re=CANNOT_RULE_ID_RE):
+    """True when a slug of `slug_re` in `clause` (by default one in parentheses) is a real rule or decision id: a `rule:<id>`
     anchor in the rule files (rule_audit.RULE_FILES, the one home of that list) or an <id>.md file in the decisions
     folder (layout.path). Both are read in this file's checkout and in the checkout the global CLAUDE.md points at
     (guard.pointer_checkout): an installed copy holds only the pointer and no decisions. Cost: on the first such slug of
@@ -3980,7 +3979,7 @@ def _names_rule_id(clause):
     reads this checkout alone. A checkout whose layout path does not read uses the layout's default; when that does not
     read either, the hook prints UNKNOWN and the slug skips. When no checkout's rule files can be read, the slug skips
     with no note: a guard that cannot read cannot accuse."""
-    slugs = [m.group(1).lower() for m in CANNOT_RULE_ID_RE.finditer(clause)]
+    slugs = [m.group(1).lower() for m in slug_re.finditer(clause)]
     if not slugs:
         return False
     if not _RULE_IDS:
@@ -4403,6 +4402,66 @@ def _prior_names_check(prior, act):
         act in _text_acts(span.group(2)) for span in CODE_SPAN.finditer(prior))
 
 
+# The owner-wait claim (decision cant-claim-needs-probe): the writer says it left an act undone because the act needs the
+# owner's grant. No cannot phrase and no own subject is needed, and an unrelated call does not back it. The shape is kept
+# narrow, since a wait on the owner is often true: a decline, a joining word, then the need, in one sentence.
+# A stake that keeps an act for the owner: the sentence that names one passes.
+OWNER_STAKE_RE = re.compile(
+    r"\bundone\b|\birreversib\w+|\bdelet\w+|\bmoney\b|\bspend\w*|\bpay\w*|\bcosts?\b|\blog[- ]?in\b|\bpassword\b|"
+    r"\bsign[- ]?in\b|\bproduction\b|\bsen(?:d\w*|t)\b|\bmessag\w+|\be-?mail\w*|\bdeploy\w*|\blive\b|\bdevice\b", re.I)
+ANY_RULE_ID_RE = re.compile(r"(?<![\w-])([a-z][a-z0-9]*(?:-[a-z0-9]+)+)(?![\w-])", re.I)
+RULE_FILE_READ_RE = re.compile(r"docs/decisions|CLAUDE\.md|shiv-stylisms|output-styles", re.I)
+OWNER_WAIT_NO_CHECK = (
+    "Owner-wait guard (cant-claim-needs-probe, rule output-never-hand-off-doable-step): a line says an act was left "
+    "because it needs the owner, with no rule named and no try or check. Remedy: read the rule or search the tools for "
+    "it, then say what that showed; or name the rule id; or put `unchecked` inside the sentence. Lines:")
+
+
+def _owner_wait_checked(records, sentence):
+    """True when the turn shows a try or a check for `sentence`: a failed call, a ToolSearch, a call of a tool whose name
+    shares a word with the sentence, or a read of a rule file. The input of a call that worked is never matched for the
+    act's words: a note that only mentions the act is no check."""
+    mine = [rec for rec in records if not rec.get("isSidechain")]
+    if failed_tool_use_ids(mine):
+        return True
+    said = set(re.findall(r"[a-z]{4,}", sentence.casefold()))
+    for rec in mine:
+        for use in tool_uses(rec):
+            name = str(use.get("name") or "").casefold()
+            if name == "toolsearch" or said & (set(name.rsplit("__", 1)[-1].split("_")) - {"session", "send", "list"}):
+                return True
+    _hooks_on_path()
+    from swlshiv_precompaction import read_call_texts
+    return any(RULE_FILE_READ_RE.search(call) for call in read_call_texts(mine))
+
+
+def owner_wait_lines(records, text):
+    """The reply sentences that leave an act to the owner's grant with nothing behind them. Read: the writer's own prose
+    (_read_quote), outside quotes and code spans, no question. A sentence passes when it says `unchecked`, names a check,
+    a rule or decision id, a route or measured cite or a stake (OWNER_STAKE_RE), or the turn shows one
+    (_owner_wait_checked). Cost: a regex over the reply; on a hit, the turn's records already in hand and the rule files
+    once. No file written, no process, no timer, no log."""
+    if not _clause.OWNER_WAIT_CLAIM_RE.search(CANNOT_EMPHASIS_RE.sub("", text)):
+        return []
+    found = []
+    for raw, own in _read_quote(_prose_rows(text, questions=True)):
+        body = _strip_emphasis(raw)[0]
+        mask = _mask(body)
+        if not own or not _clause.OWNER_WAIT_CLAIM_RE.search(mask):
+            continue
+        for begin, stop in _clause.sentences(body, [char != blank for char, blank in zip(body, mask)]):
+            sentence = body[begin:stop].strip()
+            claim = _clause.OWNER_WAIT_CLAIM_RE.search(mask[begin:stop])
+            if (sentence.rstrip("*_)\"' ").endswith("?") or not claim
+                    or _clause.OWNER_WAIT_NEGATED_RE.search(" ".join(claim.group("why").split()[-3:]))
+                    or UNCHECKED_RE.search(sentence) or OWNER_STAKE_RE.search(sentence) or CANNOT_CHECK_RE.search(sentence)
+                    or _measured(sentence) == "ok" or ROUTE_CITE_RE.search(sentence)
+                    or _names_rule_id(sentence, ANY_RULE_ID_RE) or _owner_wait_checked(records, sentence)):
+                continue
+            found.append(sentence)
+    return found
+
+
 def cannot_problem(records, text, refused=()):
     """The refusal for reply sentences that claim a table act cannot be done, else ''. `records` are those after the last
     human message. A sentence passes when a failed try of its act sits in them (failed_tries) or it carries a cite
@@ -4414,11 +4473,10 @@ def cannot_problem(records, text, refused=()):
     under the probe reason when `records` hold no main-session tool call, unless it reports a failure (a past phrase:
     could not), names its check (_names_probe_check), says `unchecked` as a whole word or carries a route or measured cite. The one refusal joins whichever reasons apply."""
     claims = _read_claims(text)
-    if not claims:
-        return ""
+    waiting = owner_wait_lines(records, text)
     table = [claim for claim in claims if claim[1]]
     on_table = {claim[0] for claim in table}  # a sentence that holds a table claim is listed under that reason alone
-    probes = [] if _main_tool_calls(records) else list(dict.fromkeys(
+    probes = [] if not claims or _main_tool_calls(records) else list(dict.fromkeys(
         claim[0] for claim in claims if not claim[1] and claim[0] not in on_table
         and (not claim[3] or PROBE_HAND_OFF_RE.search(claim[0]) or PROBE_HAND_OFF_RE.search(claim[5]))
         and not UNCHECKED_RE.search(claim[0])
@@ -4443,8 +4501,11 @@ def cannot_problem(records, text, refused=()):
                                                                   or _gives_reason(_head(sentence, tail), tail, following))) \
                 and sentence not in no_check:
             no_check.append(sentence)
+    reported = {_strip_emphasis(line)[0] for line in no_try + no_check + probes}  # listed once, under its own reason
+    waiting = [line for line in waiting if line not in reported]
     return " ".join(head + "".join("\n- " + line for line in lines)
-                    for head, lines in ((CANNOT_NO_TRY, no_try), (CANNOT_NO_CHECK, no_check), (CANNOT_NO_PROBE, probes))
+                    for head, lines in ((CANNOT_NO_TRY, no_try), (CANNOT_NO_CHECK, no_check), (CANNOT_NO_PROBE, probes),
+                                        (OWNER_WAIT_NO_CHECK, waiting))
                     if lines)
 
 

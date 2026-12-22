@@ -1191,9 +1191,9 @@ def write_role_transcripts():
 lazy_fixture([role_path(name) for name in ROLE_LINES] + [role_path("unreadable")], write_role_transcripts)
 
 
-def role_refuse(name, command, transcript, env=ROLE_ENV, cwd=NOGIT, **kw):
+def role_refuse(name, command, transcript, env=ROLE_ENV, cwd=NOGIT, lacks=(), **kw):
     """A `merge --role` the guard refuses. The reason names its rule, and never the role flag. `cwd` is the checkout the call runs in."""
-    sh("merge-role-proof: " + name, command, "deny", rule=ROLE_RULE, lacks=ROLE_FLAG,
+    sh("merge-role-proof: " + name, command, "deny", rule=ROLE_RULE, lacks=ROLE_FLAG + lacks,
        transcript=transcript, env=env, cwd=cwd, **kw)
 
 
@@ -1213,10 +1213,11 @@ role_refuse("a batch runner that records coordinator is refused", MERGE_SHIM + "
 role_refuse("a coordinator that records batch-runner is refused", MERGE_SHIM + " --role batch-runner",
           role_path("coordinator"))
 # A lane is refused, and the reason steers it to hand off: its lane branch first (ruling own-998-b-lane-branch-proof), then list_sessions
-# for the runner. ROLE_REASON no longer steers by get_session, so the pin names only the remedy text that is still there.
+# for the runner, and tells the lane to message it (ruling own-sessions-hand-ready-prs-to-batch-runner).
 role_refuse("a lane that records batch-runner is refused, and the refusal steers it to hand off",
           MERGE_SHIM + " --role batch-runner", role_path("lane"),
-          carries=("list_sessions", "cs-build:batch-runner", "cs-repo", "branch"))
+          carries=("list_sessions", "cs-build:batch-runner", "cs-repo", "branch", "message the active batch runner"),
+          lacks=("batch runner finds",))
 # Only the own record's tags count. A title, a foreign record, a list, a near miss and a quote do not.
 role_refuse("a lane whose title holds cs-build:batch-runner is refused", MERGE_SHIM + " --role batch-runner",
           role_path("lane-title"))

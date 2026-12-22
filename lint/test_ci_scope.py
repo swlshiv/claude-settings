@@ -1031,9 +1031,9 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertEqual(self.true_set(run([self.SECTION_FILE], existing=[self.SECTION_FILE])), want,
                          "an edited section file sets flags other than hooks/test_guard.py's")
 
-    # Mod and map-skill tests run as a step of the checks, checks-windows and checks-macos jobs, run only on the
-    # `mods` flag. A job runs on its own flag, so a path that turns on `mods` must turn on checks_windows and
-    # checks_macos too, or a mod-only pull request starts neither job and the step never runs there.
+    # Mod and map-skill tests run as a step of the checks-rest, checks-windows and checks-macos jobs, run only on the
+    # `mods` flag. On a pull request the checks-windows step runs only on the checks_windows flag, so a path that turns on
+    # `mods` must turn on checks_windows too. checks-macos starts on no pull request; its flag is pinned beside it.
     # `mods` is in ALL, so every fail-safe case in the Scope class carries the mods check.
     MOD_JOBS = ["checks_windows", "checks_macos"]
     def test_a_mods_path_sets_the_mods_flag(self):
@@ -1183,8 +1183,8 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertEqual(over, [], "hooks/ modules no shell-macos suite reads set shell_macos (the hooks/* arm of ci-scope.sh): "
                          + ", ".join(over))
 
-    # The sim-test suite's macOS job starts on no pull request (owner, 01:33 CST Nov 16: "turn off all mac runs for now"), so a change
-    # to the suite's closure ran no test before merge. An ubuntu job must run the suite on a pull request when shell_macos is set.
+    # shell-macos and shell-macos-2 skip a pull request (their job-level `if:` in checks.yml), so without an ubuntu job a change to the
+    # sim-test suite's closure runs no test before merge. An ubuntu job must run the suite on a pull request when shell_macos is set.
     # Only shell_macos is set true; the records-only and skip-comment flags stay unset (false), so each condition reads its usual value.
     # Named failure: no ubuntu job runs the suite, or its step does not run under shell_macos alone.
     def test_sim_test_suite_runs_on_a_pull_request_in_an_ubuntu_job_when_shell_macos_is_set(self):
