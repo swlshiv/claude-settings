@@ -82,7 +82,7 @@ Rules:
 - The commit message holds `Mail: <id>`. A rerun that finds the line only takes the mail. Cite: `store_write.py` `MAIL_LINE` and `capture`'s `build`.
 - A refusal prints `refused: <code>`, exits 1, moves no branch and leaves the mail open. Codes: `store-branch` (no flag), `sender` (not from `page/`), `address` (not this repo's), `body`, and the writer's `shape`, `unknown`, `live-branch`, `missing`, `private`, `lease`, `tip`, `view`, `push`, `collision`. Cite: `bin/mail` `capture` prints `refused:`; `store_write.py` `Refused`, with its module docstring listing every code.
 - The committer mark is not checked, so a captured answer is never proof of a grant. Cite: `store_write.py` `capture` reads only the `from` sender; no code in `hooks/mail.py` or `store_write.py` reads the committer.
-- Cost per captured mail: the store writer's cost, plus one `git log` over the store branch. It runs only at a `mail take`. Cite: `store_write.py` module docstring ("Cost per call"); `bin/mail` calls `capture` only in `take`.
+- Cost per captured mail: the store writer's cost, plus one `git log` over the store branch. It runs only at a `mail take`. Cite: the store writer's module docstring ("Cost per call"); `bin/mail` calls `capture` only in `take`.
 
 Due before cutover:
 
