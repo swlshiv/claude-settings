@@ -1,0 +1,12 @@
+{
+ "id": "child-merge-queue-required-check",
+ "title": "Child repos with a merge queue may require the all-jobs-passed check",
+ "status": "blocked",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T06:56:18-06:00",
+ "why": "The compliance-check session wants child repos to merge as claude-settings does; the Nov 15 removal of the required check still applies to them.",
+ "note": "Waits on card 1259. Banchi first.",
+ "source": "Compliance-check session message to triage, 06:55 CST Dec 22."
+}
