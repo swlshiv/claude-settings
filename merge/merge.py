@@ -5888,7 +5888,15 @@ enqueue_step = _q.enqueue_step
 queue_merged = _q.queue_merged
 
 _rp = load_family("merge_ready_pass.py")  # the ready pass family: `merge N --ready`, its checks and the code only they call; each name stays readable as merge.<name>
-_pc = load_family("merge_pace.py")  # the pace family: the four pace numbers after a merge lands (decision pace-numbers-reader); pace_lines stays readable as merge.pace_lines
+_pc = load_family("merge_pace.py")  # the pace family: the four pace numbers after a merge lands (decision pace-numbers-reader); each name stays readable as merge.<name>
+PACE_BRAKE_ROWS_SHOWN = _pc.PACE_BRAKE_ROWS_SHOWN
+PACE_PREFIX = _pc.PACE_PREFIX
+pace_git_time = _pc.pace_git_time
+pace_window = _pc.pace_window
+pace_duration_text = _pc.pace_duration_text
+pace_transcript_path = _pc.pace_transcript_path
+pace_agent_lines = _pc.pace_agent_lines
+pace_brake_line = _pc.pace_brake_line
 pace_lines = _pc.pace_lines
 DRAFT_CITE = _rp.DRAFT_CITE
 PRE_READY_CLASH_SCOPE = _rp.PRE_READY_CLASH_SCOPE

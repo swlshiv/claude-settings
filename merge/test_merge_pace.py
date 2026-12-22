@@ -182,7 +182,7 @@ class AfterLock(PaceEnv):
 
     def test_reader_fault_never_raises_or_moves_exit_code(self):
         # Catches: a reader exception that breaks the after-merge steps of a merge that has already landed.
-        with mock.patch.object(merge._pc, "transcript_path", side_effect=RuntimeError("boom")):
+        with mock.patch.object(merge._pc, "pace_transcript_path", side_effect=RuntimeError("boom")):
             code, said = self.run_after_lock((self.sha, self.plan_base))
         self.assertEqual(code, 0)
         self.assertIn("pace: unknown: the pace reader failed (RuntimeError: boom)", said)
