@@ -9025,7 +9025,7 @@ test("strip reply: a card pick the store refused shows nothing on the item's row
 // Newer unread replies than SR_ITEM's, so its row is the lowest of the strip and can sit at the bottom of a tall view.
 const SR_ABOVE = Array.from({ length: 14 }, (_, i) => mk("sr-above-" + i, 70 + i, { added: at(5), owner: SR_WHO, reply: "Noted " + i + ".", replied: "2026-10-30T09:00:00Z" }));
 // On a screen 300px high the form cannot all fit, so only its box must be in view. On a taller one the whole form, Send reply too, is above the bar.
-for (const [width, height, whole] of [[360, 300, false], [390, 844, true], [1100, 900, true]]) {
+for (const [width, height, whole] of [[360, 300, false], [390, 844, true], [320, 844, true], [1100, 900, true]]) {
   test(`strip reply: at ${width} by ${height}, ${whole ? "the whole reply form is above the bar" : "the box is in view"} after Reply`, async (t) => {
     const page = await srOpen(t, { answers: SR_KEPT, viewport: { width, height }, hasTouch: width < 500, ...(whole ? { items: [SR_OTHER, SR_ITEM, ...SR_ABOVE] } : {}) }); if (!page) return;
     if (whole) { // the rows above push SR_ITEM's past the strip's cut
@@ -9053,6 +9053,11 @@ for (const [width, height, whole] of [[360, 300, false], [390, 844, true], [1100
     const seen = await srBox(row).evaluate((e) => { const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), f = e.closest("form"); return { top: Math.round(r.top), bottom: Math.round(r.bottom), vh: window.innerHeight, centerIsBox: hit === e, formTop: Math.round(f.getBoundingClientRect().top), formBottom: Math.round(f.getBoundingClientRect().bottom), sendBottom: Math.round(f.querySelector(".askgo").getBoundingClientRect().bottom), barTop: Math.round(document.querySelector(".bar").getBoundingClientRect().top) }; });
     assert.ok(seen.top >= 0 && seen.bottom <= seen.vh && seen.centerIsBox, `the box is not in view after Reply: ${JSON.stringify(seen)}`);
     if (whole) assert.ok(seen.formTop >= 0 && seen.formBottom <= seen.barTop && seen.sendBottom <= seen.barTop, `part of the reply form, Send reply among it, is under the bar: ${JSON.stringify(seen)}`);
+    // The Ask button floats above the bar, so the bar check alone does not show that a tap on Send reply reaches it. Probe points across the whole of Send reply.
+    if (whole && width < 500) {
+      const covered = await row.locator(".askgo").evaluate((e) => { const r = e.getBoundingClientRect(), out = []; for (let x = r.left + 1; x < r.right; x += 4) for (let y = r.top + 1; y < r.bottom; y += 4) { const hit = document.elementFromPoint(x, y); if (hit && hit.closest("#askFab")) out.push([Math.round(x), Math.round(y)]); } return out; });
+      assert.equal(covered.length, 0, `the Ask button covers ${covered.length} probed points of Send reply, from ${JSON.stringify(covered[0])}`);
+    }
   });
 }
 
@@ -9091,6 +9096,27 @@ test("strip reply: a reply that lands while he types a second comment keeps the 
   await send(page);
   assert.ok(await srSaved(page, SR_MORE), "the bar's Send did not take the words typed in the row");
 });
+
+// The writer can change an item between the row's routes while words sit in its box: the words stay there, and Send reply still takes them.
+const SR_WAITS = { repo: "swlshiv/claude-settings", run: 123 };
+for (const [kind, answers, was, now] of [
+  ["a wait that the writer drops", {}, { waits: SR_WAITS }, {}],
+  ["a wait set on an answer in Sent", answerOf(SR_ITEM, "a"), {}, { waits: SR_WAITS }],
+]) {
+  test(`strip reply: ${kind} keeps the words typed in the row's box, and Send reply takes them`, async (t) => {
+    const page = await srOpen(t, { over: was, answers }); if (!page) return;
+    const row = await srItemRow(page);
+    await srType(row);
+    const next = "Yes, it names it.";
+    await page.evaluate((it) => window.__putItem(it), { ...SR_ITEM, ...now, reply: next, replied: "2026-11-06T19:00:00Z" });
+    assert.ok(await holds(page, (words) => document.querySelector(".rstrip").innerText.includes(words), next), "the changed item did not reach the strip");
+    await need(srBox(row), "the change to the item shut the row's box");
+    assert.equal(await srBox(row).inputValue(), SR_WORDS, "the typed words left the box when the item changed");
+    assert.equal(await srSend(row).isDisabled(), false, "Send reply is off with the typed words in the box");
+    await srSend(row).click();
+    assert.ok(await holds(page, ([id, w]) => JSON.stringify([window.__answers()[id] || null, window.__log.filter((l) => l[0] === "set" && l[1] === "asks")]).includes(w), [SR_ITEM.id, SR_WORDS]), "Send reply saved no answer or ask that holds the words");
+  });
+}
 
 test("strip reply: after Change with the pick and note cleared, the bar's Send does not delete the reply sent from the row", async (t) => {
   const page = await srOpen(t, { answers: answerOf(SR_ITEM, "a") }); if (!page) return;
