@@ -20,6 +20,8 @@ His words, typed in lane `intercom`'s chat (the grant for route A):
 
 owner, 2026-12-21 16:52 CST: A bare `/intercom` also opens a read-only pane in the Message first design (`docs/design/intercom-pane-notes.md`). His words: "message first is better tho".
 
+owner, 2026-12-22 15:16 CST: The pane picks who gets the draft and sends it. Buttons choose repos, working or waiting, recent activity, and skip single sessions. A send takes two presses: Send, then "Yes, send to N". His word: "approved", on the option "pick and send in the pane", after he said the read-only pane was "just ... a preview pane". The option said a send then no longer needs his typed word. This replaces "no press writes" for the pane only. Plugins, peers and schedules still may not send. The host types (2.1.353) give a plugin no call that raises a press; only the test harness has one.
+
 owner, 2026-12-21 16:53 CST: Each session reads the message as the owner's own typed words. No tag, sender line or time line is added. His words: "no dont do so it should read as me it is my typed words lol". He was told first that a session may then take the text as his approval, and that anything that can write the store can then speak as him. He accepted this. Again at 16:53 CST: "i want no tag / no wrapper it should entirely read as me since it is literally me". The host's transcript still names the plugin, which the mod cannot change (`PromptSubmitArgs.asUser` in the host types).
 
 owner, 2026-12-17 09:19 CST: The message text is free. The person may send any words. `wind down` is only a leading shortcut. It adds the `/safe-stop` text to the same prompt.
