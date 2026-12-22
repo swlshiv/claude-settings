@@ -5,9 +5,10 @@ bin/ste-changed names two tuples: LINT_ENTRIES, where the linter's import walk s
 The pinned files are LINT_HAND plus each lint/ and hooks/ file the walk reaches from LINT_ENTRIES, at any depth, so a module
 the linter starts to import joins the pin with no edit.
 
-pin_files() builds the list from the two tuples. from_source() reads the tuples from the source of bin/ste-changed, which
-runs its own start-up on import: bin/ci-job and merge/merge.py call it. Reads and parses files; starts no process. Standard
-library only.
+pin_files() builds the list from the two tuples. The tuples are read from the source of bin/ste-changed, which runs its own
+start-up on import. merge/merge.py calls from_source(), which walks the imports. bin/ci-job calls hand_files(), which reads
+LINT_HAND alone and walks nothing: its cache key hashes the lint/ and hooks/ folders whole. Reads and parses files; starts no
+process. Standard library only.
 """
 import ast
 import os
@@ -53,9 +54,19 @@ def named_tuple(tree, name):
     raise ValueError("%s is not a module-level tuple of strings" % name)
 
 
+def parsed(source_path):
+    """The syntax tree of the source at `source_path`. OSError when it cannot be read, SyntaxError or ValueError when it does not parse."""
+    with open(source_path, encoding="utf-8") as f:
+        return ast.parse(f.read())
+
+
+def hand_files(source_path):
+    """-> LINT_HAND, read from the source of `source_path` (bin/ste-changed), with no import walk. It raises as from_source does."""
+    return named_tuple(parsed(source_path), "LINT_HAND")
+
+
 def from_source(source_path, root):
     """-> pin_files(root, LINT_ENTRIES, LINT_HAND), with the two tuples read from the source of `source_path` (bin/ste-changed), never imported.
     OSError when the source cannot be read; SyntaxError or ValueError when it does not parse or lacks either tuple."""
-    with open(source_path, encoding="utf-8") as f:
-        tree = ast.parse(f.read())
+    tree = parsed(source_path)
     return pin_files(root, named_tuple(tree, "LINT_ENTRIES"), named_tuple(tree, "LINT_HAND"))
