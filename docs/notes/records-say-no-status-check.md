@@ -1,0 +1,1 @@
+- records-say-no-status-check: The compliance list of 2026-12-21 19:57 CST says one claude-settings record states that no repo requires a status check, while banchi and mailaudit do. A search of docs on origin/main for "no repo requires" found no match, so the record is unlocated and the claim is unverified.

@@ -1,0 +1,1 @@
+- compassdc-plan-unknown: The GitHub support reply on the compassdc org plan is unread (handoff). Decision main-branch-protection (PR #5397) says the plan is not shown, so private merge-queue support there is unknown. Read the reply to settle it.

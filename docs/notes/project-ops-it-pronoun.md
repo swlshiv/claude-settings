@@ -1,0 +1,1 @@
+- project-ops-it-pronoun: Nit: in skills/project-ops/SKILL.md, step 6 (Protect the default branch), the sentence that starts "It is a ruleset" after the merge-queue exception can read as the queue repo's form. Reword it. This note does not edit the skill.
