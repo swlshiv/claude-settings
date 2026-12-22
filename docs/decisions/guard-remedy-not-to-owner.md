@@ -17,7 +17,7 @@ Incident: owner ask `ask-mw6pwif5wv`, 2026-11-07 12:09 CST. A past-ruling model 
 
 Build: done in `lint/report_guard.py`. `owner_line()` is the one home of the owner line and the cite. The suite `lint/test_report_guard_remedy.py` checks each block path it has a fixture for. Its docstring lists the rest. Each refusal text holds facts only: which check, what is wrong, which Done line, which model.
 
-Cost: one appended guard.log line per refusing check, on a refusing Stop only; none on an allow. No process starts, no other file is written and no timer runs (`lint/test_report_guard_log.py`). The cost lines of the single checks, here and in their own records, leave this line out. Unmeasured: how often a session reads this record before it acts on a refusal.
+Cost: at most one appended guard.log line per refusing check, on a refusing Stop only; none on an allow. No process starts, no other file is written and no timer runs (`lint/test_report_guard_log.py`). The cost lines of the single checks, here and in their own records, leave this line out. Unmeasured: how often a session reads this record before it acts on a refusal.
 
 ## Steps per check
 
