@@ -626,18 +626,16 @@ def is_plain_step(step):
     return bool(commands) and all(PLAIN_COMMAND.fullmatch(command) for command in commands)
 
 
-def declared_outputs(text):
-    """-> {"needs.<job>.outputs.<name>"} for each name in a job's own `outputs:` block."""
-    found = set()
-    for job in job_names(text):
-        m = re.search(r"^    outputs:[ \t]*\n((?:      .*\n|[ \t]*\n)*)", job_block(text, job) + "\n", re.M)
-        found |= {"needs.%s.outputs.%s" % (job, name) for name in re.findall(r"^      ([\w-]+):", m.group(1) if m else "", re.M)}
-    return found
+def queue_outputs(event):
+    """-> the scope outputs that are no flag, with the values .github/scripts/ci-scope.sh writes on a queue or push run."""
+    fixed = dict.fromkeys(("install_pr", "queued_ready", "draft_proven", "draft_unqueued", "records_only_skip", "records_only_short_run",
+                           "skip_comment_delta"), "false")
+    return dict(fixed, pr_full="true", mutation_report="true" if event == "push" else "false")
 
 
 def reads_only(expr, outputs):
-    """True when each name an if: reads is one the run gives a value: a github context, the scope job's result or a declared job
-    output. Any other name reads as empty here, so `!=` and `!` on it would read true with no ground."""
+    """True when each name an if: reads is one the run gives a value: a github context, the scope job's result or one of
+    `outputs`. Any other name reads as empty here, so `!=` and `!` on it would read true with no ground."""
     names = [t for t in _IF_TOKEN.findall(expr or "") if (t[0].isalpha() or t[0] == "_") and t != "contains" and not t.endswith("()")]
     return all(name.startswith("github.") or name == "needs.scope.result" or name in outputs for name in names)
 
@@ -651,14 +649,14 @@ def touched_step_flags(old, new, flags, event):
     off = {name for name, value in flags.items() if value == "false"}
 
     def mirrored(values):
-        return dict(values, checks_windows_rest_2=values.get("checks_windows_rest", "false"), suites="all")
+        return {**queue_outputs(event), **values, "checks_windows_rest_2": values.get("checks_windows_rest", "false"), "suites": "all"}
 
     try:
         (top, jobs), (new_top, new_jobs) = workflow_parts(old), workflow_parts(new)
         if top != new_top or [job[:2] for job in jobs] != [job[:2] for job in new_jobs]:
             return off
         outs, found = mirrored(flags), set()
-        outputs = declared_outputs(new) | {"needs.scope.outputs.%s" % name for name in outs}  # the run's own values
+        outputs = {"needs.scope.outputs.%s" % name for name in outs}  # the run's own values
         for (job, _, before), (_, _, after) in zip(jobs, new_jobs):
             expr = job_if(new, job)
             changed = []
