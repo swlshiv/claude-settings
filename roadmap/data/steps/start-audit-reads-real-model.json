@@ -1,12 +1,12 @@
 {
-  "repo": "swlshiv/claude-settings",
-  "phase": "next",
-  "blockedBy": [],
-  "status": "todo",
-  "updatedAt": "2026-12-17T19:13:48-06:00",
-  "id": "start-audit-reads-real-model",
-  "title": "The start-session audit reads the started session's real model and flags only above Sonnet",
-  "why": "hooks/start_session_audit.py (decision start-session-not-pretooluse) flags 'names no model' on a start with no model input, though the session runs claude-sonnet-5-5 and is not refused. Two false alarms on Dec 5, about 17:48 and 17:54 CST.",
-  "source": "Windows, relayed by the Sim Manager 18:10 CST Dec 5; ledger/sim-manager at 6809c64cc4, open-work.md; Mac mail 35cb6ce8b20b.",
-  "note": "The claim is unchecked. Both false alarms are recorded with guard-outcome. Not started. 15:35 CST Dec 17 (lane fix-start-session-guard-false-alarm, relayed 19:1x CST; PR and notes read on GitHub and origin/main): PR 5024 merged 15:35 CST as b9b5d3e3eb; a start made from a proposal card is now judged by its proposal's arguments, found in the caller's transcript. NOT covered, so this step stays open for that part: a start with no proposal and no model is still flagged, and nothing reads the started session's real model. The review's leftovers are two notes on main: docs/notes/offer-start-flags-no-model.md and docs/notes/start-audit-proposal-limits.md."
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "done",
+ "updatedAt": "2026-12-22T00:49:58-06:00",
+ "id": "start-audit-reads-real-model",
+ "title": "The start-session audit reads the started session's real model and flags only above Sonnet",
+ "why": "hooks/start_session_audit.py (decision start-session-not-pretooluse) flags 'names no model' on a start with no model input, though the session runs claude-sonnet-5-5 and is not refused. Two false alarms on Dec 5, about 17:48 and 17:54 CST. Older note text (moved Dec 22): The claim is unchecked. Both false alarms are recorded with guard-outcome. Not started. 15:35 CST Dec 17 (lane fix-start-session-guard-false-alarm, relayed 19:1x CST; PR and notes read on GitHub and origin/main): PR 5024 merged 15:35 CST as b9b5d3e3eb; a start made from a proposal card is now judged by its proposal's arguments, found in the caller's transcript. NOT covered, so this step stays open for that part: a start with no proposal and no model is still flagged, and nothing reads the started session's real model. The review's leftovers are two notes on main: docs/notes/offer-start-flags-no-model.md and docs/notes/start-audit-proposal-limits.md.",
+ "source": "Windows, relayed by the Sim Manager 18:10 CST Dec 5; ledger/sim-manager at 6809c64cc4, open-work.md; Mac mail 35cb6ce8b20b.",
+ "note": "PR 5299 merged (12bbfdcc534, read on GitHub): the 'names no model' flag is removed instead of reading the real model (ruling own-drop-no-model-start-flag, 'Drop it', 20:50 CST Dec 21, per the pull request)."
 }
