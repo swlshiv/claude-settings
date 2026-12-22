@@ -42,8 +42,8 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    split into different groups, and a push would not cancel the opened run. GitHub's group rules, such
    as a new queued run replacing the pending one, are at
    https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/control-the-concurrency-of-workflows-and-jobs.
-   That page does not say whether a run that skips every job joins its group. The draft-run rule above
-   assumes that it does. That assumption is unmeasured.
+   That page does not say whether a run that skips every job joins its group. Where every job skips on a draft,
+   the draft-run rule above assumes that it does. That assumption is unmeasured.
 5. **Give no job or step a time cap.** No job or step in `.github/workflows` or `actions/` sets `timeout-minutes`
    (owner, 2026-12-13 23:30 CST: remove all time caps and give every CI step the same hang detection;
    decision `hang-stop`). Each workflow sets `defaults.run.shell` to `bin/hang-shell`. It stops a
