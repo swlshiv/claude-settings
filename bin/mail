@@ -2,7 +2,7 @@
 # mail send --to <addr> --kind request|inform|reply [--re <id>] --body-file <file|->
 # mail read [--addr <addr>] [<id>]   list the open messages, or show one (open or taken) with its body
 # mail take [--addr <addr>] <id> [--store-branch <branch>]     move one open message to done/; act on it only after this exits 0
-# A page mail of kind answer, ask or read is first written to the waiting store on <branch>, in the checkout you stand in; with no flag it is refused
+# A page mail of kind answer, ask, read or undo is first written to the waiting store on <branch>, in the checkout you stand in; with no flag it is refused
 # and stays open, as is one whose address is not this checkout's repo/ address (decision page-moves-off-claude-artifacts, "Capture"; skills/waiting-page/store_write.py).
 # mail wait [--interval <s>] [--max-seconds <s>] [--also <addr>]...   block until new mail for the session's address, then print one line per new message
 # --also adds one address to the wait, after the session's own; the wait lock stays on the first own address.
@@ -25,7 +25,7 @@ import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hook
 
 TRIES = 6  # the first push and at most 5 retries, each only after a non-fast-forward
 WAIT_CEILING = 7000  # the most --max-seconds a wait may ask for, in seconds
-CAPTURE_KINDS = ("answer", "ask", "read")  # the kinds the phone page sends (skills/waiting-page/host/core.mjs)
+CAPTURE_KINDS = ("answer", "ask", "read", "undo")  # the page's mail; host/core.mjs SEND_KINDS does not send `undo` yet
 
 
 def stamp():

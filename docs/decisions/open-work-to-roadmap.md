@@ -10,15 +10,17 @@ Owner, 18:16 CST Dec 5, 2026: he typed "yes correct approved" to this option. Th
 
 Owner, 21:46 CST Dec 5, 2026, typed in the Sim Manager session's chat and relayed by the Sim Manager session. Word for word: "very weird a ruling was made on suhch a temporal file... delete that ruling and yes retire the gripes file"
 
-Reading, not owner words: "the gripes file" means the owner-decisions sheet, `ledger/claude-settings-gripes-owner-decisions.md` (waiting-page item 989's wording). This is the first reading.
+Reading, not owner words: "the gripes file" means the owner-decisions sheet (waiting-page item 989's wording). This is the first reading.
 
-It answers waiting-page item 989 (the owner's question on solved gripes whose cause was a non-compliant repo), pick a: "such findings become repo notes and the gripes decisions sheet is archived". The owner-decisions sheet is retired. The owner answered waiting-page item 991 (21:47 CST Dec 5, 2026), on the work tool and work item names in the old ledger sheets: they are not a privacy concern, so there is no scrub (decision `public-paths-no-scrub`).
+It answers waiting-page item 989 (the owner's question on solved gripes whose cause was a non-compliant repo), pick a: "such findings become repo notes and the gripes decisions sheet is archived". The owner-decisions sheet is deleted from `ledger/sim-manager` (Dec 22, 2026, ruling below); `archive/ledger-sim-manager` holds a copy (commit c2cfc5c3c0). The owner answered waiting-page item 991 (21:47 CST Dec 5, 2026), on the work tool and work item names in the old ledger sheets: they are not a privacy concern, so there is no scrub (decision `public-paths-no-scrub`).
 
-Sim Manager's reading of 18:16, file not named by owner: every gripes file on the ledger. The open gripes port as open-work rows. The owner-decisions sheet is retired (21:46 CST, above). Not built.
+Owner, 15:00 CST Dec 22, 2026, typed in the retire-gripes lane's chat and relayed. Word for word: "take those answers to be filed with triage and then eliminate the file"; "remove the rule" (ruling `own-retire-gripe-owner-decisions-sheet` on `roadmap`).
+
+Sim Manager's reading of 18:16, file not named by owner: every gripes file on the ledger. The open gripes port as open-work rows. The owner-decisions sheet is deleted (above).
 
 ## Scope
 
-The open sheet and the done sheet: `ledger/claude-settings-open-work.md` and `ledger/claude-settings-done-work.md` (18:04 CST). The gripes sheet (18:16 CST option). Sim Manager's reading of 18:16, file not named by owner: every gripes file on the ledger, the open gripes. The owner-decisions sheet (`ledger/claude-settings-gripes-owner-decisions.md`) is retired (21:46 CST). Not covered: `ledger/group-plans/`, `ledger/handoff/`, and every other ledger file.
+The open sheet and the done sheet: `ledger/claude-settings-open-work.md` and `ledger/claude-settings-done-work.md` (18:04 CST). The gripes sheet (18:16 CST option). Sim Manager's reading of 18:16, file not named by owner: every gripes file on the ledger, the open gripes. The owner-decisions sheet is deleted (above). Not covered: `ledger/group-plans/`, `ledger/handoff/`, and every other ledger file.
 
 ## What changes
 
@@ -31,7 +33,7 @@ The open sheet and the done sheet: `ledger/claude-settings-open-work.md` and `le
 
 ## Status
 
-Built in part. The open sheet is ported: commit fb809fe8db on the `roadmap` ref (19:20 CST Dec 5, 2026) wrote it into 572 roadmap steps. The open, done and owner-decisions sheets have an archive copy: `archive/ledger-sim-manager` and `ledger/sim-manager` both point at commit c2cfc5c3c0 (read 17:50 CST Dec 21, 2026). PR 4347 (branch `ledger-push-timely`) closed unmerged at 18:25 CST Dec 5, 2026, after its branch was archived as `archive/ledger-push-timely` (e0fcf7169f). The sheets and the rules that read them stay as their records say, until their own steps retire them: decision `gripe-loop`, decision `check-before-add` and decision `search-claim-matches-search`. The Sim Manager's and Windows' archive plan is not an owner ruling. It is in note `windows-archive-plan`. The owner-decisions sheet is retired (21:46 CST, above).
+Built in part. The open sheet is ported: commit fb809fe8db on the `roadmap` ref (19:20 CST Dec 5, 2026) wrote it into 572 roadmap steps. The open, done and owner-decisions sheets have an archive copy: `archive/ledger-sim-manager` (commit c2cfc5c3c0). PR 4347 (branch `ledger-push-timely`) closed unmerged at 18:25 CST Dec 5, 2026, after its branch was archived as `archive/ledger-push-timely` (e0fcf7169f). The sheets and the rules that read them stay as their records say, until their own steps retire them: decision `gripe-loop`, decision `check-before-add` and decision `search-claim-matches-search`. The Sim Manager's and Windows' archive plan is not an owner ruling. It is in note `windows-archive-plan`. The owner-decisions sheet is deleted from `ledger/sim-manager` (above).
 
 Kind: process
 Home: skills/roadmap/SKILL.md

@@ -8454,7 +8454,7 @@ move_install_shimmed() {
 MERGE_RULE_COUNT_JQ='[.permissions.allow[]? | select(startswith("Bash(~/.claude/bin/merge"))] | length'
 merge_rule_count() { jq "$MERGE_RULE_COUNT_JQ" "$h/.claude-cfg/settings.json" 2>/dev/null; }
 # The count install must write, read from the fixture's main (move_fixture set fx): main's settings.json carries its read-only merge
-# rules, and install adds merge/cloud_allow.json's rules after them. The repo's rules are the ones test_merge.py's RepoMergeRules pins.
+# rules, and install adds merge/cloud_allow.json's rules after them. The repo's rules are the ones test_cloud_allow.py's RepoMergeRules pins.
 want_repo_merge_count() { git -C "$fx/src" show HEAD:settings.json | jq "$MERGE_RULE_COUNT_JQ"; }
 want_cloud_count() { git -C "$fx/src" show HEAD:merge/cloud_allow.json | jq '.permissions.allow | length'; }
 want_cloud_merge_count() { git -C "$fx/src" show HEAD:merge/cloud_allow.json | jq "$MERGE_RULE_COUNT_JQ"; }

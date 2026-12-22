@@ -14,6 +14,9 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import check_git_arg_lists as check  # noqa: E402  the check under test
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+
+RUN_DIR = _test_temp.run_folder()
 
 
 def sites(text):
@@ -81,6 +84,46 @@ class AllowedCase(unittest.TestCase):
 
     def test_the_stdin_form_is_not_flagged(self):
         self.assertEqual(sites('def f(heads):\n    return _git(root, "rev-list", "--stdin", stdin=rev_input(heads))\n'), [])
+
+
+class ExtensionlessScriptCase(unittest.TestCase):
+    """An extensionless file in bin/ is a script, and a python one holds the same git calls as a .py file. Each case builds a
+    fixture tree under the run folder and runs `problems` over it."""
+    SPREAD = 'def f(heads):\n    return _git(root, "rev-list", "-n", "1", *heads)\n'
+    count = 0
+
+    def problems_for(self, files):
+        type(self).count += 1
+        root = os.path.join(RUN_DIR, "tree-%d" % self.count)
+        for rel, text in files.items():
+            path = os.path.join(root, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+        return check.problems(root)
+
+    def test_a_python_script_in_bin_with_a_spread_list_is_flagged(self):
+        found = self.problems_for({"bin/tool": "#!/usr/bin/env python3\n" + self.SPREAD})
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("bin/tool:", found[0])
+        self.assertIn("*heads", found[0])
+
+    def test_a_bounded_mark_with_a_reason_clears_a_python_script_in_bin(self):
+        text = "#!/usr/bin/env python3\n" + self.SPREAD.replace("*heads)", "*heads)  # bounded: at most nine heads here")
+        self.assertEqual(self.problems_for({"bin/tool": text}), [])
+
+    def test_a_script_in_bin_with_another_shebang_is_not_read(self):
+        # Scope first: the control file reads, so the empty result below is the shebang's doing and not a folder that is skipped.
+        found = self.problems_for({"bin/py": "#!/usr/bin/env python3\n" + self.SPREAD, "bin/sh": "#!/bin/sh\n" + self.SPREAD})
+        self.assertEqual([f.split(":")[0] for f in found], ["bin/py"])
+
+    def test_an_extensionless_python_script_outside_bin_is_not_read(self):
+        found = self.problems_for({"hooks/tool": "#!/usr/bin/env python3\n" + self.SPREAD, "hooks/tool.py": self.SPREAD})
+        self.assertEqual([f.split(":")[0] for f in found], ["hooks/tool.py"])
+
+    def test_a_py_file_in_bin_is_still_read(self):  # control: the .py form is unchanged
+        found = self.problems_for({"bin/tool.py": self.SPREAD})
+        self.assertEqual([f.split(":")[0] for f in found], ["bin/tool.py"])
 
 
 class RepoCase(unittest.TestCase):

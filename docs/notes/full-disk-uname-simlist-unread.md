@@ -1,0 +1,1 @@
+- full-disk-uname-simlist-unread: on a full disk `uname_s` of hooks/compile_queue.py and `read_devices` of bin/sim-lease cannot make the hang stop's temp file, so they read as off or unknown, where main used pipes. Seen: 2026-12-22 x1
