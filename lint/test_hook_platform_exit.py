@@ -34,6 +34,9 @@ must exit 0, silent, with no python start. Where it works, the row must reach py
   a draft. A green head run gives one line that says to run `merge N --confirm`; a red one gives its failed jobs. A draft PR, and
   the quoted, heredoc and comment forms, start no watch. A backslash-newline continued `merge N --ready` (the flag on the next
   line) watches as the one-line form does. Its harness is loaded from hooks/test_ci_wake.py, not copied.
+- PrunedTreeWatch: the installed tree the hook was started from is removed while it waits (merge/install_from_main.sh
+  prune_trees). The hook runs from a copy of the tree, the copy is removed at the watch's first pause, and each watch
+  still ends on its real verdict line. A copy that never held clear_rule.py reads unknown. The same harness.
 Override the settings file with HOOK_PLATFORM_EXIT_SETTINGS.
 """
 import fnmatch
@@ -611,6 +614,122 @@ class MergeReadyWatch(unittest.TestCase):
                 w.expect_silent("control: %r starts no watch" % command, res)
                 w.expect_no_gh("control: %r makes no gh call" % command, res)
                 self.assertEqual(w.FAILS[n:], [])
+
+
+# The hook under this launcher runs as it is. At its first pause the tree it was started from is removed, as prune_trees
+# removes an installed tree under a waiting watch. The merge tool's verdict runs for real: only its GitHub reads are
+# answered here (the runs of the base, and each run's jobs), so it still loads and uses clear_rule itself.
+PRUNE_SRC = r'''
+import json, os, runpy, shutil, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[1])))
+import guard_merge
+
+merge = guard_merge.merge_module()
+sha = os.environ["PRUNE_MERGE_SHA"]
+
+def api(self, rel, *extra, fields=None, **kwargs):
+    if rel != "actions/runs":
+        return 1, "test launcher: unexpected read %s" % rel
+    rows = [{"id": 933, "event": "push", "name": "checks", "path": ".github/workflows/checks.yml", "head_sha": sha,
+             "status": "completed", "conclusion": "success", "run_attempt": 1}]
+    return 0, json.dumps({"workflow_runs": rows if fields["event"] == "push" else []})
+
+def pages(self, rel, key=None, **kwargs):
+    return [{"name": "unit", "status": "completed", "conclusion": "success",
+             "steps": [{"name": "Unit suite", "status": "completed", "conclusion": "success"}]}]
+
+merge.Host.api, merge.Host.pages = api, pages
+_real_sleep = time.sleep
+
+def sleep(seconds):
+    tree = os.environ.get("PRUNE_TREE")
+    if tree and os.path.isdir(tree):
+        shutil.rmtree(tree)
+        with open(os.environ["PRUNE_MARK"], "w", encoding="utf-8") as f:
+            f.write("removed at the first pause")
+    _real_sleep(min(seconds, 0.05))
+
+time.sleep = sleep
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
+
+
+class PrunedTreeWatch(unittest.TestCase):
+    """The hook runs from a copy of the tree, and the copy is removed while the watch waits."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.w = ci_wake_cases()
+        cls.launcher = os.path.join(cls.w.TMP, "prune_tree.py")
+        with open(cls.launcher, "w", encoding="utf-8") as f:
+            f.write(PRUNE_SRC)
+
+    def watch(self, command, scen, background=False, prune=True, without=()):
+        """Run the hook of a fresh copy of the tree. prune: the launcher removes the copy at the first pause, and the
+        case then checks that it did. without: files the copy never holds. -> the harness Result."""
+        w = self.w
+        base = tempfile.mkdtemp(prefix="pruned-", dir=w.TMP)
+        tree = os.path.join(base, "claude-settings-live-test")   # inside this run's own folder, never an installed tree
+        for name in ("hooks", "merge", "actions", "lint", "janitor"):
+            shutil.copytree(os.path.join(HERE, "..", name), os.path.join(tree, name),
+                            ignore=shutil.ignore_patterns("__pycache__", "test_*", "node_modules"))
+        for rel in without:
+            os.remove(os.path.join(tree, *rel.split("/")))
+        mark = os.path.join(base, "removed")
+        env = {"PRUNE_MERGE_SHA": w.MERGE_SHA, "PRUNE_MARK": mark, "PRUNE_TREE": tree if prune else ""}
+        payload = w.bash(command, background=background)
+        res = w.run_hook(payload, scen, extra=env, launcher=self.launcher, stamp=w.PAGES_MERGE_CONFIG,
+                         module=os.path.join(tree, "hooks", "ci_wake.py"))
+        if prune:
+            self.assertTrue(os.path.isfile(mark) and not os.path.exists(tree),
+                            "the tree was not removed during a pause: " + w.why(res))
+        return res
+
+    def push_run(self):
+        w = self.w
+        return w.run(933, "checks", "success", [w.job("unit", "success")], sha=w.MERGE_SHA, event="push",
+                     in_progress_reads=1)
+
+    def assert_green_main_run(self, res):
+        want = "main run %s: green. run 933 ran its suite and passed" % self.w.SHA9
+        self.assertEqual((res.rc, res.lines), (2, [want]), self.w.why(res))
+
+    def test_a_merged_pr_main_watch_reads_its_verdict_after_the_tree_is_removed(self):
+        w = self.w
+        res = self.watch("merge 4399 --confirm", w.fixture([w.pr(4399, merge_commit=w.MERGE_SHA)], [self.push_run()]))
+        self.assert_green_main_run(res)
+
+    def test_a_wait_for_the_merge_then_the_main_watch_reads_its_verdict_after_the_tree_is_removed(self):
+        w = self.w
+        res = self.watch("merge 4399 --confirm", w.fixture([w.flip_pr(4399, 3)], [self.push_run()]), background=True)
+        self.assert_green_main_run(res)
+
+    def test_a_queued_pr_watch_says_merged_after_the_tree_is_removed(self):
+        w = self.w
+        group = w.group_run(1301, 4399, None, [], status="in_progress")
+        res = self.watch("merge 4399 --confirm",
+                         w.fixture([w.flip_pr(4399, 3)], [group], branch_rules=w.MERGE_QUEUE_RULES))
+        want = "PR 4399 merged as %s: run merge 4399 --confirm" % w.SHA9
+        self.assertEqual((res.rc, res.lines), (2, [want]), w.why(res))
+
+    def test_a_pr_run_watch_reads_its_verdict_after_the_tree_is_removed(self):
+        w = self.w
+        green = w.run(901, "checks", "success", [w.job("unit", "success"), w.job(w.REQUIRED_CHECK, "success")],
+                      in_progress_reads=1)
+        res = self.watch("gh pr ready 12", w.fixture([w.pr(12)], [green]))
+        self.assertEqual((res.rc, res.lines), (2, ["CI green on %s: no failing jobs" % w.SHA7]), w.why(res))
+
+    def test_a_tree_that_never_held_clear_rule_reads_unknown(self):
+        w = self.w
+        res = self.watch("merge 4399 --confirm", w.fixture([w.pr(4399, merge_commit=w.MERGE_SHA)], [self.push_run()]),
+                         prune=False, without=("actions/ci-alarm/clear_rule.py",))
+        said = "\n".join(res.lines)
+        self.assertEqual(res.rc, 2, w.why(res))
+        self.assertIn("unknown", said, w.why(res))
+        self.assertIn("clear_rule", said, w.why(res))
+        self.assertNotIn(": green", said, w.why(res))
+        self.assertNotIn("Traceback", said, w.why(res))
 
 
 if __name__ == "__main__":

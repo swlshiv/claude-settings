@@ -29350,6 +29350,11 @@ class TouchesRead(Env):
         self.assertEqual(out.splitlines(), [touch_head(2431, "case-tests", "ready") + f"case {name}"],
                          "the parsed FAIL line did not keep its answer beside the summary line:\n" + out)
 
+    def test_the_unittest_summary_pattern_needs_a_separator_between_counts(self):
+        # counts with no separator let the pattern backtrack without end (CodeQL py/redos)
+        self.assertIsNotNone(merge.UNITTEST_SUMMARY.fullmatch("FAILED (failures=2, errors=1)"), "unittest's own summary line no longer matches")
+        self.assertIsNone(merge.UNITTEST_SUMMARY.fullmatch("FAILED (0=0000=0)"), "two counts with no separator matched")
+
     def test_success_skipped_and_neutral_jobs_beside_a_parsed_failure_read_clear(self):
         for conclusion in ("success", "skipped", "neutral"):
             with self.subTest(conclusion=conclusion):
