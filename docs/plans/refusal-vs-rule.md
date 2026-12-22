@@ -226,8 +226,8 @@ Each stricter or looser row becomes one step. Triage owns the steps. This record
   `agent-model-floor`, `port-question`, `question-form`, `page-stale`.
 - **Fit the tool to the rule** (process-only, coordinator 2026-11-01 21:14 CST). The rule stays,
   and the tool moves to fit it:
-  - `agent-model-cap`: a fix step (refusal-looser-fixes). The owner's waiting-page item 137, pick a
-    (2026-11-01 18:38 CST), rules it: an Explore whose brief carries `Audit:` may run Sonnet or Opus.
+  - `agent-model-cap`: a fix step (refusal-looser-fixes). An Explore whose brief carries `Audit:`
+    runs Sonnet (owner, 2026-12-13 22:29 CST); an Explore on Opus is refused unless the owner's override lifts it.
     An Explore on Opus with no `Audit:` mark is refused, unless the owner's override lifts it.
   - `press-link`: a fix step. The rule covers a press the owner makes. The check stops asking for a
     link on a press the session makes.
