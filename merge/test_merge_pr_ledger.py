@@ -28,7 +28,7 @@ from test_merge import (  # noqa: E402
     REVIEW_GRANT_TEXT, REVIEW_HEAD, REVIEW_MARKER, REVIEW_OLD_HEAD, REVIEW_PASS, SOURCE_HEAD, UNPARSED_CID, batch_pull, batch_run,
     build_repos, copy_repos, fix_verifier_line, green, hex_head, install_gh_shim, install_model_guard, job_link, lint_of, list_line,
     merge, parse_text, put, put_base_config, put_shim, record, record_of, record_state, record_text, review_comment, review_fn,
-    run, run_folder, running, sh,
+    run_folder, running, sh,
 )
 
 
