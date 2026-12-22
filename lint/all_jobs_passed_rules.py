@@ -23,6 +23,7 @@ from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the repo o
 from test_windows_split import (ALL_JOBS_PASSED_JOB, CHECKS_DEBT_JOB, CHECKS_JOB, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_JOBS, PUSH_SKIP_JOB, QUEUE_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, all_jobs, checks_if_problems, draft_guard_only, drop_condition, eval_if, eval_value, job_needs_of, queue_shard_ok,  # noqa: E402,F401  the one home of the scope condition and scalar parsers
                                 job_if_without_records, push_guard_only, push_off_only, short_run_heavy_jobs, shard_base, shard_push_off, unwrap, yaml_scalar)  # NIGHTLY_SKIP_JOB and PUSH_SKIP_JOB are read from here by actions/push-skip/push-skip.py
 from workflow_steps import job_block, job_names, step_blocks, step_key  # noqa: E402,F401  the one home of the step parser, and of the map from a job id to its check name
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 # The comment delta skip (ci-scope.sh's skip_comment_delta) starts the checks job after a records-only skip: it reads the changed text for
 # its comment lints. Its job-level if is the run guard, then the records-only condition, then the clause named here. A clause only runs
@@ -495,6 +496,7 @@ def workflow_text(path):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     if len(sys.argv) == 3 and sys.argv[1] == "--workflow":
         check_workflow(sys.argv[2])
     if len(sys.argv) == 3 and sys.argv[1] == "--short-run-jobs":

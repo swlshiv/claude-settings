@@ -27,6 +27,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 try:
     from shared_names import config_dir  # the one home of the config dir
@@ -241,6 +242,7 @@ def main():
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     if sys.argv[1:2] == ["--record"]:
         if len(sys.argv) > 2:
             record_one(sys.argv[2])

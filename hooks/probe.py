@@ -50,6 +50,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 GUARD = os.path.join(HERE, "guard.py")
@@ -269,4 +270,5 @@ def main():
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

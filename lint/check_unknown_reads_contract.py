@@ -65,6 +65,7 @@ TEST_INSTALL_SRC = os.path.join(ROOT, "hooks", "test_install_src.sh")
 
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 def guard_subject_unread_member() -> Tuple[bool, str]:
     """Reuse hooks/test_guard.py's own fixture. Import, not re-implement: the blind-`git`
@@ -158,4 +159,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     main()

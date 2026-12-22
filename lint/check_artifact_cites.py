@@ -35,6 +35,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 import layout  # noqa: E402  the one home of the registry and of every kind's path
 import ruled_store  # noqa: E402  the one home of the step folder reader
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 BARE_LINK = re.compile(r"claude\.ai/(?:code/)?artifact/[A-Za-z0-9_-]", re.I)
 CITE = re.compile(r"(?<![A-Za-z0-9_-])artifact:([A-Za-z0-9_-]+)")
@@ -145,4 +146,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

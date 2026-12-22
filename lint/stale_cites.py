@@ -188,6 +188,7 @@ from swlshiv_precompaction import PREMISE_KINDS  # noqa: E402  the one home of t
 import route_match  # noqa: E402  the one home of the route rows file's path (hooks/route_match.py)
 # The one home of the anchor reader (and the Unknown it raises), the code span pattern and the rule files.
 from rule_audit import CODE_SPAN, RULE_FILES, Unknown, anchor_sentences  # noqa: E402
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 RECORDS_PAGE = "docs/records.md"
 CODE_NAME_CITE = "STALE010"  # a dead name cite on an added line (`dead_name_cites`)
@@ -2051,4 +2052,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

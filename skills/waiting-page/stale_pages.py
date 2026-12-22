@@ -241,6 +241,7 @@ sys.path.insert(1, os.path.join(os.path.expanduser("~"), ".claude", "lint"))
 sys.path.insert(2, os.path.join(HERE, "..", "..", "hooks"))
 sys.path.insert(3, os.path.join(os.path.expanduser("~"), ".claude", "hooks"))
 import splice  # noqa: E402  the one home of the roadmap block's markers (beside this script)
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 TEMPLATE = os.path.join(HERE, "page.html")
 DESIGN = re.compile(r'(<script type="application/json" id="designData">).*?(</script>)', re.S)
@@ -1783,4 +1784,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

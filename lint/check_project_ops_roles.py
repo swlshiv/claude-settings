@@ -24,6 +24,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 from check_skill_model_rows import live_lines  # noqa: E402  the one home for fences and multi-line comments
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 RECORD = os.path.join(ROOT, *layout.path(ROOT, "decisions").split("/"), "session-tiers.md")  # glossary-ok: the record's file name
 TEMPLATES = os.path.join(ROOT, "skills", "project-ops", "templates")
@@ -103,4 +105,5 @@ def main():
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

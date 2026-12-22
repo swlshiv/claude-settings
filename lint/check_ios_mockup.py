@@ -26,9 +26,12 @@ Prints one `<file>: <code>: <detail>` line per fault. Exits 0 when clean, 1 with
 cannot be read. It is not a CI check over a repo's design folder: the designer and skills design-explore and
 ios-apps run it on a new mockup. Cost: one python start per run; it writes no file.
 """
+import os
 import html.parser
 import re
 import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 FOLDED, UNFOLDED = "iphone-duo-folded", "iphone-duo-unfolded"  # device ids in lint/layout.json
 SYSTEM_FONTS = ("-apple-system", "system-ui")
@@ -179,4 +182,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

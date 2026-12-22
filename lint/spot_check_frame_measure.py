@@ -29,6 +29,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import spot_check_pack  # noqa: E402  (the one home of the token estimate and of Unknown)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 HEADER = re.compile(r"^### (T\d+) \[(\w+)\](?: group (G\d+))?( \(shown above\))?")
 RAW_HEADER = re.compile(r"^### (T\d+) \[raw\] added lines, (.*); no old twins$")
@@ -314,4 +316,5 @@ def print_plant_groups(key):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

@@ -35,6 +35,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "janitor"))
 import mutate_guard  # noqa: E402
 import mutate_shared  # noqa: E402
 import mutate_sweep  # noqa: E402  imported by this name, so the table and file map are read from the one module object
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 SWEEP_TABLE = "janitor/mutate_sweep.py"  # the file a sweep finding names: the table the row sits in
 GUARD_TABLE = "hooks/mutate_guard.py"  # the file a guard finding names: the table the row sits in
@@ -280,4 +282,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

@@ -94,6 +94,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 IMPORTTIME_RUNS = 5
 IMPORTTIME_MAX_RATIO = 1.10
 FAMILY = "_FAMILY_MODULES"  # guard.py's tuple of family module names, in import order
@@ -787,4 +788,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

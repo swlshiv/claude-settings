@@ -29,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 CREATE_NO_WINDOW = 0x08000000  # subprocess has no such name on a non-Windows runner
 
@@ -905,6 +906,7 @@ def _watch(hang, output, *args, **kwargs):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     if len(sys.argv) == 3 and sys.argv[1] == "--shell-job" and os.name == "nt":
         sys.exit(keep_shell_job(sys.argv[2]))
     sys.exit(2)

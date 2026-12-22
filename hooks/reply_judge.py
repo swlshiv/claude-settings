@@ -114,6 +114,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, WIDENING_DEFINITION  # noqa: E402  stdlib only; the one home of the gh logins and the widening definition
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 # The widening words come from question_form.WIDENS_TEXT, the one home. If the import fails, the prompt
 # keeps its sentence without the quoted words, one stderr line says so, and the hook still runs.
@@ -876,4 +877,5 @@ def main():
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

@@ -69,6 +69,9 @@ class Rules(unittest.TestCase):
                 self.assertEqual(hits("import utf8_streams\nif __name__ == '__main__':\n    utf8_streams.%s()\n" % CALL, kind="py", rel=rel), [])
                 self.assertEqual(hits("# utf8-home: a copy with no repo beside it\nif __name__ == '__main__':\n    main()\n", kind="py", rel=rel), [])
 
+    def test_the_guard_core_alias_is_the_helper(self):
+        self.assertEqual(hits("def main():\n    guard._%s()\nif __name__ == '__main__':\n    main()\n" % CALL, kind="py", rel="hooks/tool.py"), [])
+
     def test_a_merge_file_without_a_main_guard_needs_no_call(self):
         for rel in self.FOLDERS:
             with self.subTest(rel=rel):

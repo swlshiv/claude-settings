@@ -13,6 +13,8 @@ Exits 0 and prints nothing when clean. Exits 1 and prints each problem as
 import importlib.util
 import os
 import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 
@@ -46,4 +48,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

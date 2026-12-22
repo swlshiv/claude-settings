@@ -85,6 +85,7 @@ import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.json
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 from rule_audit import RULE_FILES  # noqa: E402  the one home of the files that hold rule markers
 import ruled_store  # noqa: E402  the one home of the ruled store's reader and the roadmap steps' status
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 ROOT = os.path.abspath(os.environ.get("HOOK_CATALOG_ROOT") or os.path.dirname(HERE))
 PAGE = "docs/catalog.md"
@@ -1579,4 +1580,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

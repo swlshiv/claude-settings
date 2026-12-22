@@ -231,6 +231,7 @@ import swlshiv_precompaction  # noqa: E402  the one home of the handoff path
 import reread_check  # noqa: E402  the one home of the compaction-audit hold's reading (audit_held)
 from shared_names import BEHIND_BLOCK_HEADS, MACHINE_TAGS, PRE_MOVE_SETTINGS_REPOS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, and the template dir
 from guard_core import SHELL_TOOLS  # noqa: E402  the one home of the shell tool names (Bash, PowerShell)
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 # The Stop's reminder while the compaction-audit hold reads held (inbox_stop). One `%s`: the reasons found.
 HOLD_DEFER = ("Feedback inbox (decision owner-feedback-inbox): the compaction-audit hold is on, so this Stop will defer"
@@ -2303,4 +2304,5 @@ def inbox_stop(hook):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

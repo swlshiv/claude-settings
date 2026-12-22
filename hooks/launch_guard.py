@@ -26,6 +26,7 @@ allow one.
 """
 import os
 import sys
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 # The installer stamps guard.py and every guard_*.py it copies, this launcher too, and logs each landing with the id
 # the file carries. The launcher is no guard module and judges nothing. main() removes the stamped name before it runs guard.py in this
@@ -115,4 +116,5 @@ def main():
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     main()

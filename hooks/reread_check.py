@@ -70,6 +70,7 @@ import shlex
 import sys
 import time
 from datetime import datetime, timezone
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 try:
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -1447,4 +1448,5 @@ def main():
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

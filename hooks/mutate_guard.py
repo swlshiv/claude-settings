@@ -73,6 +73,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "testing"))
 import tracked_tree  # noqa: E402  git's tracked files under a folder, suites left out (testing/tracked_tree.py)
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 GUARD = os.path.join(HERE, "guard.py")
 SUITE = os.path.join(HERE, "test_guard.py")
 WAVE2_SUITE = os.path.join(HERE, "test_handoff_wave2.py")   # the compaction-audit cases (its part 4)
@@ -6231,4 +6232,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(cli(sys.argv[1:]))

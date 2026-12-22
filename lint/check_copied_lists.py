@@ -110,6 +110,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 import guard_paths  # noqa: E402  the one home of what a test path is (hooks/guard_paths.py)
 import check_comment_narration as narration  # noqa: E402  the one home of the git reader and the added-line reader
 import workflow_steps  # noqa: E402  the one home of the workflow step reader
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 Unread = narration.Unread
 
@@ -979,4 +980,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

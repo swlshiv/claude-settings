@@ -30,6 +30,7 @@ sys.path.insert(2, str(ROOT / "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import _test_temp  # noqa: E402
 import test_build  # noqa: E402
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 # Distinctive text the status panel must show from the baked data and never take from the database.
 BAKED_STEP = {"title": "Baked roadmap step zebra", "status": "active", "phase": "cleanup", "order": 0,
@@ -107,4 +108,5 @@ def main():
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     main()

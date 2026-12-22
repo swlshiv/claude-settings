@@ -67,6 +67,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 from rule_audit import ANCHOR_RE, RULE_FILES, case_labels  # noqa: E402  the one home of the rule marker list and of a guard case label
 import diff_moves  # noqa: E402  the one home of a moved line (lint/diff_moves.py)
 from hook_catalog import ConceptError, concept_block_span, is_concept_page  # noqa: E402  the one home of a concept page's markers and block
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 ROOT = os.path.dirname(HERE)
 GLOSSARY = "GLOSSARY.md"
@@ -886,4 +887,5 @@ def main(args):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

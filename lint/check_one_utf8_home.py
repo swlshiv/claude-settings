@@ -32,6 +32,7 @@ import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hook
 
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 HELPER_FN = utf8_streams.force_utf8_streams.__name__
+HELPER_NAMES = (HELPER_FN, "_" + HELPER_FN)  # hooks/guard_core.py re-exports the helper as `_force_utf8_streams`, its old private name (decision `one-utf8-stream-function`)
 HELPER_FILE = "hooks/" + os.path.basename(utf8_streams.__file__).replace(".pyc", ".py")
 SHEBANG = re.compile(rb"^#!.*python")
 MARKER = re.compile(r"^#\s*utf8-home:[ \t]*\S")
@@ -80,7 +81,7 @@ def scan(rel, kind, data):
             continue
         fn = node.func
         name = fn.attr if isinstance(fn, ast.Attribute) else fn.id if isinstance(fn, ast.Name) else None
-        if name == HELPER_FN:
+        if name in HELPER_NAMES:
             calls_helper = True
         if name == "reconfigure" and any(k.arg in ("encoding", "errors", None) for k in node.keywords):
             hits.append("%s:%d: own reconfigure(encoding/errors); call %s from %s" % (rel, node.lineno, HELPER_FN, HELPER_FILE))
@@ -140,4 +141,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

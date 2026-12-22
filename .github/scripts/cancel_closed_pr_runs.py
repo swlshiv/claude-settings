@@ -27,6 +27,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 try:
     from _nowindow import resolve_program  # the one home of finding a program (hooks/_nowindow.py; the workflow checks out the whole repo)
 except ImportError:  # the cancel still runs without the helper, and gh then starts by its bare name
@@ -368,4 +369,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv))

@@ -18,10 +18,13 @@ label. Exits 2 when a page cannot be read, or a skipped tag stays open to the en
 unknown, never clear.
 Cost: one read of each page named. No process, file or log.
 """
+import os
 import collections
 import re
 import sys
 from html.parser import HTMLParser
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 SKIP = {"button", "a", "label", "select", "option", "textarea", "summary", "td", "th",
         "script", "style", "template", "noscript", "head", "svg"}
@@ -97,4 +100,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

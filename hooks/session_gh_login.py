@@ -30,6 +30,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # a hook run through a link finds its sibling module
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, GH_LOGIN_BY_OWNER  # noqa: E402  the one home of the gh logins
 import git_reads  # noqa: E402  the one reader of a folder's origin
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 MARK = "# claude-settings-gh-login"
 # One line holds the export and the marker, so a rewrite drops exactly the lines that carry the marker. The read runs
@@ -140,4 +141,5 @@ def main():
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

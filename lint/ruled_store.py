@@ -73,6 +73,7 @@ try:
 except ImportError:
     sys.path.append(HOOKS)
     import _nowindow  # noqa: E402
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 ENTRIES_LIFT_GUARDS = True  # an open entry governs the guard rules it names
 MAIN_REF = "origin/main"
@@ -1230,4 +1231,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

@@ -21,6 +21,8 @@ The .code-check.json key "scope_before_subject": true (off by default) runs the 
 JS/TS test lines the change adds: an `if` or `for` that probes whether the subject is there (count, isVisible, querySelector) and
 holds the only assert is a row `<path>:<line>: scope-before-subject: ...`. `// scope-ok: <reason>` on the line keeps it."""
 import argparse, json, os, re, shutil, subprocess, sys, tempfile
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = ".code-check.json"
@@ -712,4 +714,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

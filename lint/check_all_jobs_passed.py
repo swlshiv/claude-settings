@@ -23,6 +23,8 @@ JOBS_WITH_TEXT = re.compile(r"^jobs:[ \t]*\S", re.MULTILINE)  # a jobs: line wit
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from all_jobs_passed_rules import all_problems, check_workflow  # noqa: E402  the one home of the rules and of the file run
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 
 def main(args):
@@ -62,4 +64,5 @@ def main(args):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

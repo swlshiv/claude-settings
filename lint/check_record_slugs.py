@@ -55,6 +55,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 import _guard_sections  # noqa: E402  the one home of the guard test's section header and faults
 import rule_audit  # noqa: E402  section_dir(): the folder hooks/test_guard.py's SECTION_DIR names
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 MAX = 32
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -678,4 +679,5 @@ def main(args):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

@@ -54,6 +54,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 sys.path.insert(0, HERE)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import check_comment_narration as narration  # noqa: E402  the one home of the diff reader, the language table and the shell scan
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 Unread = narration.Unread
 LIMIT = 8  # a list of more than this many items is crowded
@@ -540,4 +541,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

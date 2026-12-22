@@ -13,8 +13,11 @@ The one exception is `Watch: none` together with `Open items: none`. A `Watch:` 
 is a problem that quotes its value.
 Exit 0 ok, 1 a problem (each printed), 2 a bad argument or an unreadable file.
 """
+import os
 import re
 import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 OPEN_ITEMS = re.compile(r"^Open items:[ \t]*(.*?)[ \t]*$", re.M)
 WATCH = re.compile(r"^Watch:[ \t]*(.*?)[ \t]*$", re.M)
@@ -94,4 +97,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

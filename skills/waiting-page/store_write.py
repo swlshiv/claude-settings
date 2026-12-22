@@ -46,6 +46,7 @@ import override  # noqa: E402
 import question_form  # noqa: E402  the item and parked-line rules
 import stale_pages  # noqa: E402  parse_utc, the store's time read
 import view  # noqa: E402  the one home of the view's bytes
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 WAITING_DIR = "waiting"
 VIEW_PATH = WAITING_DIR + "/" + export_page.VIEW_FILE
@@ -406,4 +407,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))
