@@ -1655,6 +1655,9 @@ class Words(unittest.TestCase):
     def test_retired_word_in_a_rule_anchor_is_red(self):
         word = planted()
         repo = Repo(self).write("src/cap.py", "VALUE = 1\n# Keep to rule:%s-cap.\n" % word.replace(" ", "-"))
+        # The probe reads names, not prose: a comment and a guard case name of the child are not read
+        repo.write("src/note.py", "# the %s note\nVALUE = 1\n" % word)
+        repo.write("tests/guard/s1.py", 'add("the %s case", f)\n' % word)
         code, out = repo.run("words")
         self.assertEqual(code, 1, out)
         self.assertEqual(hits(out), [(word, "src/cap.py", "2")], out)

@@ -1565,6 +1565,10 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_dir_before_segment.py ')) }}
         run: python3 hooks/test_dir_before_segment.py
 
+      - name: Push closing paren suite
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_push_closing_paren.py ')) }}
+        run: python3 hooks/test_push_closing_paren.py
+
       - name: Ruling home fixture suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_ruling_home.py ')) }}
         run: python3 hooks/test_ruling_home.py
@@ -1903,6 +1907,10 @@ jobs:
       - name: Merge queue cases suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_queue.py
+
+      - name: Merge review log parser cases suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_merge_review_log.py
 
       - name: Idle-lanes reader fixture suite
         if: ${{ needs.scope.outputs.code == 'true' }}
@@ -4023,6 +4031,10 @@ jobs:
       - name: Merge queue cases suite (Windows)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python merge/test_merge_queue.py
+
+      - name: Merge review log parser cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_review_log.py
 
       - name: Merge prose judge cases suite (shard 1 of 10)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
