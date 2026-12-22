@@ -1521,7 +1521,7 @@ def placeholder_problem(text):
 NAMED_ROLES = {"builder", "reviewer", "test-author", "record-writer"}
 SPAWN_TOOLS = {"Agent", "Task"}
 # A model names the roles just before it: "builder sonnet", "builder: sonnet", "builder (sonnet)",
-# and "builder and reviewer sonnet" all count. A fix verifier (also written "fix check") is a reviewer too. model-row-ok: the forms the parser reads
+# and "builder and reviewer sonnet" all count. A fix verifier (also written "fix check") is a reviewer too. model-row-ok: the forms the parser reads, glossary-ok: the old spelling it still accepts
 _ROLE = r"(?:builder|reviewer|test-author|record-writer|fix[\s-]+check|fix[\s-]+verifier)"
 ROLE_MODEL_RE = re.compile(
     r"\b(" + _ROLE + r"(?:\s*(?:,|/|&|\band\b)\s*" + _ROLE + r")*)\s*[:(]?\s*(" + "|".join(MODEL_FAMILIES) + r")\b",
