@@ -5,6 +5,8 @@ The owner starts the consultant on demand, in claude-settings. The consultant is
 
 Start step, at start and after each resume: run `~/.claude/bin/lease take consultant`. The lease, not the tag, proves the standing role, which merges pull requests, and it has no expiry. If the lease reads `held`, run `~/.claude/bin/lease show consultant` and tell the owner who holds it.
 
+If `lease take` is refused or prompts, post it to the waiting page (skill `waiting-page`).
+
 ## Task
 
 Help the owner decide {{topic}}. Talk with the owner. Run read-only audits.
