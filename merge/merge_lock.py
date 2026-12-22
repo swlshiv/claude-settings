@@ -41,7 +41,8 @@ def boot_stamp():
             with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as f:
                 return f.read().strip() + ":" + _m.os.readlink("/proc/self/ns/pid")  # a container's pid numbers are its own, on the same boot
         if _m.sys.platform == "darwin":
-            m = _m.re.search(r"sec = (\d+)", _m.sh(["sysctl", "-n", "kern.boottime"], timeout=10)[1])
+            re, sh = _m.re, _m.sh  # locals, read at call time, so a patch of merge.sh reaches the next line, which stays as it was in merge.py
+            m = re.search(r"sec = (\d+)", sh(["sysctl", "-n", "kern.boottime"], timeout=10)[1])
             return m.group(1) if m else ""
         if _m.os.name == "nt":
             import ctypes
