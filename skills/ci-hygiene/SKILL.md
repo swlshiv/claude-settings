@@ -266,9 +266,11 @@ any, bumps them is set per repo.
     job keeps the default depth, which fetches one commit. Full history costs 27 to 62 s per job here, and the repo has
     thousands of branches. Decision `ci-checkout-cut` (checkout depth follows the reader).
 22. **Run the test-pick check.** Every run of this skill on a repo runs
-    `python3 ~/.claude/skills/ci-hygiene/pick_check.py --root <repo>`. The run of the skill is not
-    complete without its output. Fix each finding or record it. Wire the pick into CI only where it
-    pays. A non-zero exit is unknown, never a pass.
+    `python3 ~/.claude/skills/ci-hygiene/pick_check.py --root <repo>`, on a checkout at
+    `origin/HEAD`. For a repo with no profile, write one and pass `--profile-file <json>`. The run of
+    the skill is not complete without its output. Fix each finding or record it. Wire the pick into CI
+    only where it pays. A non-zero exit is never a pass. A `missing-test` line is a real finding.
+    Any other non-zero exit is unknown.
 
 ## Public repos
 

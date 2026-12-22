@@ -5,6 +5,7 @@
 
 It reads the newest `--count` changes of origin's default branch and runs the profile's `select` once per
 changed file that is not `.md`. The profile is a replay profile of hooks/mutate_guard.py. It writes no file.
+Run it on a checkout that holds origin's default branch. Progress goes to stderr.
 Exit 0: a complete report. Exit 1: a select failed or a listed test is missing. Exit 2: the report could not
 be read. A non-zero exit is unknown, never a pass.
 """
@@ -83,48 +84,71 @@ def select(root, command, path):
     return [line.strip() for line in output.splitlines() if line.strip()], None
 
 
+def checkout_root(root):
+    """The top folder of `root`'s checkout. A checkout that lacks commits of origin's default branch is unread:
+    the changes come from that branch, and the files and `select` come from the checkout."""
+    top = mutate_shared._git(root, "rev-parse", "--show-toplevel").rstrip("\r\n")
+    behind = int(mutate_shared._git(top, "rev-list", "--count", "HEAD..refs/remotes/origin/HEAD", "--"))
+    if behind:
+        raise Unread("the checkout at %s is stale: %d commit(s) behind origin's default branch" % (top, behind))
+    return top
+
+
 def report(args):
     """(report lines, exit code)."""
+    args.root = checkout_root(args.root)
     name, parts = profile_of(args)
     history = changes(args.root, args.count)
     tracked = mutate_shared._git(args.root, "ls-files", "-z").split("\0")
-    every = {path for path in tracked if any(re.search(part["tests"], path) for part in parts)}
+    known = set(tracked)
+
+    def is_test(part, path):
+        """`path` matches the part's `tests`, and its `suite_filter` does not drop it. A deleted path has no text to read."""
+        return bool(re.search(part["tests"], path)) and (
+            path not in known or mutate_shared._is_suite(args.root, "HEAD", part, path))
+
+    every = {path for path in tracked if any(is_test(part, path) for part in parts)}
     if not every:
         raise Unread("no tracked file matches the profile's `tests`")
-    picks, failed, missing = {}, [], set()  # picks: path -> its tests, or None when the path runs every test
-    for path in sorted({path for change in history for path in change}):
-        answers = {}  # parts that share one select command share its one run
-        chosen, covered, broken = set(), False, False
-        for part in parts:
-            command = tuple(part["select"])
-            if command not in answers:
-                answers[command] = select(args.root, command, path)
-                if answers[command][1]:
-                    failed.append("select-failed: %s %s" % (path, answers[command][1]))
-            lines, why = answers[command]
-            if why:
-                broken = True
+    picks, failed, failed_paths, missing = {}, [], set(), set()  # picks: path -> its tests, or None when the path runs every test
+    for number, change in enumerate(history, 1):
+        print("change %d of %d" % (number, len(history)), file=sys.stderr, flush=True)
+        for path in change:
+            if path in picks:
                 continue
-            for line in lines:
-                suite = mutate_shared.split_suite(line)[0]
-                if not re.search(part["tests"], suite):
+            answers = {}  # parts that share one select command share its one run
+            chosen, covered, broken = set(), False, False
+            for part in parts:
+                command = tuple(part["select"])
+                if command not in answers:
+                    answers[command] = select(args.root, command, path)
+                    if answers[command][1]:
+                        failed.append("select-failed: %s %s" % (path, answers[command][1]))
+                        failed_paths.add(path)
+                lines, why = answers[command]
+                if why:
+                    broken = True
                     continue
-                if os.path.isfile(os.path.join(args.root, suite)):
-                    chosen.add(suite)
-                    covered = True
-                else:
-                    missing.add("missing-test: %s: %s" % (path, line))
-        if any(re.search(part["tests"], path) for part in parts):
-            chosen.add(path)
-            covered = True
-        picks[path] = chosen & every if covered and not broken else None
+                for line in lines:
+                    suite = mutate_shared.split_suite(line)[0]
+                    if not re.search(part["tests"], suite):
+                        continue
+                    if not os.path.isfile(os.path.join(args.root, suite)):
+                        missing.add("missing-test: %s: %s" % (path, line))
+                    elif is_test(part, suite):
+                        chosen.add(suite)
+                        covered = True
+            if any(is_test(part, path) for part in parts):
+                chosen.add(path)
+                covered = True
+            picks[path] = chosen & every if covered and not broken else None
     out = ["changes: %d" % len(history)]
     if not failed:  # a failed select leaves the score unknown
         skips = sum(1 for change in history
                     if all(picks[path] is not None for path in change)
                     and len(set().union(*(picks[path] for path in change))) < len(every))
         out.append("skip-any: %d of %d" % (skips, len(history)))
-    failed_paths = {line.split(" ")[1] for line in failed}
+    picks = dict(sorted(picks.items()))
     out += ["no-rule: %s" % path for path, chosen in picks.items() if chosen is None and path not in failed_paths]
     out += ["shared: %s %d/%d" % (path, len(chosen), len(every)) for path, chosen in picks.items()
             if chosen is not None and 2 * len(chosen) > len(every)]
