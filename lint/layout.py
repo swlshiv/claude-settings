@@ -943,6 +943,8 @@ def fill_note_paths(root, text):
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     import sys
     # python3 lint/layout.py path <root> <kind>: one path, for a shell step.
     # python3 lint/layout.py waiting-page <root>: the page URL, or "unknown".
