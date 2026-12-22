@@ -3965,6 +3965,16 @@ await test('intercom delivery: a submit the host drops writes the ack refused', 
   await tickBeat(r)
   same(tries, 1, 'submits tried')
   same(ackOf(store, OTHER)?.state, 'refused', 'ack state after a dropped submit')
+  // A stored message that opens with "/" is never sent a second way, framed or prefixed: the host drops it, and that is the end.
+  for (const action of ['message', 'wind down']) {
+    const slash = await icSeed({ text: '/brake', action })
+    const tried = []
+    slash.r.$.prompt.submit = async o => { tried.push({ ...o }); return o.asUser && o.text.startsWith('/') ? { drop: 'a prompt cannot start with /' } : {} }
+    await tickBeat(slash.r)
+    await tickBeat(slash.r)
+    const wrapped = tried.filter(o => o.text.includes('/brake') && !(o.asUser === true && o.text.startsWith('/brake')))
+    same(wrapped, [], `${action}: a stored message that opens with a slash was sent wrapped`)
+  }
 })
 
 await test('intercom delivery: an ack write that fails does not send the message again on the next beats', async () => {
@@ -4202,13 +4212,15 @@ await test('intercom list: the text sits on a Says row and the sessions on a Ses
 await test('intercom list: a message a session took more than one beat past its due time gets late on its Due row', async () => {
   const DUE = NOW - 600_000
   const listOf = async ack => {
-    const store = new Map([['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })], ['intercom:m1', msgRow({ at: DUE, due: DUE })], ['ack:m1:' + OTHER, { state: 'queued', at: ack }]])
+    const store = new Map([['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })], ['intercom:m1', msgRow({ at: DUE - 60_000, due: DUE })], ['ack:m1:' + OTHER, { state: 'queued', at: ack }]])
     return (await icCmd(await icHost({ store }), '')).text
   }
   const onTime = await listOf(DUE + 10_000)
   assert.ok(onTime.split('\n').includes('From repo-a') && onTime.split('\n').some(l => /^  Due \d\d:\d\d\.$/.test(l)), `control: no plain Due row: ${JSON.stringify(onTime)}`)
   const late = await listOf(DUE + 600_000)
   assert.ok(late.split('\n').some(l => /^  Due \d\d:\d\d, late\.$/.test(l)), `no late mark on the Due row: ${JSON.stringify(late)}`)
+  assert.match(onTime, /Sessions open at \d\d:\d\d get it\./, 'control: an on-time message due after it was written has no Sessions open at row')
+  assert.doesNotMatch(late, /Sessions open at/, 'a late message still says which sessions get it')
 })
 
 await test('intercom refusals: no refusal starts with the intercom: prefix', async () => {
@@ -4251,6 +4263,17 @@ await test('intercom refusals: a time with no words says Add the words to send.,
   const at = rows.indexOf('Add the words to send.')
   assert.ok(at >= 0, `no Add the words to send. row: ${JSON.stringify(rows)}`)
   same(rows[at + 1], '/intercom <text>', 'the row under Add the words to send.')
+  // A session rejects a prompt of the person's own words that opens with "/", so such a message is refused at draft time.
+  const control = await icHost({ store: FSESS() })
+  await icCmd(control, 'look in /tmp/notes')
+  same(icDraft(control)?.text, 'look in /tmp/notes', 'control: a slash later in the text is saved')
+  for (const args of ['/brake', 'in 30m /brake', 'to repo:repo-b /brake', 'wind down /brake', 'at 7am to repo:repo-b wind down /brake']) {
+    const s = await icHost({ store: FSESS() })
+    const reply = (await icCmd(s, args)).text
+    same(icDraft(s), undefined, `${args}: a draft was saved`)
+    same(reply.split('\n')[0], 'Nothing was saved.', `${args}: the first row`)
+    assert.match(reply.replace(/\s+/g, ' '), /cannot start with "\/".*reject/i, `${args}: the reply does not say a message cannot start with "/" because sessions reject it`)
+  }
 })
 
 await test('intercom list: a wind-down message has a Wind down. row under its From row', async () => {
@@ -4640,6 +4663,21 @@ const MIXED = () => {
     ['ack:m1:' + THIRD, { state: 'refused', at: DUE }],
   ])
 }
+// The top-level block of the pane that shows `want`: a child of the pane's own column.
+const blockWith = (tree, want) => childrenOf(tree).find(n => shown(n).includes(want))
+const boxesOf = tree => kids(tree).filter(n => n.name === 'Box')
+// A fixed-width column that may shrink wraps its text on a narrow dock.
+function fixedColumnsHold(tree, why) {
+  const fixed = boxesOf(tree).filter(n => n.props.width !== undefined && !n.props.flexGrow)
+  assert.ok(fixed.length, `${why}: no fixed-width column`)
+  same(fixed.filter(n => n.props.flexShrink !== 0).map(n => [n.props.width, shown(n)]), [], `${why}: fixed-width columns without flexShrink 0`)
+}
+// gap and padding md: sm and xs draw no row.
+function spacedMd(tree, card, why) {
+  same(tree.props.gap, 'md', `${why}: the gap of the pane`)
+  same(blockWith(tree, card)?.props.gap, 'md', `${why}: the gap of the card`)
+  same(boxesOf(tree).filter(n => n.props.borderStyle && n.props.padding !== 'md').map(shown), [], `${why}: bordered boxes without padding md`)
+}
 const paneOn = async (store, opts = {}) => { const h = await icHost({ store, ...opts }); await icCmd(h, ''); return h }
 
 await test('intercom pane open: a bare /intercom and each draft write open the pane beside the same text reply; a refused draft, confirm and cancel open none', async () => {
@@ -4684,6 +4722,40 @@ await test('intercom pane redraw: confirm and cancel redraw an open pane, which 
   has(await icShown(c, 'after cancel'), 'No messages yet.', 'after cancel')
 })
 
+await test('intercom pane redraw: a clear or a resume redraws the open pane, which then shows no draft', async () => {
+  for (const reason of ['clear', 'resume']) {
+    const h = await icHost({ store: FSESS() })
+    await icCmd(h, 'wifi cuts off soon')
+    has(await icShown(h, reason), 'wifi cuts off soon', `${reason}: the draft before`)
+    h.fake = true // the rebind timer never fires
+    const before = h.redraws
+    await fire(h, 'session.end', { sessionId: ID, reason })
+    assert.ok(h.redraws > before, `${reason}: no redraw of the open pane`)
+    h.sid = NEW_ID
+    lacks(await icShown(h, `${reason}: after`), 'wifi cuts off soon', `${reason}: the draft after`)
+  }
+})
+
+// Redraws one beat asks of an open, drawn pane that holds this message and ack.
+async function beatRedraws(msg, ack) {
+  const store = new Map([...FSESS(), ['intercom:m1', msg], ...(ack ? [['ack:m1:' + OTHER, ack]] : [])])
+  const h = await paneOn(store)
+  await drawn(h, 'before the beat')
+  const before = h.redraws
+  await tickBeat(h)
+  return h.redraws - before
+}
+const PAST = NOW - 600_000
+
+await test('intercom pane beat: a message not yet due redraws the open pane on a beat, and one every session has answered does not', async () => {
+  same(await beatRedraws(msgRow({ at: PAST, due: PAST }), { state: 'queued', at: PAST }), 0, 'control: redraws for a queued message')
+  assert.ok((await beatRedraws(msgRow({ due: NOW + 1_800_000, recipients: [] }), null)) > 0, 'a message not yet due, with no session listed, got no redraw')
+})
+
+await test('intercom pane beat: an ack stuck at sending does not redraw the open pane on each beat', async () => {
+  same(await beatRedraws(msgRow({ at: PAST, due: PAST }), { state: 'sending', at: PAST }), 0, 'redraws on a beat for an ack stuck at sending')
+})
+
 await test('intercom pane draft: the bare prompt in a box, the due time, the sessions by repo, then each line to type alone in a suggestion box; no Message from line', async () => {
   const h = await icHost({ store: FSESS() })
   await icCmd(h, 'wifi cuts off soon')
@@ -4692,6 +4764,11 @@ await test('intercom pane draft: the bare prompt in a box, the due time, the ses
   const all = texts.join('\n')
   for (const want of ['Draft', 'Nothing goes out until you confirm.', 'To 4 sessions open now', 'repo-b (2)', 'repo-c (1)', 'repo-d (1)', 'bbbb', 'ffff', 'eeee', 'cccc', 'feat/x', 'active 10m ago', 'working', 'To send it, type:', 'To drop it, type:', 'It reaches local sessions only.', checkRow()]) has(all, want, 'draft')
   lacks(all, 'Message from', 'draft')
+  spacedMd(tree, 'Nothing goes out until you confirm.', 'draft')
+  fixedColumnsHold(tree, 'draft')
+  same(textNode(tree, '/intercom confirm')?.props.bold, true, 'bold on /intercom confirm')
+  const heads = buttons(tree).filter(b => /repo-[bcd] \(/.test(words(b)))
+  same(heads.map(b => b.props.plain), [true, true, true], 'plain on the repo header Buttons')
   const boxed = kids(tree).filter(n => n.name === 'Box' && n.props.borderStyle).map(n => shown(n))
   assert.ok(boxed.some(b => b.includes('wifi cuts off soon')), `no bordered box holds the bare text as one Text: ${JSON.stringify(boxed)}`)
   const lines = kids(tree).find(n => n.name === 'Box' && n.props.borderColor === 'suggestion')
@@ -4714,6 +4791,14 @@ await test('intercom pane draft: a filtered draft shows the filter as rows and i
   const w = await icHost({ store: FSESS() })
   await icCmd(w, 'wind down wifi cuts off soon')
   has(await icShown(w, 'wind-down draft'), SAFE, 'a wind-down draft')
+  const store = FSESS()
+  const gone = await icHost({ store })
+  await icCmd(gone, 'to repo:repo-b wifi cuts off soon')
+  for (const k of [...store.keys()]) if (k.startsWith('sess:')) store.delete(k)
+  await icCmd(gone, '')
+  const none = shown(await drawn(gone, 'no match'))
+  has(none.join('\n'), 'No session matches.', 'a filter that now matches nothing')
+  assert.ok(none.some(t => /^\/intercom (?!confirm|cancel)\S/.test(t)), `no line to type the message again, on its own: ${JSON.stringify(none)}`)
 })
 
 await test('intercom pane no other session: it says so in warning, and a later due time says who gets it', async () => {
@@ -4738,6 +4823,8 @@ await test('intercom pane message: From and Saved, the bare text, the due time, 
     for (const want of ['From repo-a', 'Saved 07:46.', '07:54', 'Sessions (5)', 'repo-b (2)', 'repo-c (1)', 'repo-d (1)', 'bbbb', 'ffff', 'eeee', 'cccc', 'It reaches local sessions only.', checkRow()]) has(all, want, 'message')
     assert.ok(texts.includes('wifi cuts off soon'), `the bare text is not a Text of its own: ${JSON.stringify(texts)}`)
     lacks(all, 'Message from', 'message')
+    spacedMd(tree, 'From repo-a', 'message')
+    fixedColumnsHold(tree, 'message')
     assert.doesNotMatch(all, /\bsent\b|delivered/i, `the pane says sent or delivered: ${JSON.stringify(all)}`)
     for (const state of ['refused', 'not reached', 'may be queued', 'queued']) {
       const [glyph, key] = GLYPH[state]
@@ -4767,6 +4854,14 @@ await test('intercom pane late: a message a session took more than one beat past
   const tree = await drawn(await paneOn(MIXED()), 'late')
   assert.ok(kids(tree).some(n => n.name === 'Text' && /^late\.?$/.test(words(n.props.children)) && n.props.color === 'warning'), `no late Text in warning: ${JSON.stringify(shown(tree))}`)
   has(shown(tree).join('\n'), 'One session took it more than one beat after.', 'late')
+  lacks(shown(tree).join('\n'), 'Sessions open at', 'a late message')
+  const both = MIXED()
+  both.set('ack:m1:' + NOMOD, { state: 'queued', at: NOW - 240_000 })
+  const two = await icShown(await paneOn(both), 'two late')
+  lacks(two, 'One session', 'two sessions took it late')
+  has(two, 'more than one beat', 'two sessions took it late')
+  const ahead = new Map([...FSESS(), ['intercom:m1', msgRow({ due: NOW + 1_800_000, recipients: [OTHER] })]])
+  has(await icShown(await paneOn(ahead), 'due later'), 'Sessions open at', 'control: a message due later that is not late')
   const store = new Map([...FSESS(), ['intercom:m1', msgRow({ at: NOW - 60_000, due: NOW - 60_000 })], ['ack:m1:' + OTHER, { state: 'queued', at: NOW - 50_000 }]])
   const onTime = await icShown(await paneOn(store), 'on time')
   has(onTime, 'From repo-a', 'on time')
@@ -4782,9 +4877,15 @@ await test('intercom pane picker: with two or more items each has a Button led b
     let tree = await drawn(h, 'three items')
     assert.ok(shown(tree).includes('lunch at noon'), 'the draft is not the item shown first')
     assert.ok(buttonWith(tree, 'Draft'), 'no Draft Button')
+    const inButtons = new Set(buttons(tree).flatMap(kids))
+    same(kids(tree).filter(n => n.name === 'Text' && !inButtons.has(n) && words(n.props.children) === 'Draft').length, 0, 'Draft headings under a picker that already says Draft')
     const wifi = buttonWith(tree, GLYPH.refused[0], '07:54', 'wifi')
     assert.ok(wifi, `no Button with the refused glyph, 07:54 and wifi: ${JSON.stringify(buttons(tree).map(words))}`)
     assert.ok(buttonWith(tree, GLYPH['not due yet'][0], '08:30', 'Standup'), `no Button for the second message: ${JSON.stringify(buttons(tree).map(words))}`)
+    for (const [b, state] of [[wifi, 'refused'], [buttonWith(tree, 'Standup'), 'not due yet']]) {
+      const [glyph, key] = GLYPH[state]
+      assert.ok(kids(b).some(n => n.name === 'Text' && words(n.props.children).trim() === glyph && n.props.color === key), `${state}: the picker Button has no ${glyph} Text in ${key}`)
+    }
     await press(wifi)
     let now = shown(await drawn(h, 'after the press'))
     assert.ok(now.includes('wifi cuts off soon') && !now.includes('lunch at noon') && !now.includes('Standup moves to ten'), `the press did not show the wifi message alone: ${JSON.stringify(now)}`)
@@ -4822,6 +4923,18 @@ await test('intercom pane empty: it says No messages yet., the line to type and 
   assert.ok(at.every((v, i) => v >= 0 && (i === 0 || v > at[i - 1])), `the optional words are missing or out of order: ${at} in ${JSON.stringify(all)}`)
   has(all, 'It reaches local sessions only.', 'empty')
   for (const no of ['repo-b', 'bbbb']) lacks(all, no, 'empty')
+  const tree = await drawn(await paneOn(FSESS()), 'empty tree')
+  same(tree.props.gap, 'md', 'the gap of the pane')
+  const block = blockWith(tree, 'No messages yet.')
+  same(block?.props.gap, 'md', 'the gap of the empty state')
+  same(boxesOf(block).filter(n => n.props.flexDirection === 'column' && ['sm', 'xs'].includes(n.props.gap)).map(shown), [], 'empty-state columns with a gap that draws no row')
+  same(textNode(tree, '/intercom <text>')?.props.bold, true, 'bold on /intercom <text>')
+  // A value is set off from its label: it sits under an indent, or in a row whose first column holds the label.
+  for (const [label, value] of [['When', 'at 7am'], ['Who', 'to <filter>'], ['Then', 'wind down']]) {
+    const around = boxesOf(block).filter(n => shown(n).some(t => t.includes(value)))
+    const set = around.some(n => ((n.props.paddingLeft || n.props.marginLeft) && !shown(n).includes(label)) || (n.props.flexDirection !== 'column' && shown(n).includes(label)))
+    assert.ok(set, `${value}: not indented and not in a column beside ${label}`)
+  }
 })
 
 await test('intercom pane failed read: it says so in error with the reason, is not the empty list, keeps the text reply, and Read again reads and writes nothing', async () => {
