@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin refresh per git store. It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown.
+# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin refresh per git store. It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone, and tells a hat holder to take its hat again. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown.
 # In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch; it says so when the patch is not applied.
 # Outside a git tree or without git, prints only the tier line. Always exits 0, nothing on stderr.
 
@@ -384,7 +384,11 @@ fi
 if command -v python3 >/dev/null 2>&1; then
   ro_script="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/own_session.py"
   if [ -f "$ro_script" ]; then
-    ro_lines=$(printf '%s' "$ss_seen" | python3 "$ro_script" roster-lines "$toplevel" $((ss_parts + 1)) 2>/dev/null)
+    # A resume also passes the session id, so the same start prints the "you hold" lines. A compaction's lines are
+    # swlshiv_precompaction.py --reorient's, so this hook passes none then.
+    set -- roster-lines "$toplevel" $((ss_parts + 1))
+    [ "$source" = "resume" ] && set -- "$@" "$session_id"
+    ro_lines=$(printf '%s' "$ss_seen" | python3 "$ro_script" "$@" 2>/dev/null)
     [ -n "$ro_lines" ] && printf '%s\n' "$ro_lines"
     ss_parts=$((ss_parts - 1))
   fi

@@ -353,13 +353,32 @@ def _lease_rows(where, hats=None):
 
 def lease_held_by(where, hat, holders):
     """Whether the live lease on `hat` in the checkout `where` names one of `holders` on its `holder:` line: True or False,
-    None when the refs cannot be read. It compares the holder line itself (lease.holder_id forms the session's own id), not the
-    send id, which is "" for a holder of another shape. One local git read."""
-    leases = _live_leases(where, (hat,))
+    None when the refs cannot be read. One local git read (_held_hats)."""
+    held = _held_hats(where, holders, (hat,))
+    return None if held is None else bool(held)
+
+
+def _held_hats(where, holders, hats=None):
+    """The hats of `hats` (default every hat) whose live lease in the checkout `where` names one of `holders` on its `holder:`
+    line, in hat order; None when the refs cannot be read. It compares the holder line itself (lease.holder_id forms the
+    session's own id), not the send id, which is "" for a holder of another shape. One local git read (_live_leases)."""
+    leases = _live_leases(where, hats)
     if leases is None:
         return None
     wanted = {h for h in holders if h}
-    return any(record.fields.get("holder", "") in wanted for _hat, _role, record in leases)
+    return [hat for hat, _role, record in leases if record.fields.get("holder", "") in wanted]
+
+
+def held_hat_lines(where, session_id):
+    """The line a resumed or compacted session reads for each hat it holds, so it takes the hat again and reads its role
+    text (lease take prints it). The holder is lease.holder_id's, from the env, else the hook payload's `session_id`. [] when
+    it holds none, has no id, or the refs cannot be read. It reads the tracking refs, so it is as fresh as the last fetch.
+    One local git read."""
+    import lease
+    holder = lease.holder_id(os.environ, session_id)
+    if not holder:
+        return []
+    return ["you hold `%s`; run `~/.claude/bin/lease take %s` now" % (hat, hat) for hat in _held_hats(where, (holder,)) or ()]
 
 
 def lease_rows_read(where):
@@ -547,14 +566,17 @@ def roster_session_lines(where, printed="", share=1):
 
 
 if __name__ == "__main__":
-    # `own_session.py roster-lines <checkout> [<share>]`: the SessionStart roster block. With a share, stdin holds the text
-    # already printed (hook_text.fit printed=, share=). Silent on any failure.
-    if len(sys.argv) in (3, 4) and sys.argv[1] == "roster-lines":
+    # `own_session.py roster-lines <checkout> [<share> [<resumed session id>]]`: the SessionStart roster block. With a share,
+    # stdin holds the text already printed (hook_text.fit printed=, share=). With a session id, which the hook passes on a
+    # resume, the held-hat lines print first and whole, and the roster is cut to the room they leave. Silent on any failure.
+    if len(sys.argv) in (3, 4, 5) and sys.argv[1] == "roster-lines":
         try:
-            if len(sys.argv) == 4:
-                seen = sys.stdin.buffer.read().decode("utf-8", "replace")
-                print("\n".join(roster_session_lines(sys.argv[2], seen, int(sys.argv[3]))))
-            else:
-                print("\n".join(roster_session_lines(sys.argv[2])))
+            seen = sys.stdin.buffer.read().decode("utf-8", "replace") if len(sys.argv) > 3 else ""
+            if len(sys.argv) == 5:
+                for line in held_hat_lines(sys.argv[2], sys.argv[4]):
+                    print(line, flush=True)
+                    seen += line + "\n"
+            share = int(sys.argv[3]) if len(sys.argv) > 3 else 1
+            print("\n".join(roster_session_lines(sys.argv[2], seen, share)))
         except Exception:
             pass

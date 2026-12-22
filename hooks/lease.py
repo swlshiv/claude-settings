@@ -21,7 +21,8 @@ take    one force-with-lease push that names the sha it expects (empty when the 
         record that has none, it is `own`. One retake writes: a plain take by the holder of a live act lease (a record with `pid:`) that records no
         other topic rewrites it as a standing lease and is `taken`; the new record has the topic given, else the one recorded.
         A take of a hat (`coordinator`, `triage`, `consultant`, `batch-runner`) that ends `taken` or `own` also prints the paths of the hat's
-        role text (the operating model's bullet for it) and its brief template, so the session that took the hat reads them. It reads no file and starts no process.
+        role text (the operating model's bullet for it) and its brief template, then the bullet itself, so the session that took the hat reads it. It reads one
+        file and starts no process. A read that fails prints no bullet and the take still exits 0.
         A take of `coordinator` or `triage` then prints one delegate-first line (`DELEGATE_FIRST`).
 give back  the holder's release. `not-holder` for anyone else, `free` when no live lease is there.
 lift    the owner's release. It reads only the ref's sha, never the commit message, so a corrupt record can still be lifted.
@@ -622,13 +623,31 @@ def role_paths(hat):
     return (os.path.join(TEMPLATES, ROLE_TEXT_FILE), label, os.path.join(TEMPLATES, "brief-%s.md" % hat))
 
 
+def _bullet(path, label):
+    """The lines of the bullet that starts `label` in the file `path`: that line and each indented line after it. [] when the file cannot be
+    read, is not UTF-8 or holds no such bullet: a take never fails over its role text."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except (OSError, UnicodeError):
+        return []
+    for at, line in enumerate(lines):
+        if line.startswith(label):
+            end = at + 1
+            while end < len(lines) and lines[end].startswith("  "):
+                end += 1
+            return lines[at:end]
+    return []
+
+
 def _role_lines(hat):
-    """The lines a take of `hat` prints after its result: where the role text and the brief are. [] for a name that is no hat."""
+    """The lines a take of `hat` prints after its result: where the role text and the brief are, then the role's bullet. [] for a name that is
+    no hat."""
     paths = role_paths(hat)
     if paths is None:
         return []
     text, label, brief = paths
-    return ["role text: %s (the bullet that starts \"%s\")" % (text, label), "brief: %s" % brief]
+    return ["role text: %s (the bullet that starts \"%s\")" % (text, label), "brief: %s" % brief, *_bullet(text, label)]
 
 
 def _show(record, name):
@@ -710,7 +729,8 @@ def main(argv=None):
             return 1
         print("lease %s: %s by %s" % (args.name, got.status, got.holder))
         for line in _role_lines(args.name):
-            print(line)
+            encoding = sys.stdout.encoding or "utf-8"  # a console that cannot show a character must not fail a take that landed
+            print(line.encode(encoding, "replace").decode(encoding))
         if args.name in DELEGATE_HATS:
             print(DELEGATE_FIRST)
         return 0
