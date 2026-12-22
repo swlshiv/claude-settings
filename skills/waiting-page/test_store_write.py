@@ -736,6 +736,33 @@ class Capture(MailSide):
         self.assertEqual(self.tip(), theirs, "capture committed after the other writer closed the item")
 
 
+# The cases the page's data layer runs too (tests/page.test.mjs), so the two copies of the rules cannot drift.
+with open(os.path.join(HERE, "tests", "overlay_cases.json"), encoding="utf-8") as handle:
+    OVERLAY = json.load(handle)
+
+
+class OverlayCases(MailSide):
+    def seed(self):
+        return {"%s/%s" % (coll, key): doc for coll, docs in OVERLAY["docs"].items() for key, doc in docs.items()}
+
+    def test_capture_writes_what_the_page_lays_over_the_view(self):
+        for number, case in enumerate(OVERLAY["cases"]):
+            with self.subTest(case["name"]):
+                for index, sent in enumerate(case["mail"]):
+                    mid = self.mail("ov-%d-%d" % (number, index), sent["kind"], sent["body"], re=sent.get("re", "-"),
+                                    sender=sent["from"])
+                    done = self.take(mid)
+                    if "refused" in case:
+                        self.assertIn("refused: " + case["refused"], done.stdout + done.stderr,
+                                      "capture did not refuse with this code")
+                    else:
+                        self.assertTaken(done, mid)
+                found = self.doc("%s/%s" % (case["coll"], case["id"]))
+                if "field" in case:
+                    found = (found or {}).get(case["field"])
+                self.assertEqual(found, case["want"], "the store holds the wrong doc")
+
+
 T1, T2, T3 = "2026-12-02T00:00:00.000Z", "2026-12-03T00:00:00.000Z", "2026-12-04T00:00:00.000Z"
 
 
