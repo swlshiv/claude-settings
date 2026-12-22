@@ -101,11 +101,6 @@ verdict's own reads (merge/merge_main_run.py `main_run_verdict`), made once, and
 (at most one per pause up to the deadline: 8 at 30 s, then gaps growing to 120 s, about 35 reads in 3300 s). The read of the merge config is one `git fetch` of main and one file read per
 watch, not per verdict read. It reads no job log itself. The process is the one a ready watch is.
 
-Title line. In a desktop session, a `gh pr create` that printed a PR URL also gets the `rev` title line
-(hooks/title_status.py; decision session-title-status) and exit 2, draft or not. It prints after the watch lines, so with a
-draft watch it arrives when that watch ends. It starts no process. A command that matches two `if` rows (a push and a
-create) may print it from each process.
-
 Seams: CI_WAKE_DEADLINE, the watch budget in seconds (default DEFAULT_DEADLINE, under the hook
 timeout in settings.json). CI_WAKE_LOCK_DIR, the folder of the per-PR lock files.
 The cancelled-twin rule is merge.py's `Host.judge_runs`, loaded through guard_merge.merge_module.
@@ -1165,24 +1160,6 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
         return "main run %s: unknown. %s: %s" % (ident, type(e).__name__, e)
 
 
-def opened_line(command, powershell, reply):
-    """The `rev` title line (hooks/title_status.py) when a `gh pr create` in a desktop session printed a PR URL, else
-    None. It reads the call alone: no process."""
-    try:
-        import title_status
-        if not title_status.desktop():
-            return None
-        from guard_merge import gh_call_of
-        import stall_watch
-        if not any((gh_call_of(segment) or [])[:2] == ["pr", CREATE_WORD] for segment in shell_segments(command, powershell)):
-            return None
-        if not any(stall_watch.PR_FULL_URL.fullmatch(line.strip()) for line in streams(reply)[0].splitlines()):
-            return None
-        return title_status.reminder("rev", when="if this pull request is still in review and no higher code applies, ")
-    except Exception:  # advisory: the watch of the same call still runs
-        return None
-
-
 def preload(merge):
     """Loads what a watch imports only after its wait, while the tree it runs from is there: merge/install_from_main.sh
     `prune_trees` removes it after two later installs. A load that fails is left to the read that needs it."""
@@ -1203,7 +1180,6 @@ def main():
             return 0
     cwd = data.get("cwd") if isinstance(data.get("cwd"), str) and os.path.isdir(data["cwd"]) else None
     calls, merges, ready_merges, drafts = [], [], [], []
-    opened = []   # the title line for a pull request this call opened
     background = False   # a shell call run in the background: its PR is read at launch, before the call has done its work
     if data["tool_name"] == MCP_READY_TOOL:
         calls = mcp_ready_calls(data.get("tool_input"))
@@ -1219,14 +1195,12 @@ def main():
         calls = triggers(command, data["tool_name"] == "PowerShell") if READY_WORD in command else []
         ready_merges = merge_ready_calls(command, cwd, data["tool_name"]) if READY_FLAG in command else []
         merges = merge_calls(command, data["tool_name"], cwd) if CONFIRM_WORD in command else []
-        if created:
-            opened = [x for x in [opened_line(command, data["tool_name"] == "PowerShell", reply)] if x]
         if pushed or created:
             powershell = data["tool_name"] == "PowerShell"   # a backgrounded call has no output to read
             drafts = background_pushes(command, powershell, cwd) if background else draft_calls(command, powershell, reply, cwd)
     calls = [(selector, repo, None) for selector, repo in calls] + drafts
     if not calls and not merges and not ready_merges:
-        return emit(opened)
+        return 0
     try:
         budget = float(os.environ.get("CI_WAKE_DEADLINE") or DEFAULT_DEADLINE)
     except ValueError:
@@ -1260,7 +1234,7 @@ def main():
             t.join()
     finally:
         READ_DEADLINE[0] = None
-    return emit([x for x in lines if x] + opened)
+    return emit([x for x in lines if x])
 
 
 if __name__ == "__main__":

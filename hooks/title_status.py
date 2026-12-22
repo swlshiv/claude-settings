@@ -2,14 +2,17 @@
 """The session title status codes (decision session-title-status): the one home of the codes and the separator.
 
 A title is `<code> - <rest>`. `code_of` splits one. `reminder` is the printed line that asks a session to rename
-itself: hooks/ci_wake.py (`rev`) and the merge tool (`mq`, `fin`) print it. `cleared_title` is the title
+itself: `--pr-opened` (`rev`) and the merge tool (`mq`, `fin`) print it. `cleared_title` is the title
 hooks/local_time.py sets when the owner's typed message removes a `!!` or `??`.
 
 `--wrap-up` is the PostToolUse hook of the next-step box (matcher mcp__ccd_turn__wrap_up). An ask that blocks wants
 `!!`, any other ask wants `??`, and no ask removes either. It prints a line only when the code differs from the one
 the title shows, and only in a desktop session.
 
-Cost: no child process and no file written. `--wrap-up` is one process per next-step box, and reads the end of the
+`--pr-opened` is the PostToolUse hook of a shell call that opens a pull request (the `if` filter in settings.json). It
+prints the `rev` line at once, in a desktop session, when the call printed a pull request URL.
+
+Cost: no child process and no file written. `--pr-opened` is one process per such call. `--wrap-up` is one process per next-step box, and reads the end of the
 transcript. A title under a `!!` or `??` is looked for backward through the transcript, as far as it sits.
 
 Any bad input or failed read is silent: no line and no title.
@@ -98,10 +101,31 @@ def wrap_up_line(hook):
     return None if under is None else reminder(*code_of(under))
 
 
+def pr_opened_line(hook):
+    """The `rev` line when a shell call opened a pull request and printed its URL, else None."""
+    import ci_wake  # its command split and reply reader: the one home of each
+    import stall_watch
+    from guard_merge import gh_call_of
+    command = (hook.get("tool_input") or {}).get("command")
+    if not isinstance(command, str):
+        return None
+    powershell = hook.get("tool_name") == "PowerShell"
+    if not any((gh_call_of(part) or [])[:2] == ["pr", ci_wake.CREATE_WORD] for part in ci_wake.shell_segments(command, powershell)):
+        return None
+    out = ci_wake.streams(hook.get("tool_response"))[0]
+    if not any(stall_watch.PR_FULL_URL.fullmatch(line.strip()) for line in out.splitlines()):
+        return None
+    return reminder("rev", when="if this pull request is still in review and no higher code applies, ")
+
+
+MODES = {"--wrap-up": wrap_up_line, "--pr-opened": pr_opened_line}
+
+
 def main(argv):
     try:
-        if "--wrap-up" in argv and desktop():
-            line = wrap_up_line(json.loads(sys.stdin.buffer.read().decode("utf-8")))
+        mode = next((MODES[a] for a in argv if a in MODES), None)
+        if mode and desktop():
+            line = mode(json.loads(sys.stdin.buffer.read().decode("utf-8")))
             if line:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": line}}))
     except Exception:  # advisory: a title is never worth an error in the session

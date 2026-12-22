@@ -47,7 +47,7 @@ The rest of the title never changes with a code. The one home of the codes and t
 No rules file carries the codes. A printed line does, at the moments a code changes:
 
 - the next-step box (`!!` when the session marks itself blocked, `??` for any other question);
-- a pull request opened (`rev`);
+- a pull request opened (`rev`), from a hook that runs only on a shell call whose text holds `create`;
 - the merge tool's enqueue line (`mq`) and its after-merge run (`fin`).
 
 `held` and `wait` have no signal. The session sets them from the list that each printed line carries.
@@ -61,4 +61,4 @@ No rules file carries the codes. A printed line does, at the moments a code chan
 
 ## Cost
 
-Per owner message: no new process (the message hook that runs already reads the title it is given) and no file written (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per code change: at most one rename call by the session.
+Per owner message: no new process (the message hook that runs already reads the title it is given) and no file written (`hooks/test_title_status.py`). Under a `!!` or `??` it also reads back through the transcript for the code underneath. Per pull request opened: at most one process, which speaks at once (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per code change: at most one rename call by the session.

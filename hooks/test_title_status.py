@@ -35,7 +35,6 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run
 ROOT = _test_temp.run_folder()
 MODULE = os.path.join(HERE, "title_status.py")
 LOCAL_TIME = os.path.join(HERE, "local_time.py")
-CI_WAKE = os.path.join(HERE, "ci_wake.py")
 SESSION = "title-status-case"
 CLEARED = {"MAILBOX_REPO": "", "MAILBOX_CACHE": "", "LOCAL_TIME_NOW": "2026-12-22T18:00:00+00:00", "GH_REPO": ""}
 
@@ -250,14 +249,14 @@ URL = "https://github.com/o/r/pull/7"
 
 
 def created(command="gh pr create --title t --body b", stdout=URL + "\n", entrypoint="claude-desktop"):
-    """One PostToolUse run of ci_wake.py on a Bash call. No gh is on PATH and the home holds no gh shim."""
+    """One PostToolUse run of title_status.py --pr-opened on a Bash call. No gh is on PATH."""
     where = folder()
     empty = os.path.join(where, "bin")
     os.makedirs(empty)
     payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command},
                           "tool_response": {"stdout": stdout, "stderr": ""}, "cwd": where})
-    env = dict(env_for(where, entrypoint), PATH=empty, CI_WAKE_LOCK_DIR=os.path.join(where, "locks"), CI_WAKE_DEADLINE="0")
-    return cost_probe.run_hook(CI_WAKE, payload, where, env=env)
+    env = dict(env_for(where, entrypoint), PATH=empty)
+    return cost_probe.run_hook(MODULE, payload, where, env=env, args=["--pr-opened"])
 
 
 class PullRequestOpened(unittest.TestCase):
@@ -265,12 +264,11 @@ class PullRequestOpened(unittest.TestCase):
         for command in ("gh pr create --title t --body b", "gh pr create --draft --title t --body b"):
             with self.subTest(command=command):
                 run = created(command)
-                # asyncRewake: the session reads this hook's stderr, and only on exit 2
-                self.assertEqual((run["code"], set_codes(run["err"])), (2, ["rev"]), "no `rev - ` line reached the session: " + run["err"])
-                self.assertEqual([c for c in CODES if c not in run["err"]], [], "a code is not named")
-                if "--draft" not in command:  # the draft watch has its own reads
-                    self.assertEqual(run["children"], [], "the line cost a process")
-        self.assertEqual(set_codes(created(entrypoint="claude-desktop-3p")["err"]), ["rev"])
+                text = output_of(run).get("additionalContext", "")
+                self.assertEqual((run["code"], set_codes(text)), (0, ["rev"]), "no `rev - ` line reached the session: " + run["out"] + run["err"])
+                self.assertEqual([c for c in CODES if c not in text], [], "a code is not named")
+                self.assertEqual(run["children"], [], "the line cost a process")
+        self.assertEqual(set_codes(output_of(created(entrypoint="claude-desktop-3p")).get("additionalContext", "")), ["rev"])
         silent = [("command line", {"entrypoint": "cli"}), ("cloud", {"entrypoint": "remote"}), ("unset", {"entrypoint": ""}),
                   ("no PR URL: the create failed", {"stdout": ""}),
                   ("the words are only quoted", {"command": 'echo "gh pr create"'}),
@@ -278,7 +276,13 @@ class PullRequestOpened(unittest.TestCase):
         for name, change in silent:
             with self.subTest(name):
                 run = created(**change)
-                self.assertEqual((run["code"], set_codes(run["err"] + run["out"])), (0, []), run["err"])
+                self.assertEqual((run["code"], run["out"]), (0, ""), run["err"])
+
+    def test_settings_runs_it_only_on_a_create_call(self):
+        with open(os.path.join(REPO, "settings.json"), encoding="utf-8") as f:
+            groups = json.load(f)["hooks"]["PostToolUse"]
+        rows = [(g.get("matcher"), h.get("if")) for g in groups for h in g["hooks"] if "--pr-opened" in h.get("command", "")]
+        self.assertEqual(sorted(rows), [("Bash", "Bash(*create*)"), ("PowerShell", "PowerShell(*create*)")])
 
 
 if __name__ == "__main__":
