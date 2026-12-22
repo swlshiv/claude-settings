@@ -1032,8 +1032,8 @@ class Scope(FlagAsserts, unittest.TestCase):
                          "an edited section file sets flags other than hooks/test_guard.py's")
 
     # Mod and map-skill tests run as a step of the checks, checks-windows and checks-macos jobs, run only on the
-    # `mods` flag. A job runs on its own flag, so a path that turns on `mods` must turn on checks_windows and
-    # checks_macos too, or a mod-only pull request starts neither job and the step never runs there.
+    # `mods` flag. checks-windows starts on a pull request on its own flag, so a path that turns on `mods` must turn
+    # on checks_windows too, or the step never runs there. checks-macos starts on no pull request; its flag is pinned beside it.
     # `mods` is in ALL, so every fail-safe case in the Scope class carries the mods check.
     MOD_JOBS = ["checks_windows", "checks_macos"]
     def test_a_mods_path_sets_the_mods_flag(self):
