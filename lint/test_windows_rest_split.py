@@ -52,7 +52,7 @@ def pull_request_lint_steps():
 
 def open_events(name, st):
     """The events run step `st` of job `name` runs on with the records-only condition open, read after the Nov 24 cut (owner, 21:19 CST
-    Nov 24 2026). A base job's Windows slice runs on a ready pull request alone. A base job's full suite step, its sharded family steps
+    Nov 24 2026). The guard job's Windows slice runs on a ready pull request alone; the merge job's also runs on a merge queue run. A base job's full suite step, its sharded family steps
     (the prose judge and the main-run cases) and its whole-file steps (FULL_OFF_READY_PR), run on a push, a schedule and a dispatch, never on a ready pull request. A pull-request lint step of `checks` runs on a pull request alone: it reads base..HEAD
     through the base ref, which a push has none of. Every other step keeps all four events: a shard job past the first gates its start at
     the job level, which the held-shard case pins."""
@@ -193,7 +193,7 @@ class RecordsOnlySkipCondition(unittest.TestCase):
                 self.assertEqual(runs_on, [], f"{name} / {label} still runs with records_only_skip true: {runs_on}")
 
     # The control: with the condition open, each step runs on the events open_events gives it. The Nov 24 cut (owner, 21:19 CST Nov 24 2026)
-    # moves the base jobs' full shard-1 step off a ready pull request and leaves its Windows slice on that event alone. Named failure: a full
+    # moves the base jobs' full shard-1 step off a ready pull request and leaves its Windows slice on that event (the merge slice also runs on a merge queue run). Named failure: a full
     # Windows step runs on a ready pull request, or a slice runs on a push, a schedule or a dispatch.
     def test_each_conditioned_run_step_still_runs_when_the_condition_is_open(self):
         for name, st in self.conditioned_steps():

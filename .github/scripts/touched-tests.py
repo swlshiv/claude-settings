@@ -16,11 +16,11 @@ Output: lines written to $GITHUB_OUTPUT (stdout when unset):
   files, any                    every test file or unit the Windows or macOS list holds (their union; the Linux leg's tests are in matrix and
                                 commands_linux only, and a guard section entry is in matrix only), and whether it is non-empty
   files_windows, any_windows    the tests the Windows jobs run
-  files_macos, any_macos        the tests the macOS job runs, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
-  matrix                        {"include": [{"os", "files"}]}, one entry for a macOS leg that has tests, and one per non-empty Windows shard
+  files_macos, any_macos        the tests the macOS jobs run, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
+  matrix                        {"include": [{"os", "files"}]}, one entry per non-empty macOS shard (MACOS_SHARDS), Windows shard
                                 (WINDOWS_SHARDS) and Linux shard (LINUX_SHARDS); files is a JSON list as text. A shard entry also has "name"
                                 (`ubuntu-latest, shard 1 of 3`, which the run job shows as its name), and a Linux one "commands" ({path: cmd}
-                                over its own files, as JSON text). The Windows shards are balanced by the seconds of SECONDS_TABLE, and a
+                                over its own files, as JSON text). The Windows and macOS shards are balanced by the seconds of SECONDS_TABLE, and a
                                 class unit that the table gives `parts` runs as `unit::i/parts` items (class-shard.py), each with its key in
                                 commands_windows; a table that cannot be read, or a picked entry's bad row, exits 1. Edited tests/guard
                                 section files add one Linux and one Windows entry (`ubuntu-latest, guard sections`), each for GUARD_SUITE
@@ -957,6 +957,10 @@ LINUX_SHARDS = 3
 WINDOWS_SHARDS = 3
 SECONDS_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "suite-seconds.json")
 
+# The draft run's macOS pick runs in up to this many shards, one job each, balanced as the Windows pick is (owner, 14:55 CST Dec 21
+# 2026: "explore more sharding opportunities for windows, mac, linux").
+MACOS_SHARDS = 2
+
 
 def shard_entries(runner, shards, commands=None):
     """The matrix entries of one sharded leg: one per shard. A shard's name carries the runner token the merge tool's
@@ -977,6 +981,37 @@ def linux_entries(files, commands):
     return shard_entries("ubuntu-latest", shards, commands)
 
 
+def seconds_table(leg):
+    """SECONDS_TABLE as read from disk. A table that cannot be read exits 1, naming the `leg` whose split is unknown."""
+    try:
+        with open(SECONDS_TABLE, encoding="utf-8") as f:
+            table = json.load(f)
+        table["files"], table["windows_units"], table["windows_unlisted_s"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        fail(f"cannot read {SECONDS_TABLE}, so the {leg} split is unknown ({type(e).__name__}: {e})")
+    return table
+
+
+def row_seconds(entry, row, leg):
+    """The positive number of seconds of `row`; a row without one exits 1."""
+    seconds = row.get("s") if isinstance(row, dict) else None
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not seconds > 0:
+        fail(f"{SECONDS_TABLE} gives {entry} the seconds {seconds!r}, so the {leg} split is unknown")
+    return seconds
+
+
+def balanced(seconds, count):
+    """{item: seconds} -> the non-empty ones of `count` shards, each sorted: each item, the longest first, goes to the shard with
+    the least so far."""
+    shards = [[] for _ in range(count)]
+    totals = [0] * count
+    for item in sorted(seconds, key=lambda i: (-seconds[i], i)):
+        lightest = totals.index(min(totals))
+        shards[lightest].append(item)
+        totals[lightest] += seconds[item]
+    return [sorted(shard) for shard in shards if shard]
+
+
 def windows_items(files):
     """{item: (seconds, entry)} for the Windows pick `files`. An item is an entry, or, for a class unit whose `windows_units` row of
     SECONDS_TABLE has `parts` over 1, each `unit::i/parts` of it, with its share of the seconds; class-shard.py runs one. An entry's
@@ -985,33 +1020,36 @@ def windows_items(files):
     items = {}
     if not files:
         return items
+    table = seconds_table("Windows")
     try:
-        with open(SECONDS_TABLE, encoding="utf-8") as f:
-            table = json.load(f)
         units, rows, unlisted = table["windows_units"], table["files"], {"s": table["windows_unlisted_s"]}
         for entry in files:
             row = units.get(entry, rows.get(entry, unlisted))
-            seconds, parts = row["s"], row.get("parts", 1)
-            if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not seconds > 0:
-                fail(f"{SECONDS_TABLE} gives {entry} the seconds {seconds!r}, so the Windows split is unknown")
+            seconds, parts = row_seconds(entry, row, "Windows"), row.get("parts", 1)
             if type(parts) is not int or parts < 1 or (parts > 1 and not entry.startswith(CLASS_UNIT_SUITE + UNIT_SEP)):
                 fail(f"{SECONDS_TABLE} gives {entry} the parts {parts!r}, so the Windows split is unknown")
             for i in range(1, parts + 1):
                 items[entry if parts == 1 else f"{entry}{UNIT_SEP}{i}/{parts}"] = (seconds / parts, entry)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+    except (TypeError, AttributeError) as e:
         fail(f"cannot read {SECONDS_TABLE}, so the Windows split is unknown ({type(e).__name__}: {e})")
     return items
 
 
 def windows_entries(items):
     """The matrix entries of the Windows leg: one per non-empty shard of `items` (windows_items), balanced by their seconds."""
-    shards = [[] for _ in range(WINDOWS_SHARDS)]
-    totals = [0] * WINDOWS_SHARDS
-    for item in sorted(items, key=lambda i: (-items[i][0], i)):
-        lightest = totals.index(min(totals))
-        shards[lightest].append(item)
-        totals[lightest] += items[item][0]
-    return shard_entries("windows-latest", [sorted(shard) for shard in shards if shard])
+    return shard_entries("windows-latest", balanced({item: items[item][0] for item in items}, WINDOWS_SHARDS))
+
+
+def macos_entries(files):
+    """The matrix entries of the macOS leg for the non-empty pick `files`: one per non-empty shard, balanced by the table's `files`
+    rows (a file with no row counts `windows_unlisted_s`). The `windows_units` rows are Windows times and class units, so they are
+    not read."""
+    table = seconds_table("macOS")
+    rows, unlisted = table["files"], {"s": table["windows_unlisted_s"]}
+    if not isinstance(rows, dict):
+        fail(f"{SECONDS_TABLE} holds no `files` map, so the macOS split is unknown")
+    seconds = {f: row_seconds(f, rows.get(f, unlisted), "macOS") for f in files}
+    return shard_entries("macos-latest", balanced(seconds, MACOS_SHARDS))
 
 
 def leg_command(suite, word, texts):
@@ -1087,7 +1125,7 @@ def write_outputs(windows, macos, cmds, linux=(), extra=()):
     commands_windows = {**cmds["windows"], **{item: cmds["windows"][entry] for item, (_, entry) in items.items()}}
     matrix = windows_entries(items)
     if macos:
-        matrix.append({"os": "macos-latest", "files": json.dumps(sorted(macos))})
+        matrix += macos_entries(macos)
     matrix += linux_entries(linux, cmds.get("linux", {})) + list(extra)
     lines = (f"files={json.dumps(files)}\nany={flag(files)}\n"
              f"files_windows={json.dumps(windows)}\nany_windows={flag(windows)}\n"

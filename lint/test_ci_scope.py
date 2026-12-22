@@ -1183,8 +1183,8 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertEqual(over, [], "hooks/ modules no shell-macos suite reads set shell_macos (the hooks/* arm of ci-scope.sh): "
                          + ", ".join(over))
 
-    # The sim-test suite's macOS job starts on no pull request (owner, 01:33 CST Nov 16: "turn off all mac runs for now"), so a change
-    # to the suite's closure ran no test before merge. An ubuntu job must run the suite on a pull request when shell_macos is set.
+    # shell-macos and shell-macos-2 skip a pull request (their job-level `if:` in checks.yml), so without an ubuntu job a change to the
+    # sim-test suite's closure runs no test before merge. An ubuntu job must run the suite on a pull request when shell_macos is set.
     # Only shell_macos is set true; the records-only and skip-comment flags stay unset (false), so each condition reads its usual value.
     # Named failure: no ubuntu job runs the suite, or its step does not run under shell_macos alone.
     def test_sim_test_suite_runs_on_a_pull_request_in_an_ubuntu_job_when_shell_macos_is_set(self):

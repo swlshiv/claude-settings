@@ -33,9 +33,8 @@ LANE_SOURCE_URL = "https://github.com/swlshiv/claude-settings"
 LANE_GRANT = "Grant: B is good, 13:19 CST Nov 10"
 LANE_PROMPT = LANE_GRANT + "\nDo the task in the brief file."
 LANE_EFFORT_FIELD = "high"
-# A lane start's title opens with `Lane <branch slug>:` (rule lane-title-slug). Every lane start case carries it, so a
-# case that expects another rule names only its own cause.
-LANE_TITLE = "Lane lane-title-slug: do the task in the brief file"
+# A title is a free label that no rule judges (decision agent-model-cap, The lane title). Every lane start case carries one.
+LANE_TITLE = "do the task in the brief file"
 # The open pull requests of the lane's cs-repo, for lane-step-dup-pr: a stand-in for claude-settings with none open. A start
 # that names a brief step reads them, and with no stand-in that read fails on a machine with no gh (as CI's), so the start is
 # refused. Defined here, ahead of the cases that use it, so one home serves s29666, s30130 and s43500.

@@ -1,0 +1,1 @@
+- win-cpu-pre-read-check-on-darwin: the in-loop `read_s` limit check in `wait_for_cpu` (hooks/guard_load_brake.py) also runs on darwin, where a read is instant. It matters only when a poll is shorter than the 1 s window (`CPU_WINDOW_S`), which no caller sets. Seen: 2026-12-21 x1

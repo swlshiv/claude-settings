@@ -721,7 +721,7 @@ class LegsMatrix(unittest.TestCase):
         self.assertIsNotNone(entries, "the legs step writes no matrix output")
         macos = [e for e in entries if e.get("os") == "macos-latest"]
         self.assertTrue(macos, "the legs step drops the macos-latest entry, so a draft PR that touches a macOS-tested file starts no macOS leg")
-        self.assertEqual(json.loads(macos[0]["files"]), sorted(MAC_FULL))
+        self.assertEqual(sorted(sum((json.loads(e["files"]) for e in macos), [])), sorted(MAC_FULL))
 
     def test_an_edited_hook_test_keeps_its_windows_entry(self):
         """Re-pointed from LegsMatrix.test_the_windows_entry_is_dropped, whose assert named the old drop. An edited hook test that checks.yml
@@ -800,15 +800,19 @@ class RunStepBinding(unittest.TestCase):
         bound = [s for s in run_steps() if has_value(s, COMMANDS_MACOS)]
         self.assertTrue(bound, "no step of the run job reads commands_macos, so the macOS leg has no command map")
         sel = selector_outputs(WIN_ONE, MAC_FULL)
-        entry = next((e for e in entries_of(sel["matrix"]) if e.get("os") == "macos-latest"), None)
-        self.assertIsNotNone(entry, "the selector wrote no macos-latest entry for a macOS list")
+        entries = [e for e in entries_of(sel["matrix"]) if e.get("os") == "macos-latest"]
+        self.assertTrue(entries, "the selector wrote no macos-latest entry for a macOS list")
         outputs = job_outputs(job_block(read_lane(), "touched"))
-        env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bound[0]).items()}
-        proc, recorded, calls = run_step(bound[0], env_values, "macOS")
-        self.assertEqual(proc.returncode, 0, f"the macOS run step exits {proc.returncode}: {proc.stderr.strip()}")
-        self.assertEqual(recorded, [f"{MAC_CMD} {f}" for f in MAC_FULL],
+        ran, wrapped = [], []
+        for entry in entries:  # one job per macOS entry: together they run the whole list
+            env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bound[0]).items()}
+            proc, recorded, calls = run_step(bound[0], env_values, "macOS")
+            self.assertEqual(proc.returncode, 0, f"the macOS run step exits {proc.returncode}: {proc.stderr.strip()}")
+            ran += recorded
+            wrapped += calls
+        self.assertEqual(sorted(ran), [f"{MAC_CMD} {f}" for f in MAC_FULL],
                          "the macOS run step runs other files or another interpreter than the listed macOS files")
-        self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{MAC_CMD} {f}") for f in MAC_FULL],
+        self.assertEqual(sorted(wrapped), [(HANG_SECONDS, FULL_LOG, f"{MAC_CMD} {f}") for f in MAC_FULL],
                          "the macOS run step does not run each listed file through bin/verdict with the hang stop and the full log")
 
     def test_the_macos_run_step_is_gated_to_macos(self):
