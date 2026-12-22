@@ -22502,9 +22502,10 @@ class ReviewCleanMainMerge(ReviewEnv):
 
 class LintCleanMainMergeCarry(ReviewEnv, RecordsEnv):
     """A lane-lint PASS carries across a clean merge of main. The merge tool proves the merge: two
-    parents, the second on the base's main, git's own merge tree of its parents, and nothing else changed since the PASS. The lint carries across clean
-    merges of main only: a claim or records-page commit after a clean merge is not carried here. The old direct form, a claim or page straight on the
-    PASS, stays. Any other form is not carried, and a read that fails is not carried, never passed. The carry does not depend on the stamp config. Cases call lint_carried with its
+    parents, the second on the base's main, git's own merge tree of its parents, and nothing else changed since the PASS. Claim or page commits may
+    follow the clean merges (ruling own-868-a-lift-carry-limit), judged as the direct form judges them: a claim or page straight on the PASS, against the
+    pull request's own base. A claim or page before a merge does not carry. Any other form is not carried, and a read that fails is not carried, never
+    passed. The merges of main do not depend on the stamp config, and a claim does. Cases call lint_carried with its
     current signature, through the scripted host of --reviewed (reviewed_host); lint_check and --reviewed each get one case."""
 
     def setUp(self):
@@ -22527,19 +22528,21 @@ class LintCleanMainMergeCarry(ReviewEnv, RecordsEnv):
         self.assertTrue(self.carry(fx, fx.clean), "a lane-lint PASS on the reviewed head does not carry across one clean merge of main")
         self.assertTrue(self.carry(fx, fx.clean2), "a lane-lint PASS on the reviewed head does not carry across two clean merges of main")
 
-    def test_b_a_claim_after_a_clean_merge_is_not_carried(self):
+    def test_b_a_claim_after_clean_merges_is_carried(self):
         fx = self.real_commits()
         self.assertEqual(fx.parents[fx.clean], [fx.fixed, fx.main], "fixture: the clean merge's parents are not the reviewed head and main")
         claim = self.claim_over(fx.clean, {"docs/decisions/second.md": record("D-002", "second")})
-        self.facts(fx, [claim])
-        self.assertFalse(self.carry(fx, claim), "a claim commit after a clean merge of main carried the PASS: the lint carries across clean merges of main only")
+        second = self.claim_over(claim, {"docs/decisions/third.md": record("D-003", "third")}, message="Claim record numbers\n\nRecord-claim: D-003")
+        self.facts(fx, [claim, second])
+        self.assertTrue(self.carry(fx, claim), "a claim commit after a clean merge of main did not carry the PASS")
+        self.assertTrue(self.carry(fx, second), "two claim commits after a clean merge of main did not carry the PASS")
 
-    def test_b_a_records_page_after_a_clean_merge_is_not_carried(self):
+    def test_b_a_records_page_after_a_clean_merge_is_carried(self):
         fx = self.real_commits()
         page = self.tool_page(fx.clean)
         self.facts(fx, [page])
         self.assert_page_scope(page, fx.clean)
-        self.assertFalse(self.carry(fx, page), "a generated records page after a clean merge of main carried the PASS: the lint carries across clean merges of main only")
+        self.assertTrue(self.carry(fx, page), "a generated records page after a clean merge of main did not carry the PASS")
 
     def test_draft_row_carries_a_lint_pass_across_a_clean_merge_with_the_head_it_passed_on(self):
         # A draft at fx.clean, whose record and lint PASS name fx.fixed, reads ready with lint pass, and its row names fx.fixed, the head the PASS was
@@ -22606,6 +22609,9 @@ class LintCleanMainMergeCarry(ReviewEnv, RecordsEnv):
         fx = self.real_commits()
         self.assertEqual(fx.parents[fx.clean_plain], [fx.clean], "fixture: the plain commit's parent is not the clean merge")
         self.assertFalse(self.carry(fx, fx.clean_plain), "a plain one-parent commit after a clean merge of main carried the PASS")
+        mixed = self.claim_over(fx.clean, {"docs/decisions/second.md": record("D-002", "second"), "notes.txt": "n\n"})
+        self.facts(fx, [mixed])
+        self.assertFalse(self.carry(fx, mixed), "a claim that also changes notes.txt, after a clean merge of main, carried the PASS")
         self.assertFalse(self.carry(fx, fx.clean, passed=[]), "a clean merge of main with no PASS to carry reads as carried")
 
     def test_d_a_merge_with_a_hand_edit_is_not_carried(self):
@@ -22617,6 +22623,10 @@ class LintCleanMainMergeCarry(ReviewEnv, RecordsEnv):
         fx = self.real_commits()
         self.assertEqual(fx.parents[fx.conflicted], [fx.fixed, fx.main3], "fixture: the conflicted merge's parents are not the reviewed head and main3")
         self.assertFalse(self.carry(fx, fx.conflicted), "a merge of a conflict resolved by hand carried the PASS")
+        claim = self.claim_over(fx.conflicted, {"docs/decisions/second.md": record("D-002", "second")})
+        self.facts(fx, [claim])
+        self.assertTrue(self.carry(fx, claim, passed=[fx.conflicted]), "control: a claim straight on a PASS on the resolved merge does not carry")
+        self.assertFalse(self.carry(fx, claim), "a claim after a merge of a conflict resolved by hand carried the PASS")
 
     def test_f_a_merge_of_a_branch_the_base_holds_but_main_does_not_is_not_carried(self):
         fx = self.real_commits()
@@ -22670,11 +22680,28 @@ class LintCleanMainMergeCarry(ReviewEnv, RecordsEnv):
 
     def test_k_a_clean_merge_carries_when_the_base_has_no_record_kinds(self):
         fx = self.real_commits()
+        # A stacked pull request: its own base has no record kinds and main has them. A claim is judged against the pull request's base.
+        stacked_base = self.git_commit(fx.seed, {".github/stamp.json": json.dumps(dict(CONFIG, kinds=[]))})
+        sh(self.co, "git", "push", "-q", "origin", f"{stacked_base}:refs/heads/no-kinds-base")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        merged_claim = self.claim_over(fx.clean, {"docs/decisions/second.md": record("D-002", "second")})
+        self.facts(fx, [merged_claim])
+        with unittest.mock.patch.object(merge, "default_branch", return_value="main"):
+            self.assertTrue(self.carry(fx, fx.clean, base="no-kinds-base"), "control: a clean merge of main does not carry on the stacked pull request")
+            self.assertFalse(self.carry(fx, merged_claim, base="no-kinds-base"),
+                             "a claim after a clean merge of main carried the PASS on a pull request whose own base has no record kinds")
         self.base_without_kinds(fx)
         claim = self.claim_over(fx.fixed, {"docs/decisions/second.md": record("D-002", "second")})
         self.facts(fx, [claim])
         self.assertFalse(self.carry(fx, claim), "fixture: a claim carries under a base with no record kinds, so the case below proves nothing about the stamp config")
         self.assertTrue(self.carry(fx, fx.clean), "a clean merge of main does not carry the PASS when the base has no record kinds")
+        page = self.tool_page(fx.clean)
+        self.facts(fx, [page])
+        self.assert_page_scope(page, fx.clean)
+        self.assertTrue(self.carry(fx, page), "a records page after a clean merge of main did not carry the PASS when the base has no record kinds")
+        after = self.claim_over(fx.clean, {"docs/decisions/second.md": record("D-002", "second")})
+        self.facts(fx, [after])
+        self.assertFalse(self.carry(fx, after), "a claim after a clean merge of main carried the PASS under a base with no record kinds")
 
     def test_l_a_reviewed_line_reads_no_lint_when_the_live_merge_is_unreadable(self):
         fx = self.real_commits()
@@ -22696,6 +22723,19 @@ class LintCleanMainMergeCarry(ReviewEnv, RecordsEnv):
         fx = self.real_commits()
         self.assertEqual(fx.parents[fx.after_plain], [fx.plain, fx.main], "fixture: the clean merge's first parent is not the plain commit")
         self.assertFalse(self.carry(fx, fx.after_plain), "a clean merge of main on a plain commit carried the PASS of the reviewed head")
+        changes = {"docs/decisions/second.md": record("D-002", "second")}
+        claim = self.claim_over(fx.fixed, changes)
+        merged = self.git_commit(claim, {"b.txt": "b\n"}, fx.main)  # claim, then a clean merge of main
+        page = self.tool_page(merged)
+        first = self.claim_over(fx.clean, changes)
+        again = self.git_commit(first, {"c.txt": "c\n"}, fx.main2)  # clean merge, claim, clean merge
+        self.facts(fx, [claim, merged, page, first, again])
+        for a, b, top in ((claim, fx.main, merged), (first, fx.main2, again)):
+            self.assertEqual(self.git_merged(a, b), (0, fx.trees[top]), "fixture: the merge is not git's clean merge")
+        for passed, merge_top, top, what in ((claim, merged, page, "claim, merge, page"), (first, again, again, "merge, claim, merge")):
+            with self.subTest(what=what):
+                self.assertTrue(self.carry(fx, merge_top, passed=[passed]), f"control: a PASS on the claim of {what} does not carry to the merge above it")
+                self.assertFalse(self.carry(fx, top), f"{what} carried the PASS of the reviewed head: a claim before a merge does not carry")
 
     def test_p_a_default_branch_failure_is_not_carried_and_never_falls_back_to_the_pull_request_base(self):
         fx = self.real_commits()
