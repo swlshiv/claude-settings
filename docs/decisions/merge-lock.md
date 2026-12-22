@@ -89,4 +89,4 @@ likely to make in normal work). Two runs on one base would race, and batches oft
 (`merge-needs-current-base`). On a local session, the entry-clash read guards queued pull requests against merge conflicts with each other. It does not guard record-number claims (known gap above). The clash read and its refusal run on a local session only: there, an enqueue refuses when the queue cannot be read (rule in the queue bullet). A cloud enqueue is not clash-read: it prints the auto-merge call and returns before `queue_clash` (debt `cloud-enqueue-no-clash-read`). Landed 2026-09-30, the first merge lock in `merge/merge.py`.
 
 Kind: process
-Home: merge/merge.py
+Home: merge/merge.py and merge/merge_lock.py
