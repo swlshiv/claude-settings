@@ -430,6 +430,18 @@ class RecordBranchKey(unittest.TestCase):
         code, out = self.handoff_cli(root, "axb")
         self.assertEqual(code, 1, f"a pointer naming axb passed under the key a.b: {out}")
 
+    def test_outside_a_repo_the_default_pointer_is_accepted(self):
+        folder = tempfile.mkdtemp(dir=RUN)
+        here = os.path.realpath(folder)
+        while os.path.dirname(here) != here:  # scope before subject: no .git at or above the folder
+            self.assertFalse(os.path.exists(os.path.join(here, ".git")), f"fixture: {here} is a git repo")
+            here = os.path.dirname(here)
+        self.assertFalse(os.path.exists(os.path.join(folder, ".claude")), "fixture: the folder has a key")
+        h_code, h_out = self.handoff_cli(folder, "roadmap")
+        r_code, r_out = self.recover_cli(folder, "roadmap")
+        self.assertEqual((h_code, r_code), (0, 0), f"the default pointer was refused outside a repo: "
+                         f"handoff: {h_out} recover: {r_out}")
+
     def test_the_module_types_no_record_branch(self):
         self.assertFalse(hasattr(need(), "HOME"), "the module still holds a typed HOME")
         self.assertFalse(hasattr(need(), "POINTER"), "the module still holds a typed POINTER")
