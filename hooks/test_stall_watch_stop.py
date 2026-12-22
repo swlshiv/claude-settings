@@ -5184,14 +5184,17 @@ def CI125_enqueued_merge_lists_no_checkin_and_prints_no_cancel_line():
     bare = call(cid(), "gh pr merge --squash", background=True, desc="Merge the PR")
     bare_job = "bgbare%s" % CI_PR
     bare_started = started(bare["message"]["content"][0]["id"], bare_job, win_path(bare_job), False)
-    for label, second in (("by number", answered(merge_bin(CI_PR), queued)),
-                          ("with no number", [bare, bare_started, attachment_notice(bare_job)])):
-        twice = (opened("gh", check_in=False) + drafted + [ready()] + recs + answered(merge_bin(CI_PR), queued)
+    # "check CI" names no PR, so only the kept first wait can list it.
+    plain, plain_call = cron_set(RET_A, text="check CI")
+    for label, first, first_call, second in (
+            ("by number", recs, call_id, answered(merge_bin(CI_PR), queued)),
+            ("with no number", plain, plain_call, [bare, bare_started, attachment_notice(bare_job)])):
+        twice = (opened("gh", check_in=False) + drafted + [ready()] + first + answered(merge_bin(CI_PR), queued)
                  + [ready()] + again + second + [prompt("is it in yet?")]
                  + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA))
         run_problems, out = ci_run(twice, path_first=gh_open_path())
         run_problems += cancel_problems(out, CI_PR, ids=[RET_A, RET_AGAIN, RET_DRAFT], tool="CronCreate",
-                                        not_named=[call_id, again_call, drafted_call], says=["delete"])
+                                        not_named=[first_call, again_call, drafted_call], says=["delete"])
         run_problems += expect(out.count(RET_DRAFT) <= 1,
                                "a check-in that two waits hold is listed more than once: %r" % out[:400])
         problems += ["enqueued twice, the second %s: " % label + p for p in run_problems]
