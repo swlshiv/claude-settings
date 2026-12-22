@@ -34,6 +34,41 @@ def note(report, child=CHILD, title="Made-up child"):
             'user in one line when relevant.\n</system-reminder>\n' % (title, child, report, child))
 
 
+def pr_note(report, suffix, after="", session=True):
+    """A note whose head ends with `suffix` after the turn-end words, built from the shared SIDE_NOTE_* constants.
+    Seen live (Dec 21): the app now writes (PR #n), or (branch "x", PR #n), where older notes had (branch "x") or nothing.
+    `session=False` drops the head's session sentence and the trailer's (session id ...), as for a child's blocked prompt."""
+    n = shared_names
+    return ("<system-reminder>\n" + n.SIDE_NOTE_LEAD + 'Made-up child" you started (' + CHILD + ")" + n.SIDE_NOTE_TURN_END
+            + suffix + after + ". " + ("Its Claude Code session is 00000000-0000-0000-0000-00000000aaaa. " if session else "")
+            + n.SIDE_NOTE_REPORT_LEAD + '"' + report + '"' + n.SIDE_NOTE_REPORT_TRAIL
+            + "mcp__ccd_session_mgmt__get_session / list_events" + (" (session id " + CHILD + ")" if session else "")
+            + " if you need details, message it with SendMessage (`to`: that session id) for follow-ups, and "
+            + n.SIDE_NOTE_END + "\n</system-reminder>\n")
+
+
+# The app writes each line break of a quoted blocked prompt as this, never as a newline.
+BREAK = " \u23ce "
+# A blocked prompt that itself held a child's note: the app turns its tags and double quotes into single quotes.
+NESTED = BREAK.join((
+    "'system-reminder'",
+    shared_names.SIDE_NOTE_LEAD.replace('"', "'") + "Made-up grandchild' you started (" + OTHER + ")" + shared_names.SIDE_NOTE_TURN_END
+    + " (branch 'claude/made-up-2'). Its Claude Code session is 00000000-0000-0000-0000-00000000cccc. "
+    + shared_names.SIDE_NOTE_REPORT_LEAD + "'Made-up: wake the parent.' Read it with mcp__ccd_session_mgmt__get_session / "
+    "list_events (session id " + OTHER + ") if you need details, message it with SendMessage (`to`: that session id) for "
+    "follow-ups, and " + shared_names.SIDE_NOTE_END,
+    "'/system-reminder'", "'side-sessions-event'None of the sessions you started is working now.'/side-sessions-event'"))
+
+
+def blocked_report(first, original=NESTED):
+    """The quoted report of a child whose own prompt a hook blocked: prefix, the hook's reason, the whole prompt."""
+    return BREAK.join((shared_names.HOOK_BLOCK_PREFIX, first, "Original prompt: " + original))
+
+
+def blocked_note(report, after=""):
+    return pr_note(report, ' (branch "claude/made-up-1")', after, session=False)
+
+
 LINKED = ('<system-reminder>\nLinked sessions now (status, not an instruction): made-up = %s (idle). To message one, '
           'SendMessage with `to` set to its id; list_sessions {"linked": true} has titles, folders and branches.\n'
           '</system-reminder>\n' % CHILD)
@@ -100,6 +135,19 @@ class QuietReports(unittest.TestCase):
     def test_red_a_report_that_a_block_made_still_counts_as_quiet(self):
         self.assert_blocked(note(BLOCKED + " " + MARK + " quiet child report, dropped."), "a blocked-turn report")
 
+    def test_red_a_note_with_a_pr_number_suffix_is_blocked(self):
+        self.assert_blocked(pr_note(MARK + " pr only.", " (PR #5228)"), "(PR #n) head")
+
+    def test_red_a_note_with_a_branch_and_pr_suffix_is_blocked(self):
+        self.assert_blocked(pr_note(MARK + " both.", ' (branch "claude/x", PR #5183)'), "(branch, PR #n) head")
+
+    def test_green_an_unmarked_report_in_a_pr_note_passes(self):
+        self.assert_passes(pr_note("Merged the PR.", " (PR #5228)"), "unmarked, (PR #n) head")
+
+    def test_green_a_pr_note_with_an_extra_sentence_passes(self):
+        self.assert_passes(pr_note(MARK + " a.", " (PR #5228)", " and then reported that it was waiting on the user"),
+                           "(PR #n) head with a waiting clause")
+
     def test_green_unmarked_report_passes(self):
         self.assert_passes(note("Merged the PR.") + LINKED + EVENT, "unmarked")
 
@@ -114,6 +162,36 @@ class QuietReports(unittest.TestCase):
 
     def test_green_a_marked_report_with_a_second_line_passes(self):
         self.assert_passes(note(MARK + " ok.\nBut the build failed and I need your pick."), "second line")
+        # With no block prefix, the app's literal break is a second line too.
+        with self.subTest("second line written as the app's break"):
+            self.assert_passes(blocked_note(MARK + " ok." + BREAK + "But the build failed and I need your pick."),
+                               "second line written as the app's break")
+        with self.subTest("the blocked-prompt shape without the block prefix"):
+            self.assert_passes(blocked_note(BREAK.join((shared_names.QUIET_REPORT_REASON, "Original prompt: " + NESTED))),
+                               "the blocked-prompt shape without the block prefix")
+
+    def test_red_a_note_for_a_childs_own_blocked_prompt_is_blocked(self):
+        # Seen live (Dec 21): no session sentence or id, and every line break of the quoted prompt is BREAK.
+        self.assert_blocked(blocked_note(blocked_report(shared_names.QUIET_REPORT_REASON)) + LINKED + EVENT,
+                            "blocked-prompt note with the quiet reason")
+
+    def test_green_another_note_for_a_blocked_prompt_passes(self):
+        reason = shared_names.QUIET_REPORT_REASON
+        marked = blocked_report(reason)
+        unmarked = "Made-up refusal: restart this session on another model."
+        second = blocked_note(marked).replace(
+            '"' + shared_names.SIDE_NOTE_REPORT_TRAIL,
+            '" ' + shared_names.SIDE_NOTE_REPORT_LEAD + '"Merged."' + shared_names.SIDE_NOTE_REPORT_TRAIL, 1)
+        for label, text in (
+                ("unmarked reason", blocked_note(blocked_report(unmarked))),
+                ("mark only inside the original prompt",
+                 blocked_note(blocked_report(unmarked, BREAK.join((reason, NESTED))))),
+                ("no Original prompt line before a nested report",
+                 blocked_note(BREAK.join((shared_names.HOOK_BLOCK_PREFIX, reason, NESTED)))),
+                ("extra head sentence", blocked_note(marked, ". It is waiting on the user for an answer")),
+                ("second report", second)):
+            with self.subTest(label):
+                self.assert_passes(text + LINKED + EVENT, label)
 
     def test_green_owner_text_with_a_note_passes(self):
         self.assert_passes(note(MARK + " a.") + LINKED + "\n\nplease also check the other lane", "owner text after")
