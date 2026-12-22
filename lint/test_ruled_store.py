@@ -1891,8 +1891,11 @@ LISTERS = ("data_names", "data_files")  # their last argument is the data folder
 HOME_PATH, RECORD_REF = object(), object()  # marks among a string's pieces: a home function's result, the record-branch call
 READ_VERBS = ("show", "cat-file", "ls-tree", "grep", "log", "diff", "archive", "rev-list", "blame")  # git verbs that read content
 PATH_READS = ("read_text", "read_bytes", "open", "iterdir", "glob", "rglob")  # methods that read the path they are called on
-PATH_CALLS = ("open", "io.open", "os.listdir", "os.scandir")  # calls that read the path they are given
-PASSED_THROUGH = ("str", "fspath", "encode", "decode", "strip", "rstrip", "lstrip")  # calls that hand on their string
+PATH_CALLS = ("open", "io.open", "os.listdir", "os.scandir", "os.walk", "glob.glob", "glob.iglob")  # calls that read the path they are given
+PASSED_THROUGH = ("encode", "decode", "strip", "rstrip", "lstrip")  # methods that hand on their receiver
+WRAPS = ("str", "fspath", "abspath", "realpath", "normpath", "expanduser", "sorted", "list", "tuple", "set", "reversed",
+         "enumerate")  # calls that hand on their first argument
+MESSAGE_CALLS = ("log", "debug", "info", "warning", "warn", "error", "say", "print")  # their words are text, not git arguments
 INCIDENTS = (  # two readers found out of line once; each replay test checks that the scan flags its reader at its commit
     ("e4ff6cd98c9ec315754aa4d6c700ec4ced2e383d", "hooks/question_form.py"),  # the question form's _read_steps
     ("82506320ffea0b7ec577949ad2196eb7352037b2", "hooks/feedback_guard.py"),  # the feedback guard's roadmap_candidates
@@ -2031,6 +2034,11 @@ def reader_hits(src, name="<source>"):
             return flat(pieces(node.elt, inner))
         if isinstance(node, ast.Call):
             return call_pieces(node, env)
+        if isinstance(node, ast.NamedExpr):
+            return pieces(node.value, env)
+        if isinstance(node, ast.BoolOp):
+            values = [pieces(value, env) for value in node.values]
+            return next((v for v in values if marked(v, HOME_PATH) or marked(v, RECORD_REF)), [None])
         return [None]
 
     def flat(parts):
@@ -2047,9 +2055,10 @@ def reader_hits(src, name="<source>"):
             return format_call_pieces(node, env)
         if is_join(node.func):
             return join_pieces(node, env)
-        if called(node) in PASSED_THROUGH:
-            inner = node.args[0] if called(node) in ("str", "fspath") and node.args else getattr(node.func, "value", None)
-            return pieces(inner, env) if inner is not None else [None]
+        if called(node) in WRAPS:
+            return pieces(node.args[0], env) if node.args else [None]
+        if called(node) in PASSED_THROUGH and isinstance(node.func, ast.Attribute):
+            return pieces(node.func.value, env)
         return [None]
 
     def join_pieces(node, env):
@@ -2132,8 +2141,15 @@ def reader_hits(src, name="<source>"):
             env[target.id] = value
         elif isinstance(target, (ast.Tuple, ast.List)):
             apart = isinstance(value, Seq) and len(value) == len(target.elts)
+            unsplit = [HOME_PATH] if marked(value, HOME_PATH) else [None]  # `for i, p in enumerate(listing)`
             for i, item in enumerate(target.elts):
-                bind(env, item, value[i] if apart else [None])
+                bind(env, item, value[i] if apart else unsplit)
+
+    def grown(before, added):
+        """A name after `+=`: a list gains elements, and a string gains text."""
+        if isinstance(before, Seq) or isinstance(added, Seq):
+            return Seq((before if isinstance(before, Seq) else [before]) + (added if isinstance(added, Seq) else [added]))
+        return before + added
 
     def bind_loop(env, loop):
         """The target of a `for` or a comprehension clause takes a home mark from what it walks, else it is unknown."""
@@ -2154,6 +2170,16 @@ def reader_hits(src, name="<source>"):
                     bind(env, target, value)
             elif isinstance(node, (ast.For, ast.comprehension)):
                 bind_loop(env, node)
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                bind(env, node.target, pieces(node.value, env))
+            elif isinstance(node, ast.NamedExpr):
+                bind(env, node.target, pieces(node.value, env))
+            elif isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Add) and isinstance(node.target, ast.Name):
+                env[node.target.id] = grown(env.get(node.target.id, [None]), pieces(node.value, env))
+            elif isinstance(node, ast.Call) and called(node) == "append" and len(node.args) == 1:
+                name = dotted(getattr(node.func, "value", node))
+                if isinstance(env.get(name), Seq):
+                    env[name] = Seq(env[name] + [pieces(node.args[0], env)])
         return env
 
     def is_record_read(args, env):
@@ -2178,21 +2204,29 @@ def reader_hits(src, name="<source>"):
                     out.append("a git read of the record branch")
         return out
 
+    def writes(node, at):
+        """True when an open call's mode, at position `at` or `mode=`, only writes."""
+        modes = node.args[at:at + 1] + [k.value for k in node.keywords if k.arg == "mode"]
+        return any(isinstance(m, ast.Constant) and isinstance(m.value, str) and "+" not in m.value
+                   and set(m.value) & set("wax") for m in modes)
+
     def raw_reads(node, env):
         """The `what` of each raw read the call `node` makes of a home path, ref or folder."""
         out = []
         verb = called(node)
         if verb == "Ref" and any(marked(pieces(a, env), RECORD_REF) for a in node.args):
             out.append("the record branch in Ref")
-        if dotted(node.func) in PATH_CALLS and node.args and marked(pieces(node.args[0], env), HOME_PATH):
+        if dotted(node.func) in PATH_CALLS and node.args and not writes(node, 1) and marked(pieces(node.args[0], env), HOME_PATH):
             out.append("%s of a home path" % dotted(node.func))
         if isinstance(node.func, ast.Attribute):
-            if verb in PATH_READS and marked(pieces(node.func.value, env), HOME_PATH):
+            if verb in PATH_READS and not (verb == "open" and writes(node, 0)) and marked(pieces(node.func.value, env), HOME_PATH):
                 out.append(".%s of a home path" % verb)
             if verb == "jsons" and len(node.args) == 1:
                 folder = flat(pieces(node.args[0], env))
                 if len(folder) != 1 or folder[0] in (None, "steps") or not isinstance(folder[0], str):
                     out.append("jsons of the steps or an unnamed folder")
+        if verb in MESSAGE_CALLS:
+            return out
         return out + is_record_read(node.args + [k.value for k in node.keywords if k.arg == "input"], env)
 
     def names_folder(node, tainted):
@@ -2681,6 +2715,28 @@ class StepReadersOneHome(unittest.TestCase):
             ("a list of specs sent to cat-file",
              'def f(ref, slugs):\n    specs = ["%s:%s" % (ref, ruled_store.step_path(s)) for s in slugs]\n'
              '    return run(["git", "cat-file", "--batch"], input="\\n".join(specs))\n'),
+            ('a listing with a fallback, then git show',
+             'def f(r, ref):\n    for n in ruled_store.data_names(r, ref, "steps") or []:\n        git(r, "show", n)\n'),
+            ('glob over step_folder',
+             'def f():\n    return glob.glob(os.path.join(ruled_store.step_folder(), "*.json"))\n'),
+            ('walk over step_folder',
+             'def f():\n    return list(os.walk(ruled_store.step_folder()))\n'),
+            ('a sorted listing',
+             'def f(r):\n    return [open(n) for n in sorted(ruled_store.data_files(r, "steps"))]\n'),
+            ('an enumerated listing',
+             'def f(r):\n    for i, n in enumerate(ruled_store.data_files(r, "steps")):\n        open(n)\n'),
+            ('abspath of a home path',
+             'def f(s):\n    return open(os.path.abspath(ruled_store.step_path(s)))\n'),
+            ('an annotated binding',
+             'def f(s):\n    p: str = ruled_store.step_path(s)\n    return open(p)\n'),
+            ('a walrus binding',
+             'def f(s):\n    if (p := ruled_store.step_path(s)):\n        return open(p)\n'),
+            ('argv grown by +=',
+             'def f(s):\n    argv = ["git", "show"]\n    argv += [ruled_store.step_path(s)]\n    return run(argv)\n'),
+            ('argv grown by append',
+             'def f(ref, s):\n    argv = ["git", "show"]\n    argv.append("%s:%s" % (ref, ruled_store.step_path(s)))\n    return run(argv)\n'),
+            ('a read-and-write open',
+             'def f(s):\n    return open(ruled_store.step_path(s), "r+")\n'),
         ), "the scan misses a raw read of a home's path")
 
     def test_a_home_call_that_reads_nothing_raw_is_not_a_read(self):
@@ -2708,6 +2764,14 @@ class StepReadersOneHome(unittest.TestCase):
             ("the home's data folder plus meta", 'def f():\n    return ruled_store.DATA_DIR + "meta"\n'),
             ("the topics folder by data_names",
              'def f(r, ref):\n    return [open(n) for n in ruled_store.data_names(r, ref, "topics")]\n'),
+            ('a home path opened to write',
+             'def f(s, text):\n    with open(ruled_store.step_path(s), "w") as out:\n        out.write(text)\n'),
+            ('a home path opened to append by keyword',
+             'def f(s):\n    return io.open(ruled_store.step_path(s), mode="ab")\n'),
+            ('a home path opened to write by its method',
+             'def f(root, s):\n    return (root / ruled_store.step_path(s)).open("w")\n'),
+            ('a message call whose first word is a git verb',
+             'def f(s):\n    return log("diff", ruled_store.step_path(s))\n'),
         ), "control: the scan flags a call that is no raw read")
 
     def test_each_home_name_the_scan_matches_exists_in_the_home(self):
