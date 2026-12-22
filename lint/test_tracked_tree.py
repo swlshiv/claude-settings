@@ -342,6 +342,93 @@ class ManifestCases(unittest.TestCase):
         got = self.listed(lambda: tracked_tree.tracked("lint", dest), "the exported copy's lint/")
         self.assertIn("zz_new.py", got, "the copy's lint/ lists %s, not the file manifest_add added" % (got,))
 
+class ClosureCases(unittest.TestCase):
+    """copy_closure: a tool and every repo module it imports, at any depth, so a fixture lists no module. Named failure: a fixture
+    copies a tool plus a typed list of its imports, the tool gains an import, and the fixture's copy fails to start (bin/verdict gained
+    hooks/utf8_streams.py and ten cases of lint/test_ci_scope.py went red in CI)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="closure_")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.repo = os.path.join(self.tmp, "repo")
+        self.put("bin/tool", "import sys, os\nsys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'hooks'))\n"
+                             "import alpha\nprint(alpha.VALUE)\n")
+        self.put("hooks/alpha.py", "import beta\nVALUE = beta.VALUE\n")
+        self.put("hooks/beta.py", "VALUE = 'beta'\n")
+        self.put("hooks/unrelated.py", "VALUE = 'never copied'\n")
+
+    def put(self, rel, text):
+        path = os.path.join(self.repo, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+
+    def dest(self, name):
+        return os.path.join(self.tmp, name)
+
+    def run_tool(self, dest):
+        return subprocess.run([sys.executable, os.path.join(dest, "bin", "tool")], capture_output=True, text=True)
+
+    def hand_copy(self, dest):
+        """The old fixture: the tool and a typed list of the modules it imported on the day the list was written."""
+        for rel in ("bin/tool", "hooks/alpha.py", "hooks/beta.py"):
+            os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
+            shutil.copy(os.path.join(self.repo, rel), os.path.join(dest, rel))
+
+    def test_a_new_import_breaks_the_hand_listed_copy_and_not_the_closure_copy(self):
+        self.put("hooks/beta.py", "import gamma\nVALUE = gamma.VALUE\n")   # the tool's closure gains a module
+        self.put("hooks/gamma.py", "VALUE = 'gamma'\n")
+        hand = self.dest("hand")
+        self.hand_copy(hand)
+        self.assertNotEqual(self.run_tool(hand).returncode, 0, "the hand-listed copy lacks gamma.py, so the tool must fail to start")
+        closure = self.dest("closure")
+        tracked_tree.copy_closure(closure, ["bin/tool"], ["hooks"], root=self.repo)
+        done = self.run_tool(closure)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "gamma"), "the closure copy runs the tool: %s" % done.stderr)
+
+    def test_the_copy_holds_the_closure_and_nothing_else(self):
+        closure = self.dest("only")
+        got = tracked_tree.copy_closure(closure, ["bin/tool"], ["hooks"], root=self.repo)
+        self.assertEqual(sorted(got), ["bin/tool", "hooks/alpha.py", "hooks/beta.py"])
+        self.assertEqual(listing(closure), sorted(got), "a module the tool never imports is not copied")
+
+    def test_a_package_a_dotted_import_and_a_from_import_of_a_submodule_are_followed(self):
+        self.put("hooks/alpha.py", "import pkg.inner\nfrom pkg import leaf\nimport beta\nVALUE = beta.VALUE\n")
+        self.put("hooks/pkg/__init__.py", "")
+        self.put("hooks/pkg/inner.py", "X = 1\n")
+        self.put("hooks/pkg/leaf.py", "X = 2\n")
+        got = tracked_tree.copy_closure(self.dest("pkg"), ["bin/tool"], ["hooks"], root=self.repo)
+        for rel in ("hooks/pkg/__init__.py", "hooks/pkg/inner.py", "hooks/pkg/leaf.py"):
+            self.assertIn(rel, got)
+
+    def test_an_import_inside_a_function_and_a_by_name_import_are_followed(self):
+        self.put("hooks/beta.py", "def late():\n    import delta\n    return importlib.import_module('epsilon')\nVALUE = 'b'\n")
+        self.put("hooks/delta.py", "")
+        self.put("hooks/epsilon.py", "")
+        got = tracked_tree.copy_closure(self.dest("lazy"), ["bin/tool"], ["hooks"], root=self.repo)
+        self.assertIn("hooks/delta.py", got)
+        self.assertIn("hooks/epsilon.py", got)
+
+    def test_a_stdlib_name_is_no_repo_module_even_when_the_repo_has_a_folder_of_that_name(self):
+        self.put("hooks/beta.py", "import json\nVALUE = 'b'\n")
+        got = tracked_tree.copy_closure(self.dest("std"), ["bin/tool"], ["hooks"], root=self.repo)
+        self.assertEqual(sorted(got), ["bin/tool", "hooks/alpha.py", "hooks/beta.py"])
+
+    def test_the_entry_keeps_its_mode_and_data_files_are_copied_by_name(self):
+        self.put("lint/layout.json", "{}\n")
+        os.chmod(os.path.join(self.repo, "bin", "tool"), 0o755)
+        closure = self.dest("data")
+        got = tracked_tree.copy_closure(closure, ["bin/tool"], ["hooks"], data=["lint/layout.json"], root=self.repo)
+        self.assertIn("lint/layout.json", got)
+        if os.name != "nt":
+            self.assertTrue(os.stat(os.path.join(closure, "bin", "tool")).st_mode & stat.S_IXUSR, "the entry's execute bit is kept")
+
+    def test_a_missing_entry_or_data_file_raises_so_a_copy_never_runs_short(self):
+        with self.assertRaises(FileNotFoundError):
+            tracked_tree.copy_closure(self.dest("gone"), ["bin/nothing"], ["hooks"], root=self.repo)
+        with self.assertRaises(FileNotFoundError):
+            tracked_tree.copy_closure(self.dest("gone2"), ["bin/tool"], ["hooks"], data=["lint/nothing.json"], root=self.repo)
+
 
 if __name__ == "__main__":
     unittest.main()
