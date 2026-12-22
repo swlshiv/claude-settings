@@ -1661,6 +1661,9 @@ class ChildCi(unittest.TestCase):
     UNREADABLE = "    if: ${{ always() && contains(needs.*.result, 'failure') }}\n"
     PRIVATE = '{"visibility": "private"}'
     NONE = '{"merge": {"requiredChecks": "none"}}'
+    HEAVY = "npm ci && npm test && npm run build"
+    CHEAP_DETECT = 'echo "full=true" >> "$GITHUB_OUTPUT"'
+    OUTPUTS = "    outputs:\n      full: ${{ steps.d.outputs.full }}\n"
 
     @staticmethod
     def swap(text, old, new):
@@ -1675,10 +1678,19 @@ class ChildCi(unittest.TestCase):
         text = self.swap(text, "  lint:\n", "  lint:\n" + self.GUARD)
         return self.swap(text, "    if: ${{ github.event_name == 'pull_request' }}\n", self.GUARD)
 
-    def job(self, text, name, body, needed=True):
+    def job(self, text, name, body, needed=True, run=HEAVY, step_id=None, more=""):
+        first = "      - %srun: %s\n" % ("id: %s\n        " % step_id if step_id else "", run)
         text = self.swap(text, "  all-jobs-passed:\n",
-                         "  %s:\n    runs-on: ubuntu-latest\n%s    steps:\n      - run: echo %s\n  all-jobs-passed:\n" % (name, body, name))
+                         "  %s:\n    runs-on: ubuntu-latest\n%s    steps:\n%s%s  all-jobs-passed:\n" % (name, body, first, more))
         return self.swap(text, "      - lint\n", "      - lint\n      - %s\n" % name) if needed else text
+
+    def detect(self, text, run=CHEAP_DETECT, needed=True, more=""):
+        """A job `s` whose step `d` sets the output `full`."""
+        return self.job(text, "s", self.OUTPUTS, needed=needed, run=run, step_id="d", more=more)
+
+    def reader(self, text, expr, needed=True):
+        """A job `reads` behind `s`, with `expr` as its `if:`."""
+        return self.job(text, "reads", "    needs: s\n    if: ${{ %s }}\n" % expr, needed=needed)
 
     def step(self, text, step):
         """`step` as one more step of the needed job `lint`."""
@@ -1728,6 +1740,10 @@ class ChildCi(unittest.TestCase):
                 ("no pull_request trigger", self.swap(green, trigger, "  workflow_dispatch:\n")),
                 ("no types: the default omits it", self.swap(green, trigger, "  pull_request:\n")),
                 ("types without it", self.swap(green, ", ready_for_review]", "]")),
+                ("types without opened", self.swap(green, "opened, ", "")),
+                ("types without synchronize", self.swap(green, "synchronize, ", "")),
+                ("types without reopened", self.swap(green, "reopened, ", "")),
+                ("ready_for_review alone", self.swap(green, "opened, synchronize, reopened, ", "")),
                 ("list form", self.swap(green, self.ON_GOOD, "on: [pull_request, merge_group]\n")),
                 ("only a comment names it", self.swap(green, trigger, "  # pull_request: {types: [ready_for_review]}\n")),
                 ("only a run block names it", self.step(
@@ -1738,7 +1754,8 @@ class ChildCi(unittest.TestCase):
 
     def test_the_block_list_form_of_types_passes(self):
         text = self.swap(self.green(), "types: [opened, synchronize, reopened, ready_for_review]\n",
-                         "types:\n      - opened\n      - ready_for_review  # the queue's run\n")
+                         "types:\n      - reopened\n      - opened\n      - synchronize\n"
+                         "      - ready_for_review  # the queue's run\n")
         self.judge(self.repo(text), 0, "in shape", pull_request="pass")
 
     def test_a_trigger_of_another_or_an_untracked_workflow_does_not_count(self):
@@ -1796,6 +1813,65 @@ class ChildCi(unittest.TestCase):
             with self.subTest(case=case):
                 lines = self.judge(self.repo(text), 1, "out", draft_skip="gap")
                 self.assertIn(name, lines["draft-skip"])
+
+    def test_a_plain_lint_job_that_runs_on_a_draft_is_unknown(self):
+        for command in ("npm run lint", "ruff check ."):
+            with self.subTest(run=command):
+                text = self.job(self.green(), "style", "", run=command)
+                lines = self.judge(self.repo(text), 2, "unknown", draft_skip="unknown", queue_ready="pass")
+                self.assertIn("style", lines["draft-skip"])
+
+    def test_an_if_on_an_output_whose_values_disagree_is_unknown(self):
+        out = "needs.s.outputs.full"
+        for expr in (out + " != 'false'", out + " == 'true'"):
+            with self.subTest(expr=expr):
+                text = self.reader(self.detect(self.green()), expr)
+                lines = self.judge(self.repo(text), 2, "unknown", draft_skip="unknown", queue_ready="unknown")
+                self.assertIn("reads", lines["draft-skip"])
+                self.assertIn("reads", lines["queue-ready"])
+        for case, expr, code, head_line, draft, queue in (
+                ("every value agrees", out + " == 'false' || " + out + " != 'false'", 1, "out", "gap", "pass"),
+                ("the draft guard settles the draft", "!github.event.pull_request.draft && " + out + " != 'false'",
+                 2, "unknown", "pass", "unknown"),
+                ("the event settles the queue", "github.event_name == 'merge_group' || " + out + " != 'false'",
+                 2, "unknown", "unknown", "pass")):
+            with self.subTest(case=case):
+                self.judge(self.repo(self.reader(self.detect(self.green()), expr)), code, head_line,
+                           draft_skip=draft, queue_ready=queue)
+
+    def test_a_detect_job_excuses_its_cheap_detect_step(self):
+        text = self.reader(self.detect(self.green()), "needs.s.outputs.full == 'true'", needed=False)
+        self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
+
+    def test_a_heavy_step_that_sets_an_output_is_not_a_detect_step(self):
+        text = self.reader(self.detect(self.green(), run=self.HEAVY), "needs.s.outputs.full == 'true'", needed=False)
+        code, out = self.repo(text).run("ci")
+        self.assertIn("  draft-skip: ", out)
+        self.assertNotIn("draft-skip: pass", out, "the heavy step passed as a detect step")
+        self.assertIn(code, (1, 2), out)
+
+    def test_a_detect_job_does_not_excuse_its_heavy_steps(self):
+        text = self.detect(self.green(), more="      - run: %s\n" % self.HEAVY)
+        text = self.reader(text, "needs.s.outputs.full == 'true'", needed=False)
+        lines = self.judge(self.repo(text), 1, "out", draft_skip="gap")
+        self.assertIn("job s ", lines["draft-skip"])
+
+    def test_a_quoted_job_if_reads_as_its_expression(self):
+        for quote in ('"', "'"):
+            with self.subTest(quote=quote):
+                body = "    if: %s${{ !github.event.pull_request.draft }}%s\n" % (quote, quote)
+                self.judge(self.repo(self.job(self.green(), "quoted", body)), 0, "in shape",
+                           draft_skip="pass", queue_ready="pass")
+
+    def test_a_needed_job_that_skips_on_merge_group_is_a_gap(self):
+        body = "    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}\n"
+        text = self.job(self.green(), "pr-only", body)
+        lines = self.judge(self.repo(text), 1, "out", queue_ready="gap")
+        self.assertIn("pr-only", lines["queue-ready"])
+        named = self.swap(text, "# every job above\n",
+                          "# every job above\n          scope-skips: '{\"pr-only\": [\"full\"]}'\n")
+        with self.subTest(case="scope-skips names it"):
+            self.judge(self.repo(named), 0, "in shape", queue_ready="pass")
 
     def test_jobs_outside_the_rollups_needs_are_not_judged(self):
         nightly = "    if: ${{ github.event_name == 'schedule' }}\n"
@@ -1875,7 +1951,11 @@ class ChildCi(unittest.TestCase):
 
     def test_a_diff_base_with_a_fallback_or_a_step_the_queue_skips_passes(self):
         env = "      - env:\n          BASE_REF: ${{ github.base_ref || 'main' }}\n        run: git diff \"origin/$BASE_REF...HEAD\"\n"
+        url = '      - env:\n          BASE_URL: ${{ vars.SITE }}\n        run: curl "$BASE_URL"\n'
         for case, text in (
+                ("a key that only holds the word base", self.step(self.green(), url)),
+                ("a GITHUB_BASE_REF with a fallback",
+                 self.step(self.green(), '      - run: git diff "origin/${GITHUB_BASE_REF:-main}...HEAD"\n')),
                 ("merge_group base", self.base_step("${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}")),
                 ("main", self.base_step("${{ github.event.pull_request.base.sha || 'main' }}")),
                 ("env falls back to main", self.step(self.green(), env)),
@@ -1893,6 +1973,10 @@ class ChildCi(unittest.TestCase):
 
     def test_a_diff_base_it_cannot_read_is_unknown(self):
         self.judge(self.repo(self.base_step("${{ steps.find.outputs.base }}")), 2, "unknown", queue_ready="unknown")
+        for name in ("$GITHUB_BASE_REF", "${GITHUB_BASE_REF}"):
+            with self.subTest(script=name):
+                text = self.step(self.green(), '      - run: git diff "origin/%s...HEAD"\n' % name)
+                self.judge(self.repo(text), 2, "unknown", queue_ready="unknown")
 
     def test_an_unreadable_workflow_is_unknown(self):
         repo = self.repo(self.green())
