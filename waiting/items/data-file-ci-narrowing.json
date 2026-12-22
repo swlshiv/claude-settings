@@ -1,7 +1,7 @@
 {
   "added": "2026-12-21T17:42:34-06:00",
   "context": "Goal: CI runs only the tests a change can affect.\nProblem (goal): a new measure shows the planned narrowing would have saved nothing, and only you can drop work you asked for.\nBased on (notes): the CI session measured that of the last 100 merges on main, none would have run fewer test suites with the draft change, pull request 5256.\nBased on (notes): the same session reports that the change makes the local lint on a lane pick 227 of 258 suites instead of 16 for one data file.\nDeparts from: main (no data file narrows the CI run) \u2014 option b adds that narrowing.\nWaiting on: work on pull request 5256, which is stopped; the CI session acts next.",
-  "home": "step push-skip-proven-tree",
+  "home": "step data-file-test-narrowing-pr-5256",
   "id": "data-file-ci-narrowing",
   "kind": "decision",
   "n": 1226,
