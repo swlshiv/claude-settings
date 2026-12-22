@@ -3401,6 +3401,11 @@ function countStore(h) {
   h.$.store.keys = async () => { n.keys++; return keys() }
   h.$.store.get = async k => { n.gets.set(k, (n.gets.get(k) ?? 0) + 1); return get(k) }
   h.$.store.set = async (k, v) => { n.sets.set(k, (n.sets.get(k) ?? 0) + 1); return set(k, v) }
+  const env = h.$.env.get, hookEnv = h.$.process.hookEnv
+  n.env = 0
+  n.hookEnv = 0
+  h.$.env.get = async k => { n.env++; return env(k) }
+  h.$.process.hookEnv = async () => { n.hookEnv++; return hookEnv() }
   return n
 }
 const rowsOver = text => text.split('\n').filter(l => Array.from(l).length > 60)
@@ -4828,7 +4833,9 @@ const pickOf = (tree, repo) => {
 }
 const tapPick = async (h, repo) => { const b = pickOf(await drawn(h, repo), repo); assert.ok(b, `no Pick Button for ${repo}`); await press(b) }
 const openRepo = async (h, repo) => tap(h, new RegExp('^\u25B8 ' + repo + ' \\('))
-const YES = /^Yes, send to \d+$/
+const YES = /^Yes\b/
+// The bordered box that holds Send.
+const sendBox = tree => boxesOf(tree).find(n => n.props.borderStyle && btnOf(n, 'Send'))
 const termsOf = h => { const f = icDraft(h)?.filter; return f ? lib.parseFilter(f) : { repos: [], states: [], windows: [], skips: [] } }
 const paneDraft = async (args = 'wifi cuts off soon', store = FSESS(), opts = {}) => {
   const h = await icHost({ store, ...opts })
@@ -4991,8 +4998,20 @@ await test('intercom pane no other session: it says so in warning, and a later d
   assert.ok(buttons(tree).some(b => words(b) === 'Send'), 'an unfiltered later-due draft with no session open has no Send Button')
   const due = icDraft(h).due
   await tap(h, 'Send')
+  const bad = []
+  const confirm = await drawn(h, 'alone, confirm')
+  for (const t of shown(confirm).filter(t => /^Send\b.*\?/.test(t))) if (/\b0\b/.test(t)) bad.push(`the question counts zero: ${t}`)
+  const yes = words(btnOf(confirm, YES))
+  if (/\b0\b/.test(yes)) bad.push(`the Yes Button counts zero: ${yes}`)
   await tap(h, YES)
   same([msgOf(h.store)?.recipients, msgOf(h.store)?.due], [[], due], 'the message saved with no session open')
+  const saved = await drawn(h, 'alone, saved')
+  const said = boxesOf(saved).filter(n => shown(n).some(t => t.startsWith('Intercom saved'))).pop()
+  const line = said ? shown(said).join(' ') : ''
+  if (!line) bad.push('no saved line')
+  if (/\b0 sessions\b/.test(line)) bad.push(`the saved line counts zero: ${line}`)
+  if (!/open at (the due time|\d\d:\d\d)( will)? get it/.test(line)) bad.push(`the saved line does not say who gets it: ${line}`)
+  same(bad, [], 'a later draft with no other session open')
   const now = await icHost()
   await icCmd(now, 'back soon')
   const text = await icShown(now, 'alone, due now')
@@ -5112,6 +5131,14 @@ await test('intercom pane repos: each repo starts closed, a header press shows o
   const lone = await icHost({ store: new Map([['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })]]) })
   await icCmd(lone, 'wifi cuts off soon')
   assert.ok(buttonWith(await drawn(lone, 'one repo'), 'repo-b (1)'), 'one repo has no header Button')
+  const ids = Array.from({ length: 35 }, (_, n) => `${(0x1000 + n).toString(16)}0000-1111-2222-3333-444444444444`)
+  const big = await paneOn(new Map([...ids.map(k => ['sess:' + k, raw({ repo: 'repo-b', at: NOW })]), ['intercom:m1', msgRow({ recipients: ids })]]))
+  const card = await drawn(big, '35 sessions')
+  assert.ok(buttonWith(card, '\u25B8 repo-b (35)'), 'control: no closed repo-b header for 35 sessions')
+  const marksIn = n => childrenOf(n).filter(k => k.name === 'Text' && words(k.props.children).length === 1).length
+  const row = boxesOf(card).filter(n => marksIn(n) >= 35).pop()
+  assert.ok(row, 'control: no box holds the 35 marks of the closed header')
+  same(row.props.flexWrap, 'wrap', 'flexWrap on the row of marks beside a closed repo header')
 })
 
 await test('intercom pane empty: it says No messages yet., the line to type and the optional words in order, and no session list', async () => {
@@ -5344,6 +5371,17 @@ await test('intercom pane yes: a draft due now is saved with the time of Yes as 
   later.now = NOW + 60_000
   await tap(later, YES)
   same(msgOf(later.store)?.due, due, 'the due time of a draft due later')
+  const alone = await icHost()
+  await icCmd(alone, 'in 30m back soon')
+  const kept = icDraft(alone)
+  await tap(alone, 'Send')
+  const late = await btn(alone, YES)
+  alone.now = NOW + 31 * 60_000
+  await press(late)
+  same(msgKeys(alone), [], 'messages written by a Yes after the due time, with no other session open')
+  same(icDraft(alone), kept, 'the draft after that Yes')
+  has(await icShown(alone, 'due passed'), 'Nothing was sent.', 'due passed')
+  same(btnOf(await drawn(alone, 'due passed'), YES), undefined, 'a Yes Button once a send is not allowed')
 })
 
 await test('intercom pane yes: the draft is deleted before the message is written, and a failed write says so', async () => {
@@ -5357,9 +5395,22 @@ await test('intercom pane yes: the draft is deleted before the message is writte
   const all = await icShown(h, 'failed write')
   has(all, 'The write failed.', 'failed write')
   lacks(all, 'Intercom saved', 'failed write')
+  const twice = await paneDraft()
+  await tap(twice, 'Send')
+  const yes = await btn(twice, YES)
+  await Promise.all([yes.props.onPress(), yes.props.onPress()])
+  await settle()
+  same(twice.writes.filter(k => k.startsWith('intercom:')).length, 1, 'message writes by a double press of Yes')
+  // A second write press while one runs is dropped.
+  const two = await paneDraft()
+  const tree = await drawn(two, 'two picks')
+  const first = pickOf(tree, 'repo-b'), second = btnOf(tree, 'Working')
+  await Promise.all([first.props.onPress(), second.props.onPress()])
+  await settle()
+  same([termsOf(two).repos, termsOf(two).states], [['repo-b'], []], 'the stored picks after two presses without a wait')
 })
 
-await test('intercom pane yes: with a filter it sends to the list Send showed, and asks again when a listed session closed', async () => {
+await test('intercom pane yes: with a filter it sends to the list Send showed, and a listed session that closed ends the confirm step', async () => {
   const h = await paneDraft()
   await tap(h, 'Working')
   await tap(h, 'Send')
@@ -5375,13 +5426,18 @@ await test('intercom pane yes: with a filter it sends to the list Send showed, a
   await press(old)
   same(msgKeys(c), [], 'messages written when a listed session closed')
   await press(old)
-  same(msgKeys(c), [], 'messages written by the old Yes after it asked again')
-  has(await icShown(c, 'closed'), 'Nothing was sent. A session closed, so the list is new.', 'closed')
+  same(msgKeys(c), [], 'messages written by the old Yes after the list changed')
+  const tree = await drawn(c, 'closed')
+  same(btnOf(tree, YES), undefined, 'a live Yes after the list changed')
+  const box = sendBox(tree)
+  assert.ok(box, 'no Send Button after the list changed')
+  has(shown(box).join('\n'), 'Nothing was sent. A session closed, so the list is new.', 'closed, next to Send')
+  await tap(c, 'Send')
   await tap(c, 'Yes, send to 1')
-  same(msgOf(c.store)?.recipients, [NOMOD], 'the recipients after the second Yes')
+  same(msgOf(c.store)?.recipients, [NOMOD], 'the recipients after Send and Yes again')
 })
 
-await test('intercom pane yes: with no filter it asks again when a session opened or closed since Send', async () => {
+await test('intercom pane yes: with no filter a session that opened or closed since Send ends the confirm step', async () => {
   for (const [name, change, n] of [
     ['opened', s => s.set('sess:99999999-1111-2222-3333-444444444444', raw({ repo: 'repo-e' })), 5],
     ['closed', s => s.delete('sess:' + OTHER), 3],
@@ -5393,11 +5449,16 @@ await test('intercom pane yes: with no filter it asks again when a session opene
     await press(old)
     same(msgKeys(h), [], `${name}: messages written`)
     await press(old)
-    same(msgKeys(h), [], `${name}: messages written by the old Yes after it asked again`)
+    same(msgKeys(h), [], `${name}: messages written by the old Yes after the list changed`)
     assert.ok(icDraft(h), `${name}: the draft is gone`)
-    has(await icShown(h, name), 'Nothing was sent.', name)
+    const tree = await drawn(h, name)
+    same(btnOf(tree, YES), undefined, `${name}: a live Yes after the list changed`)
+    const box = sendBox(tree)
+    assert.ok(box, `${name}: no Send Button after the list changed`)
+    has(shown(box).join('\n'), 'Nothing was sent.', `${name}: next to Send`)
+    await tap(h, 'Send')
     await tap(h, `Yes, send to ${n}`)
-    same(msgOf(h.store)?.recipients.length, n, `${name}: recipients after the second Yes`)
+    same(msgOf(h.store)?.recipients.length, n, `${name}: recipients after Send and Yes again`)
   }
 })
 
@@ -5431,19 +5492,42 @@ await test('intercom pane stale press: a Yes or Send from an older tree sends no
   await tap(ended, 'Send')
   await icCmd(ended, '')
   same(btnOf(await drawn(ended, 'ended'), YES), undefined, 'a typed /intercom leaves the confirm step up')
+  const picked = await paneDraft('wifi cuts off soon', new Map([...FSESS(), ['intercom:m1', msgRow({ text: 'Standup moves' })]]))
+  await tap(picked, 'Send')
+  const shownYes = await btn(picked, YES)
+  await press(buttonWith(await drawn(picked, 'picker'), 'Standup'))
+  await press(buttonWith(await drawn(picked, 'picker'), 'Draft'))
+  same(btnOf(await drawn(picked, 'back to the draft'), YES), undefined, 'a live Yes after opening a message in the picker')
+  await btn(picked, 'Send')
+  const kept = dump(picked)
+  await press(shownYes)
+  same(dump(picked), kept, 'the store and prompts after the Yes from before the picker')
 })
 
 await test('intercom pane unattended: Send is absent, its place gives the reason, and a pick writes nothing', async () => {
-  const h = await paneDraft('wifi cuts off soon', FSESS(), { hookEnv: { CLAUDE_CODE_SESSION_ATTENDED: '0' } })
-  const tree = await drawn(h, 'unattended')
-  has(shown(tree).join('\n'), UNATTENDED, 'unattended')
-  has(shown(tree).join('\n'), 'The draft stays. To send now, write the message in a session you have open.', 'unattended')
-  lacks(shown(tree).join('\n'), '/intercom confirm', 'unattended')
-  same(btnOf(tree, 'Send'), undefined, 'a Send Button in an unattended session')
-  const before = dump(h)
-  await tapPick(h, 'repo-b')
-  await tap(h, 'Working')
-  same(dump(h), before, 'the store after presses in an unattended session')
+  const args = 'to repo:repo-b,skip:bbbb wifi cuts off soon'
+  // Every Button the draft card draws once the repo is open, its headers aside.
+  const controls = async (h, why) => {
+    if (btnOf(await drawn(h, why), /^\u25B8 repo-b \(/)) await openRepo(h, 'repo-b')
+    return buttons(await drawn(h, why)).map(words).filter(w => !/^[\u25B8\u25BE] /.test(w))
+  }
+  const full = await controls(await paneDraft(args), 'attended')
+  for (const want of ['Any', 'Working', 'Waiting', 'Any time', 'Send', 'Clear picks', 'Drop draft', 'Keep bbbb']) assert.ok(full.some(w => w.replace('\u2713 ', '') === want), `control: an attended draft has no ${want} Button: ${JSON.stringify(full)}`)
+  const bad = []
+  for (const [name, env, why] of [
+    ['unattended', { CLAUDE_CODE_SESSION_ATTENDED: '0' }, UNATTENDED],
+    ['unknown', {}, 'Could not tell if anyone is at this session.'],
+    ['cloud', { CLAUDE_CODE_SESSION_ATTENDED: '1', CLAUDE_CODE_REMOTE: 'true' }, 'This is a cloud session.'],
+  ]) {
+    const h = await paneDraft(args, FSESS(), { hookEnv: env })
+    const left = await controls(h, name)
+    const all = await icShown(h, name)
+    if (!all.includes(why)) bad.push(`${name}: it does not say ${why}`)
+    if (name === 'unattended' && !all.includes('The draft stays. To send now, write the message in a session you have open.')) bad.push(`${name}: no way on`)
+    if (all.includes('/intercom confirm')) bad.push(`${name}: it offers the typed confirm`)
+    if (left.length) bad.push(`${name}: it draws ${left.join(', ')}`)
+  }
+  same(bad, [], 'the draft card in a session that cannot write')
 })
 
 await test('intercom pane gates: every write press is refused in a cloud or unattended session, writes nothing and shows why', async () => {
@@ -5494,6 +5578,14 @@ await test('intercom pane beat: an open pane with only a draft redraws on a beat
   await tickBeat(h)
   assert.ok(h.redraws > before, 'no redraw on a beat for a pane with only a draft')
   has(await icShown(h, 'after the beat'), '5 of 5 open sessions get it.', 'after the beat')
+  // The reads of one beat and the draws it brings. The fake invalidate only counts, so the case draws, twice.
+  const n = countStore(h)
+  await tickBeat(h)
+  await drawn(h, 'first draw of a beat')
+  await drawn(h, 'second draw of a beat')
+  const got = { keys: n.keys, gets: [...n.gets.values()].reduce((a, b) => a + b, 0), env: n.env, hookEnv: n.hookEnv }
+  const most = { keys: 3, gets: 9, env: 2, hookEnv: 1 }
+  same(Object.keys(most).filter(k => got[k] > most[k]), [], `reads over one beat, ${JSON.stringify(got)}, above ${JSON.stringify(most)}`)
 })
 
 await test('intercom filter length: a stored draft with 30 skips keeps every skip, typed, read, parsed and confirmed', async () => {
