@@ -319,7 +319,7 @@ if [ -n "$files" ]; then
     # None is on the path of lint_suites_main today. hooks/cut_list.py (lazy in hooks/mutate_shared.py) and hooks/git_bash.py (lazy in hooks/_nowindow.py)
     # are two such files: they stay as extras, outside the walk. Each still forces all suites.
     case "$f" in
-      hooks/mutate_guard.py|hooks/mutate_shared.py|hooks/_nowindow.py|hooks/cut_list.py|hooks/git_bash.py|hooks/tree_export.py|lint/rule_audit.py|testing/tracked_tree.py) selector_changed=1 ;;
+      hooks/mutate_guard.py|hooks/mutate_shared.py|hooks/_nowindow.py|hooks/cut_list.py|hooks/git_bash.py|hooks/tree_export.py|lint/rule_audit.py|testing/tracked_tree.py|hooks/pin_files.py) selector_changed=1 ;;
     esac
     # The selector maps a .py path to the suites that test it. It also picks a suite that names a changed file's basename in a path it opens,
     # copies or runs, or that matches it by a glob read. It can miss a data file that product code reads and no suite names, so a code run that

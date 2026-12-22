@@ -5361,7 +5361,7 @@ function render() {
   $("qCount").textContent = state.loaded ? String(state.items.filter((i) => !isAnswered(i)).length) : "";
 }
 
-// The hosted page (the Worker injects #hostConfig) has no artifact database. hostDb reads GET /state and lays the open page mail over the view, behind
+// The hosted page (marked by #hostConfig, which no Worker route injects yet) has no artifact database. hostDb reads GET /state and lays the open page mail over the view, behind
 // the calls the page makes on that database. It reads only: every write rejects. Decision page-moves-off-claude-artifacts, "The hosted page's reads".
 const HOST_POLL_MS = 30000;
 const hostConfig = () => { try { const c = JSON.parse($("hostConfig").textContent); return c && typeof c.addr === "string" && c.addr ? c : null; } catch (e) { return null; } };
@@ -5375,7 +5375,7 @@ function newestTime(answer) {
   const times = nodes.map((n) => (isDoc(n) ? mailTime(n.at) : null)).filter((t) => t !== null);
   return times.length ? Math.max(...times) : null;
 }
-// A second copy of store_write.py capture and captured_write, which the page cannot import: one case list (overlay_cases.json) runs against both.
+// A second copy of store_write.py capture and captured_writes, which the page cannot import: one case list (overlay_cases.json) runs against both.
 function overlayMail(view, mail) {
   const messages = mail.map(({ text }) => {
     const head = MAIL_HEADER.exec(text), at = text.indexOf("\n\n");
