@@ -1,0 +1,10 @@
+{
+ "id": "own-eliminate-batch-runner",
+ "at": "2026-12-22T15:04:00-06:00",
+ "title": "The batch runner is eliminated",
+ "ruling": "Owner, 15:04 CST Dec 22, in the own-PR batching lane chat (relayed): \"hmm yeah maybe batch runner is outdated / eliminate it\". The lane reads it as removing the batch runner role (wider than page card 1267, which asked about its combining duty only) and is doing that work.",
+ "quote": "hmm yeah maybe batch runner is outdated / eliminate it",
+ "source": "Message from lane own-PR batch command (local_197ccf93), 15:05 CST Dec 22.",
+ "status": "open",
+ "supersedes_none": "not checked yet: it replaces the batch runner parts of own-rolling-combine-train and own-merge-or-combine-by-speed, which the lane rewrites"
+}
