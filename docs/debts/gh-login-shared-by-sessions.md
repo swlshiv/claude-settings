@@ -12,6 +12,7 @@
   - A repo that only ssemwal-cdc reaches: the hook picks the login from the owner of the origin of the session's working folder (compassdc gives ssemwal-cdc). A call that names another owner's repo with `-R` keeps the session login; pass that token for the command, `GH_TOKEN=$(gh auth token -u ssemwal-cdc) gh ...`. `CLAUDE_GH_LOGIN` set before the app starts still wins.
   - Two forms, both kept: the hook's export is session-wide, and the hand-off blocks (decision `act-in-place`) set `GH_TOKEN` for one block only. The hand-off blocks run in the owner's terminal, where no hook runs. The rule passes both forms and the hook's own line.
   - Cost: no new long-lived process. Each Bash call runs a subshell, `env`, the shim shell and `gh auth token`. Measured: about +0.15 to 0.2 s per Bash call, before any keyring read. No file is written beyond the env file.
+  - Nits from round 1 of the owner pick (not fixed): `git_reads.origin_slug` takes the last two path segments, so a hand-written remote `https://github.com/other/compassdc/x` reads owner `compassdc`; and the lookalike-host test has no case for `https://github.com@evil.com/`, an `ssh://` form, or a subfolder or worktree `cwd`.
   - The debt closes when the PowerShell tool is covered too, or when the owner accepts Bash only. Runnable test file: `hooks/test_session_gh_login.py`.
 
 Seen: 2026-12-14 x1
