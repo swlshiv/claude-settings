@@ -27,7 +27,7 @@ Incident, 2026-11-20 14:55 CST: `override 4h` lifted `red-run-commit` silently. 
 
 Incident, 2026-11-25 12:47 and 12:57 CST: the owner's typed `override` failed twice, because a desktop app block came before his words.
 
-Owner, 2026-11-25 11:08 CST, question Q11 (grant design; the filed ruling is in the owner-decisions file, line 381):
+Owner, 2026-11-25 11:08 CST, question Q11 (grant design; the filed ruling is in the owner-decisions file, line 381, copy on `archive/ledger-sim-manager`):
 "if the agent knows what was denied, it should be able to say, grant me override for <guard/rule/etc here> and it keeps narorw in that sense?"
 
 The in service rulings, including the second half of question Q11, live in decision `in-service`.
