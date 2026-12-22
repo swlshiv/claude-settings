@@ -1,0 +1,12 @@
+{
+ "id": "pr-5330-review-nits",
+ "title": "Two review nits from pull request 5330",
+ "status": "todo",
+ "phase": "later",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T01:26:13-06:00",
+ "why": "Review of pull request 5330 left two nits.",
+ "note": "(1) hooks/test_checks_never_raise.py, value_for's call branch: only shell_hit and last_shell_hit get command text, so the direct fuzz rows for pr_body_hit, dispatch_hit, mail_header_hit, rerun_shell_hit and cancel_shell_hit get None and test nothing; shell_hit still reaches them. (2) hooks/guard_pages.py lines 106-107 still say guard.py calls page_writer_hit; the call is in guard_pages.hit. Not checked by triage. No lane.",
+ "source": "Shrink-rules side session message to triage, 01:26 CST Dec 22."
+}
