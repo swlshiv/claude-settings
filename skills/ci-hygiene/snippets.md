@@ -72,7 +72,7 @@ Read the ruleset first, the way the merge tool does:
 gh api repos/<owner>/<repo>/rules/branches/<branch>
 ```
 
-Read its `required_status_checks` rule. It must name no check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST), or only one that the repo's own ruling keeps (decision `main-branch-protection`). If no ruleset names a check, read the classic protection:
+Read its `required_status_checks` rule. It must name no check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST), or only one that the repo's own ruling keeps (decision `main-branch-protection`). Exception: a repo whose merge queue is on requires `all-jobs-passed` (owner, 2026-12-22 15:06 CST). If no ruleset names a check, read the classic protection:
 
 ```sh
 gh api repos/<owner>/<repo>/branches/<branch>/protection
@@ -85,7 +85,7 @@ suite at its CI step, and the job still passes. A required job that never starts
 path filter on the whole workflow, stops the merge. Require a matrix through one fan-in job with
 `if: always()`. Its check name stays fixed when the matrix changes.
 
-The shared form requires no check now (ruling `own-all-jobs-passed-removed`). `protect.py`, the one script that
+The shared form requires no check now (ruling `own-all-jobs-passed-removed`). Exception: a repo whose merge queue is on requires `all-jobs-passed` (owner, 2026-12-22 15:06 CST). `protect.py`, the one script that
 writes the ruled ruleset, still accepts only `all-jobs-passed` for `--check`, and refuses any other name.
 Its code change is pending (builder work). Preview first. The preview changes nothing. It prints what differs from the ruled form, such as the checks the ruleset holds now.
 
