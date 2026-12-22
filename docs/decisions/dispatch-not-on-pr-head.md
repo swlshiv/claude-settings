@@ -29,10 +29,10 @@ This guard is a bandaid (rule `building-fix-cause-not-symptom`). It works around
 
 Check runs attach to a commit, not to a branch. Read on origin/main 314db9ef94. The same lines hold on the branch base c6b368930d.
 
-- `Host.checks` reads `commits/{sha}/check-runs` and `commits/{sha}/status`, with no event or branch filter (`merge/merge.py:1842-1855`).
+- `Host.checks` reads `commits/{sha}/check-runs` and `commits/{sha}/status`, with no event or branch filter (`Host.checks` in `merge/merge_host.py`).
 - `Host.runs` reads `GET actions/runs` with `head_sha=<sha>` for every event (`Host.runs` in the merge tool).
-- `judge_runs` keeps the newest run per workflow name (`merge/merge.py:1995-2011`). So a manual run made after the PR run is the run that is judged.
-- `head_state` reads both on the head (`merge/merge.py:2140-2163`).
+- `judge_runs` keeps the newest run per workflow name (`Host.judge_runs` in `merge/merge_host.py`). So a manual run made after the PR run is the run that is judged.
+- `head_state` reads both on the head (`Host.head_state` in `merge/merge_host.py`).
 
 So a branch at the same commit marks the same commit. A manual run made after a green PR run still turns the head red.
 
@@ -71,7 +71,7 @@ Recovery after the harm: a new commit on the PR head moves the head, and the blo
 
 Not covered. Each becomes a note when seen.
 
-- Order: PR 4127 (this guard's PR) merges after PR 4128 (the merge tool's reword at `merge/merge.py:2130-2132`, the machine lane's) lands. Sim Manager, 2026-12-01 03:09 CST, pick a on finding F2.
+- Order: PR 4127 (this guard's PR) merges after PR 4128 (the merge tool's reword (now in `Host.classify`, `merge/merge_host.py`), the machine lane's) lands. Sim Manager, 2026-12-01 03:09 CST, pick a on finding F2.
 - The GitHub MCP `run_workflow` tool: not in the hook matcher.
 - `gh api` calls to a workflow's `dispatches` endpoint: not read.
 - A tag at the head's commit (`--ref refs/tags/<tag>`): not read.

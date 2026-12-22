@@ -23,7 +23,7 @@ Orchestrator ruling, 2026-11-13 11:47 CST, process-only (build brief of the rebu
 
 ## The mistakes and the harm
 
-- Pull request #1419 (the one that wrote the claim) at commit 7156e9a3 said the ledger reads no CI state, but the merge tool reads main's latest CI run (merge/merge.py base_state). A reader who trusts the record misjudges what the tool does.
+- Pull request #1419 (the one that wrote the claim) at commit 7156e9a3 said the ledger reads no CI state, but the merge tool reads main's latest CI run (merge/merge_host.py base_state). A reader who trusts the record misjudges what the tool does.
 - Pull request #1553, a notes change, merged a note citing lint/stale_cites.py `CODE_CLAIM` before pull request #1539, the one that adds the STALE009 matcher, added it. CI was green. A dead cite sends the reader to a name that is not there.
 
 Claude writes both in normal work: it states what code does from memory, and it cites names from a branch that has not landed.

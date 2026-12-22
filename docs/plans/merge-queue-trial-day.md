@@ -11,7 +11,7 @@ Five merges are on main:
 - PR 4693, the clear-rule change (merge commit `388195a0f8`): `actions/ci-alarm/clear_rule.py` reads `||`.
 - PR 4692, the queue run trigger (merge commit `36b82dd164`): `.github/workflows/checks.yml` runs on `merge_group`.
 - PR 4694, the queue wake (merge commit `47355ea9e5`): `hooks/ci_wake.py` watches a queued PR's group run.
-- PR 4695, the enqueue (merge commit `2bf243a465`): `merge/merge.py` enqueues under a `merge_queue` rule. It does not make the direct merge call (PUT).
+- PR 4695, the enqueue (merge commit `2bf243a465`): `merge/merge_host.py` enqueues under a `merge_queue` rule. It does not make the direct merge call (PUT).
 - PR 4696, the fast-PR form (merge commit `941a2472f8`): the scope flag `pr_full` and the marker job `queue-deferred`.
 
 ## The ruleset
