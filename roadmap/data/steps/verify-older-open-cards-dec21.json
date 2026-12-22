@@ -4,8 +4,8 @@
  "status": "doing",
  "repo": "shivinate7/claude-settings",
  "blockedBy": [],
- "why": "He asked at 21:09 CST Dec 21: \"for questions that are older than today -- probs need to run a one time verification to confirm those questions are still all open/relevant\".",
+ "why": "He asked at 21:09 CST Dec 21: \"for questions that are older than today -- probs need to run a one time verification to confirm those questions are still all open/relevant\".\n\nResult, 21:25 CST Dec 21, a read-only agent's report on origin/main d7baf72b3ec (triage did not re-read its cites): 45 cards; 35 open; answered: 1119 (own-1119-a), 1145 (his 'yes correct', precompact-handoff.md:100 still says open), 1158 (own-1158-a, nothing built), 1165 (own-1165, option c cloud relays left over); moot: 1113 (caps gone, hang-stop.md:31,33), 1153 (own-1153, PR 4954), 1174 (PR 4585 closed, landed by 5091), 1197 (PR 5115); unsure: 1150 (Windows key file and cloud secret unread), 1175 (Windows app unread). Stale options inside open cards: 1063, 1109, 1114.",
  "source": "His typed message to triage.",
- "note": "Triage runs it once with a read-only agent. No card closes without his word or the asking lane's withdrawal.",
- "updatedAt": "2026-12-21T21:11:45-06:00"
+ "note": "Check run once: 35 of 45 older cards still open, 4 answered, 4 moot, 2 unsure (list in why). Waits on his word to close the eight.",
+ "updatedAt": "2026-12-21T21:25:39-06:00"
 }
