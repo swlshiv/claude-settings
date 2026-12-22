@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # claude-settings githooks/pre-commit
+# utf8-home: runs from the .git/hooks of any repo, with no claude-settings checkout beside it; it finds hooks/ through CLAUDE_HOOKS_DIR and fails closed on an import fault, so a failed utf8_streams import would block every commit.
 """Shared pre-commit hook: no staged env file, no staged symlink that is absolute or leaves the repo.
 
 Why a hook: the guard in hooks/guard_env.py sees only the command line, so `git add -A` and
@@ -144,6 +145,4 @@ def main():
 
 
 if __name__ == "__main__":
-    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
-    utf8_streams.force_utf8_streams()
     main()
