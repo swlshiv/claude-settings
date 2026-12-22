@@ -1,4 +1,4 @@
-"""The lane lint family of the merge tool (decision merge-split-by-family): `lane_lint`, the quick check a lane passes before its head goes to the batch runner, and the code only it calls.
+"""The lane lint family of the merge tool (decision merge-split-by-family): `lane_lint`, the quick check a lane passes before its head goes on to merge, and the code only it calls.
 
 merge/merge.py loads this file at its end, by path, as a new module for each copy of merge.py (`load_family`), so two copies of merge.py hold two copies of this code. It keeps each name here: `name = _ll.name`.
 Each name that merge.py binds is read here as `_m.<name>` when the code runs, never bound at the top: `_m` is a view of that copy's own globals, set before this file runs. A patch of merge.<name> then reaches this code, and no copy reads another's names.
@@ -18,9 +18,9 @@ def lane_head_and_base(root, target, base):
         c, pushed = _m.git(root, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{target}^{{commit}}")
         local = _m.git(root, "rev-parse", "--verify", "-q", f"refs/heads/{target}^{{commit}}")
         if not local[0] and c:
-            raise _m.Stop(f"{target} exists only as a local branch, and the batch runner can join only a pushed head. Push {target}, or pass its sha. {_m.LANE_LINT_CITE}")
+            raise _m.Stop(f"{target} exists only as a local branch, and only a pushed head can merge or join a batch. Push {target}, or pass its sha. {_m.LANE_LINT_CITE}")
         if not local[0] and local[1] != pushed:
-            raise _m.Stop(f"local {target} is {local[1][:9]} but origin/{target} is {pushed[:9]}, so the lint cannot say which head the batch runner would join. "
+            raise _m.Stop(f"local {target} is {local[1][:9]} but origin/{target} is {pushed[:9]}, so the lint cannot say which head would merge."
                        f"Push {target}, or pass the sha to lint (or origin/{target}). {_m.LANE_LINT_CITE}")
         if not c:
             return pushed, base
@@ -506,8 +506,8 @@ def mergeable_into_branch(info):
     head_repo = info.get("head_repo")
     return info["state"] == "OPEN" and head_repo is not None and head_repo == info.get("base_repo")
 
-def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_tests=False, mutate_run=True, pre_join=False):
-    """The lint a lane passes before its head goes to the batch runner (decision lanes-run-no-full-ci-job): `ci-job checks --lint --base origin/<base>`
+def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_tests=False, mutate_run=True):
+    """The lint a lane passes before its head goes on to merge (decision lanes-run-no-full-ci-job): `ci-job checks --lint --base origin/<base>`
     in a temporary detached worktree, removed on every exit. Takes no lock. Pushes nothing. -> 0 on a pass, else raises Stop.
     A repo whose .github/stamp.json lists merge.lintJobs has that one command lint every job of the list, not LINT_JOB alone (bin/ci-job reads the list, and the config check requires LINT_JOB in it).
     A target of digits is a PR number: its head and base come from the PR, and a stacked PR (base other than main) whose head lacks its base's head stops first.
@@ -527,10 +527,8 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
     A lane of the repo that carries the tool (a base that holds bin/ci-job and merge/merge.py) that changes bin/ci-job, or a file it imports directly
     (ci_job_import_paths), also runs the head's own bin/ci-job after the tool's copy passes, and passes only when both pass. The head copy's saved PASS
     keys under HEAD_COPY_JOB. A lane that deletes bin/ci-job runs the tool's copy alone and says so.
-    A head whose diff touches a mutation test file runs the mutation test at the hand-off lint. The batch runner's pre-join lint (`pre_join`, a recorded
-    batch-runner role) skips it when a hand-off PASS comment names the live head, and runs it for any other head; a local batch runner records no role, so it always runs it.
+    A head whose diff touches a mutation test file runs the mutation test.
     `mutate_run` False skips the run. A skip prints MUTATE_SKIPPED.
-    The PR-number call on the integration PR has no hand-off PASS, so it runs the mutation test.
     `touched_tests` (--touched-tests): after a lint pass only, run_touched_tests runs the tests the head's diff touches in the same tree. A failing test refuses always;
     an unknown (timeout, unloadable selector, unreadable diff) refuses unless `unknown_ok` gives a reason. The PASS line then also names the run and skipped counts.
     A hand-in of a pull request that is not an integration PR is refused while its body names an open replaced pull request (open_named); no override lifts it.
@@ -545,8 +543,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
     guard_load_brake.wait_for_cpu("lint")  # the brake's one CPU wait, after the disk floor and before any tree
     _m.refuse_full_disk(root)  # the wait has no time cap, so a drive may have filled meanwhile
     host = host or _m.Host(cwd=root)
-    if not pre_join:  # the batch runner's parallel pre-join lints are queued by design; a hint on each would cost one PR-list read apiece
-        _m.combine_hint(root, host)
+    _m.combine_hint(root, host)
     if target.isdigit():
         n = int(target)
         info = host.pr(n)
@@ -601,8 +598,6 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
                 main_in_skip = "closed or fork PR"
             elif _m.is_integration_pr(info):
                 main_in_skip = "integration PR"
-            elif pre_join:
-                main_in_skip = "batch runner pre-join"
             elif _m.head_claim(wt, head):
                 main_in_skip = "Record-claim head"
             else:
@@ -682,7 +677,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
             if c:  # no merge base to list from (the clash check above reads an unrelated history as unknown, so this is a rare read failure): unknown, never a guess
                 raise _m.Stop(f"cannot list the files the head changes against {base}: {changed} {_m.LANE_LINT_REMEDY}")
             if any(MUTATE_TEST_FILE.fullmatch(f) for f in changed.splitlines()):
-                if mutate_run and not (pre_join and target.isdigit() and _m.hand_off_pass(host, int(target), info, head)):
+                if mutate_run:
                     mutate, mutate_fails = mutate_run_check(wt)
                 else:
                     skipped = True
@@ -715,7 +710,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         counts += f"; {carried} CI step{'s' if carried != 1 else ''} carried from a saved PASS of an earlier head" if carried else ""
         counts += f"; read on the merged tree {merged[0][:9]} of the head and {base}'s tip, which is not pushed" if lacks_tip else ""
         counts += f"; main-in not pushed ({main_in_skip}): the head lacks {base}'s tip" if main_in_skip else ""
-        tail = "The batch runner may take this head, or join it to a batch." if target.isdigit() else "No comment is posted for a ref or commit, so this does not satisfy the join."
+        tail = "This head may merge, or join a batch." if target.isdigit() else "No comment is posted for a ref or commit, so this does not satisfy the join."
         _m.say(f"PASS: lint of {short} against {base} passes{named}{counts}{'; ' + mutate if mutate else ''}. {tail}", *pin_notes, *report_lines)
         if target.isdigit():  # a ref or commit has no pull request to carry the comment
             n = int(target)

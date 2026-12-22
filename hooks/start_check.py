@@ -12,10 +12,10 @@ Modes:
 SessionStart, source `startup` (decision machine-load-brake). It never stops a session: its one line is SessionStart
 additionalContext, with no `continue` and no `stopReason`. The hook cannot tell a lane from an owner session, so it flags
 the start and addresses a session whose own get_session record (no session_id) carries the tag cs-build:lane. A
-parent_session_id alone makes no lane: triage and the batch runner carry one (decision machine-load-brake). The text names
+parent_session_id alone makes no lane: triage carries one (decision machine-load-brake). The text names
 the readings and the decision, and tells the session what to do. A session with the tag does no work and tells its parent
-(send_message @parent) what it started in. A session without the tag (the owner's own, the coordinator, triage, the batch
-runner) goes on. A Haiku start is not flagged: the spawn guard already checked the owner's model name
+(send_message @parent) what it started in. A session without the tag (the owner's own, the coordinator, triage) goes on.
+A Haiku start is not flagged: the spawn guard already checked the owner's model name
 (owner_names_model in hooks/guard_lane_start.py, re-exported by guard.py). In a local session it reads the load once (guard.read_load) and asks guard.load_full for the
 readings over the full point. A cloud session is never load-flagged.
 
@@ -36,7 +36,7 @@ unknown. With no state file (an owner session, or a start that recorded none) th
 
 UserPromptSubmit, role word (decision lease). A prompt with a whole line that declares the session's role prints one UserPromptSubmit
 additionalContext line that tells the session to run `lease take <hat>`, which prints the hat's role text and brief paths. The whole line is
-"you are" or "you're", an optional "now", an optional "the", the hat (coordinator, triage, batch runner or batch-runner, consultant), an
+"you are" or "you're", an optional "now", an optional "the", the hat (coordinator, triage, consultant), an
 optional "now", an optional "for <name>" (one word of letters, digits, _ . / -), then an optional . or !, in any case. Spaces and tabs may
 surround it. A line with any other word matches nothing, so talk about roles ("are you coordinator?", "if you are the coordinator") matches
 nothing. Lane and arbiter have no hat, so they match nothing. A first-prompt block comes first and prints no line. The match is one regex over
@@ -58,7 +58,7 @@ LANE_TAG = "cs-build:lane"
 LANE_AND_OWNER = (
     "Read this session's own record with get_session, passing no session_id. If its tags include %s, it is a lane "
     "and does no work: it tells its parent (send_message to @parent) what it started in, and waits. A session "
-    "without the tag (the owner's own, the coordinator, triage, the batch runner) goes on." % LANE_TAG
+    "without the tag (the owner's own, the coordinator, triage) goes on." % LANE_TAG
 )
 
 STATE_FOLDER = "start-check"  # under <config dir>/state: one file per started session, named for its id
@@ -75,7 +75,7 @@ BLOCK_REASON = (
 
 
 ROLE_WORD = re.compile(
-    r"^[ \t]*you(?:'re|\u2019re| are)[ \t]+(?:now[ \t]+)?(?:the[ \t]+)?(coordinator|triage|batch[ -]runner|consultant)"
+    r"^[ \t]*you(?:'re|\u2019re| are)[ \t]+(?:now[ \t]+)?(?:the[ \t]+)?(coordinator|triage|consultant)"
     r"(?:[ \t]+now)?(?:[ \t]+for[ \t]+[\w./-]+)?[ \t]*[.!]?[ \t]*$",
     re.IGNORECASE | re.MULTILINE)
 ROLE_WORD_TEXT = (
