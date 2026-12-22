@@ -322,7 +322,7 @@ if [ -n "$files" ]; then
     # The selector maps a .py path to the suites that test it. It also picks a suite that names a changed file's basename in a path it opens,
     # copies or runs, or that matches it by a glob read. It can miss a data file that product code reads and no suite names, so a code run that
     # changes any other path runs every suite, but for a .md record under docs/: a suite that lists a folder is in WHOLE_TREE_SUITES, and a doc
-    # step also runs on its doc flag. The first arm's records run every suite too: a suite reads each under a name it builds at run time, or
+    # step also runs on its doc flag. The first arm (this script and the workflow) runs every suite. The second arm's records run every suite too: a suite reads each under a name it builds at run time, or
     # product code reads it with no proof that each reader is picked.
     case "$f" in
       .github/scripts/ci-scope.sh|.github/workflows/checks.yml) unmapped=1 ;;

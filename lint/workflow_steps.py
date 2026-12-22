@@ -616,7 +616,7 @@ def touched_step_flags(old, new, flags, event):
     """-> the off flags of `flags` to turn on so that each step that differs between the workflow texts `old` and `new` starts on an
     `event` run. `flags` maps each job and suite flag to "true" or "false"; the run's suites are `all`. A step that starts already
     adds none. Doubt gives every off flag: an unreadable text or if:, a change outside the steps, a changed step that is not plain,
-    and a step that no set of the flags its if: lines read can start though it starts with every flag on."""
+    and a step that does not start already and that no set of the flags its if: lines read can start."""
     off = {name for name, value in flags.items() if value == "false"}
 
     def mirrored(values):
@@ -627,7 +627,6 @@ def touched_step_flags(old, new, flags, event):
         if top != new_top or [job[:2] for job in jobs] != [job[:2] for job in new_jobs]:
             return off
         outs, found = mirrored(flags), set()
-        every = mirrored({name: "true" for name in flags})
         for (job, _, before), (_, _, after) in zip(jobs, new_jobs):
             expr = job_if(new, job)
             changed = []
@@ -643,9 +642,7 @@ def touched_step_flags(old, new, flags, event):
                 reads = set(re.findall(r"needs\.scope\.outputs\.(\w+)", f"{step_if or ''} {expr or ''}"))
                 combo = starting_flags(expr, step_if, outs, reads & (set(flags) | {"checks_windows_rest_2"}), event)
                 if combo is None:
-                    if job_runs(expr, every, event) and step_runs(step_if, every, event):
-                        return off
-                    continue
+                    return off  # the if: may read a name this reader has no value for
                 combo = {"checks_windows_rest" if name == "checks_windows_rest_2" else name for name in combo}
                 found |= combo
                 outs = mirrored(dict(outs, **{name: "true" for name in combo}))
