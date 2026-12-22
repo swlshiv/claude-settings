@@ -52,6 +52,7 @@ class Rules(unittest.TestCase):
         with open(os.path.join(chk.ROOT, chk.HELPER_FILE), encoding="utf-8") as f:
             pasted = f.read() + "\n%s()\n" % CALL
         self.assertEqual(len(hits(pasted)), 1)
+        self.assertEqual(len(hits("s.reconfigure(**kw)\n", kind="py")), 1)
 
     def test_a_marker_inside_a_string_excuses_nothing(self):
         self.assertEqual(len(hits('"""\n# utf8-home: not a comment\n"""\nprint(1)\n')), 1)
