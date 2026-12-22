@@ -6,7 +6,7 @@ Every other agent or skill file keeps the Sonnet floor.
 Failure classes: false deny (a listed role fails), false allow (another file passes, by name
 collision, case or alias), unreadable frontmatter.
 One case reads the real agents/plan.md: its "Premises first" paragraph cites the premise record.
-The lane session row of docs/decisions/agent-model-cap.md must start its effort cell with high.
+The lane session row of docs/decisions/agent-model-cap.md must start its effort cell with medium.
 A drift between the guard's role lists and the role table fails the check (the guard's role_list_drift).
 An agent file's `model:` pin must equal its role's row in the role table. The role is the frontmatter `name:`,
 as the guard keys it. A name with no row is not flagged by that rule. Every agents/*.md file must carry a pin: a file with
@@ -413,13 +413,13 @@ class PinEffort(unittest.TestCase):
         with open(os.path.join(C.ROOT, C.LANE_RECORD), encoding="utf-8") as handle:
             cells = C.LANE_ROW.findall(handle.read())
         self.assertEqual(len(cells), 1, "the record holds %d lane rows; this case reads one" % len(cells))
-        self.assertTrue(cells[0].startswith("high") and len(cells[0].split()) > 1,
-                        "the lane row's effort cell is no longer `high` and a note: %r" % cells[0])
+        self.assertTrue(cells[0].startswith("medium") and len(cells[0].split()) > 1,
+                        "the lane row's effort cell is no longer `medium` and a note: %r" % cells[0])
         for size, lines in SIZES:
             with self.subTest(size=size):
-                self.clean("lane", agent_file("lane", "model: sonnet", "effort: high", *lines), "effort high on the lane row")
-                self.flagged("lane", agent_file("lane", "model: sonnet", "effort: medium", *lines), "effort medium on the lane row",
-                             "effort", "high", "medium")
+                self.clean("lane", agent_file("lane", "model: sonnet", "effort: medium", *lines), "effort medium on the lane row")
+                self.flagged("lane", agent_file("lane", "model: sonnet", "effort: high", *lines), "effort high on the lane row",
+                             "effort", "medium", "high")
 
     def test_role_with_no_row_is_not_compared(self):
         # Control: a role the table lacks has no effort to equal, so it passes with any effort and with none.
@@ -485,7 +485,7 @@ class PlanPremises(unittest.TestCase):
 
 class LaneEffort(unittest.TestCase):
     # The check reads the record it is given as a path. A record at docs/decisions/agent-model-cap.md fails
-    # unless the lane session row's effort cell starts with the lane effort, high.
+    # unless the lane session row's effort cell starts with the lane effort, medium.
     def record(self, effort):
         return verdict(RECORD_RELPATH, text=LANE_RECORD % effort)
 
@@ -493,13 +493,15 @@ class LaneEffort(unittest.TestCase):
         code, out = self.record("default")
         self.assertEqual(code, 1, "a lane row at effort default passes: %r" % out)
 
-    def test_lane_row_effort_starting_high_passes(self):
-        self.assertEqual(self.record("high, the owner's ruling of 2026-12-05 17:46 CST"), (0, ""))
+    def test_lane_row_effort_starting_medium_passes(self):
+        self.assertEqual(self.record("medium, the owner's ruling of 2026-12-21 20:00 CST"), (0, ""))
 
-    def test_lane_row_effort_must_start_with_high(self):
-        # A high later in the cell is not the lane effort: the cell must start with it.
-        code, out = self.record("default, high")
-        self.assertEqual(code, 1, "a lane row whose cell only mentions high passes: %r" % out)
+    def test_lane_row_effort_must_start_with_medium(self):
+        # A medium later in the cell is not the lane effort: the cell must start with it.
+        for cell in ("default, medium", "high, medium"):
+            with self.subTest(cell=cell):
+                code, out = self.record(cell)
+                self.assertEqual(code, 1, "a lane row whose cell only mentions medium passes: %r" % out)
 
     def test_relative_record_path_with_default_row_fails(self):
         # The check must read the record when the path is relative, as a run from the repository root gives it.
@@ -557,7 +559,7 @@ class RoundRowDrift(unittest.TestCase):
         head = self.POLICY_HEAD if policy_head is None else policy_head
         policy = "\n" + head + policy_row + "\n" if policy_row else ""
         with open(record, "w", encoding="utf-8") as handle:
-            handle.write(self.ROLE_ROWS + "\n" + rounds + LANE_RECORD % "high" + policy)
+            handle.write(self.ROLE_ROWS + "\n" + rounds + LANE_RECORD % "medium" + policy)
         return root
 
     def check_fixture(self, round_row, round_table=True, policy_row=POLICY_ROW_OK, policy_head=None):
@@ -1206,7 +1208,7 @@ def judge_root(files, rows=()):
     os.makedirs(os.path.dirname(record))
     with open(record, "w", encoding="utf-8") as handle:
         handle.write(RoundRowDrift.ROLE_ROWS + "\n" + RoundRowDrift.ROUND_HEAD + "| reviewer | 2 | sonnet | high |\n\n"
-                     + LANE_RECORD % "high" + "".join(row + "\n" for row in rows)
+                     + LANE_RECORD % "medium" + "".join(row + "\n" for row in rows)
                      + "\n" + RoundRowDrift.POLICY_HEAD + RoundRowDrift.POLICY_ROW_OK + "\n")
     write_files(root, files)
     return root

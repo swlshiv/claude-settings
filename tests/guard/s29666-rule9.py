@@ -1,7 +1,7 @@
 # section 29666
 FAMILY = "rule9"  # the family the cases below had before this section
 
-# ---- Lane effort pin. A lane session runs Sonnet at high effort. A create_session that tags a lane
+# ---- Lane effort pin. A lane session runs Sonnet at medium effort. A create_session that tags a lane
 # names that effort in its `effort` field, and its prompt opens with the owner's grant: the first
 # non-blank line is `Grant: <owner words>, <time>`, and the brief follows it. A prompt that is only
 # the effort command is refused. Calls without the lane tag are not judged by this rule.
@@ -32,7 +32,7 @@ LANE_SOURCE_URL = "https://github.com/swlshiv/claude-settings"
 # the `effort` field. Every lane case below carries both, so a case that expects another rule names only its own cause.
 LANE_GRANT = "Grant: B is good, 13:19 CST Nov 10"
 LANE_PROMPT = LANE_GRANT + "\nDo the task in the brief file."
-LANE_EFFORT_FIELD = "high"
+LANE_EFFORT_FIELD = "medium"
 # A title is a free label that no rule judges (decision agent-model-cap, The lane title). Every lane start case carries one.
 LANE_TITLE = "do the task in the brief file"
 # The open pull requests of the lane's cs-repo, for lane-step-dup-pr: a stand-in for claude-settings with none open. A start
@@ -98,13 +98,13 @@ add("lane-effort-pin: lane tag with the effort command padded by space and a new
     "deny", "lane-effort-pin", tool=LANE_TOOL, cwd=LANE_REPO, tags=OWN_LANE_TAGS, prompt="  /effort high\n")
 add("lane-effort-pin: lane tag with the effort command and a trailing newline is denied", "deny",
     "lane-effort-pin", tool=LANE_TOOL, cwd=LANE_REPO, tags=OWN_LANE_TAGS, prompt="/effort high\n")
-add("lane-effort-pin: lane tag with a grant line first and effort high is allowed", "allow",
+add("lane-effort-pin: lane tag with a grant line first and effort medium is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, tags=OWN_LANE_TAGS, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_SOURCE_URL)
 add("lane-effort-pin: lane tag with blank lines before the grant line is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, tags=OWN_LANE_TAGS, prompt="\n  \n" + LANE_PROMPT,
     effort=LANE_EFFORT_FIELD, model="sonnet", source_url=LANE_SOURCE_URL)
-add("lane-effort-pin: lane tag with the effort command alone is denied, even at effort high", "deny",
+add("lane-effort-pin: lane tag with the effort command alone is denied, even at effort medium", "deny",
     "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, tags=OWN_LANE_TAGS, prompt="/effort high",
     effort=LANE_EFFORT_FIELD, model="sonnet", source_url=LANE_SOURCE_URL)
 add("lane-effort-pin: lane tag with a grant line that is not first is denied", "deny",
@@ -125,9 +125,9 @@ add("lane-effort-pin: lane tag with no prompt is denied", "deny", "lane-effort-p
 add("lane-effort-pin: lane tag with no effort field is denied, even with the grant line first", "deny",
     "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, tags=OWN_LANE_TAGS, prompt=LANE_PROMPT,
     lacks="send_message", model="sonnet", source_url=LANE_SOURCE_URL)
-add("lane-effort-pin: lane tag with effort medium is denied, even with the grant line first", "deny",
+add("lane-effort-pin: lane tag with effort high is denied, even with the grant line first", "deny",
     "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, tags=OWN_LANE_TAGS, prompt=LANE_PROMPT,
-    effort="medium", lacks="send_message", model="sonnet", source_url=LANE_SOURCE_URL)
+    effort="high", lacks="send_message", model="sonnet", source_url=LANE_SOURCE_URL)
 add("lane-effort-pin: lane tag with the effort command padded by space and a newline, and no grant, is denied",
     "deny", "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, tags=OWN_LANE_TAGS, prompt="  /effort high\n",
     effort=LANE_EFFORT_FIELD, carries="Grant")
@@ -149,7 +149,7 @@ add("lane-effort-pin: a create_session with no lane tag passes unchanged, with t
 add("lane-effort-pin: create_session with no tags is allowed", "allow",
     tool=LANE_TOOL, prompt="do the task")
 # Grant start. The owner ruled ("B is good"): a lane starts with the effort field at
-# high and its whole brief as the prompt, opening with the Grant line. The brief's Topic must match the lane's cs-topic tag
+# medium and its whole brief as the prompt, opening with the Grant line. The brief's Topic must match the lane's cs-topic tag
 # at create_session, as it must at send_message (rule lane-one-topic). A Grant line with no owner words is no grant: a
 # template placeholder, or punctuation alone, is refused.
 add("lane-one-topic: lane tag with cs-topic alpha and a brief for topic colors is denied", "deny",
