@@ -349,8 +349,9 @@ def undo_writes(docs, target, body):
     last = (item or {}).get("lastAnswer")
     used = prior is not None and not_newer(prior, last)  # the writer read it, so it is not stored again
     if act == "unwithdraw":
-        is_open = parked_line(docs, target) if target.startswith("park.") else (
-            item is not None and item.get("status") != "closed")
+        # A ruling (page.html isRuling) is closed, and its overturn is still the owner's to put back.
+        is_open = parked_line(docs, target) if target.startswith("park.") else item is not None and (
+            item.get("status") != "closed" or item.get("arbiter") is True and prior.get("choice") == "overturn")
         return [restore] if stored is None and is_open and not used else []
     if stored is None or newest_time(stored) != stale_pages.parse_utc(body["of"]):
         return []
