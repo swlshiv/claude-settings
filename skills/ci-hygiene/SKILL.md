@@ -230,7 +230,7 @@ any, bumps them is set per repo.
     Step 13 saves money, not time. Split the slowest serial job into parallel jobs.
     A split check proves that each suite runs in exactly one job, for the Windows, Linux and macOS splits. The repo's CI rule names its check.
 16. **Pin every suite in a split-job guard.** The guard must pin each suite's CI step `if:`,
-    `shell:` and `!cancelled()`, with no env override. The repo's CI rule holds the case for it. A CI step's `if:` names only its own
+    `shell:` and `!cancelled()`, with no env override. A repo that found such a gap records the case in its CI rule. A CI step's `if:` names only its own
     scope flag, or a non-PR event (step 19).
 17. **Slice tests on a slow platform.** On PRs, run a platform-specific test slice. Run the full suite
     in the daily run. A repo may name a platform as slice-only, or keep its slow jobs off push runs. A
