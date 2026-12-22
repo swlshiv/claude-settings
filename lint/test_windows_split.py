@@ -659,6 +659,7 @@ SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windo
 # the lock cases, the review log parser cases and the review state cases (each file named below) carry no windows-slice mark, so the
 # ready-PR slice never ran them, and their steps are off on a ready pull_request like the base job's full step. Each value is the tuple
 # of the run commands of those steps.
+# copy-of: .github/workflows/checks.yml: the test states which steps the workflow must hold, so it cannot read them from it
 FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_pr_ledger.py",
                                           "python merge/test_merge_queue.py", "python merge/test_merge_lock.py",
                                           "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py")}
