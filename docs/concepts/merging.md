@@ -1,6 +1,6 @@
 # Concept: merging
 
-Built from commit 649e7652e94a9fcfb2a748f17ddc90c02e7f5350
+Built from commit 2fd1c64457cab2ed4ce927fbacb0d78b59c6d6c5
 
 Merging covers how a pull request reaches main: who may merge, the merge tool's gates and mechanics, ready and draft, holds, red main, and branch cleanup. This page is split: its sibling, batches, covers how lanes are batched and combined when the situation calls for a batch. Review-record content, guard command shapes, role powers, and CI jobs and installs are covered on other pages. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -110,9 +110,9 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 98fe1c69d63cc5107e28a0247babddd6410a349f
+Built from store commit b5989b7565d2fc622fd29f21e91d050b9a96e688
 
-Built from records commit 649e7652e94a9fcfb2a748f17ddc90c02e7f5350
+Built from records commit 2fd1c64457cab2ed4ce927fbacb0d78b59c6d6c5
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
@@ -129,7 +129,7 @@ Built from records commit 649e7652e94a9fcfb2a748f17ddc90c02e7f5350
 - owner, 2026-11-15T21:02:00-06:00: `"Yes, the named page PRs, each at its live head, when its lane lint passes and its review record is at that head."` — store own-906-b-page-prs-class
 - owner, 2026-11-15T21:01:00-06:00: `"yes merge of course"` — store own-907-a-fix-on-red-main, step ci-pin-required-checks-tests
 - owner, 2026-11-15T19:23:00-06:00: `"ok ill do that press. and then this means things land faster yea? have the child repos batch runner implement it for them too then too"` — store own-web-merge-3564-child-repos, step merge-on-lint-pass-child-repos
-- owner, 2026-11-15T19:08:00-06:00: `"all jobs passed has been removed as a status requirement (also give me the bash to turn this off on all my repos i think we turned it on on all of them a while ago)!"` — store own-all-jobs-passed-removed, step merge-on-lint-pass
+- owner, 2026-11-15T19:08:00-06:00: `"all jobs passed has been removed as a status requirement (also give me the bash to turn this off on all my repos i think we turned it on on all of them a while ago)!"` — store own-all-jobs-passed-removed, step merge-on-lint-pass — newer ruling: own-required-check-stays-text-goes
 - owner, 2026-11-15T18:37:00-06:00: `"Overturn it only for PRs that touch different areas"` — store own-ready-gate-unrelated-prs, step ready-no-queue-wait
 - owner, 2026-11-15T18:24:00-06:00: `"this is correct. kind of. remember its either or depending on whats faster which is the isntruction u messaged batch runber a while ago, it applies conceptually here too"` — store own-merge-or-hand-off-by-speed, step lane-merges-own-pr-code
 - owner, 2026-11-15T18:21:00-06:00: `"B for sure"` — store own-merge-on-lint-pass, step merge-on-lint-pass
