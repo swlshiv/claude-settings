@@ -1,6 +1,6 @@
 # Concept: mods
 
-Built from commit 2ac3f16e2aef5127cafad6eea3f501f1b879e1ff
+Built from commit f7c5ade4c05856039698f5ccd4db6fc94d401dd4
 
 Mods covers the mods and plugins that change Claude's interface or behaviour. A record or ruling belongs here when its subject is a mod in `mods/` or a plugin: its limits, install route, model-call route, commands, and the deferred and declined list. A hook script is not on this page, even when a mod wraps it. Each ruling or record that governs a mod or plugin is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -22,9 +22,9 @@ Mods covers the mods and plugins that change Claude's interface or behaviour. A 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 4e44716ea4f786c42eed4f33c4a4334139d9a8de
+Built from store commit f25376c9b9f162281083a32f3a6daa812c93242f
 
-Built from records commit 2ac3f16e2aef5127cafad6eea3f501f1b879e1ff
+Built from records commit f7c5ade4c05856039698f5ccd4db6fc94d401dd4
 
 - owner, 2026-11-11T13:36:00-06:00: `"r41 yes on all; tell me how my mods and skills work ... are they even good to keep around anymore, are they under the right folders/locations; no transcript; i also frankly dont see some mods that i do see on local claude like the weather context thing"` — store r41, step decision-watch-finds-transcript
 - record, 2026-10-14: decision-watch runs as a mod, on the app's own login, ruling text: `The decision watch runs as a mod on the app's own login, so an expired CLI login no longer silences it.` — decision-watch-mod-limits, no step

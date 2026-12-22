@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 2ac3f16e2aef5127cafad6eea3f501f1b879e1ff
+Built from commit f7c5ade4c05856039698f5ccd4db6fc94d401dd4
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -759,6 +759,9 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `queue-claim-dup-record-number` | Under a merge queue, two queued runs can claim the same record number. | [`docs/debts/queue-claim-dup-record-number.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/queue-claim-dup-record-number.md) |
 | `queue-drop-wakes-no-one` | A queued or backgrounded `merge N --confirm` closes its PR's wait, so the Stop asks for no check-in. | [`docs/debts/queue-drop-wakes-no-one.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/queue-drop-wakes-no-one.md) |
 | `queue-era-speech-stale` | While the merge queue is on, only a green run of the live head counts as a merge proof. | [`docs/debts/queue-era-speech-stale.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/queue-era-speech-stale.md) |
+| `queue-output-reorders-stderr` | Under `compile-queue run -- <command> 2>&1`, the command's stderr arrives at once and its stdout up to 0.5 s later, so the lines of the two arrive out of order. | [`docs/debts/queue-output-reorders-stderr.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/queue-output-reorders-stderr.md) |
+| `queue-refuses-make-kit-test` | A `make` call reads as a build, so `make kit-test` is refused though its recipe already runs under `compile-queue run`. | [`docs/debts/queue-refuses-make-kit-test.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/queue-refuses-make-kit-test.md) |
+| `queue-wrappers-slip-past` | A build or a test started through `red-run <sha> -- <cmd>` or `caffeinate <cmd>` gives the guard no hit. | [`docs/debts/queue-wrappers-slip-past.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/queue-wrappers-slip-past.md) |
 | `re-post-after-failed-round-3` | After a failed round 3, a re-post of rounds 1 to 3 on a moved head is taken as a valid record. | [`docs/debts/re-post-after-failed-round-3.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/re-post-after-failed-round-3.md) |
 | `reached-suite-red-in-queue` | A draft run on Linux and Windows skips a test that the change reaches and does not edit, so its red shows first in the merge queue, which drops the pull request. | [`docs/debts/reached-suite-red-in-queue.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/reached-suite-red-in-queue.md) |
 | `read-only-guard-refuses-setup` | The read-only shell guard refuses a reviewer's write into its own session scratchpad. | [`docs/debts/read-only-guard-refuses-setup.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/read-only-guard-refuses-setup.md) |
