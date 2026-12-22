@@ -1,0 +1,11 @@
+{
+ "id": "merge-needs-current-base-uncited-claim",
+ "title": "One unbacked claim in decision merge-needs-current-base",
+ "status": "todo",
+ "repo": "shivinate7/claude-settings",
+ "blockedBy": [],
+ "why": "The merge tool's prose judge flagged it on PR 5287 (merged as 6b1aef8ac).",
+ "source": "Grants-list session message to triage, 23:09 CST Dec 21; line not read by triage.",
+ "note": "docs/decisions/merge-needs-current-base.md:11 states what the tool prints for cloud sessions (enqueue_step) with no cite or shown code.",
+ "updatedAt": "2026-12-21T23:09:17-06:00"
+}
