@@ -204,7 +204,7 @@ function change(at, why, edit) {
   D.f = f
 }
 const flip = (list, v) => { const i = list.indexOf(v); if (i < 0) list.push(v); else list.splice(i, 1) }
-const answer = at => D.note && D.note.at === at ? Text(`Not ${D.note.why}. The filter is full at ${FILTER_MAX} characters. Narrow by state or activity instead.`, { color: 'error' }) : null
+const answer = at => D.note && D.note.at === at ? Text(`Not ${D.note.why}. The filter is full at ${FILTER_MAX} characters. Keep a session, or clear the picks and narrow by state or activity first.`, { color: 'error' }) : null
 
 // The window sizes a press can land on: the next whole hour (or minute, for a typed minute window) at which a session joins.
 // Every number comes from the open sessions, so the pane offers none of its own.
@@ -317,7 +317,7 @@ function sentCard() {
   const st = !D.dueNow ? { word: 'not due yet', glyph: '\u25CC', color: 'subtle' } : today ? { word: 'not reached', glyph: '\u25CB', color: 'warning' } : { word: 'not checked yet', glyph: '\u25CC', color: 'subtle' }
   const mark = () => Text(st.glyph, { color: st.color })
   return col({ gap: 'md' },
-    col({ id: 'saved', lab: 'New: answer to Yes' }, bold(`Intercom saved for ${plural(to.length, 'session', 'sessions')}.`), dim(CHECK_ROW)),
+    col({ id: 'saved', lab: 'New: answer to Yes' }, bold(`Intercom saved for ${plural(to.length, 'session', 'sessions')}.`), dim('Saved 06:58, from repo-a.')),
     col({ borderStyle: 'round', borderColor: 'promptBorder', padding: 'md', lab: 'Today: message card' }, dim('Says:'), Text(DRAFT.text)),
     col({}, bold(`Due ${D.dueNow ? DRAFT.now : DRAFT.due}.`), filterRows(D.f)),
     bold(`Sessions (${to.length})`),
@@ -344,7 +344,7 @@ function draw(focusKey) {
   const h = hash()
   document.body.replaceChildren(Box({ flexDirection: 'column', cls: 'dock' },
     Box({ cls: 'engine' }, Text('Intercom'), Text('\u00D7')),
-    col({ cls: 'body', gap: 'md' }, VIEWS[D.view](), dim('It reaches local sessions only.'))))
+    col({ cls: 'body', gap: 'md' }, VIEWS[D.view](), col({}, dim('It reaches local sessions only.'), dim(CHECK_ROW)))))
   if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus()
   const post = () => parent.postMessage({ paneFrame: h.id, height: Math.ceil(document.body.getBoundingClientRect().height), filter: ['empty', 'dropped'].includes(D.view) ? null : token(D.f) }, '*')
   post(); setTimeout(post, 50)
