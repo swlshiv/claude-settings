@@ -1,6 +1,6 @@
 {
   "name": "session-board",
-  "version": "0.1.30",
+  "version": "0.1.31",
   "description": "Adds /board, a pane of every session on this machine with state and update-ready marks, /brake, which shows and sets the usage brake lines and the load brake mode, /safe-stop, which asks one session to write its handoff, and /intercom, which tells every other local session something, now or at a time.",
   "author": { "name": "swlshiv" }
 }

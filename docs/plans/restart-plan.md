@@ -163,8 +163,7 @@ for the guard test file split.
   coordinator for this". Box answer before 10:58 CST: "Add consultant role". A sixth session role, the
   consultant. The owner starts it on demand in claude-settings; no coordinator starts it. It talks with
   the owner, runs read-only audits, keeps one plan file rewritten in place, and sends each ruling to
-  triage. A finding about another repo goes to that repo's triage. It builds, merges and decides
-  nothing; an arbiter decides, a consultant helps the owner decide. It ends when its plan lands. The
+  triage. A finding about another repo goes to that repo's triage. It builds and merges. Its rulings count with the owner's authority, but they are not owner rulings: each is marked `consultant, <ISO date> <time> CST: <plain statement>`, never `owner`. It ends when its plan lands. The
   name "advisor" is not used, since the built-in advisor (`advisorModel`) has it. Home: decision
   session-tiers and GLOSSARY.md.
 

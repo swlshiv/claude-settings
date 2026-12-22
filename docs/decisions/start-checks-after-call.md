@@ -4,12 +4,12 @@
 
 Every started session runs two checks on itself. Both are in `hooks/start_check.py`, one hook file for two events. `settings.json` wires it on SessionStart with matcher `startup`, so the load check runs on no other source (`hooks/start_check.py` `main`). It also wires it on UserPromptSubmit with no matcher, so the model check sees every prompt of every session (`first_prompt_block`).
 
-1. The load check flags. It does not stop. `start_check.py` `main` prints one line: SessionStart `additionalContext`. It has no `continue` and no `stopReason`. The check is the full-machine load brake (decision `machine-load-brake`, the machine-load brake). The coordinator picked a flag over a stop (08:40 CST, 2026-11-15). The owner has not ruled; owner confirmation is open.
+1. The load check flags. It does not stop. `start_check.py` `main` prints one line: SessionStart `additionalContext`. It has no `continue` and no `stopReason`. The check is the full-machine load brake (decision `machine-load-brake`, the machine-load brake). The stop is the session-board mod's, before the start (decision `machine-load-brake`, a session start; ruling `own-overloaded-start-is-stopped`). This flag is its fallback.
 2. The model check blocks a started session's first prompt above Sonnet, and holds the block on later prompts. Rule `roles-sonnet-is-the-ceiling` (Sonnet is the ceiling) and decision `agent-model-cap` (the model per role) set the line. Owner ask, 2026-12-04 22:27-22:29 CST: lanes run Sonnet unless a model was named, with no after-the-call switch. The block's details are session picks (see "The first-prompt block").
 
 The flag text tells the session what to do. It addresses a session tagged `cs-build:lane`, read with `get_session` and passing no session_id. That session does no work and tells its parent it started in this state. A session that is not a lane (the owner's own) goes on.
 
-Decision `start-session-not-pretooluse` (start_session is not judged at PreToolUse) left the load brake lost from the caller's side. This record moves the brake to the started session, as a flag. It does not move the handoff check.
+Decision `start-session-not-pretooluse` (start_session is not judged at PreToolUse) left the load brake lost from the caller's side. This record puts a flag in the started session. The stop before the start is the session-board mod's (decision `machine-load-brake`). This record does not move the handoff check.
 
 ## Why the started session
 
@@ -22,7 +22,7 @@ A SessionStart hook is not a PreToolUse hook, and it does not list the start too
 The load check acts on source `startup` only. A resume, compact, clear or fork prints nothing.
 
 1. No model in the load check. `start_check.py` `flag_text` reads no model. The model is checked on the first prompt (see "The first-prompt block"). A Haiku start is never blocked and is not flagged (see "Why no check flags a Haiku start").
-2. The full-machine load brake. Local sessions only. `guard_load_brake.py` `read_load` reads the load once. `guard_load_brake.py` `load_full` names each reading over the full line: memory over 90% (row `memory-full` of `hooks/limits.json`, read by `hooks/guard_load_brake.py` `memory_point`), or disk free under the smaller of 15% and 5 GB. A cloud session skips this check.
+2. The full-machine load brake. Local sessions only. `guard_load_brake.py` `read_load` reads the load once. `guard_load_brake.py` `load_full` names each reading over the full line: memory over 90% (row `memory-full` of `hooks/limits.json`, read by `hooks/guard_load_brake.py` `memory_point`), or critical memory pressure on a Mac, or disk free under the smaller of 15% and 5 GB. A cloud session skips this check.
 3. A run prints one flag at most.
 4. It fails open. A failed import of `guard`, a bad payload, a payload that is not an object, or any error prints nothing and exits 0. A broken check lets a start through with no flag, and a prompt through with no block. That is the choice: a session must still start.
 
@@ -49,13 +49,11 @@ Owner, about 12:27 CST Dec 20, 2026, in the messaging lane's chat, relayed by th
 - What this hides: the child's progress lines in the parent, and the app's "none of your sessions is working" notice, so a stalled child shows only in the sidebar or at the parent's next turn. Debt `lane-idle-shows` is still open. A blocked report is dropped in the parent and stays in the child's transcript.
 - Cost: no process start, no file written, no log. Per prompt of every session: a substring test. A prompt that holds the app's turn-end wording also gets regex passes over the prompt, in the process that already runs. The Stop guard adds a regex read of the reply.
 
-## Departs from main
+## The flag and the stop
 
-Departs from: main stops no `start_session` at full. The load brake does not reach that tool (`machine-load-brake`; since PR 3501). Main still refuses Agent, Task and Workflow starts at full. This hook flags every local startup at full load. Main blocks no started session's first prompt above Sonnet. This check does.
+The session-board mod refuses a `start_session` or `start_lane` call at full (decision `machine-load-brake`). This hook still flags every local startup at full load, for a start the mod did not judge. It blocks a started session's first prompt above Sonnet.
 
-It flags rather than stops, because the hook cannot tell a lane from an owner session. `flag_text` reads only the source and the load, so it reads no lane tag. The flag text tells the session to read its own tags with `get_session`. The lane check is that session's own read. `machine-load-brake`, lane sessions, says: "A `parent_session_id` alone makes no lane: triage and the batch runner carry one."
-
-Coordinator pick, 08:40 CST Nov 15: a flag, not a stop. This is not an owner ruling. Owner confirmation: open.
+This hook flags rather than stops, because the hook cannot tell a lane from an owner session. `flag_text` reads only the source and the load, so it reads no lane tag. The flag text tells the session to read its own tags with `get_session`. The lane check is that session's own read. `machine-load-brake`, lane sessions, says: "A `parent_session_id` alone makes no lane: triage and the batch runner carry one."
 
 ## Why no check flags a Haiku start
 
@@ -63,9 +61,10 @@ Owner, 2026-11-18 19:03 CST: "if i say haiku it should work, there shouldnt be a
 
 ## What stays with the audit
 
-The PostToolUse audit, `start_session_audit.py` (`reasons`), is flag-only. After a `start_session` call, it flags a start for one of three reasons:
+Naming no model is no reason (ruling `own-drop-no-model-start-flag`, in decision `start-session-not-pretooluse`). The first-prompt block judges the started session's real model.
 
-- It names no model. Session pick: the started session refuses its first prompt above Sonnet, so the caller restarts it with `model` set.
+The PostToolUse audit, `start_session_audit.py` (`reasons`), is flag-only. After a `start_session` call, it flags a start for one of two reasons:
+
 - It is a lane start that names Opus or Fable with no owner grant.
 - The calling session had not read its handoff.
 
@@ -75,7 +74,7 @@ Handoff-unread does not move. The handoff check reads the caller's handoff flag 
 
 ## What a flag and a block lose
 
-- A model can ignore the flag. The text says what to do, but nothing enforces it. The PostToolUse audit has the same gap. A session started on a full machine can keep working.
+- A model can ignore the flag. The text says what to do, but nothing enforces it. The PostToolUse audit has the same gap. A session started on a full machine that the mod did not refuse can keep working.
 - The block stops prompts, not work already running. The hook runs on prompt submit only.
 - The held block is a session pick. The owner has not ruled on it.
 
@@ -98,7 +97,7 @@ All nine are unmeasured. No command settles them here.
 Per `outcomes-mechanize-rules` (the rule that each hook states its cost):
 
 - Process starts. SessionStart: one hook process per startup, from the harness: unmeasured. UserPromptSubmit: one hook process per prompt of every session, from the harness: unmeasured. `hooks/test_start_check.py` class `CostProof` shows the SessionStart path starts no child: `test_a_braked_startup_starts_no_process_and_writes_no_file`, `test_a_model_floor_flag_starts_no_process_and_writes_no_file` (the name is kept; it pins a Haiku startup's silence), `test_an_unflagged_startup_reads_the_load_and_starts_no_process`, and `test_a_started_session_start_writes_one_state_file_and_starts_no_process`. Class `HarnessControls` shows the import starts none: `test_control_importing_guard_starts_no_process`. `test_a_prompt_with_no_state_file_starts_no_import_of_guard` shows a prompt with no state file imports no `guard`. The prompt path's process cost is unmeasured.
-- Reads. SessionStart: the payload. The started session also reads its own transcript's line 1, at most 64 KiB (`caller_of`, `LINE_ONE_MAX`). A local startup also reads the load: one memory counter and one `statfs`. A cloud startup reads no load. UserPromptSubmit: each prompt checks for the state file. A prompt with a state file imports `override` and reads the file. A file for a model above Sonnet also imports `swlshiv_precompaction` for `find_transcript`, reads the caller's transcript back for up to 20 `start_session` calls, reads the owner's turn before the matched call, and reads the caller's held model. It reads the override file when no pass applies. The number of reads is unmeasured: `test_an_unflagged_startup_reads_the_load_and_starts_no_process` shows a read, not a count.
+- Reads. SessionStart: the payload. The started session also reads its own transcript's line 1, at most 64 KiB (`caller_of`, `LINE_ONE_MAX`). A local startup also reads the load: one memory counter (two on a Mac) and one `statfs`. A cloud startup reads no load. UserPromptSubmit: each prompt checks for the state file. A prompt with a state file imports `override` and reads the file. A file for a model above Sonnet also imports `swlshiv_precompaction` for `find_transcript`, reads the caller's transcript back for up to 20 `start_session` calls, reads the owner's turn before the matched call, and reads the caller's held model. It reads the override file when no pass applies. The number of reads is unmeasured: `test_an_unflagged_startup_reads_the_load_and_starts_no_process` shows a read, not a count.
 - Files written. A state file per started session, written at its SessionStart. A block rewrites it marked. The file is deleted when a prompt passes without an override, and when a prompt finds no call or no known family. An override leaves it. A started session's SessionStart also prunes the folder: a file older than 2 days goes, by file age, and no test pins that age. So a file whose session never prompted is removed by the next started start after 2 days. An owner session writes none. The number of such files is unmeasured.
 - Crash line: `hooks/test_start_check.py` pins the silence on a failed guard import, in `test_guard_import_failure_on_a_haiku_startup_fails_open`. `log_unknown` writes a guard.log line when a started model is missing, names no known family, or has no matching start call. The prune race also writes a guard.log line (`test_a_prune_race_keeps_the_model_record_and_logs_it`). No test pins those lines' count. The guard-crash line that `hooks/guard.py` may append to the guard log, after a retry of up to 5 s (`_LOAD_WAIT_SECONDS`), is unmeasured.
 - Timer, watcher or log: none. `main` writes no log line on success. Its only log lines are the unknown lines and the prune-race line above. No test pins that silence.
@@ -114,7 +113,7 @@ Per `outcomes-mechanize-rules` (the rule that each hook states its cost):
 
 - Decision `start-session-not-pretooluse` (start_session is not judged at PreToolUse): why no PreToolUse hook covers the start tool. Its load and floor bullets point here.
 - Decision `agent-model-cap`: its start_session rows point here.
-- Debt `start-session-load-unbraked` (the load debt: a full-machine start is flagged, and it stays open).
+- Debt `start-session-load-unbraked` (the load debt: the mod's refusal of a full-machine start has no live check, and it stays open).
 - Debt `start-session-checks-after` (the checks-after debt: a start is flagged after it starts).
 
 Kind: build
