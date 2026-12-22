@@ -1,0 +1,11 @@
+{
+ "title": "A cloud session stops on a permission prompt when the Stop hook asks for the feedback-inbox line",
+ "status": "todo",
+ "phase": "now",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T15:20:54-06:00",
+ "why": "Lane session-tags-unread, 15:19 CST Dec 22: the owner saw it on Dec 22. An unwatched cloud session would sit on the prompt.",
+ "note": "The prompt: \"edit /root/.claude/handoffs/<id>.inbox.md which is a sensitive file\". Smaller, same session: each lease push in the cloud prints \"fatal: expected 'acknowledgments', received 'packfile'\" and then succeeds. Measured by the lane: a cloud session's take, show and give-back of a lease used the same id that get_session and list_sessions showed (step-cloud-id-measure, since given back); that covers the take, show and give-back half of page item 1174. No lane yet.",
+ "source": "message from lane session-tags-unread (local_4d0f1382), relayed"
+}
