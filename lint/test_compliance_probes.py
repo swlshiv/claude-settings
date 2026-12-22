@@ -1709,6 +1709,7 @@ class ChildCi(unittest.TestCase):
             self.assertTrue(found, "no `%s` item line: %r" % (name, out))
             lines[name] = "\n".join(found)
             got = {line.split(": ", 1)[1].split(" - ")[0] for line in found}
+            self.assertLessEqual(got, {"pass", "gap", "unknown"}, out)
             worst = next((g for g in ("gap", "unknown") if g in got), "pass")
             self.assertEqual(worst, want, out)
         self.assertEqual(code, want_code, out)
@@ -1850,11 +1851,27 @@ class ChildCi(unittest.TestCase):
                   "(github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}\n")
         self.judge(self.repo(self.swap(self.green(), self.ROLLUP, rollup)), 1, "out", queue_ready="gap")
 
+    def test_an_unreadable_rollup_if_is_unknown(self):
+        self.judge(self.repo(self.swap(self.green(), self.ROLLUP, self.UNREADABLE)), 2, "unknown", queue_ready="unknown")
+
     def test_a_diff_base_that_is_empty_on_merge_group_is_a_gap(self):
         for expr in ("${{ github.event.pull_request.base.sha || github.event.before }}",
                      "${{ github.event.pull_request.base.sha }}", "${{ github.base_ref }}"):
             with self.subTest(base=expr):
                 self.judge(self.repo(self.base_step(expr)), 1, "out", queue_ready="gap")
+        with self.subTest(case="a step whose if the queue passes"):
+            text = self.base_step("${{ github.event.pull_request.base.sha || github.event.before }}",
+                                  "        if: ${{ !cancelled() }}\n")
+            self.judge(self.repo(text), 1, "out", queue_ready="gap")
+
+    def test_an_env_base_the_shell_reads_unguarded_is_not_a_pass(self):
+        step = ("      - env:\n          BASE: ${{ github.event.pull_request.base.sha }}\n"
+                "        run: git diff \"$BASE\" HEAD\n")
+        code, out = self.repo(self.step(self.green(), step)).run("ci")
+        grades = [line.split(": ", 1)[1].split(" - ")[0] for line in out.splitlines() if line.startswith("  queue-ready: ")]
+        self.assertTrue(grades, "no `queue-ready` item line: %r" % out)
+        self.assertTrue({"gap", "unknown"} & set(grades), out)
+        self.assertIn(code, (1, 2), out)
 
     def test_a_diff_base_with_a_fallback_or_a_step_the_queue_skips_passes(self):
         env = "      - env:\n          BASE_REF: ${{ github.base_ref || 'main' }}\n        run: git diff \"origin/$BASE_REF...HEAD\"\n"
