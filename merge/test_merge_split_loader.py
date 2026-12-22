@@ -127,13 +127,13 @@ def sibling_text_file(text):
 
 def defined_file(obj):
     """-> the file that defines `obj`. A class of a family file has no file for inspect.getfile, since its module is not in sys.modules,
-    so a class is read from its first function's code, unwrapped past a decorator such as contextlib.contextmanager."""
+    so a class is read from its first function's code. A decorator such as contextlib.contextmanager is unwrapped first."""
     import inspect  # inside: the by-path probe embeds this function's source
     if inspect.isclass(obj):
         for value in vars(obj).values():
             if inspect.isfunction(value):
                 return inspect.unwrap(value).__code__.co_filename
-    return inspect.getfile(obj)
+    return inspect.getfile(inspect.unwrap(obj))
 
 
 def load_copy(tag):
