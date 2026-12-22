@@ -3205,54 +3205,6 @@
       "title": "The new check on claims in reports measured mostly false alarms: ship it narrowed, warn only, or drop it?",
       "why": "It keeps your refusal pick, fires rarely, and each refusal is cleared by one word."
     },
-    "role-overhaul-lanes-start": {
-      "added": "2026-12-22T15:16:43-06:00",
-      "context": "Goal: every role works from the same current instructions.\nProblem (rule): may the four role overhaul lanes start, since they change hooks and rule wording that every session loads?\nBased on (assumed): a lease take prints only file paths today, the role review session's read of hooks/lease.py.\nDeparts from: main's lease take prints file paths only \u2014 option a also prints the role's text.\nWaiting on: the four lanes; the role review session acts next.",
-      "home": "step role-overhaul",
-      "id": "role-overhaul-lanes-start",
-      "kind": "decision",
-      "n": 1270,
-      "options": [
-        {
-          "gain": "A new session sees its role text, and the other fixes follow.",
-          "how": "The four lanes start, and a lease take also prints the role's text.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "Several pull requests change hooks that every session loads."
-        },
-        {
-          "gain": "Nothing shared changes.",
-          "how": "Nothing starts, and the plan stays on file.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "The gaps between roles stay."
-        }
-      ],
-      "owner": "local_3bb83f1b-e375-433e-88fb-78b1f06f05b4",
-      "port": false,
-      "rank": 92,
-      "rankWhy": "Four lanes wait on it.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Role overhaul lanes",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "May the four role overhaul lanes start?",
-      "why": "The review session's lean: the other fixes follow from it."
-    },
     "rotate-gh-token": {
       "added": "2026-12-22T11:22:57-06:00",
       "command": {
