@@ -1,0 +1,11 @@
+{
+ "id": "strip-unsent-reply-row",
+ "title": "A New replies row with an unsent reply",
+ "status": "todo",
+ "repo": "shivinate7/claude-settings",
+ "blockedBy": [],
+ "why": "Design choice 7 of the reply strip needs the owner: it changes 'a row leaves at Close'.",
+ "source": "Coordinator relay from lane:waiting-page, 21:43 CST Dec 21.",
+ "note": "Waits on the owner's pick (card 1249). The lane builds the rest.",
+ "updatedAt": "2026-12-21T21:44:54-06:00"
+}
