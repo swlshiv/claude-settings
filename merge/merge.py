@@ -5855,7 +5855,6 @@ def save_judge_flags(host, n, report):
 def after_lock(root, cfg, n, host, info, commit, judge, where_else, code):
     """The steps after the merge lock is released, for a pull request merged as `commit`: close an integration PR's lanes, the judges' model calls, the safe sweep. -> the exit code.
     confirm and confirm_merged call it, so the PUT path and the queue's merge end the same way."""
-    base = info["base"]
     if is_integration_pr(info):  # lock released; the merge has landed, so a refused comment or close prints and exits non-zero, and never undoes it
         code = close_members_landed(host, n, info, commit) or code
     report = prose_judge_run(judge, n) + where_else_run(where_else, n)  # the prose judge's calls run at once, each up to PROSE_JUDGE_TIMEOUT; the where-else call then waits up to MODEL_TIMEOUT; both run with the lock released
