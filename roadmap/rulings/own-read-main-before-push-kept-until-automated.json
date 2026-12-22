@@ -1,0 +1,12 @@
+{
+ "id": "own-read-main-before-push-kept-until-automated",
+ "at": "2026-12-21T20:03:00-06:00",
+ "title": "Sessions keep reading main and open pull requests before a push or merge until it is fully automated",
+ "ruling": "Owner, received 20:03 CST Dec 21 (relayed): 'check if automated but i agree to keep as is if not fully uatomated yet'. The grants-list session is checking whether it is automated. (Card 1235.)",
+ "quote": "check if automated but i agree to keep as is if not fully uatomated yet",
+ "source": "Grants-list session message to triage, 20:10 CST Dec 21, quoting the owner's typed words in its chat (relayed; triage did not read the chat).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "grants-list-rulings-dec21"
+}

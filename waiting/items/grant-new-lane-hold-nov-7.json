@@ -42,7 +42,10 @@
    "label": "Keep it"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Should the Nov 7 hold on new lanes be dropped?",
- "why": "The session's lean: the hold is old."
+ "why": "The session's lean: the hold is old.",
+ "closed": "2026-12-21T20:12:16-06:00",
+ "replied": "2026-12-21T20:12:16-06:00",
+ "reply": "Filed: the Nov 7 hold is dropped. You answered in the grants-list chat."
 }

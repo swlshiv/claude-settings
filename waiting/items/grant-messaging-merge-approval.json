@@ -42,7 +42,10 @@
    "label": "Drop it"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Do messaging pull requests still need your approval to merge?",
- "why": "The session's lean: only the held one still carries risk."
+ "why": "The session's lean: only the held one still carries risk.",
+ "closed": "2026-12-21T20:12:16-06:00",
+ "replied": "2026-12-21T20:12:16-06:00",
+ "reply": "Filed: only the held mailbox change still needs your approval. You answered in the grants-list chat."
 }

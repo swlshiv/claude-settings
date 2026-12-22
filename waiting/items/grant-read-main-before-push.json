@@ -42,7 +42,10 @@
    "label": "Drop it"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Should sessions still read main and open pull requests before every push or merge?",
- "why": "The session's lean: the overlap risk is still real."
+ "why": "The session's lean: the overlap risk is still real.",
+ "closed": "2026-12-21T20:12:16-06:00",
+ "replied": "2026-12-21T20:12:16-06:00",
+ "reply": "Filed: the read stays until it is fully automated. The grants-list session is checking that. You answered in the grants-list chat."
 }

@@ -42,7 +42,10 @@
    "label": "Narrow or drop it"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Is the overlaps grant just a plain merge of one lane into another?",
- "why": "The session's lean: that is the plain sense of the words."
+ "why": "The session's lean: that is the plain sense of the words.",
+ "closed": "2026-12-21T20:12:16-06:00",
+ "replied": "2026-12-21T20:12:16-06:00",
+ "reply": "Filed: a plain merge of one lane into another, for batch runners. You answered in the grants-list chat."
 }

@@ -42,7 +42,10 @@
    "label": "Keep it"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Should the Nov 15 'for now' ban on new sessions for those fixes be dropped?",
- "why": "The session's lean: the words were for that moment."
+ "why": "The session's lean: the words were for that moment.",
+ "closed": "2026-12-21T20:12:16-06:00",
+ "replied": "2026-12-21T20:12:16-06:00",
+ "reply": "Filed: the Nov 15 ban is dropped. You answered in the grants-list chat."
 }
