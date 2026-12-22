@@ -42,8 +42,8 @@
   "rank": 95,
   "rankWhy": "No lane is stopped on it.",
   "recommended": "a",
-  "replied": "2026-12-22T03:10:03Z",
-  "reply": "Passed to the review session, which measured the refusals. Its answer will come here.",
+  "replied": "2026-12-22T03:13:00Z",
+  "reply": "The review session says yes. The report guard logs almost none of its refusals (lint/report_guard.py lines 2291, 5036 and 5219 are its log calls), so counting them meant searching every transcript. It proposes, not built or tested: one log line per refusal naming the check, and a required reason on a false alarm. It also says the guard judges a commit or push from the typed command, not from its result.",
   "repo": "swlshiv/claude-settings",
   "short": "Report guard fix",
   "shown": [
