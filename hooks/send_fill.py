@@ -34,11 +34,6 @@ def main():
         if call.get("tool_name") not in _transcript.SEND_TOOLS:
             return 0
         given = call["tool_input"]
-        import shared_names
-        # guard.py fills a lane brief itself, with its prior-work block: only one hook's rewrite reaches a call.
-        if call["tool_name"] == shared_names.REMOTE_SERVER + "__send_message" \
-                and shared_names.lane_brief_first_line(given, "message"):
-            return 0
         at = local_time.clock()
         new = filled(given, lambda text: local_time.fill(text, at))
         if new != given:

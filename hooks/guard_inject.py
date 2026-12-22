@@ -15,6 +15,7 @@ process and one file read. A search that overruns also reads the process table, 
 # INSTALL_ID = "uninstalled"
 
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -22,6 +23,7 @@ import sys
 
 import guard_core
 from git_reads import checkout_repo
+from local_time import FILL_TOKENS
 from guard_merge import BRIEF_TOOL, brief_search_words, ready_budget_left, spawn_role_of
 from shared_names import (LANE_BRIEF_LINE, LANE_GRANT_MARKER, is_lane_create_session, lane_brief_first_line,
                           lane_lease_lead, lane_source_repo, lane_switch_line, step_lease_name)
@@ -203,13 +205,23 @@ def _search(words, cwd, git, session):
     return out
 
 
+TASK_HEADING = "## Task"  # the task section of skills/project-ops/templates/brief.md
+
+
 def _lane_body(text, first) -> str:
-    """A lane brief `text` less the lines every lane brief carries: the Grant line, its brief line `first`, and the
-    switch and lease lines of that brief line's step. Those words name no work, and they would fill the search."""
+    """The words of a lane brief that name its task. A templated brief: its `## Task` section, up to the next heading,
+    since the preamble above it is the same for every lane. Another brief: `text` less the Grant line, its brief line
+    `first`, and the switch and lease lines of that brief line's step."""
+    lines = text.splitlines()
+    headings = [line.strip() for line in lines]
+    if TASK_HEADING in headings:
+        section = itertools.dropwhile(lambda line: line.strip() != TASK_HEADING, lines)
+        next(section)  # the heading itself
+        return "\n".join(itertools.takewhile(lambda line: not line.startswith("## "), section))
     found = LANE_BRIEF_LINE.match(first)
     slug = found.group("step") if found else ""
     switch, lease = lane_switch_line(slug), lane_lease_lead(step_lease_name(slug))
-    return "\n".join(line for line in text.splitlines()
+    return "\n".join(line for line in lines
                      if not (line.strip() in (first, switch) or line.strip().startswith((LANE_GRANT_MARKER, lease))))
 
 
@@ -217,7 +229,8 @@ def lane_target(tool, tool_input, cwd):
     """(field, words) when a lane start or a lane brief gets the block: its text field, and the words to search. Else
     None, and the call still needs its Prior work line (hooks/guard_brief.py spawn_search_check reads this too, so the
     refusal goes only where the block takes over). No block: the body names no work, `cwd` is in no git repo, the text
-    already holds the block's first line, or a lane start names a repo other than `cwd`'s, whose work a search here
+    already holds the block's first line, a lane brief holds a clock mark (hooks/send_fill.py rewrites that call, and one
+    rewrite reaches a call), or a lane start names a repo other than `cwd`'s, whose work a search here
     cannot see. A lane brief names no repo, so it is searched in `cwd`'s."""
     if not isinstance(tool_input, dict):
         return None
@@ -230,6 +243,8 @@ def lane_target(tool, tool_input, cwd):
     text = tool_input.get(field)
     first = lane_brief_first_line(tool_input, field)
     if not isinstance(text, str) or (tool == BRIEF_TOOL and not first) or MARK in (ln.strip() for ln in text.splitlines()):
+        return None
+    if tool == BRIEF_TOOL and any(token in text for token, _ in FILL_TOKENS):
         return None
     words = brief_search_words(_lane_body(text, first))
     if not words or not _git_folder(cwd):
@@ -260,19 +275,11 @@ def inject(payload) -> None:
     """Put the block after the text of a call in guard_core.CALL_REWRITE: the prompt of an Agent or Task spawn neither
     exempt nor blind (_spawn_target), or the text of a lane start or lane brief (lane_target). It searches words picked
     from that text, and a text with none gets no block. The input judge() filled there keeps its other fields. A cwd in
-    no git repo gets no search. A search that does not finish still adds a block that says so. A lane brief also gets its
-    clock marks filled here: one rewrite reaches a call, so hooks/send_fill.py leaves a lane brief alone."""
+    no git repo gets no search. A search that does not finish still adds a block that says so."""
     from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
     tool, tool_input, cwd = payload.get("tool_name"), payload.get("tool_input"), payload.get("cwd")
     if not isinstance(tool_input, dict):
         return
-    filled = next(iter(guard_core.CALL_REWRITE), tool_input)
-    if tool == BRIEF_TOOL and lane_brief_first_line(tool_input, "message"):
-        import local_time  # lazy: only a lane brief reads the clock
-        message = local_time.fill(filled["message"], local_time.clock())
-        if message != filled["message"]:
-            filled = dict(filled, message=message)
-            guard_core.CALL_REWRITE[:] = [filled]  # set first: a search that raises still sends the filled time
     target = _spawn_target(tool_input) if tool in SPAWN_TOOLS else lane_target(tool, tool_input, cwd)
     git = target and _git_folder(cwd)
     if not git:
@@ -282,4 +289,5 @@ def inject(payload) -> None:
     report = _report(out) if out is not None else None
     searched = " ".join(words)
     block = [MARK, QUOTED, "words searched: " + searched] + (report or [NOT_FINISHED % searched]) + [STOP]
+    filled = next(iter(guard_core.CALL_REWRITE), tool_input)
     guard_core.CALL_REWRITE[:] = [dict(filled, **{field: filled[field] + "\n\n" + "\n".join(block)})]

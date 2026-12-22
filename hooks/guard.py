@@ -2474,8 +2474,8 @@ def judge(payload) -> None:
     if claim:
         refuse(tool, "deny", "brief-claim-has-probe", claim[0], claim[1][:120])
 
-    # 9e1. A Workflow agent() spawn not on PRIOR_WORK_EXEMPT_ROLES, a lane start and a lane brief name the prior work they searched
-    # (rule spawn-searches-existing-builds). An Agent or Task spawn needs no line. An override lifts it: the owner may mean it as it stands.
+    # 9e1. A Workflow agent() spawn not on PRIOR_WORK_EXEMPT_ROLES, a lane start and a lane brief that get no hits block name the prior work
+    # they searched (rule spawn-searches-existing-builds). An Agent or Task spawn needs no line. An override lifts it: the owner may mean it as it stands.
     unsearched = spawn_search_check(tool, tool_input, trust_transcript, str(payload.get("session_id") or ""), cwd=cwd)
     if unsearched:
         refuse(tool, "deny", "spawn-searches-existing-builds", unsearched[0], unsearched[1])

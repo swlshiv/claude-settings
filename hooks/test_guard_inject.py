@@ -500,19 +500,30 @@ def lane_call_that_gets_no_block_keeps_the_refusal():
 
 
 @case
-def lane_brief_clock_marks_are_filled_with_the_block():
-    """L3. Only one hook rewrite reaches a call, so the guard fills a lane brief's clock marks itself and send_fill says
-    nothing about a lane brief."""
+def lane_brief_with_a_clock_mark_gets_no_block_and_keeps_the_refusal():
+    """L3. hooks/send_fill.py rewrites a send that holds a clock mark, and only one rewrite reaches a call, so such a
+    lane brief gets no block and still needs its line."""
     tool = lane_fields()[1][0]
     with Case() as c:
         c.stub(RUN_OUT)
         payload = lane_call(c, tool, lane_prompt() + "\nSent @@NOW@@.")
         sent = c.inject(payload)
-        done = subprocess.run([sys.executable, os.path.join(HERE, "send_fill.py")], input=json.dumps(payload),
-                              capture_output=True, text=True, env=c.child_env(), timeout=60)
-        return expect(sent is not None and "@@NOW" not in sent["message"] and MARK in sent["message"],
-                      "the guard's rewrite does not hold both the filled time and the block: %r" % (sent,)) \
-            + expect(done.stdout.strip() == "", "send_fill also rewrote the lane brief: %r" % done.stdout[:200])
+        return expect(sent is None, "the guard rewrote a lane brief that holds a clock mark: %r" % (sent,)) \
+            + expect(refusal(payload) is not None, "passed with no block and no Prior work line")
+
+
+@case
+def templated_lane_brief_is_searched_on_its_task_section():
+    """L4. A brief made from the lane template is searched on the words under its Task heading, not on its preamble."""
+    tool = lane_fields()[1][0]
+    text = lane_prompt("The coordinator starts lanes and tags repositories.\n\n## Task\n\n" + LANE_BODY
+                       + "\n\n## Files\n\nledger/quarry.py")
+    with Case() as c:
+        c.stub(RUN_OUT)
+        c.inject(lane_call(c, tool, text))
+        words = " ".join(c.starts()[0]) if c.starts() else ""
+        return expect("pruning" in words and "coordinator" not in words and "quarry" not in words,
+                      "the words searched are not the Task section's: %r" % words)
 
 
 @case
