@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 3415bce9dc440233a7e1d5c30312e13e9a2b838d
+Built from commit 8c44fde0f128f4465247669bc887c6392b806d42
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -645,7 +645,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `judge-list-omits-unit` | When the judge's list is valid, a covered question the list omits passes, even when its own Based on (ruling) line does not name the ruling (`hooks/question_form.py` `past_ruling_text`). | [`docs/debts/judge-list-omits-unit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/judge-list-omits-unit.md) |
 | `judge-passes-475-read-flags` | Page item 475 (doc id `merge-read-flags-allow`) asked the owner whether six read-only merge-tool flags may run without a prompt, up from three. | [`docs/debts/judge-passes-475-read-flags.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/judge-passes-475-read-flags.md) |
 | `kept-claim-goes-stale` | A merge keeps its claim after a read that could not run. | [`docs/debts/kept-claim-goes-stale.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/kept-claim-goes-stale.md) |
-| `kept-growth-base-moves` | The `Kept growth suite` step reads `origin/$BASE_REF`, main's tip, as the base of the KEPT growth check. | [`docs/debts/kept-growth-base-moves.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/kept-growth-base-moves.md) |
 | `kept-growth-stale-base` | A branch behind main fails the local "Kept growth suite" lint when main has since dropped KEPT pairs in `lint/test_ruled_store.py`: the pairs still on the branch read as additions against `origin/main`. | [`docs/debts/kept-growth-stale-base.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/kept-growth-stale-base.md) |
 | `kill-tag-platform-binary-blind` | On the owner Mac, with System Integrity Protection (SIP) on, the environment of an Apple platform binary and of a re-parented `/bin/sleep` is hidden from other processes. | [`docs/debts/kill-tag-platform-binary-blind.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/kill-tag-platform-binary-blind.md) |
 | `kill-word-built-at-runtime` | The kill guard reads the literal words of a command. | [`docs/debts/kill-word-built-at-runtime.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/kill-word-built-at-runtime.md) |
