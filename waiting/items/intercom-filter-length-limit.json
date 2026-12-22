@@ -1,5 +1,6 @@
 {
   "added": "2026-12-22T15:35:14-06:00",
+  "closed": "2026-12-22T15:36:34-06:00",
   "context": "Goal: you can skip any sessions you want before a message goes out.\nProblem (goal): the saved draft holds 200 characters of filter, so the pane refuses at about the 19th skip in one repo.\nBased on (assumed): the limit is a constant in the session board mod, the intercom lane's read, which I did not rerun.\nDeparts from: main limits the filter to 200 characters \u2014 option a drops the limit.\nWaiting on: the pane controls; the intercom lane acts next.",
   "home": "step intercom-pane-direction",
   "id": "intercom-filter-length-limit",
@@ -36,6 +37,8 @@
   "rank": 93,
   "rankWhy": "The intercom lane waits on it.",
   "recommended": "a",
+  "replied": "2026-12-22T15:36:34-06:00",
+  "reply": "Withdrawn by the intercom lane, no pick needed: a rule already bans a limit you did not approve, so it drops the limit.",
   "repo": "swlshiv/claude-settings",
   "short": "Intercom skip limit",
   "shown": [
@@ -55,7 +58,7 @@
       "label": "Keep 200 characters"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What length limit should the intercom draft's filter have?",
   "why": "The lane's lean: the limit blocks the use you built the pane for."
 }

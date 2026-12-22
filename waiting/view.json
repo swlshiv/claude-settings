@@ -1827,67 +1827,6 @@
       "title": "When a run hangs, does it read hung and never red, or does a second hang turn the merge check red?",
       "why": "It is the ruling you confirmed in your own words and the others can be rewritten to match it; say b or c if a repeated hang must be able to block a merge."
     },
-    "intercom-filter-length-limit": {
-      "added": "2026-12-22T15:35:14-06:00",
-      "context": "Goal: you can skip any sessions you want before a message goes out.\nProblem (goal): the saved draft holds 200 characters of filter, so the pane refuses at about the 19th skip in one repo.\nBased on (assumed): the limit is a constant in the session board mod, the intercom lane's read, which I did not rerun.\nDeparts from: main limits the filter to 200 characters \u2014 option a drops the limit.\nWaiting on: the pane controls; the intercom lane acts next.",
-      "home": "step intercom-pane-direction",
-      "id": "intercom-filter-length-limit",
-      "kind": "decision",
-      "n": 1272,
-      "options": [
-        {
-          "gain": "You can skip as many sessions as you like.",
-          "how": "The draft's filter takes any length.",
-          "id": "drop",
-          "key": "a",
-          "label": "Drop the limit",
-          "lose": "A draft can grow with no bound."
-        },
-        {
-          "gain": "A bound stays, and it is one you picked.",
-          "how": "You write the number in the note box.",
-          "id": "raise",
-          "key": "b",
-          "label": "Raise it to your number",
-          "lose": "A long enough skip list is still refused."
-        },
-        {
-          "gain": "Nothing changes.",
-          "how": "The pane refuses past about the 19th skip.",
-          "id": "keep",
-          "key": "c",
-          "label": "Keep 200 characters",
-          "lose": "Keeping 5 of 35 sessions is not possible."
-        }
-      ],
-      "owner": "local_2dd321a2-61c1-4df7-993c-e4e4aaa37549",
-      "port": false,
-      "rank": 93,
-      "rankWhy": "The intercom lane waits on it.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Intercom skip limit",
-      "shown": [
-        {
-          "id": "drop",
-          "key": "a",
-          "label": "Drop the limit"
-        },
-        {
-          "id": "raise",
-          "key": "b",
-          "label": "Raise it to your number"
-        },
-        {
-          "id": "keep",
-          "key": "c",
-          "label": "Keep 200 characters"
-        }
-      ],
-      "status": "open",
-      "title": "What length limit should the intercom draft's filter have?",
-      "why": "The lane's lean: the limit blocks the use you built the pane for."
-    },
     "keep-going-refuse-unstarted": {
       "added": "2026-12-06T18:31:45-06:00",
       "context": "Goal: the rule parallelism-keep-going (a session never ends its turn with queued work it could start) is enforced by a check at Stop, not only by CLAUDE.md.\nProblem (rule): the check can refuse an Unstarted item with no allowed reason (a) only when nothing of the session runs, or (b) also while builds run. The refuter found (a) never fires for a coordinator, which nearly always has an unarchived lane, so it misses the idle-coordinator incident.\nBased on (ruling): your 12:23 CST Dec 3 words, \"the rule exists but its bad that its not mechanized\"; may be stale, the two incidents since are what the plan replays.\nBased on (notes): the refuter of the plan, 10:21 CST Dec 5: option b drops the job and lane reads, costs one pattern pass over the reply the report guard already holds, and catches the idle-coordinator incident at its first Stop. Windows roles lane, forwarded by the Windows Sim Manager (its 18:30 CST Dec 6 mail) and by the Mac diplomat; its own report, not read by me.\nDeparts from: main \u2014 rule parallelism-keep-going is listed unmechanized (lint/rule_mechanisms.json); options a, b and c add a refusal in the report guard's Unstarted check, option d adds a one-line reminder instead.\nWaiting on: nothing stopped; the Windows roles lane builds nothing for this until you answer and meanwhile it works on the step that moves fixed time limits to one place, then builds this Stop check.\nYou asked the planner for two more options (20:40 CST). The Windows roles lane sent them at 20:52 CST and I added them as c and d, in its words. The lane leans c. It also named a more forceful route it did not offer as an option: refuse a first appearance too, but only when a worktree and the load brake are free, at the price of reading load state.",
