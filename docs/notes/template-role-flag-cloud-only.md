@@ -1,0 +1,1 @@
+- template-role-flag-cloud-only: Seen: 2026-12-22 x1. Open: `skills/project-ops/templates/operating-model.md` tells a lane to run `merge --role lane ... --ready` with no word on where. `write_merge_role` in `merge/merge.py` refuses `--role` outside a cloud session.
