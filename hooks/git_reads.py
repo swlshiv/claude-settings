@@ -78,6 +78,7 @@ def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=N
     the cause. `hang`: N seconds of no output and no CPU that end the read (0: no stop); it takes the place of `timeout`.
     `timeout`: the seconds the read may run in all. A read that names neither takes `_default_bound` (decision hang-stop).
     A read that is stopped is None. An install with no _nowindow has no hang stop, and a read with `hang` runs uncapped."""
+    named = hang is not None  # the caller's own hang= runs as _until_hang; a default window runs as _nowindow.run(hang=)
     if timeout is None and hang is None:
         timeout, hang = _default_bound()
         if timeout is None and hang is None:
@@ -89,7 +90,7 @@ def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=N
     text = {"capture_output": True, "encoding": "utf-8", "errors": "replace"}
     try:
         if hang and _nowindow is not subprocess:
-            if stdin is None:
+            if named and stdin is None:
                 return _until_hang(argv, hang, env)
             try:
                 return _nowindow.run(argv, hang=hang, **text, **extra)
