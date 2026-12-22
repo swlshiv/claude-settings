@@ -567,6 +567,105 @@ class T(unittest.TestCase):
             with open(log, encoding="utf-8") as h: full = h.read()
             self.assertIn("END-MARK", full, "the idle child was stopped with the env var unset")
             self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:  # the repeat rule is off too: a repeating loop runs to its end
+            log = os.path.join(d, "v.log")
+            r = run("import time\nfor _ in range(10):\n    print('retry failed', flush=True)\n    time.sleep(0.3)\nprint('END-MARK')", log, timeout=60)
+            self.assertFalse(any(l.startswith("HANG ") for l in r.stdout.splitlines()), r.stdout)
+            with open(log, encoding="utf-8") as h: full = h.read()
+            self.assertIn("END-MARK", full, "the repeating loop was stopped with the env var unset")
+            self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
+
+    def repeat_run(self, body):
+        """Runs verdict at N = 2 s over `body` (with `time` imported), which then prints END-MARK. -> (the run, its HANG lines, the log's text)."""
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            log = os.path.join(d, "v.log")
+            r = self.run_bounded("import time\n" + body + "print('END-MARK', flush=True)\n", log, {"VERDICT_HANG_SECONDS": "2"})
+            with open(log, encoding="utf-8") as h: full = h.read()
+        return r, [l for l in r.stdout.splitlines() if l.startswith("HANG ")], full
+
+    def assert_repeat_stop(self, body):
+        r, hang, full = self.repeat_run(body)
+        self.assertEqual(len(hang), 1, "output that only repeats was not stopped: " + r.stdout)
+        self.assertNotIn("\nEND-MARK", full, "the repeating loop ran to its end before the stop")
+        return r, hang[0]
+
+    def assert_runs_to_end(self, body, why):
+        r, hang, full = self.repeat_run(body)
+        self.assertEqual(hang, [], why)
+        self.assertIn("\nEND-MARK", full, why)
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_hang_stop_one_repeated_line_with_changing_numbers_is_stopped(self):
+        """A line that differs only in its date, clock time, hex run and number is no new output, so at N = 2 s the loop is stopped,
+        whether the child burns CPU or sleeps between prints. The HANG line is the one bin/ci-job reads and says the output only repeated."""
+        line = "    print('2026-12-%02d 01:%02d:%02d retry %d at 0x%x sha %08x failed' % (i + 1, i, i * 3, i * 7, i * 4096, 0xdeadbe00 + i * 27), flush=True)\n"
+        waits = {"busy": "    end = time.time() + 0.5\n    while time.time() < end: pass\n", "asleep": "    time.sleep(0.5)\n"}
+        for state, wait in waits.items():
+            with self.subTest(child=state):
+                r, hang = self.assert_repeat_stop("for i in range(16):\n" + line + wait)
+                self.assertEqual(r.returncode, _nowindow.HANG_EXIT, r.stdout)
+                self.assertRegex(hang, _nowindow.HANG_LINE, "the HANG line is not the one bin/ci-job reads")
+                self.assertIn("repeat", hang.split(" log=")[0].lower(), "the HANG line does not say the output only repeated: " + hang)
+
+    def test_hang_stop_two_line_cycle_is_stopped(self):
+        """Two lines in turn are both seen after one round, so the cycle is no new output."""
+        self.assert_repeat_stop("for i in range(16):\n    print('connecting' if i % 2 == 0 else 'refused', flush=True)\n    time.sleep(0.5)\n")
+
+    def test_hang_stop_heartbeat_and_quiet_stretch_lines_do_not_count_as_new(self):
+        """verdict's own heartbeat and quiet-stretch lines are ignored, so ones that read differently each time do not restart a repeat span."""
+        self.assert_repeat_stop(
+            "for i in range(16):\n"
+            "    word = 'zq' + chr(ord('g') + i)\n"  # new on every round, with no digit or hex letter to normalize away
+            "    print('retry failed', flush=True)\n"
+            "    print('verdict: still running, 1s, log=/nowhere/%s.log' % word, flush=True)\n"
+            "    print('verdict: quiet stretch: seconds_quiet=61 cpu_seconds=0.0 new_processes=0 bytes_read=%s' % word, flush=True)\n"
+            "    time.sleep(0.5)\n")
+
+    def test_hang_stop_only_heartbeat_and_quiet_stretch_lines_are_not_repeats(self):
+        """Control. A child that prints only those two lines, over and over, is not stopped by the repeat rule."""
+        self.assert_runs_to_end(
+            "for i in range(10):\n"
+            "    print('verdict: still running, %ds, log=/nowhere/v.log' % i, flush=True)\n"
+            "    print('verdict: quiet stretch: seconds_quiet=61 cpu_seconds=0.0 new_processes=0 bytes_read=unknown', flush=True)\n"
+            "    time.sleep(0.4)\n", "verdict's own lines were counted as repeats")
+
+    def test_hang_stop_distinct_lines_are_not_stopped(self):
+        """Control. Every line is new, for longer than N."""
+        self.assert_runs_to_end(
+            "for word in ('alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel'):\n"
+            "    print('step ' + word, flush=True)\n"
+            "    time.sleep(0.5)\n", "distinct lines were stopped")
+
+    def test_hang_stop_brief_repeat_then_busy_silence_is_not_stopped(self):
+        """Control. A line repeats twice at once, then the child is silent and busy past N: no repeat arrives over a span of N."""
+        self.assert_runs_to_end(
+            "for _ in range(3): print('working', flush=True)\n"
+            "end = time.time() + 4\n"
+            "while time.time() < end: pass\n", "a repeat span was counted through silence after the last repeated line")
+
+    def test_hang_stop_silence_then_one_repeated_line_is_not_stopped(self):
+        """Control. The span starts at the first repeated line, not at the last new one: busy silence past N, then one repeated line."""
+        self.assert_runs_to_end(
+            "def busy():\n"
+            "    end = time.time() + 3\n"
+            "    while time.time() < end: pass\n"
+            "print('working', flush=True)\n"
+            "busy()\n"
+            "print('working', flush=True)\n"
+            "busy()\n", "the silence before the first repeated line was counted in the repeat span")
+
+    def test_hang_stop_new_lines_among_repeats_are_not_stopped(self):
+        """Control. A new line every 0.6 s, well under N, restarts the span, though half the lines repeat."""
+        self.assert_runs_to_end(
+            "for word in ('alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel'):\n"
+            "    print('step ' + word, flush=True)\n"
+            "    time.sleep(0.3)\n"
+            "    print('polling', flush=True)\n"
+            "    time.sleep(0.3)\n", "repeats were stopped though new lines kept arriving")
+
+    def test_hang_stop_growing_dot_row_is_not_a_repeat(self):
+        """Control. An unfinished line that grows by one dot every 0.5 s (a unittest dot row) is never a repeat."""
+        self.assert_runs_to_end("for _ in range(10):\n    print('.', end='', flush=True)\n    time.sleep(0.5)\nprint()\n", "a growing dot row was stopped")
 
     @unittest.skipIf(os.name == "nt", HANG_SKIP)
     def test_hang_stop_waits_for_cpu_to_go_still_too(self):
