@@ -276,7 +276,7 @@ if [ -n "$files" ]; then
       # check_plan_refuter.py imports guard_core.py (REFUTER_ROLE), which imports git_reads.py and shared_names.py; _nowindow.py runs its git.
       # The guard family and its two shared modules take one flag set (the guard-sibling cases pin it), so hooks/guard.py and every guard_<family>.py carry it too.
       hooks/guard_test_*) on="$on lint_red_run lint_comment_narration " ;;
-      hooks/guard.py|hooks/guard_*.py|hooks/git_reads.py|hooks/cmdline_chunks.py|hooks/shared_names.py|hooks/_nowindow.py|hooks/utf8_streams.py) on="$on lint_red_run lint_comment_narration lint_plan_refuter " ;;
+      hooks/guard.py|hooks/guard_*.py|hooks/git_reads.py|hooks/shared_names.py|hooks/_nowindow.py|hooks/utf8_streams.py) on="$on lint_red_run lint_comment_narration lint_plan_refuter " ;;
       lint/check_plan_refuter.py) on="$on lint_red_run lint_comment_narration lint_plan_refuter " ;;
       lint/check_ruling_kind.py) on="$on lint_red_run lint_comment_narration lint_ruling_kind " ;;
       # Every other path that is not .md: the red-run check and the narration check read it.

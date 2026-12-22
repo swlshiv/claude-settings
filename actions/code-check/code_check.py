@@ -480,7 +480,7 @@ def tool(std, name):
     return Command(launch, len(launch))
 
 
-FALLBACK_CHUNK_CHARS = 20000  # the cut when hooks/cmdline_chunks.py cannot be imported: under the 32,767 of a Windows command line  # time-pinned-ok: fallback copy of the Windows command-line limit when the limits module cannot load; the home is the windows-cmdline-chars row of hooks/limits.json
+FALLBACK_CHUNK_CHARS = 20000  # the cut when hooks/cmdline_chunks.py cannot be imported: under the 32,767 of a Windows command line  # time-pinned-ok: the cut below the Windows command-line limit, used only when hooks/cmdline_chunks.py cannot be imported
 LAUNCHER_SLACK = 1000  # room for sh to resolve a bare launcher name to a longer path through PATH
 
 
