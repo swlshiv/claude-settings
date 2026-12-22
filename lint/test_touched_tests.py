@@ -3268,16 +3268,19 @@ class MacShardSplit(SelectorBase):
                          f"the macOS shards are not the balance by seconds: {shards}")
         self.assertEqual(commands, {p: "python3" for p in files}, "commands_macos does not name each file's command")
 
-    def test_a_macos_pick_with_nothing_to_gain_stays_one_job(self):
-        """A second hosted runner costs its setup. The gain is the seconds moved off the longest job: a few
-        seconds save less than that, and one long file cannot be divided."""
+    def test_every_macos_pick_of_two_or_more_files_splits_and_one_file_stays_one_job(self):
+        """As the Windows leg does: no cut-off on the seconds a split saves. One file cannot be divided."""
         short = ["lint/test_w%02d.py" % i for i in range(3)]
-        for label, seconds in (("three files of a few seconds", dict(zip(short, (5, 4, 3)))), ("one long file", {short[0]: 1000}),
-                               ("one long file and one of a few seconds", {short[0]: 1000, short[1]: 5})):
+        for label, seconds, want in (
+                ("three files of a few seconds", dict(zip(short, (5, 4, 3))), [[short[0]], [short[1], short[2]]]),
+                ("one long file", {short[0]: 1000}, [[short[0]]]),
+                ("one long file and one of a few seconds", {short[0]: 1000, short[1]: 5}, [[short[0]], [short[1]]])):
             with self.subTest(pick=label):
                 entries, shards, _ = self.mac_leg(list(seconds), seconds)
-                self.assertEqual(len(entries), 1, f"{label}: the macOS leg is not one job: {entries}")
-                self.assertEqual(shards, [sorted(seconds)], f"{label}: the one macOS job does not hold the whole pick: {shards}")
+                self.assertEqual([e.get("name") for e in entries],
+                                 ["macos-latest, shard %d of %d" % (n, len(want)) for n in range(1, len(want) + 1)],
+                                 f"{label}: the macOS jobs are not named as {len(want)} shard(s): {entries}")
+                self.assertEqual(sorted(shards), want, f"{label}: the macOS shards are not the balance by seconds: {shards}")
 
 
 SHARD_CLASSES = {"Halves": ["test_a", "test_b", "test_c", "test_d", "test_e"], "Solo": ["test_only"]}
