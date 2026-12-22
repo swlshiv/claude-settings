@@ -731,6 +731,10 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_stalled.py ')) }}
         run: python3 lint/test_report_guard_stalled.py
 
+      - name: Stop-hook refusal log suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_log.py ')) }}
+        run: python3 lint/test_report_guard_log.py
+
       - name: Stop-hook question route suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_route.py ')) }}
         run: python3 lint/test_report_guard_route.py
@@ -1764,6 +1768,10 @@ jobs:
       - name: project-ops runner state suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/project-ops/tests/test_runner_state.py ')) }}
         run: python3 skills/project-ops/tests/test_runner_state.py
+
+      - name: ci-hygiene test-pick check suite
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/ci-hygiene/tests/test_test_pick_check.py ')) }}
+        run: python3 skills/ci-hygiene/tests/test_test_pick_check.py
 
       - name: ios-apps skill starter suite
         if: ${{ ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/ios-apps/tests/test_new_app.py '))) || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
