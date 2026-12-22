@@ -15,6 +15,7 @@
     python3 lint/compliance_probes.py lines <child root> [--base <ref>]
     python3 lint/compliance_probes.py hooks <child root>
     python3 lint/compliance_probes.py facts <child root>
+    python3 lint/compliance_probes.py hookpaths <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
 
 Each group reads only: tracked files (`git ls-files`), and the files it names. One line per item,
@@ -129,6 +130,16 @@ facts: a decision record's `Facts:` line against live values. The line sits dire
   FACTS_FIXTURE names a JSON file of "pr:<N>" and "ref:<name>" keys instead, for tests. No token, no repo, an
   HTTP or JSON error, a timeout, or a key the fixture lacks makes the group unknown, never in shape. It writes
   no file and starts no process.
+hookpaths: a hook command of the child's tracked .claude/settings.json whose program is a tracked repo file
+  named by a relative path, which fails from any other current folder. Every event is read. The program is the
+  command word when it holds a `/`, or the script operand of an interpreter or of `source`. A word that starts
+  with `/`, `~`, `$` or a backtick passes, and a bare command word is a PATH lookup. After a relative `cd`, the
+  path is joined to it; after any other `cd`, later relative paths pass. `sh -c`, `eval` and `env -S` text is
+  read as one more command. One item per hook and script, with the event and the script, never the command.
+  No tracked file, or no `hooks`, is in shape. A file that cannot be read or has another shape, or a command
+  with an open quote, is unknown. Not read: a launcher such as `uv run` or `npx`, `$(...)` inside a word,
+  a shell option that takes a value (`bash -o pipefail x.sh`), `$PWD/x`, a `cd` in a subshell (it counts for
+  the rest of the command), `.claude/settings.local.json` and PowerShell quoting.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. It adds the row
   for the STE lint's gap on UI files, a known gap.
@@ -138,7 +149,9 @@ import difflib
 import http.client
 import json
 import os
+import posixpath
 import re
+import shlex
 import sys
 import time
 import urllib.error
@@ -156,6 +169,9 @@ import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cu
 from ui_suffixes import UI_SUFFIXES, SCREEN_SUFFIXES  # noqa: E402  the files ste_lint reads as front-end copy, and the screen files beyond them
 from shared_names import config_dir  # noqa: E402  the one home of the live config folder
 from guard_core import _force_utf8_streams  # noqa: E402  the one home of a UTF-8 stdout and stderr
+from guard_core import CD_WORDS, GLUED_OPEN, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
+from guard_stream import FG_INTERPRETERS, SCRIPT_INTERPRETER, _script_operand  # noqa: E402  the one home of an interpreter's script
+from ci_wake import shell_segments  # noqa: E402  the one home of a command line's simple commands
 
 # bin/shoot holds the same default; lint/test_compliance_probes.py pins the two equal.
 SHOOT_CONFIG = ".claude/shoot.json"
@@ -1385,7 +1401,7 @@ def probe_slugs(root):
 
 
 def hooks_of(path, text, side):
-    """The `.hooks` of a settings.json `text` as a dict, less SessionStart. `path` and `side` name it in a refusal."""
+    """The `.hooks` of a settings.json `text` as a dict. `path` and `side` name it in a refusal."""
     try:
         doc = json.loads(text.lstrip("\ufeff"))
     except ValueError as err:
@@ -1393,7 +1409,7 @@ def hooks_of(path, text, side):
     hooks = doc.get("hooks", {}) if isinstance(doc, dict) else None
     if not isinstance(hooks, dict):
         raise CannotRun("%s settings.json has no `hooks` object (%s)" % (side, path))
-    return {event: body for event, body in hooks.items() if event != "SessionStart"}
+    return hooks
 
 
 def probe_hooks(root):
@@ -1411,7 +1427,9 @@ def probe_hooks(root):
             live_text = handle.read()
     except (OSError, UnicodeDecodeError) as err:
         raise CannotRun("live settings.json cannot be read: %s" % err)
-    pretty = lambda hooks: json.dumps(hooks, indent=2, sort_keys=True).splitlines()
+    # SessionStart is dropped: a cloud install rewrites it.
+    pretty = lambda hooks: json.dumps({event: body for event, body in hooks.items() if event != "SessionStart"},
+                                      indent=2, sort_keys=True).splitlines()
     diff = list(difflib.unified_diff(pretty(hooks_of(clone_path, clone_text, "clone")),
                                      pretty(hooks_of(live_path, live_text, "live")),
                                      "clone", "live", lineterm=""))
@@ -1420,6 +1438,86 @@ def probe_hooks(root):
     if not diff:
         return finish("hooks", [trusts], "in shape", 0)
     return finish("hooks", [trusts] + ["  " + line for line in diff], "out", 1)
+
+
+HOOK_SETTINGS = ".claude/settings.json"
+ANCHORED = ("/", "~", "$", "`")  # a path that starts so does not hang on the current folder, or cannot be read
+
+
+def relative_scripts(command, files, folder=""):
+    """The files of `files` that shell text `command` runs by a relative path. `folder` is the current folder
+    against the hook's own: "" at the start, None once a `cd` leaves it for a place a relative path may be right in."""
+    found = []
+    for segment in shell_segments(command, False):
+        tokens = segment_tokens(strip_redirections(segment))
+        if tokens is None:
+            raise CannotRun("a hook command does not parse as shell (%s)" % HOOK_SETTINGS)
+        inner = nested_script(tokens)  # before the command word: `env -S STRING` names none
+        if inner:
+            found += relative_scripts(inner, files, folder)
+            continue
+        at = resolve_command(tokens)
+        if at is None:
+            continue
+        word, program = basename(tokens[at]), GLUED_OPEN.sub("", tokens[at])
+        if word in CD_WORDS:
+            target = next((t.rstrip(")") for t in tokens[at + 1:] if not t.startswith("-")), "")
+            anchored = folder is None or not target or target.startswith(ANCHORED)
+            folder = None if anchored else posixpath.join(folder, target)
+            continue
+        scripts = [program] if "/" in program else []
+        if word in ("source", "."):
+            scripts += tokens[at + 1:at + 2]
+        elif word in FG_INTERPRETERS or SCRIPT_INTERPRETER.match(word):
+            scripts.append(_script_operand(tokens, at))
+        for script in scripts:
+            script = script.rstrip(")")
+            if folder is None or not script or script.startswith(ANCHORED):
+                continue
+            rel = posixpath.normpath(posixpath.join(folder, script))
+            if rel in files:
+                found.append(rel)
+    return found
+
+
+def hook_commands(hooks):
+    """(event, shell text) of each command hook. A shape that is not Claude Code's raises CannotRun."""
+    bad = CannotRun("`hooks` is not the settings.json hook shape (%s)" % HOOK_SETTINGS)
+    for event, groups in hooks.items():
+        if not isinstance(groups, list):
+            raise bad
+        for group in groups:
+            if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+                raise bad
+            for hook in group["hooks"]:
+                if not isinstance(hook, dict):
+                    raise bad
+                if hook.get("type") != "command":
+                    continue
+                command, args = hook.get("command"), hook.get("args")
+                if not isinstance(command, str):
+                    raise bad
+                if args is not None:  # the exec form: the words as they stand, no shell
+                    if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+                        raise bad
+                    command = shlex.join([command] + args)
+                yield event, command
+
+
+def probe_hookpaths(root):
+    files = set(tracked(root))
+    if HOOK_SETTINGS not in files:
+        return finish("hookpaths", [], "in shape - no tracked %s" % HOOK_SETTINGS, 0)
+    text = read(root, HOOK_SETTINGS)
+    if text is None:
+        raise CannotRun("%s cannot be read as UTF-8" % HOOK_SETTINGS)
+    items = []
+    for event, command in hook_commands(hooks_of(os.path.join(root, HOOK_SETTINGS), text, "child")):
+        items += ['  %s: %s is run by a relative path; anchor it with "$CLAUDE_PROJECT_DIR"' % (event, script)
+                  for script in dict.fromkeys(relative_scripts(command, files))]
+    if items:
+        return finish("hookpaths", items, "out - %d relative script path(s) in hook commands" % len(items), 1)
+    return finish("hookpaths", [], "in shape", 0)
 
 
 def probe_words(root):
@@ -1915,7 +2013,7 @@ def probe_facts(root):
 GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanecap, "playwright": probe_playwright,
           "ios": probe_ios, "excel": probe_excel, "words": probe_words, "supersede": probe_supersede, "slugs": probe_slugs,
           "restates": probe_restates, "aligned": probe_aligned, "hooks": probe_hooks, "facts": probe_facts,
-          "scorecard": scorecard}
+          "hookpaths": probe_hookpaths, "scorecard": scorecard}
 
 
 def main_lines(argv):
