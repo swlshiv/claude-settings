@@ -1,0 +1,12 @@
+{
+ "id": "promise-needs-a-record",
+ "title": "A reply that promises a later pull request or act leaves a tracked record",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T00:59:48-06:00",
+ "why": "On Dec 16 at 20:56 CST the CI and tests session told the owner it would open a draft PR for branches hang-stop-silent-limit and busy-loop-hang-debt after PR 4854, wrote no record, and never opened it; a compaction audit found it on Dec 22 (that session's report, not checked by triage).",
+ "note": "No step or check covers this: searched by triage Dec 22 (closest, not the same: keep-going-stop-check, which wakes a stopped turn). No lane.",
+ "source": "CI and tests session local_43479ee7 message to triage, 00:59 CST Dec 22."
+}
