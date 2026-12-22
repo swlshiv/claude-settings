@@ -1,0 +1,1 @@
+- mail-off-windows-fetch-flake: in merge queue run 50944801713 (Windows hook/judge/mail job), `MailboxOff.test_unset_mailbox_repo_gives_no_turn_lines_and_read_exits_2` in `hooks/test_mail.py` failed its control with `mail unknown: timeout in fetch`, and dropped a pull request that does not touch mail from the queue. Seen: 2026-12-21 x1
