@@ -8,10 +8,13 @@
    - DEVICE_KEY_HASHES is comma-joined `label:sha256hex` entries. The label is the device the matched key belongs to,
      and the message's from line carries it as page/<label>.
    - The device key rides in `Authorization: Bearer <key>`, as mailaudit's does.
-   - The POST /send body is JSON {addr, id, re, body, kind}. kind is "answer" (the default), "ask" or "read"; any other
-     value is refused. A comment and a park travel as kind answer. body is opaque text to the Worker for answer and ask.
+   - The POST /send body is JSON {addr, id, re, body, kind}. kind is "answer" (the default), "ask", "read" or "undo"; any
+     other value is refused. A comment and a park travel as kind answer. body is opaque text to the Worker for answer and ask.
    - A read mark is kind "read". Its body is the JSON text of {coll, id, dismissed, at}: coll is "items" or "asks",
      dismissed is a time or null (mark unread), and at orders it against a later mark. The re line is not pinned.
+   - An undo is kind "undo". Its body is the JSON text of {coll, id, of, prior, at, act?}. store_write.py `undo_body` and
+     `capture` (the id, `DOC_ID`) say which bodies capture takes. The Worker refuses the rest, and an `at` that is no
+     time, which undo_body does not read. The re line is not pinned.
    - The re-read after a 409 is any GET to api.github.com. The test pins the call order, not the re-read's URL.
    - GET /state?addr= and GET /status?addr= take the device key as POST /send does, and a refused address is 400 as
      POST /send's is. The view and status files are waiting/view.json and waiting/status.json on the repo and branch
@@ -443,6 +446,72 @@ for (const [what, body] of Object.entries(BAD_MARKS)) {
   });
 }
 
+/* One undo body for each shape undo_body takes. `of` names the record taken back; `prior` is the record to put back. */
+const UNDOS = {
+  "an Undo of an answer with no prior": { coll: "answers", id: "q-1", of: AT, prior: null, at: AT },
+  "an Undo of an answer that puts a record back": { coll: "answers", id: "q-1", of: AT, prior: { choice: "a", at: AT }, at: AT },
+  "an Undo whose prior holds its time in a message alone": { coll: "answers", id: "park.line-1", of: AT, prior: { messages: [{ at: AT }] }, at: AT },
+  "an Undo with a null act": { coll: "answers", id: "q-1", of: AT, prior: null, at: AT, act: null },
+  "a withdraw": { coll: "answers", id: "q-1", of: AT, prior: null, at: AT, act: "withdraw" },
+  "a withdraw with a prior record": { coll: "answers", id: "q-1", of: AT, prior: { choice: "a", at: AT }, at: AT, act: "withdraw" },
+  "an unwithdraw with a null of": { coll: "answers", id: "q-1", of: null, prior: { choice: "a", at: AT }, at: AT, act: "unwithdraw" },
+  "an Undo of an ask": { coll: "asks", id: "ask-1", of: AT, prior: null, at: AT },
+};
+const sendUndo = (w, body) => run(w, req({ body: { addr: ADDR, id: "undo-1", kind: "undo", body } }));
+
+for (const [what, record] of Object.entries(UNDOS)) {
+  test(`${what} is written as kind undo, and mail.open_messages lists it as one`, async () => {
+    const w = world();
+    const res = await sendUndo(w, JSON.stringify(record));
+    assert.equal(res.status, 200, "undo mail: status");
+    assert.equal(puts(w).length, 1, "undo mail: PUT count");
+    const { url, text } = fileOf(puts(w)[0]);
+    assert.equal(url, `https://api.github.com/repos/${MAILBOX}/contents/mail/${ADDR}/undo-1.md`, "undo mail: PUT path");
+    const listed = openMessages("undo-1", text).map((m) => ({ id: m.id, addr: m.addr, from: m.from, kind: m.kind }));
+    assert.deepEqual(listed, [{ id: "undo-1", addr: ADDR, from: "page/phone", kind: "undo" }], "open_messages listing");
+    assert.deepEqual(JSON.parse(text.slice(text.indexOf("\n\n") + 2)), record, "undo mail: message body");
+  });
+}
+
+/* Each is one change from a body capture takes. A key set to undefined is left out of the JSON. */
+const UNDO_OK = UNDOS["an Undo of an answer with no prior"];
+const PRIOR = UNDOS["an Undo of an answer that puts a record back"].prior;
+const badUndo = (change, base = UNDO_OK) => JSON.stringify({ ...base, ...change });
+const BAD_UNDOS = {
+  "coll items": badUndo({ coll: "items" }),
+  "no coll": badUndo({ coll: undefined }),
+  "an unsafe id": badUndo({ id: "../q-1" }),
+  "an id that starts with _": badUndo({ id: "_q-1" }),
+  "no id": badUndo({ id: undefined }),
+  "an of that is no time": badUndo({ of: "yesterday" }),
+  "no of": badUndo({ of: undefined }),
+  "a null of on an Undo": badUndo({ of: null }),
+  "a null of on a withdraw": badUndo({ of: null, act: "withdraw" }),
+  "no at": badUndo({ at: undefined }),
+  "an at that is no time": badUndo({ at: "yesterday" }),
+  "an act capture does not know": badUndo({ act: "park" }),
+  "an empty act": badUndo({ act: "" }),
+  "no prior key": badUndo({ prior: undefined }),
+  "a prior that is a string": badUndo({ prior: AT }),
+  "a prior with no readable time": badUndo({ prior: { choice: "a", at: "yesterday" } }),
+  "an unwithdraw with a null prior": badUndo({ act: "unwithdraw" }),
+  "an ask with a prior record": badUndo({ prior: PRIOR }, UNDOS["an Undo of an ask"]),
+  "an ask with act withdraw": badUndo({ act: "withdraw" }, UNDOS["an Undo of an ask"]),
+  "a body that is not JSON": "undo q-1",
+  "a body of JSON null": "null",
+};
+
+for (const [what, body] of Object.entries(BAD_UNDOS)) {
+  test(`an undo mail with ${what} gets 400 and makes no upstream call`, async () => {
+    const control = world();
+    assert.equal((await sendUndo(control, JSON.stringify(UNDO_OK))).status, 200, "control, a good undo body: status");
+    const w = world();
+    const res = await sendUndo(w, body);
+    assert.equal(res.status, 400, "refused undo mail: status");
+    assert.equal(w.calls.length, 0, "refused undo mail: upstream call count");
+  });
+}
+
 test("a kind of answer is sent as kind answer (control)", async () => {
   const w = world();
   const res = await run(w, req({ body: { ...GOOD, kind: "answer" } }));
@@ -452,7 +521,7 @@ test("a kind of answer is sent as kind answer (control)", async () => {
 
 /* A session mailbox kind, a page record that is no mail kind, and the empty string: a phone key must not write any of them. */
 for (const kind of ["request", "park", ""]) {
-  test(`a kind other than answer, ask or read gets 400 and makes no upstream call: ${JSON.stringify(kind)}`, async () => {
+  test(`a kind other than answer, ask, read or undo gets 400 and makes no upstream call: ${JSON.stringify(kind)}`, async () => {
     const w = world();
     const res = await run(w, req({ body: { ...GOOD, kind } }));
     assert.equal(res.status, 400, "refused kind: status");
