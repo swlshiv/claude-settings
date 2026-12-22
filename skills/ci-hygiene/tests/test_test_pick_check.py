@@ -197,7 +197,7 @@ class WhichChanges(ReportCase):
         fixture = Fixture("which", {})
         fixture.squash("old.cfg")                          # older than the count
         fixture.squash("squashed.cfg")
-        fixture.merge("claude/batch-notes", ["merged.cfg"])  # `batch` in a name is no batch branch
+        fixture.merge("claude/batch-notes", ["merged.cfg"])  # `batch` in a name does not mark an integration branch
         fixture.merge("batch-top", ["batched.cfg"])
         fixture.squash("README.md", "docs/a.md")
         fixture.publish()
