@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 3e575db75d439e5c5c8e75f9f7c92fca7f3ae818
+Built from commit c9ef1c701a1591fdeb50af6b6486e6301763003c
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -520,6 +520,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `builder-diff-auto-merge-reflog` | A builder's merge that git commits with a strategy option is not judged. | [`docs/debts/builder-diff-auto-merge-reflog.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/builder-diff-auto-merge-reflog.md) |
 | `builder-script-test-alarm` | Guard `builder-test-edit` refused a builder's plain run of a test script, named on the command line, as a test edit. | [`docs/debts/builder-script-test-alarm.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/builder-script-test-alarm.md) |
 | `builder-test-fstring-paths` | `_py_paths` yields nothing for an f-string, a `+` concatenation or a path parameter. | [`docs/debts/builder-test-fstring-paths.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/builder-test-fstring-paths.md) |
+| `busy-loop-hang-unseen` | The hang stop ends a step that is silent with no CPU advance, or whose lines only repeat. | [`docs/debts/busy-loop-hang-unseen.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/busy-loop-hang-unseen.md) |
 | `cannot-claim-object-past-comma` | On PR #2058 (branch cannot-claim-follow-up-4; main does not have this code yet), `_non_pr_object` reads the object from a 6-word window that runs past a comma, a parenthesis, "and" or "so". | [`docs/debts/cannot-claim-object-past-comma.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cannot-claim-object-past-comma.md) |
 | `cant-claim-design-talk` | A reply that talks about design, in a turn with no tool call, blocks as a cannot-claim with no try. | [`docs/debts/cant-claim-design-talk.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cant-claim-design-talk.md) |
 | `cant-claim-reachable-passes` | "I can't check whether the host is reachable." and "I can't verify whether the token works." pass with no try, because a `whether` clause reads as a fact. | [`docs/debts/cant-claim-reachable-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cant-claim-reachable-passes.md) |
