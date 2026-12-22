@@ -746,6 +746,8 @@ class UndoCapture(MailSide):
         docs = super().seed()
         for n in (1, 3):
             docs["receipts/item-%04d" % n] = {"filed": WHEN}
+        # a ruling, as page.html isRuling reads it: closed, filed by the arbiter's writer
+        docs["items/item-0004"] = item(4, kind="decision", status="closed", arbiter=True)
         return docs
 
     def give(self, mid, body, re, kind="answer"):
@@ -911,7 +913,10 @@ class UndoCapture(MailSide):
     def test_unwithdraw_restores_on_an_open_item_or_parked_line(self):
         # copy-of: hooks/test_feedback_inbox.py: the parked record page.html answerBody writes; only its keys match, and no non-test file holds them for Python
         line = {"parked": True, "id": "line-1", "act": "unpark", "ref": "step", "note": "", "at": T1}
-        for name, target, given in (("item", "item-0003", answer(3, T1, done=True)), ("line", "park.line-1", line)):
+        # a ruling is closed, and the overturn on it is still the owner's to withdraw and put back
+        over = answer(4, T1, choice="overturn")
+        for name, target, given in (("item", "item-0003", answer(3, T1, done=True)), ("line", "park.line-1", line),
+                                    ("ruling", "item-0004", over)):
             with self.subTest(name):
                 self.give("ans-" + name, given, target)
                 self.take_back("withdraw-" + name, undo(target, T1, act="withdraw"), "answers/" + target)
@@ -932,6 +937,12 @@ class UndoCapture(MailSide):
             with self.subTest(name):
                 self.take_nothing("unwithdraw-" + name, undo(target, None, given, act="unwithdraw"))
                 self.assertIsNone(self.doc("answers/" + target), "an answer came back for a target that is not open")
+        # only an overturn comes back on a ruling, and an overturn opens no other closed item
+        for name, target, prior in (("ruling-no-overturn", "item-0004", answer(4, T1, choice="a")),
+                                    ("overturn-no-ruling", "item-0003", answer(3, T3, choice="overturn"))):
+            with self.subTest(name):
+                self.take_nothing("unwithdraw-" + name, undo(target, None, prior, act="unwithdraw"))
+                self.assertIsNone(self.doc("answers/" + target), "an answer came back on a closed item")
         # control: the same kind of mail restores on an item that is open and holds no record
         back = answer(2, T1, done=True)
         self.take_back("unwithdraw-open", undo("item-0002", None, back, act="unwithdraw"), "answers/item-0002")
