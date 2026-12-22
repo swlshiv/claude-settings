@@ -88,7 +88,7 @@ draft with no live pulls row reads `unknown (#N has no live pulls row, ...)`, ne
 name the rate limit), a transport error cut short, a rate-limit count of 0 before the last page, a reply that is not a JSON list, a row of the wrong shape, or
 more than 20 pages. A pull names a step when its branch equals the step id or
 its title holds the id as a whole token (names_step), used by the pair line below. The stale-draft row's lane check is
-unlaned's: the branch, bare or as lane/<id>, equals a live session step. On each live pulls row, triage sets `held` from the batch runner's hand-in or hold list and `reviewLog`
+unlaned's: the branch, bare or as lane/<id>, equals a live session step. On each live pulls row, triage sets `held` from a hold list (no role keeps one now) and `reviewLog`
 from the pull's posted review log. A present key must be a JSON bool (`null` and text are not); absent means false. A
 pull row with a non-bool value is skipped, so the stale-draft, pair, unlaned and lanes-to-archive rows read unknown.
 
@@ -886,7 +886,7 @@ def live_work(path, steps, slug=None, leases=(None, None)):  # leases: the answe
     the kept rows, which pull_landed_marks reads. A row that is not an object, whose number is not an int, whose
     branch is not text, whose `merged` is present and not a JSON bool or whose `replacedBy` is present and not an int is counted in `skipped`; a value that is not a
     list adds one skipped entry and reads as no list (`landedPulls` is None); an absent key adds nothing. Each skipped row makes staleWhy and pullWhy read unknown.
-    A pulls row's optional `held` (the batch runner's hand-in or hold list names the pull) and `reviewLog` (the
+    A pulls row's optional `held` (a hold list names the pull) and `reviewLog` (the
     pull carries a posted review log) are JSON bools that triage fills; a present non-bool value skips the row.
     stale_drafts skips a draft pull whose `held` or `reviewLog` is true.
     `path` is a file path, or the live file already parsed (a dict).
@@ -1791,7 +1791,7 @@ def stale_drafts(work, rest=None, now=None, source=LIVE_FILE_SOURCE, repo=None, 
     titles = {p["number"]: p["title"] for p in rows}
     out = []
     for row in draft_table(rows, now, lanes, marks, marks_why, times, slug):
-        # A pull the batch runner holds or whose review log is posted waits on a named owner, not forgotten.
+        # A pull that a hold list names or whose review log is posted waits on a named owner, not forgotten.
         if row["verdict"] == "fresh" or row["lane"] in ("live", "held"):
             continue
         if row["lane"] == "unknown":
@@ -1843,7 +1843,7 @@ def waits_on_closed_pulls(open_, work, repo=None, ref=None):
 def lane_live(work, lane, item=False):
     """True when `lane` has live work: a live session of this repo carries cs-step:<lane>, or an open pull's branch
     is `<lane>` or `lane/<lane>`. An item's lane (`item=True`, a waiting-page item's answer route) is also live on
-    cs-topic:<lane> and cs-build:<lane>, so a topic lane or a tier such as batch-runner counts. A step never is: a
+    cs-topic:<lane> and cs-build:<lane>, so a topic lane or a tier such as arbiter counts. A step never is: a
     topic session does not work one step, and every lane session carries cs-build:lane. The caller has checked
     live_why(work) first. A step's lane session counts unless it has ended (liveSteps)."""
     tags = work["laneTags"]
@@ -2357,7 +2357,7 @@ def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=Non
 
     A lane that passes every test above except an open pull, and whose only holders are stale drafts (stale_draft_pull),
     reads `joint (close #<n> ...; archive archive/<branch> ...; archive lane <session id>)` instead of nothing: the
-    batch runner pushes each branch to archive/<branch>, closes each draft, then archives the lane. It needs the lane's
+    session that acts pushes each branch to archive/<branch>, closes each draft, then archives the lane. It needs the lane's
     `idle_since` over STALE_DRAFT_HOURS before the live read, its `unarchived_epoch` the int 0 (joint_pulls), and no open
     pull whose title or branch holds the word records. A stale draft with no head sha gives no joint line: the lane
     keeps waiting. The merge summary counts a joint line among the lanes to archive.

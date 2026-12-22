@@ -182,7 +182,7 @@ that `owner-override` keeps beyond every override (owner, 2026-10-30 16:25 CDT, 
 value; `lint/check_agent_models.py` fails when the lane row's effort cell does not start with it.
 
 **Per-kind lane levels (later step).** Owner, 18:21 CST Dec 5, approved per-kind lane levels (a model and an effort for each lane kind) as a later step. Until that step lands, the single medium value is the default. The per-kind layout in the role-layout ruling `own-747-role-layout` (owner, 13:51 CST Nov 13) was never built.
-The session rows that set an effort are the coordinator, triage, consultant, arbiter and lane; separate sessions keep the model default. Lane effort is medium in every lane (owner, 2026-12-21 20:00 CST). It supersedes the product, design and docs parts of `own-747-role-layout` (2026-11-13 13:51 CST), and its guard-or-check high. Ruled out: `effortLevel` in user settings does not count for Opus
+The session rows that set an effort are the coordinator, triage, consultant, arbiter and lane (the batch runner's row went with its role, ruling `own-eliminate-batch-runner`; it rested on the owner's ruling of 2026-11-12 13:07 CST, R52, which ended, for that role, his hold of 2026-11-11 13:52 CST); separate sessions keep the model default. Lane effort is medium in every lane (owner, 2026-12-21 20:00 CST). It supersedes the product, design and docs parts of `own-747-role-layout` (2026-11-13 13:51 CST), and its guard-or-check high. Ruled out: `effortLevel` in user settings does not count for Opus
 5.5, project settings and an environment's `CLAUDE_CODE_EFFORT_LEVEL` reach every tier, and a
 SessionStart hook reaches only Bash.
 

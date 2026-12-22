@@ -168,7 +168,7 @@ any, bumps them is set per repo.
       then `--fix-check <reviewed head>:reviewer:sonnet:<PASS|FAIL>`, then `--post`. The tool posts the
       log as a PR comment. The tool refuses a chain it cannot prove (record
       `pr-review-record`, the fix verifier order).
-   4. Run `merge --lane-lint <pr>` at the merge head. Then hand in again.
+   4. Run `merge --lane-lint <pr>` at the merge head. Then merge.
    A passing round, or a PASS fix check after any round, ends review for every change, with no net value owed.
    A negative net value still does not land (record `pr-review-record`). A PR that merges clean needs no fix verifier and no new log: the log
    stays valid (record `pr-review-record`, clean merge survival). It still needs item 4 of this list, because the

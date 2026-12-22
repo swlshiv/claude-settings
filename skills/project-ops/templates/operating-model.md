@@ -96,8 +96,6 @@ A spawner is a session that starts its own agents. Each session role is a set of
   merges pull requests under the standing merge role, any ready one and a draft only its own. Its rulings count with the owner's authority, but they are not owner rulings: each is marked `consultant, <ISO date> <time> CST: <plain statement>`, never `owner` (decision `session-tiers`, Consultant). It ends when its plan lands. The name
   "advisor" is not used, since the built-in advisor (`advisorModel`) has it (decision `session-tiers`, Consultant).
 - **Batching, by the situation.** A session batches only its own pull requests (claude-settings decision `session-tiers`, "Merge duties"). The first ready item goes alone, and a backlog combines when the batch verdict says so (the owner's 10:23 CST Nov 20 ruling; no fixed count, owner 15:27 CST Nov 25, relayed; the batch verdict, `combine_train.batch_verdict`, decides, and an unknown measure goes alone). `merge/combine_train.py --build --own` builds it. A batch whose run is red drops the member that broke it (skill `ci-hygiene`, step 8). No session batches across sessions.
-  (claude-settings decision `session-tiers`, the session roles decision, bullet "Rolling combine train": the levels L1 to L4, what is
-  frozen, what keeps folding, what a fold owes, the pre-merge reads and the fold checks (both relayed, not checked), and the per-batch report numbers).
 
 When the owner names the wrong session, or brings work that belongs to another session, the session
 says in one line whose job it is, then routes it.
