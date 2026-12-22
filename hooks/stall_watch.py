@@ -2156,7 +2156,8 @@ def scan_ci_wait(transcript, cloud=True):
     cancels is the check-ins to delete, as (PR, tool, returned id, fire
     time in epoch ms) tuples. live lists (target, check-ins) for the wait still open at the end and for a parked ready wait,
     each with a target: the caller reads that PR's state, for a PR merged by hand. check-ins maps a check-in's call id to its
-    cancels tuple. ask_now is one (PR, target) or None.
+    cancels tuple. A parked wait's check-ins leave out one that the open wait, or a draft wait replaced since, also holds
+    for another PR. ask_now is one (PR, target) or None.
     The first is the PR of a CI wait that is open with no check-in, as a string ('' when the call named none), or
     None, which it also is in a desktop session when the wait names a PR number and the app refused Auto-fix for that PR.
     The newest ready call opens
@@ -2440,12 +2441,18 @@ def scan_ci_wait(transcript, cloud=True):
             return None  # the folder is untold, and another folder's repo may hold another PR of that number
         return repo, number, folder
 
+    # A check-in that another PR's wait also holds, open or a replaced draft, is still needed there: a parked wait's rows
+    # leave it out, whatever PR its text names.
+    needed = set()
+    if parked:
+        others = [*stale.items(), *([(wait[0], held(wait))] if wait else [])]
+        needed = {c for pr, ids in others if pr != parked[0] for c in ids}
     live = []
     for w in (wait, parked):
         found = w and target(w)
         if found:
             live.append((found, {c: (w[0], kinds.get(c), placed[c][0], placed[c][1]) for c in placed
-                                 if c in held(w) and placed[c][0] not in gone
+                                 if c in held(w) and placed[c][0] not in gone and (w is wait or c not in needed)
                                  and checkin_waits_on(texts.get(c), w[0])}))
     open_pr = wait[0] if wait and not wait[1] else None
     # The CI watcher (hooks/ci_wake.py) wakes a local or desktop session on every verdict of a run that it watches: that of a
