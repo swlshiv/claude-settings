@@ -1212,6 +1212,7 @@ CI_KEYS = ((b"ready", b"pull_request", b"merge") + tuple(t.encode() for t in CI_
 # The bytes that mark a line as a possible check-in call or an error result, for scan_jobs's keep_waiting read.
 CHECKIN_KEYS = tuple(t.encode() for t in CI_CHECKIN_TOOLS) + (b'"is_error":true', b'"is_error": true')
 CI_SEGMENT = re.compile(r"[;&|\n]+")
+CI_SEPARATOR = re.compile("(%s)" % CI_SEGMENT.pattern)  # the same split, the operators kept
 # Which calls hooks/ci_wake.py is started for; a call that settings.json rejects has no watch. The two patterns are the
 # shell prefilters of its PostToolUse rows, copied because the Stop reads only the transcript. mcp_watched reads its MCP
 # matchers.
@@ -1499,22 +1500,52 @@ def variable_ready(command, powershell=False):
 
 READY_URL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/[0-9]")  # the repo a PR's URL names
 OTHER_MOVES = frozenset(("popd", "chdir", "sl", "set-location", "push-location", "pop-location"))  # moves _cd_target does not read
+ENV_CHDIR = re.compile(r"-[A-Za-z0-9]*C|--chdir")  # the `env` flag that changes folder
+
+
+def moves_folder(words):
+    """True when a segment's words hold a folder move anywhere (behind `command`, an assignment, `{` or a reserved word
+    too), or an `env` told to change folder."""
+    if any(w.lstrip("({\\").lower() in OTHER_MOVES | {"cd", "pushd"} for w in words):
+        return True
+    env = next((i for i, w in enumerate(words) if w.rsplit("/", 1)[-1] == "env"), None)
+    return env is not None and any(ENV_CHDIR.match(w) for w in words[env + 1:])
 
 
 def moved_to(command, cwd, stop, powershell=False):
     """The folder the `gh pr ready` in the command's segment number `stop` (from 0, as shell_calls splits it) runs in: None
-    when no `cd` comes before it, so the record's cwd is that folder, else the folder the cds leave, '' when it cannot be
-    told (a subshell, a variable, a move _cd_target does not read)."""
-    where, moved = cwd or "", False
-    subshell = "(" in unquoted(command, powershell=powershell)  # a `(` in quotes or in a comment opens none
-    for words in shell_calls(command, keep_quoted=True, powershell=powershell)[:stop]:
-        head = words[0].lstrip("({").lower()
-        if head in ("cd", "pushd"):
-            where, moved = None if subshell else _cd_target(words[1:], where), True
-        elif head in OTHER_MOVES:
-            where, moved = None, True
-    if not moved:
+    when no folder move comes before it or in it, so the record's cwd is that folder, else the folder the cds leave, ''
+    when that is in doubt. Trusted: a plain `cd <literal>` or `pushd <literal>` that surely ran (first of a list item, or
+    after `&&` with only `&&` from it to the ready call), with segments joined by `;`, a newline, `&&` or `|| exit`. All
+    else in a command that moves is doubt: `(`, a reserved word, `|`, `&`, any other `||`, a move in another form."""
+    calls, op = [], ""  # (the operator before the segment, its words), numbered as shell_calls numbers them
+    for n, part in enumerate(CI_SEPARATOR.split(unquoted(command, keep_quoted=True, powershell=powershell))):
+        if n % 2:
+            op += part
+        elif part.strip():
+            joined = op.replace("\n", "") or ";"
+            if joined == "&" and calls and calls[-1][1][-1].endswith((">", "<")):
+                joined = "&&"  # the `&` of a redirect such as `2>&1`
+            calls.append((joined, part.split()))
+            op = ""
+    calls = calls[:stop + 1]
+    if not any(moves_folder(words) for _, words in calls):
         return None
+    if "(" in unquoted(command, powershell=powershell):  # a `(` in quotes or in a comment opens no subshell
+        return ""
+    where = cwd or ""
+    for i, (op, words) in enumerate(calls):
+        if op not in (";", "&&") and not (op == "||" and words[0] == "exit"):
+            return ""
+        if i == stop:
+            if moves_folder(words):
+                return ""
+        elif words[0] in ("cd", "pushd"):
+            if words == ["pushd"] or (op == "&&" and any(o != "&&" for o, _ in calls[i + 1:])):
+                return ""
+            where = _cd_target(words[1:], where)
+        elif moves_folder(words) or words[0] in COMMAND_STARTERS + BLOCK_OPENERS + BLOCK_CLOSERS:
+            return ""
     return where if where and _shell_isabs(where) else ""
 
 
