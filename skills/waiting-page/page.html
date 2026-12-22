@@ -1361,7 +1361,7 @@ body.sheet-open { overflow: hidden; }
 .rs-who.await { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
 .rs-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .rs-acts .rs-where { margin-inline-end: auto; font-size: 14px; color: var(--muted); }
-.rs-body .replyform textarea { scroll-margin-top: 64px; }
+.rs-body .replyform, .rs-body .replyform textarea { scroll-margin-top: 64px; }
 .rs-line:empty { display: none; }
 .nudge { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--ink); }
 @media (max-width: 520px) {
@@ -2746,6 +2746,20 @@ function lineBody(it, a, msgs, kept) {
     go);
 }
 const typedAdd = (it) => String(state.add[it.id] || "").trim();
+// What a box holds beyond the words that were sent from it: what he typed while the write ran.
+const typedSince = (now, sent) => { const cur = String(now || "").trim(), was = String(sent || "").trim(); return cur === was ? "" : cur.startsWith(was) ? cur.slice(was.length).trim() : now; };
+// An item's box writes a message on its saved answer, else the card's comment. A newer reply turns the first into the second, so the words typed move with it:
+// the box still shows them and the page's Send takes them. An Undo under way puts its own drafts back first.
+function carryWords() {
+  if (!(feed.items && feed.answers && feed.receipts) || holdingForMeta() || state.sentPanels.some((p) => p.busy)) return;
+  state.items.forEach((it) => {
+    if (!typedAdd(it) || state.adding[it.id] || stripRoute(it) !== "draft") return;
+    const note = [(state.draft[it.id] || {}).note, state.add[it.id]].filter((t) => String(t || "").trim()).join("\n\n");
+    setDraft(it, { note });
+    delete state.add[it.id]; saveAdd();
+    mirrorTo("n-" + it.id, note); // a card that is not rebuilt for this keeps its old box
+  });
+}
 // An answer in Sent takes a reply too: a saved answer that waits on nobody, on an item that no run or PR holds, and is no park.
 const sentAnswer = (it) => { const a = savedOf(it); return !!a && !isRuling(it) && !("waits" in it) && a.act !== "park" && a.act !== "close" && !withTriage(it); };
 // Text typed under a waiting question, or on an answer in Sent, and not yet sent. The page's Send takes it with the ready answers.
@@ -2757,6 +2771,7 @@ const notAdded = (e) => "Not added (" + (e && e.code || "error") + "). Your text
 // delete (a close, or a reply to a question with no kept pick) catches an add that lands between the writer's read and its write. A reply to a kept pick deletes
 // nothing: the message is newer than every time in `lastAnswer`, so the writer has not read it and the question stays waiting (unreadByWriter). Gives the record it replaced, or null when the question changed and nothing was written.
 // A reply to an answer in Sent keeps its pick and marks it `followup`, so the question waits on triage. It writes only on the record the page shows.
+// A staged withdraw would delete the message, so the write ends that Change, and its Undo stages it again.
 async function writeAdd(it, text) {
   const sent = sentAnswer(it), shownAt = sent && savedOf(it).at;
   const ref = state.db.collection("answers").doc(it.id), cur = await ref.get(), prior = cur.exists ? cur.data() : null;
@@ -2766,10 +2781,12 @@ async function writeAdd(it, text) {
   const body = { ...base, ...(sent ? { followup: true } : {}), messages: [...messagesOf(base), { text, at: new Date().toISOString() }] };
   await overAnswer(it.id, () => ref.set(body));
   state.answers[it.id] = body;
+  const changing = withdrawing(it);
+  if (changing) delete state.changing[it.id];
   if (typedAdd(it) === text) { delete state.add[it.id]; saveAdd(); }
   delete state.replying[it.id];
   shutStripBox(it.id);
-  return { prior };
+  return { prior, changing };
 }
 // Add to your question, from its line. The session is told the added text only, so no note reaches the inbox twice.
 async function addToQuestion(it) {
@@ -3563,7 +3580,12 @@ function openStripBox(r) {
   if (!(a && (undoLeft(a) > 0 || a.busy))) { if (a && a.where !== "box") s.sent = null; if (s.line && s.line.where !== "box") s.line = null; }
   box.open = true; box.note = "";
   render(); renderAskList();
-  const ta = $("srt-" + r.key); if (ta) { ta.focus({ preventScroll: true }); ta.scrollIntoView({ block: "nearest" }); }
+  const ta = $("srt-" + r.key);
+  if (!ta) return;
+  ta.focus({ preventScroll: true });
+  // The whole form shows above the bar when it fits under the header, else the box alone.
+  const room = innerHeight - parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) - 64;
+  (ta.form.offsetHeight <= room ? ta.form : ta).scrollIntoView({ block: "nearest" });
 }
 // What he wrote on an item: the last message at or before the reply goes above it, each later one below it.
 function stripWords(it) {
@@ -3880,14 +3902,19 @@ async function sendAll(list, solo, words) {
         // In parts, so a crowded bar can keep the first words alone (fitBarNote).
         const rest = (text) => h("span", { class: "rest" }, text);
         state.barNote = ["Not saved (" + (e && e.code || "error") + ")", wrote.length ? rest(" from " + nList([it.n])) : "", ".", rest(" Copy the answers and paste them in chat.")];
-        state.copyOffer = true; refused = true; if (words || boxed.has(it.id)) stripBox("i-" + it.id).err = (e && e.code) || "error"; break;
+        // A row's Copy holds what its Send took: his words, and nothing staged on the card.
+        state.copyOffer = words ? it.n + (it.kind === "task" ? " note, not done (" : " comment (") + d.note + ")" : true; refused = true; if (words || boxed.has(it.id)) stripBox("i-" + it.id).err = (e && e.code) || "error"; break;
       }
       // A close leaves at once: it folds nowhere, joins no section, and its Undo brings back no draft.
       const closes = body.act === "close", folds = !!solo && it.id === solo.id && !it.park && !closes && !("waits" in it) && !asksBack(it, body);
       const wait = !it.park && asksBack(it, body) ? (body.followup === true ? "kept" : body.commentOnly === true ? "comment" : "note") : "";
-      wrote.push({ it, prior, boxed: boxed.has(it.id), draft: closes ? null : state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, wait, folds, sank: !folds && !closes && sinkSent(it) });
+      // A row's box takes words while the write runs. Undo puts back the words that were sent, and what he typed since stays, as a message on the answer now saved.
+      const live = words || boxed.has(it.id), more = live ? typedSince((state.draft[it.id] || {}).note, d.note) : "";
+      wrote.push({ it, prior, boxed: boxed.has(it.id), draft: closes ? null : live ? { ...state.draft[it.id], note: d.note } : state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, wait, folds, sank: !folds && !closes && sinkSent(it) });
       state.answers[it.id] = body; delete state.notice[it.id];
-      if (words) setDraft(it, { note: "" }); else { delete state.draft[it.id]; delete state.changing[it.id]; }
+      if (words) setDraft(it, { note: "" }); else delete state.draft[it.id];
+      delete state.changing[it.id];
+      if (more) { state.add[it.id] = more; saveAdd(); }
       shutStripBox(it.id);
       entries.push(it.park ? { n: it.n, choice: body.act, owner: it.owner } : closes ? { n: it.n, act: "close", owner: it.owner } : { n: it.n, act: body.act, choice: body.choice, commentOnly: body.commentOnly, done: body.done, note: body.note, owner: it.owner });
     }
@@ -3897,7 +3924,7 @@ async function sendAll(list, solo, words) {
       try { done = await writeAdd(it, text); }
       catch (e) { state.notice[it.id] = notAdded(e); stripBox("i-" + it.id).err = (e && e.code) || "error"; state.barNote = "Not added (" + (e && e.code || "error") + ") to " + nList([it.n]) + ". Your text is still in the box."; break; }
       if (!done) { state.barNote = "Not added to " + nList([it.n]) + ". That question changed: reload."; continue; }
-      wrote.push({ it, prior: done.prior, boxed: boxed.has(it.id), added: text, wait: "added" });
+      wrote.push({ it, prior: done.prior, boxed: boxed.has(it.id), changing: done.changing, added: text, wait: "added" });
       entries.push(addedEntry(it, text));
     }
     idle();
@@ -4269,7 +4296,7 @@ function answerLine() {
 // One home for the clipboard write. A frame without permission refuses it, so each caller shows its own fallback.
 async function copyText(text) { try { await navigator.clipboard.writeText(text); return true; } catch (e) { return false; } }
 $("copy").addEventListener("click", async () => {
-  const text = answerLine() || "No answers yet.", box = $("copyBox");
+  const text = (typeof state.copyOffer === "string" && state.copyOffer) || answerLine() || "No answers yet.", box = $("copyBox");
   if (await copyText(text)) { state.barNote = "Copied. Paste it in chat."; box.hidden = true; }
   else { box.hidden = false; box.value = text; box.select(); state.barNote = "Select and copy the text in the box."; }
   renderBar();
@@ -4973,7 +5000,7 @@ async function sendAsk(rk, row) {
   } else if (rp) rp.err = batch[0].err;
   else s.line = { kind: "allfail", code: batch.find((r) => r.err).err, n: batch.length, where };
   // Only the words that were sent leave the box: words typed while the write ran stay as the draft.
-  if (rp && sent) { const cur = rp.text.trim(), was = batch[0].text; if (row) stripBox(row.key).open = false; else rp.open = false; rp.text = cur === was ? "" : cur.startsWith(was) ? cur.slice(was.length).trim() : rp.text; rp.err = ""; rp.note = ""; saveReplyDraft(rk); }
+  if (rp && sent) { const was = batch[0].text; if (row) stripBox(row.key).open = false; else rp.open = false; rp.text = typedSince(rp.text, was); rp.err = ""; rp.note = ""; saveReplyDraft(rk); }
   renderAsks();
   // A send that saved every ask closes the sheet, so the receipt in the bar covers no card. Words typed during the write keep it open.
   if (!rp && sent && wrote.length === batch.length && !box.value.trim() && !s.stack.length) closeSheet();
@@ -5294,7 +5321,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 function render() {
-  settleItems(); renderList(); renderStrip(); renderRail(); renderBar(); renderSent(); releaseSent();
+  settleItems(); carryWords(); renderList(); renderStrip(); renderRail(); renderBar(); renderSent(); releaseSent();
   paintAskLines(); watchCards();
   FITS = FITS.filter((x) => x.f.isConnected); // frames of rebuilt cards are gone from the page
   const nd = allDesigns().length;
