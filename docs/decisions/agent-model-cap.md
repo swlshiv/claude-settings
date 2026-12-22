@@ -218,20 +218,16 @@ Mac lanes start by `start_session` (decision `lanes-start-as-agents`), so they p
 which model.
 Kind of risk: likely. Landed 2026-11-08.
 
-**The lane title.** Guard rule `lane-title-slug` refuses a `create_session` call that is a lane start whose `title`
-does not open with `Lane <branch slug>:` (`LANE_TITLE_FORM` in `hooks/shared_names.py`). The form is the word `Lane`, a slug of
-lower-case letters and digits joined by single hyphens, and a colon. A missing, empty or placeholder title (`Lane <branch
-slug>: <task>`) is refused. The deny reason prints `LANE_TITLE_FORM`; `LANE_TITLE_OPENING` is cut from that same string, so one source feeds the remedy and the check.
-The rule runs after `lane-start-settings`. An owner override lifts it. Outcome: the owner reads a lane's branch in his
-session list (rule `git-slug-then-claim-number`, name a lane by its branch slug). Lane start text: `templates/brief.md`
-and `templates/operating-model.md` in skill `project-ops`. Known gaps: the rule reads the form, not that the slug is the
-lane's real branch. A title set after the start is not judged. `start_session` has no tags, so no call of it is a lane
-start and none is judged.
-Kind of risk: likely.
+**The lane title.** A lane's title is a free label. No rule judges it. Owner, typed in the parent lane's chat and
+relayed by it (relayed): "Titles for sure makes no sense it's so undurable" (19:00 CST Dec 13 2026), and "give that part
+over to the relabel session to handle below u" (19:23 CST). The guard rule that refused a lane start whose title did not
+open `Lane <branch slug>:` is removed. `bin/lane-start` prints `<slug>: <topic>` as a default label. A lane's name is
+still its branch slug (rule `git-slug-then-claim-number`). Known gap: `bin/lane-start` no longer refuses a slug with an
+underscore or a capital.
 
-**The lane start in one pass.** A lane start is judged by its seven rules together (`lane-one-topic`,
-`brief-ids-in-roster`, `agent-model-floor`, `lane-effort-pin`, `lane-repo-tag`, `lane-start-settings`,
-`lane-title-slug`) and refused once: the reason opens with `N lane-start rules broken:` and lists each rule with its own
+**The lane start in one pass.** A lane start is judged by its six rules together (`lane-one-topic`,
+`brief-ids-in-roster`, `agent-model-floor`, `lane-effort-pin`, `lane-repo-tag`, `lane-start-settings`)
+and refused once: the reason opens with `N lane-start rules broken:` and lists each rule with its own
 remedy. One broken rule keeps its own refusal. An override names one rule and lifts only that one; the call then
 goes on to the rules still broken. `bin/lane-start <slug> <topic> <grant-line> <brief-file>` prints the start's fields
 from the constants in `hooks/shared_names.py` (`LANE_EFFORT`, `LANE_MODEL`, the tag prefixes, `LANE_BRIEF_MARKER`, `lane_switch_line`, `step_lease_name`, `lane_lease_line`) and runs

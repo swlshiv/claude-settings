@@ -16,7 +16,7 @@ import guard_core
 from guard_core import HOOKS_HOME as _HERE
 from guard_mask_script import mask_script
 from shared_names import (
-    CREATE_SESSION_TOOL, LANE_EFFORT, LANE_SOURCE_HOST, LANE_TITLE_EXAMPLE_OPENING, LANE_TITLE_FORM, LANE_TITLE_OPENING, REPO_TAG,
+    CREATE_SESSION_TOOL, LANE_EFFORT, LANE_SOURCE_HOST, REPO_TAG,
     grant_line_holds_words, is_lane_create_session, lane_source_repo, lane_tags, repo_tag_names,
 )
 
@@ -135,14 +135,6 @@ LANE_START_SETTINGS_REASON = (
     "A lane's start names `model` and `source_url`. With no repo a lane has nothing to work in; with no "
     "model it starts on the coordinator's model, not the model its row in decision agent-model-cap names. Pass "
     "`model` (the model that row names) and `source_url` (the repo) on create_session."
-)
-# A template: %s is the title form, LANE_TITLE_FORM, so the remedy and the check read one string.
-LANE_TITLE_REASON = (
-    "A lane's title opens with `%s`, where the slug is the lane's branch slug, then the task: for example "
-    "`%s fix the thing`. The slug is lower-case letters and digits joined by single hyphens, so a branch with an "
-    "underscore or a capital needs those changed in the title. The owner's session list shows that title, so it "
-    "tells him which branch a lane runs. Set `title` on create_session (decision agent-model-cap, The lane title)."
-    % (LANE_TITLE_FORM, LANE_TITLE_EXAMPLE_OPENING)
 )
 # A repo tag with no origin to compare to: the full form, one owner and one name.
 FULL_REPO_TAG = re.compile(r"[^/\s]+/[^/\s]+")
@@ -404,17 +396,3 @@ def lane_start_settings_hit(tool: str, tool_input) -> str:
     missing = [k for k in ("model", "source_url")
                if not (isinstance(tool_input.get(k), str) and tool_input[k].strip())]
     return ", ".join(missing)
-
-
-def lane_title_hit(tool: str, tool_input) -> str:
-    """The title of a lane `create_session` call that does not open with LANE_TITLE_FORM, as "(none)" when it is not
-    text or is empty, else its first 80 characters; "" when it opens right. The opening is read by
-    LANE_TITLE_OPENING, after leading blanks. A lane start is judged as in lane_effort_hit; a call that is no lane start, and
-    start_session (which has no tags), is not judged."""
-    if not is_lane_create_session(tool, tool_input):
-        return ""
-    title = tool_input.get("title")
-    text = title.strip() if isinstance(title, str) else ""
-    if LANE_TITLE_OPENING.match(text):
-        return ""
-    return text[:80] or "(none)"
