@@ -157,6 +157,17 @@ class OwnerMessage(unittest.TestCase):
             prompt = "Check the CI run now"
             record = user_record(prompt, isMeta=True, promptSource="system")
             self.assert_no_title(message(prompt, title="!! - X", record=record))
+        prompt = "Check the CI run on the pull request now"
+        for tool in ("CronCreate", "ScheduleWakeup"):
+            sent = {"type": "assistant", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "t1", "name": tool, "input": {"prompt": prompt}}]}}
+            with self.subTest("a check-in whose own record is not on disk yet", tool=tool):
+                self.assert_no_title(message(prompt, title="!! - X", record=sent))
+            with self.subTest("a typed message of other words still removes the code", tool=tool):
+                self.assert_title(message("yes, merge that pull request now", title="!! - X", record=sent), "X")
+        with self.subTest("a fired scheduled task"):
+            fired = prompt + "\n" + SYSTEM_REMINDER_TAG + "\nThis task fired at 10:00.</system-reminder>"
+            self.assert_no_title(message(fired, title="!! - X"))
 
     def test_a_title_change_starts_no_process_and_writes_no_extra_file(self):
         coded = message(title="!! - X")
@@ -166,14 +177,14 @@ class OwnerMessage(unittest.TestCase):
         self.assertEqual(coded["files"], plain["files"])
 
 
-def wrap_up(tool_input, title=None, readable=True, raw=None):
+def wrap_up(tool_input, title=None, readable=True, raw=None, **extra):
     """One `title_status.py --wrap-up` run. -> (the run, its additionalContext or "", files changed in the folder)."""
     where = folder()
     records = [custom_title("rev - Older title")] + ([custom_title(title)] if title else [])
     path = transcript(where, records) if readable else os.path.join(where, "missing.jsonl")
     if raw is None:
-        raw = json.dumps({"session_id": SESSION, "tool_name": "mcp__ccd_turn__wrap_up", "tool_input": tool_input,
-                          "transcript_path": path, "cwd": where})
+        raw = json.dumps(dict({"session_id": SESSION, "tool_name": "mcp__ccd_turn__wrap_up", "tool_input": tool_input,
+                               "transcript_path": path, "cwd": where}, **extra))
     before = cost_probe.snapshot(where)
     run = cost_probe.run_hook(MODULE, raw, where, env=env_for(where), args=("--wrap-up",))
     changed = [f for f in cost_probe.written(before, cost_probe.snapshot(where)) if f != "events.log"]
@@ -216,6 +227,9 @@ class WrapUp(unittest.TestCase):
             with self.subTest(name):
                 run, _text, changed = wrap_up(tool_input, title)
                 self.assertEqual((run["code"], run["out"], changed), (0, "", []), run["err"])
+        with self.subTest("a subagent cannot rename its session"):
+            run, _text, changed = wrap_up(ask, x, agent_id="a1b2c3")
+            self.assertEqual((run["code"], run["out"], changed), (0, "", []), run["err"])
 
     def test_bad_or_empty_input_is_silent_and_an_unread_transcript_never_crashes(self):
         for raw in ("", "not json", "[]", "{}", json.dumps({"tool_name": "mcp__ccd_turn__wrap_up", "tool_input": 7})):
@@ -248,13 +262,13 @@ class WrapUp(unittest.TestCase):
 URL = "https://github.com/o/r/pull/7"
 
 
-def created(command="gh pr create --title t --body b", stdout=URL + "\n", entrypoint="claude-desktop"):
+def created(command="gh pr create --title t --body b", stdout=URL + "\n", entrypoint="claude-desktop", **extra):
     """One PostToolUse run of title_status.py --pr-opened on a Bash call. No gh is on PATH."""
     where = folder()
     empty = os.path.join(where, "bin")
     os.makedirs(empty)
-    payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command},
-                          "tool_response": {"stdout": stdout, "stderr": ""}, "cwd": where})
+    payload = json.dumps(dict({"tool_name": "Bash", "tool_input": {"command": command},
+                               "tool_response": {"stdout": stdout, "stderr": ""}, "cwd": where}, **extra))
     env = dict(env_for(where, entrypoint), PATH=empty)
     return cost_probe.run_hook(MODULE, payload, where, env=env, args=["--pr-opened"])
 
@@ -268,11 +282,13 @@ class PullRequestOpened(unittest.TestCase):
                 self.assertEqual((run["code"], set_codes(text)), (0, ["rev"]), "no `rev - ` line reached the session: " + run["out"] + run["err"])
                 self.assertEqual([c for c in CODES if c not in text], [], "a code is not named")
                 self.assertEqual(run["children"], [], "the line cost a process")
+                self.assertIn("at the end of this turn", text)
         self.assertEqual(set_codes(output_of(created(entrypoint="claude-desktop-3p")).get("additionalContext", "")), ["rev"])
         silent = [("command line", {"entrypoint": "cli"}), ("cloud", {"entrypoint": "remote"}), ("unset", {"entrypoint": ""}),
                   ("no PR URL: the create failed", {"stdout": ""}),
                   ("the words are only quoted", {"command": 'echo "gh pr create"'}),
-                  ("another gh call", {"command": "gh pr view 7"})]
+                  ("another gh call", {"command": "gh pr view 7"}),
+                  ("a subagent cannot rename its session", {"agent_id": "a1b2c3"})]
         for name, change in silent:
             with self.subTest(name):
                 run = created(**change)

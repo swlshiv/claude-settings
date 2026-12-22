@@ -41,6 +41,7 @@ The rest of the title never changes with a code. The one home of the codes and t
 - The owner's message removes only `!!` and `??`. A hook does it, with no model call. `rev`, `mq`, `wait` and `fin` change when the work changes, and `held` when he lifts the hold.
 - A session renames itself only when the code it should show differs from the one it shows.
 - A message that no person typed, such as a CI event, a check-in or another session's message, removes no code.
+- `fin` only when no work is left. A merge does not show that by itself.
 
 ## What prompts a rename
 
@@ -58,7 +59,9 @@ No rules file carries the codes. A printed line does, at the moments a code chan
 - Unproven until seen: whether the desktop app's session list shows a title that a hook set. If it does not, the session's next turn-end rename corrects the title.
 - A queue merge while the session sleeps leaves `mq` until its check-in or its next turn.
 - The lines work only in a desktop session. A cloud or command-line session has no next-step box.
+- A subagent cannot rename its session, so the hooks send it no line.
+- A check-in the session set, with a text under 20 characters, can still remove `!!` or `??`: it is too short to match.
 
 ## Cost
 
-Per owner message: no new process (the message hook that runs already reads the title it is given) and no file written (`hooks/test_title_status.py`). Under a `!!` or `??` it also reads back through the transcript for the code underneath. Per pull request opened: at most one process, which speaks at once (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per code change: at most one rename call by the session.
+Per owner message: no new process (the message hook that runs already reads the title it is given) and no file written (`hooks/test_title_status.py`). Under a `!!` or `??` it also reads back through the transcript, for a check-in the session set and for the code underneath. Per shell call whose text holds `create`: one hook process and no child process, in every kind of session; it speaks only when the call opened a pull request in a desktop session (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per code change: at most one rename call by the session.

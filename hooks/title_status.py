@@ -16,8 +16,11 @@ the title shows, and only in a desktop session.
 `--pr-opened` is the PostToolUse hook of a shell call that opens a pull request (the `if` filter in settings.json). It
 prints the `rev` line at once, in a desktop session, when the call printed a pull request URL.
 
-Cost: no child process and no file written. `--pr-opened` is one process per such call. `--wrap-up` is one process per next-step box, and reads the end of the
-transcript. A title under a `!!` or `??` is looked for backward through the transcript, as far as it sits.
+A subagent cannot rename its session, so neither mode sends it a line.
+
+Cost: no child process and no file written. `--pr-opened` is one process per shell call whose text holds `create`, in
+every kind of session. `--wrap-up` is one process per next-step box, and reads the end of the transcript. Under a `!!`
+or `??`, the title underneath and a check-in the session set are looked for backward through the transcript.
 
 Any bad input or failed read is silent: no line and no title.
 """
@@ -45,12 +48,13 @@ def desktop():
     return os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("claude-desktop")
 
 
-def reminder(code, rest="<rest of the title>", when=""):
+def reminder(code, rest="<rest of the title>", when="", otherwise=""):
     """The line that asks for the title `<code> - <rest>`, or `<rest>` when `code` is "". `when` states a condition
-    the session judges."""
+    the session judges, and `otherwise` what to do when it fails."""
     title = code + SEP + rest if code else rest
     return ("Title code: %sset this session's title to `%s` (%s).\n"
-            "The rest of the title stays unchanged. Codes, highest first: %s." % (when, title, TOOL, ", ".join(CODES)))
+            "%sThe rest of the title stays unchanged. Codes, highest first: %s."
+            % (when, title, TOOL, otherwise, ", ".join(CODES)))
 
 
 def _titles(transcript):
@@ -83,7 +87,12 @@ def cleared_title(hook):
     if not isinstance(title, str):
         title = next(_titles(transcript), "")
     code, rest = code_of(title)
-    return _title_without_ask(rest, transcript) if code in OWNER_CLEARS else None
+    if code not in OWNER_CLEARS:
+        return None
+    import override  # a check-in the session set reaches here before its transcript record is written
+    if override.session_wrote(hook.get("prompt"), transcript):
+        return None
+    return _title_without_ask(rest, transcript)
 
 
 def wrap_up_line(hook):
@@ -119,7 +128,7 @@ def pr_opened_line(hook):
     out = ci_wake.streams(hook.get("tool_response"))[0]
     if not any(stall_watch.PR_FULL_URL.fullmatch(line.strip()) for line in out.splitlines()):
         return None
-    return reminder("rev", when="if this pull request is still in review and no higher code applies, ")
+    return reminder("rev", when="at the end of this turn, if this pull request is still in review and no higher code applies, ")
 
 
 MODES = {"--wrap-up": wrap_up_line, "--pr-opened": pr_opened_line}
@@ -129,7 +138,8 @@ def main(argv):
     try:
         mode = next((MODES[a] for a in argv if a in MODES), None)
         if mode and desktop():
-            line = mode(json.loads(sys.stdin.buffer.read().decode("utf-8")))
+            hook = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+            line = None if hook.get("agent_id") else mode(hook)
             if line:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": line}}))
     except Exception:  # advisory: a title is never worth an error in the session
