@@ -437,9 +437,11 @@ def answer(n, at=WHEN, **more):
     return dict({"item": "item-%04d" % n, "n": n, "at": at}, **more)
 
 
-def undo(doc_id, of, prior=None, coll="answers"):
-    """The body of an `undo` mail: `of` is the newest time of the record taken back, `prior` the record to put back."""
-    return {"coll": coll, "id": doc_id, "of": of, "prior": prior, "at": "2026-12-05T00:00:00.000Z"}
+def undo(doc_id, of, prior=None, coll="answers", act=None):
+    """The body of an `undo` mail: `of` is the newest time of the record taken back, `prior` the record to put back.
+    No `act` is an Undo; "withdraw" and "unwithdraw" are the page's Withdraw and its Undo."""
+    body = {"coll": coll, "id": doc_id, "of": of, "prior": prior, "at": "2026-12-05T00:00:00.000Z"}
+    return body if act is None else dict(body, act=act)
 
 
 class MailSide(StoreCase):
@@ -673,6 +675,8 @@ class Capture(MailSide):
                                  ("undo-word-of", "undo", undo("item-0001", "soon")),
                                  ("undo-number-of", "undo", undo("item-0001", 1)),
                                  ("undo-word-prior", "undo", undo("item-0001", WHEN, "the one before")),
+                                 ("undo-other-act", "undo", undo("item-0001", WHEN, act="delete")),
+                                 ("undo-number-act", "undo", undo("item-0001", WHEN, act=1)),
                                  # a body that lost its `prior` must not read as "delete"
                                  ("undo-no-prior", "undo", {"coll": "answers", "id": "item-0001", "of": WHEN,
                                                             "at": WHEN})):
@@ -848,6 +852,44 @@ class UndoCapture(MailSide):
                 self.assertEqual(self.doc("receipts/item-0003"), receipt, "the close's receipt changed")
         # control: the same kind of mail still takes back a record the store holds
         self.take_back("undo-held", undo("item-0001", WHEN), "answers/item-0001", "receipts/item-0001")
+
+    def test_withdraw_deletes_the_answer_and_keeps_the_receipt(self):
+        given = answer(3, T1, done=True)
+        self.give("ans-given", given, "item-0003")
+        self.take_nothing("withdraw-other-time", undo("item-0003", T2, act="withdraw"))
+        self.assertEqual(self.doc("answers/item-0003"), given)
+        self.take_back("withdraw-given", undo("item-0003", T1, act="withdraw"), "answers/item-0003")
+        self.assertIsNone(self.doc("answers/item-0003"), "the withdrawn answer is still stored")
+        self.assertEqual(self.doc("receipts/item-0003"), {"filed": WHEN}, "a Withdraw took the receipt")
+
+    def test_unwithdraw_restores_on_an_open_item_or_parked_line(self):
+        # copy-of: hooks/test_feedback_inbox.py: the parked record page.html answerBody writes; only its keys match, and no non-test file holds them for Python
+        line = {"parked": True, "id": "line-1", "act": "unpark", "ref": "step", "note": "", "at": T1}
+        for name, target, given in (("item", "item-0003", answer(3, T1, done=True)), ("line", "park.line-1", line)):
+            with self.subTest(name):
+                self.give("ans-" + name, given, target)
+                self.take_back("withdraw-" + name, undo(target, T1, act="withdraw"), "answers/" + target)
+                self.take_back("unwithdraw-" + name, undo(target, None, given, act="unwithdraw"), "answers/" + target)
+                self.assertEqual(self.doc("answers/" + target), given)
+        self.assertEqual(self.doc("receipts/item-0003"), {"filed": WHEN})
+
+    def test_unwithdraw_writes_nothing_over_a_record_or_a_closed_target(self):
+        given, newer = answer(3, T1, done=True), answer(3, T2, done=True)
+        self.give("ans-newer", newer, "item-0003")
+        self.take_nothing("unwithdraw-over-a-record", undo("item-0003", None, given, act="unwithdraw"))
+        self.assertEqual(self.doc("answers/item-0003"), newer, "a stored record was replaced")
+        at = self.tip()
+        batch = self.close_batch(item(3), newer)
+        self.assertWrote(self.store(batch.pop("writes"), tip=at, **batch), parent=at)
+        self.assertIsNone(self.doc("answers/item-0003"), "setup: the close left the answer")
+        for name, target in (("closed-item", "item-0003"), ("no-item", "item-9999"), ("no-line", "park.line-9")):
+            with self.subTest(name):
+                self.take_nothing("unwithdraw-" + name, undo(target, None, given, act="unwithdraw"))
+                self.assertIsNone(self.doc("answers/" + target), "an answer came back for a target that is not open")
+        # control: the same kind of mail restores on an item that is open and holds no record
+        back = answer(2, T1, done=True)
+        self.take_back("unwithdraw-open", undo("item-0002", None, back, act="unwithdraw"), "answers/item-0002")
+        self.assertEqual(self.doc("answers/item-0002"), back)
 
     def test_undo_rerun_after_a_take_that_failed_commits_once(self):
         mid = self.mail("undo-rerun", "undo", undo("item-0001", WHEN))
