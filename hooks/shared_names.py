@@ -452,3 +452,8 @@ def merge_role_file() -> str:
     """The path of the merge role file (<config dir>/state/merge-role.json): the one home of that path, read by merge/merge.py role_path and by the guard, which
     loads the merge tool for the lane role only when this file exists."""
     return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"), "state", "merge-role.json")
+
+# make's flags that take a value, which a reader of a make call skips with their value (lint/report_guard.py CANNOT_RUNNERS,
+# hooks/guard_stream.py).
+MAKE_VALUE_FLAGS = frozenset(("-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--makefile", "--include-dir", "--old-file",
+                              "--what-if"))

@@ -62,4 +62,4 @@ The names in the table are the ones core.mjs reads (`env.<NAME>`). `DEVICE_KEY_H
 
 ## Test
 
-    node --test skills/waiting-page/host/message.test.mjs skills/waiting-page/host/core.test.mjs
+    compile-queue run -- node --test skills/waiting-page/host/message.test.mjs skills/waiting-page/host/core.test.mjs
