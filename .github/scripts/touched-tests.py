@@ -963,7 +963,7 @@ SECONDS_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "suite-
 # off the longest job. A second job costs about 20 s from queue to the end of setup and takes one of the account's few macOS slots
 # (decision draft-until-reviewed), and one file with no row counts a guessed 60 s, which alone must not start it.
 MACOS_SHARDS = 2
-MACOS_SPLIT_GAIN_S = 120
+MACOS_SPLIT_GAIN_S = 120  # time-pinned-ok: only picks one macOS job or two; bounds no wait and drops no test
 
 
 def shard_entries(runner, shards, commands=None):
