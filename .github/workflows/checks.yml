@@ -1447,7 +1447,7 @@ jobs:
         run: python3 hooks/test_rm_prompt_answer.py
 
       - name: Agent brief fixture suite
-        if: ${{ ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_agent_brief.py '))) || needs.scope.outputs.doc_agents == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_agent_brief.py '))) || needs.scope.outputs.doc_rules == 'true' || needs.scope.outputs.doc_agents == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_agent_brief.py
 
       - name: Blind brief fixture suite
