@@ -1,6 +1,6 @@
 # Concept: merging
 
-Built from commit 15e35ee8ca5b78ca00c24053a6cb8db1d7f6226a
+Built from commit e5035fd82f53d942cd13d3c375940866c156250b
 
 Merging covers how a pull request reaches main: who may merge, the merge tool's gates and mechanics, ready and draft, holds, red main, and branch cleanup. This page is split: its sibling, batches, covers how lanes are batched and combined when the situation calls for a batch. Review-record content, guard command shapes, role powers, and CI jobs and installs are covered on other pages. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -112,7 +112,7 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 <!-- concept-rulings:begin -->
 Built from store commit cefc33ec74cf6005cfb728bb623f62ea42c41dd8
 
-Built from records commit 15e35ee8ca5b78ca00c24053a6cb8db1d7f6226a
+Built from records commit e5035fd82f53d942cd13d3c375940866c156250b
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
@@ -247,6 +247,7 @@ Built from records commit 15e35ee8ca5b78ca00c24053a6cb8db1d7f6226a
 - record, 2026-11-12: "A lane's handoff" — session-tiers, no step
 - record, no date: "Wrong session." — session-tiers, no step
 - record, 2026-11-15: "Delegation duties" — session-tiers, no step
+- record, 2026-12-22: "Role text in a brief" — session-tiers, no step
 - record, 2026-11-10: "Work follows size" — session-tiers, no step
 - record, 2026-11-16: "A spawner builds what the owner asks, and lands it on main" — session-tiers, no step
 - record, 2026-11-10: "The owner talks in two places" — session-tiers, no step
