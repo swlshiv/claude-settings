@@ -2511,7 +2511,7 @@ def judge(payload) -> None:
     if tool == "mcp__github__create_pull_request" and tool_input.get("draft") is not True:
         refuse(tool, "deny", "draft-pr", DRAFT_PR_REASON, "create_pull_request without draft")
 
-    # The MCP create tool's body carries this session's link, which the merge tool reads at the confirm (rule pr-create-session-link).
+    # The MCP create tool's body carries this session's link, which the merge tool reads at a standing draft's confirm and at take-out (rule pr-create-session-link).
     unlinked = create_pr_link_hit(tool, tool_input, cwd)
     if unlinked:
         refuse(tool, "deny", "pr-create-session-link", unlinked[0], unlinked[1])

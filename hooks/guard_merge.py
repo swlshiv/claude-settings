@@ -2747,7 +2747,8 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
 ROLE_TIERS = ("batch-runner", "lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
 LEASE_BATCH = lease.BATCH_HAT  # the hat whose lease proves the batch merge (decision lease; hooks/lease.py, the one home of the hat names)
 ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by the checkout being on one of that step's lane branches (_lane_branch_proves)
-STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges its own pull request
+# copy-of: merge/merge.py: the guard loads the merge tool only on the paths that need it, never for one constant at import
+STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges through the merge tool
 STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/lease.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision
 LANE_BRANCH_PREFIX = lane_head_refs("")[1]  # `lane/`, from the one home of the head refs; a bare slug branch is no proof of a lane
 STEP_LEASE_PREFIX = step_lease_name("")  # the name prefix of a lane's step lease (hooks/shared_names.py, the one home)
@@ -3635,6 +3636,7 @@ PR_SESSION_LINK_REASON = (
     "Rule (Git, pr-create-session-link): this pull request's body has no line that names this session. Every pull request names its session, "
     "so the session can be found from any machine. Remedy: add this line to the body, on its own line, then retry: `%(line)s`. "
     "The body is read from text in the call, or from a file that exists before the call runs. "
+    "The merge tool reads that line to tell which session opened the pull request: without it, a standing session may not confirm its own draft. "
     "(decision pr-create-session-link, a pull request body names its session)"
 )
 
