@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Cases for skills/ci-hygiene/test_pick_check.py. Standard library only, no network.
+"""Cases for skills/ci-hygiene/pick_check.py. Standard library only, no network.
 
     python3 skills/ci-hygiene/tests/test_test_pick_check.py
 
-    test_pick_check.py --root <repo> [--profile NAME | --profile-file JSON] [--count 20]
+    pick_check.py --root <repo> [--profile NAME | --profile-file JSON] [--count 20]
 
 The contract the cases pin:
 
@@ -31,7 +31,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
 REPO = os.path.dirname(os.path.dirname(SKILL))
-SCRIPT = os.path.join(SKILL, "test_pick_check.py")
+SCRIPT = os.path.join(SKILL, "pick_check.py")
 sys.path.insert(0, os.path.join(REPO, "lint"))
 sys.path.insert(0, os.path.join(REPO, "hooks"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
