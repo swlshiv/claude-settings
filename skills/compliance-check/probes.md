@@ -36,6 +36,7 @@ session transcripts, not a repo.
 | Shared trees | `git stash list` | no output (0 entries) |
 | Shared trees | `$PY $P/lint/compliance_probes.py hooks $P` prints the diff of the live `settings.json` hooks (`$CLAUDE_CONFIG_DIR/settings.json` when set and not empty, else `~/.claude/settings.json`) against the parent clone's (Hooks, below); a clone with no `settings.json` is n/a. For in shape and out, the line after the verdict names the trusted copy and the live file read: `trusts: clone (<root>/settings.json); live (~/.claude/settings.json) is the copy checked`, or `live (<dir>/settings.json)` when the variable is set | exit 0. The live hooks equal the clone's, less `SessionStart` |
 | Shared trees | `$PY $P/lint/compliance_probes.py hookpaths .` reads the child's tracked `.claude/settings.json` for a hook command that runs a repo script by a relative path | exit 0. Each repo script is anchored with `"$CLAUDE_PROJECT_DIR"` |
+| CI | `$PY $P/lint/compliance_probes.py ci .` reads the child's workflow with an `all-jobs-passed` job | exit 0. Items `pull-request`, `draft-skip` and `queue-ready` pass, or wait for compliance |
 | Shared trees | `.claude/launch.json`, dev scripts, `git ls-files '*playwright*.config.*'`, dev server config | each checkout can set its own port and data; each `webServer` has reuse off or absent, or on (any value that can be true, such as `!process.env.CI`) with a wired `globalSetup` that refuses another checkout; port strict (`--strictPort` or `strictPort: true`); no Playwright config: n/a |
 | Git | `gh pr list --state merged --limit 20` and `git log --first-parent --no-merges --oneline -20 origin/main` | main moves only by PR |
 | Git | `gh api repos/{owner}/{repo}/branches/main/protection`, and `merge.requiredChecks` in `.github/stamp.json` | the answer is known. A 404 is a known answer: no protection. `"none"` is the right value on main (decision main-branch-protection): the merge tool reads no check, so no comparison. `"protection"` is also valid (the protection holds the list): no comparison. When `requiredChecks` is a list, the protection's `required_status_checks.contexts` equal it, else `merge` refuses. No `stamp.json`: no comparison |
@@ -285,6 +286,24 @@ variable is set and not empty, else `~/.claude/settings.json`. `SessionStart` is
 both sides, since a cloud install rewrites it. Both sides print as key-sorted JSON, so key order is no
 difference. A difference prints as a unified diff, each line indented two spaces: `clone` is `-`, `live` is `+`.
 For in shape and out, the first line after the verdict is `  trusts: clone (<root>/settings.json); live (<live>) is the copy checked`, where `<live>` is `~/.claude/settings.json` or `<dir>/settings.json`, the file read. The clone is the trusted side, since `install.sh` writes the live file from it. A clone with no `settings.json` is n/a. The probe is `unknown` when the live file is missing, or when either file cannot be read, is not UTF-8 or is not JSON. It is also `unknown` when either file is not a JSON object, or its `hooks` is not an object. A file with no `hooks` key compares as empty hooks.
+
+## CI
+
+`$PY $P/lint/compliance_probes.py ci .` grades the jobs that `all-jobs-passed` needs, by skill `ci-hygiene`. The
+`pull_request` types hold `opened`, `synchronize`, `reopened` and `ready_for_review`. A job that tests or builds on a
+draft, or runs a script on macOS there, is a gap. A job is light when each step it runs on a draft is a bookkeeping
+action or a detect step: its script makes an output that gates other work, and each command in it is `git`, `echo`,
+`printf`, `test`, `[`, `grep`, `sed`, `awk`, `jq`, `cut`, `cat`, or `bash` or `python3` running a script under
+`.github/scripts/` (not read), beside shell control words. Any other command, an unreadable script, or a `uses:` step
+whose action is not in the bookkeeping list is not excused. Any other job on a draft, such as a lint job, is
+unknown, and so is an `if:` whose answer depends on an output's value. For the merge queue, each needed job runs on `merge_group` unless the
+rollup's `scope-skips` names it. The module docstring holds the exact rules and what is not read.
+
+| Exit | Group line |
+| --- | --- |
+| 0 | `ci: in shape`, or `ci: n/a - no tracked workflow` |
+| 1 | `ci: out`, one item line per gap |
+| 2 | `ci: unknown`: a workflow, an `if:`, a diff base or a job's weight cannot be read, or no workflow has the rollup |
 
 ## Copies
 

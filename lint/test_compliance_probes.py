@@ -1648,6 +1648,385 @@ class HookPaths(unittest.TestCase):
         self.assertTrue(rows, "probes.md has no table row that runs `compliance_probes.py hookpaths`")
 
 
+class ChildCi(unittest.TestCase):
+    """`ci <child>` judges the workflow that holds all-jobs-passed, and only the jobs that job needs, from tracked files."""
+
+    WORKFLOW = ".github/workflows/checks.yml"
+    ON = "on:\n  pull_request:\n  push:\n"
+    ON_GOOD = ("on:\n  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n  merge_group:\n")
+    GROUP = "  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.pull_request.draft }}\n"
+    GUARD = "    if: ${{ !github.event.pull_request.draft }}\n"
+    ROLLUP = ("    if: ${{ always() && (github.event_name == 'merge_group' || "
+              "(github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}\n")
+    UNREADABLE = "    if: ${{ always() && contains(needs.*.result, 'failure') }}\n"
+    PRIVATE = '{"visibility": "private"}'
+    NONE = '{"merge": {"requiredChecks": "none"}}'
+    HEAVY = "npm ci && npm test && npm run build"
+    CHEAP_DETECT = 'echo "full=true" >> "$GITHUB_OUTPUT"'
+    OUTPUTS = "    outputs:\n      full: ${{ steps.d.outputs.full }}\n"
+
+    @staticmethod
+    def swap(text, old, new):
+        assert old in text, "the fixture lost the text a case changes: %r" % old
+        return text.replace(old, new, 1)
+
+    def green(self):
+        """The child workflow fixture of lint/test_all_jobs_passed.py (its one home), made ready for drafts and the queue."""
+        from test_all_jobs_passed import CHILD_GOOD, CHILD_IF
+        text = self.swap(CHILD_GOOD, CHILD_IF, self.ROLLUP)
+        text = self.swap(text, self.ON, self.ON_GOOD + "concurrency:\n" + self.GROUP + "  cancel-in-progress: true\n")
+        text = self.swap(text, "  lint:\n", "  lint:\n" + self.GUARD)
+        return self.swap(text, "    if: ${{ github.event_name == 'pull_request' }}\n", self.GUARD)
+
+    def job(self, text, name, body, needed=True, run=HEAVY, step_id=None, more=""):
+        first = "      - %srun: %s\n" % ("id: %s\n        " % step_id if step_id else "", run)
+        text = self.swap(text, "  all-jobs-passed:\n",
+                         "  %s:\n    runs-on: ubuntu-latest\n%s    steps:\n%s%s  all-jobs-passed:\n" % (name, body, first, more))
+        return self.swap(text, "      - lint\n", "      - lint\n      - %s\n" % name) if needed else text
+
+    def detect(self, text, run=CHEAP_DETECT, needed=True, more=""):
+        """A job `s` whose step `d` sets the output `full`."""
+        return self.job(text, "s", self.OUTPUTS, needed=needed, run=run, step_id="d", more=more)
+
+    def reader(self, text, expr, needed=True):
+        """A job `reads` behind `s`, with `expr` as its `if:`."""
+        return self.job(text, "reads", "    needs: s\n    if: ${{ %s }}\n" % expr, needed=needed)
+
+    def step(self, text, step):
+        """`step` as one more step of the needed job `lint`."""
+        return self.swap(text, "  test-mac:\n", step + "  test-mac:\n")
+
+    def base_step(self, expr, extra=""):
+        return self.step(self.green(), "      - uses: example/check@v1\n%s        with:\n          base: %s\n" % (extra, expr))
+
+    def repo(self, text, stamp=None, extras=None, path=WORKFLOW):
+        repo = Repo(self)
+        if text is not None:
+            repo.write(path, text)
+        if stamp is not None:
+            repo.write(".github/stamp.json", stamp)
+        if extras is not None:
+            repo.write(EXTRAS, extras)
+        return repo
+
+    def judge(self, repo, want_code, want_head, **grades):
+        """Run `ci`; the group line, then each named item's grade (`draft_skip="gap"`), then the exit code. Returns the item lines."""
+        code, out = repo.run("ci")
+        if want_head is not None:
+            self.assertEqual(head(out), "ci: " + want_head, out)
+        lines = {}
+        for key, want in grades.items():
+            name = key.replace("_", "-")
+            found = [line for line in out.splitlines() if line.startswith("  %s: " % name)]
+            self.assertTrue(found, "no `%s` item line: %r" % (name, out))
+            lines[name] = "\n".join(found)
+            got = {line.split(": ", 1)[1].split(" - ")[0] for line in found}
+            self.assertLessEqual(got, {"pass", "gap", "unknown"}, out)
+            worst = next((g for g in ("gap", "unknown") if g in got), "pass")
+            self.assertEqual(worst, want, out)
+        self.assertEqual(code, want_code, out)
+        return lines
+
+    def test_a_ready_child_is_in_shape(self):
+        for case, path in (("checks.yml", self.WORKFLOW), ("another file name", ".github/workflows/ci.yml")):
+            with self.subTest(case=case):
+                self.judge(self.repo(self.green(), path=path), 0, "in shape",
+                           pull_request="pass", draft_skip="pass", queue_ready="pass")
+
+    def test_a_pull_request_run_without_ready_for_review_is_a_gap(self):
+        trigger = "  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n"
+        green = self.green()
+        for case, text in (
+                ("no pull_request trigger", self.swap(green, trigger, "  workflow_dispatch:\n")),
+                ("no types: the default omits it", self.swap(green, trigger, "  pull_request:\n")),
+                ("types without it", self.swap(green, ", ready_for_review]", "]")),
+                ("types without opened", self.swap(green, "opened, ", "")),
+                ("types without synchronize", self.swap(green, "synchronize, ", "")),
+                ("types without reopened", self.swap(green, "reopened, ", "")),
+                ("ready_for_review alone", self.swap(green, "opened, synchronize, reopened, ", "")),
+                ("list form", self.swap(green, self.ON_GOOD, "on: [pull_request, merge_group]\n")),
+                ("only a comment names it", self.swap(green, trigger, "  # pull_request: {types: [ready_for_review]}\n")),
+                ("only a run block names it", self.step(
+                    self.swap(green, trigger, "  workflow_dispatch:\n"),
+                    "      - run: |\n          pull_request:\n            types: [ready_for_review]\n"))):
+            with self.subTest(case=case):
+                self.judge(self.repo(text), 1, "out", pull_request="gap")
+
+    def test_the_block_list_form_of_types_passes(self):
+        text = self.swap(self.green(), "types: [opened, synchronize, reopened, ready_for_review]\n",
+                         "types:\n      - reopened\n      - opened\n      - synchronize\n"
+                         "      - ready_for_review  # the queue's run\n")
+        self.judge(self.repo(text), 0, "in shape", pull_request="pass")
+
+    def test_a_trigger_of_another_or_an_untracked_workflow_does_not_count(self):
+        text = self.swap(self.green(), self.ON_GOOD, "on:\n  workflow_dispatch:\n  merge_group:\n")
+        repo = self.repo(text).write(".github/workflows/other.yml",
+                                     self.ON_GOOD + "jobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo x\n")
+        self.judge(repo, 1, "out", pull_request="gap")
+        untracked = Repo(self).write("src/a.py")
+        os.makedirs(os.path.join(untracked.root, ".github", "workflows"))
+        with open(os.path.join(untracked.root, *self.WORKFLOW.split("/")), "w", encoding="utf-8") as handle:
+            handle.write(self.green())
+        code, out = untracked.run("ci")
+        self.assertTrue(head(out).startswith("ci: "), "the group printed no verdict line: %r" % out)
+        self.assertNotEqual(head(out), "ci: in shape", out)
+
+    def test_a_private_repo_with_no_required_check_waits_for_compliance(self):
+        text = self.swap(self.green(), self.ON_GOOD, "on:\n  workflow_dispatch:\n  merge_group:\n")
+        code, out = self.repo(text, stamp=self.NONE, extras=self.PRIVATE).run("ci")
+        lines = [line for line in out.splitlines() if line.startswith("  pull-request: ")]
+        self.assertTrue(lines and "waits for compliance" in lines[0], "no `waits for compliance` pull-request line: %r" % out)
+        self.assertNotIn("pull-request: gap", out)
+        self.assertNotIn("pull-request: unknown", out)
+        self.assertEqual(code, 0, out)
+
+    def test_a_missing_pull_request_run_waits_only_when_both_are_declared(self):
+        text = self.swap(self.green(), self.ON_GOOD, "on:\n  workflow_dispatch:\n  merge_group:\n")
+        for case, stamp, extras in (
+                ("public", self.NONE, '{"visibility": "public"}'),
+                ("visibility undeclared", self.NONE, "{}"),
+                ("no extras file", self.NONE, None),
+                ("private with a required check", '{"merge": {"requiredChecks": "first-proof"}}', self.PRIVATE),
+                ("private with no stamp", None, self.PRIVATE)):
+            with self.subTest(case=case):
+                self.judge(self.repo(text, stamp=stamp, extras=extras), 1, "out", pull_request="gap")
+
+    def test_an_unreadable_waiting_declaration_is_unknown(self):
+        text = self.swap(self.green(), self.ON_GOOD, "on:\n  workflow_dispatch:\n  merge_group:\n")
+        for case, stamp, extras in (("stamp", "{not json", self.PRIVATE), ("extras", self.NONE, "{not json")):
+            with self.subTest(case=case):
+                self.judge(self.repo(text, stamp=stamp, extras=extras), 2, "unknown", pull_request="unknown")
+
+    def test_a_job_that_skips_through_needs_passes(self):
+        text = self.job(self.green(), "mac", "    needs: [lint]\n")
+        text = self.job(text, "report", "    needs:\n      - mac\n")  # two steps from the guard
+        self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
+
+    def test_a_needed_job_that_runs_on_a_draft_is_a_gap(self):
+        for case, text, name in (
+                ("no guard, no need", self.job(self.green(), "extra", ""), "extra"),
+                ("needs a job that runs", self.job(self.job(self.green(), "free", ""), "after", "    needs: free\n"), "after"),
+                ("always() past a skipped need", self.job(self.green(), "late", "    needs: lint\n    if: ${{ always() }}\n"), "late"),
+                ("!cancelled() past a skipped need", self.job(self.green(), "late", "    needs: lint\n    if: ${{ !cancelled() }}\n"), "late"),
+                ("the guard under ||", self.job(self.green(), "late",
+                                                "    if: ${{ !github.event.pull_request.draft || github.event_name == 'pull_request' }}\n"), "late")):
+            with self.subTest(case=case):
+                lines = self.judge(self.repo(text), 1, "out", draft_skip="gap")
+                self.assertIn(name, lines["draft-skip"])
+
+    def test_a_plain_lint_job_that_runs_on_a_draft_is_unknown(self):
+        for command in ("npm run lint", "ruff check ."):
+            with self.subTest(run=command):
+                text = self.job(self.green(), "style", "", run=command)
+                lines = self.judge(self.repo(text), 2, "unknown", draft_skip="unknown", queue_ready="pass")
+                self.assertIn("style", lines["draft-skip"])
+
+    def test_an_if_on_an_output_whose_values_disagree_is_unknown(self):
+        out = "needs.s.outputs.full"
+        for expr in (out + " != 'false'", out + " == 'true'"):
+            with self.subTest(expr=expr):
+                text = self.reader(self.detect(self.green()), expr)
+                lines = self.judge(self.repo(text), 2, "unknown", draft_skip="unknown", queue_ready="unknown")
+                self.assertIn("reads", lines["draft-skip"])
+                self.assertIn("reads", lines["queue-ready"])
+        for case, expr, code, head_line, draft, queue in (
+                ("every value agrees", out + " == 'false' || " + out + " != 'false'", 1, "out", "gap", "pass"),
+                ("the draft guard settles the draft", "!github.event.pull_request.draft && " + out + " != 'false'",
+                 2, "unknown", "pass", "unknown"),
+                ("the event settles the queue", "github.event_name == 'merge_group' || " + out + " != 'false'",
+                 2, "unknown", "unknown", "pass")):
+            with self.subTest(case=case):
+                self.judge(self.repo(self.reader(self.detect(self.green()), expr)), code, head_line,
+                           draft_skip=draft, queue_ready=queue)
+
+    def detect_step(self, step):
+        """A repo whose needed job `s` has `step` as the step `d` whose output `full` is read."""
+        text = self.swap(self.detect(self.green()), "run: %s\n" % self.CHEAP_DETECT, step + "\n")
+        return self.repo(self.reader(text, "needs.s.outputs.full == 'true'", needed=False))
+
+    def test_a_detect_job_excuses_its_cheap_detect_step(self):
+        block = ("run: |\n"
+                 "          if [ -n \"$BASE\" ] && test -f x; then\n"
+                 "            git diff --name-only | grep -v md | sed 's/a/b/' | awk '{print}' | cut -c1 | cat\n"
+                 "          else\n"
+                 "            printf '%s' \"$(jq -r .a x.json)\"\n"
+                 "          fi\n"
+                 "          echo \"full=true\" >> \"$GITHUB_OUTPUT\"")
+        for case, step in (
+                ("an echo to the output", "run: " + self.CHEAP_DETECT),
+                ("git diff", 'run: git diff --name-only HEAD^ >> "$GITHUB_OUTPUT"'),
+                ("a bash script under .github/scripts", "run: bash .github/scripts/ci-scope.sh"),
+                ("a python script under .github/scripts", "run: python3 .github/scripts/ci_scope.py"),
+                ("light commands and control words", block),
+                ("a bookkeeping action", "uses: actions/checkout@v4")):
+            with self.subTest(case=case):
+                self.judge(self.detect_step(step), 0, "in shape", draft_skip="pass")
+
+    def test_a_step_not_shown_light_is_not_a_detect_step(self):
+        for case, step in (
+                ("yarn jest", "run: yarn jest"),
+                ("bundle exec rspec", "run: bundle exec rspec"),
+                ("vite build", "run: vite build"),
+                ("maven wrapper", "run: ./mvnw verify"),
+                ("a light command, then an unknown one", "run: git diff --name-only && yarn jest"),
+                ("inside a substitution", 'run: echo "full=$(yarn jest)" >> "$GITHUB_OUTPUT"'),
+                ("inside shell control words", "run: if true; then vite build; fi"),
+                ("a script outside .github/scripts", "run: bash scripts/scope.sh"),
+                ("an action outside the bookkeeping list", "uses: example/detect@v1")):
+            with self.subTest(case=case):
+                self.judge(self.detect_step(step), 2, "unknown", draft_skip="unknown")
+        # A script shown to test may grade as a gap once it is read, so either grade holds it out.
+        for case, step in (("a heavy script", "run: " + self.HEAVY),
+                           ("indented block scalar", "run: |2\n          npm test")):
+            with self.subTest(case=case):
+                code, out = self.detect_step(step).run("ci")
+                self.assertIn("  draft-skip: ", out)
+                self.assertNotIn("draft-skip: pass", out, "the step was excused")
+                self.assertIn(code, (1, 2), out)
+
+    def test_a_detect_job_does_not_excuse_its_heavy_steps(self):
+        text = self.detect(self.green(), more="      - run: %s\n" % self.HEAVY)
+        text = self.reader(text, "needs.s.outputs.full == 'true'", needed=False)
+        lines = self.judge(self.repo(text), 1, "out", draft_skip="gap")
+        self.assertIn("job s ", lines["draft-skip"])
+
+    def test_a_quoted_job_if_reads_as_its_expression(self):
+        for quote in ('"', "'"):
+            with self.subTest(quote=quote):
+                body = "    if: %s${{ !github.event.pull_request.draft }}%s\n" % (quote, quote)
+                self.judge(self.repo(self.job(self.green(), "quoted", body)), 0, "in shape",
+                           draft_skip="pass", queue_ready="pass")
+
+    def test_a_needed_job_that_skips_on_merge_group_is_a_gap(self):
+        body = "    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}\n"
+        text = self.job(self.green(), "pr-only", body)
+        lines = self.judge(self.repo(text), 1, "out", queue_ready="gap")
+        self.assertIn("pr-only", lines["queue-ready"])
+        named = self.swap(text, "# every job above\n",
+                          "# every job above\n          scope-skips: '{\"pr-only\": [\"full\"]}'\n")
+        with self.subTest(case="scope-skips names it"):
+            self.judge(self.repo(named), 0, "in shape", queue_ready="pass")
+
+    def test_jobs_outside_the_rollups_needs_are_not_judged(self):
+        nightly = "    if: ${{ github.event_name == 'schedule' }}\n"
+        alarm = self.job(self.green(), "alarm", self.UNREADABLE, needed=False)
+        done = self.job(self.green(), "ci-done", "    needs: all-jobs-passed\n", needed=False)
+        for case, text in (("a nightly job", self.job(self.green(), "nightly", nightly, needed=False)),
+                           ("a comment job", done), ("an alarm the evaluator cannot read", alarm)):
+            with self.subTest(case=case):
+                self.judge(self.repo(text), 0, "in shape", pull_request="pass", draft_skip="pass", queue_ready="pass")
+
+    def test_a_needed_jobs_unreadable_if_is_unknown(self):
+        for case, body in (("contains", self.UNREADABLE),
+                           ("block scalar", "    if: >-\n      ${{ !github.event.pull_request.draft }}\n")):
+            with self.subTest(case=case):
+                lines = self.judge(self.repo(self.job(self.green(), "odd", body)), 2, "unknown", draft_skip="unknown")
+                self.assertIn("odd", lines["draft-skip"])
+
+    def test_a_gap_beside_an_unknown_is_out(self):
+        text = self.job(self.job(self.green(), "odd", self.UNREADABLE), "extra", "")
+        self.judge(self.repo(text), 1, "out", draft_skip="gap")
+
+    def test_the_draft_state_must_be_in_the_concurrency_group(self):
+        bare = "  group: ${{ github.workflow }}-${{ github.ref }}\n"
+        for case, group in (("left out", bare),
+                            ("only a comment names it", "  # the draft state: github.event.pull_request.draft\n" + bare),
+                            ("only a trailing comment", bare[:-1] + "  # github.event.pull_request.draft\n"),
+                            ("only another key names it", bare + "  cancel-in-progress: ${{ !github.event.pull_request.draft }}\n")):
+            with self.subTest(case=case):
+                text = self.swap(self.green(), self.GROUP, group)
+                if "cancel-in-progress: ${{" in group:
+                    text = self.swap(text, "  cancel-in-progress: true\n", "")
+                self.judge(self.repo(text), 1, "out", draft_skip="gap")
+
+    def test_a_group_with_a_hash_inside_a_string_still_reads_its_draft_state(self):
+        text = self.swap(self.green(), self.GROUP,
+                         "  group: ${{ format('{0} #{1}', github.ref, github.event.pull_request.draft) }}  # don't share\n")
+        self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
+
+    def test_no_merge_group_trigger_is_a_gap(self):
+        green = self.green()
+        for case, text in (
+                ("absent", self.swap(green, "  merge_group:\n", "")),
+                ("only a comment", self.swap(green, "  merge_group:\n", "  # merge_group:\n")),
+                ("only a quoted string", self.step(self.swap(green, "  merge_group:\n", ""),
+                                                   '      - name: "on: merge_group: # not a trigger"\n        run: echo x\n')),
+                ("only a run block", self.step(self.swap(green, "  merge_group:\n", ""),
+                                               "      - run: |\n          merge_group:\n"))):
+            with self.subTest(case=case):
+                self.judge(self.repo(text), 1, "out", queue_ready="gap")
+
+    def test_a_rollup_that_is_false_on_merge_group_is_a_gap(self):
+        rollup = ("    if: ${{ always() && (github.event_name == 'workflow_dispatch' || "
+                  "(github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}\n")
+        self.judge(self.repo(self.swap(self.green(), self.ROLLUP, rollup)), 1, "out", queue_ready="gap")
+
+    def test_an_unreadable_rollup_if_is_unknown(self):
+        self.judge(self.repo(self.swap(self.green(), self.ROLLUP, self.UNREADABLE)), 2, "unknown", queue_ready="unknown")
+
+    def test_a_diff_base_that_is_empty_on_merge_group_is_a_gap(self):
+        for expr in ("${{ github.event.pull_request.base.sha || github.event.before }}",
+                     "${{ github.event.pull_request.base.sha }}", "${{ github.base_ref }}"):
+            with self.subTest(base=expr):
+                self.judge(self.repo(self.base_step(expr)), 1, "out", queue_ready="gap")
+        with self.subTest(case="a step whose if the queue passes"):
+            text = self.base_step("${{ github.event.pull_request.base.sha || github.event.before }}",
+                                  "        if: ${{ !cancelled() }}\n")
+            self.judge(self.repo(text), 1, "out", queue_ready="gap")
+
+    def test_an_env_base_the_shell_reads_unguarded_is_not_a_pass(self):
+        step = ("      - env:\n          BASE: ${{ github.event.pull_request.base.sha }}\n"
+                "        run: git diff \"$BASE\" HEAD\n")
+        code, out = self.repo(self.step(self.green(), step)).run("ci")
+        grades = [line.split(": ", 1)[1].split(" - ")[0] for line in out.splitlines() if line.startswith("  queue-ready: ")]
+        self.assertTrue(grades, "no `queue-ready` item line: %r" % out)
+        self.assertTrue({"gap", "unknown"} & set(grades), out)
+        self.assertIn(code, (1, 2), out)
+
+    def test_a_diff_base_with_a_fallback_or_a_step_the_queue_skips_passes(self):
+        env = "      - env:\n          BASE_REF: ${{ github.base_ref || 'main' }}\n        run: git diff \"origin/$BASE_REF...HEAD\"\n"
+        url = '      - env:\n          BASE_URL: ${{ vars.SITE }}\n        run: curl "$BASE_URL"\n'
+        for case, text in (
+                ("a key that only holds the word base", self.step(self.green(), url)),
+                ("a GITHUB_BASE_REF with a fallback",
+                 self.step(self.green(), '      - run: git diff "origin/${GITHUB_BASE_REF:-main}...HEAD"\n')),
+                ("merge_group base", self.base_step("${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}")),
+                ("main", self.base_step("${{ github.event.pull_request.base.sha || 'main' }}")),
+                ("env falls back to main", self.step(self.green(), env)),
+                ("the step skips the queue", self.base_step("${{ github.event.pull_request.base.sha }}",
+                                                            "        if: ${{ github.event_name == 'pull_request' }}\n"))):
+            with self.subTest(case=case):
+                self.judge(self.repo(text), 0, "in shape", queue_ready="pass")
+
+    def test_a_base_the_shell_reads_only_on_a_pull_request_is_not_a_gap(self):
+        step = ("      - env:\n          EVENT: ${{ github.event_name }}\n          BASE: ${{ github.event.pull_request.base.sha }}\n"
+                "        run: |\n          if [ \"$EVENT\" = pull_request ]; then git diff \"$BASE\" HEAD; fi\n")
+        code, out = self.repo(self.step(self.green(), step)).run("ci")
+        self.assertIn("  queue-ready: ", out)
+        self.assertNotIn("queue-ready: gap", out)
+
+    def test_a_diff_base_it_cannot_read_is_unknown(self):
+        self.judge(self.repo(self.base_step("${{ steps.find.outputs.base }}")), 2, "unknown", queue_ready="unknown")
+        for name in ("$GITHUB_BASE_REF", "${GITHUB_BASE_REF}"):
+            with self.subTest(script=name):
+                text = self.step(self.green(), '      - run: git diff "origin/%s...HEAD"\n' % name)
+                self.judge(self.repo(text), 2, "unknown", queue_ready="unknown")
+
+    def test_an_unreadable_workflow_is_unknown(self):
+        repo = self.repo(self.green())
+        with open(os.path.join(repo.root, *self.WORKFLOW.split("/")), "wb") as handle:
+            handle.write(b"# \xff\n" + self.green().encode("utf-8"))
+        code, out = repo.run("ci")
+        self.assertTrue(head(out).startswith("ci: unknown"), out)
+        self.assertEqual(code, 2, out)
+
+    def test_probes_md_has_a_row_that_runs_the_ci_group(self):
+        with open(PROBES_MD, encoding="utf-8") as handle:
+            rows = [line for line in handle.read().splitlines()
+                    if line.startswith("|") and "compliance_probes.py ci " in line]
+        self.assertTrue(rows, "probes.md has no table row that runs `compliance_probes.py ci`")
+
+
 class Playwright(unittest.TestCase):
     WORKFLOW = ".github/workflows/ci.yml"
 
