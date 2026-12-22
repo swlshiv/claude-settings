@@ -6,9 +6,9 @@ The pinned files are LINT_HAND plus each lint/ and hooks/ file the walk reaches 
 the linter starts to import joins the pin with no edit.
 
 pin_files() builds the list from the two tuples. The tuples are read from the source of bin/ste-changed, which runs its own
-start-up on import. merge/merge.py calls from_source(), which walks the imports. bin/ci-job calls hand_files(), which reads
-LINT_HAND alone and walks nothing: its cache key hashes the lint/ and hooks/ folders whole. Reads and parses files; starts no
-process. Standard library only.
+start-up on import. from_source() walks the imports. bin/ci-job and the lane lint (merge/merge_lane_lint.py) call hand_files(),
+which reads LINT_HAND alone and walks nothing: their keys hash the lint/ and hooks/ folders whole. Reads and parses files; starts
+no process. Standard library only.
 """
 import ast
 import os

@@ -9379,6 +9379,12 @@ class LintResumesPassedJobs(LaneFixture):
         self.assertEqual(self.cached(out), [], "a new base tip with the same merged tree printed a cached pass: " + out)
         self.assert_lint_merge(self.lint_calls()[-1]["head"], head, "main")
 
+    def test_building_the_key_runs_no_import_walk(self):
+        # Named failure: tool_key parses every file the linter imports on each lint, though lint/ and hooks/ are hashed whole.
+        with unittest.mock.patch.object(merge.pin_files, "imports", wraps=merge.pin_files.imports) as walk:
+            self.assertIsNotNone(merge.tool_key(), "scope: no key was built")
+        self.assertEqual(walk.call_count, 0, "building the key parsed %d files in an import walk" % walk.call_count)
+
     def test_an_edit_to_bin_ci_job_misses_the_saved_result_and_runs_the_job(self):
         self.scope_and_save()
         module = self.tool_copy(extra=self.EDIT, edited=("bin", "ci-job"))
