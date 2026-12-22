@@ -88,7 +88,7 @@ The python call runs with `-I` and with the config folder as its working directo
 - Whether the pane draws well in the desktop app. Only a terminal or the app can show it. Headless runs cannot.
 - Whether `$.process` works in the desktop app. The API says "CLI only". If it fails there, branch, readiness, and the `claude agents` seed are missing. The board then shows store entries alone, and no session is ready.
 - Whether the app and the terminal share one store. Same config folder should do it. Unmeasured; the brake's saved lines depend on it.
-- Whether a prompt sent from a command starts a turn in the desktop app (`/safe-stop`).
+- Whether a prompt sent from a command starts a turn in the desktop app (`/safe-stop`, and any `/intercom` message, which is submitted with `asUser`).
 - The time of the git call in the biggest repo. In the q_max clone, one run took 0.11 s with a warm cache. That is one run on one machine. The real per-turn cost is not measured.
 - Context percent reads 0 in a headless `-p` run.
 
@@ -200,12 +200,13 @@ Commands, one per line:
 - `/intercom in 30m to repo:repo-b <text>` takes the time first, then the filter.
 - `/intercom to skip:bbbb <text>` drops the session whose id starts with `bbbb`. A skip id that two open sessions share is refused.
 - A message whose text starts with the word `to` is read as a filter, so it cannot start with that word.
+- A message cannot start with `/`, also after a time, a filter or `wind down`. Sessions reject a prompt of your own words that starts with it, so the draft is refused. A `/` later in the text is fine.
 - `/intercom wind down <text>` and `/intercom at 7am wind down <text>` also add the safe-stop text to the same prompt. `wind down` is only a leading shortcut. The rest of the text is free.
 - `/intercom confirm` saves the draft as the message. Only the person can confirm, and only in an attended session. The reply says "Intercom saved.".
 - `/intercom cancel` deletes the draft.
 - `/intercom` lists each message and each session's state.
 
-The preview shows the sessions open now, or the sessions a filter matches, then the exact text with the sender line, the due time, and the line `/intercom confirm`.
+The preview shows the sessions open now, or the sessions a filter matches, then the exact text on its own rows, the due time, and the line `/intercom confirm`. Each session gets that text alone, as your own typed words, with no tag, sender line or time line. A wind-down message adds the `/safe-stop` text.
 
 States, one per session:
 
@@ -236,7 +237,7 @@ Sessions that open later do not get it.
 
 Due 02:30 today.
 
-Message from repo-a, sent at the due time:
+Each session gets this prompt at the due time:
   wifi cuts off soon
 
 To send it, type:
@@ -263,7 +264,7 @@ To 4 sessions open now:
 
 Due now.
 
-Message from repo-a, sent at the due time:
+Each session gets this prompt:
   wifi cuts off soon
 
 To send it, type:
@@ -277,9 +278,11 @@ The reply to a confirm with no filter and a due time ahead:
 
 ```
 Intercom saved.
+
 4 sessions are open now.
 Sessions open at the due time also get it.
 Due 02:30 today.
+
 Each open session checks every 30 s.
 It reaches local sessions only.
 
@@ -291,9 +294,11 @@ The reply to a confirm with a filter. It counts the matches and says that later 
 
 ```
 Intercom saved.
+
 1 session matches.
 Sessions that open later do not get it.
 Due 02:30 today.
+
 Each open session checks every 30 s.
 It reaches local sessions only.
 
@@ -301,7 +306,7 @@ To see each session, type:
 /intercom
 ```
 
-The list. Its first four rows say what the list is. Then one block per message, each with its own "From" row. The "Due" row reads "late" when one session took the message more than one beat past its due time. "Says:" shows the text, cut at 52 characters. "Sessions:" lists each session, grouped by repo with a count per repo. Each session row holds its short id, its state for that message, its activity and its branch. The activity reads `active now`, `active <N>m ago`, `active <N>h ago`, `active <N>d ago` or `active unknown`. A session with no entry left reads "no longer open". The day word is "yesterday", "tomorrow", "in <n> days" or "<n> days ago". This sample has three messages: one due now, one due in 30 minutes, and one filtered:
+The list. Its first four rows say what the list is. Then one block per message, each with its own "From" row. The "Due" row reads "late" when any session's `queued` state was written more than one beat past the due time. An unfiltered message has its "Sessions open at" row only before its due time. "Says:" shows the text, cut at 52 characters. "Sessions:" lists each session, grouped by repo with a count per repo. Each session row holds its short id, its state for that message, its activity and its branch. The activity reads `active now`, `active <N>m ago`, `active <N>h ago`, `active <N>d ago` or `active unknown`. A session with no entry left is listed by its id under "Closed (n)". The day word is "yesterday", "tomorrow", "in <n> days" or "<n> days ago". This sample has three messages: one due now, one due in 30 minutes, and one filtered:
 
 ```
 Intercom reaches local sessions only.
@@ -314,7 +319,7 @@ From repo-a
   Says: Lunch is at noon
   Sessions:
     repo-b (1)
-      ffff not due yet   active 6m ago feat/x
+      ffff not due yet    active 6m ago feat/x
   Sessions that open later do not get it.
 
 From repo-a
@@ -322,12 +327,12 @@ From repo-a
   Says: Standup moves to 10
   Sessions:
     repo-b (2)
-      ffff not due yet   active 6m ago feat/x
-      bbbb not due yet   active 11m ago main
+      ffff not due yet    active 6m ago feat/x
+      bbbb not due yet    active 11m ago main
     repo-c (1)
-      eeee not due yet   active 6m ago main
+      eeee not due yet    active 6m ago main
     repo-d (1)
-      cccc not due yet   active unknown main
+      cccc not due yet    active unknown main
   Sessions open at 02:31 get it.
 
 From repo-a
@@ -335,13 +340,14 @@ From repo-a
   Says: wifi cuts off soon
   Sessions:
     repo-b (2)
-      ffff refused       active 6m ago feat/x
-      bbbb queued        active 11m ago main
+      ffff refused        active 6m ago feat/x
+      bbbb queued         active 11m ago main
     repo-c (1)
-      eeee may be queued active 6m ago main
+      eeee may be queued  active 6m ago main
     repo-d (1)
-      cccc not reached   active unknown main
-    dddd no longer open
+      cccc not reached    active unknown main
+    Closed (1)
+      dddd
 ```
 
 Refusals. A refused input writes nothing. A filter word the mod does not know:
@@ -355,15 +361,13 @@ working
 waiting
 repo:<name>
 active:<N>m or active:<N>h
-skip:<4-character id>
+skip:<4 hex digits>
 
 Example:
 /intercom to repo:a,waiting <text>
 
 A message cannot start with the word to.
 ```
-
-The help row reads `skip:<4-character id>`, but the `skip:` word takes four hex digits. Decision `intercom` lists the known display rows as open.
 
 A filter that matches no session:
 
@@ -419,7 +423,7 @@ To check, type:
 /intercom
 ```
 
-A session at or over the wind-down line, or with a stop mark, waits until it clears. A message sent after its due time reads "Message from <sender> sent late, was due <time>: <text>". When the due time is not on the day of the send, the line names the day: "yesterday", or "<n> days ago". It sends at the next beat, and nothing drops it for lateness. "Delivered" never appears.
+A session at or over the wind-down line, or with a stop mark, waits until it clears. A late message is the same bare text. It sends at the next beat, and nothing drops it for lateness. "Delivered" never appears.
 
 A message leaves the store only when it is a day past the later of its sent and due time, and every listed recipient has acked it or has no live entry. A day alone drops nothing.
 
@@ -427,5 +431,28 @@ What it cannot promise:
 
 - A closed app, a sleeping computer or a session without the mod gets nothing until it runs its beat again.
 - A cloud session or a session on another machine is not reached.
-- A queued prompt may never start a turn (debt `sb-command-turn-unknown`).
 - Nothing reads whether a session acted on the message.
+
+## The /intercom pane
+
+A bare `/intercom` and each draft write open a pane (`session-board-intercom`) beside the text reply. `confirm` and `cancel` open none, but redraw an open one. The design is Message first (`docs/design/intercom-pane-notes.md`).
+
+The pane only reads. A press carries no origin, so no Button writes, sends, confirms or cancels. `/intercom confirm` and `/intercom cancel` are typed. Buttons change the view only: the item picker (two or more items) and a repo header that hides or shows its sessions (two or more repos). "Read again" shows after a failed read.
+
+What it draws, for one item at a time:
+
+- **Draft:** the bare text in a box, the due time and filter rows, the sessions by repo, then the lines to type. A filter that now matches no session shows `/intercom to <filter> <text>` to change the filter, and `/intercom cancel`. That line keeps the draft's due time, while it is ahead, and its `wind down`.
+- **Message:** the sender and saved time, the text in a box, the due time, the sessions by repo with one mark per state, a key row with each state's word and count, and the closed sessions under "Closed (n)". A late message says how many sessions took it late. An unfiltered message has its "Sessions open at" line only before its due time.
+- **Other states:** no messages yet, a failed read (not an empty list), and a cloud session.
+
+The pane reads the store once and keeps that in memory. A command, "Read again", and each 30 s beat while a message's state can still change drop it, so the next draw reads again. An ack that still reads `sending` a beat after its claim no longer counts as able to change. A message that another session saves does not redraw a pane in which every state is final.
+
+Measured: the pane's tree and its presses against the test host (`session-board.test.mjs`, the "intercom pane" cases).
+
+Unmeasured, and for the owner to check live after the merge:
+
+1. The host places the pane in the desktop app, in a terminal and on mobile.
+2. The real host accepts the tree without skipping it (the test host does not check props).
+3. The five state marks draw one cell wide in the terminal.
+4. The pane redraws after a press, a command and a beat.
+5. The installed Claude Code honours `asUser`. A host that ignores it keeps the "sent a message" frame. The 2.1.353 types have the field.
