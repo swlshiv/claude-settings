@@ -7,3 +7,7 @@ compatibility_date = "2026-12-01"
 [vars]
 MAILBOX_REPO = "swlshiv/session-mailbox"
 ALLOWED_ADDRS = "repo/swlshiv-page-test"
+# GUESS: STORE_REPOS is `addr=owner/repo@branch`, comma-joined: where GET /state and GET /status read waiting/view.json
+# and waiting/status.json (raw.githubusercontent.com, no App, so the repo must be public). The repo and the record
+# branch name here are guesses; the owner sets the real ones.
+STORE_REPOS = "repo/swlshiv-page-test=swlshiv/page-test@roadmap"

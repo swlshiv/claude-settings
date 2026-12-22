@@ -1454,7 +1454,7 @@ jobs:
         run: python3 hooks/test_rm_prompt_answer.py
 
       - name: Agent brief fixture suite
-        if: ${{ ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_agent_brief.py '))) || needs.scope.outputs.doc_agents == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_agent_brief.py '))) || needs.scope.outputs.doc_rules == 'true' || needs.scope.outputs.doc_agents == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_agent_brief.py
 
       - name: Blind brief fixture suite
@@ -3987,7 +3987,7 @@ jobs:
           job: checks-windows-guard-5
 
   # The merge suites on Windows. The full git-half suite runs in shards, shard 1 here and the rest in checks-windows-merge-<i> (the shard
-  # switch in merge/test_merge.py). A ready pull_request runs a step only when checks_windows_merge is set, and runs the Windows slice here in place of the full shard 1; the scheduled and dispatched runs run every shard (a push or a pull_request skips shards 2 to 10).
+  # switch in merge/test_merge.py). A ready pull_request runs a step only when checks_windows_merge is set, and runs the Windows slice here in place of the full shard 1, as a merge queue run does; the scheduled and dispatched runs run every shard (a push or a pull_request skips shards 2 to 10).
   checks-windows-merge:
     name: "Windows: merge tool git half (1 of 10)"
     runs-on: windows-latest
@@ -4019,7 +4019,7 @@ jobs:
         run: python merge/test_launch.py
 
       - name: Merge tool git-half fixture suite (shard 1 of 10)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         env:
           MERGE_SHARD: 1/10
         run: python merge/test_merge.py
@@ -4049,7 +4049,7 @@ jobs:
         run: python merge/test_merge_main_run.py
 
       - name: Merge tool git-half fixture suite (Windows slice)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name == 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&(needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         env:
           MERGE_TESTS: windows-slice
         run: python merge/test_merge.py
@@ -4988,8 +4988,8 @@ jobs:
   # It runs on a merge_group, on a ready pull_request, and on a draft whose base has a merge queue (that run counts: marking ready starts no
   # other): on a push or a schedule it would read green over a red shard job it does not need.
   # Accepted gaps of the one-day merge queue trial (owner, 23:48 CST Dec 11): these run on a pull_request only, or skip on a merge_group, so
-  # the rollup reads green without them there: the eight lint steps of checks and checks-3, the Windows slice
-  # steps, the Code check base checks, the aligned probe of claude-md-cites, mutation-report (off), and ci-done with the red-job wake.
+  # the rollup reads green without them there: the eight lint steps of checks and checks-3, the Windows guard slice
+  # step, the Code check base checks, the aligned probe of claude-md-cites, mutation-report (off), and ci-done with the red-job wake.
   all-jobs-passed:
     runs-on: ubuntu-latest
     needs:

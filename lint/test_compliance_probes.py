@@ -3701,6 +3701,7 @@ class XcodebuildRuns(unittest.TestCase):
 ALIGNED_ROUND = "hold-unsafe-after-round-3"  # the record slug a citing unit names in a code span
 ALIGNED_HOME = "roles-review-cap-three"  # the anchor that record's Home line names
 ALIGNED_RECORD = "docs/decisions/%s.md" % ALIGNED_ROUND
+ALIGNED_SKILL_FILES = ["skills/ci-hygiene/SKILL.md", "skills/ci-hygiene/snippets.md"]
 ALIGNED_DASH = "—"  # the em dash of the `Rules checked:` form
 ALIGNED_LINE38 = "- Owner ruling: a passing round ends review."
 ALIGNED_LINE38_NEW = "- Owner ruling: a passing round ends review, and so does a passing fix check after it."
@@ -3864,11 +3865,21 @@ class AlignedLocations(AlignedSteps, unittest.TestCase):
     def test_a_record_change_is_refused_for_a_citing_unit_in_each_rule_location(self):
         locations = ["CLAUDE.md", kind_path("rules") + "/review.md", "docs/rules/review.md"]
         locations += [rel.replace(os.sep, "/") for rel in rule_audit.RULE_FILES if rel != "CLAUDE.md"]
+        locations += ALIGNED_SKILL_FILES  # a skill sentence can keep a ruling its record has dropped
         for rel in dict.fromkeys(locations):
             with self.subTest(rel=rel):
                 base, where = self.cited(rel=rel)
                 repo = self.pr(base, {ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)})
                 self.assert_refused(repo, where, ALIGNED_ROUND)
+
+    def test_a_skill_with_a_changed_citing_sentence_or_no_cite_passes(self):  # green control
+        cited, uncited = ALIGNED_SKILL_FILES
+        other = "- Review rounds: this file names no record."
+        base = {cited: unit_file(ALIGNED_CITE)[0], uncited: unit_file(other)[0],
+                ALIGNED_RECORD: aligned_record(ALIGNED_LINE38)}
+        changed, _ = unit_file(ALIGNED_CITE.replace("the round rules.", "the round and fix rules."))
+        repo = self.pr(base, {cited: changed, ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)})
+        self.assert_clear(repo)
 
 
 class AlignedScanner(AlignedSteps, unittest.TestCase):
@@ -4087,6 +4098,70 @@ class AlignedUnits(AlignedSteps, unittest.TestCase):
         edited, _ = para_file(edited_lines)
         repo = self.pr(base, {"CLAUDE.md": edited, ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)})
         self.assert_refused(repo, "CLAUDE.md:%d" % cite, ALIGNED_ROUND, body=ALIGNED_OTHER_CHECKED)
+
+
+# A skill file holds no rule anchor, so in ALIGNED_SKILL_FILES a unit is one plain sentence. Each paragraph here is a
+# numbered step with no anchor, in the shape of the ci-hygiene skill's long steps.
+ALIGNED_SKILL_X = "8. Don't merge early: decision `%s` holds the round rules." % ALIGNED_ROUND
+ALIGNED_SKILL_X_EDITED = "8. Don't merge early: decision `%s` holds the round and fix rules." % ALIGNED_ROUND
+ALIGNED_SKILL_Y = "The batch waits for the run, as decision `%s` says." % ALIGNED_OTHER
+
+
+class AlignedSkillSentences(AlignedSteps, unittest.TestCase):
+    """In the ci-hygiene skill files a unit is one sentence: an end of sentence cuts it, one inside a code span does not.
+    Every other rule file keeps its units."""
+
+    def skill_pr(self, rel, unit, edited, record=ALIGNED_LINE38, other=ALIGNED_LINE38):
+        """(the PR, the unit's first line): `rel` holds `unit` and the PR writes `edited` there, with each record's
+        line 38 as `record` and `other`."""
+        text, line = unit_file(unit)
+        base = {rel: text, ALIGNED_RECORD: aligned_record(ALIGNED_LINE38),
+                ALIGNED_OTHER_RECORD: aligned_record(ALIGNED_LINE38, home="other-home")}
+        change = {rel: unit_file(edited)[0], ALIGNED_RECORD: aligned_record(record),
+                  ALIGNED_OTHER_RECORD: aligned_record(other, home="other-home")}
+        return self.pr(base, change), line
+
+    def owed(self, repo):
+        """The probe's output for a PR it refuses."""
+        code, out, err = self.probe_pr(repo)
+        self.assertEqual(code, 1, "the PR is not refused: %s%s" % (out, err))
+        return out
+
+    def test_an_edit_to_one_sentence_owes_only_that_sentences_record(self):
+        for rel in ALIGNED_SKILL_FILES:
+            with self.subTest(rel=rel):
+                repo, line = self.skill_pr(rel, ALIGNED_SKILL_X + " " + ALIGNED_SKILL_Y,
+                                           ALIGNED_SKILL_X_EDITED + " " + ALIGNED_SKILL_Y)
+                out = self.owed(repo)
+                self.assertIn("%s: %s:%d changed" % (ALIGNED_ROUND, rel, line), out, "the edited sentence owes nothing")
+                self.assertNotIn(ALIGNED_OTHER, out, "a sentence that did not change owes its record: %s" % out)
+
+    def test_a_changed_record_is_owed_when_only_a_sibling_sentence_is_edited(self):
+        rel = ALIGNED_SKILL_FILES[0]
+        repo, line = self.skill_pr(rel, ALIGNED_SKILL_X + "\n" + ALIGNED_SKILL_Y,
+                                   ALIGNED_SKILL_X_EDITED + "\n" + ALIGNED_SKILL_Y, other=ALIGNED_LINE38_NEW)
+        out = self.owed(repo)
+        where = "%s: %s:%d cites the record, the record changed and this sentence did not" % (ALIGNED_OTHER, rel, line + 1)
+        self.assertIn(where, out, "a sibling edit cleared the changed record of an unchanged sentence: %s" % out)
+
+    def test_a_period_inside_a_code_span_does_not_end_a_sentence(self):
+        # The edit sits before the span and the citation after it: a cut inside the span would part them.
+        spans = {"one line": "`merge. Then push`", "two lines, a comment opener": "`merge. // wait.\nThen push`"}
+        for trap, span in spans.items():
+            with self.subTest(trap=trap):
+                unit = "8. Run %s first, as decision `%s` says. " + ALIGNED_SKILL_Y
+                repo, _ = self.skill_pr(ALIGNED_SKILL_FILES[0], unit % (span, ALIGNED_ROUND),
+                                        unit.replace("Run", "Always run") % (span, ALIGNED_ROUND))
+                out = self.owed(repo)
+                self.assertIn(ALIGNED_ROUND, out, "the cut parted the edit from the citation after the span: %s" % out)
+                self.assertNotIn(ALIGNED_OTHER, out, "a sentence that did not change owes its record: %s" % out)
+
+    def test_an_unanchored_paragraph_of_claude_md_still_owes_every_record_it_cites(self):  # green control
+        repo, _ = self.skill_pr("CLAUDE.md", ALIGNED_SKILL_X + " " + ALIGNED_SKILL_Y,
+                                ALIGNED_SKILL_X_EDITED + " " + ALIGNED_SKILL_Y)
+        out = self.owed(repo)
+        self.assertIn(ALIGNED_ROUND, out, "the paragraph's first record is not owed: %s" % out)
+        self.assertIn(ALIGNED_OTHER, out, "the paragraph's second record is not owed: %s" % out)
 
 
 class AlignedFolders(AlignedSteps, unittest.TestCase):
