@@ -1,0 +1,61 @@
+{
+ "added": "2026-12-21T20:52:58-06:00",
+ "context": "Goal: the report guard refuses a reply only when something is wrong with it.\nProblem (rule): the fix changes what a guard in every repo refuses, so it needs your word.\nBased on (notes): the review session reports that since Dec 15, 129 of 180 model-name refusals named the models in a form the guard does not read.\nBased on (read): the guard allows no comma between a role and its model, at lint/report_guard.py:1527.\nDeparts from: main's guard refuses the comma form and counts refused git calls and already reported landings \u2014 option a accepts the form and skips those landings.\nWaiting on: nothing stopped; the review session acts next.",
+ "home": "step report-guard-false-alarms-dec21",
+ "id": "report-guard-false-alarms-fix",
+ "kind": "decision",
+ "n": 1244,
+ "options": [
+  {
+   "key": "a",
+   "id": "causes",
+   "label": "Fix live causes",
+   "how": "Fix model-name forms, already reported landings, refused calls and syncs from main one by one.",
+   "gain": "Removes the largest measured causes in every repo.",
+   "lose": "Four guard edits to build and review, and the one-line and unsourced-claim misfires stay for now."
+  },
+  {
+   "key": "b",
+   "id": "rewrite",
+   "label": "Rewrite on one record",
+   "how": "Every check reads one shared record of what the turn did.",
+   "gain": "One source of facts for all checks.",
+   "lose": "A large change to a guard every repo loads."
+  },
+  {
+   "key": "c",
+   "id": "logonly",
+   "label": "Word checks log only",
+   "how": "The checks that read words, for claims and model names, only log.",
+   "gain": "Those two stop refusing.",
+   "lose": "Wrong model names and unsourced claims reach you."
+  }
+ ],
+ "owner": "local_b82cb143-ea1d-4676-95fe-674d67ecdf70",
+ "port": false,
+ "rank": 95,
+ "rankWhy": "No lane is stopped on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Report guard fix",
+ "shown": [
+  {
+   "key": "a",
+   "id": "causes",
+   "label": "Fix live causes"
+  },
+  {
+   "key": "b",
+   "id": "rewrite",
+   "label": "Rewrite on one record"
+  },
+  {
+   "key": "c",
+   "id": "logonly",
+   "label": "Word checks log only"
+  }
+ ],
+ "status": "open",
+ "title": "How should the report guard's false alarms be fixed?",
+ "why": "The review session's lean: it removes the largest measured causes first."
+}
