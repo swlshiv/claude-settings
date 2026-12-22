@@ -6747,6 +6747,15 @@ class GhHalf(Env):
     def test_a_lint_pass_by_the_fallback_login_as_a_member_counts_as_proof(self):
         self.assert_lint_by_counts(FALLBACK_MEMBER)
 
+    def test_a_lint_pass_by_the_owner_login_as_a_collaborator_counts_as_proof(self):
+        self.assert_lint_by_counts(SHIVINATE_COLLABORATOR)
+
+    def test_a_lint_pass_by_the_fallback_login_as_a_collaborator_counts_as_proof(self):
+        self.assert_lint_by_counts(FALLBACK_COLLABORATOR)
+
+    def test_a_lint_pass_by_another_collaborator_does_not_count_as_proof(self):
+        self.assert_lint_by_does_not_count(OTHER_COLLABORATOR)
+
 # Run ids on one head: a concurrency-cancelled run, the newer run of the same workflow, and a run of another workflow.
 OLD_RUN, NEW_RUN, CI_RUN = 41368432206, 41368432483, 41368432300
 MID_RUN = 41368432350  # a run of the same workflow between OLD_RUN and NEW_RUN
@@ -20608,6 +20617,9 @@ SHIVINATE_MEMBER = {"login": "shivinate7", "association": "MEMBER"}  # the repo 
 SHIVINATE_OWNER = {"login": "shivinate7", "association": "OWNER"}  # the same login in a personal repo
 OTHER_MEMBER = {"login": "someone", "association": "MEMBER"}  # another member of the org
 FALLBACK_MEMBER = {"login": GH_FALLBACK_LOGIN, "association": "MEMBER"}  # the owner's fallback login (hooks/shared_names.py): its comments read MEMBER in an org repo too
+SHIVINATE_COLLABORATOR = {"login": "shivinate7", "association": "COLLABORATOR"}  # the owner's login given access to a repo of an org it is not a member of
+FALLBACK_COLLABORATOR = {"login": GH_FALLBACK_LOGIN, "association": "COLLABORATOR"}  # the owner's fallback login, given access the same way
+OTHER_COLLABORATOR = {"login": "someone", "association": "COLLABORATOR"}  # another collaborator
 
 def lint_body(head, verdict="PASS", n=7):
     """The one literal of a lane-lint comment: the marker, the pull request, the head the lint read, and its verdict."""
