@@ -1,0 +1,28 @@
+{
+ "added": "2026-12-21T23:23:32-06:00",
+ "context": "Goal: a session may review or approve a pull request in your own repos, as you asked.\nWhat changes: after this edit a session's approval no longer shows that a person looked. GitHub still refuses an author approving their own pull request.\nWhy yours: it loosens a permission setting, and your Dec 21 ruling keeps that hand edit for you; no session makes it.\nThe edit is not tested.\nWaiting on: your edit; the grants-list session records it after.",
+ "home": "step grants-list-rulings-dec21",
+ "id": "lift-session-pr-review-limit",
+ "kind": "task",
+ "n": 1252,
+ "steps": [
+  "Open settings.json in claude-settings and find the allow list under autoMode.",
+  "In the entry that starts Owner PR Housekeeping, in the sentence that starts Never covers a merge, delete the words: an approval, a review,",
+  "Add this entry to the same allow list, with its quotes: \"Session PR Review: A session may review or approve a pull request in the owner's own repositories, with the gh pr review command or the GitHub connector's review tool. Never covers a merge or a pull request in another owner's repository.\"",
+  "Save, and tell the grants-list chat it is done."
+ ],
+ "minutes": 5,
+ "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+ "rank": 90,
+ "rankWhy": "You asked for it.",
+ "repo": "swlshiv/claude-settings",
+ "short": "Lift review limit",
+ "status": "open",
+ "title": "Edit settings.json so a session may review a pull request",
+ "links": [
+  {
+   "label": "settings.json on main",
+   "url": "https://github.com/swlshiv/claude-settings/blob/main/settings.json"
+  }
+ ]
+}
