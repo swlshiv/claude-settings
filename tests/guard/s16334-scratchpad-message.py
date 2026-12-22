@@ -141,6 +141,7 @@ for _name, _command in (
     ("a cat < file pipe", "cat < " + SCRATCH_FED + " | " + STDIN),
     ("a cat |& pipe", "cat " + SCRATCH_FED + " |& " + STDIN),
     ("the second file of a cat pipe", "cat " + CLEAN_FED + " " + SCRATCH_FED + " | " + STDIN),
+    ("a cat pipe through a filter", "cat " + SCRATCH_FED + " | sed s/a/b/ | " + STDIN),
     # a substitution that runs
     ("a $(cat file) in an unquoted heredoc", STDIN + " <<EOF\n$(cat " + SCRATCH_FED + ")\nEOF"),
     ("a $(< file) in an unquoted heredoc", STDIN + " <<EOF\n$(< " + SCRATCH_FED + ")\nEOF"),
@@ -159,6 +160,7 @@ for _name, _command in (
 for _name, _command in (
     ("a clean file by redirect", STDIN + " < " + CLEAN_FED),
     ("a clean file by pipe", "cat " + CLEAN_FED + " | " + STDIN),
+    ("a clean file by pipe through a filter", "cat " + CLEAN_FED + " | sed s/a/b/ | " + STDIN),
     ("a clean redirect after a scratchpad one", STDIN + " < " + SCRATCH_FED + " < " + CLEAN_FED),
     ("a redirect with -m, which reads no stdin", VCS + " commit -m x < " + SCRATCH_FED),
     ("a quoted heredoc whose body names $(cat file)",
@@ -190,6 +192,8 @@ if "~" in SCRATCH_DIR:
 else:
     scratch_refuse("scratchpad-message: an agent's stdin redirect through a variable set in the same command is refused",
                    "S=" + SCRATCH_DIR + "; " + STDIN + " < $S/commit_msg.txt")
+    scratch_refuse("scratchpad-message: an agent's cat pipe through a variable set in the same command is refused",
+                   "S=" + SCRATCH_DIR + "; cat $S/commit_msg.txt | " + STDIN)
 
 # A main session's payload as measured (docs/decisions/a-kill-by-pid-needs-an-owned-pid.md): agent_id and
 # agent_type both null. It is no agent call, so the same scratchpad file passes.

@@ -55,6 +55,7 @@ for _name, _command in (
      "cd " + slash(ROOT) + " && " + VCS + " -C " + slash(NOGIT) + " commit -F - < msg_bad.txt"),
     ("a cat pipe", "cat " + slash(MSG_BAD) + " | " + STDIN),
     ("the second file of a cat pipe", "cat " + slash(MSG_OK) + " " + slash(MSG_BAD) + " | " + STDIN),
+    ("a cat pipe through a filter", "cat " + slash(MSG_BAD) + " | sed s/a/b/ | " + STDIN),
     ("a $(cat file) in an unquoted heredoc", STDIN + " <<EOF\n$(cat " + slash(MSG_BAD) + ")\nEOF"),
 ):
     sh("cite-by-id: a citing message fed by %s denies" % _name, _command, "deny", "cite-by-id",
@@ -76,6 +77,7 @@ lazy_fixture([MSG_DROPS], _build_drops_msg)
 for _name, _command in (
     ("a clean file by redirect", STDIN + " < " + slash(MSG_OK)),
     ("a clean file by pipe", "cat " + slash(MSG_OK) + " | " + STDIN),
+    ("a clean file by pipe through a filter", "cat " + slash(MSG_OK) + " | sed s/a/b/ | " + STDIN),
     ("a Drops-lines trailer in a -F file", VCS + " commit -F " + slash(MSG_DROPS)),
     ("a Drops-lines trailer fed by redirect", STDIN + " < " + slash(MSG_DROPS)),
     ("a Drops-lines trailer fed by pipe", "cat " + slash(MSG_DROPS) + " | " + STDIN),
@@ -83,6 +85,16 @@ for _name, _command in (
      STDIN + " <<'EOF'\ntitle\n\nran $(cat " + slash(MSG_BAD) + ")\nEOF"),
 ):
     sh("cite-by-id: %s is allowed" % _name, _command, "allow", cwd=NOGIT, config=MERGECFG)
+# A literal variable bound in the same command is expanded in the name of a stdin file.
+FED_DIR = slash(long_name(ROOT))
+if "~" in FED_DIR:   # such a value is no literal to the guard, so these would test the unread refusal
+    skip_case("cite-by-id: a stdin file named through a variable is expanded",
+              "the temp folder holds ~ and has no long name here")
+else:
+    for _how, _feed in (("a redirect", STDIN + " < $S/%s"), ("a cat pipe", "cat $S/%s | " + STDIN)):
+        for _file, _verdict, _rule in (("msg_bad.txt", "deny", "cite-by-id"), ("msg_ok.txt", "allow", None)):
+            sh("cite-by-id: %s of %s through a variable is judged by the file" % (_how, _file),
+               "S=" + FED_DIR + "; " + _feed % _file, _verdict, _rule, cwd=NOGIT, config=MERGECFG)
 sh("cite-by-id: a PowerShell commit denies too", VCS + ' commit -m "cites ' + CITE + '"', "deny",
    "cite-by-id", tool="PowerShell", cwd=NOGIT, config=MERGECFG)
 for _name, _command in (
