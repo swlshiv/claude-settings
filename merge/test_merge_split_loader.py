@@ -6,7 +6,7 @@ Run: python3 merge/test_merge_split_loader.py
 A family moves from merge/merge.py into a flat sibling merge/merge_<family>.py. merge.py loads the sibling with load_family, binds
 each name the family defines (`name = <handle>.name`), and the family reads merge.py's names through a view. Each case reads the
 files with ast: merge.py's load_family calls name the family files and its rebinds, and the rest is derived from those files, never
-a list kept here, except the move sets: the audit set (case i), and the lost-work, queue, ready-pass, review log, review read and host sets (cases h, m, n, o, p, q) stay here on
+a list kept here, except the move sets: the audit set (case i), and the lost-work, queue, ready-pass, review log, review read, host and PR ledger sets (cases h, m, n, o, p, q, r) stay here on
 purpose, since reading them from their family file would check that file against itself. The cases pin that:
   (a) each family file exists, and each name merge.py rebinds from it is defined in it (identity);
   (b) two copies of merge.py loaded by path each keep their own family module, and that module reads its own copy's names;
@@ -32,6 +32,8 @@ purpose, since reading them from their family file would check that file against
   (p) merge.py loads the review log reader family, merge/merge_review_read.py, as `_rr`, rebinds exactly its 34 names from it, and binds none
       of them any other way.
   (q) merge.py loads the host family, merge/merge_host.py, as `_ho`, rebinds exactly `Host` from it, and binds `Host` no other way.
+  (r) merge.py loads the PR ledger family, merge/merge_pr_ledger.py (the PR list and release readers), as `_pl`, rebinds exactly its 15
+      names from it, and binds none of them any other way.
 A family's class is tied to its file through a method's code object: load_family registers no module, so inspect.getfile cannot.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
@@ -642,6 +644,35 @@ class HostFamilyMoveSet(unittest.TestCase):
         # Named failure: merge.py keeps its own class Host as well as the rebind, so a patch reaches only one of the two.
         own = binds_other_than(parse(MERGE_PY), HOST_MOVE_SET, HOST_HANDLE)
         self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), HOST_HANDLE))
+
+
+PR_LEDGER_FAMILY = "merge/merge_pr_ledger.py"  # the eleventh family: the PR list and release readers (decision merge-split-by-family)
+PR_LEDGER_HANDLE = "_pl"
+# The 15 names the PR ledger cut moves out of merge.py. rollup_green stays in merge.py.
+PR_LEDGER_MOVE_SET = (
+    "PR_STATE_AGE_HOURS", "PR_HOLD_LABELS", "PR_BATCH_LABEL", "PR_RECORD_STATES", "PR_WAITS_LINE", "gh_epoch", "pr_waits_item",
+    "pr_next_round", "pr_event_label", "pr_next_act", "reviewed_read", "RELEASE_LINT_OK", "RELEASE_LINT_UNKNOWN_NOTE",
+    "RELEASE_READ_ERRORS", "release_check",
+)
+
+
+class PrLedgerFamilyMoveSet(unittest.TestCase):
+    # The 15 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
+    def test_merge_py_loads_the_pr_ledger_family_as_pl(self):
+        bound = family_handles(parse(MERGE_PY)).get(PR_LEDGER_HANDLE)
+        self.assertEqual(bound, PR_LEDGER_FAMILY,
+                         "merge.py does not load %s as %s with load_family, so the PR list and release readers have not moved out of merge/merge.py"
+                         % (PR_LEDGER_FAMILY, PR_LEDGER_HANDLE))
+
+    def test_merge_py_rebinds_exactly_the_moved_names_from_pl(self):
+        self.assertEqual(len(PR_LEDGER_MOVE_SET), 15, "the pinned move set holds %d names, not the 15 the cut moves" % len(PR_LEDGER_MOVE_SET))
+        self.assertEqual(sorted(rebound(parse(MERGE_PY), PR_LEDGER_HANDLE)), sorted(PR_LEDGER_MOVE_SET),
+                         "merge.py does not rebind exactly the 15 PR ledger names from %s" % PR_LEDGER_HANDLE)
+
+    def test_merge_py_binds_each_moved_name_only_from_pl(self):
+        # Named failure: merge.py binds a moved name itself as well as from _pl, so the name has two binds and a patch reaches only one.
+        own = binds_other_than(parse(MERGE_PY), PR_LEDGER_MOVE_SET, PR_LEDGER_HANDLE)
+        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), PR_LEDGER_HANDLE))
 
 
 class FamilyLoadsFromSibling(unittest.TestCase):

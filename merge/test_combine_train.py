@@ -65,7 +65,7 @@ TOOL = os.path.join(HERE, "combine_train.py")
 MERGE_PY = os.path.join(HERE, "merge.py")
 MERGE_QUEUE_PY = os.path.join(HERE, "merge_queue.py")  # the queue family (decision merge-split-by-family): queue_hint lives here
 READY = ["STE lint", "split guard", "cost pins", "scaffold", "debt retire", "open-PR clash"]
-GIT_WRAPPERS = {"merge_tree", "conflicting_files", "ci_job_run", "ready_job_groups", "integration_branch", "freeze_lines", "reviewed_read", "Host", "ready_batch_numbers", "mutate_load_per_cpu", "parse_freeze", "is_integration_pr", "integration_carriers", "CI_SCOPE"}  # the merge.py names the tool may reach; ready_job_groups splits the ready checks by job, no run; integration_branch and freeze_lines are the one home of the integration branch name and the freeze body (coordinator pick, rule building-one-home-per-capability); reviewed_read (merge.py:6230) is the queue's reader, and Host is the host it reads through, as the --reviewed path builds it (merge.py:7746); ready_batch_numbers is the one home of the ready filter, which the hint reads too; mutate_load_per_cpu is the one load reader the verdict's load input takes (the verdict reads no count: decision session-tiers, item 2); parse_freeze is a pure body parser: it reads the text it is given, with no git, no run and no merge act; is_integration_pr and integration_carriers are the one home of an integration PR and of the lanes an open one carries (the open-batch read of read_measures); CI_SCOPE is the one home of the scope script's path, which --own reads
+GIT_WRAPPERS = {"merge_tree", "conflicting_files", "ci_job_run", "ready_job_groups", "integration_branch", "freeze_lines", "reviewed_read", "Host", "ready_batch_numbers", "mutate_load_per_cpu", "parse_freeze", "is_integration_pr", "integration_carriers", "CI_SCOPE"}  # the merge.py names the tool may reach; ready_job_groups splits the ready checks by job, no run; integration_branch and freeze_lines are the one home of the integration branch name and the freeze body (coordinator pick, rule building-one-home-per-capability); reviewed_read (merge/merge_pr_ledger.py) is the queue's reader, and Host is the host it reads through, as the --reviewed path builds it (merge.py:7746); ready_batch_numbers is the one home of the ready filter, which the hint reads too; mutate_load_per_cpu is the one load reader the verdict's load input takes (the verdict reads no count: decision session-tiers, item 2); parse_freeze is a pure body parser: it reads the text it is given, with no git, no run and no merge act; is_integration_pr and integration_carriers are the one home of an integration PR and of the lanes an open one carries (the open-batch read of read_measures); CI_SCOPE is the one home of the scope script's path, which --own reads
 NO_HOME = "unknown (fast-checks-before-ready not landed)"
 SIX = ["members in", "members left out", "clash rate", "dry-round minutes", "lint minutes", "CI minutes"]
 PASS_WORD = re.compile(r"(?<!not a )(?<!not )(?<!no )\b(?:pass(?:es|ed)?|ok)\b", re.I)  # a claim of pass ("pass", "passed", "ok"), not "not a pass" or "not ok"
@@ -433,7 +433,7 @@ NO_PULL = 110  # a lane lint row in the middle of the twelve with no pull behind
 
 
 def reviewed_stub(rows, heads, bases=None, no_pull=(), fail=None, bodies=None):
-    """A stand-in for merge.reviewed_read (merge.py:6230), with its signature. `rows` is [(number, act)] in number order, and `heads`
+    """A stand-in for merge.reviewed_read (merge/merge_pr_ledger.py), with its signature. `rows` is [(number, act)] in number order, and `heads`
     {number: sha}, the heads the fixture serves. `bases` is {number: base ref} for each pull whose base is not main (default: main).
     `no_pull` numbers keep their ledger row but get no pull. `fail` is an exception the read raises before it fills anything. `bodies` is {number: pull request body}.
     It fills `ledger` with one row per pull request, with the keys the reader gives
@@ -1213,7 +1213,7 @@ class BuildPrintsFreezeBlock(unittest.TestCase):
 
 class BuildReadsReviewedRows(unittest.TestCase):
     """--build with no --queue reads its members from merge.reviewed_read's rows whose act is `lane lint` (a head with no proof yet), and the front PR
-    (the first such row) is no member (ruling 10:23 CST Nov 20; merge.py:6230). Each case stubs the reader, and every PR head is served on the origin."""
+    (the first such row) is no member (ruling 10:23 CST Nov 20; merge/merge_pr_ledger.py reviewed_read). Each case stubs the reader, and every PR head is served on the origin."""
 
     def build_from(self, rows, bases=None, no_pull=()):
         fx = reviewed_fixture(rows, bases=bases, no_pull=no_pull)
