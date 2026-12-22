@@ -8,7 +8,9 @@
    - DEVICE_KEY_HASHES is comma-joined `label:sha256hex` entries. The label is the device the matched key belongs to,
      and the message's from line carries it as page/<label>.
    - The device key rides in `Authorization: Bearer <key>`, as mailaudit's does.
-   - The POST /send body is JSON {addr, id, re, body}. The Worker writes the message kind as answer.
+   - The POST /send body is JSON {addr, id, re, body, kind}. kind is "answer" (the default) or "ask"; any other value is
+     refused. Every record the page writes other than an ask (a comment, a park) travels as kind answer, and body is
+     opaque text to the Worker.
    - The re-read after a 409 is any GET to api.github.com. The test pins the call order, not the re-read's URL.
 
    Run one file per call, from the repo root:
@@ -16,6 +18,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, createVerify, generateKeyPairSync } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { route } from "./core.mjs";
 
@@ -208,6 +213,74 @@ test("the PUT carries the message text, with the body as UTF-8", async () => {
   assert.ok(puts(w).length >= 1, "no PUT was made");
   assert.equal(fileOf(puts(w)[0]).text, GOOD_TEXT, "message text");
 });
+
+/* The record shapes page.html writes, sent as the body text. The Worker does not read them, so a comment keeps the
+   commentOnly mark that stops it reading as a pick. */
+const AT = "2031-01-01T00:00:00.000Z";
+const RECORDS = {
+  "a comment": { item: "q-1", n: 7, at: AT, note: "why this one?", choice: "none", label: "comment", commentOnly: true },
+  "a park of an open item": { item: "q-1", n: 7, at: AT, act: "park", note: "later" },
+  "an unpark of a parked line": { parked: true, id: "line-1", act: "unpark", ref: "step", note: "", at: AT },
+};
+
+for (const [what, record] of Object.entries(RECORDS)) {
+  test(`the PUT carries the message text of ${what} unchanged, as kind answer`, async () => {
+    const w = world();
+    const body = JSON.stringify(record);
+    await run(w, req({ body: { ...GOOD, body } }));
+    assert.ok(puts(w).length >= 1, "no PUT was made");
+    assert.equal(fileOf(puts(w)[0]).text, `Msg ans-1 from page/phone to ${ADDR} kind answer re q-1 try 1\nReply-to: page/phone\n\n${body}\n`, "message text");
+  });
+}
+
+/* ---------- ask: the one new mail kind ---------- */
+
+const ASK = { id: "ask-1", text: "Can it wait?", at: AT };
+const ASK_SEND = { addr: ADDR, id: "ask-1", re: null, kind: "ask", body: JSON.stringify(ASK) };
+
+/* hooks/mail.open_messages over one file, with its git calls faked: grep answers with the file's first line, as
+   `git grep -e "^Msg "` prints it at a tip, and the age log answers with no row. */
+const LIST_PY = `
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import mail
+a = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+def fake(args, env, cache, bound, *rest, **kw):
+    return (0, "tip:%s:%s\\n" % (a["path"], a["text"].split("\\n", 1)[0]) if args[0] == "grep" else "", "")
+found = mail.open_messages({}, "tip", [a["addr"]], run=fake, grep_bound=1, log_bound=1)
+sys.stdout.write(json.dumps(found))
+`;
+const HOOKS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../hooks");
+
+test("an ask is written as kind ask, and mail.open_messages lists it as one", async () => {
+  const w = world();
+  const res = await run(w, req({ body: ASK_SEND }));
+  assert.equal(res.status, 200, "ask: status");
+  assert.equal(puts(w).length, 1, "ask: PUT count");
+  const { text } = fileOf(puts(w)[0]);
+  const input = JSON.stringify({ path: `mail/${ADDR}/ask-1.md`, addr: ADDR, text });
+  const py = spawnSync("python3", ["-I", "-c", LIST_PY, HOOKS], { input, timeout: 20000, encoding: "utf8" });
+  assert.equal(py.status, 0, `python3 exited ${py.status}: ${py.stderr}`);
+  const listed = JSON.parse(py.stdout).map(({ id, addr, from, kind, re }) => ({ id, addr, from, kind, re }));
+  assert.deepEqual(listed, [{ id: "ask-1", addr: ADDR, from: "page/phone", kind: "ask", re: "-" }], "open_messages listing");
+});
+
+test("a kind of answer is sent as kind answer (control)", async () => {
+  const w = world();
+  const res = await run(w, req({ body: { ...GOOD, kind: "answer" } }));
+  assert.equal(res.status, 200, "kind answer: status");
+  assert.equal(fileOf(puts(w)[0]).text, GOOD_TEXT, "message text");
+});
+
+/* The session mailbox's own kinds, and a value that is no kind: a phone key must not write any of them. */
+for (const kind of ["request", "inform", "reply", "park", ""]) {
+  test(`a kind other than answer or ask gets 400 and makes no upstream call: ${JSON.stringify(kind)}`, async () => {
+    const w = world();
+    const res = await run(w, req({ body: { ...GOOD, kind } }));
+    assert.equal(res.status, 400, "refused kind: status");
+    assert.equal(w.calls.length, 0, "refused kind: upstream call count");
+  });
+}
 
 test("from names the device whose key matched", async () => {
   const w = world();
