@@ -1,5 +1,6 @@
 {
   "added": "2026-12-19T14:28:26-06:00",
+  "closed": "2026-12-22T03:30:30Z",
   "context": "Goal: each permission is worded once, so the record and the settings never disagree.\nProblem (rule): three rows of the auto-mode decision table, for archived branch delete, owner session message and session installer, word a permission more widely than their settings.json entries.\nBased on (notes): the cutover-and-brake lane's read, relayed 14:27 CST Dec 19, which I did not re-check.\nDeparts from: main \u2014 the rows restate the permissions; the first option points them at the entries, the second widens the entries.\nWaiting on: nothing stopped.",
   "home": "step auto-mode-rows-match-entries",
   "id": "auto-mode-rows-wording",
@@ -28,6 +29,8 @@
   "rank": 102,
   "rankWhy": "Nothing is stopped.",
   "recommended": "a",
+  "replied": "2026-12-22T03:30:30Z",
+  "reply": "Closed on your word: the three rows are fixed.",
   "repo": "swlshiv/claude-settings",
   "short": "Three permission rows",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "Widen the entries yourself to match the rows"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Point three permission table rows at their settings entries, or widen the entries to match the rows?",
   "why": "It changes nothing that is allowed."
 }

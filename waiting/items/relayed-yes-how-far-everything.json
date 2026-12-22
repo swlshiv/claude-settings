@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T19:44:44-06:00",
+  "closed": "2026-12-22T03:30:30Z",
   "context": "Goal: a relayed yes covers the acts you mean it to cover, no more and no fewer.\nProblem (rule): your note that relaying should allow quite literally everything, on the question about a relayed override and a relayed Opus grant, is wider than those two acts, and a wider relay also lifts guards, so it needs your yes or no for each group.\nBased on (ruling): own-1149-b-relayed-override-opus-count (2026-12-11), may be stale: it names only a relayed override and a relayed Opus grant, and your note goes further.\nBased on (notes): the relayed-words lane's list at 19:42 CST Dec 11, read from the settings file and the agent-model rule on main; I did not re-read them. It reads your note as any act, so long as your relayed words name that act, not one general yes for everything.\nDeparts from: main \u2014 a relayed yes counts only for a narrow set of acts; this widens it by each group you tick, and nothing outside the five groups can be widened by a repo edit.\nWaiting on: nothing stopped; the lane builds nothing, because the loosening is your own hand edit that no Claude session writes or merges, and it reads your ticks.",
   "earlier": [
     {
@@ -79,8 +80,8 @@
     "d"
   ],
   "ref": "step relayed-owner-words-count (relayed-owner-words lane, 19:42 CST Dec 11)",
-  "replied": "2026-12-11T21:06:30-06:00",
-  "reply": "Your ticks on hooks and environment writes (A) and models above Sonnet (D) run into guards that stay shut even to your typed override (frozen-path writes, role and model guards) (lane's read, not re-read). A relay passes them only if you overturn each of those rulings by name. Name any shut guard you want a relay to open, or leave them shut.",
+  "replied": "2026-12-22T03:30:30Z",
+  "reply": "Closed on your word: you picked a, b, d and e. Cloud relays (c) are not ruled.",
   "repo": "swlshiv/claude-settings",
   "short": "Relayed yes: which group",
   "shown": [
@@ -110,7 +111,7 @@
       "label": "Acts that cannot be undone"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How far should a relayed yes go: which of five groups of acts should it also cover?",
   "why": "The models rule already writes Opus and Fable as one, so d follows from your Opus pick; the other four lift the guards themselves, the merge checks, the match requirement on a relay, or your rule that a grant names its act."
 }

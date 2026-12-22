@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T14:20:28-06:00",
+  "closed": "2026-12-22T03:30:30Z",
   "context": "Goal: a CI job cap can go once every step in it is under the hang stop, without a runaway run ending up unstopped.\nProblem (goal): the hang stop sees only a step that is silent with an idle processor; a run that keeps printing or keeps the processor busy, with no progress, is not seen by it, and today only the typed job cap ends such a run; you chose to drop the job cap and asked for this case to be handled first.\nBased on (ruling): on Nov 10 you ruled that a run stops on silence, and any total limit comes from measured green runs; on Dec 11 you chose to drop the job caps once busy loops are handled, and a typed number limit needs a named exception, which option a's window would need. On Dec 13 you removed every job cap, so main records GitHub's 360 minutes as the last net for a busy loop.\nBased on (notes): the Windows consultant's mail 26bcafdf80e4 at 14:19 CST Dec 11, which read the decisions on time limits and the hang stop; I did not read them.\nDeparts from: main \u2014 such a run is ended only by the typed time limit of its job; this adds a way to recognize and stop it before job caps go.\nWaiting on: nothing stopped; the Windows consultant writes the decision after your pick.",
   "earlier": [
     "Routed. I asked the Windows consultant for a plan and a refuter's read first, and for a separate agent to check the web for best practices on stopping a run that keeps printing or stays busy with no progress. I tried to start that web agent here and the spawn check refused it, so the consultant runs it. I put the plan, the refuter's verdict and the web findings here before you pick. The item stays open.",
@@ -53,8 +54,8 @@
   "rankWhy": "Nothing is stopped; it is the prerequisite you asked for before job caps can go.",
   "recommended": "c",
   "ref": "step time-limits-end-hangs-only (the busy-loop prerequisite, Windows consultant's mail 26bcafdf80e4, 14:19 CST Dec 11)",
-  "replied": "2026-12-11T21:06:30-06:00",
-  "reply": "Yes, the options missed a better one, per a refuter the Windows consultant sent (19:28 CST): a job time limit computed each run from that job's own recent green runs. It fits your Nov 10 ruling and stops all three loop kinds, but its window and floor are new numbers needing cited reasons. The consultant still leans option c. Add it? Not urgent: no loop in 50 runs.",
+  "replied": "2026-12-22T03:30:30Z",
+  "reply": "Closed on your word: the job caps are gone.",
   "repo": "swlshiv/claude-settings",
   "short": "Busy loop before caps go",
   "shown": [
@@ -74,7 +75,7 @@
       "label": "Accept GitHub's 360 minutes as the only net for a loop, and add no new bound"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How should a run that keeps printing or stays busy with no progress be stopped once job caps are dropped?",
   "why": "The consultant's pick after a plan and a refuter's read: it fits both of your rulings and costs nothing to build; the cost is runner time, which 50 runs say has not been spent."
 }

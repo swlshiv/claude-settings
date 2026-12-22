@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T18:13:13-06:00",
+  "closed": "2026-12-22T03:30:30Z",
   "context": "Goal: work reaches the lane that owns it.\nProblem (rule): each lane carries a topic label and a step label, and a message that opens a lane's brief is already refused when it goes to a lane with different labels, but other work messages to a lane (a relay, a handoff, a question) are only checked that the lane exists, so they can reach the wrong lane.\nBased on (notes): the lane route-reads-lane-scopes's own read of the shared names file and the merge guard on main; I did not read that code.\nDeparts from: main \u2014 only a message that opens a lane's brief is checked against the lane's labels; option a adds the same check for any message whose first line names a step or topic, option b requires such a line on every message to a lane.\nWaiting on: nothing stopped; the lane route-reads-lane-scopes builds on your pick and nothing else waits on it.",
   "earlier": [
     {
@@ -52,8 +53,8 @@
   "rankWhy": "Nothing waits on it.",
   "recommended": "a",
   "ref": "step route-reads-lane-scopes (lane scope check on non-brief messages)",
-  "replied": "2026-12-11T21:03:36-06:00",
-  "reply": "The coordinator-role lane wrote a plan, and a refuter (Opus) answered REVISE: the plan checks only messages whose first line says Step, Topic or Grant, and the refuter's simpler route widens the two checks that already exist to the Desktop send tool. The lane leans to the refuter's route. I need your pick between the plan and that route, and one fact first: is the sender a Desktop session or a cloud one (plan in pull request 4684, docs only).",
+  "replied": "2026-12-22T03:30:30Z",
+  "reply": "Closed on your word: you picked a plan between A and B. Nothing is built.",
   "repo": "swlshiv/claude-settings",
   "short": "Lane scope on messages",
   "shown": [
@@ -73,7 +74,7 @@
       "label": "Drop the step: the brief check already covers it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a message that names a step or topic be refused if it goes to a lane that owns a different one?",
   "why": "The lane's pick: it closes most of the gap with the labels that already exist."
 }
