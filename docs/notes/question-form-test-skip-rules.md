@@ -1,0 +1,1 @@
+- question-form-test-skip-rules: hooks/test_question_form.py, with the existing `case_widens_words_in_every_home`, runs on a pull request only in checks-hooks and checks-windows-rest, which skip on a draft pull request (pr_full false) and on a change to docs/debts or docs/notes alone (records-only short run). Seen: 2026-12-19 x1

@@ -1,0 +1,1 @@
+- judge-alert-join-race: `hooks/sendmessage_state.py` counts a join timeout as a judge failure only for a call already in `decision_watch.IN_FLIGHT`, which the worker registers after its import; with 0 s or less left, the join ends first and no alert prints. The `hooks/limits.json` rows make the call time out first today (decision `judge-fail-alert`). Seen: 2026-12-17 x1

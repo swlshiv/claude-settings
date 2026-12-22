@@ -11,7 +11,7 @@ In this skill, "the repo" is the session's repo, and `<repo root>` is its root.
 
 ## Designer kinds
 
-Each designer is one agent: agentType `designer`, Opus (`agent-model-cap`), in its own
+Each designer is one agent: agentType `designer`, on its row (`agent-model-cap`), in its own
 worktree (`parallelism-each-own-checkout`).
 
 - **Blind designer.** Build the brief from the template `blind-brief.md` beside this file, and from

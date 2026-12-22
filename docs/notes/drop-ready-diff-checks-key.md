@@ -1,0 +1,1 @@
+- drop-ready-diff-checks-key: merge.MERGE_FIELDS still accepts the stamp key readyDiffChecks, which readyDiffSkip replaced, and ignores it so main's stamp and older lane branches parse (decision config-lands-after-its-reader). A later PR, once main's stamp holds no such key, drops it from MERGE_FIELDS. Seen: 2026-12-12 x1

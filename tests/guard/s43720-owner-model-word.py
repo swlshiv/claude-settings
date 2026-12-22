@@ -314,12 +314,34 @@ OMW_REPORT_AFTER = omw_file("omw-report-after-hold", [omw_at(omw_user("Use sonne
                                                       omw_at(omw_asst(OMW_REPORT), ov_clock(120))])
 
 
+def omw_fill_only(reason, tool_input):
+    """True when `reason` is the spawn hook's fill of the call's effort and nothing else: the one object an allow prints,
+    holding only updatedInput, with no lift notice. `tool_input` is the input the guard judges (with_prior_work), so the
+    default Prior work line a build spawn gets is one of its keys and is kept. The fill adds only `effort`
+    (decision agent-model-cap). A lift line or any other key is not a fill, so it is read as the lift it is."""
+    try:
+        parsed = json.loads(reason)
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(parsed, dict) or set(parsed) != {"hookSpecificOutput"}:
+        return False
+    block = parsed["hookSpecificOutput"]
+    if not isinstance(block, dict) or set(block) != {"hookEventName", "updatedInput"}:
+        return False
+    updated = block["updatedInput"]
+    return (isinstance(updated, dict) and set(updated) - set(tool_input) == {"effort"}
+            and all(updated.get(key) == value for key, value in tool_input.items()))
+
+
 def omw_lets_through(name, tool_input, config, session, seconds, rule, transcript=OMW_HOLD_PLAIN, tool="Agent"):
     """A log check: the one guard call, at `seconds` after OV_T0, must be an allow. A hold lifts a refusal in one of two ways,
     silent (the floor and the role row skip their refusal) or with the one lift line that names `rule` (the Opus ceiling
-    goes through take()). ov_want reads both, as the Opus pass cases do. The check runs in every full run."""
+    goes through take()). ov_want reads both, as the Opus pass cases do. A call that names a role also gets its row's effort
+    filled (omw_fill_only), which is no lift, so that allow reads as silent. The check runs in every full run."""
     def call():
-        return ov_call(tool, dict(tool_input), NOGIT, config, session, seconds, transcript=transcript)
+        got, reason = ov_call(tool, dict(tool_input), NOGIT, config, session, seconds, transcript=transcript)
+        judged = with_prior_work(tool, dict(tool_input))  # the input decide() sends the guard (s30130-rule9 does the same)
+        return got, ("" if got == "allow" and omw_fill_only(reason, judged) else reason)
     # This section loads after the LOG_CHECKS_EXTRA join (section 40805), so the check joins LOG_CHECKS directly.
     global LOG_CHECKS
     label = "owner-model-word: " + name
@@ -350,10 +372,18 @@ add("one rule: a builder spawn on fable with no hold is refused under agent-mode
 # on the old code too; those are controls. The Haiku Explore and the Opus builder are controls under `opus 2h`.
 OMW_KW_SPAWNS = (
     ("an Explore on sonnet with no Audit: line", "Explore", "sonnet", "Find where the model list lives."),
-    ("a test-author on sonnet", "test-author", "sonnet", "Write the failing cases."),
     ("a record-writer on sonnet", "record-writer", "sonnet", "Write the record."),
+)
+# A test-author and a reviewer run sonnet (owner, Dec 13 2026), so their sonnet spawns are at their row: the Opus file
+# holds them to no refusal, and each stays allowed as it is with no file at all.
+OMW_KW_ROW_SPAWNS = (
+    ("a test-author on sonnet", "test-author", "sonnet", "Write the failing cases."),
     ("a round-1 reviewer on sonnet", "reviewer", "sonnet", "Review the diff."),
 )
+for _label, _role, _model, _prompt in OMW_KW_ROW_SPAWNS:
+    add("owner-model-word: a model-less Opus file (a keyword-era file) lets %s through, its row is sonnet" % _label, "allow",
+        tool="Agent", config=omw_hold("kw-any-" + _role, "omw-kw-any-" + _role, None, end=None),
+        session="omw-kw-any-" + _role, transcript=OMW_PLAIN, env=OMW_NOW_ENV, **role_input(_role, _model, _prompt))
 for _label, _role, _model, _prompt in OMW_KW_SPAWNS:
     add("owner-model-word: a model-less Opus file (a keyword-era file) refuses %s under agent-role-model, as on main" % _label, "deny",
         ROLE_MODEL_RULE, tool="Agent", config=omw_hold("kw-any-" + _role, "omw-kw-any-" + _role, None, end=None),
@@ -384,6 +414,15 @@ add("owner-model-word: control, an Agent spawn on haiku is refused after a repor
     session="omw-haiku-report", transcript=OMW_REPORT_AFTER, env={"LOCAL_TIME_NOW": ov_clock(180)})
 
 # ---- A hold ends at the session's next report, and at `until` (2 h after it was set). A plain Opus hold is the same file.
+# The typed word lifts a model below its role's row with no hold: a builder on haiku (its row is sonnet) passes on the owner's
+# latest typed turn alone. A Plan on sonnet (its row is opus) passes under a sonnet hold that names no role, since the Plan
+# row is standing and the hold covers every role.
+omw_lets_through("a builder spawn on haiku is allowed by the owner's typed haiku word, with no hold",
+                 role_input("builder", "haiku", "Fix the failing case."), ROLE_REAL_CFG, "omw-typed-builder-haiku", 60,
+                 ROLE_MODEL_RULE, transcript=OMW_OWNER_HAIKU)
+omw_lets_through("a Plan spawn on sonnet is allowed while the owner's sonnet hold, which names no role, is on",
+                 role_input("Plan", "sonnet", "Plan the change."), omw_hold("sonnet-held-plan", "omw-sonnet-held-plan", "sonnet"),
+                 "omw-sonnet-held-plan", 60, ROLE_MODEL_RULE)
 add("owner-model-word: control, a record-writer spawn on sonnet is refused after the report ends the sonnet hold", "deny",
     ROLE_MODEL_RULE, tool="Agent", config=omw_hold("sonnet-report", "omw-sonnet-report", "sonnet"),
     session="omw-sonnet-report", transcript=OMW_REPORT_AFTER, env={"LOCAL_TIME_NOW": ov_clock(180)},
@@ -464,14 +503,29 @@ omw_lets_through("control, a builder spawn on opus is allowed while the owner's 
                  role_input("builder", "opus", "Fix the failing case."), omw_word_hold("opus-2h", "opus", end=None),
                  "omw-opus-2h", OMW_WORD_CALL, CEILING)
 
-# 4. A haiku hold that names no role leaves the exempt rows as they are on the old code: a fix check on sonnet and the refuter on
+# 4. A haiku hold that names no role leaves the exempt rows as they are on the old code: a fix verifier marker on sonnet and the refuter on
 # opus are both allowed. Both are controls.
-add("owner-model-word: control, a fix check reviewer on sonnet is allowed under the owner's haiku hold that names no role", "allow",
+add("owner-model-word: control, a reviewer with the fix verifier marker on sonnet is allowed under the owner's haiku hold that names no role", "allow",
     tool="Agent", config=omw_word_hold("haiku-fixcheck", "haiku"), session="omw-haiku-fixcheck", transcript=OMW_PLAIN,
     env=OMW_WORD_NOW, **role_input("reviewer", "sonnet", "Fix check\nRe-run the failing case and say whether it passes."))
 add("owner-model-word: control, the refuter on opus is allowed under the owner's haiku hold that names no role", "allow",
     tool="Agent", config=omw_word_hold("haiku-refuter", "haiku"), session="omw-haiku-refuter", transcript=OMW_PLAIN,
     env=OMW_WORD_NOW, **role_input(REFUTER, "opus", "Try to refute the plan."))
+# A reviewer's Round N of 3 line is an exempt row too: a sonnet spawn carrying that line is read through it, as a fix verifier marker is.
+add("owner-model-word: a round 2 reviewer on sonnet is allowed under the owner's haiku hold that names no role", "allow",
+    tool="Agent", config=omw_word_hold("haiku-round2", "haiku"), session="omw-haiku-round2", transcript=OMW_PLAIN,
+    env=OMW_WORD_NOW, **role_input("reviewer", "sonnet", "Round 2 of 3. Re-check the diff."))
+# A reviewer spawn with no round line reads the record's row for that brief (sonnet), which steps it up.
+add("owner-model-word: a round 1 reviewer on haiku is denied under the owner's haiku hold that names no role, and the record's round 1 row steps it up", "deny", STEP_UP,
+    tool="Agent", config=omw_word_hold("haiku-round1-step", "haiku"), session="omw-haiku-round1-step", transcript=OMW_PLAIN,
+    env=OMW_WORD_NOW, carries=(GUARD_STEP_UP_SONNET,), **role_input("reviewer", "haiku", "Check the diff for typos."))
+# The line of the next case is an exempt row too: a sonnet spawn carrying it is read through that row under the haiku hold.
+add("owner-model-word: a reviewer on sonnet with a Round 1 of 3 line is allowed under the owner's haiku hold that names no role", "allow",
+    tool="Agent", config=omw_word_hold("haiku-round1", "haiku"), session="omw-haiku-round1", transcript=OMW_PLAIN,
+    env=OMW_WORD_NOW, **role_input("reviewer", "sonnet", "Round 1 of 3. Check the diff for typos."))
+# With no decision record there is no row for a brief with no round line, so the fallback names none and the step-up does not fire.
+add("owner-model-word: no decision record, a round 1 reviewer on haiku is allowed when the owner's latest turn names haiku", "allow",
+    tool="Agent", config=ROLE_MISSING_CFG, transcript=OMW_OWNER_HAIKU, **role_input("reviewer", "haiku", "Check the diff for typos."))
 
 # 5. A haiku hold that names reviewer: a reviewer on sonnet is refused on a later pass, because a role he names is followed.
 add("owner-model-word: a round-2 reviewer spawn on sonnet is refused under agent-role-model when the owner's haiku hold names "
@@ -584,3 +638,11 @@ add("owner-model-word: a builder spawn on haiku is refused under agent-model-flo
 omw_lets_through("control, a builder spawn on haiku is allowed under the owner's haiku hold that names no role",
                  role_input("builder", "haiku", "Fix the failing case."), omw_word_hold("haiku-any-floor", "haiku"),
                  "omw-haiku-any-floor", OMW_WORD_CALL, "agent-model-floor", transcript=OMW_PLAIN)
+
+# ---- A held opus that names Explore lifts an Explore on opus through the Opus ceiling (decision agent-model-cap, The owner's model
+# word: a named model for a named role is his grant for that role). The hold is scoped to Explore, so take() reads it for the
+# Explore spawn; the spawn judge's page-order refusal is a separate check (hooks/test_call_judge.py).
+omw_lets_through("a held opus that names Explore lifts an Explore on opus through the Opus ceiling",
+                 role_input("Explore", "opus", "Find where the model list lives."),
+                 omw_word_hold("opus-explore-named", "opus", role="Explore"), "omw-opus-explore-named", OMW_WORD_CALL, CEILING,
+                 transcript=OMW_PLAIN)

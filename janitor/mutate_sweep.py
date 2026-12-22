@@ -56,7 +56,6 @@ import functools
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -65,7 +64,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))
 import mutate_shared  # noqa: E402
-import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
 SWEEP = os.path.join(HERE, "sweep.py")
 SUITE = os.path.join(HERE, "test_sweep.py")
@@ -364,18 +362,10 @@ MUTATIONS = [
     # ---- the keep rule, both directions (plan, "Phase 2") ----
     ("keep rule: the ancestry test never proves a branch empty",
      "git_reads",
-     '    answer = _git(where, "merge-base", "--is-ancestor", branch, base)\n'
-     '    if answer is None:\n'
-     '        return None\n'
      '    if answer.returncode == 0:\n'
-     '        return True\n'
-     '    if answer.returncode == 1:\n'
-     '        return False if is_shallow(where) is False else None\n'
-     '    return None',
-     '    answer = _git(where, "merge-base", "--is-ancestor", branch, base)\n'
-     '    if answer is None:\n'
-     '        return None\n'
-     '    return False',
+     '        return True, ""',
+     '    if answer.returncode == 0:\n'
+     '        return False, ""',
      "test_ancestor_reaps"),
     ("keep rule: the git-cherry patch test never proves a branch empty",
      "git_reads",
@@ -480,7 +470,7 @@ MUTATIONS = [
      '        except OSError:\n'
      '            mtime_ms = now_ms\n'
      '        age_ms = now_ms - mtime_ms',
-     "test_confirm_drops_a_tombstone_past_90_days"),
+     "test_confirm_drops_a_tombstone_past_the_ttl"),
     ("tombstone: a failed tombstone write no longer stops the branch delete",
      "sweep",
      '    if tomb is None or tomb.returncode != 0:\n'
@@ -586,16 +576,12 @@ MUTATIONS = [
     #
     # Spend what remains, not what was guessed: `remaining_sweep_timeout_seconds` must shrink
     # (or refuse to run the sweep at all) as the hook's own elapsed time eats into its budget,
-    # rather than always handing the sweep the fixed SWEEP_TIMEOUT_SECONDS guess. Ignoring
-    # `elapsed_seconds` entirely fails test_too_little_budget_left_returns_none, among others.
+    # rather than always handing the sweep the whole budget. Ignoring `elapsed_seconds` entirely
+    # fails test_too_little_budget_left_returns_none, among others.
     ("budget: the sweep timeout ignores how much of the hook's budget is already spent",
      "session_end_sweep",
-     '    remaining = SESSION_END_CEILING_SECONDS - elapsed_seconds - EXIT_MARGIN_SECONDS\n'
-     '    sweep_timeout = min(SWEEP_TIMEOUT_SECONDS, remaining)\n'
-     '    if sweep_timeout < MIN_USEFUL_SWEEP_SECONDS:\n'
-     '        return None\n'
-     '    return sweep_timeout',
-     '    return SWEEP_TIMEOUT_SECONDS  # MUTANT: elapsed_seconds is never consulted',
+     '    remaining = seconds_left(elapsed_seconds)\n',
+     '    remaining = seconds_left(0.0)  # MUTANT: elapsed_seconds is never consulted\n',
      "test_too_little_budget_left_returns_none"),
 
 
@@ -610,11 +596,13 @@ MUTATIONS = [
      '        or isinstance(elapsed_seconds, bool)\n'
      '        or not math.isfinite(elapsed_seconds)\n'
      '        or elapsed_seconds < 0\n'
+     '        or MIN_USEFUL_SWEEP_SECONDS is None\n'
      '    ):\n'
      '        return None\n'
-     '    remaining = SESSION_END_CEILING_SECONDS - elapsed_seconds - EXIT_MARGIN_SECONDS',
-     '    remaining = SESSION_END_CEILING_SECONDS - elapsed_seconds - EXIT_MARGIN_SECONDS  '
-     '# MUTANT: no validation',
+     '    remaining = seconds_left(elapsed_seconds)\n',
+     '    if MIN_USEFUL_SWEEP_SECONDS is None:\n'
+     '        return None\n'
+     '    remaining = seconds_left(elapsed_seconds)  # MUTANT: no validation\n',
      "test_too_little_budget_left_returns_none"),
 
     # The hook's own reap call, `[sys.executable, SWEEP_PATH, root, "--confirm",
@@ -974,14 +962,14 @@ MUTATIONS = [
     # The re-read before a removal runs only where the shared table is on (macOS), so its case reads darwin.
     ('build dirs: the build pass uses no fresh process read',
      'agent_end_reap',
-     '            again = all_cwds(max(1, min(BATCH_TIMEOUT, deadline - time.monotonic())))',
+     '            again = all_cwds()',
      '            again = []',
      'test_a_build_started_during_the_hook_keeps_its_build_folders_on_macos',
      "posix"),
     # The first read is the only process read where sharing is off (Linux). Its case runs on this platform.
     ('build dirs: the first process read is skipped where sharing is off',
      'agent_end_reap',
-     '    cwds = all_cwds(max(1, min(BATCH_TIMEOUT, deadline - time.monotonic())))',
+     '    cwds = all_cwds()',
      '    cwds = []',
      'test_a_build_started_during_the_hook_keeps_its_build_folders',
      "linux"),
@@ -1673,24 +1661,19 @@ MUTATIONS = [
      "test_an_unreadable_idle_sorts_last_past_a_fresh_tree_with_a_smaller_path"),
     ("deadline budget: NaN is no deadline, so every tree is judged",
      "sweep",
-     '    _DEADLINE = None if n is None else _now() + (\n',
-     '    _DEADLINE = None if n is None or n != n else _now() + (\n',
+     '    _DEADLINE = None if n is None else _now() + _judge_seconds(n)\n',
+     '    _DEADLINE = None if n is None or n != n else _now() + _judge_seconds(n)\n',
      "test_a_nan_deadline_has_no_time_left_and_judges_no_tree"),
     ("deadline budget: N <= 0 is no deadline, so every tree is judged",
      "sweep",
-     '    _DEADLINE = None if n is None else _now() + (\n',
-     '    _DEADLINE = None if n is None or n <= 0 else _now() + (\n',
+     '    _DEADLINE = None if n is None else _now() + _judge_seconds(n)\n',
+     '    _DEADLINE = None if n is None or n <= 0 else _now() + _judge_seconds(n)\n',
      "test_a_negative_deadline_has_no_time_left_and_judges_no_tree"),
-    ("deadline budget: the 7.5 s tail is ignored, so 7.5 s gets a 7.5 s budget",
+    ("deadline budget: the tail row is ignored, so the whole N is the budget",
      "sweep",
-     'min(JUDGE_BUDGET_SECONDS, n - DEADLINE_TAIL_SECONDS))',
-     'min(JUDGE_BUDGET_SECONDS, n))',
-     "test_a_7_5_second_deadline_is_all_tail_so_its_budget_is_zero"),
-    ("deadline budget: no 12 s cap, so 25 s gets a 17.5 s budget",
-     "sweep",
-     'min(JUDGE_BUDGET_SECONDS, n - DEADLINE_TAIL_SECONDS))',
-     'n - DEADLINE_TAIL_SECONDS)',
-     "test_a_25_second_deadline_gives_a_12_second_budget"),
+     'else n - tail',
+     'else n',
+     "test_a_deadline_of_the_tail_row_has_no_time_left"),
     ("ignored-kept: a name that only contains a package folder name is judged by substring (substring match)",
      "sweep",
      "        elif name in parts:\n            return True",
@@ -1800,18 +1783,16 @@ def run_suite(suite_path: str, config_dir: str, only=None):
     env = dict(os.environ)
     env["CLAUDE_CONFIG_DIR"] = config_dir
     started = time.monotonic()
-    try:
-        result = _nowindow.run(
-            # text=True keeps the default decoding: the child inherits env, so both sides share one encoding.
-            [sys.executable, suite_path] + (["-k", only] if only else []), capture_output=True, text=True, env=env, timeout=3600,  # interim stopgap, owner 12:11 CST Nov 10, decision ci-job-caps, ends with step time-pinned-tests-go
-        )
-    except subprocess.TimeoutExpired:
-        # A suite past its cap is its mutant's verdict, a timeout: the caller scores it and runs on.
+    # No time cap: only the hang stop ends a suite (mutate_shared.run_in_group). Its output holds stdout and stderr in order.
+    code, output, stopped = mutate_shared.run_in_group([sys.executable, suite_path] + (["-k", only] if only else []),
+                                                       None, env=env)
+    if stopped:
+        # A suite the hang stop ended is its mutant's verdict, a timeout: the caller scores it and runs on.
         return mutate_shared.timed_out_run(time.monotonic() - started)
-    lines = (result.stdout + result.stderr).splitlines()
+    lines = output.splitlines()
     red = [line for line in lines if "FAIL" in line]
     ran = [line for line in lines if CASE_LINE.match(line)]
-    return result.returncode, red, ran, mutate_shared.diagnostic_lines("\n".join(lines))
+    return code, red, ran, mutate_shared.diagnostic_lines("\n".join(lines))
 
 
 def run_mutant(sources, work: str, index: int, entry):

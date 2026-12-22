@@ -1,0 +1,1 @@
+- mutate-rows-literal-only: PR 4831 (MUTATE_SINCE base reads, unmerged): `hooks/mutate_guard.py` reads a base's `ROWS` as literals only, but the loader runs them. A computed `ROWS` makes `MUTATE_SINCE` exit 1. Seen: 2026-12-14 x1

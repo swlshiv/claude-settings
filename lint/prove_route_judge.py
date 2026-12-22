@@ -33,7 +33,7 @@ for folder in ("lint", "hooks", "merge"):
     sys.path.insert(0, os.path.join(ROOT, folder))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import decision_watch  # noqa: E402  invoke_model and LINE_VERDICTS: the one model caller (hooks/decision_watch.py)
-import merge  # noqa: E402  prose_judge_prompt and readable_verdicts: the one home of the judge (merge/merge.py)
+import merge  # noqa: E402  prose_judge_prompt and readable_verdicts: the one home of the judge (merge/merge_prose_judge.py, read through merge)
 import stale_cites  # noqa: E402  paren_cites, cite_kind, backing_path: the one home of a cite (lint/stale_cites.py)
 
 HOLDS = ("TRUE",)
@@ -97,7 +97,7 @@ def judge_group(rev, path, rows):
         return out, None
     prompt = merge.prose_judge_prompt(os.getcwd(), path, by_line, read=reader_at(rev))
     try:
-        verdict, error = decision_watch.invoke_model(prompt, shape=decision_watch.LINE_VERDICTS)
+        verdict, error = decision_watch.invoke_model(prompt, shape=decision_watch.LINE_VERDICTS, row="prove route judge")
     except Exception as exc:
         return out, (str(exc).splitlines() or [type(exc).__name__])[0]
     entries = merge.readable_verdicts(verdict) if verdict is not None else None

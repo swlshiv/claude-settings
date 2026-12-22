@@ -34,7 +34,7 @@ rw("an update that carries status closed and that context is allowed", "allow",
 rw("an update of the status only is allowed", "allow", {"status": "closed"}, action="update")
 rw("an item set to another artifact is allowed", "allow", rw_item(), url="https://claude.ai/artifact/other")
 add("rework off page: a str_replace that adds the phrase to context is denied", "deny", "rework-off-page",
-    tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="str_replace", collection="items", doc_id=RW_DOC,
+    tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="str_replace", collection="items", doc_id=RW_DOC,
     field="context", old_str="Options are open.", new_str=RW_TEXT)
 rw("a str_replace that adds the phrase in capitals is denied", "deny", None, action="str_replace",
    field="context", old_str="Options are open.", new_str="Options BEING REWORKED.")
@@ -61,7 +61,7 @@ rw("a context that says the options were re-worked last week is allowed", "allow
 rw("a context that says the rework landed last week is allowed", "allow",
    rw_item(context="The rework landed last week."))
 add("rework off page: a batch with an open reworked item is denied", "deny", "rework-off-page",
-    tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch",
+    tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch",
     writes=[{"op": "set", "collection": "items", "doc_id": RW_DOC, "data": rw_item()}])
 
 

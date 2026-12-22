@@ -4,7 +4,7 @@
 Each ruling declares its kind, one line per item, outside fenced text:
 
     Kind: build                          or      Kind: process
-    Plan: <path>#<slug> (<platform>)             Home: rule:<id>   (a CLAUDE.md rule marker)
+    Plan: <path>#<slug> (<platform>)             Home: rule:<id>   (a rule marker in CLAUDE.md or the output style)
     Plan: <path>#<slug> (<platform>)             Home: <path>      (an existing file)
 
 A build ruling has one Plan line per platform. `<slug>` is the GitHub slug of a heading in the
@@ -158,7 +158,7 @@ def home_problem(home, ids):
         if RULES_FILES and all(read_path(p) is None for p in RULES_FILES):
             return "Home %s cannot be checked: no --rules-file can be read" % home
         if home[5:] not in ids:
-            return "Home %s is not a rule marker in CLAUDE.md" % home
+            return "Home %s is not a rule marker in CLAUDE.md or the output style" % home
     elif not home or read(home) is None:
         return "Home '%s' is not an existing file or rule:<id>" % home
 

@@ -13,9 +13,11 @@ Interface the check must meet (the builder builds to it):
   outside fenced blocks and multi-line HTML comments, up to its closing period. The anchor may wrap at any line
   break or bullet indent between its words. Drop any parenthetical first: a period inside one does not end the
   sentence. Split on commas and a final `and`. "batch runner" is one role, and a hyphen stands for a space, so
-  "batch-runner" is the same role. A list with commas and no final `and` ends at a stray period: it exits 2 and
-  names the record, and never drops roles silently. A role the sentence does not name needs no role text and no
-  template. A missing sentence, or one that gives no roles, exits 2 and names the record.
+  "batch-runner" is the same role. A list with commas and no final `and` ends at a stray period: it exits 1 and
+  names the record, and never drops roles silently. The record was read, so this is a finding, not unreadable input.
+  A role the sentence does not name needs no role text and no
+  template. A missing sentence, or one that gives no roles, exits 1 and names the record: the record was read, so it is a
+  finding. Exit 2 stays for a read that cannot run.
 - Case: a capitalised role in the sentence reads as its lowercase name. `Lane` is the role `lane`, so its template is
   brief.md, and a problem line names `lane`.
 - Role text: a line that starts `- **<Role>.**` in operating-model.md, outside fenced blocks and multi-line HTML
@@ -147,9 +149,35 @@ def session_roles(record):
     return [part.strip() for part in re.split(r",|\band\b", body) if part.strip()]
 
 
+def role_bullet_start(model, role):
+    """The index of the live line that starts `- **<Role>.**`, any case, or None."""
+    for index, line in enumerate(model.splitlines()):
+        if re.match(r"- \*\*%s\.\*\*" % re.escape(role), line, re.IGNORECASE):
+            return index
+    return None
+
+
 def role_text(model, role):
     """True when a live line of the model starts `- **<Role>.**`, any case."""
-    return any(re.match(r"- \*\*%s\.\*\*" % re.escape(role), line, re.IGNORECASE) for line in model.splitlines())
+    return role_bullet_start(model, role) is not None
+
+
+def one_line(text):
+    """The text with each run of white space made one space, so a sentence wrapped across lines matches as one."""
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def role_bullet(model, role):
+    """The text of that role's bullet, from its start line to the next bullet or heading, as one line. Empty when the
+    model has no such bullet."""
+    lines = model.splitlines()
+    start = role_bullet_start(model, role)
+    if start is None:
+        return ""
+    end = start + 1
+    while end < len(lines) and not re.match(r"- |#", lines[end]):
+        end += 1
+    return one_line(" ".join(lines[start:end]))
 
 
 class Fixture(unittest.TestCase):
@@ -346,8 +374,9 @@ class Record(Fixture):
         out = self.check(files, 2, None, "a missing record is unreadable input")
         self.assertIn(RECORD_NAME, "\n".join(out), "the exit 2 output must name the record: %r" % out)
 
-    def test_a_sentence_that_is_missing_or_hidden_exits_2(self):
-        # Red: no sentence, a sentence only in a fence, and one only in a multi-line comment. None is read, so exit 2.
+    def test_a_sentence_that_is_missing_or_hidden_exits_1(self):
+        # Red: no sentence, a sentence only in a fence, and one only in a multi-line comment. The record is read, so
+        # this is a record typo, a finding: exit 1 and name the record. Exit 2 stays for a read that cannot run.
         cases = {
             "no sentence": record_text(sentence=None),
             "sentence only in a fence": record_text(sentence=None, extra="```text\n%s\n```\n" % SENTENCE),
@@ -357,11 +386,12 @@ class Record(Fixture):
             with self.subTest(case=label):
                 files = clean()
                 files[RECORD] = text
-                out = self.check(files, 2, None, "a sentence that is %s must fail closed" % label)
-                self.assertIn(RECORD_NAME, "\n".join(out), "the exit 2 output must name the record: %r" % out)
+                out = self.check(files, 1, None, "a sentence that is %s is a record typo, so the check must exit 1" % label)
+                self.assertIn(RECORD_NAME, "\n".join(out), "the exit 1 output must name the record: %r" % out)
 
-    def test_a_sentence_that_gives_no_roles_exits_2(self):
-        # Red: a sentence with only a parenthetical, or an empty list, gives no roles. Fails closed, never clean.
+    def test_a_sentence_that_gives_no_roles_exits_1(self):
+        # Red: a sentence with only a parenthetical, or an empty list, gives no roles. The record is read, so this is a
+        # finding: exit 1, never clean.
         cases = {
             "only a parenthetical": SENTENCE_START + "(see below).",
             "an empty list": SENTENCE_START + ".",
@@ -370,8 +400,8 @@ class Record(Fixture):
             with self.subTest(case=label):
                 files = clean()
                 files[RECORD] = record_text(sentence)
-                out = self.check(files, 2, None, "a sentence with %s gives no roles and must fail closed" % label)
-                self.assertIn(RECORD_NAME, "\n".join(out), "the exit 2 output must name the record: %r" % out)
+                out = self.check(files, 1, None, "a sentence with %s gives no roles, a record typo, so the check must exit 1" % label)
+                self.assertIn(RECORD_NAME, "\n".join(out), "the exit 1 output must name the record: %r" % out)
 
     def test_a_parenthetical_adds_no_roles(self):
         # Red: the parenthetical names triage, arbiter and batch runner, but they are not roles. Only consultant
@@ -425,16 +455,16 @@ class Record(Fixture):
             self.check(files, 1, ["role `consultant`: no brief template templates/brief-consultant.md"],
                        "a period inside a mid-list parenthetical must keep consultant as its own role")
 
-    def test_a_stray_period_in_the_role_list_exits_2(self):
+    def test_a_stray_period_in_the_role_list_exits_1(self):
         # Control: prose after the list's closing period, as the record has it, is not read as roles.
-        # Red: "lane. Arbiter and consultant." ends a list that has commas and no final "and". The check must exit 2
-        # and name the record, never drop roles silently.
+        # Red: "lane. Arbiter and consultant." ends a list that has commas and no final "and". The record is read, so
+        # this is a record typo, a finding: the check must exit 1 and name the record, never drop roles silently.
         files = clean()
         files[RECORD] = record_text(SENTENCE + " Solo, one lane and lane session collapse into one role, lane.")
         self.check(files, 0, [], "control: prose after the closing period must not be read as roles")
         files[RECORD] = record_text(SENTENCE_START + "coordinator, triage, batch runner, lane. Arbiter and consultant.")
-        out = self.check(files, 2, None, "a stray period that cuts the role list must fail closed")
-        self.assertIn(RECORD_NAME, "\n".join(out), "the exit 2 output must name the record: %r" % out)
+        out = self.check(files, 1, None, "a stray period that cuts the role list is a record typo, so the check must exit 1")
+        self.assertIn(RECORD_NAME, "\n".join(out), "the exit 1 output must name the record: %r" % out)
 
     def test_a_hard_wrapped_anchor_is_found(self):
         # Control: the anchor on one line passes. Red: a line break between words of the anchor, plain or at a
@@ -602,6 +632,229 @@ class Reachable(unittest.TestCase):
         role_lines = getattr(self.lease(), "_role_lines", None)
         self.assertIsNotNone(role_lines, "lease has no _role_lines, so the name `merge` cannot be checked for role lines")
         self.assertEqual(role_lines("merge"), [], "a name that is no hat got role lines")
+
+
+LEASE_RULE = re.compile(r"a lane (?:may take|takes) `lease/triage` only when no triage runs", re.IGNORECASE)
+LANE_QUESTION = re.compile(r"triage files (?:a lane's question|it) on the page", re.IGNORECASE)
+TRIAGE_BRIEF = TEMPLATES + "/brief-triage.md"
+
+
+LOOK_PHRASES = (r"look: true", r"designs", r"docs/design/page-item-", r"drawn width", r"\bmix\b")
+NO_PICTURE_PHRASES = (r"no-picture card", r"missing\b[^.]*\bfiles")
+SHAPE_PHRASES = (r"keeps only", r"hands the rest", r"one agent per[^.;]*\bread", r"one agent per[^.;]*\bscan",
+                 r"one agent per[^.;]*\bcheck")
+FORM_PHRASES = (r"record-writer", r"Audit:", r"item-search --prior-work")
+LANE_LOOK_PHRASES = (r"\blook\b[^.]*\bdesigns\b|\bdesigns\b[^.]*\blook\b",)
+STRATEGIC_PHRASES = (r"(?i)\bstrategic\b", r"(?i)\bmundane\b")
+JUDGMENT_RE = r"(?i)\bjudgment\b[^.;]*\bTriage\b|\bTriage\b[^.;]*\bjudgment\b"
+ARTIFACTDATA_AGENT_PHRASES = (r"(?i)\bArtifactData\b[^.;]*\bagents?\b|\bagents?\b[^.;]*\bArtifactData\b",)
+MUNDANE_PHRASES = (
+    r"(?i)\bexports?\b",
+    r"(?i)\b(?:PRs?|pull requests?)\b[^.;]*(?<![\w-])states?\b|(?<![\w-])states?\b[^.;]*\b(?:PRs?|pull requests?)\b",
+    r"(?i)\brecord[- ]files?\b",
+    r"(?i)\bhandoffs?\b[^.;]*\b(?:upkeep|keep\w*|updat\w*)\b|\b(?:upkeep|keep\w*|updat\w*)\b[^.;]*\bhandoffs?\b",
+)
+CAN_DO_PHRASES = (
+    r"(?i)\bagents?\b[^.;]*\bcan\b[^.;]*\brun\b",
+    r"(?i)\brun\b[^.;]*\bexports?\b",
+    r"(?i)\bcommit\b[^.;]*\bpush\b",
+    r"(?i)\bread\b[^.;]*\b(?:PRs?|pull requests?)\b",
+)
+BRIEF_PHRASES = (r"(?i)\bstrategic\b", JUDGMENT_RE)
+# Each pair binds a word the live text already holds (count, routing, audit, measured) to its partner in one clause,
+# so the pin stays red until the new claim is written.
+UNFILED_PHRASES = (
+    r"(?i)\bfiled\b[^.;]*\breceipts?\b|\breceipts?\b[^.;]*\bfiled\b",
+    r"(?i)\bcount\w*\b[^.;]*\bfirst line\b|\bfirst line\b[^.;]*\bcount\w*\b",
+    r"(?i)\bsplits the filing across agents\b",
+    # The sentence that splits the filing names no fixed count: no digit, no spelled-out count, no time unit.
+    r"(?i)(?:^|[.;])(?![^.;]*(?:\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|minutes?|hours?|seconds?|days?)\b))"
+    r"[^.;]*\bsplits the filing\b",
+    r"(?i)\bparsed\b",
+)
+ROUTING_PHRASES = (
+    r"(?i)\brouting\b[^.;]*\baudit\b|\baudit\b[^.;]*\brouting\b",
+    r"(?i)\btranscript lines?\b",
+)
+MEASURE_PHRASES = (
+    r"(?i)\bunmeasured\b",
+    r"(?i)\bmeasure\w*\b[^.;]*\b(?:once|claims?)\b|\b(?:once|claims?)\b[^.;]*\bmeasure\w*\b",
+)
+
+
+def repo_live(case, rel):
+    """The live text of a repo file. The case fails first when the file is missing."""
+    path = os.path.join(ROOT, *rel.split("/"))
+    case.assertTrue(os.path.isfile(path), "%s is missing" % rel)
+    return read_live(path)
+
+
+def role_bullet_live(case, role):
+    """The live text of the role's bullet in operating-model.md, as one line.
+    The case fails first when there is no bullet."""
+    bullet = role_bullet(repo_live(case, MODEL), role)
+    case.assertTrue(bullet, "%s has no %s bullet (a `- **%s.**` line)" % (MODEL, role.capitalize(), role.capitalize()))
+    return bullet
+
+
+def assert_each(case, text, phrases, where):
+    """Each regex in `phrases` matches `text`. One subtest per phrase, so a miss names the phrase and its place."""
+    for phrase in phrases:
+        with case.subTest(phrase=phrase):
+            case.assertRegex(text, phrase, "%s lacks %r" % (where, phrase))
+
+
+class TriageHat(unittest.TestCase):
+    """The Triage bullet in operating-model.md and brief-triage.md, read from the real repo; no fixture. The bullet holds the
+    lease rule, the receive side of a lane question and the duties the brief held. The brief holds the lease rule, its
+    Done-check and Report cap, and no Task section or role text. Each pin reads one file's live text, so a fenced or
+    commented-out line does not count."""
+
+    def read(self, rel):
+        return repo_live(self, rel)
+
+    def bullet(self):
+        return role_bullet_live(self, "triage")
+
+    def test_triage_bullet_says_a_lane_takes_the_lease_only_when_no_triage_runs(self):
+        self.assertRegex(self.bullet(), LEASE_RULE, "the Triage bullet lacks the lease rule: a lane takes `lease/triage` only "
+                                                    "when no Triage runs")
+
+    def test_triage_bullet_says_triage_files_a_lane_question_on_the_page(self):
+        self.assertRegex(self.bullet(), LANE_QUESTION, "the Triage bullet lacks the receive side: Triage files a lane's "
+                                                       "question on the page")
+
+    def test_triage_bullet_says_the_repo_is_never_marked_rolled_out(self):
+        self.assertRegex(self.bullet(), r"rolled out", "the Triage bullet does not say never to mark the repo rolled out")
+
+    def test_triage_bullet_says_the_record_branch_is_never_merged_into_main(self):
+        self.assertRegex(self.bullet(), r"record branch[^.]*never merge\w* into main",
+                         "the Triage bullet does not say the record branch is never merged into main")
+
+    def test_triage_bullet_says_triage_finds_parallel_work_for_the_coordinator(self):
+        self.assertRegex(self.bullet(), r"parallel work for the coordinator",
+                         "the Triage bullet does not say Triage finds parallel work for the coordinator")
+
+    def test_triage_bullet_says_triage_writes_a_role_handoff_note(self):
+        self.assertRegex(self.bullet(), r"role handoff note", "the Triage bullet does not name the role handoff note")
+
+    def test_triage_brief_carries_the_lease_sentence(self):
+        self.assertRegex(one_line(self.read(TRIAGE_BRIEF)), LEASE_RULE,
+                         "%s lacks the lease rule: a lane takes `lease/triage` only when no Triage runs" % TRIAGE_BRIEF)
+
+    def test_triage_brief_has_no_task_section(self):
+        self.assertIsNone(re.search(r"^## Task[ \t]*$", self.read(TRIAGE_BRIEF), re.MULTILINE),
+                          "%s still has a `## Task` section; the role text belongs in the bullet" % TRIAGE_BRIEF)
+
+    def test_triage_brief_has_no_only_triage_writes_sentence(self):
+        self.assertNotIn("only triage writes", one_line(self.read(TRIAGE_BRIEF)).lower(),
+                         "%s still says `Only triage writes`" % TRIAGE_BRIEF)
+
+    def test_triage_brief_keeps_its_done_check_and_report_cap(self):
+        brief = self.read(TRIAGE_BRIEF)
+        for heading in ("Done-check", "Report cap"):
+            with self.subTest(heading=heading):
+                self.assertIsNotNone(re.search(r"^## %s[ \t]*$" % heading, brief, re.MULTILINE),
+                                     "%s has no `## %s` section" % (TRIAGE_BRIEF, heading))
+
+    def test_triage_bullet_holds_a_look_question_until_each_option_has_a_design_entry(self):
+        # Pins the look rule: a question about how something looks waits on a designs entry for each option.
+        assert_each(self, self.bullet(), LOOK_PHRASES, "the Triage bullet")
+
+    def test_triage_bullet_asks_for_missing_design_files_not_a_no_picture_card(self):
+        # Pins the ask: Triage asks the asking session for the missing files rather than writing a card with no picture.
+        assert_each(self, self.bullet(), NO_PICTURE_PHRASES, "the Triage bullet")
+
+    def test_triage_bullet_keeps_only_its_work_and_hands_the_rest_to_agents(self):
+        # Pins the delegation shape the Batch runner bullet has: one agent per read, scan and check.
+        assert_each(self, self.bullet(), SHAPE_PHRASES, "the Triage bullet")
+
+    def test_triage_bullet_names_its_brief_forms_and_the_prior_work_pre_step(self):
+        # Pins each delegation's brief form (record-writer, Explore audit) and its item-search --prior-work step.
+        assert_each(self, self.bullet(), FORM_PHRASES, "the Triage bullet")
+
+    def test_triage_brief_keeps_only_its_work_and_hands_the_rest_to_agents(self):
+        # Pins the same delegation shape in the brief, so the brief and the bullet agree.
+        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), SHAPE_PHRASES, TRIAGE_BRIEF)
+
+    def test_triage_bullet_splits_strategic_work_from_mundane_process_work(self):
+        # Pins the split: Triage keeps the strategic work, and the mundane process work goes to agents.
+        assert_each(self, self.bullet(), STRATEGIC_PHRASES, "the Triage bullet")
+
+    def test_triage_bullet_keeps_the_judgment_with_triage(self):
+        # Pins that Triage keeps the judgment: what the owner meant, rulings, routing, lane messages, the question text.
+        assert_each(self, self.bullet(), (JUDGMENT_RE,), "the Triage bullet")
+
+    def test_triage_bullet_sends_artifactdata_page_reads_to_agents(self):
+        # Pins that page reads through ArtifactData go to agents. Page writes stay with Triage until tested.
+        assert_each(self, self.bullet(), ARTIFACTDATA_AGENT_PHRASES, "the Triage bullet")
+
+    def test_triage_bullet_names_each_mundane_task_an_agent_takes(self):
+        # Pins the four mundane tasks by name: the export, the PR states, the record file edits, the handoff upkeep.
+        assert_each(self, self.bullet(), MUNDANE_PHRASES, "the Triage bullet")
+
+    def test_triage_bullet_says_what_a_triage_agent_can_do(self):
+        # Pins what a triage agent can do: run the export, commit and push, and read PRs.
+        assert_each(self, self.bullet(), CAN_DO_PHRASES, "the Triage bullet")
+
+    def test_triage_brief_carries_the_strategic_split_and_the_judgment(self):
+        # Pins the same split in the brief, so the brief and the bullet agree.
+        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), BRIEF_PHRASES, TRIAGE_BRIEF)
+
+    def test_triage_bullet_counts_unfiled_answers_at_each_wake(self):
+        # Pins the unfiled count in the first line, and the filing split across agents. The sentence that splits
+        # the filing holds no fixed count or time limit, since either would change a run.
+        assert_each(self, self.bullet(), UNFILED_PHRASES, "the Triage bullet")
+
+    def test_triage_brief_counts_unfiled_answers_at_each_wake(self):
+        # Pins the same count in the brief, so the brief and the bullet agree.
+        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), UNFILED_PHRASES, TRIAGE_BRIEF)
+
+    def test_triage_bullet_audits_routing_after_each_filing_batch(self):
+        # Pins the routing audit: after each filing batch one agent lists each saved answer, its owner and its transcript line.
+        assert_each(self, self.bullet(), ROUTING_PHRASES, "the Triage bullet")
+
+    def test_triage_brief_audits_routing_after_each_filing_batch(self):
+        # Pins the same routing audit in the brief, so the brief and the bullet agree.
+        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), ROUTING_PHRASES, TRIAGE_BRIEF)
+
+    def test_triage_bullet_measures_a_tool_or_agent_claim_once_or_marks_it_unmeasured(self):
+        # Pins the untested-claim rule: a claim about what a tool or agent can do is measured once, or marked unmeasured.
+        assert_each(self, self.bullet(), MEASURE_PHRASES, "the Triage bullet")
+
+    def test_triage_brief_measures_a_tool_or_agent_claim_once_or_marks_it_unmeasured(self):
+        # Pins the same rule in the brief, so the brief and the bullet agree.
+        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), MEASURE_PHRASES, TRIAGE_BRIEF)
+
+
+class CoordinatorHat(unittest.TestCase):
+    """The Coordinator bullet in operating-model.md and brief-coordinator.md, read from the real repo; no fixture.
+    The bullet and the brief carry the same delegation shape and brief forms as the Triage bullet and brief."""
+
+    def test_coordinator_bullet_keeps_only_its_work_and_hands_the_rest_to_agents(self):
+        assert_each(self, role_bullet_live(self, "coordinator"), SHAPE_PHRASES, "the Coordinator bullet")
+
+    def test_coordinator_bullet_names_its_brief_forms_and_the_prior_work_pre_step(self):
+        assert_each(self, role_bullet_live(self, "coordinator"), FORM_PHRASES, "the Coordinator bullet")
+
+    def test_coordinator_brief_keeps_only_its_work_and_hands_the_rest_to_agents(self):
+        path = TEMPLATES + "/" + brief_name("coordinator")
+        assert_each(self, one_line(repo_live(self, path)), SHAPE_PHRASES, path)
+
+
+class LaneBrief(unittest.TestCase):
+    def test_lane_brief_sends_the_designs_entries_with_a_look_question(self):
+        # Pins that a lane asking a look question sends its designs entries with it, so Triage can check them.
+        path = brief_path("lane")
+        assert_each(self, one_line(repo_live(self, path)), LANE_LOOK_PHRASES, path)
+
+
+class BatchRunnerShape(unittest.TestCase):
+    """Green control: the Batch runner bullet already has the delegation shape the Triage and Coordinator pins name."""
+
+    def test_batch_runner_bullet_keeps_only_its_work_and_hands_the_rest_to_agents(self):
+        assert_each(self, role_bullet_live(self, "batch runner"), (r"keeps only", r"hands the rest"),
+                    "the Batch runner bullet")
 
 
 def tearDownModule():

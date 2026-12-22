@@ -33,19 +33,22 @@ Change it only in a PR, never as this update.
 Use the compaction summary above. Read the digest file the reorient message named, when
 it named one. Together they cover the work since the handoff's last write.
 
-After a compaction, also send one Explore agent on Sonnet to audit the handoff. Print its
+After a compaction, also send one Explore agent to audit the handoff, on the first model of the `Explore that audits or judges meaning` row
+of decision `agent-model-cap`, with the `Audit:` marker. Print its
 brief with the command that the guard's refusal and the Stop block print, which ends in
 `--audit-brief --handoff <your handoff path>`. After you read the handoff, the guard refuses a
 Bash call until the audit runs, so a refusal gives you the command. Send that brief as it is.
 Its first line is `Audit:`, and it names this session's transcript path: a spawn whose brief
-lacks the path clears nothing. It reads the session transcript from the previous
+lacks the path clears nothing. It reads every message the owner typed since the session began,
+from the extract the brief names, and the feedback log. It reads the session transcript from the previous
 "This session is being continued" marker to the end (with no earlier marker, from the start),
-and compares it with the handoff. A marker is a `compact_boundary` system record and the
+and compares all of it with the handoff. The brief also points at the handoff lines dropped by earlier rewrites, and the audit lists each one that is still missing. A marker is a `compact_boundary` system record and the
 summary that follows it. A line that only quotes the text, such as this prompt in a tool
 result, is no marker. The transcript is
 `<config dir>/projects/<project>/<session_id>.jsonl`; the session id is in the handoff's
-path. It reports three lists in 40 lines or fewer, one item per line, each with one backticked
-token: MISSING (rulings, facts and work in the transcript that the handoff lacks), STALE
+path. It reports three lists with no line limit (owner, 11:20 CST Dec 13, 2026: "no fixed count or time limit may
+change a run"), one item per line, each with one backticked
+token: MISSING (rulings, facts, work and owner asks that the handoff lacks), STALE
 (handoff lines the transcript replaced) and DONE (handoff lines whose work landed on main,
 or whose question or feedback id is answered, closed or withdrawn). After the spawn, end your turn: the
 guard holds every other call (a Read, the printed helper command, a disk cleanup and a second `Audit:` spawn still
@@ -54,11 +57,16 @@ that report. The rewrite owes no re-read: you wrote the text yourself (owner, 16
 per compaction, never per Stop checkpoint.
 
 After that rewrite, the next Stop checks it. Keep each `#N`, `fb-`, `step:` and `lane:` id the old
-handoff held, each token the audit lists MISSING, and each job or agent that still runs. A token may
-go for three reasons only: the audit lists it DONE or STALE; GitHub shows its pull request merged or
+handoff held, each token the audit lists MISSING, and each job or agent that still runs. A MISSING
+token is met only inside a double-quoted span that the old handoff did not already hold when it holds
+a space, such as a run of the owner's words, or when the old handoff held it and it is not an id (`#N`,
+`fb-`, `step:`, `lane:`, `plan:`, a running job or an agent id). A MISSING id that the old handoff
+already held is met only when the new one holds it more times than the old one did. A token may go for three reasons only: the audit lists it DONE or STALE; GitHub shows its pull request merged or
 closed (the guard reads that when you write the handoff); or the owner-feedback inbox marks its `fb-`
 id closed. A token that none of these frees stays, even when the size limit is tight: summarize text
-around it. Name each step as `step:<slug>` and each lane as `lane:<slug>`, each with a description of
+around it. A pull request this session opened is the exception to the audit's list: only GitHub showing it merged or closed
+frees it, and the Stop asks GitHub about each one the handoff does not name. Name one of another
+repository as `owner/repo#N` or by its URL. Name each step as `step:<slug>` and each lane as `lane:<slug>`, each with a description of
 4 or more words or a pointer (a file path, `#N` or `page:N`): the guard refuses a line that holds only
 the id. Each line needs words or a pointer of its own, or a lead-in line directly above it that ends with
 a colon and says what the line lists. For a long list, put the ids on one line with one shared description.
@@ -87,13 +95,19 @@ The handoff holds these sections, in this order:
 - Working premises: the facts the next steps lean on, at most about 15, under the heading
   `## Working premises`. One line each, in this form:
   `- P1 [ruling|measured|read|notes|assumed] <statement>. Source: <where>. Checked <date or never>.`
+  A rule stated as the owner's, here or in a brief that starts a new session on this work, carries his
+  words in double quotes and the date and time he said them. Without both, do not state it as his.
   The kinds and what each means: docs/decisions/premise-format.md. A fact with no source is
   `assumed`. A premise about starting a lane names the helper `bin/lane-start` and holds no recipe: no
   field list and no tag list, which the helper prints.
 - Where things stand: the branch, the head commit, and the GitHub query for its open PRs and their CI state.
 - Work in flight: agents, workflow runs, lanes, steps and servers. Give each server its pid
   and its port. Name each step as `step:<slug>` and each lane as `lane:<slug>`, with a description
-  of 4 or more words or a pointer (a file path, `#N` or `page:N`) on the same line.
+  of 4 or more words or a pointer (a file path, `#N` or `page:N`) on the same line. Name each plan
+  you work from that sits on the record branch as `plan:<slug>`, with a description of 4 or more words,
+  every time you write the handoff (decision `precompact-handoff`, item 20). The slug is the file name
+  under `plans/` on that branch, without `.md` and without a slash. A plan only under `~/.claude/plans`
+  gets no pointer.
 - Next steps.
 - Files and commands: the files and commands that matter.
 
@@ -119,6 +133,13 @@ another file already holds; anything a tracked record on main already holds. A r
 write is fixed by summarizing more, never by dropping a ruling or an open id. A write that
 leaves the file smaller than it is now passes, even while it is still over the limit, so
 trim in steps.
+
+Quotes: keep the words token of each MISSING owner ask inside double quotes on its line, so the next
+compaction stores it as a quote. Keep each quote of the owner word for word, inside double quotes. It may go only when a list item
+under DONE says in words that its work landed, names no other PR number, and has as its first token one that
+the old handoff held once, inside that quote. A prose line or a STALE line frees no quote.
+
+Removed lines: a model reads each line your write removes. The guard refuses the write (`handoff-lost-ask`) when a line held an owner ask or ruling that the new text keeps in no wording. Keep what it says, write it as done with its proof, or point to the home that holds it.
 
 Summary lines: a ruling is one line with its home. A PR is `#N`, its head, and its next
 act. A server is its pid and port.

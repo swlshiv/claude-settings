@@ -1,1 +1,1 @@
-- reply-judge-ok-string-lost: on a newer-only Stop, hooks/reply_judge.py (`OK_SHAPE_NEW_ONLY`, ~:93) fails an answer with `"ok": "true"` (a string) at the shape check. The Stop fails open and its log line is lost (found in PR 3967 round 3). Seen: 2026-11-28 x1
+- reply-judge-ok-string-lost: on a newer-only Stop, hooks/reply_judge.py (`OK_SHAPE_NEW_ONLY`) fails an answer with `"ok": "true"` (a string) at the shape check. The Stop fails open, so the answer's log line and its note, with any newer-rule finding in it, are lost (found in PR 3967 round 3). Seen: 2026-11-28 x1

@@ -25,11 +25,14 @@ Cases:
   run; a clear disk waits once for the CPU as ready-checks and runs every check (the control).
 - StepsFollowCiJob.test_the_steps_run_follow_the_suites_ci_job_holds_not_the_names (red on the old code): merge passes --hold-suites on
   the first run and starts the steps in the order ci-job's suites give, in either direction, so no name decides a step's phase.
+- ReadyLinePattern (red on the old code, three cases): the pass line and the skipped pass line, built with the real merge.readyChecks,
+  give their sha through merge.ready_line_pattern; a check name added after the bracket names is held too.
 Temp files: each case's folder sits under this run's folder (lint/_test_temp.py); CLAUDE_CONFIG_DIR points into it, so no case
 reads or writes the real ~/.claude.
 """
 import contextlib
 import io
+import json
 import os
 from collections import Counter
 import shutil
@@ -153,8 +156,8 @@ class ReadyPassCase(unittest.TestCase):
         result, refusal = None, None
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(merge, "ci_job_run", fake_ci_job_run(calls, started, suites, fails, held_state)))
-            stack.enter_context(mock.patch.object(merge, "clash_verdict", clash_stub))
-            stack.enter_context(mock.patch.object(merge, "debt_verdict", debt_stub))
+            stack.enter_context(mock.patch.object(merge._rp, "clash_verdict", clash_stub))
+            stack.enter_context(mock.patch.object(merge._rp, "debt_verdict", debt_stub))
             stack.enter_context(mock.patch.object(merge, "say", say_spy))
             try:
                 result = action(self.wt, checks, pre)
@@ -168,11 +171,12 @@ class ReadyPassCase(unittest.TestCase):
         return self.run_with(lambda wt, names, pre_: merge.run_ready_checks(wt, 7, "main", names, pre=pre_), pre, clash, checks, suites, fails,
                              held_state)
 
-    def fast_checks_action(self, wt, names, _pre):
-        """merge --fast-checks on the repo: the dry merge is the repo itself, and its drop is a no-op. Its refusal text goes to stderr, kept out of the run."""
-        with mock.patch.object(merge, "open_merge_worktree", return_value=(None, wt)), mock.patch.object(merge, "drop_worktree"), \
+    def fast_checks_action(self, wt, names, _pre, host=None):
+        """merge --fast-checks on the repo: the dry merge is the repo itself, and its drop is a no-op. Its refusal text goes to stderr, kept out of the run.
+        `host` is the merge tool's host (none by default): a case that names one reads what fast_checks asks of it."""
+        with mock.patch.object(merge._rp, "open_merge_worktree", return_value=(None, wt)), mock.patch.object(merge, "drop_worktree"), \
                 contextlib.redirect_stderr(io.StringIO()):
-            return merge.fast_checks(wt, {"merge": {"readyChecks": names}}, 7, None, {"base": "main", "head": "h1", "body": ""})
+            return merge.fast_checks(wt, {"merge": {"readyChecks": names}}, 7, host, {"base": "main", "head": "h1", "body": ""})
 
 
 class ClashReadFirst(ReadyPassCase):
@@ -238,6 +242,23 @@ class ClashReadFirst(ReadyPassCase):
         self.assertEqual(len(run.debt_calls), 1, "--fast-checks did not run debt retire once: %d call(s)" % len(run.debt_calls))
         self.assertEqual([c for c in run.calls if "--cheap-first" in c], [], "--fast-checks passed --cheap-first to ci-job: %r" % run.calls)
         self.assertEqual([l for l in run.printed if l.startswith("not run ")], [], "--fast-checks printed a not-run line: %r" % run.printed)
+
+    def test_fast_checks_on_a_busy_mac_waits_as_ready_checks_and_runs_every_row_without_the_draft_run(self):  # the fast-checks path with load word "ci" waits once as ready-checks, runs every row here, and reads no row from the host's draft run
+        host_reads = []
+
+        def read(sha, groups):  # a draft run that covers a row: a read of it would skip that row
+            host_reads.append(sha)
+            return {"check invariants": ("pass", "https://x/2")}
+        host = mock.Mock(draft_ready_rows=read)
+        events = []
+        busy = merge.ReadyLoad("ci", 9.0, 4.0, "normal")
+        with cpu_wait.patched(cpu_wait.Recorder(events)), mock.patch.object(merge._rp, "ready_load_word", return_value=busy), \
+                mock.patch.object(merge, "refuse_full_disk", lambda *_a, **_k: None):
+            run = self.run_with(lambda wt, names, pre: self.fast_checks_action(wt, names, pre, host=host), checks=CHECKS)
+        self.assertIn("check invariants", CHECKS, "premise: the row the draft run covers is not one of the checks")
+        self.assertEqual(events, [("wait", "ready-checks")], "--fast-checks on a busy Mac did not wait once for the CPU as ready-checks: %r" % events)
+        self.assertEqual(sorted(run.started), sorted(["check invariants", "records page"]), "--fast-checks on a busy Mac did not run every row: %r" % run.started)
+        self.assertEqual(host_reads, [], "--fast-checks read the draft run on a busy Mac, not every row here: %r" % host_reads)
 
 
 class CrossJobHold(ReadyPassCase):
@@ -316,6 +337,40 @@ class DiskFloorFirst(ReadyPassCase):
         self.assertIsNone(run.refusal, "a clear disk refused the ready checks: %s" % run.refusal)
         self.assertEqual(events, [("wait", "ready-checks")], "a clear disk did not wait once for the CPU as ready-checks: %r" % events)
         self.assertTrue(run.calls, "a clear disk ran no ci-job check")
+
+
+class ReadyLinePattern(unittest.TestCase):
+    """merge.ready_line_pattern reads the pass line that the merge guard reads (hooks/guard_merge.py _ready_stood_shas). Its checks field
+    holds any text on the line, brackets included: a real check name such as "Workflow supply-chain audit (zizmor)" holds one, and a pass
+    line with such a name is read like any other. The lines are built from READY_PASS_FMT and READY_PASS_SKIPPED_FMT with this repo's
+    merge.readyChecks, read from .github/stamp.json (never copied here)."""
+    SHA = "b7ef443524"
+
+    def real_checks(self):
+        with open(os.path.join(ROOT, ".github", "stamp.json"), encoding="utf-8") as handle:
+            names = json.load(handle)["merge"]["readyChecks"]
+        self.assertTrue(names, "premise: .github/stamp.json lists no merge.readyChecks, so the pass line below proves nothing")
+        self.assertTrue(any(")" in name for name in names), "premise: no real check name holds a bracket, so the case below proves nothing")
+        return names
+
+    def shas(self, line, fmt):
+        return [m.group("sha") for m in merge.ready_line_pattern(fmt).finditer(line)]
+
+    def test_the_pass_line_with_the_real_checks_gives_its_sha(self):
+        line = merge.READY_PASS_FMT.format(checks=", ".join(self.real_checks()), sha=self.SHA)
+        self.assertEqual(self.shas(line, merge.READY_PASS_FMT), [self.SHA],
+                         "the pass line with the real checks gives no sha, so the guard reads no ready run from it")
+
+    def test_the_skipped_pass_line_with_the_real_checks_gives_its_sha(self):
+        line = merge.READY_PASS_SKIPPED_FMT.format(checks=", ".join(self.real_checks()), sha=self.SHA, skipped=1)
+        self.assertEqual(self.shas(line, merge.READY_PASS_SKIPPED_FMT), [self.SHA],
+                         "the skipped pass line with the real checks gives no sha, so the guard reads no ready run from it")
+
+    def test_a_later_check_name_with_any_character_is_held(self):
+        names = self.real_checks() + ["Later: check [x] (y) 'z' \"q\" \\ | *"]
+        line = merge.READY_PASS_FMT.format(checks=", ".join(names), sha=self.SHA)
+        self.assertEqual(self.shas(line, merge.READY_PASS_FMT), [self.SHA],
+                         "a check name added after the bracket names gives the pass line no sha")
 
 
 def setUpModule():

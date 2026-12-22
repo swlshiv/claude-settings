@@ -1,0 +1,1 @@
+- owner-wait-ask-elsewhere-miss: False alarm, decision guard-remedy-not-to-owner (Owner check). `_owner_was_asked` (lint/report_guard.py, about lines 1655-1665) reads only Input Needed and the item's own line. An ask on the waiting page, or on a page item named in Done, is missed. About 6% of owner refusals read were this. Seen: 2026-12-12 x1

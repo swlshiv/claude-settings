@@ -24,6 +24,10 @@ sys.path.insert(1, str(HERE.parent / "lint"))
 import merge  # noqa: E402  merge/merge.py, the command under test
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 
+# The App folder is one that does not exist, under merge/: nothing is made at import, and merge.main reads no App key in this suite.
+os.environ["CLAUDE_MERGE_APP_DIR"] = os.path.join(str(HERE), "claude-merge-app-none")
+os.environ["CLAUDE_GH_APPS_DIR"] = os.path.join(str(HERE), "claude-gh-apps-none")  # the gh shim's App folder: missing, as above
+os.environ["CLAUDE_GH_APP_API"] = "http://127.0.0.1:9"  # the gh shim's mint seam: a closed port, as above
 RUN_FOLDER = None  # made in setUpModule, not at import, so a helper that imports this file leaks no folder
 
 

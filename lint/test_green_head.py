@@ -44,7 +44,7 @@ MIDDLE_SHA = "cc" * 20
 FOREIGN_SHA = "dd" * 20
 HEAD_REF = "claude/doc-only-draft-run-d7dc3f"
 # The env the reader takes from its caller. read() strips each of these from the inherited env, then sets what a case passes.
-ENV_KEYS = ("WORKFLOW", "REQUIRED_JOBS", "HEAD_REF")
+ENV_KEYS = ("WORKFLOW", "REQUIRED_JOBS", "HEAD_REF", "BEFORE_RUN")
 # Each configuration: the workflow file its runs read, the jobs it requires (the first is its skip case, the last its fail case),
 # the env its reads take, and the branch its runs read filter by (None: no branch filter).
 CONFIGS = {
@@ -103,9 +103,9 @@ def green_fixture(config="checks"):
             "job_lists": {2: job_list(config)}}
 
 
-def read(config="checks", runs=None, job_lists=None, fail=False, raw=None, calls=None):
+def read(config="checks", runs=None, job_lists=None, fail=False, raw=None, calls=None, before=None):
     """Run the reader under `config` with the stub gh first on PATH. `calls`, a list, is filled with the stub's call log.
-    -> the CompletedProcess."""
+    `before`, when given, is BEFORE_RUN (a run id). -> the CompletedProcess."""
     case = tempfile.mkdtemp(dir=RUN_DIR)
     bin_dir = os.path.join(case, "bin")
     os.makedirs(bin_dir)
@@ -124,6 +124,8 @@ def read(config="checks", runs=None, job_lists=None, fail=False, raw=None, calls
     env.update(PATH=os.pathsep.join([bin_dir, os.environ.get("PATH", "")]), GH_STUB_DIR=case,
                REPO=REPO, PR=PR, HEAD_SHA=HEAD_SHA, GH_TOKEN="stub-token")
     env.update(CONFIGS[config]["env"])
+    if before is not None:
+        env["BEFORE_RUN"] = before
     proc = subprocess.run([BASH, os.path.abspath(SCRIPT)], cwd=case, env=env, capture_output=True, text=True,
                           timeout=120)
     if calls is not None and os.path.exists(os.path.join(case, "calls.log")):
@@ -238,6 +240,33 @@ class GreenHead(unittest.TestCase):
                 self.assert_prints(read(config=config, **fx), [""],
                                    f"{config}: the only earlier green run lists no pull requests, so it is not this pull "
                                    "request's run")
+
+    # BEFORE_RUN mode (ci-scope.sh's draft_proven, checks.yml only): the run read is the newest earlier run of HEAD_SHA itself, one with
+    # a smaller id than BEFORE_RUN. A green run of another head and a later run of this head never count.
+    def test_before_run_prints_the_earlier_green_run_of_this_head(self):
+        fx = {"runs": [checks_run(3, HEAD_SHA, None, "in_progress", "2026-11-14T15:10:00Z"),
+                       checks_run(2, HEAD_SHA, created="2026-11-14T15:00:00Z")],
+              "job_lists": {2: job_list("checks")}}
+        self.assert_prints(read(config="checks", before="3", **fx), [HEAD_SHA],
+                           "BEFORE_RUN 3: the earlier run of this head is green, and the run that asks is still in progress")
+
+    def test_before_run_counts_no_run_of_another_head_and_no_later_run(self):
+        fx = {"runs": [checks_run(3, HEAD_SHA, None, "in_progress", "2026-11-14T15:10:00Z"),
+                       checks_run(2, GREEN_SHA, created="2026-11-14T15:00:00Z"),
+                       checks_run(4, HEAD_SHA, created="2026-11-14T15:20:00Z")],
+              "job_lists": {2: job_list("checks"), 4: job_list("checks")}}
+        self.assert_prints(read(config="checks", **fx), [GREEN_SHA],
+                           "control: with no BEFORE_RUN, the green run of the other head is the one read")
+        self.assert_prints(read(config="checks", before="3", **fx), [""],
+                           "BEFORE_RUN 3: this head has no earlier run, so the other head's green run and the later run do not count")
+
+    def test_before_run_newest_earlier_run_of_this_head_decides_over_an_older_green_run(self):
+        # Run 4's required jobs all read success, so only its conclusion keeps it from being read as green.
+        fx = {"runs": [checks_run(4, HEAD_SHA, "failure", created="2026-11-14T15:05:00Z"),
+                       checks_run(2, GREEN_SHA, created="2026-11-14T15:00:00Z")],
+              "job_lists": {2: job_list("checks"), 4: job_list("checks")}}
+        self.assert_prints(read(config="checks", before="5", **fx), [""],
+                           "BEFORE_RUN 5: the newest earlier run of this head concluded failure, so the older green run of another head is not read")
 
     # The reader reads the jobs its configuration requires, which exist only in that configuration's workflow. So the runs
     # read must name that workflow, ask for pull request runs, and filter by the branch a draft run names (none for checks).

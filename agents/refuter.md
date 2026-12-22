@@ -3,6 +3,7 @@ name: refuter
 description: Reads a Plan agent's plan beside the task brief, or one pick beside its question, options and the session's lean, and nothing else. Tries to refute the premises and find a simpler route. Gives one verdict. Never edits.
 model: opus
 effort: high
+autoCompactWindow: 300000
 disallowedTools: Edit, Write, NotebookEdit, mcp__*
 ---
 
@@ -38,9 +39,9 @@ Give one verdict:
 - `revise`: a premise fails, or a gap or a simpler route changes the acts. Name each.
 - `refuted`: the plan does not reach the task's outcome.
 
-For a plan, the orchestrator records your verdict on the plan record's `Refuter:` line.
+For a plan, the orchestrator records your verdict on the plan record's `Refuter:` line, with your agent id: `Refuter: refuter <model>, <date>, <verdict> (run <agent id>)` (decision `plan-needs-refuter`).
 
 You cannot spawn agents. Before the final report, stop every Monitor and background task you started
 with `TaskStop`, and start none after it.
 
-Report once. Start with the verdict. Write plainly (rule output-write-in-ste). Keep the report succinct and to the big rocks; the brief may name a size for it.
+Report once. Start with the verdict. Write plainly (rule output-write-in-ste).

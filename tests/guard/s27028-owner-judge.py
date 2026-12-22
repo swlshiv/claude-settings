@@ -75,7 +75,7 @@ def oj_write(data, op="set", collection="items"):
 
 def oj_batch(name, expected, writes, **extra):
     add("owner judge: a batch " + name, expected, OJ_RULE if expected == "deny" else None,
-        tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch", writes=writes, **extra)
+        tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch", writes=writes, **extra)
 
 
 oj("item 34's shape (a CI job choice with options, a pick, a why and no form lines) is denied", "deny",

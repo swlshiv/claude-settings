@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Prints the head sha of a pull request's newest earlier fully green run of one workflow, for ci-scope.sh (env GREEN_HEAD) and for the
+# Prints the head sha of a pull request's newest earlier fully green run of one workflow, for ci-scope.sh (env GREEN_HEAD and, with BEFORE_RUN, draft_proven) and for the
 # draft run's selector (lane-touched-tests.yml, which passes the draft workflow's env below). Prints one line. The line is the sha only when
 # the newest earlier run (event pull_request, a head sha other than HEAD_SHA) is completed, concluded success, and each job of
 # REQUIRED_JOBS concluded success too. In every other case the line is empty: no earlier run, a red, running or cancelled newest run
-# (an older green run never counts when a newer run is not green), a skipped required job (a draft run of `checks`), a gh error or
+# (an older green run never counts when a newer run is not green), a skipped required job (a draft run of `checks` on a base with no merge queue), a gh error or
 # malformed JSON. Unknown is never green. Always exits 0.
 # Inputs (env): REPO (owner/name), PR (number), HEAD_SHA, GH_TOKEN (read by gh). Optional: WORKFLOW (default checks.yml), REQUIRED_JOBS
 # (space-separated job names, default "scope all-jobs-passed"), HEAD_REF (the pull request's branch: the runs read then asks only for
 # that branch, so the workflow's newest 100 runs of other branches cannot hide this pull request's run).
+# BEFORE_RUN (a run id), when set: the run read is instead the newest run of HEAD_SHA itself with a smaller id (ci-scope.sh's draft_proven). A value that is not a number
+# prints an empty line.
 # Cost: one runs read and one jobs read per run. Fork pull requests list no pull_requests on their runs, so they print an empty line.
 set -u
 none() { printf '\n'; exit 0; }
@@ -18,6 +20,10 @@ workflow=${WORKFLOW:-checks.yml}
 required=${REQUIRED_JOBS:-scope all-jobs-passed}
 # The workflow is a file name in a URL path: nothing else is read.
 case "$workflow" in ''|*[!A-Za-z0-9._-]*) none ;; esac
+before=${BEFORE_RUN-}
+if [ -n "${BEFORE_RUN+set}" ]; then
+  case "$before" in ''|*[!0-9]*) none ;; esac
+fi
 query="event=pull_request&per_page=100"
 if [ -n "${HEAD_REF:-}" ]; then
   branch=$(jq -rn --arg b "$HEAD_REF" '$b | @uri' 2>/dev/null) || none
@@ -27,9 +33,9 @@ fi
 
 runs=$(gh api "repos/$REPO/actions/workflows/$workflow/runs?$query" 2>/dev/null) || none
 # The newest earlier run of this pull request, whatever its state: only its own conclusion can make it green.
-pick=$(printf '%s' "$runs" | jq -r --arg pr "$PR" --arg head "$HEAD_SHA" '
+pick=$(printf '%s' "$runs" | jq -r --arg pr "$PR" --arg head "$HEAD_SHA" --arg before "$before" '
   [.workflow_runs[]
-   | select(.event == "pull_request" and .head_sha != $head and any(.pull_requests[]?; (.number | tostring) == $pr))]
+   | select(.event == "pull_request" and (if $before == "" then .head_sha != $head else .head_sha == $head and .id < ($before | tonumber) end) and any(.pull_requests[]?; (.number | tostring) == $pr))]
   | sort_by(.created_at) | reverse | .[0] // empty
   | select(.status == "completed" and .conclusion == "success")
   | "\(.id) \(.head_sha)"' 2>/dev/null) || none

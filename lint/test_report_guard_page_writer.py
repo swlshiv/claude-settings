@@ -7,20 +7,25 @@ sessions send to the page writer is refused as "the page writer is not known to 
 delivered in the same turn.
 
 The same-turn cases run on a fixture repo whose extras file names FIXTURE_WRITER, so they hold whatever this repo's own
-extras file names. The one case that reads this repo's real .claude/layout-extras.json reads only its key. The desktop
+extras file names. The one case that reads this repo's real .claude/layout-extras.json checks that the key is retired
+and that the live lease names the writer (LeaseWriterTests). The desktop
 cases (DesktopSendTests, PeerSenderTests) build fixture repos through the same make_repo, and their extras file names
 DESKTOP_WRITER. The run folder, the send and transcript helpers come from lint/test_report_guard.py, the one home.
-The unknown-writer refusal names the repo's page-writer key and its extras file (UnknownWriterRemedyTests). Run with:
+The unknown-writer refusal names the repo's page-writer key and its extras file (UnknownWriterRemedyTests). On the key
+path the live lease/triage row, read from its git ref, names the page writer before the key does (LeaseWriterTests). Run with:
 
     python3 lint/test_report_guard_page_writer.py -v
 """
+import calendar
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,6 +34,9 @@ import test_report_guard as trg  # noqa: E402  the run folder, the send and tran
 import test_report_guard_stalled as trs  # noqa: E402  the triage session's own record and remote id (one home)
 import test_report_guard_cannot as trc  # noqa: E402  the act words a remedy must not name (one home)
 import _transcript as transcript  # noqa: E402  the send and peer readers the guard uses (lint/_transcript.py)
+import own_session  # noqa: E402  the one reader of the lease rows the check reads (hooks/own_session.py)
+import lease_fixture  # noqa: E402  the lease record fixtures, one home (testing/lease_fixture.py)
+import cost_probe  # noqa: E402  the one home of the child-start counter (testing/cost_probe.py)
 
 layout = trg.RG.layout  # the module the guard reads the writer key from, so this file reads the same key
 FIXTURE_WRITER = "session_pagewriter1"  # the fixture repo's page writer: no live session holds this id
@@ -45,18 +53,28 @@ MSG_ID = "5c1e9d20-3b7a-4f8e-a6d4-0b2c9e7f1a35"  # the message id a desktop send
 QUEUED_HOLDING = "that session is holding it (a turn is in progress there, or its host or process is away) and runs it when that clears."
 QUEUED_BEHIND = "that session accepted it behind other work and runs it when that finishes."
 QUEUED_WORDINGS = (("holding", QUEUED_HOLDING), ("behind other work", QUEUED_BEHIND))
+EPOCH = calendar.timegm((2026, 12, 11, 10, 0, 0))  # the fixture's base time, UTC: every stamp and fire time is seconds after it
 
 
-def desktop_result(delivery, ok=True, wording=QUEUED_HOLDING):
+def stamped(records, seconds):
+    """`records`, each stamped `seconds` after EPOCH in UTC. The clock is the fixture's; no record reads the real one."""
+    stamp = datetime.fromtimestamp(EPOCH + seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    for rec in records:
+        rec["timestamp"] = stamp
+    return records
+
+
+def desktop_result(delivery, ok=True, wording=QUEUED_HOLDING, target=DESKTOP_WRITER):
     """A desktop send's tool result text, in the measured form: JSON whose message ends with the delivery state
-    (delivered, queued or undelivered) and the message id. A queued result carries `wording`, one of QUEUED_WORDINGS."""
+    (delivered, queued or undelivered) and the message id. A queued result carries `wording`, one of QUEUED_WORDINGS.
+    `target` is the session the message went to."""
     if delivery == "delivered":
-        middle = "Message delivered to session %s (\"triage\"); its turn has started on it." % DESKTOP_WRITER
+        middle = "Message delivered to session %s (\"triage\"); its turn has started on it." % target
     elif delivery == "queued":
         middle = ("Message queued for session %s (\"triage\"): %s Don't wait on it; check back with list_events if the "
-                  "outcome matters." % (DESKTOP_WRITER, wording))
+                  "outcome matters." % (target, wording))
     else:
-        middle = "Message to session %s (\"triage\")." % DESKTOP_WRITER
+        middle = "Message to session %s (\"triage\")." % target
     text = "Forwarded to Claude Desktop's session messaging: %s (delivery: %s; message_id: %s)" % (middle, delivery, MSG_ID)
     return json.dumps({"success": ok, "message": text}, separators=(",", ":"))
 
@@ -83,7 +101,7 @@ class PickFixture(trg.SameTurnWriter):
     and the desktop cases (one home). A TestCase mixes it in. make_repo is QuestionReachesPageTests' fixture repo: an
     extras file that names the waiting page and, when given, the page writer."""
 
-    PICK = trg.QuestionReachesPageTests.PICK
+    PICK = trg.QuestionReachesPageTests.CHAT_PICK  # the chat form a counted send to the writer requires
     reply = trg.QuestionReachesPageTests.reply
     make_repo = trg.QuestionReachesPageTests.make_repo
     PAGE = trg.QuestionReachesPageTests.PAGE
@@ -97,14 +115,23 @@ class PickFixture(trg.SameTurnWriter):
         self.addCleanup(env.stop)
         os.environ.pop(REMOTE_ENV, None)
 
-    def question_refusal(self, root, acts, before=()):
+    def question_refusal(self, root, acts, before=(), text=None):
         """The refusal question_problem gives a pick asked after `acts` in the same turn, judged from `root`. `before`
-        holds the records of earlier turns, ahead of the turn's own owner message, so the turn starts after them."""
-        records = [*before, trg.human("decide"), *acts, trg.assistant_text(self.reply(self.PICK))]
+        holds the records of earlier turns, ahead of the turn's own owner message, so the turn starts after them. `text`
+        is the reply the turn ends on, the pick when none is given."""
+        text = self.reply(self.PICK) if text is None else text
+        records = [*before, trg.human("decide"), *acts, trg.assistant_text(text)]
         hook = {"hook_event_name": "Stop", "transcript_path": trg.write_transcript(records, self.run_dir),
                 "stop_hook_active": False, "cwd": root}
-        refusal, _note = trg.RG.question_problem(records, records[len(before) + 1:], self.reply(self.PICK), hook)
+        refusal, _note = trg.RG.question_problem(records, records[len(before) + 1:], text, hook)
         return refusal
+
+    def real_root(self):
+        """This repo's root, the folder above lint/. Its extras file is read as it stands, and only its key is read."""
+        root = os.path.dirname(HERE)
+        self.assertTrue(os.path.isfile(os.path.join(root, ".claude", "layout-extras.json")),
+                        "scope: this repo has no .claude/layout-extras.json")
+        return root
 
 
 class PageWriterTests(PickFixture, unittest.TestCase):
@@ -125,13 +152,6 @@ class PageWriterTests(PickFixture, unittest.TestCase):
             json.dump(keys, handle)
         return root
 
-    def real_root(self):
-        """This repo's root, the folder above lint/. Its extras file is read as it stands, and only its key is read."""
-        root = os.path.dirname(HERE)
-        self.assertTrue(os.path.isfile(os.path.join(root, ".claude", "layout-extras.json")),
-                        "scope: this repo has no .claude/layout-extras.json")
-        return root
-
     def repo_and_writer(self):
         """The fixture repo's root and the page writer its extras file names. The key is read back first, so a
         writer read says nothing about another file."""
@@ -147,13 +167,6 @@ class PageWriterTests(PickFixture, unittest.TestCase):
         """A claude-artifacts db call on the items collection of the page at `url`. Its input's action says update, so
         only the tool name's verb tells a read from a write."""
         return self.call(name, {"action": "update", "collection": "items", "url": url, "doc_id": "q1", "data": {}})
-
-    def test_rw_key_is_none_for_this_repo(self):
-        # Catches: this repo's layout-extras.json naming a page-writer session that no longer exists. A question sent
-        # to it comes back undelivered, and the Stop check blocks on that. The owner ruled the page writer N/A, so the
-        # key names no writer.
-        writer = layout.page_writer_key(self.real_root())
-        self.assertIsNone(writer, "this repo's layout-extras.json names a page writer, but the page writer is N/A: %r" % writer)
 
     def test_rw_green_send_to_the_key_writer_is_not_refused(self):
         # Catches: a delivered send to the page writer refused as "the page writer is not known to this session" when
@@ -252,14 +265,19 @@ class UnknownWriterRemedyTests(PickFixture, unittest.TestCase):
 
     def test_uw_red_unusable_key_refusal_names_both(self):
         # Catches: the remedy given for a missing key only, so a null, empty, non-string or "null" key gets a refusal with
-        # no line to set. Each value is unknown to the check, as test_report_guard's no-usable-key case pins.
-        for index, (label, value) in enumerate(self.UNUSABLE):
+        # no line to set. Each value is unknown to the check, as test_report_guard's no-usable-key case pins. With no live
+        # lease/triage row and no usable key, the refusal also says to take lease triage, write the item and give it back
+        # (ruling own-1152-lane-writer-lease-words); a missing key is one of the unusable values.
+        for index, (label, value) in enumerate((*self.UNUSABLE, ("missing", self.NO_KEY))):
             with self.subTest(key=label):
                 refusal = self.refusal_for("unusable_%d" % index, value)
                 self.assertTrue(self.names(refusal, self.KEY),
                                 "the %s key's refusal does not name the page-writer key as a token: %s" % (label, refusal))
                 self.assertTrue(self.names(refusal, self.EXTRAS),
                                 "the %s key's refusal does not name %s as a token: %s" % (label, self.EXTRAS, refusal))
+                for word in ("lease triage", "write", "give it back"):
+                    self.assertIn(word, refusal, "the %s key's refusal, with no live lease/triage row, does not say %r: %s"
+                                  % (label, word, refusal))
 
     def test_uw_red_meta_read_with_no_writer_keeps_the_main_text(self):
         # Catches: the remedy shown after a meta/page read that named no writer. On that path the key is not read, so the
@@ -298,6 +316,204 @@ class UnknownWriterRemedyTests(PickFixture, unittest.TestCase):
         refusal = self.refusal_for("acts", self.NO_KEY)
         act = trc.ACT_WORDS.search(refusal)
         self.assertIsNone(act, "the unknown-writer refusal names an act, %r: %s" % (act and act.group(), refusal))
+
+
+# A live triage lease that a desktop session holds: its holder is the bare uuid, and its `local:` line names the send id.
+LEASE_HOLDER = "0c7b4e1a-5d2f-4a8e-9b63-3f1e2d4c5a60"
+LEASE_ID = "local_" + LEASE_HOLDER  # the send id that lease names: the page writer while the lease is live
+NO_ID_HOLDER = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a lease holder that is a bare uuid with no `local:` line: no send id
+NO_QUESTION = "> **Done** BUILT abc123\n> **Next** wait"  # a reply that asks nothing: the check returns before any read
+
+
+def live_lease(local=LEASE_ID):
+    """The triage lease a desktop session holds: the bare holder, and the `local:` line that names its send id."""
+    return lease_fixture.lease_text("triage", LEASE_HOLDER, "triage", local=local)
+
+
+class LeaseWriterTests(PickFixture, unittest.TestCase):
+    """On the key path (the turn has no meta/page read) the check reads the live lease/triage row first, through
+    own_session._lease_rows. A row with a send id is the page writer, and the key counts only when no row has one. Each
+    fixture is a real git repo whose triage tracking ref holds a lease record (lease_fixture), so the row reads as it does
+    in a checkout. Each case first checks its fixture reads as the row the case needs (scope), then judges the question.
+    The key is FIXTURE_WRITER unless a case says otherwise. The pins hold main's behaviour, which the lease must not change."""
+
+    def git(self, *args, where=None):
+        """Runs git with `args`, in `where` when given, and returns its stripped stdout. A git that fails fails the case
+        as scope: the fixture is wrong, not the check."""
+        argv = ["git", "-c", "user.name=lease-cases", "-c", "user.email=lease-cases@example.invalid"]
+        if where is not None:
+            argv += ["-C", where]
+        answer = subprocess.run([*argv, *args], capture_output=True, text=True, timeout=60)
+        self.assertEqual(answer.returncode, 0, "scope: git %s failed: %s" % (args[0], answer.stderr.strip()))
+        return answer.stdout.strip()
+
+    def lease_root(self, name, lease, writer=FIXTURE_WRITER):
+        """A real git repo in this case's run folder. Its extras key holds `writer` (NO_KEY leaves it out), and its triage
+        tracking ref holds the lease record `lease`, or no ref when `lease` is None. make_repo's empty .git folder is
+        replaced: a folder that is no repo gives no ref to read."""
+        root = self.make_repo(name, writer=writer)
+        shutil.rmtree(os.path.join(root, ".git"))
+        self.git("init", "-q", root)
+        if lease is not None:
+            sha = self.git("commit-tree", lease_fixture.EMPTY_TREE, "-m", lease, where=root)
+            self.git("update-ref", lease_fixture.lease_ref("triage"), sha, where=root)
+        return root
+
+    def assert_row(self, root, sid):
+        """Scope: the triage lease of `root` reads as one live row whose send id is `sid`, through the reader the check uses."""
+        rows = own_session._lease_rows(root, ("triage",))
+        self.assertEqual([row[3] for row in rows or []], [sid],
+                         "scope: the triage lease does not read as one live row with send id %r: %r" % (sid, rows))
+
+    def delivered_to(self, sid):
+        """A desktop SendMessage to `sid` whose result says delivered."""
+        return self.call("SendMessage", {"to": sid, "summary": "pick", "message": "Two ways"}, result=desktop_result("delivered"))
+
+    def control_refusal(self, name, sid, acts):
+        """Scope: `acts` judged in a repo whose key names `sid` and that holds no lease. The key path counts such a send,
+        so a refusal here means the send's own shape is not read."""
+        return self.question_refusal(self.lease_root(name, None, writer=sid), acts)
+
+    def test_lw_red_the_live_lease_id_is_named_in_the_refusal(self):
+        # Catches: the refusal with no send naming the key's id while a live lease names another writer, so a session
+        # that reads the refusal sends to the wrong session.
+        root = self.lease_root("named", live_lease())
+        self.assert_row(root, LEASE_ID)
+        refusal = self.question_refusal(root, [])
+        self.assertIn(LEASE_ID, refusal, "the refusal does not name the live lease's send id %s: %s" % (LEASE_ID, refusal))
+
+    def test_lw_send_to_the_lease_id_passes_when_delivered_and_not_without_a_result(self):
+        # Catches: a send to the live lease's id counted without its result, so a send that never reached the writer
+        # passes; and a delivered send to that id refused. Control: the same delivered send passes when the key names it.
+        self.assertEqual(self.control_refusal("key_control", LEASE_ID, self.delivered_to(LEASE_ID)), "",
+                         "scope: a delivered desktop send to the key's id was refused, so the send's shape is not read")
+        root = self.lease_root("lease_send", live_lease())
+        self.assert_row(root, LEASE_ID)
+        refusal = self.question_refusal(root, self.send(to=LEASE_ID, result=None))
+        self.assertNotEqual(refusal, "", "a send to the live lease's id with no result passed the pick check")
+        refusal = self.question_refusal(root, self.delivered_to(LEASE_ID))
+        self.assertEqual(refusal, "", "a delivered send to the live lease's id %s was refused: %s" % (LEASE_ID, refusal))
+
+    def test_lw_green_an_inactive_send_to_the_lease_id_passes(self):
+        # Catches: a send to the live lease's id that failed as session_inactive refused, though the writer is gone and
+        # the attempt meets the duty, as main's key rule counts it. Control: the same send passes when the key names it.
+        self.assertEqual(self.control_refusal("inactive_control", LEASE_ID,
+                                              self.send(to=LEASE_ID, result=self.INACTIVE % LEASE_ID, is_error=True)), "",
+                         "scope: an inactive send to the key's id was refused, so the send's shape is not read")
+        root = self.lease_root("inactive", live_lease())
+        self.assert_row(root, LEASE_ID)
+        refusal = self.question_refusal(root, self.send(to=LEASE_ID, result=self.INACTIVE % LEASE_ID, is_error=True))
+        self.assertEqual(refusal, "", "a send to the live lease's id that failed as session_inactive was refused: %s" % refusal)
+
+    def test_lw_red_a_delivered_send_to_the_key_id_alone_is_refused(self):
+        # Catches: the key's id counted as the writer while a live lease names another, so a question sent only to the
+        # key's session passes. Control: the same send passes with no lease, as main's key rule passes it.
+        self.assertEqual(self.control_refusal("key_alone_control", FIXTURE_WRITER,
+                                              self.send(session_id=FIXTURE_WRITER, result=self.DELIVERED)), "",
+                         "scope: a delivered send to the key's id was refused with no lease, so the send's shape is not read")
+        root = self.lease_root("key_alone", live_lease())
+        self.assert_row(root, LEASE_ID)
+        refusal = self.question_refusal(root, self.send(session_id=FIXTURE_WRITER, result=self.DELIVERED))
+        self.assertNotEqual(refusal, "", "a delivered send to the key's id %s passed although the live lease names %s"
+                            % (FIXTURE_WRITER, LEASE_ID))
+
+    def test_lw_red_key_none_with_a_live_lease_names_the_lease(self):
+        # Catches: the key `none` ending the check while a live lease names a writer, so a question passes with no writer.
+        root = self.lease_root("none_key", live_lease(), writer="none")
+        self.assertTrue(layout.page_writer_is_none(root), "scope: the key none does not read as no page writer")
+        self.assert_row(root, LEASE_ID)
+        refusal = self.question_refusal(root, [])
+        self.assertIn(LEASE_ID, refusal, "the key none passed the question although the live lease names %s: %r" % (LEASE_ID, refusal))
+
+    def test_lw_red_no_key_with_a_live_lease_names_the_lease(self):
+        # Catches: a missing key ending the check while a live lease names a writer, so the refusal names no session to send to.
+        root = self.lease_root("no_key", live_lease(), writer=self.NO_KEY)
+        self.assert_row(root, LEASE_ID)
+        refusal = self.question_refusal(root, [])
+        self.assertIn(LEASE_ID, refusal, "the refusal with no key does not name the live lease's send id %s: %s" % (LEASE_ID, refusal))
+
+    def test_lw_red_this_repo_key_is_retired_and_the_live_lease_names_the_writer(self):
+        # Catches: this repo's extras file holding a page-writer key again, under any value, so the key path decides where
+        # the live lease already names the writer. The owner retired the key (owner, 23:25 CST Dec 12 2026, decision
+        # questions-go-to-owner). The lease is a fixture: this repo's own lease ref is live state, so it is never read.
+        root = self.real_root()
+        self.assertIsNone(layout.page_writer_key(root), "this repo's layout-extras.json names a page writer: the key is not retired")
+        self.assertFalse(layout.page_writer_is_none(root), "this repo's layout-extras.json sets the page-writer key to none: not retired")
+        lease = self.lease_root("retired_key", live_lease(), writer=self.NO_KEY)
+        self.assert_row(lease, LEASE_ID)
+        refusal = self.question_refusal(lease, [])
+        self.assertIn(LEASE_ID, refusal, "with the key retired, the refusal does not name the live lease's send id %s: %s"
+                      % (LEASE_ID, refusal))
+
+    def test_lw_red_a_lease_with_no_id_gives_the_holder_wording_when_the_key_is_unusable(self):
+        # Catches: a held lease with no send id and no usable key refused with no line about its holder. The key still
+        # decides (main's refusal names it), and the refusal also says the holder of lease/triage gives it back and takes it once.
+        root = self.lease_root("no_id", lease_fixture.lease_text("triage", NO_ID_HOLDER, "triage"), writer=self.NO_KEY)
+        self.assert_row(root, "")
+        refusal = self.question_refusal(root, [])
+        self.assertIn(layout.PAGE_WRITER_KEY, refusal, "the refusal for a held lease with no id does not name the key: %s" % refusal)
+        for phrase in ("lease/triage", "gives it back", "takes it once"):
+            self.assertIn(phrase, refusal, "the refusal for a held lease with no id and no usable key does not say %r: %s"
+                          % (phrase, refusal))
+
+    def test_lw_green_a_released_lease_leaves_the_key_path_as_on_main(self):
+        # Pin of main: a released lease is no row, so the key path decides as it does on main. A mutant that drops the
+        # key's writer breaks the refusal's name of it.
+        root = self.lease_root("released", lease_fixture.released_text("triage"))
+        self.assertEqual(own_session._lease_rows(root, ("triage",)), [], "scope: the released lease reads as a row")
+        refusal = self.question_refusal(root, [])
+        self.assertIn(FIXTURE_WRITER, refusal, "a released lease changed the key path: the refusal no longer names %s: %s"
+                      % (FIXTURE_WRITER, refusal))
+        refusal = self.question_refusal(root, self.send(session_id=FIXTURE_WRITER, result=self.DELIVERED))
+        self.assertEqual(refusal, "", "a released lease changed the key path: a delivered send to %s was refused: %s"
+                         % (FIXTURE_WRITER, refusal))
+
+    def test_lw_green_a_reply_with_no_question_or_a_page_read_starts_no_git(self):
+        # Pin of main's early returns, the cost record of the check: a reply that asks nothing starts no process, and a turn
+        # whose page read names the writer reads no lease row, with or without a send to that writer.
+        root = self.lease_root("cost_quiet", live_lease())
+        with cost_probe.children() as log:
+            refusal = self.question_refusal(root, [], text=NO_QUESTION)
+        self.assertEqual(refusal, "", "scope: a reply that asks nothing was refused: %s" % refusal)
+        self.assertEqual(cost_probe.names(log.argvs), [], "a reply with no question started %r" % (log.argvs,))
+        read = self.writer_read(FIXTURE_WRITER)
+        self.assertEqual(transcript.page_writer_id([trg.human("decide"), *read]), FIXTURE_WRITER,
+                         "scope: the page read does not name the writer")
+        with cost_probe.children() as log:
+            refusal = self.question_refusal(root, read)
+        self.assertNotEqual(refusal, "", "a page read with no send to its writer passed the pick check")
+        self.assertEqual(cost_probe.names(log.argvs), [], "a page read with no send to its writer started %r" % (log.argvs,))
+        with cost_probe.children() as log:
+            refusal = self.question_refusal(root, [*read, *self.send(session_id=FIXTURE_WRITER, result=self.DELIVERED)])
+        self.assertEqual(refusal, "", "a delivered send to the page read's writer was refused: %s" % refusal)
+        self.assertEqual(cost_probe.names(log.argvs), [], "a page read with a send to its writer started %r" % (log.argvs,))
+
+    def test_lw_red_the_key_path_starts_one_git_read_for_the_lease_row(self):
+        # Catches: the lease row not read on the key path, or read by more than one process. The cost record says the key
+        # path starts one git read, and a turn with no question or with the page read starts none.
+        root = self.lease_root("cost_key", live_lease())
+        self.assert_row(root, LEASE_ID)
+        with cost_probe.children() as log:
+            refusal = self.question_refusal(root, [])
+        self.assertNotEqual(refusal, "", "scope: the key path with a live lease passed the question: %s" % refusal)
+        self.assertEqual(cost_probe.names(log.argvs), ["git"],
+                         "the key path with a live lease started %r, not one git read of the lease row" % (log.argvs,))
+
+    def test_lw_red_a_lease_read_that_raises_refuses_as_with_no_row(self):
+        # Catches: a lease read that raises ending the key path with a pass. The Stop check's caller swallows an error, so a
+        # raise lets the question pass. Control: the key with no lease row refuses, and a raising read refuses the same way.
+        root = self.lease_root("read_raises", None)
+        baseline = self.question_refusal(root, [])
+        self.assertIn(FIXTURE_WRITER, baseline,
+                      "scope: the key path with no lease row does not refuse naming the key: %s" % baseline)
+        with mock.patch.object(own_session, "_lease_rows", side_effect=OSError("the lease read failed")) as read:
+            try:
+                refusal = self.question_refusal(root, [])
+            except Exception:  # the Stop check's caller swallows an error, so the question passes
+                refusal = ""
+        self.assertTrue(read.called, "scope: the lease read was not reached on the key path")
+        self.assertNotEqual(refusal, "", "a lease read that raised let the question pass")
+        self.assertEqual(refusal, baseline, "a lease read that raised changed the refusal: %s" % refusal)
 
 
 class DesktopSendTests(PickFixture, unittest.TestCase):
@@ -434,26 +650,167 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
         refusal = self.page_read_refusal(root, send)
         self.assertNotEqual(refusal, "", "a delivery marker in the send's input passed as delivery on the page-read path")
 
-    def checkin(self, recurring=False, name="CronCreate"):
+    def checkin(self, recurring=False, name="CronCreate", set_at=None, fires_at=None, failed=False, delay_minutes=None):
         """The scheduling call that sets a check-in: CronCreate by default, whose `recurring` input says whether it
-        repeats. A one-time check-in has recurring false. name picks another tool, such as another server's create_trigger."""
-        return self.call(name, {"cron": "17 9 25 11 *", "prompt": "Read the target session and verify the send.",
-                                "recurring": recurring}, result="Scheduled.")
+        repeats. A one-time check-in has recurring false. name picks another tool, such as another server's create_trigger.
+        set_at stamps the call and its result, seconds after EPOCH. fires_at is when the check-in fires, seconds after EPOCH;
+        a CronCreate result gives it in milliseconds (toolUseResult.nextFireAt). failed makes the result an error.
+        delay_minutes, when given, is the input's delay in place of CronCreate's cron expression: the shape create_trigger
+        takes. Its fire time is set_at plus that delay, which the transcript reader works out, so fires_at stays None."""
+        fire = None if fires_at is None else {"nextFireAt": (EPOCH + fires_at) * 1000}
+        inp = {"prompt": "Read the target session and verify the send.", "recurring": recurring}
+        if delay_minutes is None:
+            inp["cron"] = "17 9 25 11 *"
+        else:
+            inp["delay_minutes"] = delay_minutes
+        recs = self.call(name, inp, result="Error: the schedule did not take." if failed else "Scheduled.", is_error=failed,
+                         tool_use_result=fire)
+        return recs if set_at is None else stamped(recs, set_at)
+
+    def wakeup(self, set_at, delay):
+        """A desktop ScheduleWakeup check-in, one-time: it fires `delay` seconds after the call, its delaySeconds input."""
+        return stamped(self.call("ScheduleWakeup", {"delaySeconds": delay, "prompt": "Verify the queued send."},
+                                 result="Scheduled."), set_at)
+
+    def escalation(self, at, message=None, to=OTHER_ID, is_error=False):
+        """A send to another session, the escalation a check-in makes once it fires, `at` seconds after EPOCH. Its message
+        names the queued send's target unless `message` says otherwise. Its result is delivered, or an error when is_error."""
+        text = message if message is not None else "The pick sent to %s did not run; read that session." % DESKTOP_WRITER
+        result = "Error: the message could not be sent; no session was reached." if is_error else self.DELIVERED
+        return stamped(self.call("SendMessage", {"to": to, "message": text}, result=result, is_error=is_error), at)
 
     def queued_send(self, marker, is_error=False):
         """A SendMessage to the desktop writer whose result is the queued form, with `marker`, one of QUEUED_WORDINGS."""
         return self.send(to=DESKTOP_WRITER, result=desktop_result("queued", wording=marker), is_error=is_error)
 
-    def test_desktop_queued_send_with_a_same_turn_checkin_counts(self):
-        # Control, green on the old code. Catches:a queued desktop send refused although the same turn set a one-time
-        # check-in for it (CronCreate with recurring false, or create_trigger on the claude-code-remote server), so a
-        # send the rule counts still reads as not sent.
+    def queued_at(self, marker, at):
+        """queued_send, stamped `at` seconds after EPOCH."""
+        return stamped(self.queued_send(marker), at)
+
+    def parent_send(self, result, target=PARENT_ID):
+        """A desktop send_message from a lane to its parent, with `result` as its tool result. target is the session_id it
+        names: the parent's id, or the alias @parent that the guard's own remedy gives."""
+        return self.call("mcp__ccd_session_mgmt__send_message", {"session_id": target, "message": "pick"}, result=result)
+
+    def test_desktop_queued_send_with_only_a_same_turn_checkin_is_refused(self):
+        # Catches: a queued desktop send counted on a one-time check-in set in the same turn, with nothing after the check-in
+        # to show the send reached its session. The check-in sets a timer. The send counts once the timer has fired and a
+        # send to another session names the target, or once the target writes back (queued_send_cleared). Both check-in
+        # forms, CronCreate with recurring false and create_trigger on the claude-code-remote server, are refused alike.
         root = self.desktop_root()
         for label, marker in QUEUED_WORDINGS:
             for name in ("CronCreate", REMOTE_TRIGGER):
                 with self.subTest(wording=label, checkin=name):
                     refusal = self.question_refusal(root, [*self.queued_send(marker), *self.checkin(name=name)])
-                    self.assertEqual(refusal, "", "a queued desktop send with a same-turn one-time %s was refused: %s" % (name, refusal))
+                    self.assertNotEqual(refusal, "", "a queued desktop send counted on a same-turn one-time %s alone" % name)
+
+    def test_desktop_queued_send_then_a_fired_checkin_and_an_escalation_naming_it_counts(self):
+        # Control for the refusals around it. Catches: a queued desktop send refused although its one-time check-in fired and
+        # a send to another session then named the target, which shows the send reached it. A CronCreate fires at the time
+        # its result gives; a ScheduleWakeup fires its delaySeconds after the call.
+        root = self.desktop_root()
+        checkins = (("CronCreate", lambda: self.checkin(set_at=20, fires_at=60)),
+                    ("ScheduleWakeup", lambda: self.wakeup(set_at=20, delay=40)))
+        for label, marker in QUEUED_WORDINGS:
+            for name, checkin in checkins:
+                with self.subTest(wording=label, checkin=name):
+                    acts = [*self.queued_at(marker, 10), *checkin(), *self.escalation(at=70)]
+                    self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                    refusal = self.question_refusal(root, acts)
+                    self.assertEqual(refusal, "", "a queued desktop send, a fired one-time %s, then an escalation that names "
+                                     "the target, was refused: %s" % (name, refusal))
+
+    def test_desktop_queued_send_with_no_fired_checkin_and_an_escalation_naming_it_is_refused(self):
+        # Catches: a queued desktop send counted on a one-time check-in that did not clear it: no escalation after the fire
+        # time, an escalation that names no target, an escalation before the fire time, or an escalation that failed. The
+        # check-in set in the same turn is the only cover each of these has, and it covers none of them.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            armed = [*self.queued_at(marker, 10), *self.checkin(set_at=20, fires_at=60)]
+            shapes = (("no escalation", armed),
+                      ("an escalation that names no target", [*armed, *self.escalation(at=70, message="Please check the queue.")]),
+                      ("an escalation before the fire time", [*armed, *self.escalation(at=50)]),
+                      ("an escalation that failed", [*armed, *self.escalation(at=70, is_error=True)]))
+            for shape, acts in shapes:
+                with self.subTest(wording=label, shape=shape):
+                    refusal = self.question_refusal(root, acts)
+                    self.assertNotEqual(refusal, "", "a queued desktop send counted on a same-turn one-time check-in with %s" % shape)
+
+    def test_desktop_queued_send_with_a_recurring_checkin_past_its_fire_time_is_refused(self):
+        # Catches: a recurring CronCreate counted as fired once its result's fire time passed, then an escalation named the
+        # target. A recurring check-in repeats, is never one-time, and never clears a queued send.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            with self.subTest(wording=label):
+                acts = [*self.queued_at(marker, 10), *self.checkin(recurring=True, set_at=20, fires_at=60),
+                        *self.escalation(at=70)]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "a recurring CronCreate past its fire time, then an escalation that names the "
+                                    "target, cleared a queued desktop send")
+
+    def test_desktop_queued_send_with_a_failed_checkin_past_its_fire_time_is_refused(self):
+        # Catches: a failed one-time CronCreate counted as fired once its fire time passed, then an escalation named the
+        # target. A check-in whose result is an error set no timer, so it never fires.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            with self.subTest(wording=label):
+                acts = [*self.queued_at(marker, 10), *self.checkin(set_at=20, fires_at=60, failed=True),
+                        *self.escalation(at=70)]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "a failed one-time CronCreate past its fire time, then an escalation that names "
+                                    "the target, cleared a queued desktop send")
+
+    def test_desktop_queued_send_to_the_parent_in_a_lane_counts_only_once_it_is_cleared(self):
+        # The parent's reply after the send is the control, for each target form. Catches: a lane's queued send to its parent
+        # counted with no reply, or with only a same-turn one-time check-in. The target is the parent's session id, or the
+        # @parent alias that the guard's own remedy names (session_id @parent). The alias is not the parent id the queued-send
+        # check matches, so a queued send to it passed with no reply and no check-in. An uncleared send is refused with the lane
+        # text, which must say the send was made and only queued, not that it was not sent: a lane that reads "not sent"
+        # resends and double-messages its parent. The last block is the control: a lane that sent nothing still reads "not sent".
+        root = self.desktop_root()
+        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV  # the lane's own record is read from the transcript
+        lane = trs.own_record(trs.TRIAGE_ID, ["cs-build:lane"], parent=PARENT_ID)
+        queued = desktop_result("queued", target=PARENT_ID)
+        for target in (PARENT_ID, "@parent"):
+            with self.subTest(target=target, shape="the parent's reply after the send"):
+                acts = [*lane, *self.parent_send(queued, target=target), desktop_peer_record(PARENT_ID)]
+                self.assertEqual(self.question_refusal(root, acts), "",
+                                 "a lane's queued send to %s, then the parent's reply, was refused" % target)
+            with self.subTest(target=target, shape="the queued send alone"):
+                sent = self.parent_send(queued, target=target)
+                self.assertEqual(transcript.send_targets(sent[0]["message"]["content"][0]), {target},
+                                 "scope: the lane's send does not name %s" % target)
+                acts = [*lane, *sent]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the lane's send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "a lane's queued send to %s, with no check-in and no reply, passed" % target)
+                self.assert_lane_text_says_only_queued(refusal, target)
+            with self.subTest(target=target, shape="a same-turn one-time check-in only"):
+                acts = [*lane, *self.parent_send(queued, target=target), *self.checkin()]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the lane's send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "a lane's queued send to %s, with only a same-turn one-time check-in, passed"
+                                    % target)
+                self.assert_lane_text_says_only_queued(refusal, target)
+        with self.subTest(shape="a lane that sent nothing to its parent"):
+            refusal = self.question_refusal(root, [*lane])
+            self.assertNotEqual(refusal, "", "scope: a lane with no send to its parent passed, so its refusal text is not read")
+            self.assertIn("not sent to its parent", refusal,
+                          "a lane that sent nothing to its parent is no longer refused as not sent to its parent")
+
+    def assert_lane_text_says_only_queued(self, refusal, target):
+        """The lane refusal for an uncleared queued send to the parent. It does not say the send was not sent, and it says the
+        send was only queued: the first clause of QUEUED_FACT, read from the guard so no words are copied into this file."""
+        fact = trg.RG.QUEUED_FACT.split(",")[0]
+        self.assertTrue(fact, "scope: QUEUED_FACT has no first clause to check the lane text against")
+        with self.subTest(target=target, claim="not refused as not sent to the parent"):
+            self.assertNotIn("not sent to its parent", refusal,
+                             "a lane's queued send to %s was made and only queued, yet was refused as not sent to its parent"
+                             % target)
+        with self.subTest(target=target, claim="names that the send was only queued"):
+            self.assertIn(fact, refusal, "a lane's queued send to %s was refused without saying the send was only queued" % target)
 
     def test_desktop_queued_send_refusal_tells_the_session_to_checkin_and_verify(self):
         # Catches:the refusal for a queued send with no same-turn check-in saying only that the send
@@ -476,18 +833,33 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                 refusal = self.question_refusal(root, self.queued_send(marker))
                 self.assertNotEqual(refusal, "", "a queued desktop send with no check-in passed the pick check")
 
-    def test_desktop_queued_send_with_a_recurring_checkin_is_refused(self):
+    def test_desktop_queued_send_with_a_checkin_that_does_not_count_is_refused(self):
         # Catches: a schedule call that is not this session's one-time check-in counted as one, so a send is taken as
-        # checked. Two shapes are refused: a recurring CronCreate (green on the old code), and another MCP server's
-        # create_trigger (Neon's database trigger), which the old check read by its last name part (red on the old code).
+        # checked. A recurring CronCreate is refused with no fire time (green on the old code). Another MCP server's
+        # create_trigger (Neon's database trigger) fires, then an escalation names the target, and is still refused: the
+        # check read it by its last name part, so it cleared the send. The desktop's own one-time CronCreate and
+        # ScheduleWakeup on the same timeline clear it (the control). The clock is the fixture's seconds after EPOCH: the send
+        # at 10, the check-in set at 20, fired at 80 (a one-minute delay, or a nextFireAt of 80), the escalation at 100.
         root = self.desktop_root()
         for label, marker in QUEUED_WORDINGS:
             with self.subTest(wording=label, checkin="a recurring CronCreate"):
                 refusal = self.question_refusal(root, [*self.queued_send(marker), *self.checkin(recurring=True)])
                 self.assertNotEqual(refusal, "", "a queued desktop send with a recurring schedule call passed the pick check")
-            with self.subTest(wording=label, checkin="another MCP server's create_trigger"):
-                refusal = self.question_refusal(root, [*self.queued_send(marker), *self.checkin(name=NEON_TRIGGER)])
-                self.assertNotEqual(refusal, "", "a queued desktop send with another MCP server's create_trigger passed the pick check")
+            with self.subTest(wording=label, checkin="another MCP server's create_trigger, fired, then an escalation"):
+                acts = [*self.queued_at(marker, 10), *self.checkin(name=NEON_TRIGGER, delay_minutes=1, set_at=20),
+                        *self.escalation(at=100)]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "another MCP server's create_trigger, fired at 80 and then an escalation that "
+                                    "names the target, cleared a queued desktop send")
+            for name, checkin in (("CronCreate", lambda: self.checkin(set_at=20, fires_at=80)),
+                                  ("ScheduleWakeup", lambda: self.wakeup(set_at=20, delay=60))):
+                with self.subTest(wording=label, checkin="the desktop's one-time %s, fired, then the same escalation" % name):
+                    acts = [*self.queued_at(marker, 10), *checkin(), *self.escalation(at=100)]
+                    self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                    refusal = self.question_refusal(root, acts)
+                    self.assertEqual(refusal, "", "a desktop %s fired at 80, then an escalation that names the target, did not "
+                                     "clear a queued send: %s" % (name, refusal))
 
     def test_desktop_queued_send_with_a_checkin_from_an_earlier_turn_is_refused(self):
         # Control, green on the old code. Catches: a check-in set in an earlier turn counted for this turn's queued send.
@@ -523,16 +895,16 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                 refusal = self.question_refusal(root, [*self.queued_send(marker), reply])
                 self.assertNotEqual(refusal, "", "a reply from another session counted as the target's reply for a queued send")
 
-    def test_desktop_queued_send_with_a_same_turn_checkin_counts_on_the_page_read_path(self):
-        # Catches:the page-read writer path refusing a queued send that the same turn's one-time
-        # check-in covers, as it refuses the send alone.
+    def test_desktop_queued_send_with_only_a_same_turn_checkin_is_refused_on_the_page_read_path(self):
+        # Catches: the page-read writer path counting a queued send on a same-turn one-time check-in alone, as the key path
+        # did. The same rule holds on both paths, since both read queued_send_cleared.
         root = self.page_read_repo()
         for label, marker in QUEUED_WORDINGS:
             for shape, send in self.page_read_sends(desktop_result("queued", wording=marker)):
                 with self.subTest(wording=label, shape=shape):
                     refusal = self.page_read_refusal(root, [*send, *self.checkin()])
-                    self.assertEqual(refusal, "", "a queued desktop %s with a same-turn one-time check-in to the writer the page "
-                                     "read names was refused: %s" % (shape, refusal))
+                    self.assertNotEqual(refusal, "", "a queued desktop %s counted on a same-turn one-time check-in alone, on the "
+                                        "page-read path" % shape)
 
     def test_desktop_queued_send_then_a_reply_from_the_target_counts_on_the_page_read_path(self):
         # Catches:the page-read writer path refusing a queued send whose target later sent a message back.
@@ -611,27 +983,33 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                                     "page read names (%s)" % label)
 
     def checkin_order_cases(self):
-        """The two orders of a queued send and a one-time check-in in one turn, per wording: (label, after, before), where
-        `after` puts the check-in after the send (the control) and `before` puts it ahead of the send (the red)."""
+        """The two orders of a queued send and a fired one-time check-in in one turn, per wording: (label, after, before).
+        `after` sets the check-in after the send, and its escalation follows the fire time: the control, the send counts.
+        `before` sets the same check-in ahead of the send, with the same escalation: the red, a check-in before the send
+        covers nothing."""
         for label, marker in QUEUED_WORDINGS:
-            yield label, [*self.queued_send(marker), *self.checkin()], [*self.checkin(), *self.queued_send(marker)]
+            after = [*self.queued_at(marker, 10), *self.checkin(set_at=20, fires_at=60), *self.escalation(at=70)]
+            before = [*self.checkin(set_at=5, fires_at=60), *self.queued_at(marker, 10), *self.escalation(at=70)]
+            yield label, after, before
 
     def test_desktop_checkin_before_a_queued_send_does_not_count(self):
         # Catches: a one-time check-in set before the queued send in the same turn counted for that send. A check-in covers
         # a queued send only when it is set after the send, so it can verify that the send reached its session. The
-        # check-in after the send is the control. Both paths: the key writer, and the writer the page read names.
+        # check-in after the send, fired and followed by its escalation, is the control. Both paths: the key writer, and the
+        # writer the page read names.
         root = self.desktop_root()
         read_root = self.page_read_repo()
         for label, after, before in self.checkin_order_cases():
             with self.subTest(wording=label, path="key writer"):
                 control = self.stop_reason(root, after)
-                self.assertEqual(control, "", "scope: a queued send with a same-turn check-in after it was refused: %s" % control)
+                self.assertEqual(control, "", "scope: a queued send with a fired check-in and its escalation after it was refused: %s"
+                                 % control)
                 refusal = self.stop_reason(root, before)
                 self.assertNotEqual(refusal, "", "a one-time check-in set before a queued send counted for it (key writer)")
             with self.subTest(wording=label, path="page read"):
                 control = self.page_read_stop(read_root, after)
-                self.assertEqual(control, "", "scope: a queued send with a same-turn check-in after it was refused on the "
-                                 "page-read path: %s" % control)
+                self.assertEqual(control, "", "scope: a queued send with a fired check-in and its escalation after it was refused on "
+                                 "the page-read path: %s" % control)
                 refusal = self.page_read_stop(read_root, before)
                 self.assertNotEqual(refusal, "", "a one-time check-in set before a queued send counted for it (page-read path)")
 
@@ -650,6 +1028,117 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                     self.assertIn("one-time", refusal, "the refusal for a queued send lost the word one-time (%s)" % path)
                     self.assertIn("recurring false", refusal, "the refusal for a queued send does not say a CronCreate "
                                   "check-in needs recurring false (%s)" % path)
+
+
+class BoxProblemTests(PickFixture, unittest.TestCase):
+    """box_problem judges an AskUserQuestion box at PreToolUse. The box is not in the transcript, so the turn is what
+    follows the last incoming message, and the box stands for the question with no reply text. Its route is
+    question_problem's: an owner-facing box needs a delivered send to the page writer in the turn, or an items write to
+    the waiting page; a lane's box needs a send to its parent; a box counts in a repo with no waiting page. The page
+    writer's own box is owner-facing too, though its record names a parent. The Stop-side box cases
+    (QuestionReachesPageTests.test_qm_green_box_in_the_turn_passes and test_ln_red_box_or_items_write_blocks,
+    PickGuardTests.test_pk_green_unknown_page_box_and_write_pass) judge a reply through question_problem, not this check."""
+
+    lane_record = trg.QuestionReachesPageTests.lane_record  # the lane's own get_session result (one home)
+    LANE_ENV = trg.QuestionReachesPageTests.LANE_ENV  # the lane's remote id; override reads it as LANE_ID
+    LANE_ID = trg.QuestionReachesPageTests.LANE_ID  # the id lane_record names for this session
+    PARENT = trg.QuestionReachesPageTests.PARENT
+    items_write = trg.QuestionReachesPageTests.items_write  # the items write a question makes on this repo's page (one home)
+
+    def box_hook(self, root, acts, before=(), incoming=None):
+        """(records, hook) for a box asked after `acts` in its turn. `before` holds earlier turns, ahead of the message the
+        turn starts on (the owner's, unless `incoming` gives another). The box itself is not in the records."""
+        records = [*before, *([trg.human("decide")] if incoming is None else incoming), *acts]
+        hook = {"transcript_path": trg.write_transcript(records, self.run_dir), "cwd": root}
+        return records, hook
+
+    def box_refusal(self, root, acts, before=(), incoming=None):
+        """The refusal box_problem gives a box asked after `acts` in its turn, judged from `root`. '' passes."""
+        records, hook = self.box_hook(root, acts, before=before, incoming=incoming)
+        return trg.RG.box_problem(records, hook)
+
+    def page_repo(self, name, page=True):
+        """A fixture repo whose extras file names FIXTURE_WRITER as page writer and the waiting page, or no page when
+        page is false. The scope is checked first: the key and the page read as the case needs them."""
+        root = self.make_repo(name, page=page, writer=FIXTURE_WRITER)
+        if page:
+            self.assertEqual(layout.page_writer_key(root), FIXTURE_WRITER, "scope: the fixture's extras file does not name its page writer")
+            self.assertTrue(str(layout.waiting_page(root)).startswith("https://"), "scope: the fixture's extras file names no waiting page url: %r" % layout.waiting_page(root))
+        return root
+
+    def test_bx_red_owner_box_with_no_send_is_refused(self):
+        # Catches: an owner's box in a repo with a waiting page passing with no same-turn send to the page writer. The box is
+        # the question, so the page writer must hear it in the turn it is asked.
+        root = self.page_repo("box_owner")
+        refusal = self.box_refusal(root, [])
+        self.assertNotEqual(refusal, "", "an owner's box with no same-turn send to the page writer passed the box check")
+
+    def test_bx_green_delivered_send_to_the_writer_in_the_turn_passes(self):
+        # Catches: a delivered send to the page writer in the same turn not counted for the owner's box, so the box is refused.
+        root = self.page_repo("box_sent")
+        for label, send in (("session_id", self.send(session_id=FIXTURE_WRITER, result=self.DELIVERED)),
+                            ("to", self.send(to=FIXTURE_WRITER, result=self.DELIVERED))):
+            with self.subTest(field=label):
+                refusal = self.box_refusal(root, send)
+                self.assertEqual(refusal, "", "a box after a delivered send to the page writer in the same turn was refused: %s" % refusal)
+
+    def test_bx_red_send_in_an_earlier_turn_does_not_count(self):
+        # Catches: a delivered send from an earlier turn counted for this turn's box, so a box with no send in its own turn
+        # passes. The control is the same send in the turn, which the case above passes.
+        root = self.page_repo("box_earlier")
+        before = [trg.human("first"), *self.send(session_id=FIXTURE_WRITER, result=self.DELIVERED), trg.assistant_text("Sent earlier.")]
+        refusal = self.box_refusal(root, [], before=before)
+        self.assertNotEqual(refusal, "", "a send from an earlier turn counted for this turn's box")
+
+    def test_bx_red_lane_box_with_no_send_is_refused(self):
+        # Catches: a lane's box passing with no send to its parent. A lane's box never reaches the owner.
+        root = self.page_repo("box_lane")
+        os.environ[REMOTE_ENV] = self.LANE_ENV
+        refusal = self.box_refusal(root, [], before=self.lane_record(), incoming=[trg.peer_msg("pick?")])
+        self.assertNotEqual(refusal, "", "a lane's box with no send to its parent passed the box check")
+
+    def test_bx_green_lane_send_to_the_parent_passes(self):
+        # Catches: a lane's send to its parent, in either field, not counted for the lane's box, so the box is refused.
+        root = self.page_repo("box_lane_sent")
+        os.environ[REMOTE_ENV] = self.LANE_ENV
+        for label, send in (("@parent", self.send(to="@parent", result=self.DELIVERED)),
+                            ("parent id", self.send(session_id=self.PARENT, result=self.DELIVERED))):
+            with self.subTest(target=label):
+                refusal = self.box_refusal(root, send, before=self.lane_record(), incoming=[trg.peer_msg("pick?")])
+                self.assertEqual(refusal, "", "a lane's box after a send to %s was refused: %s" % (label, refusal))
+
+    def test_bx_red_page_writer_box_with_no_send_or_items_write_is_refused(self):
+        # Catches: the page writer's own box passing with nothing in its turn. Its record names a parent, which does not make
+        # the box a lane's, so it takes the owner-facing route: with no send to the writer and no items write, it is refused.
+        root = self.page_repo("box_triage")
+        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
+        before = trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID)
+        records, hook = self.box_hook(root, [], before=before)
+        self.assertTrue(trg.RG._is_page_writer(hook["transcript_path"]),
+                        "scope: the triage record does not read as the page writer, so the case proves nothing")
+        refusal = trg.RG.box_problem(records, hook)
+        self.assertNotEqual(refusal, "", "the page writer's own box with no send and no items write passed the box check")
+
+    def test_bx_green_page_writer_box_with_an_items_write_in_the_turn_passes(self):
+        # Catches: the page writer's items write to its own waiting page in its turn not counted for its box, so the box is
+        # refused. The control of the case above: the same session and box, with the items write in the turn.
+        root = self.page_repo("box_triage_write")
+        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
+        before = trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID)
+        self.assertTrue(layout.is_waiting_page_url(root, self.PAGE), "scope: the fixture's extras file does not name this page")
+        records, hook = self.box_hook(root, self.items_write(), before=before)
+        self.assertTrue(trg.RG._is_page_writer(hook["transcript_path"]),
+                        "scope: the triage record does not read as the page writer, so the case proves nothing")
+        refusal = trg.RG.box_problem(records, hook)
+        self.assertEqual(refusal, "", "the page writer's box after its items write to the page in the turn was refused: %s" % refusal)
+
+    def test_bx_green_box_in_a_repo_with_no_page_passes(self):
+        # Catches: a box refused in a repo with no waiting page, where the box is the route.
+        root = self.page_repo("box_bare", page=False)
+        self.assertFalse(str(layout.waiting_page(root)).startswith("https://"),
+                         "scope: the repo with no page names a waiting page: %r" % layout.waiting_page(root))
+        refusal = self.box_refusal(root, [])
+        self.assertEqual(refusal, "", "a box in a repo with no waiting page was refused: %s" % refusal)
 
 
 class PeerSenderTests(unittest.TestCase):

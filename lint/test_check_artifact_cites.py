@@ -73,9 +73,10 @@ class CiteTests(unittest.TestCase):
     def decision(self, text):
         self.put("docs/decisions/x.md", text)
 
-    def steps(self, files, origin=False):
-        """The record branch: one commit on `roadmap` whose roadmap/data/steps holds each {name: text}. With origin,
-        the commit lives on a bare origin only, the state a fetch leaves: no local ref."""
+    def steps(self, files, local_only=False):
+        """The record branch: one commit whose roadmap/data/steps holds each {name: text}. By default the commit lives on a
+        bare origin only, the state a fetch leaves: no local ref, and origin's ref is the one the check reads. With
+        local_only, the commit is a local branch alone, which the check must not read."""
         env = dict(os.environ, GIT_INDEX_FILE=os.path.join(self.root, ".git", "record-index"))
         self.git("read-tree", "--empty", env=env)
         for name, text in files.items():
@@ -84,15 +85,16 @@ class CiteTests(unittest.TestCase):
         tree = self.git("write-tree", env=env).strip()
         commit = self.git("commit-tree", tree, "-m", "record", env=env).strip()
         self.git("update-ref", "refs/heads/roadmap", commit)
-        if origin:
-            bare = tempfile.mkdtemp(prefix="origin-", dir=RUN_FOLDER)
-            self.addCleanup(tracked_tree.rm_tree, bare)
-            subprocess.run(["git", "init", "-q", "--bare", bare], check=True, capture_output=True)
-            self.git("remote", "add", "origin", bare)
-            self.git("push", "-q", "origin", "roadmap")
-            self.git("update-ref", "-d", "refs/heads/roadmap")
-            self.assertTrue(self.ref_exists("refs/remotes/origin/roadmap"), "the fixture lost origin's record ref")  # scope: the fixture
-            self.assertFalse(self.ref_exists("refs/heads/roadmap"), "the fixture kept the local record ref")
+        if local_only:
+            return
+        bare = tempfile.mkdtemp(prefix="origin-", dir=RUN_FOLDER)
+        self.addCleanup(tracked_tree.rm_tree, bare)
+        subprocess.run(["git", "init", "-q", "--bare", bare], check=True, capture_output=True)
+        self.git("remote", "add", "origin", bare)
+        self.git("push", "-q", "origin", "roadmap")
+        self.git("update-ref", "-d", "refs/heads/roadmap")
+        self.assertTrue(self.ref_exists("refs/remotes/origin/roadmap"), "the fixture lost origin's record ref")  # scope: the fixture
+        self.assertFalse(self.ref_exists("refs/heads/roadmap"), "the fixture kept the local record ref")
 
     def ref_exists(self, ref):
         return subprocess.run(["git", "-C", self.root, "rev-parse", "--verify", "-q", ref], capture_output=True).returncode == 0
@@ -154,10 +156,6 @@ class CiteTests(unittest.TestCase):
         self.steps({"c1.json": json.dumps({"title": "Step", "note": "See " + URL + "."})})
         self.assertRed("roadmap/data/steps/c1.json", "a bare link in a roadmap step was not refused")
 
-    def test_a_bare_link_in_a_step_on_origin_only_is_red(self):
-        self.steps({"c1.json": json.dumps({"note": URL})}, origin=True)
-        self.assertRed("roadmap/data/steps/c1.json", "a bare link in a step on origin only was not refused")
-
     def test_a_bare_link_escaped_in_step_json_is_red(self):
         self.steps({"c1.json": '{"note": "\\u0068ttps://claude.ai/artifact/' + REGISTERED + '"}\n'})
         self.assertRed("roadmap/data/steps/c1.json", "a bare link escaped as \\u0068 in step JSON was not refused")
@@ -169,6 +167,59 @@ class CiteTests(unittest.TestCase):
     def test_a_bare_link_between_fence_markers_in_a_step_is_red(self):
         self.steps({"c1.json": json.dumps({"title": "```", "note": URL, "more": "```"})})
         self.assertRed("roadmap/data/steps/c1.json", "a bare link between fence markers in a step was not refused")
+
+    def test_a_step_that_does_not_parse_is_scanned_as_raw_text(self):
+        self.steps({"c1.json": '{"note": "' + URL + '"'})  # not closed, so no JSON object: its link is found as raw text
+        self.assertRed("roadmap/data/steps/c1.json", "a bare link in a step that does not parse was not refused")
+
+    def test_an_absent_step_folder_gives_no_finding(self):
+        self.steps({})  # a record branch with no steps folder
+        self.assertTrue(self.ref_exists("refs/remotes/origin/roadmap"), "scope: origin holds the record branch")  # scope: the fixture
+        self.decision("# Record\n\nSee artifact:" + REGISTERED + ".\n")
+        self.assertGreen("a record branch with no steps folder gave a finding")
+
+    def test_a_git_that_cannot_start_exits_two_as_unknown(self):
+        if os.name == "nt":
+            self.skipTest("POSIX only: the child's PATH is a dict key here, which Windows reads case-insensitively")
+        no_git = os.path.join(self.root, "no-git")
+        os.makedirs(no_git)
+        self.assertIsNone(shutil.which("git", path=no_git), "scope: git is on the PATH the child gets")
+        env = dict(os.environ, PATH=no_git)
+        done = subprocess.run([sys.executable, SCRIPT, "--root", self.root], capture_output=True, text=True, timeout=60, env=env)
+        out = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 2, "git cannot start, and the check exited %d, not 2 (unknown): %s" % (done.returncode, out))
+        self.assertIn("check_artifact_cites: unknown:", out)
+
+    def test_a_root_that_is_no_git_repository_exits_two_as_unknown(self):
+        """A --root with no git repository cannot be read: the check exits 2 as unknown, never 0 with no step scanned. The
+        shared reader answers "absent" for no repository (its own case pins that answer), so this caller adds the check."""
+        plain = tempfile.mkdtemp(prefix="plain_", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, plain, True)
+        os.makedirs(os.path.join(plain, "docs", "decisions"))  # empty: no record read can find a link
+        os.makedirs(os.path.join(plain, ".claude"))
+        with open(os.path.join(plain, *EXTRAS.split("/")), "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(REGISTRY))
+        self.assertNotEqual(subprocess.run(["git", "-C", plain, "rev-parse", "--git-dir"], capture_output=True).returncode, 0,
+                            "scope: the folder is inside a git repository")  # scope: the fixture
+        done = subprocess.run([sys.executable, SCRIPT, "--root", plain], capture_output=True, text=True, timeout=60)
+        out = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 2, "a folder that is no git repository exited %d, not 2 (unknown): %s" % (done.returncode, out))
+        self.assertIn("check_artifact_cites: unknown:", out)
+
+    def test_a_layout_error_exits_two_as_unknown(self):
+        registry = dict(REGISTRY)
+        registry["record-branch"] = "roadmap fork"  # a space: the layout reads no branch name from it
+        self.put(EXTRAS, json.dumps(registry))
+        self.steps({})  # a record branch with no steps folder: only the name is wrong
+        code, out = self.run_check()
+        self.assertEqual(code, 2, "a record-branch name that is no branch name exited %d, not 2 (unknown): %s" % (code, out))
+        self.assertIn("check_artifact_cites: unknown:", out)
+
+    def test_a_local_only_record_branch_scans_nothing(self):
+        self.steps({"c1.json": json.dumps({"note": URL})}, local_only=True)
+        self.assertTrue(self.ref_exists("refs/heads/roadmap"), "scope: the local record branch exists")  # scope: the fixture
+        self.assertFalse(self.ref_exists("refs/remotes/origin/roadmap"), "scope: origin holds no record branch")
+        self.assertGreen("a local record branch that origin does not hold was read: the check reads origin's steps only")
 
     def test_a_bare_link_in_a_brief_a_handoff_or_another_folder_is_green(self):
         self.decision("# Record\n\nSee " + URL + ".\n")  # scope control: the decision is read, so the greens below are not a skip
@@ -191,8 +242,8 @@ class CiteTests(unittest.TestCase):
         self.put(EXTRAS, "{not json")
         self.decision("# Record\n\nNo link here.\n")
         code, out = self.run_check()
-        self.assertEqual(code, 1, "an unreadable registry passed. Output:\n" + out)
-        self.assertTrue(self.flagged(out), "an unreadable registry printed no FAIL line. Output:\n" + out)
+        self.assertEqual(code, 2, "an unreadable registry exited %d, not 2 (unknown). Output:\n%s" % (code, out))
+        self.assertIn("check_artifact_cites: unknown:", out, "an unreadable registry printed no unknown line. Output:\n" + out)
 
 
 if __name__ == "__main__":

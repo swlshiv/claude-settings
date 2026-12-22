@@ -6,14 +6,17 @@ A capability has one home. Read this page before you build a helper, and remold 
 
 - starting a child process with no console window — `hooks/_nowindow.py:run`
 - the model call of a judge hook — `hooks/decision_watch.py:invoke_model`
+- the alert a failed judge call adds to a hook's one stdout object — `hooks/decision_watch.py:with_judge_alert`
 - reading a JSON value by a dotted path, with a fan-out over a list — `lint/rule_audit.py:_walk`
 - listing the copies of claude-settings skills in a child repo — `lint/find_copies.py:find_skill_copies`
 - loading the typescript package for the map skill — `skills/plain-english-map/scripts/lib/lazy-typescript.mjs:load`
 - running a test command in a copy of an old commit, for a red run or a mutant, removed when the run ends — `bin/red-run`
 - exporting a commit's tree into a folder — `hooks/tree_export.py:export_tree`
+- storing the lines a handoff write removes, for the next compaction's audit — `hooks/swlshiv_precompaction.py:record_cuts`
+- the owner's own words from a transcript, and the handoff quotes of them — `hooks/handoff_extract.py:owner_messages`
 - reading source text with comments and strings blanked — `skills/plain-english-map/scripts/lib/source-text.mjs:blankCommentsAndStrings`
 - taking, giving back and lifting a lease in git — `hooks/lease.py`
-- the list of files that make up the guard set, read by install.sh, install.ps1 and the CI scope script — `hooks/guard-set.txt`
+- the list of files that make up the guard set, read by install.sh and the CI scope script — `hooks/guard-set.txt`
 
 ## Code files
 

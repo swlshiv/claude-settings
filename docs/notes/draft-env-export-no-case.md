@@ -1,0 +1,1 @@
+- draft-env-export-no-case: PR 4809 (draft runs edited tests, merged): no case covers the workflow's env export step. The `path::Class` arm is already filed as the debt `touched-unit-arm-untested`. Seen: 2026-12-14 x1

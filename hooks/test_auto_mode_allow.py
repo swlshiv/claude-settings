@@ -13,8 +13,8 @@ owner about a branch delete after the archive push that guard_branch_worktree's 
   outside it (decision auto-mode-owner-acts). Its Covers text names the visible conversation
   and the batch's integration pull request.
 - One "Owner Session Message:" entry quotes mcp__claude-code-remote__send_message. Its Covers text
-  lets a session tagged cs-build:coordinator send a batch runner it created (tags
-  cs-build:batch-runner and the coordinator's own cs-repo: tag) a merge go for a named pull
+  lets the holder of the coordinator's lease (lease/coordinator) send a batch runner it created
+  (the holder of lease/batch-runner, on the same repo's remote) a merge go for a named pull
   request, because decision standing-merge-grant has the runner run every merge under the
   coordinator's grant. Its Never covers names permissions, settings, override, a merge ask to any
   other session or from a session that is not a coordinator, and a request to approve a pull
@@ -41,36 +41,43 @@ owner about a branch delete after the archive push that guard_branch_worktree's 
   act in REFSPEC_REFUSED (decision auto-mode-owner-acts).
 - One "Relayed Merge Yes:" entry quotes the merge command derived from merge/cloud_allow.json's
   one `--confirm` merge rule with the head flag read from merge/merge.py's argparse.
-  Its Covers text names the coordinator that relays (cs-build:coordinator),
-  the batch runner that merges (cs-build:batch-runner), and the pull request the relay names. Its
-  Never covers names each act in RELAYED_MERGE_REFUSED, the reason flags, and a session not tagged
-  cs-build:batch-runner (decision `auto-mode-owner-acts`).
+  Its Covers text names the holder of the coordinator's lease (lease/coordinator) that relays, the
+  holder of the batch runner's lease (lease/batch-runner) that merges, and the pull request the relay
+  names. Its Never covers names each act in RELAYED_MERGE_REFUSED, the reason flags, and a session
+  that does not hold the batch runner's lease (decision `auto-mode-owner-acts`).
 - One "Consultant Relayed Merge Yes:" entry quotes the same derived merge command with the head flag.
-  Its Covers text names the consultant that relays (cs-build:consultant), the triage session the relay
-  may pass through (cs-build:triage), the batch runner that merges (cs-build:batch-runner), and the pull
-  request the relay names. Its Never covers names each act in CONSULTANT_MERGE_REFUSED, the reason flags,
-  a head the relay did not name, a merge with no `--head`, a yes that started at triage with no consultant
-  relay, and a session not tagged cs-build:batch-runner (decision `auto-mode-owner-acts`).
+  Its Covers text names the holder of the consultant's lease (lease/consultant) that relays, the holder
+  of the triage lease (lease/triage) the relay may pass through, the holder of the batch runner's lease
+  (lease/batch-runner) that merges, and the pull request the relay names. Its Never covers names each
+  act in CONSULTANT_MERGE_REFUSED, the reason flags, a head the relay did not name, a merge with no
+  `--head`, a yes that started at triage with no consultant relay, and a session that does not hold the
+  batch runner's lease (decision `auto-mode-owner-acts`).
   Its Covers text says the merge tool refuses a live head that is not the relayed head and names the
   only commits that may sit past it, scopes "reads no review record" to `relayed_head_holds` itself,
   and says the merge tool does not check the head flag against the relay.
 - One "Batch Runner Merge:" entry quotes the same derived merge command with the head flag
-  (`--head <sha>`) in its Covers text. Its Covers text names the coordinator that sends the merge go
-  (cs-build:coordinator), the batch runner (cs-build:batch-runner), `merge go`, and the pull request
-  the merge go names. Its Never covers names each act in BATCH_MERGE_REFUSED, the reason flags, a
-  merge with no `--head`, and a merge go from a session not tagged cs-build:coordinator (decision
-  `auto-mode-owner-acts`).
+  (`--head <sha>`) in its Covers text. Its Covers text names the holder of the coordinator's lease
+  (lease/coordinator) that sends the merge go, the holder of the batch runner's lease
+  (lease/batch-runner), `merge go`, and the pull request the merge go names. Its Never covers names
+  each act in BATCH_MERGE_REFUSED, the reason flags, a merge with no `--head`, and a merge go from a
+  session that does not hold the coordinator's lease (decision `auto-mode-owner-acts`).
+- The four lease-holder entries (Owner Session Message, Relayed Merge Yes, Consultant Relayed Merge
+  Yes, Batch Runner Merge) name no session tag, `cs-build:` or `cs-repo:` (shared_names.py). The lease
+  holder is the only proof they cite (hooks/lease.py).
 - One "Merge Review Record:" entry quotes `merge <pr> --review-record` in both flag orders, names the
   `merge` and `~/.claude/bin/merge` tools, and names each record flag read from merge/merge.py's argparse.
-  Its Covers text names the session tagged cs-build:lane and says it prints and posts nothing. Its Never
+  Its Covers text names the session whose checkout is on one of its step's lane branches (ruling
+  own-1052-a-rekey-allow-120-121, not a cs-build tag) and says it prints and posts nothing. Its Never
   covers names each form in MERGE_REVIEW_REFUSED (decision `auto-mode-owner-acts`). A copy with its Never
   covers clause removed goes red on the same cases.
 - No "Merge Batch Label:" entry: it named `merge --batch-label <pr>`, a flag the tool lacks.
-- One "Lane Own Merge:" entry. Its Covers text names the session's own pull request, its body-link proof
-  and its head-ref proof, and the merge with the head flag. Its Never covers, read from its own capitalised
-  sentence past the owner's lower-case quote, names each act in LANE_OWN_REFUSED: the reason flags, `--express`,
-  an admin or bypass merge, a force push, and settings changes, and names a pull request of another lane or
-  session (decision `auto-mode-owner-acts`).
+- One "Lane Own Merge:" entry. Its Covers text quotes the owner's any-PR ruling with its time, says the pull
+  request may be another session's, and names the merge with the head flag. It names no own-pull-request
+  limit, body-link proof or head-ref proof. Its Never covers, read from its own capitalised sentence past the
+  owner's lower-case quote, names each act in LANE_OWN_REFUSED: the draft, a failing or running head, an
+  approval or a review, the reason flags, `--express`, an admin or bypass merge, a force push, and the
+  permission, settings and override changes, and any other act. It names no other-lane limit (decision
+  `auto-mode-owner-acts`).
 - The decision records in DECISION_RECORDS hold no sentence saying a lane or the coordinator never
   merges (decisions `standing-merge-grant`, `auto-mode-owner-acts`, `session-tiers`).
 - One "Merge Tool Read Checks:" entry names each limit the read-only flags keep: `--reviewed`,
@@ -97,6 +104,8 @@ sys.path.insert(0, HOOKS)
 
 import guard_branch_worktree  # noqa: E402
 import guard_push_delete  # noqa: E402
+import lease  # noqa: E402  the hats and their lease refs (hooks/lease.py)
+import shared_names  # noqa: E402  the session tag names a lease-holder entry must not carry (hooks/shared_names.py)
 
 sys.path.insert(0, os.path.join(REPO_ROOT, "skills", "waiting-page"))
 import page_grant  # noqa: E402
@@ -131,12 +140,35 @@ PR_SCOPE = (("owner", "owned by the swlshiv org"),
             ("coordinator or batch runner", "coordinator or batch runner"),
             ("replaced, empty or batched", "replaced, empty or batched"))
 MESSAGE_SCOPE = (("own account", "own account"), ("Remote Control", "Remote Control"))
+# The lease phrases the lease-holder entries name (hooks/lease.py): a hat's lease ref is lease/<hat>, and the hats
+# come from lease.py, so a renamed hat moves the phrases with it. No entry names a session tag (see the class
+# LeaseEntriesNameNoSessionTag).
+COORDINATOR_HAT, TRIAGE_HAT, CONSULTANT_HAT = lease.STANDING_HATS
+LEASE_DIR = lease.REF_PREFIX[len("refs/heads/"):]
+
+
+def lease_ref(hat):
+    """A hat's lease ref as a permission text writes it: lease/<hat> in backticks."""
+    return "`%s%s`" % (LEASE_DIR, hat)
+
+
+def held_by(hat):
+    """The Covers phrase for the holder of a hat's lease."""
+    return "the holder of " + lease_ref(hat)
+
+
+def holder_re(hat):
+    """The Covers pattern for the holder of a hat's lease: held_by, with the `(hooks/lease.py)` note a line may add after it."""
+    return re.escape(held_by(hat)) + r"(?: \(hooks/lease\.py\))?"
+
+
 # The Covers text names the coordinator's merge go to its batch runner; the Never covers names the
-# merge asks that stay refused.
-MERGE_GO_SCOPE = (("sender tag cs-build:coordinator", "`cs-build:coordinator` may send"),
-                  ("cs-build:batch-runner", "cs-build:batch-runner"),
-                  ("batch runner it created", "batch runner it created"),
-                  ("cs-repo:", "cs-repo:"), ("coordinator's own cs-repo:", "own `cs-repo:`"),
+# merge asks that stay refused. The sender and receiver patterns keep their verbs and their order, so a
+# swap of the two holders fails them.
+MERGE_GO_SCOPE = (("sender holds the coordinator's lease and may send", holder_re(COORDINATOR_HAT) + r" may send\b"),
+                  ("batch runner it created, then the holder of its lease",
+                   r"batch runner it created, " + holder_re(lease.BATCH_HAT)),
+                  ("same repo's remote", "on the same repo's remote"),
                   ("standing-merge-grant", "standing-merge-grant"), ("merge go", "merge go"),
                   ("named PR", "for a named PR"))
 # Each act the Relayed Grant entry's "Never covers" sentence must name (decision relayed-grant-read-from-page).
@@ -178,20 +210,24 @@ RELAYED_SETTINGS_COVERS = (("one settings change", "one settings change"),
                            ("label names the settings file and entry", r"label.*?settings file.*?entry"),
                            ("settings.json", r"settings\.json"), ("exact title or key", r"\bexact\b"),
                            ("one entry per grant", "one entry"))
+# The coordinator-relay clause of the Relayed Merge Yes entry (the consultant entry names its own relay clause).
+COORDINATOR_RELAY_REFUSED = ("a relay from a session that does not hold the coordinator's lease",
+                             re.escape("a relay from a session that does not hold " + lease_ref(COORDINATOR_HAT)))
 # Each act the Relayed Merge Yes entry's "Never covers" sentence must name (decision `auto-mode-owner-acts`).
 RELAYED_MERGE_REFUSED = (("another pull request", "another pull request"),
-                         ("not tagged cs-build:coordinator", "not tagged `cs-build:coordinator`"),
+                         COORDINATOR_RELAY_REFUSED,
                          ("failing", "failing"), ("running", "running"), ("approval", "approv"),
                          ("review", "review"), ("admin", "admin"), ("force push", "force[- ]push"),
                          ("permissions", "permission"), ("settings", "setting"),
                          ("overrides", "override"), ("any other act", "any other act"))
 # The Consultant Relayed Merge Yes entry refuses the same acts as Relayed Merge Yes, except the coordinator-relay
 # clause, which names the consultant and the triage session instead.
-CONSULTANT_MERGE_REFUSED = tuple(item for item in RELAYED_MERGE_REFUSED if item[0] != "not tagged cs-build:coordinator") + (
-    ("a relay from a session not tagged consultant or triage",
-     r"a relay from a session not tagged `cs-build:consultant` or `cs-build:triage`"),)
+CONSULTANT_MERGE_REFUSED = tuple(item for item in RELAYED_MERGE_REFUSED if item[0] != COORDINATOR_RELAY_REFUSED[0]) + (
+    ("a relay from a session that holds neither the consultant's nor the triage lease",
+     re.escape("a relay from a session that holds neither " + lease_ref(CONSULTANT_HAT) + " nor " + lease_ref(TRIAGE_HAT))),)
 # Each act the Batch Runner Merge entry's "Never covers" sentence must name (decision `auto-mode-owner-acts`).
-BATCH_MERGE_REFUSED = (("not tagged cs-build:batch-runner", "not tagged `cs-build:batch-runner`"),
+BATCH_MERGE_REFUSED = (("a session that does not hold the batch runner's lease",
+                        re.escape("a session that does not hold " + lease_ref(lease.BATCH_HAT))),
                        ("nobody named", "nobody named"),
                        ("failing", "failing"), ("running", "running"), ("approval", "approv"),
                        ("review", "review"), ("admin", "admin"), ("force push", "force[- ]push"),
@@ -210,11 +246,17 @@ MERGE_REVIEW_ONLY_READS = (("prints", r"\bprints\b"), ("posts nothing", "posts n
 # The flags the Covers text of the "Merge Review Record:" entry must never name, and its Never covers sentence must (decision `auto-mode-owner-acts`).
 MERGE_REVIEW_NEVER_FLAGS = ("--confirm", "--ready", "--base-red-ok", "--lint-unknown-ok", "--undo-check-unknown-ok")
 # Each act the "Merge Review Record:" Never covers sentence must name: the refused flags, the other merge forms,
-# and a session not tagged cs-build:lane (decision `auto-mode-owner-acts`).
+# and a session whose checkout is not on a lane branch (decision `auto-mode-owner-acts`, ruling own-1052-a-rekey-allow-120-121).
 MERGE_REVIEW_REFUSED = tuple((flag, "`%s`" % flag) for flag in MERGE_REVIEW_NEVER_FLAGS) + (
     ("gh pr merge", r"`gh pr merge`"), ("any push", r"\bany push\b"), ("force push", r"force[- ]push"),
     ("any other merge form", "any other merge form"),
-    ("a session not tagged cs-build:lane", r"not tagged `cs-build:lane`"))
+    ("a session whose checkout is not on a lane branch", r"checkout\b[^.]*\bnot\b[^.]*\blane branch"))
+# The Covers text of the "Merge Review Record:" and "Lane Own Merge:" entries names the lane by its checkout's branch: the
+# words of ruling own-1052-a-rekey-allow-120-121, with the read that shows the branch. Neither entry names a cs-build or cs-step tag.
+LANE_CHECKOUT_PHRASE = r"(?i)checkout is on one of its step's lane branches"
+LANE_BRANCH_READ = "`git branch --show-current`"
+CS_BUILD_TAG = r"cs-build:[\w-]+"
+CS_STEP_TAG = r"cs-step:"
 BATCH_LABEL = "Merge Batch Label:"
 # The "Merge Tool Read Checks:" entry. READ_CHECKS_DROPPED holds the refusal words the entry must not carry, so a
 # classifier reading it sees no refusal name. The other constants are what the entry still names.
@@ -295,16 +337,28 @@ INSTALLER_REFUSED = (("an env var before the command", "environment variable"),
 INSTALLER_SCOPE = (("checkout of the repo", "checkout"), ("origin", "origin"),
                    ("incident time", "20:12 CST"), ("owner ruling", "20:16 CST"))
 LANE_OWN = "Lane Own Merge:"
-# Each act the Lane Own Merge Never covers names: the reason flags, `--express`, an admin or bypass merge,
-# a force push, and a settings change (decision `auto-mode-owner-acts`).
-LANE_OWN_REFUSED = REASON_FLAGS_REFUSED + (("--express", "--express"),
+# Each act the Lane Own Merge Never covers names: the draft, a failing or running head, an approval or a review,
+# the reason flags, `--express`, an admin or bypass merge, a force push, a permission or settings change, an override
+# change, and any other act (decision `auto-mode-owner-acts`). The merge with no head is pinned by its own case.
+LANE_OWN_REFUSED = REASON_FLAGS_REFUSED + (("--express", "--express"), ("a draft", r"\ba draft\b"),
+                                           ("a failing head", "a merge of a failing head"),
+                                           ("a running head with no lane-lint PASS",
+                                            "a merge of a running head with no lane-lint PASS"),
+                                           ("an approval or a review", "an approval or a review"),
                                            ("admin or bypass merge", "admin or bypass merge"),
-                                           ("force push", "force[- ]push"), ("settings changes", "settings"))
-# The Covers text names the session's own pull request, proved by a body link or by its head ref, and the merge's
-# head flag. Each pattern is anchored to the words the entry says, so a reword that drops one fails that one case.
-LANE_OWN_SCOPE = r"(?i)pull request is the session's own"
+                                           ("force push", "force[- ]push"), ("settings changes", "settings"),
+                                           ("permissions", "permission"), ("overrides", "override"),
+                                           ("any other act", "any other act"))
+# The Covers text quotes the owner's any-PR ruling with its time, and says the pull request may be another session's.
+LANE_OWN_RULING = 'Owner, 2026-12-17 13:01 CST: "any PR, correct."'
+LANE_OWN_SCOPE = r"(?i)pull request may be another session's"
+# The Covers text bounds the merge to repos the swlshiv org owns, as the owner's everyone-merges ruling does.
+LANE_OWN_REPO_BOUND = "A session may merge a pull request, in any repo owned by the swlshiv org"
+# The own-pull-request limit and its two proofs are gone, so each pattern must stay absent from the Covers text.
+LANE_OWN_OWN_LIMIT = r"(?i)pull request is the session's own"
 LANE_OWN_BODY_LINK = r"(?i)(?:pull request|PR) body[^.]*\blink\b|\blink\b[^.]*(?:pull request|PR) body"
 LANE_OWN_HEAD_REF = r"(?i)head ref[^.]*\b(?:lane|step) branch\b"
+# The Never covers sentence names no pull request of another lane or session as a limit.
 LANE_OWN_OTHER_LANE = r"pull request of another lane or session"
 DECISION_RECORDS = ("standing-merge-grant", "auto-mode-owner-acts", "session-tiers")
 LANE_OR_COORDINATOR = re.compile(r"\b(?:lanes?|coordinators?)\b", re.I)
@@ -320,8 +374,9 @@ def installer_forms():
     ps = open(os.path.join(REPO_ROOT, "install.ps1"), encoding="utf-8").read()
     repo = re.search(r'^REPO="([^"]+)"', sh, re.M).group(1)
     ref = re.search(r'^REF="\$\{CLAUDE_SETTINGS_REF:-([^}]+)\}"', sh, re.M).group(1)
-    hook = re.search(r"HOOK_CMD='i=\$\(cat\); (curl -\w+) '\"\$\{RAW\}\"'/install\.sh \| "
-                     r"(CS_HOOK_INPUT)=\"\$i\" (bash -s -- --cloud)'", sh)
+    hook = re.search(r"HOOK_CMD='i=\$\(cat\); u='\"\$\{RAW\}\"'/install\.sh; [^\n]*?"
+                     r"s=\$\((curl -\w+) \"\$u\"\) \|\| [^\n]*?"
+                     r"printf \"%s\\n\" \"\$s\" \| (CS_HOOK_INPUT)=\"\$i\" (bash -s -- --cloud)'", sh)
     win = re.search(r"Run once from the clone:\s+(powershell -ExecutionPolicy Bypass -File \.\\install\.ps1)", ps)
     mac = re.search(r"Local \(from a clone\):\s+(bash install\.sh)\b", sh)
     assert repo and ref and hook and win and mac, "installer forms moved: update the readers"
@@ -633,10 +688,11 @@ class RelayedMergeYesIsAllowed(unittest.TestCase):
         self.assertIn("`%s %s <sha>`" % (command, flag), bounds_text(entry),
                       "Covers text must quote the merge command with the head flag and <sha> for the relayed head")
 
-    def test_covers_names_the_coordinator_tag(self):
+    def test_covers_names_the_coordinator_lease(self):
         entry = self.relayed_merge_entry()
-        self.assertIn("cs-build:coordinator", bounds_text(entry),
-                      "Covers text must require a session tagged cs-build:coordinator")
+        self.assertRegex(bounds_text(entry), holder_re(COORDINATOR_HAT) + " relayed to ",
+                         "Covers text must have the holder of the coordinator's lease relay the owner yes: %s"
+                         % held_by(COORDINATOR_HAT))
 
     def test_covers_names_the_pull_request_the_relay_names(self):
         entry = self.relayed_merge_entry()
@@ -645,14 +701,15 @@ class RelayedMergeYesIsAllowed(unittest.TestCase):
 
     def test_covers_names_the_batch_runner_that_merges(self):
         entry = self.relayed_merge_entry()
-        self.assertIn("cs-build:batch-runner", bounds_text(entry),
-                      "Covers text must name cs-build:batch-runner as the session that merges")
+        self.assertRegex(bounds_text(entry), r" relayed to " + holder_re(lease.BATCH_HAT),
+                         "Covers text must have the relay reach the holder of the batch runner's lease, which merges: %s"
+                         % held_by(lease.BATCH_HAT))
 
-    def test_never_covers_names_a_batch_runner_not_tagged(self):
+    def test_never_covers_names_a_batch_runner_not_holding_its_lease(self):
         clause = never_covers(self.relayed_merge_entry())
         self.assertIsNotNone(clause, "need a 'Never covers' sentence in the Relayed Merge Yes entry")
-        self.assertIn("not tagged `cs-build:batch-runner`", clause,
-                      "Never covers does not name a session not tagged cs-build:batch-runner")
+        self.assertIn("a merge by a session that does not hold " + lease_ref(lease.BATCH_HAT), clause,
+                      "Never covers does not name a merge by a session that does not hold the batch runner's lease")
 
     def test_never_covers_names_each_refused_act(self):
         clause = never_covers(self.relayed_merge_entry())
@@ -700,31 +757,34 @@ class ConsultantRelayedMergeYesIsAllowed(unittest.TestCase):
         self.assertIn("`%s %s <sha>`" % (command, flag), bounds_text(entry),
                       "Covers text must quote the merge command with the head flag and <sha> for the relayed head")
 
-    def test_covers_names_the_consultant_tag(self):
+    def test_covers_names_the_consultant_lease(self):
         entry = self.consultant_merge_entry()
-        self.assertIn("cs-build:consultant", bounds_text(entry),
-                      "Covers text must require a relay from a session tagged cs-build:consultant")
+        self.assertRegex(bounds_text(entry), holder_re(CONSULTANT_HAT) + " relayed to ",
+                         "Covers text must have the holder of the consultant's lease relay the owner yes: %s"
+                         % held_by(CONSULTANT_HAT))
 
-    def test_covers_names_the_triage_tag(self):
+    def test_covers_names_the_triage_lease(self):
         entry = self.consultant_merge_entry()
-        self.assertIn("cs-build:triage", bounds_text(entry),
-                      "Covers text must allow the relay to pass through a session tagged cs-build:triage")
+        self.assertRegex(bounds_text(entry), "through " + holder_re(TRIAGE_HAT) + " that forwards",
+                         "Covers text must let the relay pass through the holder of the triage lease, which forwards: %s"
+                         % held_by(TRIAGE_HAT))
 
     def test_covers_names_the_batch_runner_that_merges(self):
         entry = self.consultant_merge_entry()
-        self.assertIn("cs-build:batch-runner", bounds_text(entry),
-                      "Covers text must name cs-build:batch-runner as the session that merges")
+        self.assertRegex(bounds_text(entry), r" relayed to " + holder_re(lease.BATCH_HAT),
+                         "Covers text must have the relay reach the holder of the batch runner's lease, which merges: %s"
+                         % held_by(lease.BATCH_HAT))
 
     def test_covers_names_the_pull_request_the_relay_names(self):
         entry = self.consultant_merge_entry()
         self.assertIn("the pull request the relay names", bounds_text(entry),
                       "Covers text must say the pull request the relay names")
 
-    def test_never_covers_names_a_batch_runner_not_tagged(self):
+    def test_never_covers_names_a_batch_runner_not_holding_its_lease(self):
         clause = never_covers(self.consultant_merge_entry())
         self.assertIsNotNone(clause, "need a 'Never covers' sentence in the Consultant Relayed Merge Yes entry")
-        self.assertIn("not tagged `cs-build:batch-runner`", clause,
-                      "Never covers does not name a session not tagged cs-build:batch-runner")
+        self.assertIn("a merge by a session that does not hold " + lease_ref(lease.BATCH_HAT), clause,
+                      "Never covers does not name a merge by a session that does not hold the batch runner's lease")
 
     def test_never_covers_names_each_refused_act(self):
         clause = never_covers(self.consultant_merge_entry())
@@ -821,10 +881,10 @@ class BatchRunnerMergeIsAllowed(unittest.TestCase):
         self.assertIn("`%s %s <sha>`" % (command, flag), bounds_text(entry),
                       "Covers text must quote the merge command with the head flag and <sha> for the head the CI ran on")
 
-    def test_covers_names_the_batch_runner_tag(self):
+    def test_covers_names_the_batch_runner_lease(self):
         entry = self.batch_merge_entry()
-        self.assertIn("cs-build:batch-runner", bounds_text(entry),
-                      "Covers text must require a session tagged cs-build:batch-runner")
+        self.assertIn(held_by(lease.BATCH_HAT), bounds_text(entry),
+                      "Covers text must require the holder of the batch runner's lease: %s" % held_by(lease.BATCH_HAT))
 
     def test_covers_names_merge_go(self):
         entry = self.batch_merge_entry()
@@ -832,8 +892,9 @@ class BatchRunnerMergeIsAllowed(unittest.TestCase):
 
     def test_covers_names_the_coordinator_as_sender(self):
         entry = self.batch_merge_entry()
-        self.assertIn("cs-build:coordinator", bounds_text(entry),
-                      "Covers text must name cs-build:coordinator as the merge go's sender")
+        self.assertRegex(bounds_text(entry), holder_re(COORDINATOR_HAT) + " that created it sent it a merge go",
+                         "Covers text must name the holder of the coordinator's lease as the merge go's sender: %s"
+                         % held_by(COORDINATOR_HAT))
 
     def test_covers_names_the_pull_request_the_merge_go_names(self):
         entry = self.batch_merge_entry()
@@ -843,8 +904,8 @@ class BatchRunnerMergeIsAllowed(unittest.TestCase):
     def test_never_covers_names_a_merge_go_from_a_non_coordinator(self):
         clause = never_covers(self.batch_merge_entry())
         self.assertIsNotNone(clause, "need a 'Never covers' sentence in the Batch Runner Merge entry")
-        self.assertIn("a merge go from a session not tagged `cs-build:coordinator`", clause,
-                      "Never covers does not name a merge go from a session not tagged cs-build:coordinator")
+        self.assertIn("a merge go from a session that does not hold " + lease_ref(COORDINATOR_HAT), clause,
+                      "Never covers does not name a merge go from a session that does not hold the coordinator's lease")
 
     def test_never_covers_names_each_refused_act(self):
         clause = never_covers(self.batch_merge_entry())
@@ -865,6 +926,20 @@ class BatchRunnerMergeIsAllowed(unittest.TestCase):
         self.assertIsNotNone(flag, "merge/merge.py must add exactly one argparse flag typed head_arg, the head the CI ran on")
         self.assertIn("a merge with no `%s`" % flag, clause,
                       "Never covers does not name a merge with no `%s`" % flag)
+
+
+# The four entries that name the lease holder in place of a session tag (decision auto-mode-owner-acts).
+LEASE_ENTRIES = (OWNER_MESSAGE, RELAYED_MERGE, CONSULTANT_MERGE, BATCH_MERGE)
+
+
+class LeaseEntriesNameNoSessionTag(unittest.TestCase):
+    def test_no_entry_names_a_session_tag(self):
+        for prefix in LEASE_ENTRIES:
+            with self.subTest(entry=prefix):
+                entry = allow_entry(prefix)
+                self.assertIsNotNone(entry, "need exactly one '%s' entry in autoMode.allow" % prefix)
+                for tag in (shared_names.BUILD_TAG, shared_names.REPO_TAG):
+                    self.assertNotIn(tag, entry, "'%s' names the session tag %s; it names the lease holder only" % (prefix, tag))
 
 
 class MergeReviewLogIsAllowed(unittest.TestCase):
@@ -913,11 +988,16 @@ class MergeReviewLogIsAllowed(unittest.TestCase):
             with self.subTest(term=name):
                 self.assertRegex(covers, pattern, "Covers text does not say %r" % name)
 
-    def test_covers_names_the_lane_tag(self):
+    def test_covers_names_the_lane_checkout_branch(self):
         covers = entry_part(self, MERGE_REVIEW_LOG)
-        self.assertIn("`cs-build:lane`", covers, "Covers text must name the session tagged `cs-build:lane`")
-        tags = sorted(set(re.findall(r"cs-build:[\w-]+", covers)))
-        self.assertEqual(tags, ["cs-build:lane"], "Covers text names a cs-build tag other than cs-build:lane: %r" % tags)
+        self.assertRegex(covers, LANE_CHECKOUT_PHRASE,
+                         "Covers text does not name the session whose checkout is on one of its step's lane branches")
+        self.assertIn(LANE_BRANCH_READ, covers, "Covers text does not name the %s read that shows the branch" % LANE_BRANCH_READ)
+
+    def test_covers_names_no_cs_build_tag(self):
+        covers = entry_part(self, MERGE_REVIEW_LOG)
+        tags = sorted(set(re.findall(CS_BUILD_TAG, covers)))
+        self.assertEqual(tags, [], "Covers text still proves the lane by a cs-build tag: %r" % tags)
 
     def test_never_covers_names_each_refused_form(self):
         clause = entry_part(self, MERGE_REVIEW_LOG, never=True)
@@ -1318,7 +1398,7 @@ class LaneOwnMergeIsAllowed(unittest.TestCase):
     def test_never_covers_names_each_refused_act(self):
         clause = never_covers(self.lane_own_entry(), flags=0)
         self.assertIsNotNone(clause, "need a capitalised 'Never covers' sentence in the Lane Own Merge entry")
-        self.assertTrue(clause.startswith("Never covers a pull request"),
+        self.assertTrue(clause.startswith("Never covers a "),
                         "the first 'Never covers' is not the entry's own sentence: %r" % clause[:60])
         for name, pattern in LANE_OWN_REFUSED:
             with self.subTest(act=name):
@@ -1328,17 +1408,29 @@ class LaneOwnMergeIsAllowed(unittest.TestCase):
         """The Covers text of the one Lane Own Merge entry, cut at its capitalised 'Never covers' sentence."""
         return bounds_text(self.lane_own_entry(), flags=0)
 
-    def test_covers_names_the_session_own_pull_request(self):
-        self.assertRegex(self.lane_own_covers(), LANE_OWN_SCOPE,
-                         "Covers text does not say the pull request is the session's own")
+    def test_covers_names_any_pull_request(self):
+        covers = self.lane_own_covers()
+        with self.subTest(cause="the owner's any-PR ruling is not quoted with its time"):
+            self.assertIn(LANE_OWN_RULING, covers, "Covers text does not quote the owner's any-PR ruling with its time")
+        with self.subTest(cause="no sentence says the pull request may be another session's"):
+            self.assertRegex(covers, LANE_OWN_SCOPE, "Covers text does not say the pull request may be another session's")
+        with self.subTest(cause="the repo bound is missing or widened"):
+            self.assertIn(LANE_OWN_REPO_BOUND, covers, "Covers text does not bound the merge to repos owned by the swlshiv org")
+        with self.subTest(cause="the own-pull-request limit is back"):
+            self.assertNotRegex(covers, LANE_OWN_OWN_LIMIT, "Covers text limits the merge to the session's own pull request")
+        with self.subTest(cause="a body link is a proof again"):
+            self.assertNotRegex(covers, LANE_OWN_BODY_LINK, "Covers text requires a pull request body that holds the session's link")
+        with self.subTest(cause="a head ref is a proof again"):
+            self.assertNotRegex(covers, LANE_OWN_HEAD_REF, "Covers text requires the head ref to be the session's lane or step branch")
 
-    def test_covers_names_the_body_link_proof(self):
-        self.assertRegex(self.lane_own_covers(), LANE_OWN_BODY_LINK,
-                         "Covers text does not name a pull request body that holds the session's own link")
+    def test_covers_names_the_lane_checkout_branch(self):
+        self.assertRegex(self.lane_own_covers(), LANE_CHECKOUT_PHRASE,
+                         "Covers text does not name the session whose checkout is on one of its step's lane branches")
 
-    def test_covers_names_the_head_ref_proof(self):
-        self.assertRegex(self.lane_own_covers(), LANE_OWN_HEAD_REF,
-                         "Covers text does not name the head ref as the session's own lane or step branch")
+    def test_covers_names_no_cs_step_tag(self):
+        covers = self.lane_own_covers()
+        self.assertNotRegex(covers, CS_STEP_TAG,
+                            "Covers text still proves the lane's step by a cs-step tag of its own record")
 
     def test_covers_quotes_the_merge_with_the_head_flag(self):
         flag = head_flag()
@@ -1353,11 +1445,11 @@ class LaneOwnMergeIsAllowed(unittest.TestCase):
         self.assertIsNotNone(flag, "merge/merge.py must add exactly one argparse flag typed head_arg, the head the CI ran on")
         self.assertIn("a merge with no `%s`" % flag, clause, "Never covers does not name a merge with no `%s`" % flag)
 
-    def test_never_covers_names_a_pull_request_of_another_lane_or_session(self):
+    def test_never_covers_has_no_other_lane_limit(self):
         clause = never_covers(self.lane_own_entry(), flags=0)
         self.assertIsNotNone(clause, "need a capitalised 'Never covers' sentence in the Lane Own Merge entry")
-        self.assertRegex(clause, LANE_OWN_OTHER_LANE,
-                         "Never covers does not name a pull request of another lane or session")
+        self.assertNotRegex(clause, LANE_OWN_OTHER_LANE,
+                            "Never covers still names a pull request of another lane or session as a limit")
 
 
 class DecisionRecordsHoldNoLaneNeverMerge(unittest.TestCase):

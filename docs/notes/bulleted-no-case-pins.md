@@ -1,0 +1,1 @@
+- bulleted-no-case-pins: No case pins `bulleted` (#4713 review). Seen: 2026-12-12 x1

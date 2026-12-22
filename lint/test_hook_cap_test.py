@@ -94,6 +94,18 @@ class ClassifyCases(unittest.TestCase):
             got = verdict([quoted])
             self.assertEqual(got, "not-seen", "a tail quoted in an assistant record counted as seen")
 
+    def test_classify_takes_the_strongest_record(self):
+        preview = "<persisted-output>\nOutput too large. Full output saved to a file.\n\nPreview:\n" + BODY + "\n</persisted-output>"
+        cases = (
+            ("whole record and cut record", [user_line(BODY + TAIL), user_line(BODY)], "whole"),
+            ("persisted record and cut record", [user_line(preview), user_line(BODY)], "persisted"),
+            ("persisted record and whole record", [user_line(preview), request_line(BODY + TAIL)], "persisted"),
+        )
+        for name, lines, want in cases:
+            with self.subTest(case=name):
+                got = verdict(lines)
+                self.assertEqual(got, want, "two records with different verdicts did not read as the strongest one")
+
 
 if __name__ == "__main__":
     unittest.main()

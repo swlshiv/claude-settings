@@ -1,0 +1,1 @@
+- pr4625-create-trigger-rule-lost: docs/decisions/questions-go-to-owner.md no longer says that create_trigger counts only when bare or on the claude-code-remote server. Only the `checkin_tool` docstring says it (hooks/shared_names.py:54-58). Seen: 2026-12-13 x1

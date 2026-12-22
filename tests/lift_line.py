@@ -2,8 +2,9 @@
 
 A valid override that lifts a refusal prints one PreToolUse JSON object: hookSpecificOutput.additionalContext
 names the lifted rule and says override, and there is no permissionDecision, so the normal permission flow runs.
-hooks/guard_core.py refuse() prints it. The guard tests (tests/guard/) and the hook tests (hooks/test_*.py) import
-these readers. Nothing copies them.
+hooks/guard_core.py refuse() prints it. An allow that rewrites a spawn's prompt prints an object with no permissionDecision
+either: rewrite_block reads it. The guard tests (tests/guard/) and the hook tests (hooks/test_*.py) import these readers.
+Nothing copies them.
 """
 import json
 
@@ -19,6 +20,24 @@ def context_block(text):
     if not isinstance(block, dict) or block.get("hookEventName") != "PreToolUse":
         return None
     if "permissionDecision" in block or not isinstance(block.get("additionalContext"), str):
+        return None
+    return block
+
+
+def rewrite_block(text):
+    """The hookSpecificOutput of `text` when `text` is one PreToolUse JSON object that rewrites a spawn's input: a dict
+    updatedInput and no permissionDecision, with or without context lines (hooks/guard_core.py CALL_REWRITE, printed by
+    hooks/guard_handoff.py on an allow and by hooks/guard_core.py refuse() on a lift). The harness reads that object as an
+    allow, so a reader of a guard run takes it as an allow.
+    None when `text` is no such object."""
+    try:
+        parsed = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    block = parsed.get("hookSpecificOutput") if isinstance(parsed, dict) else None
+    if not isinstance(block, dict) or block.get("hookEventName") != "PreToolUse":
+        return None
+    if "permissionDecision" in block or not isinstance(block.get("updatedInput"), dict):
         return None
     return block
 
@@ -40,6 +59,14 @@ def names_service(text, name):
     line that says override, so names_lift never reads it."""
     block = context_block(text)
     return block is not None and bool(name) and ("in service: " + name) in block["additionalContext"]
+
+
+def note_of(text):
+    """The additionalContext of the one line a guard prints when it allows a call and leaves a note for the session (decision
+    rerun-after-body-edit-guard). It has the lift line's shape with no override in it, so decide() reads it as "unparsable"
+    too. None when `text` is no such line."""
+    block = context_block(text)
+    return block["additionalContext"] if block else None
 
 
 def lift_of(got, reason, rule):

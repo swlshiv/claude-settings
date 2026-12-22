@@ -29,7 +29,7 @@ DEAD_MAX_AGE = 60 * 60  # a folder whose run is dead
 
 def pid_alive(pid):
     """False only when no process has this pid. A pid we cannot tell reads alive, so its folder keeps the day limit."""
-    if os.name == "nt":
+    if sys.platform == "win32":
         import ctypes
         k = ctypes.WinDLL("kernel32", use_last_error=True)
         h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION; os.kill(pid, 0) is CTRL_C_EVENT there
@@ -99,7 +99,7 @@ def _clear_read_only_and_retry(func, path, *_):
     """rmtree's error step. On Windows a read-only file (git objects) fails its delete with WinError 5, so clear the bit and retry that one
     entry. Elsewhere only a folder's own mode blocks a delete and a chmod could reach a hard link's other name, so nothing is retried. A link is
     left alone. A failed retry is swallowed, so rmtree goes on to the next entry."""
-    if os.name != "nt":
+    if sys.platform != "win32":
         return
     try:
         info = os.lstat(path)
@@ -165,7 +165,7 @@ def remove_at_exit(folder, pid):
             return
         for root, dirs, files in os.walk(folder):  # top down, so each folder is opened before the walk reads it
             dirs[:] = [name for name in dirs if open_up(os.path.join(root, name))]
-            if os.name == "nt":  # only there does a read-only file block its delete; elsewhere a chmod could reach a hard link's other name
+            if sys.platform == "win32":  # only there does a read-only file block its delete; elsewhere a chmod could reach a hard link's other name
                 for name in files:
                     open_up(os.path.join(root, name))
         rmtree_quiet(folder)

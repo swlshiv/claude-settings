@@ -18,8 +18,9 @@ The layout:
 
 - Core, every repo: `CLAUDE.md`; `AGENTS.md`, a symlink to `CLAUDE.md`; `.claude/rules/`;
   `docs/decisions/`; `docs/debts/` with `README.md` and `notes.md`; `docs/plans/`, each plan deleted
-  when its work ships; `docs/specs/`, how a shipped feature works now; `docs/records.md`, generated.
+  when its work ships; `docs/specs/`, how a shipped feature works now.
   Also `docs/todo.md`, the tasks a session catches. (Owner, 17:57 CST Dec 6 2026, relayed by the session that started the lane: he approved retiring claude-settings' todo items. Its open items were ported to roadmap steps; the done ones landed on main. The parent lane's pick, not the owner's: the file stays as an empty stub and the `todo` kind stays in the layout for repos that keep a todo file.)
+- Optional (`records-index` in `lint/layout.json`): `docs/records.md`, generated where a repo keeps records. A repo that lists it in `.gitignore` does not track it (claude-settings does, ruling 111c, the generated pages leave main, Dec 4, 2026).
 - Repos with screens add: `docs/design/` (`DESIGN.md`, `mockups/`, `reference/`); `tokens/tokens.json`;
   `shots/`, ignored by git.
 - Repos with a `map.config.json` add `docs/map/`, the plain-English map that skill plain-english-map writes.
@@ -35,7 +36,7 @@ repo keeps in a place of its own (q_max's `specs/todo.md`) is read there until t
 The layout's `legacy-repos` map holds that place, keyed by the repo's GitHub name. A rolled-out repo's extras
 file may repeat a path that map keeps for the kind, never name another. The last roll-out deletes both legacy maps.
 
-Sim Manager's reading, not the owner's words: a repo's `waiting-page` entry in its extras file holds a list of page addresses. The owner said "like 2-3". Each address is tried until one this account can read. A session that makes its own page adds its page to the list and never replaces another's. The code does not do this yet. `lint/layout.py` `live_pages` reads only the first link of each repo, and `lint/layout.py` `set_waiting_page` replaces the link of the same account label. The build step is roadmap step `extras-page-urls-not-found`, which makes readers try each link. No builder is assigned to it. This paragraph is dated by the code: it goes stale when `lint/layout.py` `live_pages` tries each link in turn.
+Sim Manager's reading, not the owner's words: a repo's `waiting-page` entry in its extras file holds a list of page addresses, one per account. The owner said "like 2-3". `lint/layout.py` `live_pages` returns every link of each repo, and `skills/waiting-page/stale_pages.py` judges the repo by the links it could read: a link left unread while another link of the same repo was read is listed as `other-account`, with no re-file line and no exit 1. A not-found link of a repo none of whose links was read gets the re-file line. A session that makes its own page adds its page to the list and never replaces another's: `lint/layout.py` `set_waiting_page` replaces only the link of the same account label. With no account given, `waiting_page` returns this session's own link: `session_account()` maps the UUID in `CLAUDE_CODE_ACCOUNT_UUID` to a label in `account-labels.json` under `${CLAUDE_CONFIG_DIR:-~/.claude}` (outside any git checkout), and `waiting_page` returns that account's link, else the first link (`lint/layout.py`).
 
 - Owner ruling, 2026-10-22: the same folders in every repo, not a per-repo declaration.
 - Owner ruling, 2026-10-17: claude-settings moves first. Each child repo moves in its own roll-out.
@@ -50,6 +51,7 @@ Sim Manager's reading, not the owner's words: a repo's `waiting-page` entry in i
   before. Home's roll-out (home PR 370) landed with the mark on 2026-10-28.
 - Owner ruling, 2026-11-25 10:19 CST: "it should be a more outcomes based plan as well ie any repo that pulls in claude settings ought to be able to know how to properly be using files yanno rather than just keeping it all in one area".
 - Owner ruling, 2026-12-06 12:31 CST (typed in the Sim Manager's chat, relayed by the Sim Manager): "it's more like there'll be a list of addresses that need to be tried because acounts will have access to different pages at any given time, and yet currently sessions just replace the link with their account's page rather than having like 2-3 links - make sense?"
+- Owner ruling, 2026-12-11 15:59 to 16:12 CST (answer to the question box of lane `layout-newest-link`): picked "Parts 1 and 2", knowing the Worker move (decision `page-moves-off-claude-artifacts`) may make part 2 unneeded. Part 1, PR 4636 (merged as commit d3b9996c93): `lint/layout.py` `live_pages` reads every link, and `skills/waiting-page/stale_pages.py` `main` judges per repo with an other-account verdict. Part 2, PR 4638 (merged as commit 7af7a1d02b): the session picks its own link by account UUID (`lint/layout.py` `session_account`), mapped to a label in a private file. The owner's words of 2026-12-07 20:04 CST and 2026-12-11 led to it.
 - Files that many lanes edit: where they go is in this record; how their lines are shaped is in `lists-one-line-per-item`.
 - A move keeps each file name. No record is renumbered or renamed (one-shared-record-stamp).
 

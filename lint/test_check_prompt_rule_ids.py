@@ -588,19 +588,19 @@ class RealTreeTests(unittest.TestCase):
         self.assertEqual(named, [])
 
     def test_real_tree_names_no_guard_or_lint_id_without_an_anchor(self):
-        """The prompts name two rule ids that no anchor holds: agent-role-model (hooks/call_judge.py) and
-        rulings-declare-kind (hooks/prose_judge.py). Each is a rule name that a guard or a lint emits, so an
-        id in an id position passes when it is one. The homes, read at write time:
-          agent-role-model: a string literal, the rule argument of refuse() in hooks/guard.py (the spawn
-            refusal). No named constant holds it.
+        """The prompts name two rule ids that no anchor holds: agent-model-cap (hooks/call_judge.py SPAWN_PROMPT) and
+        rulings-declare-kind (hooks/prose_judge.py). Each is a decision record's slug, so an id in an id position
+        passes when it is one. The homes, read at write time:
+          agent-model-cap: the slug of decision record docs/decisions/agent-model-cap.md. No constant holds it.
           rulings-declare-kind: no emitter. lint/check_ruling_kind.py prints messages with no rule name. The
             name is the slug of a decision record, indexed in docs/records.md. No constant holds it.
-        No single home constant exists for either name, so this is the only case written for them: a fixture
-        case would invent a home. The scope line checks that the reader still reads both ids.
+        The scope line reads the two ids the prompts name now. No single home constant exists for either name, so this
+        is the only case written for them: a fixture case would invent a home.
         """
-        read = {rid for _, _, rid in lint().prompt_ids(ROOT)}
-        self.assertTrue({"agent-role-model", "rulings-declare-kind"} <= read,
-                        "scope: the reader does not read both names on the real tree: %s" % sorted(read))
+        read = {(path, rid) for path, _, rid in lint().prompt_ids(ROOT)}
+        want = {("hooks/call_judge.py", "agent-model-cap"), ("hooks/prose_judge.py", "rulings-declare-kind")}
+        self.assertTrue(want <= read,
+                        "scope: the reader misses %s on the real tree" % sorted(want - read))
         self.assertEqual(lint().problems(ROOT), [],
                          "the real tree has prompt ids with no anchor: a guard or lint rule name is not accepted")
 

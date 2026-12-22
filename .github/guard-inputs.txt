@@ -15,6 +15,7 @@ install.sh
 package.json
 landed-dirs.txt
 GLOSSARY.md
+AGENTS.md
 docs/children.txt
 docs/decisions/agent-model-cap.md
 docs/decisions/brief-ids-in-roster.md
@@ -27,6 +28,12 @@ bin/sim-test
 bin/verdict
 actions/ci-alarm/events.json
 actions/ci-alarm/clear_rule.py
+actions/ste-lint/test_action.py
+skills/roadmap/tests/page.test.mjs
+.github/scripts/suite-seconds.json
+.github/scripts/touched-tests.py
+.github/workflows/lane-touched-tests.yml
 .github/stamp.json
+.ste-lint-exclude
 .claude/layout-extras.json
 package-lock.json

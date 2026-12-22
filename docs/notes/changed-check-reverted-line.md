@@ -1,0 +1,1 @@
+- changed-check-reverted-line: (#4608) a real Red-run line on a commit that a later revert undoes still counts for a check change in the same range; ruled scope ("any commit"), not a code defect. Seen: 2026-12-16 x1

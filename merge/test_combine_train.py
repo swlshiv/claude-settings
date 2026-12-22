@@ -56,14 +56,16 @@ sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))  # append: no lint 
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import _test_git  # noqa: E402,F401  test-run signing opt-out for the fixture commits (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
+import merge_tool_copy  # noqa: E402  the merge tool's source files: merge.py and each merge/merge_*.py (testing/merge_tool_copy.py)
 import merge  # noqa: E402  merge.CI_JOB is the one home of a ci-job run; these cases point it at a fake
-from batch_history import (RecordedHost, block_pr, checks_run, folding_history, head_of, integration_pr, member, measures,  # noqa: E402
+from batch_history import (RecordedHost, block_pr, checks_run, folding_history, head_of, integration_pr, lane_pr, member, measures,  # noqa: E402
                            served_history, verdict_of)  # the one home of the batch-verdict fakes (testing/batch_history.py)
 
 TOOL = os.path.join(HERE, "combine_train.py")
 MERGE_PY = os.path.join(HERE, "merge.py")
+MERGE_QUEUE_PY = os.path.join(HERE, "merge_queue.py")  # the queue family (decision merge-split-by-family): queue_hint lives here
 READY = ["STE lint", "split guard", "cost pins", "scaffold", "debt retire", "open-PR clash"]
-GIT_WRAPPERS = {"merge_tree", "conflicting_files", "ci_job_run", "ready_job_groups", "integration_branch", "freeze_lines", "reviewed_read", "Host", "ready_batch_numbers", "mutate_load_per_cpu", "parse_freeze"}  # the merge.py names the tool may reach; ready_job_groups splits the ready checks by job, no run; integration_branch and freeze_lines are the one home of the integration branch name and the freeze body (coordinator pick, rule building-one-home-per-capability); reviewed_read (merge.py:6230) is the queue's reader, and Host is the host it reads through, as the --reviewed path builds it (merge.py:7746); ready_batch_numbers is the one home of the ready filter, which the hint reads too; mutate_load_per_cpu is the one load reader the verdict's load input takes (the verdict reads no count: decision session-tiers, item 2); parse_freeze is a pure body parser: it reads the text it is given, with no git, no run and no merge act
+GIT_WRAPPERS = {"merge_tree", "conflicting_files", "ci_job_run", "ready_job_groups", "integration_branch", "freeze_lines", "reviewed_read", "Host", "ready_batch_numbers", "mutate_load_per_cpu", "parse_freeze", "is_integration_pr", "integration_carriers"}  # the merge.py names the tool may reach; ready_job_groups splits the ready checks by job, no run; integration_branch and freeze_lines are the one home of the integration branch name and the freeze body (coordinator pick, rule building-one-home-per-capability); reviewed_read (merge.py:6230) is the queue's reader, and Host is the host it reads through, as the --reviewed path builds it (merge.py:7746); ready_batch_numbers is the one home of the ready filter, which the hint reads too; mutate_load_per_cpu is the one load reader the verdict's load input takes (the verdict reads no count: decision session-tiers, item 2); parse_freeze is a pure body parser: it reads the text it is given, with no git, no run and no merge act; is_integration_pr and integration_carriers are the one home of an integration PR and of the lanes an open one carries (the open-batch read of read_measures)
 NO_HOME = "unknown (fast-checks-before-ready not landed)"
 SIX = ["members in", "members left out", "clash rate", "dry-round minutes", "lint minutes", "CI minutes"]
 PASS_WORD = re.compile(r"(?<!not a )(?<!not )(?<!no )\b(?:pass(?:es|ed)?|ok)\b", re.I)  # a claim of pass ("pass", "passed", "ok"), not "not a pass" or "not ok"
@@ -170,6 +172,13 @@ def check_run(i, j):
 
 
 route = args[1] if args[:1] == ["api"] and len(args) > 1 else ""
+if route.endswith("/rules/branches/main"):
+    reply(table.get("rules", []))  # the base's rules: none by default, so no merge queue; a queue case serves its merge_queue rule (served_queue)
+if route.endswith("/pulls") and "state=open" in args:
+    reply(table.get("open", []))  # the open pull list: none by default, so no open integration PR (served_history serves a case's own)
+if route == "graphql" and table.get("graphql"):
+    sys.stdout.write(table["graphql"][1])  # a case's GraphQL reply, [exit code, text] (queue_reply, QUEUE_FAILED)
+    sys.exit(table["graphql"][0])
 m = re.search(r"/commits/([0-9a-f]{40})/(check-runs|status)$", route)
 if m:
     rows = heads.get(m.group(1), [])
@@ -202,14 +211,37 @@ sys.exit(1)
 '''
 
 
-def write_shims(refuse=("push",), heads=None, unreadable=(), names=("git", "gh")):
+def queue_reply(nodes):
+    """The GraphQL reply of the merge queue read (Host.queue_order), as the shim serves it. `nodes` is [(position, PR number)] in the reply's own
+    order, so a case can send them out of position order. -> (exit code, text)."""
+    body = {"data": {"repository": {"mergeQueue": {"entries": {"nodes": [{"position": p, "pullRequest": {"number": n}} for p, n in nodes]}}}}}
+    return 0, json.dumps(body)
+
+
+def queue_in_order(order):
+    """queue_reply for PR numbers `order`, the front first: position 1 is order[0]."""
+    return queue_reply([(i + 1, n) for i, n in enumerate(order)])
+
+
+QUEUE_FAILED = (1, "gh: could not read the merge queue\n")  # a failed read: exit 1 and a text no network check reads as one (merge.is_net)
+
+
+def served_queue(order=None, failed=False):
+    """write_shims kwargs for a base with a merge queue: its merge_queue rule (MERGE_QUEUE), and the queue read's reply: `order` (PR numbers,
+    front first), or a failed read when `failed`."""
+    return {"rules": [MERGE_QUEUE], "graphql": QUEUE_FAILED if failed else queue_in_order(order or [])}
+
+
+def write_shims(refuse=("push",), heads=None, unreadable=(), names=("git", "gh"), rules=None, open_pulls=None, graphql=None):
     """A folder with a `git` and a `gh`. Each logs its call as a JSON list in calls.jsonl. git forwards every call but those naming a word of
     `refuse` (default `push`), which it refuses. gh answers the reads of a head's own runs (GH_SHIM) from `heads` ({sha: [job]}; a head it does
-    not list has no runs), fails every call naming a sha in `unreadable`, and refuses any other call. -> (folder, log path)."""
+    not list has no runs), answers the base's rules with `rules` and the open pull list with `open_pulls` (both [] by default: no merge queue, no
+    open integration PR), answers a GraphQL call with `graphql` ([exit code, text]) when one is given, fails every call naming a sha in
+    `unreadable`, and refuses any other call. -> (folder, log path)."""
     folder = scratch("shims-")
     log = os.path.join(folder, "calls.jsonl")
     with open(os.path.join(folder, "runs.json"), "w", encoding="utf-8") as f:
-        json.dump({"heads": heads or {}, "unreadable": list(unreadable)}, f)
+        json.dump({"heads": heads or {}, "unreadable": list(unreadable), "rules": rules or [], "open": open_pulls or [], "graphql": graphql}, f)
     body = SHIM % {"log": log, "real": shutil.which("git") or "/usr/bin/git", "refuse": tuple(refuse)}
     for name in names:
         path = os.path.join(folder, name)
@@ -426,16 +458,16 @@ def run_reviewed_build(root, stub, shims=None):
     return run_tool(None, root, clock=ticking_clock(), shims=shims, reviewed=stub, extra=BUILD_ARGS)
 
 
-def reviewed_fixture(rows, bases=None, no_pull=(), jobs=None, unreadable=(), files=None):
+def reviewed_fixture(rows, bases=None, no_pull=(), jobs=None, unreadable=(), files=None, served=None):
     """A repo whose origin serves a head for each (number, act) of `rows`, and the stub of merge.reviewed_read over them. `jobs` is
     {number: [job]}: the runs of that member's head, which the gh shim serves. `unreadable` numbers whose runs the shim fails. `files`
-    replace main's files (the stamp). -> {root, heads, stub, shims, log}."""
+    replace main's files (the stamp). `served` is more write_shims kwargs (served_queue: a merge queue). -> {root, heads, stub, shims, log}."""
     root = make_repo({"README.md": "x\n", **(files or {})}, checks=READY)
     numbers = [n for n, _act in rows]
     heads = dict(add_members(root, numbers))
     publish_pull(root, numbers)
     stub = reviewed_stub(rows, heads, bases, no_pull=no_pull)
-    shims, log = write_shims(heads={heads[n]: list(js) for n, js in (jobs or {}).items()}, unreadable=[heads[n] for n in unreadable])
+    shims, log = write_shims(heads={heads[n]: list(js) for n, js in (jobs or {}).items()}, unreadable=[heads[n] for n in unreadable], **(served or {}))
     return {"root": root, "heads": heads, "stub": stub, "shims": shims, "log": log}
 
 
@@ -575,6 +607,15 @@ def assert_six_in_order(test, block, name):
     test.assertEqual(idx, sorted(idx), "batch %s prints its six numbers out of the order the brief gives" % name)
 
 
+def function_of(parent, node):
+    """The name of the function a node sits in, or <module>. `parent` maps each node to its parent."""
+    while node in parent:
+        node = parent[node]
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return node.name
+    return "<module>"
+
+
 class Controls(unittest.TestCase):
     """Green on the old code too. They prove the fixtures and the boundary, so a red elsewhere is the tool's and not the harness's."""
 
@@ -588,27 +629,21 @@ class Controls(unittest.TestCase):
 
     def test_control_merge_py_imports_the_tool_only_inside_combine_hint(self):
         """merge.py reaches the combine train only inside combine_hint, lazily. A merge decision never depends on the dry tool, so no import of it may
-        sit at module level or in another function. Read with ast: an import in any function but combine_hint, or at module level, is a failure."""
-        tree = ast.parse(read(MERGE_PY))
-        parent = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-
-        def owner(node):
-            while node in parent:
-                node = parent[node]
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    return node.name
-            return "<module>"
-
+        sit at module level or in another function, in merge.py or in a family file. Read with ast: an import in any function but combine_hint, or at module level, is a failure."""
         def names_tool(node):
             if isinstance(node, ast.Import):
                 return any(a.name.split(".")[0] == "combine_train" for a in node.names)
             return isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "combine_train"
 
-        imports = [(node.lineno, owner(node)) for node in ast.walk(tree) if names_tool(node)]
-        self.assertIn("combine_hint", [where for _line, where in imports],
+        imports = []  # (file, line, function) of each import of the tool in a merge tool source
+        for rel, text in merge_tool_copy.source_texts(os.path.dirname(HERE)):
+            tree = ast.parse(text, rel)
+            parent = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+            imports += [(rel, node.lineno, function_of(parent, node)) for node in ast.walk(tree) if names_tool(node)]
+        self.assertIn(("merge/merge.py", "combine_hint"), [(rel, where) for rel, _line, where in imports],
                       "scope: merge.py imports the tool in no function but combine_hint, so this control reads the wrong place: %s" % imports)
-        outside = [(line, where) for line, where in imports if where != "combine_hint"]
-        self.assertEqual(outside, [], "merge.py imports the tool outside combine_hint, at (line, function): %s" % outside)
+        outside = [(rel, line, where) for rel, line, where in imports if (rel, where) != ("merge/merge.py", "combine_hint")]
+        self.assertEqual(outside, [], "a merge tool source imports the tool outside merge.py's combine_hint, at (file, line, function): %s" % outside)
 
 
     def test_control_pass_reader_sees_the_tool_pass_word_ok(self):
@@ -1281,7 +1316,7 @@ class NoBuildThreshold(unittest.TestCase):
     """The count of 10 is ruled out (decision session-tiers, item 2). No code path reads a count: the verdict (combine_train.batch_verdict) decides by
     minutes. Read with the language's own parser, so a comment or a docstring that names the constant is no code path."""
 
-    SCOPE = {MERGE_PY: {"combine_hint", "queue_hint"}, TOOL: {"build", "batch_rows"}}
+    SCOPE = {MERGE_PY: {"combine_hint"}, MERGE_QUEUE_PY: {"queue_hint"}, TOOL: {"build", "batch_rows"}}
 
     @staticmethod
     def parse(path):
@@ -1293,9 +1328,17 @@ class NoBuildThreshold(unittest.TestCase):
             defined = {node.name for node in ast.walk(self.parse(path)) if isinstance(node, ast.FunctionDef)}
             self.assertLessEqual(names, defined, "%s does not define %s, so the scan below reads no count there" % (os.path.basename(path), sorted(names - defined)))
 
+    @classmethod
+    def scanned(cls):
+        """{path: function names} for the count scan: every merge tool source (the hint names SCOPE gives merge.py, in each file) and the build module."""
+        names = cls.SCOPE[MERGE_PY]
+        files = {os.path.join(os.path.dirname(HERE), *rel.split("/")): names for rel, _text in merge_tool_copy.source_texts(os.path.dirname(HERE))}
+        files[TOOL] = cls.SCOPE[TOOL]
+        return files
+
     def test_no_code_path_reads_a_count_of_ten(self):
         hits = []
-        for path, names in self.SCOPE.items():
+        for path, names in self.scanned().items():
             tree = self.parse(path)
             for node in ast.walk(tree):
                 if isinstance(node, ast.Name) and node.id == "BUILD_THRESHOLD" or isinstance(node, ast.Attribute) and node.attr == "BUILD_THRESHOLD":
@@ -1441,8 +1484,8 @@ class BatchVerdictByMinutes(unittest.TestCase):
 
 class MeasuresFromIntegrationPRs(unittest.TestCase):
     """combine_train.read_measures(host): its inputs come from the host passed in, and the load from the one load reader (merge.mutate_load_per_cpu,
-    patched here so no case reads the real machine). Reads: the closed pull list (one call), then the runs of the three newest integration PRs
-    that were rebuilt (a drop in the freeze block), so at most four host reads."""
+    patched here so no case reads the real machine). Reads: the closed pull list and the open pull list (two calls), then the runs of the three newest
+    integration PRs that were rebuilt (a drop in the freeze block), so at most five host reads."""
 
     def read(self, host):
         import combine_train  # imported in the case, so a missing tool fails these cases alone
@@ -1493,8 +1536,7 @@ class MeasuresFromIntegrationPRs(unittest.TestCase):
                                msg="clash %r, want 1/7: one drop over the seven members of the two PRs with a Dropped line (old data counts for nothing)" % (got["clash_rate"],))
 
     def test_no_integration_pr_gives_none_and_the_backlog_goes_alone(self):
-        ordinary = {"number": 3200, "state": "closed", "merged_at": "2026-11-20T12:00:00Z", "title": "A lane", "body": "no freeze block here",
-                    "head": {"ref": "lane-plain", "sha": head_of(3200)}, "base": {"ref": "main"}}
+        ordinary = lane_pr(3200, state="closed")
         got = self.read(RecordedHost(pulls=[ordinary]))
         self.assertIsNone(got["clash_rate"], "no integration PR, yet clash_rate is %r, not unknown" % (got["clash_rate"],))
         self.assertIsNone(got["rebuild_seconds"], "no integration PR, yet rebuild_seconds is %r, not unknown" % (got["rebuild_seconds"],))
@@ -1502,12 +1544,12 @@ class MeasuresFromIntegrationPRs(unittest.TestCase):
         self.assertFalse(verdict.fold, "an unmeasured clash rate folded the backlog: %s" % verdict.reason)
         self.assertTrue(names_measure(verdict.reason, "clash_rate"), "the reason does not name the unknown clash rate: %s" % verdict.reason)
 
-    def test_the_reader_makes_at_most_four_reads_for_five_rebuilt_prs(self):
+    def test_the_reader_makes_at_most_five_reads_for_five_rebuilt_prs(self):
         prs = [integration_pr(3300 + i, "rebuilt-%d" % i, lanes=[3400 + 10 * i + j for j in range(3)], dropped=[3500 + i]) for i in range(5)]
         host = RecordedHost(pulls=prs, runs={head_of(p["number"]): [checks_run(p["number"], 600)] for p in prs})
         self.read(host)
-        self.assertEqual(len(host.calls), 4, "five rebuilt integration PRs took %d host reads, want 4: one pull list and the runs of the three newest: %s"
-                         % (len(host.calls), host.calls))
+        self.assertEqual(len(host.calls), 5, "five rebuilt integration PRs took %d host reads, want 5: the closed pull list, the open pull list, and the runs "
+                         "of the three newest: %s" % (len(host.calls), host.calls))
 
 
 BATCH12 = [(n, "lane lint") for n in TWELVE]  # the front (101) and the eleven members behind it, all lane lint rows on main (heads with no proof yet)
@@ -1598,13 +1640,14 @@ class BatchMemberOwnRunGreen(unittest.TestCase):
         why = [line for line in out.splitlines() if re.search(r"fewer than two|merge alone|no (integration )?branch built", line, re.I)]
         self.assertTrue(why, "one member left builds nothing and prints no line that says why: %s" % shown(out, err))
 
-    def hint_text(self, fx, history=None):
+    def hint_text(self, fx, history=None, rules=()):
         """The combine hint of the fixture's repo, as the lane lint prints it: merge.combine_hint, with the build's runs read through the shim. The host
-        serves the integration history (folding_history by default), so the backlog is measured, not counted; the load reads 1.0 per CPU."""
+        serves the integration history (folding_history by default), so the backlog is measured, not counted; the load reads 1.0 per CPU. `rules` is
+        the base's rules the host serves itself (served_history), such as a merge_queue rule; a GraphQL read is the shim's."""
         hint = io.StringIO()
         env = {"PATH": fx["shims"] + os.pathsep + os.environ.get("PATH", "")}
         host = merge.Host(cwd=fx["root"])
-        served_history(host, *(history or folding_history()))
+        served_history(host, *(history or folding_history()), rules=rules)
         with unittest.mock.patch.dict(os.environ, env), \
                 unittest.mock.patch.object(merge, "other_lane_lint_pids", lambda root: [4242]), \
                 unittest.mock.patch.object(merge, "reviewed_read", fx["stub"]), \
@@ -1692,6 +1735,252 @@ class BatchMemberOwnRunGreen(unittest.TestCase):
         self.assertIsNotNone(chain, "the queued build left no %s branch; the run ended with: %s" % (merge.integration_branch(BUILD_NAME), shown(out, err)))
         self.assertEqual(len(chain), 11, "the queued batch holds %d merges, not the 11 members whose runs did not fail" % len(chain))
         self.assertNotIn(by_number[MID], [p2 for _s, _p1, p2 in chain], "the head of #%d is a second parent of the queued batch though its run failed" % MID)
+
+
+# The merge-queue window: the base's merge_queue rule says how many entries the queue builds at once (max_entries_to_build). read_measures puts it
+# in measures["queue"], with the whole queue's order. A member at a queue position inside the window is not free. A member past it, or not in the
+# queue, is free, and a free member needs no minutes comparison. The window counts every session's entries. Only the members the caller passes are
+# offered. measures["queue"]: absent when the base has no merge_queue rule; None when a read failed; else {"window": W, "order": [PR numbers in
+# queue position order]}. Two more inputs come from the open pull list (one read, the Host.open_pulls route): measures["carried"], the lanes an open
+# integration PR carries, as merge.integration_carriers gives them ({lane PR: that integration PR}); and measures["queue"]["batches"], the queued PR
+# numbers that are open integration PRs. Absent means no open batch (a case that passes neither); None means the read failed. A carried lane and a
+# queued batch are never free, whatever their queue position: a batch in the queue is never pulled out to be refolded, and a lane an open batch
+# lists is never picked for another one (owner, 21:46 CST Dec 13, 2026).
+MERGE_QUEUE = {"type": "merge_queue", "parameters": {"merge_method": "MERGE", "max_entries_to_build": 3}}  # a window of 3: no default in code is 3
+
+
+def with_queue(queue):
+    """The minutes inputs of the queue cases: lint 550 s and clash 0, so k free members fold when k is 2 or more. Load 0 is under every limit."""
+    values = measures(lint=550.0, clash=0.0, rebuild=0.0, load=0.0)
+    values["queue"] = queue
+    return values
+
+
+def lane_lints(test, verdict):
+    """The count the reason prints first: the members the verdict prices as lane lints, which are the free members with no proof."""
+    found = re.match(r"(\d+) lane lints", verdict.reason)
+    test.assertIsNotNone(found, "the reason does not count the lane lints it prices: %s" % verdict.reason)
+    return int(found.group(1))
+
+
+class QueueWindow(unittest.TestCase):
+    """combine_train.batch_verdict with the queue in measures: which named members are free, and that a read which failed frees nothing."""
+
+    def setUp(self):
+        BatchVerdictByMinutes.setUp(self)  # the one home of the brake-mode isolation: each case reads its own config dir
+
+    def test_a_member_inside_the_window_is_not_free_and_those_past_it_fold(self):
+        # Window 3: #1 to #3 are inside, and #3 sits on the window's last position. #4 and #5 are past it, so two free lints fold: 1100 s against 550 s.
+        v = verdict_of(self, [member(n) for n in (1, 2, 3, 4, 5)], with_queue({"window": 3, "order": [1, 2, 3, 4, 5]}))
+        self.assertEqual(lane_lints(self, v), 2, "the free count is 2 (#4 and #5), not the 5 members the caller named, and #3 on the last position is inside: %s" % v.reason)
+        self.assertTrue(v.fold, "two free lints of 550 s cost 1100 s, more than one lint (550 s), so they must fold: %s" % v.reason)
+
+    def test_a_member_not_in_the_queue_is_free(self):
+        # #9 holds no queue entry, so it is free. #1 and #2 sit inside a window of 5, so they are not.
+        v = verdict_of(self, [member(n) for n in (1, 2, 9)], with_queue({"window": 5, "order": [1, 2]}))
+        self.assertFalse(v.fold, "#9 is the only free member, so one lint must not fold: %s" % v.reason)
+        self.assertEqual(lane_lints(self, v), 1, "the free count is 1 (#9, not queued), not 3: %s" % v.reason)
+
+    def test_the_window_counts_the_whole_queue_not_only_the_callers_entries(self):
+        # Other sessions hold #90 to #94 at the front. #1 is at position 2, inside a window of 5. #2 is at position 7, past it. Counting only the
+        # caller's entries would put #2 at position 2 and leave both inside.
+        v = verdict_of(self, [member(1), member(2)], with_queue({"window": 5, "order": [90, 1, 91, 92, 93, 94, 2]}))
+        self.assertEqual(lane_lints(self, v), 1, "the free count is 1 (#2 at position 7; #1 is inside at 2), not 0 or 2: %s" % v.reason)
+        self.assertFalse(v.fold, "one free lint must not fold: %s" % v.reason)
+
+    def test_a_failed_read_of_the_queue_or_the_open_batches_says_unknown_and_frees_nothing(self):
+        # Each failed read goes alone, and its reason says unknown. The named members are free by every other rule, so a read taken as "none" folds
+        # them. The queue read fails (members 1 to 3 would be free without it). The open batches read fails: the carried lanes, or the queued batches.
+        reads = {
+            "queue": ([1, 2, 3], with_queue(None)),
+            "carried lanes": ([6, 7, 8], with_carried(None)),
+            "queued batches": ([6, 7, 8], with_queue({"window": 5, "order": [1, 2], "batches": None})),
+        }
+        for name, (numbers, values) in reads.items():
+            with self.subTest(failed_read=name):
+                v = verdict_of(self, [member(n) for n in numbers], values)
+                self.assertFalse(v.fold, "a failed %s read must go alone, not fold: %s" % (name, v.reason))
+                self.assertIn("unknown", v.reason, "the reason does not say unknown for a failed %s read: %s" % (name, v.reason))
+
+    def test_a_pr_outside_the_callers_list_is_never_offered(self):
+        # The caller names #6 only. #7 and #8 sit past the window in the queue too, and the batch must not take them.
+        v = verdict_of(self, [member(6)], with_queue({"window": 5, "order": [1, 2, 3, 4, 5, 6, 7, 8]}))
+        self.assertEqual(lane_lints(self, v), 1, "the offered set is #6 alone, so the count is 1, not the queue's free entries: %s" % v.reason)
+        self.assertFalse(v.fold, "one offered member must not fold: %s" % v.reason)
+
+    def test_a_queued_integration_pr_past_the_window_is_not_free(self):
+        # Window 3: #1 to #3 are inside, #4 and #5 are past it. #5 is an integration PR in the queue, a batch that is never pulled out to be refolded,
+        # wherever it sits. So only #4 is free: one lint, no fold. Without the batch rule #4 and #5 are both free, and they fold.
+        v = verdict_of(self, [member(n) for n in (1, 2, 3, 4, 5)], with_queue({"window": 3, "order": [1, 2, 3, 4, 5], "batches": [5]}))
+        self.assertEqual(lane_lints(self, v), 1, "the free count is 1 (#4; #5 is a queued batch), not 2: %s" % v.reason)
+        self.assertFalse(v.fold, "one free lint must not fold: %s" % v.reason)
+
+    def test_a_pr_an_open_integration_pr_carries_is_not_free(self):
+        # #2 is a lane that the open integration PR carries. #1 and #3 are free, so two lints fold: 1100 s against 550 s. Counting #2 gives three.
+        v = verdict_of(self, [member(n) for n in (1, 2, 3)], with_carried({2: 900}))
+        self.assertEqual(lane_lints(self, v), 2, "the free count is 2 (#1 and #3; #2 is carried by an open integration PR), not 3: %s" % v.reason)
+        self.assertTrue(v.fold, "two free lints of 550 s cost 1100 s, more than one lint (550 s), so they must fold: %s" % v.reason)
+
+    def test_a_pr_no_open_integration_pr_carries_stays_free(self):
+        # The control: no lane is carried, so all three members are free, and three lints fold.
+        v = verdict_of(self, [member(n) for n in (1, 2, 3)], with_carried({}))
+        self.assertEqual(lane_lints(self, v), 3, "no open integration PR carries a lane, so all three are free: %s" % v.reason)
+        self.assertTrue(v.fold, "three free lints of 550 s cost 1650 s, more than one lint, so they must fold: %s" % v.reason)
+
+
+def with_carried(carried):
+    """The minutes inputs of the open-batch cases, with no queue: lint 550 s and clash 0, as with_queue. `carried` maps each lane to the open
+    integration PR that carries it (merge.integration_carriers), or is None when the open pull list could not be read."""
+    values = measures(lint=550.0, clash=0.0, rebuild=0.0, load=0.0)
+    values["carried"] = carried
+    return values
+
+
+class QueueHost(RecordedHost):
+    """RecordedHost with the reads that read_measures takes beyond the closed list: queue_rule (merge.Host.queue_rule: the base's merge_queue rule, or
+    None), queue_order (the whole queue's PR numbers in position order, every session's) and open_pulls (the open pull list: `open_pulls` holds its PRs).
+    `fail` names the read that raises merge.Stop: "rule", "order" or "open"."""
+
+    def __init__(self, rule=None, order=(), fail=None, open_pulls=()):
+        super().__init__(open_pulls=open_pulls)
+        self.rule, self.order, self.fail = rule, list(order), fail
+
+    def queue_rule(self):
+        if self.fail == "rule":
+            raise merge.Stop("cannot read the rules of main")
+        return self.rule
+
+    def queue_order(self):
+        if self.fail == "order":
+            raise merge.Stop("cannot read the merge queue")
+        return list(self.order)
+
+    def open_pulls(self):
+        if self.fail == "open":
+            raise merge.Stop("cannot read the open pull requests")
+        return super().open_pulls()
+
+
+class QueueWindowRead(unittest.TestCase):
+    """combine_train.read_measures(host) puts the queue in its measures: the window from the base's merge_queue rule and the whole queue's order. A failed
+    read is None, and a base with no merge_queue rule has no queue key. It also puts the open integration PRs' carried lanes (carried) and the queued
+    batches (queue "batches") in its measures, both from the one open pull list; a failed open read makes both None."""
+
+    def read(self, host):
+        return MeasuresFromIntegrationPRs.read(self, host)  # the one home of the read with the load reader patched
+
+    def test_the_window_is_the_base_rules_max_entries_to_build(self):
+        got = self.read(QueueHost(rule=MERGE_QUEUE, order=[12, 11, 13]))
+        self.assertIn("queue", got, "read_measures puts no queue in its measures, so the window is not read from the base's merge_queue rule: %s" % sorted(got))
+        self.assertEqual(got["queue"]["window"], 3, "the window is the rule's max_entries_to_build (3), got %r" % (got["queue"],))
+        self.assertEqual(got["queue"]["order"], [12, 11, 13], "the order is the whole queue in position order, got %r" % (got["queue"],))
+
+    def test_a_failed_queue_read_is_none_not_absent(self):
+        for fail in ("rule", "order"):
+            with self.subTest(failed_read=fail):
+                got = self.read(QueueHost(rule=MERGE_QUEUE, order=[1, 2], fail=fail))
+                self.assertIn("queue", got, "a failed %s read leaves no queue key, so it cannot be told from a base with no queue" % fail)
+                self.assertIsNone(got["queue"], "a failed %s read must be None, got %r" % (fail, got["queue"]))
+        with self.subTest(failed_read="open"):
+            got = self.read(QueueHost(rule=MERGE_QUEUE, order=[1, 2], fail="open"))
+            self.assertIn("carried", got, "a failed open read leaves no carried key, so it cannot be told from no open integration PR: %s" % sorted(got))
+            self.assertIsNone(got["carried"], "a failed open read must give carried None, got %r" % (got["carried"],))
+            self.assertIn("batches", got.get("queue") or {}, "a failed open read leaves no queued batches key, so it cannot be told from none: %r" % (got.get("queue"),))
+            self.assertIsNone(got["queue"]["batches"], "a failed open read must give the queued batches None, got %r" % (got["queue"],))
+
+    def test_an_open_integration_pr_fills_the_carried_lanes_and_the_queued_batches(self):
+        # #3900 and #3901 are open integration PRs, and #3930 is an open lane with no freeze block. #3900 holds position 2 in the queue, so it is a
+        # queued batch; #3901 is not queued. #3900 carries lanes #3911 and #3912, and #3901 carries #3921.
+        open_prs = [block_pr(3900, "carry-a", lanes=[3911, 3912], state="open"), block_pr(3901, "carry-b", lanes=[3921], state="open"),
+                    lane_pr(3930)]
+        got = self.read(QueueHost(rule=MERGE_QUEUE, order=[3930, 3900], open_pulls=open_prs))
+        self.assertIn("carried", got, "read_measures puts no carried key, so no lane is read as carried by an open integration PR: %s" % sorted(got))
+        self.assertEqual(got["carried"], {3911: 3900, 3912: 3900, 3921: 3901},
+                         "carried is each lane -> the open integration PR that carries it, got %r" % (got["carried"],))
+        self.assertEqual(got["queue"]["batches"], [3900], "the queued batches are the queued PRs that are open integration PRs, got %r" % (got["queue"],))
+
+    def test_a_base_with_no_merge_queue_has_no_queue_key(self):
+        got = self.read(QueueHost(rule=None, order=[]))
+        self.assertNotIn("queue", got, "a base with no merge_queue rule has a queue key (%r), so its verdict would change" % (got.get("queue"),))
+
+
+class BuildQueueWindow(unittest.TestCase):
+    """combine_train --build under a merge queue (the shim serves its rule and reply): a member inside the window is no member, and a failed queue
+    read builds nothing and exits 2."""
+
+    def test_build_leaves_out_a_member_inside_the_queue_window_and_builds_the_rest(self):
+        fx = reviewed_fixture(BATCH12, served=served_queue(order=[MID]))  # MID sits at position 1, inside the window of 3
+        rc, out, err, chain = build_run(fx)
+        self.assertIsNotNone(chain, "the build left no %s branch, so the batch cannot be checked; the run ended with: %s" % (merge.integration_branch(BUILD_NAME), shown(out, err)))
+        self.assertNotIn(fx["heads"][MID], [p2 for _s, _p1, p2 in chain], "the head of #%d is a second parent of the batch, though it sits inside the queue window" % MID)
+        self.assertEqual(len(chain), 10, "the batch holds %d merges, not the 10 members outside the window" % len(chain))
+        self.assertRegex(out, r"not a member #%d: .*position 1 of the merge queue" % MID, "the build does not say why #%d is no member: %s" % (MID, shown(out, err)))
+        self.assertNotIn(MID, left_out_lines(out), "#%d is named left out, though it is no member and gets no Dropped line: %s" % (MID, shown(out, err)))
+        self.assertEqual(rc, 0, "the build exits %s, not 0: a member that is no member is no left-out exit (1): %s" % (rc, shown(out, err)))
+
+    def test_a_failed_queue_read_exits_2_and_builds_no_branch(self):
+        fx = reviewed_fixture(BATCH12, served=served_queue(failed=True))
+        rc, out, err, _chain = build_run(fx)
+        self.assertEqual(rc, 2, "the build exits %s, not 2 (unknown), though the merge queue cannot be read: %s" % (rc, shown(out, err)))
+        self.assertIn("unknown", out, "the build does not say unknown for a failed queue read: %s" % shown(out, err))
+        self.assertFalse(branch_exists(fx["root"], merge.integration_branch(BUILD_NAME)), "a failed queue read still made the branch %s" % merge.integration_branch(BUILD_NAME))
+        control = reviewed_fixture(BATCH12, served=served_queue(order=[]))  # the same build with a readable, empty queue: it builds
+        rc, out, err, chain = build_run(control)
+        self.assertIsNotNone(chain, "control: a readable, empty queue left no %s branch; the run ended with: %s" % (merge.integration_branch(BUILD_NAME), shown(out, err)))
+        self.assertEqual(rc, 0, "control: a readable, empty queue exits %s, not 0: %s" % (rc, shown(out, err)))
+
+
+class HintQueueWindow(unittest.TestCase):
+    """The combine hint (merge.combine_hint) under a merge queue: a member inside the window is no member, so the hint names the rest and prints,
+    before its names line, a line that says why the member is left out."""
+
+    def test_hint_leaves_out_a_member_inside_the_queue_window_and_says_why(self):
+        # The base's merge_queue rule is served by the host's own REST fake (hint_text's rules); the queue's order is the shim's GraphQL reply.
+        fx = reviewed_fixture(BATCH12, served={"graphql": queue_in_order([MID])})  # MID sits at position 1, inside the window of 3
+        text = BatchMemberOwnRunGreen.hint_text(self, fx, rules=[MERGE_QUEUE])
+        names = BatchMemberOwnRunGreen.names_line(text)
+        self.assertTrue(names, "the combine hint has no names line: %s" % text[:300])
+        named = sorted(int(n) for n in re.findall(r"#(\d+)", names))
+        self.assertNotIn(MID, named, "the combine hint names #%d, which sits inside the queue window and is no member: %s" % (MID, text[:300]))
+        self.assertEqual(named, [n for n in TWELVE[1:] if n != MID], "the combine hint names %s, not the members behind the front outside the window" % named)
+        lines = text.splitlines()
+        names_at = next(i for i, line in enumerate(lines) if "passing records" in line)
+        why = [line for line in lines[:names_at] if re.search(r"#%d is left out of the combine: .*position 1 of the merge queue" % MID, line)]
+        self.assertTrue(why, "the combine hint prints no line before its names for #%d, which sits at position 1 of the queue: %s" % (MID, "\n".join(lines)[:300]))
+
+
+class QueueOrderReply(unittest.TestCase):
+    """merge.Host.queue_order, the real method, with a stub gh first on PATH: it reads the queue's entries in position order, and refuses a failed
+    reply and an unreadable one with merge.Stop."""
+
+    def read(self, served):
+        """-> (what queue_order returned, or the Stop it raised; the gh calls the stub logged). The stub is the only gh the read can reach."""
+        cwd = scratch("queue-order-")
+        shims, log = write_shims(names=("gh",), graphql=served)
+        with unittest.mock.patch.dict(os.environ, {"PATH": shims + os.pathsep + os.environ.get("PATH", "")}):
+            strip_caller_env()
+            try:
+                got = merge.Host(cwd=cwd, pause=lambda *_: None).queue_order()
+            except merge.Stop as e:
+                got = e
+        gh_calls = [c for c in calls(log) if c[0] == "gh"]
+        self.assertTrue(any("graphql" in c for c in gh_calls), "queue_order made no graphql call through the stub gh: %r" % gh_calls)  # scope: the read reached the stub
+        return got
+
+    def test_entries_come_back_in_position_order_not_reply_order(self):
+        got = self.read(queue_reply([(3, 40), (1, 57), (2, 12)]))  # the reply lists position 3 first
+        self.assertEqual(got, [57, 12, 40], "queue_order returned %r, not the PR numbers in position order" % (got,))
+
+    def test_a_failed_reply_is_refused(self):
+        got = self.read(QUEUE_FAILED)
+        self.assertIsInstance(got, merge.Stop, "a failed queue read returned %r, not a refusal (merge.Stop)" % (got,))
+        self.assertIn("merge queue", str(got), "the refusal does not name the merge queue: %s" % (got,))
+
+    def test_an_unreadable_reply_is_refused(self):
+        for label, body in (("not JSON", "<html>oops"), ("no merge queue", json.dumps({"data": {"repository": {"mergeQueue": None}}}))):
+            with self.subTest(reply=label):
+                got = self.read((0, body))
+                self.assertIsInstance(got, merge.Stop, "a reply with %s returned %r, not a refusal (merge.Stop)" % (label, got))
 
 
 if __name__ == "__main__":

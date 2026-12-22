@@ -1,0 +1,1 @@
+- prior-index-argv-size: lint/search_claims.py `_read_commits` passes every ref tip sha as an argument (about 464 KB at 5,650 tips); near 10,000 tips the macOS 1 MB argument limit fails the commit read as a named gap, never a false none. Seen: 2026-12-16 x1

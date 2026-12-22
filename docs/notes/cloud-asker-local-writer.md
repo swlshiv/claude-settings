@@ -1,0 +1,1 @@
+- cloud-asker-local-writer: a cloud session cannot send to a local Triage's `local_` id, so the lease or key writer the pick guard names is out of its reach (decision `questions-go-to-owner`). A mail route to the page address is not built. Found by the refuter of the lease read. Seen: 2026-12-13 x1

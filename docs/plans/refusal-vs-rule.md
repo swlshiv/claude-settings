@@ -47,7 +47,7 @@ exact has a gap.
 | `force-push` | stale-safe-force-push | "Any forced push whose destination is the default branch: ask" | exact | exact | `--force` is denied; a lease with --force-if-includes passes | - |
 | `rm-var-unguarded` | rm-on-a-variable-needs-a-guard | "refuses a recursive `rm` only in the shape Claude Code prompts on" | exact | exact | a recursive delete of `"$D"/*` is denied; `"$ROOT/dist"` passes | rule rewrite: the CLAUDE.md line still says "quoted-variable path"; say "a guarded variable path" |
 | `rm-after-cd` | shared-trees-delete-names-absolute-path | "A delete names its target as an absolute or quoted-variable path, never after a cd." | exact | exact | a cd, then a recursive delete of a relative folder, is denied | - |
-| `ln-over-directory` | none | - | uncited | exact | `ln -sf /tmp/x existing_dir` is denied; the comment says only "ported from banchi" and names no risk kind | rule rewrite: land a decision with its risk kind and date, or cull it (building-guard-needs-incident) |
+| `ln-over-directory` | none | - | uncited | exact | `ln -sf /tmp/x existing_dir` is denied; the comment says only "ported from banchi" and names no risk kind | rule rewrite: land a decision with its risk kind and date, or cull it (building-guard-needs-mistake-or-grant) |
 | `destructive-delete` | rm-path-wrapper | "Also a root, a home, or a glob of one (`rm -r /`, `rm -r ~/*`, `rm -r ../*`)." | looser | exact | a recursive delete of `$(pwd)/*` passes, though the same delete of `./*` is denied. So do a delete inside `$(...)` in an unquoted heredoc and a python heredoc that calls shutil.rmtree (step refusal-looser-fixes) | tool fix: read `$(pwd)` and `$PWD` as `.`; read command substitutions in an unquoted heredoc |
 | `linked-node-modules` | guard-linked-node-modules | "A recursive delete into a linked `node_modules` is refused." | exact | exact | `npm ci` in a linked folder is denied; the open holes are the decision's debts | - |
 | `env-file` | none | - | uncited | exact | `cat .env` is denied; `grep -r --exclude=.env foo .` is allowed (its value is a glob that excludes) | rule rewrite: write an env-file decision; tool fix: done for --exclude and -t values (decision env-file-stays-unread) |
@@ -129,7 +129,7 @@ Notes: lint/rule_mechanisms.json calls roles-sonnet-is-the-ceiling unmechanized,
 | `question-departs` | port-keeps-behaviour | "It also refuses a no-change word in the first clause of the change side." | exact | exact | "Departs from: main — adds a guard so nothing merges" is refused for "nothing", as the decision's word list says; the style rule names only three words | - |
 | `item-field-rendered` | item-field-rendered | "refuses an ArtifactData write to items that names a top-level field outside the list." | exact | exact | the list is read from page.html itemFields | - |
 | `page-stale` | page-stale-publish | "Every republish of a waiting page is main's page.html with the live designData and roadmap blocks kept." | looser | exact | a republish of main's raw page with empty designData and roadmap blocks passes, and the live data is lost | tool fix: deny a republish whose designData block equals main's empty template, unless it is a first publish |
-| `gh-login-switch` | act-in-place | "A gh command block opens, after its `cd`, with `gh auth switch -u shivinate7`" | stricter | exact | a str_replace of "gh pr view 3" to "gh pr view 4" is refused, though the stored command keeps its switch | tool fix: on str_replace, judge the whole command after the edit |
+| `gh-login-switch` | act-in-place | "A gh command block takes its login, after its `cd`, through GH_TOKEN from `gh auth token -u shivinate7`, scoped to the block" | stricter | exact | a str_replace of "gh pr view 3" to "gh pr view 4" is refused, though the stored command keeps its token | tool fix: on str_replace, judge the whole command after the edit |
 
 Notes: owner-judge also fires on prose "Problem statement:" (wrong id only). gh-login-switch and command-in-item judge waiting-page tasks only; chat is the reply judge's.
 
@@ -226,8 +226,8 @@ Each stricter or looser row becomes one step. Triage owns the steps. This record
   `agent-model-floor`, `port-question`, `question-form`, `page-stale`.
 - **Fit the tool to the rule** (process-only, coordinator 2026-11-01 21:14 CST). The rule stays,
   and the tool moves to fit it:
-  - `agent-model-cap`: a fix step (refusal-looser-fixes). The owner's waiting-page item 137, pick a
-    (2026-11-01 18:38 CST), rules it: an Explore whose brief carries `Audit:` may run Sonnet or Opus.
+  - `agent-model-cap`: a fix step (refusal-looser-fixes). An Explore whose brief carries `Audit:`
+    runs Sonnet (owner, 2026-12-13 22:29 CST); an Explore on Opus is refused unless the owner's override lifts it.
     An Explore on Opus with no `Audit:` mark is refused, unless the owner's override lifts it.
   - `press-link`: a fix step. The rule covers a press the owner makes. The check stops asking for a
     link on a press the session makes.

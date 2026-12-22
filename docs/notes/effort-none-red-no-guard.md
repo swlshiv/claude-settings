@@ -1,0 +1,1 @@
+- effort-none-red-no-guard: An effort cell of none, a dash or empty is red in the agent-model check but reads as no effort in the guard (#4725 review). Seen: 2026-12-12 x1

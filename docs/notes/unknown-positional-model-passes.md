@@ -1,0 +1,1 @@
+- unknown-positional-model-passes: The agent-model check does not catch an unknown positional model or effort (#4725 review). Seen: 2026-12-12 x1

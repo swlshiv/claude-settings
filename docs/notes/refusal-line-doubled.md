@@ -1,0 +1,1 @@
+- refusal-line-doubled: A refusal line prints twice (#4715 review). Seen: 2026-12-12 x1

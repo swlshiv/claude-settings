@@ -1,0 +1,1 @@
+- changed-check-suite-any-dir: (#4608) the changed-check read matches a suite by file basename in any folder, so a real Red-run line naming hooks/test_gizmo.py passes a change to lint/check_gizmo.py; latent, no tracked basename collides. Seen: 2026-12-16 x1

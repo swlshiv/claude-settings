@@ -100,7 +100,7 @@ brace-expand-recursion,note,keep,"delete proposed and rechecked, but not reviewe
 brake-cloud-pick-14-48,note,keep,"delete proposed and rechecked, but not reviewed: held"
 brake-takes-linux-memory-read,note,keep,"delete proposed and rechecked, but not reviewed: held"
 branch-worktree-add-own-tree,note,keep,"main hooks/guard_branch_worktree.py two_worktrees_hit: held = refs of trees != own, so add -f from the holder tree passes; docstri"
-branch-worktree-bash-c,note,keep,"guard.py rule 1b2 (~3006) loops split_segments(stripped) into two_worktrees_hit -> git_calls (guard_core.py:1442), which tokenizes"
+branch-worktree-bash-c,note,delete-obsolete,"nested_shell_texts (hooks/guard_core.py) and judge_shell (hooks/guard.py) judge the bash -c text as a command of its own, so rule 1b2 reads it: the plain and bash -c forms both deny with two-worktrees-one-branch (family shape-variants, branch-worktree); the note is deleted on this branch"
 branch-worktree-dead-reason,note,keep,"tests/guard/s30130-rule9.py:304-318 REASON_MAY_NAME has TWO_RULE: (VCS+"" switch"",); hooks/guard_branch_worktree.py:112-121 TWO_WOR"
 branch-worktree-prunable-holder,note,keep,main hooks/git_reads.py:421 says a prunable worktree stays in the list; guard_branch_worktree.py two_worktrees_hit counts every li
 branch-worktree-var-name,note,keep,docs/debts/two-worktrees-unexpanded-target.md still covers only cd and git -C targets; hooks/guard_core.py _absolute handles paths

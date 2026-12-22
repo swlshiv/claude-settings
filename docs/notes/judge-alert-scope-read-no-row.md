@@ -1,0 +1,1 @@
+- judge-alert-scope-read-no-row: The prompt-time scope read (`hooks/call_judge.py` `opus_scope`) has no row of its own in `hooks/test_judge_fail_alert.py`; only the odd-roles case runs it, and no Windows case runs `hooks/local_time.py` with a failure recorded (decision `judge-fail-alert`). Seen: 2026-12-20 x1

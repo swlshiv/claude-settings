@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Cases for the CPU each compile-queue run logs (CPU queue plan, Step 1): `--work LABEL` sets `work=`, and the log line gains
-`cpu_s=` and `wall_s=` after `exit=`. The CPU counts the run's whole process tree, a grandchild too. A nested run logs it as well.
+`cpu_s=` and `wall_s=` after `exit=`, and `prog=` (the program the run was) last. The CPU counts the run's whole process tree, a grandchild
+too. A nested run logs it as well.
 A CI or GITHUB_ACTIONS run takes no slot and loads no sim-lease. Without --work the label is `compile`, and `kind=` keeps its
 grant meaning. Stdlib and unittest, on Windows and POSIX. The `sh -c` cases run where Git for Windows puts sh on PATH.
 
@@ -9,9 +10,11 @@ grant meaning. Stdlib and unittest, on Windows and POSIX. The `sh -c` cases run 
 Each run is bin/compile-queue in a child process, with CLAUDE_CONFIG_DIR at a folder under this run's folder, so the log and the
 state never reach the real ~/.claude. The granted path runs on a Mac, and on Windows when COMPILE_SLOTS is set: its one case runs on both.
 """
+import argparse
 import collections
 import contextlib
 import datetime
+import functools
 import glob
 import importlib.util
 import json
@@ -31,12 +34,15 @@ sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait, and its Recorder (testing/cpu_wait.py)
+import disk_floor  # noqa: E402  the one stand-in for the drive reads, and LAUNCHER for a child process (testing/disk_floor.py)
+import proc_fixture  # noqa: E402  the one home of the signal-test helpers: the TERM probe's tree, wait_gone (testing/proc_fixture.py)
 
 ROOT = os.path.dirname(HERE)
 QUEUE_CMD = os.path.join(ROOT, "bin", "compile-queue")
 QUEUE_MODULE = os.path.join(HERE, "compile_queue.py")
 RUN_FOLDER = _test_temp.run_folder()
 HANG_S = 120  # a hang guard well above one run; each run here burns about 0.5 s of CPU
+GONE_CAP = 30  # a tree that a disk stop ends is gone at once; 30 s sits well above one poll of wait_gone
 BUSY_SRC = "import time\nwhile time.process_time() < 0.5: pass\n"  # a busy loop: this process reaches 0.5 s of CPU
 CPU_FLOOR_S = 0.2  # a run's cpu_s must be above this: a child's own start is far below it, the busy loop is 0.5 s
 GRANT_KINDS = ("taken", "takeover", "unread", "nested", "skip", "timeout", "refused", "stopped", "error")
@@ -80,6 +86,10 @@ def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)
 
 
+PROG_PYTHON = r"^python[\d.]*[tw]?$"  # `python -c CODE`: the interpreter's file name alone, never its path or its -c text
+PROG_SCRIPT = r"^python[\d.]*[tw]?:prog_probe\.py$"  # the same interpreter on a script: program, then the script's file name
+
+
 class CompileCpuCase(unittest.TestCase):
     """A config folder per case, under the run folder, and helpers that run the queue and read its last log line."""
 
@@ -91,15 +101,26 @@ class CompileCpuCase(unittest.TestCase):
         return subprocess.run([sys.executable, QUEUE_CMD, "run", *args, "--", *cmd], env=clean_env(self.config, **extra),
                               stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
 
-    def last_run(self, label):
-        """The fields of the last compile-queue log line, as a dict. The case fails when the run wrote no line."""
+    def last_line(self, label):
+        """The last compile-queue log line, as text. The case fails when the run wrote no line."""
         try:
             with open(os.path.join(self.config, "state", "compile-queue.log"), encoding="utf-8") as handle:
                 lines = handle.read().splitlines()
         except FileNotFoundError:
             lines = []
         self.assertTrue(lines, "%s: the run wrote no compile-queue log line" % label)
-        return dict(re.findall(r"(\w+)=(\S+)", lines[-1]))
+        return lines[-1]
+
+    def last_run(self, label):
+        """The fields of the last compile-queue log line, as a dict. The case fails when the run wrote no line."""
+        return dict(re.findall(r"(\w+)=(\S+)", self.last_line(label)))
+
+    def assert_prog_logged(self, line, pattern, what):
+        """The line ends with `prog=`, and the name after it matches PATTERN: the program `what` ran, named from its command."""
+        fields = line.split()
+        last = fields[-1] if fields else ""
+        self.assertTrue(last.startswith("prog="), "the last field of the log line is not prog=: %s" % line)
+        self.assertRegex(last[len("prog="):], pattern, "%s: %s is not the program name the spec gives" % (what, last))
 
     def assert_exit(self, proc, want=0):
         self.assertEqual(proc.returncode, want, "exit %s, want %s: %s" % (proc.returncode, want, proc.stderr.strip()))
@@ -131,6 +152,9 @@ class CpuLogTest(CompileCpuCase):
         fields = self.last_run("--work lint")
         self.assertEqual(fields.get("work"), "lint", "work=%s: --work lint did not name the run" % fields.get("work"))
         self.assert_cpu_logged(fields, "the busy loop of the direct child")
+        line = self.last_line("--work lint")
+        self.assertIn("work=lint cpu_s=", line, "work= is not directly followed by cpu_s=: %s" % line)
+        self.assert_prog_logged(line, PROG_PYTHON, "the busy loop of the direct child")
 
     def test_cpu_logged_without_the_work_flag(self):
         proc = self.run_queue([], busy_cmd())
@@ -154,6 +178,13 @@ class CpuLogTest(CompileCpuCase):
         self.assertEqual(fields.get("work"), "compile", "work=%s: a run with no --work is logged as compile" % fields.get("work"))
         self.assertIn(fields.get("kind"), GRANT_KINDS,
                       "kind=%s is not a grant result: kind= names the grant, not the work type" % fields.get("kind"))
+        self.assert_prog_logged(self.last_line("no --work"), PROG_PYTHON, "python -c pass")
+        script = os.path.join(self.config, "prog_probe.py")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write("pass\n")
+        proc = self.run_queue([], [sys.executable, script])
+        self.assert_exit(proc)
+        self.assert_prog_logged(self.last_line("a script run"), PROG_SCRIPT, "python on prog_probe.py")
 
     def test_control_exit_code_passes_through(self):
         """The run returns CMD's exit code. A control: it proves the harness reaches the queue and its result."""
@@ -230,10 +261,12 @@ STOP_IN_POPEN = ('import signal; real = q.subprocess.Popen; '
                  'q.acquire = lambda *a, **k: q.Grant("compile-abcd1234-1", "taken"); '
                  'import argparse; sys.exit(q.queued(argparse.Namespace(repo_dir=None, remote=None, work="lint"), sys.argv[1:], 5))')
 UNREAD_CPU = "q.CpuMeter.close = lambda self, _c=q.CpuMeter.close: dict(_c(self), cpu=None, src=''); "  # the meter reads no CPU
-SAMPLE_LOG = ("t=2026-01-01T00:00:00Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"
+# Lines 1 and 4 carry prog=make:test (the new shape, under two work labels); lines 2 and 3 are the old shape, with no prog. `waits`
+# counts the old lines in the work lines only, so the prog line for make:test holds just lines 1 and 4.
+SAMPLE_LOG = ("t=2026-01-01T00:00:00Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00 prog=make:test\n"
               "t=2026-01-01T00:00:01Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"
               "t=2026-01-01T00:00:02Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=- wall_s=0.00\n"
-              "t=2026-01-01T00:00:03Z slot=- waited=0 kind=skip exit=0 work=compile cpu_s=2.00 wall_s=1.00\n")
+              "t=2026-01-01T00:00:03Z slot=- waited=0 kind=skip exit=0 work=compile cpu_s=2.00 wall_s=1.00 prog=make:test\n")
 # A floor run's CPU is a lower bound that `waits` keeps out of the totals: its 3.00 s would move lint's CPU and max cores if it counted.
 FLOOR_LOG = SAMPLE_LOG + ("t=2026-01-01T00:00:04Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=3.00 wall_s=1.00 cpu_src=floor\n")
 
@@ -347,6 +380,11 @@ class WaitsAndWorkTest(CompileCpuCase):
         lines = self.waits_lines(SAMPLE_LOG)
         self.assertIn("work compile: runs 1, CPU 2.0 s, median cores 2.00, max cores 2.00", lines, "no per-work line for compile: %s" % lines)
         self.assertIn("work lint: runs 3, CPU 1.0 s, median cores 0.50, max cores 0.50", lines, "no per-work line for lint: %s" % lines)
+        prog = [line for line in lines if line.startswith("prog ")]
+        self.assertEqual(prog, ["prog make:test: runs 2, CPU 2.5 s, median cores 1.25, max cores 2.00"],
+                         "want one prog line, for make:test over its two new lines, and none for the old lines: %s" % lines)
+        work_at = max(i for i, line in enumerate(lines) if line.startswith("work "))
+        self.assertGreater(lines.index(prog[0]), work_at, "the prog line is not after the work lines: %s" % lines)
 
     def test_a_floor_run_is_left_out_of_the_cpu_and_cores_and_counted_apart(self):
         lines = self.waits_lines(FLOOR_LOG)
@@ -367,6 +405,109 @@ class WaitsAndWorkTest(CompileCpuCase):
         self.assertEqual(proc.returncode, 2, "exit %s for a bad --work label, want 2" % proc.returncode)
         self.assertIn("--work takes letters", proc.stderr, "the refusal does not name the label rule: %s" % proc.stderr.strip())
         self.assertFalse(os.path.exists(os.path.join(self.config, "state", "compile-queue.log")), "a refused --work label wrote a log line")
+
+
+# prog_name(argv) over the spec's examples. `cmd` is an argv list, as queued receives it, so each row is one. A tuple lists the answers
+# the spec allows; None pins only the 120-byte cut. The names are literal, so no path of this machine enters the table.
+PROG_ROWS = [
+    (["bash", "-c", "cd hooks && make test && pytest -q"], "make:test,pytest"),
+    (["sh", "script.sh"], "sh:script.sh"),
+    (["python3", "-m", "pytest", "-q"], "python3:pytest"),
+    (["python3", "-W", "ignore", "x.py"], "python3:x.py"),
+    (["python3", "-c", "print(1)"], "python3"),
+    (["sh", "-o", "pipefail", "s.sh"], "sh:s.sh"),
+    (["env", "X=1", "make", "test"], "make:test"),
+    (["make", "-C", "web", "-j", "8", "test", "V=1"], "make:test"),
+    (["xcodebuild", "-scheme", "A", "test"], "xcodebuild:test"),
+    (["swift", "build"], "swift:build"),
+    (["npm", "run", "test"], "npm:test"),
+    (["npm", "--otp", "abc123", "publish"], ("npm:publish", "npm")),
+    (["npm", "--prefix", "web", "test"], ("npm:test", "npm")),
+    (["/Users/x/bin/sim-test", "--udid", "U"], "sim-test"),
+    (["curl", "-H", "Auth: k", "u"], "curl"),
+    (["timeout", "300", "make"], "make"),
+    (["bash", "-c", 'echo "# x /* y // z" && make test'], "make:test"),
+    (["bash", "-c", "echo Don't && make test"], "bash"),
+    (["bash", "-c", "make test\npytest -q"], "make:test,pytest"),
+    (["cd", "x"], "-"),
+    ([], "-"),
+    (["p" * 300, "test"], None),
+    (["bash", "-c", " && ".join(["make test"] * 20)], "make:test,make:test,make:test,+17"),
+]
+
+
+def name_of(module, argv):
+    """prog_name(argv) as text, or the exception it raised: a raise shows as a failed assert, never as an error."""
+    try:
+        return str(module.prog_name(argv))
+    except Exception as error:  # the spec says prog_name never raises, so a raise is the failure the assert names
+        return "raised %s: %s" % (type(error).__name__, error)
+
+
+class ProgNameTableTest(unittest.TestCase):
+    """prog_name over the spec's examples, in process: no shell runs, so the table holds on Windows too."""
+
+    def test_prog_name_gives_each_spec_example(self):
+        module = load_queue_module()
+        self.assertTrue(hasattr(module, "prog_name"), "compile_queue has no prog_name: the table cannot run")
+        for argv, want in PROG_ROWS:
+            with self.subTest(argv=argv):
+                got = name_of(module, argv)
+                self.assertLessEqual(len(got.encode("utf-8")), 120,
+                                     "prog_name(%r) is %d bytes: the field is cut at 120" % (argv, len(got.encode("utf-8"))))
+                if want is not None:
+                    allowed = (want,) if isinstance(want, str) else want
+                    self.assertIn(got, allowed, "prog_name(%r) gave %r, want %s" % (argv, got, " or ".join(allowed)))
+
+
+# A child that patches subprocess.Popen to refuse, loads the queue, and reports what prog_name did. The fault check patches
+# guard_core.split_segments, which prog_name reads the command through: a fault must give `-`, not a raise.
+PROG_CHILD = r'''
+import importlib.util, json, os, subprocess, sys
+queue, config = sys.argv[1], sys.argv[2]
+popens = []
+def popen_refused(*args, **kwargs):
+    popens.append(args)
+    raise OSError("subprocess.Popen is patched in this child: prog_name must start no process")
+subprocess.Popen = popen_refused
+spec = importlib.util.spec_from_file_location("compile_queue_prog_child", queue)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+def listing():
+    return sorted(os.path.join(d, f) for d, _, names in os.walk(config) for f in names)
+out = {"has_prog_name": hasattr(module, "prog_name")}
+if out["has_prog_name"]:
+    before = listing()
+    out["name"] = str(module.prog_name(["make", "test"]))
+    out["files_before"], out["files_after"] = before, listing()
+out["popen_calls"] = len(popens)
+out["loaded"] = sorted(name for name in ("guard_stream", "guard_simulator") if name in sys.modules)
+import guard_core
+def split_broken(*args, **kwargs):
+    raise RuntimeError("split_segments is patched to fail in this child")
+guard_core.split_segments = split_broken
+try:
+    out["fault"] = str(module.prog_name(["make", "test"])) if out["has_prog_name"] else None
+except Exception as error:
+    out["fault"] = "raised %s: %s" % (type(error).__name__, error)
+print(json.dumps(out))
+'''
+
+
+class ProgNameCostTest(CompileCpuCase):
+    """prog_name starts no process, writes no file, loads neither guard_stream nor guard_simulator, and gives `-` on a fault."""
+
+    def test_starts_no_process_writes_no_file_and_loads_no_guard_module(self):
+        proc = subprocess.run([sys.executable, "-c", PROG_CHILD, QUEUE_MODULE, self.config], env=clean_env(self.config),
+                              stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+        self.assert_exit(proc)
+        got = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertTrue(got["has_prog_name"], "compile_queue has no prog_name: the cost pin cannot run")
+        self.assertEqual(got["name"], "make:test", "prog_name(make test) gave %r with Popen patched: a process start or a fault" % got["name"])
+        self.assertEqual(got["popen_calls"], 0, "prog_name started %d process(es) with Popen patched to refuse" % got["popen_calls"])
+        self.assertEqual(got["loaded"], [], "prog_name loaded %s: it must load neither guard module" % got["loaded"])
+        self.assertEqual(got["files_after"], got["files_before"], "prog_name wrote files: %s" % got["files_after"])
+        self.assertEqual(got["fault"], "-", "with guard_core.split_segments failing, prog_name gave %r: a fault must give -" % got["fault"])
 
 
 class CpuWaitTest(CompileCpuCase):
@@ -430,7 +571,10 @@ SYNTH_AT = datetime.datetime.fromisoformat(SYNTH)
 # scheduled or agent text grants nothing). The owner's typed words carry OWNER_SOURCE, the value the plain asks read as the owner.
 NON_OWNER_SOURCES = ("agent", "loop_wakeup", "schedule_wakeup", "poll_event", "sdk")
 OWNER_SOURCE = "user"
-Run = collections.namedtuple("Run", "returned said sleeps reads end")  # one wait: returned at all, the lines said, the sleeps, the reads
+SHARE_TOTAL = 10 ** 6  # the CPU ticks in one fake window: integer counts, so a share of 0.8 is exactly 0.8
+Run = collections.namedtuple("Run", "returned said sleeps reads end windows timed_out said_at")  # one wait: returned at all, the lines said, the sleeps, the reads, the end, the windows asked for (window_s, platform), whether CpuWaitTimeout ended it, the fake second each line was said
+WIN32 = "win32"  # the platform whose CPU reading is the Busy share from GetSystemTimes (hooks/guard_load_brake.py read_busy_fraction)
+WIN_BUSY_LIMIT = 0.8  # a fixture Busy row for win32: a stand-in, not the owner's value (hooks/limits.json has no win32 row)
 
 
 class Parked(BaseException):
@@ -466,17 +610,37 @@ class CpuWaitHarness(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def wait_run(self, load_at, platform="darwin", caller="lint", after=None, cap=None, pid=None, ppid=None):
+    def wait_run(self, load_at, platform="darwin", caller="lint", after=None, cap=None, pid=None, ppid=None, win_row=WIN_BUSY_LIMIT,
+                 host=None, poll=None, limit_s=None, via_queue=False, stand_in=None):
         """Runs wait_for_cpu as `caller` with no lift argument, so the wait's own lift is what a case tests. `load_at(s)` is the
-        5-minute load per CPU at fake second s. `after(n)` runs inside the fake sleep after its n-th poll, so a case can type a
-        grant while the wait waits. `cap` parks the wait: the fake sleep raises Parked after that many polls. `pid` and `ppid`
-        stand in for this process's ids, so a case can play a spender, its child and an unrelated process. -> Run."""
+        5-minute load per CPU at fake second s, or, on platform "win32", the Busy share of the CPU at fake second s. `after(n)` runs
+        inside the fake sleep after its n-th poll, so a case can type a grant while the wait waits. `cap` parks the wait: the fake
+        sleep raises Parked after that many polls. `pid` and `ppid` stand in for this process's ids, so a case can play a spender,
+        its child and an unrelated process. A win32 run calls wait_for_cpu as the callers do: no reader, platform win32 passed in.
+        Its default reader is the real read_busy_fraction, fed two fake samples (the share at the window's start, SHARE_TOTAL
+        ticks) and a fake window that moves the clock; each window asked for is recorded as (window_s, platform). `host` is the
+        value patched into sys.platform (win32 on a win32 run), so a case runs on any host. `poll` and `limit_s` go to the wait.
+        `via_queue` runs the compile queue's own wait (hooks/compile_queue.py wait_for_cpu) with `limit_s` as its wait_s, and
+        `stand_in` sets the queue's COMPILE_QUEUE_LOAD_PER_CPU. The limits give win32 the Busy row `win_row` (None: no win32 row).
+        -> Run."""
         import guard_load_brake
-        clock, said, sleeps, reads = [0.0], [], [], []
+        import limits
+        clock, said, said_at, sleeps, reads, windows = [0.0], [], [], [], [], []
+        real_window = guard_load_brake.read_busy_fraction
 
         def read():
             reads.append(clock[0])
             return load_at(clock[0])
+
+        def window_read(window_s=None, sample=None, sleep=None, platform=None):
+            windows.append((window_s, platform))
+            reads.append(clock[0])
+            idle = round(SHARE_TOTAL * (1 - load_at(clock[0])))
+            pair = iter([(0, 0, 0), (idle, idle, SHARE_TOTAL - idle)])
+
+            def window_sleep(seconds):
+                clock[0] += seconds
+            return real_window(window_s, sample=lambda: next(pair), sleep=window_sleep, platform=platform)
 
         def sleep(seconds):
             sleeps.append(seconds)
@@ -486,18 +650,62 @@ class CpuWaitHarness(unittest.TestCase):
             if cap is not None and len(sleeps) >= cap:
                 raise Parked(len(sleeps))
 
+        def say(text):
+            said.append(text)
+            said_at.append(clock[0])
+
+        real_row = limits.platform_limit
+
+        def win_rows(base, platform_name, path=None):
+            if platform_name == WIN32 and base == guard_load_brake.CPU_LIMIT_BASE:
+                return win_row
+            return real_row(base, platform_name, path)
+
         patches = [mock.patch.object(time, "monotonic", lambda: clock[0]), mock.patch.object(time, "time", lambda: clock[0])]
         if pid is not None:
             patches += [mock.patch.object(os, "getpid", lambda: pid), mock.patch.object(os, "getppid", lambda: ppid)]
-        returned = True
+        if platform == WIN32:
+            patches += [mock.patch.object(limits, "platform_limit", win_rows),
+                        mock.patch.object(guard_load_brake, "read_busy_fraction", window_read, create=True)]
+        if host is not None or platform == WIN32:
+            patches.append(mock.patch.object(sys, "platform", host or WIN32))
+        if via_queue:
+            patches.append(mock.patch.object(guard_load_brake, "read_load_per_cpu", lambda: 0.0))
+        kwargs = {"say": say, "sleep": sleep}
+        if poll is not None:
+            kwargs["poll"] = poll
+        if limit_s is not None and not via_queue:
+            kwargs["limit_s"] = limit_s
+        returned, timed_out = True, False
         with contextlib.ExitStack() as stack:
             for patch in patches:
                 stack.enter_context(patch)
             try:
-                guard_load_brake.wait_for_cpu(caller, say=said.append, sleep=sleep, read=read, platform=platform)
+                if via_queue:
+                    queue = load_queue_module()
+                    real_wait = guard_load_brake.wait_for_cpu
+
+                    def pinned(*args, **more):  # the brake's wait as the queue calls it, with this case's say and sleep
+                        return real_wait(*args, **dict(more, **kwargs))
+                    stack.enter_context(mock.patch.object(guard_load_brake, "wait_for_cpu", pinned))
+                    stack.enter_context(mock.patch.dict(os.environ))
+                    os.environ.pop("COMPILE_QUEUE_LOAD_PER_CPU", None)
+                    os.environ["COMPILE_QUEUE_PLATFORM"] = platform
+                    if stand_in is not None:
+                        os.environ["COMPILE_QUEUE_LOAD_PER_CPU"] = stand_in
+                    try:
+                        queue.wait_for_cpu(limit_s)
+                    except queue.Timeout:
+                        returned, timed_out = False, True
+                elif platform == WIN32:
+                    guard_load_brake.wait_for_cpu(caller, platform=platform, **kwargs)
+                else:
+                    guard_load_brake.wait_for_cpu(caller, read=read, platform=platform, **kwargs)
             except Parked:
                 returned = False
-        return Run(returned, said, sleeps, reads, clock[0])
+            except guard_load_brake.CpuWaitTimeout:
+                returned, timed_out = False, True
+        return Run(returned, said, sleeps, reads, clock[0], windows, timed_out, said_at)
 
     def wait(self, load_at, platform="darwin", caller="lint"):
         """Runs wait_for_cpu as `caller`, with the 5-minute load per CPU that `load_at(s)` reads at fake second s. -> (the lines
@@ -539,6 +747,139 @@ class SharedCpuWaitTest(CpuWaitHarness):
     def test_control_the_same_load_on_darwin_waits(self):
         said, slept, _ = self.wait(lambda s: 9.0 if s < 60 else 3.9, platform="darwin")
         self.assertTrue(slept, "the control did not wait on darwin at 9.0 per CPU, so the linux case above proves nothing")
+
+    def config_files(self):
+        """Every file under this case's config folder, as a path relative to it."""
+        return {os.path.relpath(os.path.join(folder, name), self.config) for folder, _, names in os.walk(self.config) for name in names}
+
+    def wait_cost(self, load_at, **kwargs):
+        """One win32 wait, with a watch on the child processes it starts and the files it makes. -> (the Run, the commands started,
+        the relative paths of the files made)."""
+        before = self.config_files()
+        started = []
+        real_popen = subprocess.Popen
+
+        def counting_popen(*args, **more):
+            started.append(args[0] if args else more.get("args"))
+            return real_popen(*args, **more)
+
+        with mock.patch.object(subprocess, "Popen", counting_popen):
+            run = self.wait_run(load_at, platform=WIN32, **kwargs)
+        return run, started, self.config_files() - before
+
+    def test_win32_a_busy_share_over_the_limit_holds_the_wait_with_its_waiting_line(self):
+        """On Windows the wait reads the Busy share of the CPU and holds while it is at or over the win32 Busy row (decision
+        machine-load-brake). The wait says the existing waiting line."""
+        run = self.wait_run(lambda s: 0.9, platform=WIN32, cap=3)
+        self.assertTrue(run.sleeps, "the wait did not hold at a Windows busy share of 0.9, over the fixture Busy row %s: it returned "
+                        "at once, so the wait does not read the Windows CPU" % WIN_BUSY_LIMIT)
+        self.assertEqual(len(run.said), 1, "the wait said %d lines at its start, want the one waiting line: %s" % (len(run.said), run.said))
+        self.assertTrue(run.said[0].startswith("waiting:"), "the wait's first line is not the existing waiting line: %s" % run.said[0])
+
+    def test_win32_a_busy_share_at_the_limit_holds_the_wait(self):
+        """The Busy row holds at or over, as on darwin: a share equal to the row is over."""
+        run = self.wait_run(lambda s: WIN_BUSY_LIMIT, platform=WIN32, cap=3)
+        self.assertTrue(run.sleeps, "the wait did not hold at a Windows busy share equal to the fixture Busy row %s: at or over must hold"
+                        % WIN_BUSY_LIMIT)
+
+    def test_win32_the_wait_returns_once_the_busy_share_falls_under_the_limit(self):
+        said, slept, end = self.wait(lambda s: 0.9 if s < 60 else 0.5, platform=WIN32)
+        self.assertTrue(slept, "the wait did not hold at a Windows busy share of 0.9 before the fall at 60 s, so no release is shown")
+        self.assertGreaterEqual(end, 60, "the wait returned at fake second %s, before the busy share fell at 60 s" % end)
+        self.assertLessEqual(end, 120, "the wait returned at fake second %s, two polls or more after the fall at 60 s" % end)
+
+    def test_win32_control_a_busy_share_under_the_limit_returns_at_once(self):
+        said, slept, _ = self.wait(lambda s: 0.5, platform=WIN32)
+        self.assertEqual(slept, [], "the wait slept at a Windows busy share of 0.5, under the fixture Busy row %s" % WIN_BUSY_LIMIT)
+        self.assertEqual(said, [], "the wait said a line at a Windows busy share of 0.5: %s" % said)
+
+    def test_win32_the_default_reader_is_asked_for_a_one_second_window(self):
+        """The wait reads the Busy share over a window of 1.0 s (CPU_WINDOW_S): each read is two samples that far apart. It hands
+        the reader the platform win32, because read_busy_fraction gives no share off Windows unless it is handed one."""
+        run = self.wait_run(lambda s: 0.5, platform=WIN32)
+        self.assertTrue(run.windows, "the wait read no Windows busy share: the default reader was never asked for a window")
+        self.assertEqual(run.windows[0][0], 1.0, "the wait asked for a window of %r s, want 1.0 s" % (run.windows[0][0],))
+        self.assertEqual(run.windows[0][1], WIN32, "the wait asked the reader for a share with platform %r, want 'win32': off "
+                         "Windows read_busy_fraction gives no share without it" % (run.windows[0][1],))
+
+    def test_win32_control_no_busy_row_reads_no_share_and_never_waits(self):
+        """With no win32 row the brake judges no CPU, so the wait reads nothing: a read would cost a window of sleep on every Windows
+        lint and ready check."""
+        run = self.wait_run(lambda s: 9.0, platform=WIN32, win_row=None)
+        self.assertEqual(run.windows, [], "the wait read a Windows busy share with no win32 row: %s" % (run.windows,))
+        self.assertEqual(run.sleeps, [], "the wait slept with no win32 row: %s" % (run.sleeps,))
+        self.assertEqual(run.said, [], "the wait said a line with no win32 row: %s" % (run.said,))
+
+    def test_win32_control_a_wait_under_the_limit_starts_no_child_and_makes_no_file(self):
+        """The wait takes nothing (owner ruled no per-machine pass lock, #4130): under the Busy row it starts no process and makes no file."""
+        _, started, made = self.wait_cost(lambda s: 0.5)
+        self.assertEqual(started, [], "the wait under the Busy row started %d child process(es): %r" % (len(started), started[:3]))
+        self.assertEqual(made, set(), "the wait under the Busy row made %d file(s): %s" % (len(made), sorted(made)[:3]))
+
+    def test_win32_a_wait_over_the_limit_starts_no_child_and_writes_only_the_guard_log_row(self):
+        """Over the Busy row the wait starts no process and makes one file: the guard.log row each waiting line lands in."""
+        run, started, made = self.wait_cost(lambda s: 0.9, cap=3)
+        self.assertTrue(run.said, "the wait said no line at a Windows busy share of 0.9, so no row is shown: the wait did not hold")
+        self.assertEqual(started, [], "the wait over the Busy row started %d child process(es): %r" % (len(started), started[:3]))
+        self.assertEqual(made, {"guard.log"}, "the wait over the Busy row made %s, want only the guard.log row" % (sorted(made)[:3],))
+
+    def test_win32_the_share_is_read_through_the_platform_on_a_host_that_is_not_windows(self):
+        """The wait is handed platform win32 on a Linux host: the reader gives the Windows share, so the wait holds at a busy share
+        over the row. read_busy_fraction gives no share off Windows unless it is handed the platform."""
+        run = self.wait_run(lambda s: 0.9, platform=WIN32, host="linux", cap=3)
+        self.assertTrue(run.windows, "the wait read no busy share on a linux host with platform win32: the reader was never asked")
+        self.assertEqual(run.windows[0][1], WIN32, "the reader was asked with platform %r on a linux host, want 'win32'"
+                         % (run.windows[0][1],))
+        self.assertTrue(run.sleeps, "the wait did not hold at a busy share of 0.9 on a linux host with platform win32, over the row %s"
+                        % WIN_BUSY_LIMIT)
+
+    def test_win32_a_limit_raises_no_later_than_one_poll_past_the_limit(self):
+        """The limit counts from the call, and each window read is fake time that moves the clock. With limit_s 3 and a 0.5 s poll the
+        wait raises by 3.5 s at the latest (the limit and one poll). A 1.0 s window fits that bound: the first read ends at 1 s, and
+        the in-loop guard refuses the read that would end at 4 s, so the wait raises at 3 s. A 5 s window's first read, which the
+        wait starts before any guard, ends at 5 s, past 3.5 s."""
+        run = self.wait_run(lambda s: 0.9, platform=WIN32, poll=0.5, limit_s=3)
+        self.assertTrue(run.timed_out, "the wait with limit_s 3 did not raise CpuWaitTimeout at a busy share of 0.9 over the row %s"
+                        % WIN_BUSY_LIMIT)
+        bound = 3 + 0.5
+        self.assertLessEqual(run.end, bound, "the wait raised CpuWaitTimeout at fake second %s, want no later than %s (limit_s 3 "
+                             "plus one poll of 0.5 s): a window read ran past that bound" % (run.end, bound))
+
+
+class CompileQueueWin32WaitTest(CpuWaitHarness):
+    """The compile queue's CPU wait on Windows (hooks/compile_queue.py wait_for_cpu). The queue passes no reader on a real read, so
+    the brake's default reader reads the busy share over the win32 Busy row. Each case runs through the harness, so it has its own
+    config folder, session and clock. The queue's 5-minute load reading is fixed at 0.0 in every case: a queue that reads it judges
+    no CPU over and never holds."""
+
+    def test_the_queue_holds_at_a_busy_share_over_the_win32_row(self):
+        run = self.wait_run(lambda s: 0.9, platform=WIN32, via_queue=True, limit_s=300, cap=3)
+        self.assertTrue(run.sleeps, "the queue's CPU wait did not hold at a Windows busy share of 0.9 over the win32 Busy row %s: "
+                        "it read the 5-minute load (fixed at 0.0) instead" % WIN_BUSY_LIMIT)
+        self.assertEqual(len(run.said), 1, "the queue's wait said %d lines at its start, want the one waiting line: %s"
+                         % (len(run.said), run.said))
+        self.assertTrue(run.said[0].startswith("waiting:"), "the queue's first line is not the waiting line: %s" % run.said[0])
+
+    def test_the_queue_returns_once_the_busy_share_falls_under_the_win32_row(self):
+        run = self.wait_run(lambda s: 0.9 if s < 60 else 0.5, platform=WIN32, via_queue=True, limit_s=300)
+        self.assertTrue(run.sleeps, "scope: the queue's CPU wait did not hold at a Windows busy share of 0.9 before the fall at 60 s")
+        self.assertTrue(run.returned and not run.timed_out, "the queue's wait did not return once the busy share fell to 0.5 under "
+                        "the row %s" % WIN_BUSY_LIMIT)
+        self.assertGreaterEqual(run.end, 60, "the queue's wait returned at fake second %s, before the busy share fell at 60 s" % run.end)
+        self.assertLessEqual(run.end, 120, "the queue's wait returned at fake second %s, two polls or more after the fall at 60 s"
+                             % run.end)
+
+    def test_control_no_win32_row_the_queue_reads_no_share_and_never_waits(self):
+        """With no win32 row the brake judges no CPU, so the queue's wait reads no window and never holds."""
+        run = self.wait_run(lambda s: 9.0, platform=WIN32, via_queue=True, limit_s=300, win_row=None)
+        self.assertEqual(run.windows, [], "the queue read a Windows busy share with no win32 row: %s" % (run.windows,))
+        self.assertEqual(run.sleeps, [], "the queue's wait slept with no win32 row: %s" % (run.sleeps,))
+
+    def test_control_the_queue_stand_in_replaces_the_reading_and_reads_no_window(self):
+        """COMPILE_QUEUE_LOAD_PER_CPU stands in for the reading, so a queue with the stand-in set reads no window on Windows."""
+        run = self.wait_run(lambda s: 9.0, platform=WIN32, via_queue=True, limit_s=300, stand_in="0.5")
+        self.assertEqual(run.windows, [], "the queue read a Windows busy share with its stand-in set: %s" % (run.windows,))
+        self.assertEqual(run.sleeps, [], "the queue's wait slept at the stand-in 0.5, under the win32 row %s" % WIN_BUSY_LIMIT)
 
 
 class OverrideLiftTest(CpuWaitHarness):
@@ -603,14 +944,25 @@ class OverrideLiftTest(CpuWaitHarness):
             return []
         return [fields for fields in (line.split("\t") for line in lines) if len(fields) >= 6 and fields[2] == "wait"]
 
-    def test_the_owners_load_brake_grant_lifts_a_wait_while_the_cpu_stays_over(self):
+    def assert_lift_by_the_grant(self, platform, load):
+        """The owner's scoped once grant lifts a wait while the CPU stays over: the wait holds through three polls, the grant is typed
+        at poll 3, and the wait returns within one poll of it. `load` is the reading the wait sees on `platform`."""
         granted = []
-        run = self.wait_run(lambda s: 4.1, cap=40, after=self.typing_at(3, "override load-brake", granted))
+        run = self.wait_run(lambda s: load, platform=platform, cap=40, after=self.typing_at(3, "override load-brake", granted))
+        self.assertGreaterEqual(len(run.sleeps), 3, "scope: the wait did not hold through 3 polls on %s at %s, so the lift below proves "
+                                "nothing: %d polls" % (platform, load, len(run.sleeps)))
         self.assert_scoped_once(granted, "override load-brake")
         self.assertTrue(run.returned, "the wait did not return after the owner's scoped once grant: it parked through %d polls, "
                         "the CPU still over" % len(run.sleeps))
         self.assertLessEqual(len(run.sleeps), 4, "the wait returned after %d polls, want within one poll of the grant at poll 3"
                              % len(run.sleeps))
+
+    def test_the_owners_load_brake_grant_lifts_a_wait_while_the_cpu_stays_over(self):
+        self.assert_lift_by_the_grant("darwin", 4.1)
+
+    def test_win32_the_owners_grant_lifts_a_wait_while_the_busy_share_stays_over(self):
+        """The same lift on Windows: the Busy share over the fixture row, lifted by the same scoped grant (decision owner-override)."""
+        self.assert_lift_by_the_grant(WIN32, 0.9)
 
     def test_with_no_grant_the_wait_parks_reads_the_override_once_per_poll_and_writes_one_row_per_said_line(self):
         import override
@@ -787,6 +1139,67 @@ class DiskRefusalTest(unittest.TestCase):
         text = self.refusal((500.0, 926.0), (500.0, 100.0))
         self.assertEqual(text, "", "clear drives refused the take: %r" % text)
 
+    def test_a_drive_under_33_gb_refuses_at_its_15_percent_floor(self):
+        # The floor is min(15% of the drive, 5 GB): on a 30 GB drive the 15% line is the lesser, 4.5 GB.
+        text = self.refusal((500.0, 926.0), (4.0, 30.0))
+        self.assertIn("4.0 GB free of 30 GB", text, "a 30 GB drive at 4.0 GB free, under its 4.5 GB floor, did not refuse the take: %r" % text)
+
+    def test_control_a_drive_above_its_15_percent_floor_refuses_nothing(self):  # the control: 4.8 GB is above the 4.5 GB floor, and a flat 5 GB floor would refuse it
+        text = self.refusal((500.0, 926.0), (4.8, 30.0))
+        self.assertEqual(text, "", "a 30 GB drive at 4.8 GB free, above its 4.5 GB floor, refused the take: %r" % text)
+
+
+class DiskStopRunTest(CompileCpuCase):
+    """The queue run stops its child when a drive falls under the stop floor while the child runs: min(15% of the drive, 5 GB), the
+    same floor as the new-call refusal. The take reads a clear drive first, since a full drive refuses
+    the take, and then the drive falls. The drives are stood in (testing/disk_floor.py), so no case reads this host's disks."""
+
+    def run_stood_in(self, cmd, home=(), temp=(), extra=None):
+        """bin/compile-queue `run -- CMD` through the drive stand-in, in a child process. The CI variables and the nested marker are out
+        of its environment; `extra` is added after. -> the process."""
+        env = clean_env(self.config, **disk_floor.stand_in_env(home, temp, None))
+        for key in ("CI", "GITHUB_ACTIONS", disk_floor.NEST_ENV): env.pop(key, None)
+        env.update(extra or {})
+        return subprocess.run([sys.executable, "-c", disk_floor.LAUNCHER, QUEUE_CMD, "run", "--", *cmd], env=env,
+                              stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+
+    def test_a_fall_under_the_stop_floor_stops_the_child_with_exit_28(self):  # red on the old code: the run waits its child out and exits 0
+        cmd = [sys.executable, "-c", "import time\ntime.sleep(25)\nprint('END-MARK')"]
+        proc = self.run_stood_in(cmd, home=[(500.0, 926.0), (4.0, 100.0)])
+        disks = [line for line in proc.stdout.splitlines() if line.startswith("DISK ")]
+        self.assertEqual(proc.returncode, 28, "exit %s, want 28 for a disk stop under the floor: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertEqual(len(disks), 1, "want one DISK line on stdout, got %d: %s" % (len(disks), proc.stdout))
+        self.assertIn("4.0 GB free of 100 GB", disks[0], "the DISK line does not name the free and total GB: " + disks[0])
+        self.assertNotIn("END-MARK", proc.stdout, "the child ran to its end, so the run did not stop it")
+
+    @unittest.skipIf(os.name == "nt", proc_fixture.POSIX_SIGNAL_SKIP)
+    def test_a_stop_sends_the_tree_no_term_and_ends_it_at_once(self):  # red on the old code: the stop sends TERM, then KILL after the grace
+        """The disk stop sends no TERM to the child or to its grandchild: each has a TERM probe, and the marker stays absent. Both are
+        gone when the run exits 28. The first clear read is the take; the second is clear too, so the fall is read on the third."""
+        marker = os.path.join(self.config, "termed.txt")
+        pidfile = os.path.join(self.config, "pids.txt")
+        proc = self.run_stood_in([sys.executable, "-c", proc_fixture.tree_src(marker, pidfile)],
+                                 home=[(500.0, 926.0), (500.0, 926.0), (4.0, 100.0)])
+        self.assertTrue(os.path.exists(pidfile), "scope: the child never wrote its pids, so the stop did not reach a running tree: "
+                        + proc.stderr.strip())
+        child, grand = (int(pid) for pid in open(pidfile, encoding="utf-8").read().split())
+        self.assertEqual(proc.returncode, 28, "exit %s, want 28 for a disk stop: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertFalse(os.path.exists(marker), "the disk stop sent TERM to the tree: a TERM probe ran: "
+                         + (open(marker).read() if os.path.exists(marker) else ""))
+        self.assertTrue(proc_fixture.wait_gone(child, GONE_CAP), "the disk stop did not end the child %d" % child)
+        self.assertTrue(proc_fixture.wait_gone(grand, GONE_CAP), "the disk stop did not end the child's child %d" % grand)
+
+    def test_control_a_drive_that_stays_clear_runs_its_child_to_the_end(self):  # the control: no fall, so no stop
+        proc = self.run_stood_in([sys.executable, "-c", "import time\ntime.sleep(3)\nprint('END-MARK')"], home=[(500.0, 926.0)])
+        self.assertEqual(proc.returncode, 0, "exit %s for a clear drive: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertIn("END-MARK", proc.stdout, "the child was stopped on a clear drive")
+
+    def test_control_a_ci_run_is_never_stopped(self):  # the control: CI turns the watch off, so the falling drive stops nothing
+        proc = self.run_stood_in([sys.executable, "-c", "import time\ntime.sleep(3)\nprint('END-MARK')"],
+                                 home=[(500.0, 926.0), (4.0, 100.0)], extra={"CI": "true"})
+        self.assertEqual(proc.returncode, 0, "exit %s for a CI run under a falling drive: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertIn("END-MARK", proc.stdout, "the child of a CI run was stopped")
+
 
 class CompileQueueWaitHomeTest(unittest.TestCase):
     """The compile queue's CPU wait goes through the brake's one wait as the caller compile-queue (hooks/guard_load_brake.py
@@ -800,6 +1213,45 @@ class CompileQueueWaitHomeTest(unittest.TestCase):
             queue.wait_for_cpu(1.0)
         self.assertEqual(recorder.callers, ["compile-queue"],
                          "the queue's CPU wait did not go through the brake's wait as compile-queue: %s" % (recorder.callers,))
+
+
+class CompileQueueDefaultWaitTest(unittest.TestCase):
+    """The default wait of `compile-queue run` is no cap, on the CPU wait too (decision machine-load-brake, the bullet "The compile
+    queue is required, and its wait has no cap"). With no --wait and no COMPILE_QUEUE_WAIT_S, a run waits while the CPU is over its
+    row, past the old 540 s. The brake's wait takes a fake sleep and the reading is a function of the fake clock, so no case waits on
+    the host's load or on real time."""
+
+    def test_a_run_with_no_wait_waits_past_fake_second_540_and_runs_once_the_cpu_falls(self):
+        import guard_load_brake
+        queue = load_queue_module()
+        clock = [0.0]
+        falls_at = 600  # fake second the CPU falls: past the old default of 540 s
+        real_wait = guard_load_brake.wait_for_cpu
+
+        def read():
+            return 9.0 if clock[0] < falls_at else 0.5
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        config = tempfile.mkdtemp(prefix="config-", dir=RUN_FOLDER)
+        marker = os.path.join(config, "ran")
+        cmd = [sys.executable, "-c", "import sys; open(sys.argv[1], 'w').close()", marker]
+        args = argparse.Namespace(cmd=cmd, wait=None, work="compile")
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.dict(os.environ))
+            for key in CALLER_VARS:
+                os.environ.pop(key, None)
+            os.environ.update(CLAUDE_CONFIG_DIR=config, COMPILE_QUEUE_PLATFORM=QUIET_PLATFORM)
+            stack.enter_context(mock.patch.object(queue, "queue_off", lambda: True))  # the no-store path: the CPU wait is all that runs
+            stack.enter_context(mock.patch.object(time, "monotonic", lambda: clock[0]))
+            stack.enter_context(mock.patch.object(guard_load_brake, "read_load_per_cpu", read))
+            stack.enter_context(mock.patch.object(guard_load_brake, "wait_for_cpu", functools.partial(real_wait, sleep=sleep)))
+            rc = queue.cmd_run(args)
+        self.assertEqual(rc, 0, "the run with no --wait gave up at fake second %d with exit %s, and its command did not run: the "
+                                "default wait is capped" % (clock[0], rc))
+        self.assertTrue(os.path.exists(marker), "the command did not run once the CPU fell")
+        self.assertGreaterEqual(clock[0], falls_at, "the run ran at fake second %d, before the CPU fell at %d" % (clock[0], falls_at))
 
 
 # The brake mode (decision machine-load-brake, the modes): the mode file is <config dir>/state/brake-mode.json. The opens of it are

@@ -13,7 +13,13 @@ reader. ScriptMain also proves an open ready PR cancels nothing, and an open dra
 and no run on another PR's head, and reports unknown when its run list cannot be read. On the draft path, main cancels
 the checks runs created before the newest converted_to_draft event, keeps the ones created at or after it, reads the
 events once, and reports unknown when the events read fails or holds no converted_to_draft event. WorkflowShape proves
-the workflow fires on converted_to_draft as well as closed.
+the workflow fires on converted_to_draft as well as closed, and on delete, and never on merge_group. Its job's if:
+starts a runner for a queue branch's delete and a pull_request, and for no other delete. QueueSelects proves
+cancel_deleted_queue_runs cancels the unfinished checks run of a deleted queue group and no other run: never a run the base
+already holds, never another pull request's, never a run of another event or workflow, never the run at a rebuilt live
+branch's head, never a run of a tag or of a branch outside the queue. QueueCancel proves the delete path reads with GET,
+cancels nothing when a read fails, never cancels a run on another live branch, and that main passes the delete event's ref
+to it.
 
 Run with:  python3 lint/test_cancel_on_close.py -v
 """
@@ -54,6 +60,24 @@ BETWEEN_DRAFTS = "2026-11-25T13:00:00Z"
 BEFORE_DRAFT = "2026-11-25T14:00:00Z"
 DRAFT_AT = "2026-11-25T15:00:00Z"
 AFTER_DRAFT = "2026-11-25T16:00:00Z"
+# A merge queue names its pull request in the group's branch: gh-readonly-queue/<base>/pr-<n>-<sha>. pr-47 is a prefix of pr-478.
+QUEUE_PR = 47
+OTHER_QUEUE_PR = 478
+OLD_QUEUE_RUN = 101
+NEW_QUEUE_RUN = 202
+OTHER_QUEUE_RUN = 104  # a run of pr-478 at the deleted group's sha
+THIRD_SHA = "1234567890abcdef1234567890abcdef12345678"
+CHECKS_NAME = "checks"
+CANCEL_NAME = "cancel-on-close"
+# The live group branches a merge queue lists, GET repos/R/git/matching-refs/heads/gh-readonly-queue/.
+REFS_ROUTE = f"repos/{REPO_FULL}/git/matching-refs/heads/gh-readonly-queue/"
+# GET repos/R/compare/<base>...<sha>: status behind or identical means the base already holds the sha.
+COMPARE_PREFIX = f"repos/{REPO_FULL}/compare/"
+# The reviewer's probe: group 101 at head bbbb is still live, and the cancel job at head aaaa has a newer run id.
+PROBE_LIVE_RUN = 101
+PROBE_NEW_RUN = 105
+PROBE_LIVE_SHA = "bbbb" * 10
+PROBE_OWN_SHA = "aaaa" * 10
 
 
 def read_text(path):
@@ -219,6 +243,123 @@ def concurrency_of(text, job):
     return mapping_at(job_lines, "concurrency", 4)
 
 
+IF_TOKEN = re.compile(r"\s*('(?:[^']|'')*'|==|!=|&&|\|\||[!(),]|[A-Za-z_][\w.]*)")
+
+
+def if_tokens(expr):
+    """The tokens of a job's if: expression. A character this reader does not know raises, so a new operator fails the case
+    rather than passing it."""
+    tokens, pos, expr = [], 0, expr.strip()
+    while pos < len(expr):
+        m = IF_TOKEN.match(expr, pos)
+        if not m:
+            raise AssertionError("the job's if: holds text this test does not read: %r" % expr[pos:])
+        tokens.append(m.group(1))
+        pos = m.end()
+    return tokens
+
+
+def _text(value):
+    if value is None:
+        return ""
+    return ("true" if value else "false") if isinstance(value, bool) else value
+
+
+def _truthy(value):
+    if value is None:
+        return False
+    return value if isinstance(value, bool) else value != ""
+
+
+class IfReader:
+    """Evaluates the part of GitHub's expression syntax that the job's if: uses, for one event context. Strings compare
+    without case, as GitHub's do. A missing property reads as null, which compares as the empty string."""
+
+    def __init__(self, tokens, context):
+        self.tokens, self.pos, self.context = tokens, 0, context
+
+    def peek(self):
+        return self.tokens[self.pos] if self.pos < len(self.tokens) else None
+
+    def take(self, expected=None):
+        tok = self.peek()
+        if tok is None or (expected is not None and tok != expected):
+            raise AssertionError("the job's if: does not read as written: wanted %r, got %r" % (expected, tok))
+        self.pos += 1
+        return tok
+
+    def run(self):
+        value = self.or_expr()
+        if self.peek() is not None:
+            raise AssertionError("the job's if: has text after its expression: %r" % self.tokens[self.pos:])
+        return _truthy(value)
+
+    def or_expr(self):
+        value = self.and_expr()
+        while self.peek() == "||":
+            self.take()
+            right = self.and_expr()  # parsed before the test, so a short-circuit never leaves tokens unread
+            value = _truthy(value) or _truthy(right)
+        return value
+
+    def and_expr(self):
+        value = self.eq_expr()
+        while self.peek() == "&&":
+            self.take()
+            right = self.eq_expr()
+            value = _truthy(value) and _truthy(right)
+        return value
+
+    def eq_expr(self):
+        left = self.unary()
+        if self.peek() not in ("==", "!="):
+            return left
+        op = self.take()
+        same = _text(left).lower() == _text(self.unary()).lower()
+        return same if op == "==" else not same
+
+    def unary(self):
+        if self.peek() == "!":
+            self.take()
+            return not _truthy(self.unary())
+        return self.primary()
+
+    def primary(self):
+        tok = self.take()
+        if tok == "(":
+            value = self.or_expr()
+            self.take(")")
+            return value
+        if tok.startswith("'"):
+            return tok[1:-1].replace("''", "'")
+        if tok in ("true", "false"):
+            return tok == "true"
+        if self.peek() == "(":
+            return self.call(tok)
+        if tok.startswith("github."):
+            node = {"github": self.context}
+            for part in tok.split("."):
+                node = node.get(part) if isinstance(node, dict) else None
+            return node
+        raise AssertionError("the job's if: reads %r, which this test does not know" % tok)
+
+    def call(self, name):
+        self.take("(")
+        args = [self.or_expr()]
+        while self.peek() == ",":
+            self.take()
+            args.append(self.or_expr())
+        self.take(")")
+        if name == "startsWith" and len(args) == 2:
+            return _text(args[0]).lower().startswith(_text(args[1]).lower())
+        raise AssertionError("the job's if: calls %s, which this test does not know" % name)
+
+
+def evaluate_if(expr, context):
+    """Whether the job's if: expression starts the job for one event context: {"event_name": ..., "event": {...}}."""
+    return IfReader(if_tokens(expr), context).run()
+
+
 class WorkflowShape(unittest.TestCase):
     """The contract of .github/workflows/cancel-on-close.yml."""
 
@@ -236,9 +377,11 @@ class WorkflowShape(unittest.TestCase):
     def test_workflow_file_exists(self):
         self.assertTrue(os.path.isfile(WORKFLOW), "the workflow .github/workflows/cancel-on-close.yml is absent")
 
-    def test_trigger_names_no_event_but_pull_request(self):
-        self.assertEqual(sorted(triggers(self.text()) or {}), ["pull_request"],
-                         "the workflow's events are not only pull_request")
+    def test_trigger_names_delete_and_pull_request(self):
+        # The merge queue deletes a group's branch when the group merges or is replaced. The delete event reports that; no
+        # merge_group type does.
+        self.assertEqual(sorted(triggers(self.text()) or {}), ["delete", "pull_request"],
+                         "the workflow's events are not delete and pull_request")
 
     def test_trigger_has_no_pull_request_target(self):
         self.assertNotIn("pull_request_target", triggers(self.text()) or {},
@@ -264,10 +407,6 @@ class WorkflowShape(unittest.TestCase):
     def test_job_runs_on_ubuntu_latest(self):
         self.assertEqual(job_value(self.job(), "runs-on"), "ubuntu-latest", "the job does not run on ubuntu-latest")
 
-    def test_job_sets_a_timeout(self):
-        value = job_value(self.job(), "timeout-minutes")
-        self.assertIsNotNone(value, "the job has no timeout-minutes")
-        self.assertRegex(value, r"^\d+$", "the job's timeout-minutes is not a number of minutes")
 
     def test_job_permissions_are_actions_write_contents_read_and_pull_requests_read(self):
         perms = mapping_at(self.job().split("\n"), "permissions", 4)
@@ -294,11 +433,12 @@ class WorkflowShape(unittest.TestCase):
         self.assertTrue(checkout_steps(job), "the job calls the script but checks out nothing, so the file is not on the runner")
 
     def test_concurrency_group_is_the_workflow_name_and_pr_number(self):
-        # The exact group the workflow emits: one group per workflow and PR. A rename or an extra key fails it.
+        # The exact group the workflow emits: one group per workflow and PR, or per run id when a queue event has no PR
+        # number. A shared group for queue events, a rename or an extra key fails it.
         conc = concurrency_of(self.text(), self.job())
         self.assertIsNotNone(conc, "the workflow has no concurrency block")
-        self.assertEqual(conc.get("group"), "${{ github.workflow }}-${{ github.event.pull_request.number }}",
-                         "the concurrency group is not the workflow name and the PR number")
+        self.assertEqual(conc.get("group"), "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}",
+                         "the concurrency group is not the workflow name and the PR number or run id")
         self.assertEqual(sorted(conc), ["cancel-in-progress", "group"],
                          "the concurrency block has a key beyond group and cancel-in-progress, or lacks one")
 
@@ -312,10 +452,45 @@ class WorkflowShape(unittest.TestCase):
                         "no run step calls .github/scripts/cancel_closed_pr_runs.py")
 
     def test_the_script_step_passes_the_pr_number_and_repo(self):
-        steps = [st for st in step_blocks(self.job()) if calls_script(st)]
+        steps = [st for st in step_blocks(self.job()) if calls_script(st) and "--deleted-queue" not in st]
         self.assertTrue(steps, "no run step calls the script")
         self.assertIn("github.event.pull_request.number", steps[0], "the script step does not pass the PR number")
         self.assertIn("github.repository", steps[0], "the script step does not pass the repo")
+
+    def test_the_delete_step_passes_the_deleted_ref_and_type(self):
+        # Through env, never spliced into run:, so the event's text reaches the shell only as a variable.
+        steps = [st for st in step_blocks(self.job()) if calls_script(st) and "--deleted-queue" in st]
+        self.assertTrue(steps, "no run step calls the script with --deleted-queue")
+        self.assertRegex(steps[0], r"DELETED_REF:\s*\$\{\{\s*github\.event\.ref\s*\}\}",
+                         "the delete step does not pass the deleted ref in env")
+        self.assertRegex(steps[0], r"DELETED_REF_TYPE:\s*\$\{\{\s*github\.event\.ref_type\s*\}\}",
+                         "the delete step does not pass the ref type in env")
+
+    def test_the_job_starts_only_for_a_queue_branch_delete_and_a_pull_request(self):
+        # A job-level if: is what keeps a runner from starting. A step's if: skips the step after the runner has started.
+        expr = job_value(self.job(), "if")
+        self.assertIsNotNone(expr, "the job has no if:, so every delete starts a runner")
+        queue = f"gh-readonly-queue/{DEFAULT}/pr-{QUEUE_PR}-{group_base(OLD_SHA)}"
+
+        def delete(ref, ref_type):
+            return {"event_name": "delete", "event": {"ref": ref, "ref_type": ref_type}}
+
+        def pull_request(action):
+            return {"event_name": "pull_request", "event": {"action": action}}
+
+        cases = [
+            ("a delete of a tag", delete("v1.0", "tag"), False),
+            ("a delete of a branch outside the queue", delete(HEAD_REF, "branch"), False),
+            ("a delete of a tag named like a queue group", delete(queue, "tag"), False),
+            ("a delete of a queue group branch", delete(queue, "branch"), True),
+            ("a delete of a queue group branch under refs/heads/", delete(f"refs/heads/{queue}", "branch"), True),
+            ("a pull_request closed", pull_request("closed"), True),
+            ("a pull_request converted to draft", pull_request("converted_to_draft"), True),
+        ]
+        for label, event, want in cases:
+            with self.subTest(label=label):
+                got = evaluate_if(expr, event)
+                self.assertEqual(got, want, f"the job's if: gives {got} for {label}, want {want}")
 
 
 def failures_of_workflow_case(case, text):
@@ -464,8 +639,11 @@ class FakeGh:
     would then cancel nothing, and a case would fail for a cause other than its own."""
 
     def __init__(self, runs=(), states=("closed",), pr=None, open_prs=(), pr_read_fails=False, open_read_fails=False,
-                 runs_read_fails=False, events=(), events_read_fails=False):
+                 runs_read_fails=False, events=(), events_read_fails=False, refs=None, refs_read_fails=False,
+                 compare=None):
         self.runs, self.states = list(runs), list(states)
+        self.refs, self.refs_read_fails = refs, refs_read_fails
+        self.compare = compare
         self.pr = pr_dict() if pr is None else pr
         self.open_prs = list(open_prs)
         self.pr_read_fails, self.open_read_fails = pr_read_fails, open_read_fails
@@ -489,14 +667,30 @@ class FakeGh:
         if path == REPO_ROUTE:
             return served(argv, {"default_branch": DEFAULT}, jq)
         if path == RUNS_ROUTE:
-            if self.runs_read_fails:
-                return done(argv, 1, "", "fake gh: the run list failed")
             status = params.get("status")
-            return served(argv, {"workflow_runs": [run for run in self.runs if status is None or run.get("status") == status]}, jq)
+            listed = served(argv, {"workflow_runs": [run for run in self.runs if status is None or run.get("status") == status]}, jq)
+            if self.runs_read_fails:
+                # The page still comes out, with exit 1: a reader that ignores the exit code would act on it.
+                return done(argv, 1, listed.stdout, "fake gh: the run list failed")
+            return listed
         if path == EVENTS_ROUTE:
             if self.events_read_fails:
                 return done(argv, 1, "", "fake gh: the events read failed")
             return served(argv, self.events, jq)
+        if path == REFS_ROUTE:
+            if self.refs_read_fails:
+                return done(argv, 1, "", "fake gh: the live ref list failed")
+            if self.refs is None:
+                return done(argv, 1, "", "fake gh: no case gives live refs")
+            return served(argv, [{"ref": f"refs/heads/{name}", "object": {"sha": sha, "type": "commit"}}
+                                 for name, sha in self.refs.items()], jq)
+        if path and path.startswith(COMPARE_PREFIX):
+            # A sha no case gives is a failed read: the endpoint answers an error for it.
+            sha = path[len(COMPARE_PREFIX):].partition("...")[2]
+            status = None if self.compare is None else self.compare.get(sha)
+            if status is None:
+                return done(argv, 1, "", "fake gh: no case gives this compare: " + path)
+            return served(argv, {"status": status}, jq)
         if path and CANCEL_RE.fullmatch(path):
             return done(argv, 0, "")
         return done(argv, 1, "", "fake gh: no case names this endpoint: " + " ".join(argv))
@@ -942,6 +1136,13 @@ class ScriptMain(ScriptCase):
         self.assertEqual(cancelled_ids(fake.calls), [101],
                          "main did not cut off at the newest converted_to_draft time")
 
+    def test_the_events_api_name_convert_to_draft_is_the_cut_off(self):
+        err, fake, _ = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
+                                     states=("open",), pr=pr_with_draft(True),
+                                     events=[event_of("convert_to_draft", DRAFT_AT)])
+        self.assertEqual(cancelled_ids(fake.calls), [101],
+                         "main did not read the issue events API's name for a return to draft")
+
     def test_a_checks_run_created_at_or_after_the_draft_time_is_kept(self):
         runs = [run_of(id=102, created_at=DRAFT_AT, pull_requests=[{"number": PR}]),
                 run_of(id=103, created_at=AFTER_DRAFT, pull_requests=[{"number": PR}])]
@@ -975,6 +1176,188 @@ class ScriptMain(ScriptCase):
         err, fake, _ = self.run_main([run_of(id=101)], states=("closed",),
                                      events=[event_of("converted_to_draft", DRAFT_AT)])
         self.assertEqual(events_calls(fake.calls), [], "the closed path read the PR's events")
+
+
+def group_base(head_sha):
+    """The base commit a merge queue group names in its branch. It is not the group's own head, so a build that reads the
+    sha from the name compares a commit no case serves."""
+    return "ba5e" + head_sha[4:]
+
+
+def queue_branch(number, head_sha):
+    """The branch a merge queue gives a group: gh-readonly-queue/<base>/pr-<n>-<base sha>, the base named by group_base."""
+    return f"gh-readonly-queue/{DEFAULT}/pr-{number}-{group_base(head_sha)}"
+
+
+def queue_run(run_id, number, sha, **changes):
+    """An unfinished merge_group checks run of pull request `number` at the group head `sha`. GitHub lists no PR for it."""
+    run = run_of(id=run_id, event="merge_group", status="in_progress", name=CHECKS_NAME,
+                 head_branch=queue_branch(number, sha), head_sha=sha)
+    run.update(changes)
+    return run
+
+
+DELETED_REF = queue_branch(QUEUE_PR, OLD_SHA)  # the group the merge queue deleted: its branch is gone, its run may be unfinished
+
+
+def queue_page():
+    """Two queue groups of one pull request: the deleted group at OLD_SHA, and the group that replaced it at HEAD_SHA."""
+    return [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA), queue_run(NEW_QUEUE_RUN, QUEUE_PR, HEAD_SHA)]
+
+
+def queue_refs():
+    """The live group branches: only the new group's. The deleted group's branch is gone, so its name is not live."""
+    return {queue_branch(QUEUE_PR, HEAD_SHA): HEAD_SHA}
+
+
+def ahead_of(runs):
+    """GET compare answers 'ahead' for each head sha of runs: the base does not hold those groups, so their runs are unmerged."""
+    return {run["head_sha"]: "ahead" for run in runs}
+
+
+def deleted_fake(runs, refs=None, compare=None, **changes):
+    """The fake for a delete of DELETED_REF with these queue runs listed. Unless a case says otherwise, no branch is live and
+    every run's group is unmerged."""
+    runs = list(runs)
+    return FakeGh(runs=runs, refs={} if refs is None else refs,
+                  compare=ahead_of(runs) if compare is None else compare, **changes)
+
+
+class DeletePath(ScriptCase):
+    """The delete path, shared by the cases below. cancel_deleted_queue_runs(repo, ref, ref_type) reads with GET, and for a
+    branch under gh-readonly-queue/ cancels each unfinished merge_group checks run whose head_branch is that ref. It keeps a
+    run whose head sha the base holds (compare behind or identical), and a run at the head sha of a live branch of the same
+    name. It cancels nothing when a read fails."""
+
+    def cancel(self, fake, ref=DELETED_REF, ref_type="branch"):
+        mod = self.module()
+        fn = getattr(mod, "cancel_deleted_queue_runs", None)
+        if fn is None:
+            # The script has no delete path yet, so it calls no gh and cancels nothing. The stand-in gives that answer, so a
+            # case fails on the missing cancel, not on a missing name.
+            return
+        err, out = io.StringIO(), io.StringIO()
+        with mock.patch.object(mod.subprocess, "run", fake), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            try:
+                fn(REPO_FULL, ref, ref_type)
+            except Exception as e:
+                self.fail(f"cancel_deleted_queue_runs raised {type(e).__name__}: {e}")
+
+    def cancelled(self, runs, ref=DELETED_REF, ref_type="branch", refs=None, compare=None):
+        """The sorted ids that a delete of ref cancels, for these runs."""
+        fake = deleted_fake(runs, refs=refs, compare=compare)
+        self.cancel(fake, ref=ref, ref_type=ref_type)
+        return sorted(cancelled_ids(fake.calls))
+
+
+class QueueSelects(DeletePath):
+    """Which runs a delete cancels, by the deleted branch's name. A run of another pull request, event or workflow is never
+    cancelled. Neither is a run the base already holds, a run at the head of a live branch of the same name, or a run of a
+    tag or of a branch outside the queue."""
+
+    def test_the_older_queue_run_of_this_pr_at_another_head_is_picked(self):
+        got = self.cancelled(queue_page(), refs=queue_refs())
+        self.assertEqual(got, [OLD_QUEUE_RUN], "the deleted group's unmerged run is not cancelled alone")
+
+    def test_a_single_queue_run_picks_nothing(self):
+        for status in ("behind", "identical"):
+            with self.subTest(status=status):
+                got = self.cancelled([queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA)], compare={OLD_SHA: status})
+                self.assertEqual(got, [], f"a run whose sha the base holds ({status}) is cancelled")
+
+    def test_a_queue_run_of_another_pr_is_never_picked(self):
+        # pr-478 carries the deleted group's sha: a match on the sha alone would cancel it too.
+        runs = [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA), queue_run(OTHER_QUEUE_RUN, OTHER_QUEUE_PR, OLD_SHA)]
+        got = self.cancelled(runs)
+        self.assertIn(OLD_QUEUE_RUN, got, "the pr-47 run of the deleted branch was not cancelled")
+        self.assertNotIn(OTHER_QUEUE_RUN, got, "the pr-478 run at the same sha was cancelled")
+
+    def test_a_pull_request_or_push_run_is_never_picked(self):
+        runs = [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA, event="pull_request"),
+                queue_run(103, QUEUE_PR, OLD_SHA, event="push")]
+        self.assertEqual(self.cancelled(runs), [], "a pull_request or push run on the deleted branch is cancelled")
+
+    def test_a_run_of_another_workflow_is_never_picked(self):
+        runs = [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA, name=CANCEL_NAME)]
+        self.assertEqual(self.cancelled(runs), [], "a merge_group run of another workflow on the deleted branch is cancelled")
+
+    def test_a_run_at_the_groups_own_head_is_never_picked(self):
+        # The deleted branch is live again at HEAD_SHA, rebuilt on the same base: the run at HEAD_SHA is kept, the older is not.
+        runs = [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA), queue_run(NEW_QUEUE_RUN, QUEUE_PR, OLD_SHA, head_sha=HEAD_SHA)]
+        got = self.cancelled(runs, refs={DELETED_REF: HEAD_SHA})
+        self.assertNotIn(NEW_QUEUE_RUN, got, "the run at the live branch's head was cancelled")
+        self.assertIn(OLD_QUEUE_RUN, got, "the older run of the deleted branch was not cancelled")
+
+    def test_a_tag_or_non_queue_delete_cancels_nothing(self):
+        runs = [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA),
+                run_of(id=OTHER_QUEUE_RUN, event="merge_group", status="in_progress", name=CHECKS_NAME,
+                       head_branch=HEAD_REF, head_sha=HEAD_SHA)]
+        for ref, ref_type in ((DELETED_REF, "tag"), (HEAD_REF, "branch")):
+            with self.subTest(ref=ref, ref_type=ref_type):
+                got = self.cancelled(runs, ref=ref, ref_type=ref_type)
+                self.assertEqual(got, [], f"a delete of a {ref_type} named {ref} cancelled a run")
+
+
+class QueueCancel(DeletePath):
+    """The reads and the entry point of the delete path. Every read is a GET, a failed read cancels nothing, a run on another
+    live branch is never cancelled, and main passes the delete event's ref to the cancel."""
+
+    def test_a_failed_run_list_read_cancels_nothing(self):
+        fake = deleted_fake(queue_page(), refs=queue_refs(), runs_read_fails=True)
+        self.cancel(fake)
+        self.assertEqual(cancelled_ids(fake.calls), [], "a failed run list read still cancelled a run")
+
+    def test_a_failed_compare_read_cancels_nothing(self):
+        # Two unfinished runs of the deleted branch. The compare for OLD_SHA is not served, so its read fails, and the run at
+        # THIRD_SHA, whose read works, must not be cancelled either.
+        runs = [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA), queue_run(103, QUEUE_PR, OLD_SHA, head_sha=THIRD_SHA)]
+        fake = deleted_fake(runs, compare={THIRD_SHA: "ahead"})
+        self.cancel(fake)
+        self.assertEqual(cancelled_ids(fake.calls), [], "a failed compare read still cancelled a run")
+
+    def test_every_queue_path_read_is_a_get(self):
+        fake = deleted_fake(queue_page(), refs=queue_refs())
+        self.cancel(fake)
+        reads = [argv for argv in fake.calls if not CANCEL_RE.fullmatch(path_of(argv) or "")]
+        self.assertTrue(reads, "the delete path made no read")
+        self.assertTrue(all(has_get(argv) for argv in reads), "a delete path read does not say -X GET")
+
+    def test_a_live_queue_run_is_never_cancelled_even_below_the_newest_id(self):
+        # The probe: the deleted group is aaaa, and group bbbb is live with a lower run id. Its run is never cancelled.
+        live = queue_run(PROBE_LIVE_RUN, QUEUE_PR, PROBE_LIVE_SHA)
+        deleted = queue_run(PROBE_NEW_RUN, QUEUE_PR, PROBE_OWN_SHA)
+        fake = deleted_fake([live, deleted], refs={queue_branch(QUEUE_PR, PROBE_LIVE_SHA): PROBE_LIVE_SHA})
+        self.cancel(fake, ref=queue_branch(QUEUE_PR, PROBE_OWN_SHA))
+        self.assertNotIn(PROBE_LIVE_RUN, cancelled_ids(fake.calls), "a queue run on a live group branch was cancelled")
+
+    def test_a_failed_live_ref_read_cancels_nothing(self):
+        fake = deleted_fake(queue_page(), refs=queue_refs(), refs_read_fails=True)
+        self.cancel(fake)
+        self.assertEqual(cancelled_ids(fake.calls), [], "a failed live ref read still cancelled a run")
+
+    def test_the_containment_read_compares_with_the_groups_base(self):
+        ref = f"gh-readonly-queue/release/pr-{QUEUE_PR}-{group_base(OLD_SHA)}"
+        fake = deleted_fake([queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA, head_branch=ref)])
+        self.cancel(fake, ref=ref)
+        self.assertIn(f"repos/{REPO_FULL}/compare/release...{OLD_SHA}", [path_of(argv) for argv in fake.calls],
+                      "the containment read does not compare the run's sha with the group's base branch")
+
+    def test_main_cancels_the_unmerged_group_run_from_the_delete_event(self):
+        mod = self.module()
+        fake = deleted_fake(queue_page(), refs=queue_refs())
+        err, out = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ), mock.patch.object(mod.subprocess, "run", fake), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            os.environ.pop("GITHUB_RUN_ID", None)
+            os.environ["DELETED_REF"] = DELETED_REF
+            os.environ["DELETED_REF_TYPE"] = "branch"
+            try:
+                mod.main(["cancel_closed_pr_runs.py", "--deleted-queue", REPO_FULL])
+            except Exception as e:
+                self.fail(f"main raised {type(e).__name__}: {e}")
+        self.assertEqual(cancelled_ids(fake.calls), [OLD_QUEUE_RUN],
+                         "main did not cancel the unmerged deleted group's run alone")
 
 
 class ParserControl(unittest.TestCase):

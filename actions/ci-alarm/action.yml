@@ -21,6 +21,10 @@ description: >
   The caller's `pull_request` trigger must include the `ready_for_review` type, or the remedy starts no run.
   The caller sets a `concurrency` group, so that two overlapping runs do not both post. Banchi's workflow uses
   `concurrency: {group: dropped-start-alarm, cancel-in-progress: false}`.
+
+  Opt-in `reader: '<who>'` adds the line `Reader: <who>.` at the top of the issue body or comment, so the issue names who is to
+  read it. Empty by default, which leaves every other caller's body unchanged. Cost: no extra read, no file; the one string
+  passes through env to `alarm.sh`.
 inputs:
   branch:
     description: Branch to watch.
@@ -30,19 +34,24 @@ inputs:
     description: "'true' also flags ready pull requests whose all-jobs-passed run never started."
     required: false
     default: 'false'
+  reader:
+    description: "Names who reads the issue. When set, the issue body opens with a line `Reader: <reader>.`. Empty leaves the body unchanged."
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
     - name: Alarm on a red branch
-      shell: bash
+      shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_ACTION_PATH']+'/../../bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
       env:
         GH_TOKEN: ${{ github.token }}
         BRANCH: ${{ inputs.branch }}
         SELF: ${{ github.workflow }}
+        READER: ${{ inputs.reader }}
       run: bash "${{ github.action_path }}/alarm.sh"
     - name: Flag pull requests whose check run never started
       if: inputs.dropped-start == 'true'
-      shell: bash
+      shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_ACTION_PATH']+'/../../bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
       env:
         GH_TOKEN: ${{ github.token }}
       run: bash "${{ github.action_path }}/dropped.sh"

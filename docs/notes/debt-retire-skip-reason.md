@@ -1,0 +1,1 @@
+- debt-retire-skip-reason: The reason for the debt-retire skip in lint/test_checks_step_scope.py needs a fix (#4700 review). Seen: 2026-12-12 x1

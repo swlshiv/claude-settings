@@ -29,7 +29,7 @@ Ruling `own-all-jobs-passed-removed` (owner, 2026-11-15 19:08 CST) removed the o
 
 ## What still reads red
 
-Under `"none"`, nothing: the tool reads no CI run at all, no check row and no workflow run, finished, red or pending, on the head or on main. A repo at `"none"` whose workflows still run gets no hold from them. Under `"first-proof"`, a red `ROLLUP_JOB` rollup on the head holds the head (`head_read`).
+Under `"none"`, no CI run: the tool reads no workflow run, finished, red or pending, on the head or on main. The one gate under `"none"` is a lane-lint PASS on the live head (owner pick, page item 1025 b, 2026-12-07 20:12 CST): `merge --confirm` calls `lint_check` on a computer too, and `lint_check` reads the head's own check rows once to see whether CI already proved the head. A repo at `"none"` whose workflows still run gets no hold from them. Under `"first-proof"`, a red `ROLLUP_JOB` rollup on the head holds the head (`head_read`).
 
 - Under `"none"`, `head_state` and `head_read` read no check and no run, and return green. Under `"first-proof"`, `head_state` reads none either, unless `confirm` asks for the proof (`needs_proof`, in `head_state`). `confirm` skips the head read under `"none"` only.
 - Under `"none"` or `"first-proof"`, `base_state` reads no run of the base, so a red or pending run on main holds no merge.

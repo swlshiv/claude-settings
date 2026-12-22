@@ -1714,7 +1714,7 @@ def _archive_copies_missing(where: str, remote: str, names, deleted) -> set:
     gone = {prefix + name for name in deleted}
     patterns = [] if default_name in deleted else [prefix + default_name]
     if len(heads) > 1 and patterns:
-        every = guard_core._git(where, "rev-list", "-n", "1", *heads.values(), "--not", patterns[0])
+        every = guard_core._git(where, "rev-list", "-n", "1", "--stdin", stdin=guard_core.rev_input(heads.values(), [patterns[0]]))  # on input: one id per deleted branch is unbounded
         if every is not None and every.returncode == 0 and not every.stdout.strip():
             return set()
     patterns.append(prefix + "archive/")
@@ -1766,6 +1766,7 @@ ARCHIVE_COPY_REASON = (
 
 PUSH_REASON = (
     "Rule (Git): a forced push can overwrite newer remote work with a stale copy. "
+    "A lease that names the branch and its sha, --force-with-lease=<branch>:<sha>, is stale-safe alone. "
     "Remedy: retry with --force-with-lease --force-if-includes."
 )
 # The remedy both force-push reasons give in a repo with no merge tool: a push to the lane's own branch.

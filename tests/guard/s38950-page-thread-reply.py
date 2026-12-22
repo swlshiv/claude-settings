@@ -50,7 +50,7 @@ ptr_allow("a bare watch listing is allowed", action="watch")
 add(PTR_NAME + "a reply on a GitHub pull request review thread is allowed", "allow", None,
     tool="mcp__github__add_reply_to_pull_request_comment", cwd=PQ_REPO, body="Fixed in the next push.")
 # An item rewrite is the remedy, so it must pass. up_item's pick is the non-widening option, which passes uniform-pick.
-add(PTR_NAME + "an item rewrite on the waiting page is allowed", "allow", None, tool="ArtifactData", cwd=PQ_REPO,
+add(PTR_NAME + "an item rewrite on the waiting page is allowed", "allow", None, tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER,
     url=PQ_URL, action="set", collection="items", doc_id="banchi-titles", data=up_item(pick="b", why="One form."))
 # A resolve is not a reply, so it passes. The ruling names replies only; this pins the action gate, so a
 # mutant that refuses resolve goes red.

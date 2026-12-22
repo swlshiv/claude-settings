@@ -9,24 +9,24 @@ nothing, and MERGE_CHECK_MODES to see a call that reads or marks but merges no p
 
 MERGE_OPTIONS = (
     "--help", "--repo-dir", "--confirm", "--express", "--lane-lint", "--base", "--lint-unknown-ok", "--with",
-    "--touched-tests", "--role", "--step", "--ready", "--fast-checks", "--unlock", "--undo-check-unknown-ok",
+    "--touched-tests", "--role", "--step", "--ready", "--fast-checks", "--take-out", "--unlock", "--undo-check-unknown-ok",
     "--base-red-ok", "--session", "--config", "--idle-lanes", "--draft-idle", "--live", "--reviewed", "--json", "--ledger", "--out",
     "--verdicts", "--subsumed", "--review-tally", "--since", "--split", "--audit-prs", "--labels", "--status", "--write", "--root", "--release-check",
-    "--lint", "--review-record", "--head", "--kind", "--guard", "--round", "--fix-check", "--grant", "--accepted",
+    "--lint", "--review-record", "--post", "--head", "--kind", "--round", "--fix-check", "--grant",
     "--net-value", "--touches", "--run", "--main-run", "--case", "--file",
 )
 
-# The modes that merge no pull request: each reads, lints, lists or marks ready, or drops a lock (main() in merge/merge.py
+# The modes that merge no pull request: each reads, lints, lists or marks ready, takes a queue entry out, or drops a lock (main() in merge/merge.py
 # gives each its own branch before the merge path). `-h` is the short form of --help.
 MERGE_CHECK_MODES = (
-    "--help", "--lane-lint", "--ready", "--fast-checks", "--unlock", "--idle-lanes", "--draft-idle", "--reviewed",
+    "--help", "--lane-lint", "--ready", "--fast-checks", "--take-out", "--unlock", "--idle-lanes", "--draft-idle", "--reviewed",
     "--ledger", "--review-tally", "--audit-prs", "--release-check", "--review-record", "--touches", "--main-run",
 )
 assert set(MERGE_CHECK_MODES) <= set(MERGE_OPTIONS)
 
 # The check modes that merge nothing and push nothing, and write no ready mark, lock, draft, file or label, so the repo's settings.json may allow them with no ask. The
-# ones left out of MERGE_CHECK_MODES write a ready mark, a lock, a draft, a file or a label: --ready, --unlock, --draft-idle, --ledger,
-# --audit-prs (its --write sets labels) and --help (no call to allow). --lane-lint posts one comment and pushes nothing. A rule for a mode
+# ones left out of MERGE_CHECK_MODES write a ready mark, a lock, a draft, a file, a label or the merge queue: --ready, --take-out, --unlock, --draft-idle, --ledger,
+# --audit-prs (its --write sets labels) and --help (no call to allow). --lane-lint posts one comment and pushes nothing, and --review-record posts one only with --post. A rule for a mode
 # here admits that mode with any trailing flag, so the tool's own parse-time refusal of --confirm beside it is what stops a merge.
 MERGE_READ_ONLY_MODES = (
     "--fast-checks", "--idle-lanes", "--review-tally", "--release-check", "--touches", "--main-run", "--reviewed", "--review-record",

@@ -34,7 +34,9 @@ local_install_sh() {
     for child in "$root"/*; do
       [ -f "$child/install.sh" ] || continue
       origin=$(git -C "$child" config --get remote.origin.url 2>/dev/null) || continue
-      origin_is_repo "$origin" && { printf '%s' "$child/install.sh"; return 0; }
+      # An alias such as gh:owner/repo names the repo only through insteadOf, which `remote get-url` applies.
+      origin_is_repo "$origin" || { origin=$(git -C "$child" remote get-url origin 2>/dev/null) && origin_is_repo "$origin"; } \
+        && { printf '%s' "$child/install.sh"; return 0; }
     done
   done
   return 1

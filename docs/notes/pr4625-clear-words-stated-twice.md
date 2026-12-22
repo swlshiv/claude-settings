@@ -1,0 +1,1 @@
+- pr4625-clear-words-stated-twice: lint/report_guard.py states the clearing rule twice, in `QUEUED_FACT` (lines 2468-2471) and in `LANE_QUEUED_REFUSAL` (lines 2473-2477). The lane text takes its first clause from `QUEUED_FACT.split(",")[0]` (line 2476), so the two copies can drift. Seen: 2026-12-13 x1

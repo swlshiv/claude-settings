@@ -1,0 +1,1 @@
+- owner-wait-phrasing-gaps: Safety holes, decision guard-remedy-not-to-owner (Owner check). Waits phrased "needs a decision", "waits for approval", "(your call)" and "waits on your override" (`_GIVEN_NOUN_RE`, lint/report_guard.py, about line 1527) pass with no ask shown. "None. Nothing needs your pick" matches `_ASK_PRESENT_RE`, so it counts as an ask. Seen: 2026-12-12 x1

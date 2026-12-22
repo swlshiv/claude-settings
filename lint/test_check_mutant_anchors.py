@@ -16,6 +16,7 @@ so a line that names the wrong mutant cannot pass.
 import contextlib
 import importlib.util
 import io
+import itertools
 import os
 import shutil
 import subprocess
@@ -77,11 +78,16 @@ MALFORMED_SWEEP_LABEL = "sweep malformed: two fields"
 UNLABELLED_INDEX = 1  # the 0-based index of the empty row in its sweep table
 MALFORMED_GUARD_LABEL = "guard malformed: two fields"
 GUARD_TABLE_FILE = "hooks/mutate_guard.py"  # the file a guard finding names: the table the row sits in
+NO_CASE = "no such case 7c1e"  # a required case name that no suite of the fixture holds
+NO_CASE_LABEL = "guard no case: named case removed"
+NO_CASE_SWEEP_LABEL = "sweep no case: named case removed"
+UNREADABLE_LABEL = "guard unparsable suite: row names a case"
+READABLE_LABEL = "guard readable suite beside it: named case absent"
 
 
-def sweep_row(label, old, target="sweep"):
+def sweep_row(label, old, target="sweep", required=REQUIRED):
     """One row of a sweep table, in mutate_sweep.mutation_parts' order: (label, target, old, new, required)."""
-    return (label, target, old, "", REQUIRED)
+    return (label, target, old, "", required)
 
 
 def setUpModule():
@@ -103,28 +109,34 @@ def load_module(path):
 census = load_module(MODULE)
 
 
-def mutant(label, old, target="guard"):
-    return (label, old, "", target, REQUIRED)
+def mutant(label, old, target="guard", required=REQUIRED):
+    return (label, old, "", target, required)
 
 
 class CensusFindings(unittest.TestCase):
     def setUp(self):
         self.tree = tempfile.mkdtemp(prefix="mac_", dir=RUN_FOLDER)
         self.addCleanup(shutil.rmtree, self.tree, True)
+        self.serial = itertools.count()  # numbers each suite a case writes, so no two cases share a suite path (the census caches by path)
         self.hooks = os.path.join(self.tree, "hooks")
         self.guard = self.put("hooks/guard.py", GUARD_TEXT)
         self.watch = self.put("hooks/config_watch.py", WATCH_TEXT)
+        # The one suite every target's required case names are read from: it holds REQUIRED and no other name. Each suite path is
+        # absolute, so a reader that joins it to a folder still reads this file.
+        self.suite = self.put("suites/case_names.py", "CASE = 'a case name'\n")
         self.targets = {
-            "guard": (self.guard, None, None, None),
-            "audit": (self.guard, None, None, None),
-            "watch": (self.watch, None, None, None),
-            "plain": (self.guard, None, None, None),  # a non-guard-family target: a guard row named here reads this file alone
+            "guard": (self.guard, self.suite, None, None),
+            "audit": (self.guard, self.suite, None, None),
+            "watch": (self.watch, self.suite, None, None),
+            "plain": (self.guard, self.suite, None, None),  # a non-guard-family target: a guard row named here reads this file alone
         }
         # The guard table is empty and the sweep table holds no row unless a case sets one, so no case reads the real tables.
         self.sweep_file = self.put("janitor/sweep.py", SWEEP_TEXT)
         for patcher in (mock.patch.object(census.mutate_guard, "MUTATIONS", []),
                         mock.patch.object(mutate_sweep, "MUTATIONS", []),
-                        mock.patch.object(mutate_sweep, "SOURCES", dict(mutate_sweep.SOURCES, sweep=self.sweep_file))):
+                        mock.patch.object(mutate_sweep, "SOURCES", dict(mutate_sweep.SOURCES, sweep=self.sweep_file)),
+                        mock.patch.object(mutate_sweep, "SUITE_FOR_TARGET",
+                                          dict(mutate_sweep.SUITE_FOR_TARGET, sweep=self.suite))):
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -155,6 +167,17 @@ class CensusFindings(unittest.TestCase):
 
     def findings(self, table):
         return census.findings(table, self.targets, self.hooks)
+
+    def case_reads(self, suite_text, required):
+        """-> 'held', 'absent' or 'unread': how the census reads the case name `required` in a suite holding `suite_text`. A row whose
+        anchor is the guard's `return x > 1` reaches the case check through findings(), so the reader is the census's own."""
+        path = self.put("suites/read_%d.py" % next(self.serial), suite_text)
+        self.targets["plain"] = (self.guard, path, None, None)
+        unread = set()
+        lines = census.findings([mutant("scan probe", "return x > 1", "plain", required)], self.targets, self.hooks, unread)
+        if path in unread:
+            return "unread"
+        return "absent" if any("no case named" in line for line in lines) else "held"
 
     def test_an_empty_table_has_no_findings(self):
         self.assertEqual(self.findings([]), [])
@@ -256,6 +279,16 @@ class CensusFindings(unittest.TestCase):
         self.assertTrue(lines[0].startswith("FAIL unknown mutation target 'nosuch'"), lines[0])
         self.assertIn("unknown target: names a target no table holds", lines[0])
 
+    def test_a_guard_row_whose_named_case_no_suite_holds_fails_naming_the_mutant(self):
+        # The anchor sits once in the guard module, so the one finding can only be the case name the row names.
+        table = [mutant("guard clean: case name present", "return x > 1"),
+                 mutant(NO_CASE_LABEL, 'url = "http://x // y"', required=NO_CASE)]
+        lines = self.findings(table)
+        self.assertFalse(any("guard clean" in line for line in lines), "a clean mutant is reported: %r" % lines)
+        self.assertEqual(len(lines), 1, "want one finding for the row whose named case is gone, got %r" % lines)
+        self.assertTrue(lines[0].startswith("FAIL "), lines[0])
+        self.assertIn(NO_CASE_LABEL, lines[0])
+
     def test_a_sweep_row_whose_anchor_matches_nothing_fails_naming_its_label_and_the_table(self):
         self.assertEqual(SWEEP_TEXT.count(STALE_OLD), 0, "fixture: the stale anchor must be absent from the sweep file")
         code, out = self.run_main([sweep_row(CLEAN_LABEL, CLEAN_OLD), sweep_row(STALE_LABEL, STALE_OLD)])
@@ -310,6 +343,16 @@ class CensusFindings(unittest.TestCase):
         self.assertEqual(self.lines_naming(out, UNKNOWN_LABEL), [want], out)
         self.assertEqual(code, 1, out)
 
+    def test_a_sweep_row_whose_named_case_no_suite_holds_fails_naming_its_label_and_the_table(self):
+        code, out = self.run_main([sweep_row(CLEAN_LABEL, CLEAN_OLD),
+                                   sweep_row(NO_CASE_SWEEP_LABEL, "def unlock(stale):", required=NO_CASE)])
+        self.assertEqual(self.lines_naming(out, CLEAN_LABEL), [], "a clean sweep row is reported: %s" % out)
+        lines = self.lines_naming(out, NO_CASE_SWEEP_LABEL)
+        self.assertEqual(len(lines), 1, "want one finding for the sweep row whose named case is gone, got:\n%s" % out)
+        self.assertTrue(lines[0].startswith("FAIL "), lines[0])
+        self.assertIn(TABLE_FILE, lines[0], lines[0])
+        self.assertEqual(code, 1, out)
+
     def test_the_pass_line_counts_the_guard_rows_and_the_sweep_rows(self):
         guard_rows = [mutant("guard clean: anchor present once", "return x > 1", "plain"),
                       mutant("guard clean two: anchor present once", 'url = "http://x // y"', "plain")]
@@ -359,32 +402,116 @@ class CensusFindings(unittest.TestCase):
         self.assertEqual(out.splitlines()[-1:], ["mutant anchor census failed: 2 of 5 mutants have a bad row or anchor"], out)
         self.assertEqual(code, 1, out)
 
+    def test_an_unparsable_suite_prints_unknown_and_checks_no_row_of_it(self):
+        # The run goes on past the unreadable suite: the row of a readable suite beside it still prints its FAIL.
+        broken = self.put("suites/broken.py", "def broken(:\n")
+        self.targets["plain"] = (self.guard, broken, None, None)  # a non-guard target reads its anchor in its own file, not the real hooks
+        code, out = self.run_main([], [mutant(UNREADABLE_LABEL, "return x > 1", "plain", required="a case name"),
+                                       mutant(READABLE_LABEL, "WATCH_LIMIT = 5", "watch", required=NO_CASE)])
+        self.assertNotIn("Traceback", out, out)
+        self.assertIn("UNKNOWN case names not checked, suite cannot be read: %s" % broken, out.splitlines(), out)
+        self.assertEqual(self.lines_naming(out, UNREADABLE_LABEL), [], "a row of an unreadable suite is checked: %s" % out)
+        self.assertEqual(len(self.lines_naming(out, READABLE_LABEL)), 1, "the row of a readable suite lost its FAIL: %s" % out)
+        self.assertEqual(code, 1, out)
 
-def probe_rows(label, old):
-    """A folder file of one row, in the table's shape, whose anchor is `old` and whose target is a guard module."""
-    return "ROWS = [\n    (%r, %r, 'x', 'guard', 'a case name'),\n]\n" % (label, old)
+    def test_an_unreadable_suite_never_prints_the_pass_line(self):
+        # The module docstring: a suite that cannot be read leaves its rows unchecked and the run never reads clean.
+        missing = os.path.join(self.tree, "suites", "absent.py")
+        for kind, path in (("missing", missing), ("unparsable", self.put("suites/broken.py", "def broken(:\n"))):
+            with self.subTest(suite=kind):
+                self.targets["plain"] = (self.guard, path, None, None)
+                code, out = self.run_main([], [mutant(UNREADABLE_LABEL, "return x > 1", "plain", required="a case name")])
+                self.assertNotIn("PASS mutant anchor census", out, "a suite that cannot be read prints a clean read: %s" % out)
+
+    def test_an_unread_suite_with_no_bad_row_exits_two_as_unknown(self):
+        # UNKNOWN exits 2, as the other lint checks read it: a run whose only fault is an unread suite is not clean and not failed.
+        missing = os.path.join(self.tree, "suites", "absent.py")
+        self.targets["plain"] = (self.guard, missing, None, None)
+        code, out = self.run_main([], [mutant(UNREADABLE_LABEL, "return x > 1", "plain", required="a case name")])
+        self.assertEqual(code, 2, "an unread suite with no bad row must exit 2 as UNKNOWN: %s" % out)
+
+    def test_a_name_in_a_hash_comment_is_no_case(self):
+        self.assertEqual(self.case_reads("# 'a case name'\nCASE = 1\n", REQUIRED), "absent")
+
+    def test_a_hash_inside_a_string_is_text_and_its_name_is_a_case(self):
+        self.assertEqual(self.case_reads('CASE = "# a case name"\n', "# a case name"), "held")
+
+    def test_a_name_holding_a_lone_quote_is_a_case(self):
+        self.assertEqual(self.case_reads("NOTE = \"don't\"\nCASE = \"don't push\"\n", "don't push"), "held")
+
+    def test_a_name_on_a_line_of_a_multi_line_string_is_a_case(self):
+        self.assertEqual(self.case_reads('CASE = """first\nsecond\n"""\n', "second"), "held")
+
+    def test_a_percent_template_names_each_string_its_slot_takes(self):
+        suite = 'WORDS = ("fast", "slow")\nPUSH = "push to: %s" % word\n'
+        self.assertEqual(self.case_reads(suite, "push to: fast"), "held")
+        self.assertEqual(self.case_reads(suite, "push to: nope"), "absent")
+
+    def test_an_fstring_names_each_string_its_slot_takes(self):
+        suite = 'WORDS = ("fast", "slow")\nPUSH = f"push to: {word}"\n'
+        self.assertEqual(self.case_reads(suite, "push to: fast"), "held")
+        self.assertEqual(self.case_reads(suite, "push to: nope"), "absent")
+
+    def test_a_plus_chain_names_each_string_its_slot_takes(self):
+        suite = 'WORDS = ("fast", "slow")\nPUSH = "push to: " + word\n'
+        self.assertEqual(self.case_reads(suite, "push to: fast"), "held")
+        self.assertEqual(self.case_reads(suite, "push to: nope"), "absent")
+
+    # Limits, pinned as read today. A slot's text that no suite string holds is read by its 3-character slices, so a name
+    # built from slices of other strings counts as held.
+    def test_limit_a_middle_slot_is_read_by_the_slices_of_a_suite_string(self):
+        suite = 'WORDS = ("fast", "sloth")\nPUSH = "push to: %s, done" % word\n'
+        self.assertEqual(self.case_reads(suite, "push to: slot, done"), "held")
+        self.assertEqual(self.case_reads(suite, "push to: nope, done"), "absent")
+
+    def test_limit_a_trailing_slot_is_read_by_the_slices_of_a_suite_string(self):
+        suite = 'WORDS = ("fast", "sloth")\nPUSH = "push to: %s" % word\n'
+        self.assertEqual(self.case_reads(suite, "push to: slot"), "held")
+        self.assertEqual(self.case_reads(suite, "push to: nope"), "absent")
+
+    def test_limit_a_name_only_a_module_docstring_holds_is_held(self):
+        # A docstring is a string constant of the suite, so its text counts here. lint/test_rule_audit.py holds a docstring-only name red.
+        self.assertEqual(self.case_reads('"""a case name"""\nCASE = 1\n', REQUIRED), "held")
+
+
+FOLDER_SUITE = "CASE = %r\n" % REQUIRED  # the one line a folder case's copy adds to hooks/test_guard.py: the name a probe row requires
+
+
+def probe_rows(label, old, required=REQUIRED):
+    """A folder file of one row, in the table's shape, whose anchor is `old`, whose target is a guard module and whose required case
+    name is `required`."""
+    return "ROWS = [\n    (%r, %r, 'x', 'guard', %r),\n]\n" % (label, old, required)
 
 
 class FolderRowsAreCensused(unittest.TestCase):
     """The census reads the list the harness runs, folder rows included. Each case runs the real census script in a copy of
     the tree, under the run folder, with one probe file in hooks/mutants/. The copy holds hooks/, janitor/ and testing/ flat,
-    without test files, as the census reads them. The census imports janitor/mutate_sweep.py, so the copy needs janitor/."""
+    and their test files only with suite=True. The census imports janitor/mutate_sweep.py, so the copy needs janitor/."""
 
-    def tree(self, name):
+    def tree(self, name, suite=False):
+        """A copy of the census and its folders. `suite` also copies the suites the census reads, so the copy reads clean: the test
+        files of each folder, the guard sections in tests/guard/, and REQUIRED held in hooks/test_guard.py. Without it the copy has no
+        test files, so a row whose suite it lacks reads UNKNOWN and no case name is checked."""
         root = os.path.join(RUN_FOLDER, name)
         os.makedirs(os.path.join(root, "lint"))
         shutil.copyfile(os.path.join(os.path.dirname(HERE), "lint", "check_mutant_anchors.py"),
                         os.path.join(root, "lint", "check_mutant_anchors.py"))
         repo = os.path.dirname(HERE)
+        shutil.copyfile(os.path.join(repo, "lint", "rule_audit.py"), os.path.join(root, "lint", "rule_audit.py"))  # suite_files imports it
         for folder in ("hooks", "janitor", "testing"):
             dest = os.path.join(root, folder)
             os.makedirs(dest)
             for entry in os.listdir(os.path.join(repo, folder)):
                 source = os.path.join(repo, folder, entry)
-                if entry.endswith(".py") and not entry.startswith("test_") and os.path.isfile(source):
+                if entry.endswith(".py") and os.path.isfile(source) and (suite or not entry.startswith("test_")):
                     shutil.copyfile(source, os.path.join(dest, entry))
         os.makedirs(os.path.join(root, "bin"))
         shutil.copyfile(os.path.join(repo, "bin", "sim-lease"), os.path.join(root, "bin", "sim-lease"))
+        if suite:
+            shutil.copytree(os.path.join(repo, "tests", "guard"), os.path.join(root, "tests", "guard"),
+                            ignore=shutil.ignore_patterns("__pycache__"))  # the section files hooks/test_guard.py's SECTION_DIR names
+            with open(os.path.join(root, "hooks", "test_guard.py"), "a", encoding="utf-8") as handle:
+                handle.write("\n" + FOLDER_SUITE)  # REQUIRED, beside the real names, so a probe row can name it
         return root
 
     def probe(self, root, name, text):
@@ -415,12 +542,32 @@ class FolderRowsAreCensused(unittest.TestCase):
         self.assertIn("census probe: ambiguous anchor", proc.stdout)
 
     def test_a_folder_row_with_a_valid_anchor_passes_the_census(self):
-        # The probe file holds its own anchor text too. A census that scanned folder files would find it twice and fail.
-        root = self.tree("valid")
+        # With every suite present the copy reads clean, so the PASS line is the census's verdict on the probe. The probe file holds
+        # its own anchor text too. A census that scanned folder files would find it twice and fail.
+        root = self.tree("valid", suite=True)
         self.probe(root, "aa-valid.py", probe_rows("census probe: valid anchor", "    question_form.use_hooks_home(_HERE)"))
         proc = self.census(root)
         self.assertEqual(proc.returncode, 0, "the census failed a valid folder row:\n" + proc.stdout)
         self.assertIn("PASS mutant anchor census", proc.stdout)
+
+    def test_a_folder_row_whose_named_case_the_fixture_suite_holds_passes_the_name_check(self):
+        # The copy's suite is read, so no UNKNOWN names it, and the probe's own FAIL is absent. Its anchor is valid, so the only
+        # line the name check could print for it is that FAIL.
+        root = self.tree("held", suite=True)
+        self.probe(root, "aa-held.py", probe_rows("census probe: case held", "    question_form.use_hooks_home(_HERE)"))
+        proc = self.census(root)
+        unknown = [line for line in proc.stdout.splitlines() if line.startswith("UNKNOWN") and "test_guard.py" in line]
+        self.assertEqual(unknown, [], "the fixture suite was not read:\n" + proc.stdout)
+        failed = [line for line in proc.stdout.splitlines() if line.startswith("FAIL") and "census probe: case held" in line]
+        self.assertEqual(failed, [], "a name the fixture suite holds is reported missing:\n" + proc.stdout)
+
+    def test_a_folder_row_whose_named_case_the_fixture_suite_lacks_fails_the_name_check(self):
+        root = self.tree("absent", suite=True)
+        self.probe(root, "aa-absent.py", probe_rows("census probe: case absent", "    question_form.use_hooks_home(_HERE)", required=NO_CASE))
+        proc = self.census(root)
+        failed = [line for line in proc.stdout.splitlines() if line.startswith("FAIL") and "census probe: case absent" in line]
+        self.assertEqual(len(failed), 1, "want one FAIL naming the probe's missing case, got:\n" + proc.stdout)
+        self.assertIn("no case named %r" % NO_CASE, failed[0])
 
 
 if __name__ == "__main__":

@@ -3,8 +3,8 @@ FAMILY = "red-run"  # the push check on test commits (rule red-run, decision red
 
 # A Bash `git push` is refused when a commit the push sends adds lines to a test path and carries no valid
 # Red-run trailer. A valid trailer is `Red-run: <command> -> <N> failed on <sha>` (N 1 or more, sha 7 or more hex
-# digits) or `Red-run: none: <reason>`. A refusal names only acts the guard allows with no force push. The check
-# runs one `git log` per push and no diff.
+# digits) or `Red-run: none: <reason>`. A refusal names only acts the guard allows: no force push, except the lease
+# push that a rewritten branch is told to run (rr_rewritten_remedy_case). The check runs one `git log` per push and no diff.
 RR_RULE = "red-run"
 RR_TEST = "hooks/test_x.py"
 RR_TEST_TEXT = "def test_x():\n    assert 1 == 1\n"
@@ -17,7 +17,8 @@ RR_ZERO_LINE = "Red-run: pytest x -> 0 failed on abc1234"
 RR_NOARROW_LINE = "Red-run: pytest x failed"
 RR_SHORTSHA_LINE = "Red-run: pytest x -> 1 failed on abc12"
 # The acts a refusal must never name: the replacement route of the old CLI remedy, which needs a branch switch,
-# a cherry-pick and a replacement pull request, and a force push.
+# a cherry-pick and a replacement pull request, and a force push (the lease push of a rewritten branch is the one
+# exception, rr_rewritten_remedy_case).
 RR_REMEDY_LACKS = ("git switch", "cherry-pick", "replacement PR", "--force")
 
 RRROOT = os.path.join(ROOT, "redrun")                  # one folder per run, under the run folder
@@ -183,6 +184,30 @@ rr_allow("a comment-only reword in hooks/test_x.py with Red-run: none: x", VCS +
 # 5. A merge of main or a rebase onto main brings main's commits in, and they are not judged. The lane's own
 # untrailered test commit is judged, merged or rebased alike.
 rr_allow("a lane that merged main, which holds an untrailered test commit", VCS + " push", RR_MERGE)
+
+# A topic pushed without -u has no upstream. Its own untrailered test commit is on origin/topic, which a bare push reads as the
+# tracking ref. A remote named `2>&1` has no such ref, so the range falls back to the default base and judges that commit again.
+RR_SENT = os.path.join(RRROOT, "rr-sent")               # topic pushed without -u, holding its own untrailered test commit, then a clean commit
+
+
+def _build_red_run_sent():
+    remote = os.path.join(CMKREMOTE, os.path.basename(RR_SENT) + ".git")
+    make_repo(RR_SENT, RR_BASE)
+    os.makedirs(remote, exist_ok=True)
+    _cmk_run(remote, "init", "-q", "--bare")
+    _cmk_run(RR_SENT, "remote", "add", "origin", remote)
+    _cmk_run(RR_SENT, "push", "-q", "-u", "origin", "main")
+    _cmk_run(RR_SENT, "checkout", "-q", "-b", "topic")
+    _rr_commit(RR_SENT, {RR_TEST: RR_TEST_TEXT}, RR_SUBJECT)
+    _rr_run(RR_SENT, "push", "-q", "origin", "topic")
+    _rr_commit(RR_SENT, {"b.txt": "lane\n"}, "lane change")
+
+
+lazy_fixture([RR_SENT], _build_red_run_sent)
+# The spaced `>& log` is the same redirect as `2>&1`: a bare push must not read its target as the remote name.
+for push_redirect in ("2>&1", ">& log"):
+    rr_allow("push redirect: a bare push with a merged-output redirect, %s, of a topic pushed without -u, holding its own sent test commit"
+             % push_redirect, VCS + " push " + push_redirect, RR_SENT)
 rr_allow("a lane that rebased onto main, which holds an untrailered test commit", VCS + " push", RR_REBASE)
 rr_refuse("a lane's own untrailered test commit, then a merge of main that holds another", VCS + " push",
           RR_LANEMERGE)
@@ -247,6 +272,14 @@ rr_allow("a heredoc commit message with a Red-run trailer in its body, then a pu
          HEREDOC_HEAD + RR_SUBJECT + "\n\n" + RR_NONE_LINE + HEREDOC_TAIL, RR_HEREDOC)
 rr_refuse("a heredoc commit message with no Red-run trailer in its body, then a push",
           HEREDOC_HEAD + RR_SUBJECT + HEREDOC_TAIL, RR_HEREDOC)
+# 9b. `commit -F -` reads its message from a heredoc body too. The header's `<< 'EOF'` is a redirect, so the word `EOF` is no
+# pathspec. A pathspec would narrow the commit away from the staged test lines, and the check would not run.
+F_HEREDOC_HEAD = VCS + " commit -F - << 'EOF' && " + VCS + " push\n"
+F_HEREDOC_TAIL = "\nEOF"
+rr_allow("a heredoc message read by commit -F -, with a Red-run trailer in its body, then a push",
+         F_HEREDOC_HEAD + RR_SUBJECT + "\n\n" + RR_NONE_LINE + F_HEREDOC_TAIL, RR_HEREDOC)
+rr_refuse("a heredoc message read by commit -F -, with no Red-run trailer in its body, then a push",
+          F_HEREDOC_HEAD + RR_SUBJECT + F_HEREDOC_TAIL, RR_HEREDOC)
 
 # 10. A flagged commit below the tip. The refusal must print a git command that names that commit, and the guard must
 # allow each such command, run in the fixture. The push is left out: its range is the rewritten history, which the
@@ -359,11 +392,13 @@ def _rr_copy(where, name):
     return dest
 
 
-def _rr_fill(span, short):
-    """One printed span as a shell command: the flagged sha filled in, the Red-run trailer given a value, and each other
-    placeholder a word a shell passes through unchanged."""
-    filled = span.replace("<sha>", short)
+def _rr_fill(span, sha, words=None):
+    """One printed span as a shell command: `sha` fills <sha>, the Red-run trailer gets a value, and each other placeholder
+    a word a shell passes through unchanged. `words` maps a placeholder's name to its word, such as {"branch": "topic"}."""
+    filled = span.replace("<sha>", sha)
     filled = re.sub(r"Red-run: \.\.\.", "Red-run: none: x", filled)
+    for name, word in (words or {}).items():
+        filled = filled.replace("<%s>" % name, word)
     return re.sub(r"<[^>]*>", "s", filled)
 
 
@@ -492,14 +527,27 @@ def rr_below_control_case():
     return True, "the printed commands below the tip, run in a copy, leave the lane clean"
 
 
-RR_REWRITTEN_LABEL = ("red-run: a branch rewritten since its push: the refusal says the owner must reword the commits, "
-                      "and prints no git command")
+RR_REWRITTEN_LABEL = ("red-run: a branch rewritten since its push: the refusal prints a --force-with-lease= push that the guard "
+                      "allows once the reword is in and the placeholders are filled, names no branch switch, cherry-pick or "
+                      "pull request, does not send the session to the owner, and names no default branch")
 LOG_FAMILY[RR_REWRITTEN_LABEL] = FAMILY
+from guard_push_delete import DEFAULT_BRANCH_FALLBACK  # noqa: E402  the default branch names (hooks/guard_push_delete.py)
+# What a rewritten-branch remedy never names: the RR_BELOW_LACKS words but `--force`, which the lease push's flag contains,
+# plus bare `checkout` and the replacement pull request.
+RR_REWRITTEN_LACKS = tuple(word for word in RR_BELOW_LACKS if word not in ("--force", "git checkout")) + (
+    "checkout", "pull request")
 
 
 def rr_rewritten_remedy_case():
-    """A flagged commit on a branch rewritten since its push. The refusal says the owner must reword it and prints no git
-    command. Why: a reword would rewrite pushed history, which no session does (RED_RUN_PUSHED_FIX)."""
+    """A flagged commit on a branch rewritten since its push. The refusal prints the lease push that follows the reword. The
+    case fills that push's placeholders with the branch and its remote sha, puts the reword in front of it, and asks the
+    guard whether it allows the chain. A verdict of the guard, not the wording, decides the push: a lease with no sha, a
+    force flag or a plus refspec is refused. The reword comes first because red-run judges the untrailered tip, so a
+    refusal of the bare push would name red-run, not the lease. The case also names the rule of any refusal, so the two
+    causes read apart. It names no branch switch, cherry-pick or pull request, does not send the session to the owner, and
+    names no default branch (a push of main is the shape the guard refuses). Why: the owner ruled that a reword of a pushed
+    commit on a rewritten branch needs no owner word (ruling, owner, 12:16 CST Dec 14, 2026), and the lease push refuses to
+    overwrite a newer remote."""
     materialize(RR_REWRITTEN)
     rewritten = run_vcs(RR_REWRITTEN, "merge-base", "--is-ancestor", "origin/topic", "HEAD")
     if rewritten.returncode != 1:
@@ -508,11 +556,35 @@ def rr_rewritten_remedy_case():
     if got != "deny" or RR_RULE not in reason:
         return False, "a push of a rewritten branch is %s, want deny under %s: %s" % (got, RR_RULE, reason[:100])
     remedy = reason.split("Remedy:", 1)[-1]
-    if "owner" not in remedy:
-        return False, "the refusal for a rewritten branch does not say the owner must act: %s" % remedy[:120]
-    if re.search(r"\bgit\b", remedy):
-        return False, "the refusal for a rewritten branch names git, which prints a command: %s" % remedy[:120]
-    return True, "the refusal for a rewritten branch says the owner must reword, and prints no git command"
+    if "owner" in remedy.lower():
+        return False, "the refusal for a rewritten branch sends the session to the owner: %s" % remedy[:120]
+    for name in DEFAULT_BRANCH_FALLBACK:
+        named = re.search(r"\b%s\b" % re.escape(name), remedy)
+        if named:
+            return False, ("the refusal for a rewritten branch names the default branch %r (%r): %s"
+                           % (name, named.group(0), remedy[:120]))
+    for word in RR_REWRITTEN_LACKS:
+        if word in remedy:
+            return False, "the refusal for a rewritten branch names %r, which no refusal names: %s" % (word, remedy[:120])
+    printed = re.search(r"\bgit push\b[^,`\n]*", remedy)
+    if not printed:
+        return False, "the refusal for a rewritten branch prints no git push command: %s" % remedy[:120]
+    push = printed.group(0).strip()
+    if "--force-with-lease=" not in push:
+        return False, "the push the refusal prints for a rewritten branch has no --force-with-lease=, so it is no lease: %s" % push
+    placeholders = set(re.findall(r"<([^>]*)>", push))
+    if not placeholders <= {"ref", "branch", "sha"}:
+        return False, "the push the refusal prints names %s, which this case does not fill: %s" % (sorted(placeholders), push)
+    branch = run_vcs(RR_REWRITTEN, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    sha = run_vcs(RR_REWRITTEN, "rev-parse", "origin/" + branch).stdout.strip()
+    filled = _rr_fill(push, sha, {"ref": branch, "branch": branch})
+    chain = VCS + ' commit --amend -m "add hooks/test_x.py, reworded" -m "Red-run: none: x" && ' + filled
+    got, reason = decide(_rr_case(chain, RR_REWRITTEN))
+    if got != "allow":
+        return False, ("the reword, then `%s`, run in the fixture, is %s under rule %r, want allow: %s"
+                       % (filled, got, printed_rule(reason), reason[:100]))
+    return True, ("the refusal for a rewritten branch prints a lease push that the guard allows once the reword is in, "
+                  "and names no branch switch, cherry-pick or pull request, and no default branch")
 
 
 RR_SHELL_NEUTRAL_LABEL = ("red-run: each git command a refusal prints starts with `git` and ends in no caret, so cmd.exe, "
@@ -566,8 +638,119 @@ for spaced_form in RR_SPACED_FORMS:
               % spaced_form, RR_ADD_TEST + VCS + ' commit -m "add test" ' + spaced_form + RR_PUSH_FRESH, RR_CHAIN)
 rr_allow("add a test file, then a commit -m with a Red-run line and >> log.txt, then a push of a fresh branch",
          RR_ADD_TEST + VCS + ' commit -m "add test" -m "%s" >> log.txt' % RR_RED_LINE + RR_PUSH_FRESH, RR_CHAIN)
+# A commit in a subshell: the `)` that closes it follows the redirect, so it is read as the target's end and is no pathspec.
+# A `)` left as a word would narrow the commit to a path that is not there, and its check would not run.
+rr_refuse("add a test file, then (cd docs && commit -m with no Red-run line and 2>&1), then a push of a fresh branch",
+          RR_ADD_TEST + '(cd docs && ' + VCS + ' commit -m "add test" 2>&1)' + RR_PUSH_FRESH, RR_CHAIN)
+rr_allow("add a test file, then (cd docs && commit -m with a Red-run line and 2>&1), then a push of a fresh branch",
+         RR_ADD_TEST + '(cd docs && ' + VCS + ' commit -m "add test" -m "%s" 2>&1)' % RR_RED_LINE + RR_PUSH_FRESH, RR_CHAIN)
 
 
 LOG_CHECKS = LOG_CHECKS + ((RR_BELOW_CONTROL_LABEL, rr_below_control_case), (RR_MERGE_TIP_LABEL, rr_merge_tip_remedy_case),
                            (RR_MERGE_BELOW_LABEL, rr_merge_below_remedy_case), (RR_REWRITTEN_LABEL, rr_rewritten_remedy_case),
                            (RR_SHELL_NEUTRAL_LABEL, rr_shell_neutral_remedy_case))
+
+# 13. A Case trailer that check_red_run's CLI fails is a push refusal too, once the Case read has landed. The base holds
+# lint/check_red_run.py with the Case rollout marker, at HEAD and at each parent, so the read judges each commit. A
+# correction is a `Case-fix: <sha> extended <path>::<case>` line on a later commit: it names the commit it corrects
+# by sha, and the case must be in that commit's parent tree. Each refusal has a green control on the same or next fixture.
+RRC_ROOT = os.path.join(RRROOT, "case")                       # this section's folder under the red-run folder
+RRC_BAD = os.path.join(RRC_ROOT, "rrc-bad")                   # an unpushed test commit that cites a case its parent lacks
+RRC_OK = os.path.join(RRC_ROOT, "rrc-ok")                     # an unpushed test commit that cites a case its parent holds
+RRC_NEW = os.path.join(RRC_ROOT, "rrc-new")                   # an unpushed test commit with Case: new beside Red-run: none
+RRC_BELOW = os.path.join(RRC_ROOT, "rrc-below")               # the bad-cite test commit, then a docs commit on top
+RRC_PUSHED = os.path.join(RRC_ROOT, "rrc-pushed")             # the bad-cite test commit on origin/topic, then a docs commit
+RRC_FIX_BAD = os.path.join(RRC_ROOT, "rrc-fix-bad")           # the bad-cite commit, then a docs commit whose Case-fix names a missing case
+RRC_FIX_OK = os.path.join(RRC_ROOT, "rrc-fix-ok")             # the same push, with a Case-fix in the cite's file that names a case it holds
+RRC_NONE = os.path.join(RRC_ROOT, "rrc-none")                 # an unpushed test commit with Red-run: none and no Case line
+RRC_NONE_BELOW = os.path.join(RRC_ROOT, "rrc-none-below")     # the same, then a docs commit on top
+RRC_NONE_OK = os.path.join(RRC_ROOT, "rrc-none-ok")           # the same, with a Case cite the parent holds in place of no Case line
+RRC_FIXP_BAD = os.path.join(RRC_ROOT, "rrc-fixp-bad")         # the bad-cite commit on origin/topic, then a docs commit whose Case-fix names a missing case
+RRC_FIXP_OK = os.path.join(RRC_ROOT, "rrc-fixp-ok")           # the same, with a Case-fix in the cite's file that names a case it holds
+RRC_FIXP_OTHER = os.path.join(RRC_ROOT, "rrc-fixp-other")     # the same, with a Case-fix that names a case in another file
+RRC_FIXP_TWO = os.path.join(RRC_ROOT, "rrc-fixp-two")         # the same, with two wrong cites in one file and one Case-fix in it
+RRC_MARKER = "# case-trailer-rollout-1\n"                     # the rollout marker that a check file holds once the Case read landed
+RRC_BASE = {"a.txt": "base\n", "lint/check_red_run.py": RRC_MARKER, "hooks/test_keep.py": "def test_keep():\n    assert 1 == 1\n",
+            "lib/test_other.py": "def test_other():\n    assert 1 == 1\n"}
+RRC_CITE_BAD = "Case: extended hooks/test_x.py::test_x"      # the commit's own file: the parent lacks it
+RRC_CITE_OK = "Case: extended hooks/test_keep.py::test_keep"  # a function the parent holds
+RRC_CITE_MISS = "Case: extended hooks/test_keep.py::test_missing"  # a wrong cite in a file the parent holds, as the fix names
+RRC_CITE_GONE = "Case: extended hooks/test_keep.py::test_gone"     # a second wrong cite in that same file
+RRC_NEW_LINE = "Case: new: none covers a commit that names no case"
+RRC_AMEND = (VCS + ' commit --amend -m s -m "%s" -m "%s" && ' % (RR_RED_LINE, RRC_CITE_OK)) + VCS + " push"
+
+
+def _rr_head(where):
+    return run_vcs(where, "rev-parse", "HEAD").stdout.strip()
+
+
+def _build_red_run_case_lines():
+    _cmk_pushed(RRC_BAD, RRC_BASE)
+    _rr_commit(RRC_BAD, {RR_TEST: RR_TEST_TEXT}, RR_SUBJECT, RR_RED_LINE, RRC_CITE_BAD)
+
+    _cmk_pushed(RRC_OK, RRC_BASE)
+    _rr_commit(RRC_OK, {RR_TEST: RR_TEST_TEXT}, RR_SUBJECT, RR_RED_LINE, RRC_CITE_OK)
+
+    _cmk_pushed(RRC_NEW, RRC_BASE)
+    _rr_commit(RRC_NEW, {RR_TEST: RR_TEST_TEXT}, RR_SUBJECT, RR_NONE_LINE, RRC_NEW_LINE)
+
+    _cmk_pushed(RRC_NONE, RRC_BASE)
+    _rr_commit(RRC_NONE, {RR_TEST: RR_TEST_TEXT}, RR_SUBJECT, RR_NONE_LINE)
+
+    _cmk_pushed(RRC_NONE_BELOW, RRC_BASE)
+    _rr_commit(RRC_NONE_BELOW, {RR_TEST: RR_TEST_TEXT}, RR_SUBJECT, RR_NONE_LINE)
+    _rr_commit(RRC_NONE_BELOW, {"docs/x.md": "# X\n"}, "docs on top of a Red-run none test commit with no Case line")
+
+    _cmk_pushed(RRC_NONE_OK, RRC_BASE)
+    _rr_commit(RRC_NONE_OK, {RR_TEST: RR_TEST_TEXT}, RR_SUBJECT, RR_NONE_LINE, RRC_CITE_OK)
+
+    _cmk_pushed(RRC_BELOW, RRC_BASE)
+    _rr_commit(RRC_BELOW, {RR_TEST: RR_TEST_TEXT}, RR_SUBJECT, RR_RED_LINE, RRC_CITE_BAD)
+    _rr_commit(RRC_BELOW, {"docs/x.md": "# X\n"}, "docs on top of a test commit that cites a missing case")
+
+    _cmk_pushed(RRC_PUSHED, RRC_BASE)
+    _rr_commit(RRC_PUSHED, {RR_TEST: RR_TEST_TEXT}, RR_SUBJECT, RR_RED_LINE, RRC_CITE_BAD)
+    _rr_run(RRC_PUSHED, "push", "-q", "origin", "topic")   # origin/topic holds the bad-cite commit
+    _rr_commit(RRC_PUSHED, {"docs/x.md": "# X\n"}, "docs on top of a pushed test commit")
+
+    for where, cites, cite, pushed in ((RRC_FIX_BAD, (RRC_CITE_BAD,), "hooks/test_missing.py::test_missing", False),
+                                       (RRC_FIX_OK, (RRC_CITE_MISS,), "hooks/test_keep.py::test_keep", False),
+                                       (RRC_FIXP_BAD, (RRC_CITE_BAD,), "hooks/test_missing.py::test_missing", True),
+                                       (RRC_FIXP_OK, (RRC_CITE_MISS,), "hooks/test_keep.py::test_keep", True),
+                                       (RRC_FIXP_OTHER, (RRC_CITE_MISS,), "lib/test_other.py::test_other", True),
+                                       (RRC_FIXP_TWO, (RRC_CITE_MISS, RRC_CITE_GONE), "hooks/test_keep.py::test_keep", True)):
+        _cmk_pushed(where, RRC_BASE)
+        _rr_commit(where, {RR_TEST: RR_TEST_TEXT}, RR_SUBJECT, RR_RED_LINE, *cites)
+        wrong = _rr_head(where)
+        if pushed:
+            _rr_run(where, "push", "-q", "origin", "topic")   # origin/topic holds the target, so the push sends the fix only
+        _rr_commit(where, {"docs/x.md": "# X\n"}, "docs, with a correction of the case line",
+                   "Case-fix: %s extended %s" % (wrong[:7], cite))
+
+
+lazy_fixture([RRC_BAD, RRC_OK, RRC_NEW, RRC_BELOW, RRC_PUSHED, RRC_FIX_BAD, RRC_FIX_OK, RRC_NONE, RRC_NONE_BELOW, RRC_NONE_OK,
+              RRC_FIXP_BAD, RRC_FIXP_OK, RRC_FIXP_OTHER, RRC_FIXP_TWO], _build_red_run_case_lines)
+# Each refusal is paired with an allow on a fixture that differs in the one thing the refusal judges. The label of
+# each case starts `red-run: a Case`, so MUTATE_ONLY='red-run: a Case' runs this section alone.
+rr_refuse("a Case trailer that names a case the parent lacks, on an unpushed test commit", VCS + " push", RRC_BAD)
+rr_allow("a Case trailer that names a case the parent holds, on an unpushed test commit", VCS + " push", RRC_OK)
+rr_refuse("a Case: new trailer beside Red-run: none, on an unpushed test commit", VCS + " push", RRC_NEW)
+rr_refuse("a Case trailer that names a case the parent lacks, on a test commit below a docs commit", VCS + " push", RRC_BELOW)
+rr_allow("a Case trailer that names a case the parent lacks, on a test commit the remote already holds", VCS + " push", RRC_PUSHED)
+rr_allow("a Case trailer that names a case the parent lacks, amended to name one it holds, then a push", RRC_AMEND, RRC_BAD)
+rr_refuse("a Case-fix line that names a case the parent of the commit it fixes lacks", VCS + " push", RRC_FIX_BAD)
+rr_refuse("a Case-fix line in the same push as its target, correcting a cite in that file", VCS + " push", RRC_FIX_OK)
+# A test commit with Red-run: none and no Case line is refused once the Case read has landed, at the tip and below a
+# docs commit. The control names a case the parent holds in place of the missing line, and is allowed.
+rr_refuse("a Case trailer missing beside Red-run: none, on an unpushed test commit at the tip", VCS + " push", RRC_NONE)
+rr_refuse("a Case trailer missing beside Red-run: none, on a test commit below a docs commit", VCS + " push", RRC_NONE_BELOW)
+rr_allow("a Case trailer that names a case the parent holds beside Red-run: none, on an unpushed test commit", VCS + " push",
+         RRC_NONE_OK)
+# A Case-fix line counts only for a target the remote already holds. The push sends only the fix, and the target is judged
+# from the lane. A line in the same push as its target is refused (RRC_FIX_OK). A line clears one wrong cite of its target,
+# the cite in the file it names. A fix that names another file, or a target with a second wrong cite in the same file,
+# leaves a FAIL. Each refusal's control is the same fixture with the line in the cite's file, which is allowed.
+rr_refuse("a Case-fix line on a target the remote holds, naming a case the parent of that commit lacks", VCS + " push", RRC_FIXP_BAD)
+rr_allow("a Case-fix line on a target the remote holds, correcting a cite in the file it names", VCS + " push", RRC_FIXP_OK)
+rr_refuse("a Case-fix line on a target the remote holds, naming a case in a file other than its cite's", VCS + " push", RRC_FIXP_OTHER)
+rr_refuse("a Case-fix line on a target the remote holds, with two wrong cites in one file, correcting one", VCS + " push", RRC_FIXP_TWO)

@@ -1,0 +1,1 @@
+- kept-skips-build-readers: The KEPT list in lint/test_ruled_store.py (line 1817) does not name two step folder readers in skills/roadmap/build.py: `record_source` (line 452) and `load` (line 508). `load` reads the steps folder through its folders tuple (line 510). merge/merge.py calls `build.load` at line 10642. Seen: 2026-12-17 x1

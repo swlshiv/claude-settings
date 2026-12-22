@@ -28,6 +28,10 @@ const LIVE = new Set(['pending', 'running', 'waiting'])
 // desktop app can arrive as "unclassified", so only these are refused.
 const NON_USER_ORIGINS = new Set(['plugin', 'peer', 'peer-send-message', 'projects-relay', 'channel', 'coordinator', 'observer', 'observer-activity', 'task-notification', 'scheduled-trigger', 'auto-continuation'])
 export const isUserOrigin = origin => !(origin && typeof origin === 'object' && NON_USER_ORIGINS.has(origin.kind))
+// Prompts that end a safe stop. An allow list, unlike isUserOrigin: an origin the host cannot name keeps the stop mark.
+// `sdk` is left out: desktop wake notes arrive with it, and no person typed them.
+const PERSON_ORIGINS = new Set(['composer', 'bridge'])
+export const isPersonPrompt = origin => PERSON_ORIGINS.has(origin?.kind)
 
 // Plain text for anything shown. Control, format and bidi characters become spaces. Markup
 // characters become "_". Long runs of combining marks go. The result is short and inert.
@@ -164,6 +168,8 @@ export function buildEntry(s) {
   }
   // When the git counts were read. Absent for an entry that has no reading time.
   if (num(s.rt, 0, 8.64e15) !== null) e.rt = num(s.rt, 0, 8.64e15)
+  // The last turn start or end. Absent for a session that has had neither.
+  if (num(s.act, 0, 8.64e15) !== null) e.act = num(s.act, 0, 8.64e15)
   const dropSpawn = o => { const k = Object.keys(o.spawns).pop(); if (k) delete o.spawns[k] }
   return fit(e, ENTRY_MAX_BYTES, [...Array(MAX_SPAWN_TYPES + 1).fill(dropSpawn), o => half(o, 'branch'), o => half(o, 'branch'), o => half(o, 'repo'), o => half(o, 'repo'), o => half(o, 'repo')])
 }
@@ -204,6 +210,8 @@ export function readEntry(raw) {
   }
   const rt = num(raw.rt, 0, 8.64e15)
   if (rt !== null) e.rt = rt
+  // null, not absent: an entry from an older mod has no activity time, and a filter must see that.
+  e.act = num(raw.act, 0, 8.64e15)
   return e
 }
 export function readDetail(raw) {
@@ -383,10 +391,11 @@ export function goneTaskId(failure) {
 
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
 
-// A tool call that starts another session: the desktop start (hooks/guard.py SESSION_TOOL) or the
-// cloud start. The guard is Python, so its name is copied here. Exact MCP names only: a lookalike
-// such as create_session_tags or another server's start_session is not a start.
-export const SESSION_START_TOOLS = ['mcp__ccd_session__start_session', 'mcp__claude-code-remote__create_session']
+// A tool call that starts another session: the desktop start (hooks/guard.py SESSION_TOOL), the start-lane
+// mod's start (hooks/shared_names.py START_LANE_TOOL) or the cloud start. The guard is Python, so its names are
+// copied here. Exact MCP names only: a lookalike such as create_session_tags or another server's start_session
+// is not a start.
+export const SESSION_START_TOOLS = ['mcp__ccd_session__start_session', 'mcp__start-lane__start_lane', 'mcp__claude-code-remote__create_session']
 export const startsSession = tool => SESSION_START_TOOLS.includes(tool)
 
 // A tool.call result that answered without error (isError or is_error): a deny or an error result is no start.
@@ -405,17 +414,17 @@ export function questionRefusal(agents, tasks, started = 0) {
   return `Question box refused: ${why.join(', and ')}. A box stops the session until the owner answers. Ask in your reply instead, and send the question to the waiting page's writer in the same turn. Then keep working on what does not depend on the answer (rule questions-go-to-owner).`
 }
 
-// The usage brake (rule usage-brake). The level is the all-models seven_day window of the session's own measure event, or
-// null with no reading. five_hour, a per-model window and the gateway's spend_limit set none, so an account with no
-// seven_day window never brakes.
+// The usage brake (rule usage-brake). The level is the higher of the all-models five_hour and seven_day windows of the
+// session's own measure event, or null with no reading. A per-model window and the gateway's spend_limit set none, so an
+// account with neither window never brakes.
 export const BRAKE_RULE = 'usage-brake'
-const BRAKE_WINDOW = 'seven_day'
+const BRAKE_WINDOWS = new Map([['five_hour', 'five-hour'], ['seven_day', 'seven-day']])
 // An Agent or Task spawn that lands open work still passes at the spawn row: these types, or a brief that opens with one of these lines.
 const BRAKE_SPAWN_TYPES = new Set(['reviewer', 'refuter', 'Explore'])
 const BRAKE_BRIEF = /^(?:Round [23] of 3|Fix check)(?![\w])/
-// The four git lines the hard stop leaves open to the main session: push, status, add, commit.
+// The four git lines the saving step leaves open to the main session: push, status, add, commit.
 const BRAKE_GIT = /^\s*git(?:\s+-C\s+\S+)?\s+(?:push|status|add|commit)(?:\s|$)/
-const BRAKE_WRITES = new Set(['Write', 'Edit', 'MultiEdit'])
+const BRAKE_HANDOFF_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit'])
 
 const isNewWorkSpawn = (tool, input) => SPAWN_TOOLS.has(tool) && !(
   input && typeof input === 'object' && (BRAKE_SPAWN_TYPES.has(input.subagent_type) || BRAKE_BRIEF.test(openingLine(input.prompt))))
@@ -423,28 +432,175 @@ const isNewWorkSpawn = (tool, input) => SPAWN_TOOLS.has(tool) && !(
 // The brake's one table. A threshold is a row, and each row adds to the rows under it: refuses(call) is true for a call
 // that row stops. A call is refused at a level when any row at or under the level stops it, and the refusal text comes from
 // the highest such row. windDown marks the row where the session gets one /safe-stop prompt per crossing.
+// effects: the read-out's lines under the row, one sentence each, in active voice.
 // call: { tool, input, sessionId, agentId }
 export const BRAKE_LEVELS = [
-  { at: 88, text: 'Start no Workflow.', refuses: c => c.tool === 'Workflow' },
-  { at: 90, text: 'Start no new session.', refuses: c => startsSession(c.tool) },
+  { at: 82, word: 'workflows', effects: ['Refuses Workflow.'], text: 'Start no Workflow.', refuses: c => c.tool === 'Workflow' },
+  { at: 85, word: 'sessions', effects: ['Refuses session starts too.'], text: 'Start no new session.', refuses: c => startsSession(c.tool) },
   {
-    at: 92, windDown: true,
+    at: 88, windDown: true, word: 'winddown',
+    effects: ['Refuses new-work Agent and Task spawns too.', 'Sends one /safe-stop prompt.'],
     text: 'Start no new-work Agent or Task spawn: only a reviewer, a refuter, Explore, or a brief that opens with Round 2 of 3, Round 3 of 3 or Fix check may start. Land the work that is open.',
     refuses: c => isNewWorkSpawn(c.tool, c.input),
   },
   {
-    at: 95,
-    text: "Hard stop: every call is refused, an agent's too, except in the main session one git push, status, add or commit line and the write of your own handoff. Commit and push your work, write the handoff, and stop.",
+    at: 92, word: 'save',
+    effects: ['Refuses every call, with one exception.', 'In the main session it allows git push, status, add, commit, and your handoff read and write.'],
+    text: "Saving step: every call is refused, an agent's too, except in the main session one git push, status, add or commit line and the read and write of your own handoff. Commit and push your work, write your handoff, and stop.",
     refuses: c => {
       const git = c.tool === 'Bash' && c.input && typeof c.input.command === 'string' && BRAKE_GIT.test(c.input.command) && !chainsCommands(c.input.command)
-      return !!c.agentId || !(git || isHandoffWrite(c.tool, c.input, c.sessionId))
+      return !!c.agentId || !(git || isOwnHandoff(c.tool, c.input, c.sessionId))
     },
   },
+  {
+    at: 96, word: 'hardstop',
+    effects: ['Refuses every call.'],
+    text: "Hardstop: every call is refused. Only the person's typed override lifts it.",
+    refuses: () => true,
+  },
 ]
+// The lines in force are five numbers, one per row, in row order. BRAKE_LEVELS holds the defaults; the person's saved
+// lines (store key BRAKE_LEVELS_KEY, written by /brake) replace the `at` of each row. brakeRows is read at each
+// session.measure reading, never once at load.
+export const BRAKE_LEVELS_KEY = 'brake-levels'
+export const BRAKE_DEFAULT_LINES = BRAKE_LEVELS.map(r => r.at)
+// The five lines in ascending order, each a number from 1 to 100, else null. Rows must stay ascending: each row adds to the rows under it.
+export function parseLines(list) {
+  if (!Array.isArray(list) || list.length !== BRAKE_LEVELS.length) return null
+  if (!list.every((n, i) => typeof n === 'number' && Number.isFinite(n) && n >= 1 && n <= 100 && (i === 0 || n > list[i - 1]))) return null
+  return list.slice()
+}
+// The text of /brake's five numbers, or null when it is not five ascending numbers.
+export const parseLinesText = text => parseLines(String(text ?? '').trim().split(/[\s,]+/).map(w => (/^\d+(?:\.\d+)?$/.test(w) ? Number(w) : NaN)))
+// `<word> <n>`, one line by its row's word; `wind down` and `hard stop` may be two words, and a % may follow the number.
+// { row, n }, or null for any other text.
+export function parseLineEdit(text) {
+  const m = /^(.+?)\s+(\d+(?:\.\d+)?)%?$/.exec(String(text ?? '').trim())
+  if (!m) return null
+  const word = m[1].toLowerCase().replace(/^(wind|hard)[ -]+(down|stop)$/, '$1$2')
+  const row = BRAKE_LEVELS.findIndex(r => r.word === word)
+  return row < 0 ? null : { row, n: Number(m[2]) }
+}
+// What a store value holds: { lines, custom }. A missing, bad or out-of-order value gives the defaults, never no brake.
+export function brakeLines(raw) {
+  const lines = raw && typeof raw === 'object' ? parseLines(raw.levels) : null
+  return lines ? { lines, custom: lines.some((n, i) => n !== BRAKE_DEFAULT_LINES[i]) } : { lines: BRAKE_DEFAULT_LINES.slice(), custom: false }
+}
+export const brakeRows = lines => BRAKE_LEVELS.map((r, i) => ({ ...r, at: lines[i] }))
 // Under the lowest row nothing is refused, so a call is not examined at all.
-export const BRAKE_LOWEST = Math.min(...BRAKE_LEVELS.map(r => r.at))
+export const brakeLowest = rows => rows[0].at
 // The row that sends the wind-down prompt.
-export const BRAKE_WIND_DOWN = BRAKE_LEVELS.find(r => r.windDown).at
+export const brakeWindDown = rows => rows.find(r => r.windDown).at
+
+// The load brake's mode file, <config dir>/state/brake-mode.json (decision machine-load-brake, the modes). The mod starts no
+// child process and adds no Python entry a session could call, so it cannot ask the Python homes and copies them: the modes
+// (BRAKE_MODES) and the typed form (BRAKE_LINE) of hooks/override.py, and the reader (brake_mode) and the factor rows
+// (_mode_limit) of hooks/guard_load_brake.py. A change there is made here too.
+export const BRAKE_MODES = ['light', 'normal', 'turbo']
+const BRAKE_LOAD = new RegExp(`^(${BRAKE_MODES.join('|')})(?:\\s+([1-9]\\d*)([mh]))?$`, 'i')
+// `<mode> [<n>h|<n>m]` as { mode, ms, said }, else null. ms is 0 for no length; normal takes none, as the typed line.
+export function parseLoad(text) {
+  const m = BRAKE_LOAD.exec(String(text ?? '').trim())
+  if (!m) return null
+  const mode = m[1].toLowerCase()
+  const ms = m[2] && mode !== 'normal' ? Number(m[2]) * (m[3].toLowerCase() === 'h' ? 3_600_000 : 60_000) : 0
+  return { mode, ms, said: m[0].toLowerCase() }
+}
+// { mode, until } the reader takes from the file's text at `now`: a text, mode or end it cannot trust reads normal.
+export function modeInForce(text, now) {
+  const normal = { mode: 'normal', until: null }
+  try {
+    const { mode, until = null } = JSON.parse(text)
+    if (!BRAKE_MODES.includes(mode)) return normal
+    if (until === null) return { mode, until }
+    const end = typeof until === 'string' ? Date.parse(until) : NaN
+    return end > now ? { mode, until: end } : normal
+  } catch { return normal }
+}
+// The Mac CPU rows of hooks/limits.json under `mode`, the only platform with any: { busy, full } in load per CPU, or null when
+// the text does not hold them.
+export function cpuLimits(text, mode) {
+  try {
+    const rows = JSON.parse(text).rows
+    const value = base => rows.find(r => r.id === `${base}-darwin` && r.platform === 'darwin')?.value
+    const busy = value('load-per-cpu')
+    const full = value('load-per-cpu-full')
+    if (typeof busy !== 'number' || typeof full !== 'number') return null
+    const factor = mode === 'normal' ? 1 : value(`load-per-cpu-${mode}-factor`) ?? 1
+    const at = v => Number((v * factor).toFixed(2))
+    return { busy: at(busy), full: at(full) }
+  } catch { return null }
+}
+// The same limits as one sentence, '' when there are none.
+export function cpuLines(text, mode) {
+  const l = cpuLimits(text, mode)
+  return l ? ` CPU lines on a Mac: busy at ${l.busy}, full at ${l.full} load per CPU.` : ''
+}
+
+export const shortTime = ms => new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZoneName: 'short' })
+
+const READOUT_WIDTH = 60
+const EFFECT_INDENT = '    '
+// `text` broken at spaces into lines of `width` characters or fewer, each starting with `indent`.
+function wrapLines(text, indent, width) {
+  const out = []
+  let line = ''
+  for (const word of text.split(' ')) {
+    if (line && indent.length + line.length + 1 + word.length > width) { out.push(indent + line); line = word } else line = line ? `${line} ${word}` : word
+  }
+  return [...out, indent + line]
+}
+
+// The read-out, in groups of lines of 60 characters or fewer, one blank line between groups: each window's last reading and
+// reset time, the level in force at `now` and the next line; the five rows with their effects; how to change them.
+export function brakeReadout(windows, now, lines, custom) {
+  const rows = brakeRows(lines)
+  const table = [
+    `Lines (${custom ? 'saved with /brake' : 'default'}):`,
+    ...rows.flatMap(r => [`${r.at}% ${r.word}`, ...r.effects.flatMap(e => wrapLines(e, EFFECT_INDENT, READOUT_WIDTH))]),
+  ]
+  const set = ['Change the lines (five ascending numbers):', `/brake usage ${BRAKE_DEFAULT_LINES.join(' ')}`, '/brake usage <word> <n>', '<word> is one of the names above.', 'New lines reach every session at its next reading.']
+  if (!windows.length) return ['Usage brake: no reading yet.', 'With no reading, the brake refuses no call.', '', ...table, '', ...set].join('\n')
+  const { level } = brakeLevelAt(windows, now)
+  const read = windows.flatMap((w, i) => {
+    const ms = typeof w.resetsAt === 'string' ? Date.parse(w.resetsAt) : NaN
+    return [
+      ...(i ? [''] : []),
+      `Usage brake: ${Number(w.percentUsed.toFixed(1))}% of the ${BRAKE_WINDOWS.get(w.kind)} limit`,
+      ...(Number.isFinite(ms) ? [`Resets ${shortTime(ms)}`] : []),
+      ...(hasReset(w, now) ? ['That window has reset, so it sets no level.'] : []),
+    ]
+  })
+  const row = level === null ? undefined : rows.filter(r => level >= r.at).pop()
+  const next = rows.find(r => level === null || level < r.at)
+  return [
+    ...read,
+    row ? `In force: ${row.at}% ${row.word}${row === rows[0] ? '' : ' and every line under it'}` : `In force: nothing (under the ${rows[0].at}% line)`,
+    next ? `Next: ${next.at}% ${next.word}` : 'Next: none, this is the last line.',
+    '',
+    ...table,
+    '',
+    ...set,
+  ].join('\n')
+}
+
+export const BRAKE_KEEPS_LINE = 'A line keeps every line under it in force.'
+
+// The pane's status lines for a level (null with no reading): "All is well." when no line is crossed, else the crossed lines,
+// highest first. The top line shows all its effects, a line under it its first. The brake mode never enters it.
+export function brakeSummary(level, lines) {
+  if (typeof level !== 'number') return []
+  const rows = brakeRows(lines)
+  const on = rows.filter(r => level >= r.at).reverse()
+  if (!on.length) return ['All is well.']
+  const next = rows.find(r => level < r.at)
+  return [
+    `In force at ${Number(level.toFixed(1))}%`,
+    ...on.flatMap((r, i) => (i ? [`${r.at}% ${r.word}: ${r.effects[0]}`] : [`${r.at}% ${r.word}`, ...r.effects])),
+    ...(on.length > 1 ? [BRAKE_KEEPS_LINE] : []),
+    next ? `Next: ${next.at}% ${next.word}.` : 'Next: none. This is the last line.',
+  ]
+}
 
 // Whether the shell runs this line as more than one command. One pass over quotes and comments: outside quotes a
 // ; | & ` $( or line break chains, and so does a redirect to a file (< or >), except a fd duplicate (>&2, 2>&1). Single
@@ -475,33 +631,60 @@ export function chainsCommands(line) {
   return false
 }
 
-export function brakeLevel(rateLimits) {
-  let level = null
+export const hasReset = (w, now) => Date.parse(w.resetsAt) <= now
+// { level, name } of the windows still running at `now`: the highest percent and that window's name. A window whose reset
+// time has passed sets none, since its reading is from before the refill. level is null with none running.
+export function brakeLevelAt(windows, now) {
+  let top = null
+  for (const w of windows) if (!hasReset(w, now) && (top === null || w.percentUsed > top.percentUsed)) top = w
+  return top ? { level: top.percentUsed, name: BRAKE_WINDOWS.get(top.kind) } : { level: null, name: null }
+}
+// { level, windows } of the all-models windows: each kind's highest entry, and the highest percent among them. level is
+// null with no reading.
+export function brakeReading(rateLimits) {
+  const best = new Map()
   for (const w of Array.isArray(rateLimits) ? rateLimits : []) {
-    if (w && typeof w === 'object' && w.kind === BRAKE_WINDOW && typeof w.percentUsed === 'number' && Number.isFinite(w.percentUsed)) level = Math.max(level ?? 0, w.percentUsed)
+    if (!(w && typeof w === 'object' && BRAKE_WINDOWS.has(w.kind) && typeof w.percentUsed === 'number' && Number.isFinite(w.percentUsed))) continue
+    if (!best.has(w.kind) || w.percentUsed > best.get(w.kind).percentUsed) best.set(w.kind, { kind: w.kind, percentUsed: w.percentUsed, resetsAt: typeof w.resetsAt === 'string' ? w.resetsAt : null })
   }
-  return level
+  const windows = [...BRAKE_WINDOWS.keys()].filter(k => best.has(k)).map(k => best.get(k))
+  return { level: windows.length ? Math.max(...windows.map(w => w.percentUsed)) : null, windows }
+}
+
+// A saved reading (store key usage:<id>, { at, windows }), or null when the value holds none.
+export function readSaved(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const at = num(raw.at, 0, 8.64e15)
+  const { windows } = brakeReading(raw.windows)
+  return at !== null && windows.length ? { at, windows } : null
+}
+// The newest reading of the account of `mine`: `mine`, or a newer one of `others` whose seven-day window resets at the same
+// time. That reset time is all that names an account here, so a reading without one matches nothing.
+export function accountReading(mine, others) {
+  const reset = r => r.windows.find(w => w.kind === 'seven_day')?.resetsAt
+  const own = reset(mine)
+  return others.reduce((best, o) => (own && o.at > best.at && reset(o) === own ? o : best), mine)
 }
 
 const openingLine = text => (typeof text === 'string' ? text.split(/\r?\n/).find(l => l.trim()) ?? '' : '').trim()
 
-// This session's own handoff file, the one write the hard stop leaves open: <anything>/handoffs/<session id>.md.
-function isHandoffWrite(tool, input, sessionId) {
+// This session's own handoff file, the one file the saving step leaves open: <anything>/handoffs/<session id>.md.
+function isOwnHandoff(tool, input, sessionId) {
   const p = input && typeof input === 'object' ? input.file_path : null
-  if (!BRAKE_WRITES.has(tool) || !isId(sessionId) || typeof p !== 'string') return false
+  if (!BRAKE_HANDOFF_TOOLS.has(tool) || !isId(sessionId) || typeof p !== 'string') return false
   const path = p.replace(/\\/g, '/')
   return !path.split('/').includes('..') && path.endsWith('/handoffs/' + sessionId + '.md')
 }
 
 // { reason, matched } when the brake refuses this call at this level, else null. The reason comes from the highest row that
 // stops the call, so it never names a number the table does not hold.
-export function brakeRefusal(level, tool, input, sessionId, agentId) {
-  if (typeof level !== 'number' || level < BRAKE_LOWEST) return null
+export function brakeRefusal(level, tool, input, sessionId, agentId, table = BRAKE_LEVELS, name = null) {
+  if (typeof level !== 'number' || level < brakeLowest(table)) return null
   const call = { tool, input, sessionId, agentId }
-  const row = BRAKE_LEVELS.filter(r => level >= r.at).reverse().find(r => r.refuses(call))
+  const row = table.filter(r => level >= r.at).reverse().find(r => r.refuses(call))
   if (!row) return null
   const pct = Number(level.toFixed(1))
-  return { matched: `${pct}% ${clean(tool, 40)}`, reason: `Usage brake (rule ${BRAKE_RULE}): usage is at ${pct}%, over the ${row.at}% line. ${row.text}` }
+  return { matched: `${pct}% ${clean(tool, 40)}`, reason: `Usage brake (rule ${BRAKE_RULE}): usage is at ${pct}%${name ? ` of the ${name} limit` : ''}, over the ${row.at}% line. ${row.text}` }
 }
 
 // Python for the hooks folder: the one handed in, else the config folder's own (CLAUDE_CONFIG_DIR, else ~/.claude).
@@ -530,10 +713,18 @@ export const BRAKE_PY = [
 // What `safeStop` returns once the prompt is queued. The wind-down reads it to know the prompt went.
 export const SAFE_STOP_SENT = 'Safe stop sent.'
 
+// How each prompt the mod sends opens.
+const SAFE_STOP_LEAD = 'Safe stop. Finish or park the step you are on.'
+const RESUME_LEAD = 'Resume. The person pressed Resume on /board.'
+
 // /safe-stop. The text goes to the session as a prompt. The handoff hook's own prompt file holds
 // the rules for the file itself. No handoff writer lives in this mod.
 export const safeStopMessage = (prompt, handoff) =>
-  `Safe stop. Finish or park the step you are on. Start no new work and no new agent. Then follow ${prompt} and rewrite your handoff at ${handoff}: the whole file, never append. When done, reply with one line: branch, uncommitted files, unpushed commits, running agents.`
+  `${SAFE_STOP_LEAD} Start no new work and no new agent. Then follow ${prompt} and write your handoff at ${handoff}: the whole file, replacing any old one, never append. When done, reply with one blockquote that holds bold Done, Deviations, Input Needed and Next, with the branch, the uncommitted files, the unpushed commits and the running agents`
+
+// What a session sends itself after a Resume press on /board.
+export const resumeMessage = handoff =>
+  `${RESUME_LEAD} Read your handoff at ${handoff} and go on from its next steps.`
 
 export function safeStopPlan(text, missing) {
   const steps = ["/safe-stop would: (1) ask the installed handoff hook (hooks/precompact_handoff.py) for this session's handoff and prompt paths; (2) send this session one prompt."]
@@ -543,11 +734,314 @@ export function safeStopPlan(text, missing) {
   return steps.join('\n')
 }
 
+// ---- /intercom: one typed message to every local session (route A: the shared store). Each session's own beat
+// reads it and prompts itself, as Resume does; no session is sent anything from here.
+const DAY_MS = 86_400_000
+const ROW_MAX = 60
+export const clockText = (ms, offsetMin) => {
+  const d = new Date(ms + offsetMin * 60_000)
+  return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0')
+}
+const dayNumber = (ms, offsetMin) => Math.floor((ms + offsetMin * 60_000) / DAY_MS)
+
+// Only the leading words are read, so a time word later in the text stays text. "at 7" with no am, pm or minutes is
+// refused: it could mean 07:00 or 19:00.
+const INTERCOM_AT = /^at\s+(\d{1,2})(?::(\d{2}))?(?:\s*([ap]m))?(?=\s|$)/i
+const INTERCOM_IN = /^in\s+(\d{1,4})\s*(minutes?|mins?|m|hours?|hrs?|h)(?=\s|$)/i
+// `why` is the rows a refusal shows after its Nothing was saved. row.
+const INTERCOM_BAD_TIME = ['Time not understood.', '', 'Use one of:', '/intercom at 7am <text>', '/intercom at 19:30 <text>', '/intercom in 30m <text>']
+// The filter words, one per row, for a refusal.
+const FILTER_ROWS = ['working', 'waiting', 'repo:<name>', 'active:<N>m or active:<N>h', 'skip:<4-character id>']
+const FILTER_MAX = 200
+const FILTER_USE = ['Use these, joined by commas:', ...FILTER_ROWS, '', 'Example:', '/intercom to repo:a,waiting <text>', '', 'A message cannot start with the word to.']
+const filterBad = (word, head = 'Filter word not understood: ' + (clean(word, 30) || '(empty)')) => ({ ok: false, why: [head, '', ...FILTER_USE] })
+// A filtered message reaches only the sessions that matched when it was written.
+export const LATER_FILTERED = 'Sessions that open later do not get it.'
+const ACTIVE_USE = 'Use active:<N>m or active:<N>h, N above 0.'
+
+// The typed filter token as terms: repos and skips are lists, states and windows are lists of words and milliseconds.
+// Same kind joins with or (repos, states, windows); different kinds join with and; every skip drops its session.
+export function parseFilter(token) {
+  const f = { ok: true, repos: [], states: [], windows: [], skips: [] }
+  const t = String(token ?? '')
+  if (!t) return filterBad('', 'Add a filter after to.')
+  if (Array.from(t).length > FILTER_MAX) return filterBad(t.slice(0, 30))
+  for (const w of t.split(',')) {
+    let m
+    if (/^(working|waiting)$/i.test(w)) f.states.push(w.toLowerCase())
+    else if ((m = /^repo:(.+)$/i.exec(w))) f.repos.push(m[1])
+    else if (/^active:/i.test(w)) {
+      m = /^active:(\d{1,4})([mh])$/i.exec(w)
+      if (!m || Number(m[1]) < 1) return { ok: false, why: ['Filter word not understood: ' + clean(w, 30), ACTIVE_USE] }
+      f.windows.push({ n: Number(m[1]), unit: m[2].toLowerCase(), ms: Number(m[1]) * (m[2].toLowerCase() === 'h' ? 3_600_000 : 60_000) })
+    } else if ((m = /^skip:([0-9a-f]{4})$/i.exec(w))) f.skips.push(m[1].toLowerCase())
+    else return filterBad(w)
+  }
+  return f
+}
+
+// The filter as one row per kind, for the preview and the zero-match refusal. sessions: every open session, so a skip names
+// the repo of each session it drops.
+export function filterRows(f, sessions) {
+  const rows = []
+  if (f.repos.length) rows.push('Repo: ' + f.repos.map(r => clean(r, 40)).join(' or '))
+  if (f.states.length) rows.push('State: ' + f.states.join(' or '))
+  if (f.windows.length) rows.push('Active within: ' + f.windows.map(w => w.n + w.unit).join(' or '))
+  if (f.skips.length) {
+    rows.push('Skip: ' + f.skips.map(k => {
+      const hit = sessions.filter(x => x.id.slice(0, 4).toLowerCase() === k)
+      return hit.length ? `${k} (${clean(hit[0].repo, 20)})` : k
+    }).join(', '))
+  }
+  return rows
+}
+
+// The counts under a filtered list. `dropped` open sessions did not match; `noAct` of them have no activity time.
+// `missing`: skip ids that no open session has. A 0 count says nothing, so it gets no row.
+export function matchCounts(dropped, noAct, missing = []) {
+  return [
+    ...(dropped ? [`${dropped} open session${dropped === 1 ? ' does' : 's do'} not match.`] : []),
+    ...(noAct ? [`${noAct} of them ${noAct === 1 ? 'has' : 'have'} no activity time.`] : []),
+    ...missing.map(k => `No open session has the id ${k}.`),
+  ]
+}
+
+// A skip id that two open sessions share cannot say which to skip: the rows that refuse it, or [] when none is shared.
+export function skipClash(f, sessions, now) {
+  const rows = []
+  for (const k of f.skips) {
+    const hit = sessions.filter(x => x.id.slice(0, 4).toLowerCase() === k)
+    if (hit.length > 1) rows.push(`More than one session has the id ${k}:`, ...groupRows(hit, now, '  ', (i, x) => sessionRow(i, x, now)), 'Pick by repo with repo:<name> instead.')
+  }
+  return rows
+}
+
+// sessions: [{ id, repo, branch, state, act }]. A session with no act time never matches an active: word, and is counted
+// (among those that pass the other words) so the preview can say so. `missing` is the skip ids no session has.
+export function intercomMatch(f, sessions, now) {
+  const kept = []
+  let noAct = 0
+  for (const s of sessions) {
+    if (f.skips.includes(s.id.slice(0, 4).toLowerCase())) continue
+    if (f.repos.length && !f.repos.some(r => r.toLowerCase() === s.repo.toLowerCase())) continue
+    if (f.states.length && !f.states.includes(s.state)) continue
+    if (f.windows.length) {
+      if (typeof s.act !== 'number') { noAct++; continue }
+      if (!f.windows.some(w => now - s.act <= w.ms)) continue
+    }
+    kept.push(s)
+  }
+  const missing = f.skips.filter(k => !sessions.some(s => s.id.slice(0, 4).toLowerCase() === k))
+  return { kept, dropped: sessions.length - kept.length, noAct, missing }
+}
+
+export function parseIntercom(args, now, offsetMin) {
+  let rest = String(args ?? '').trim()
+  let due = now
+  if (/^at\s+\d/i.test(rest)) {
+    const m = INTERCOM_AT.exec(rest)
+    if (!m) return { ok: false, why: INTERCOM_BAD_TIME }
+    const minutes = m[2] === undefined ? 0 : Number(m[2])
+    const ap = m[3] && m[3].toLowerCase()
+    let hour = Number(m[1])
+    const valid = minutes <= 59 && (ap ? hour >= 1 && hour <= 12 : hour <= 23 && m[2] !== undefined)
+    if (!valid) return { ok: false, why: INTERCOM_BAD_TIME }
+    if (ap) hour = (hour % 12) + (ap === 'pm' ? 12 : 0)
+    const localMidnight = dayNumber(now, offsetMin) * DAY_MS
+    due = localMidnight + (hour * 60 + minutes) * 60_000 - offsetMin * 60_000
+    if (due < now) due += DAY_MS
+    rest = rest.slice(m[0].length).trim()
+  } else if (/^in\s+\d/i.test(rest)) {
+    const m = INTERCOM_IN.exec(rest)
+    if (!m) return { ok: false, why: INTERCOM_BAD_TIME }
+    due = now + Number(m[1]) * (m[2][0].toLowerCase() === 'h' ? 3_600_000 : 60_000)
+    rest = rest.slice(m[0].length).trim()
+  }
+  let filter = ''
+  const to = /^to(?=\s|$)/i.exec(rest)
+  if (to) {
+    rest = rest.slice(to[0].length).trim()
+    filter = /^\S*/.exec(rest)[0]
+    // A comma at the end of the token, or one starting the text, is a space typed inside the filter.
+    if (filter.endsWith(',') || rest.slice(filter.length).trimStart().startsWith(',')) return { ok: false, why: ['Write the filter with no spaces.', '', 'Example:', '/intercom to repo:a,waiting <text>'] }
+    const f = parseFilter(filter)
+    if (!f.ok) return f
+    rest = rest.slice(filter.length).trim()
+  }
+  let action = 'message'
+  const wind = /^wind\s+down(?=\s|$)/i.exec(rest)
+  if (wind) { action = 'wind down'; rest = rest.slice(wind[0].length).trim() }
+  if (!rest) return { ok: false, why: ['Add the words to send.', '/intercom <text>'] }
+  return { ok: true, due, action, text: rest, filter }
+}
+
+// The day of a time against another day, in whole local days: '' for the same day.
+const dayWord = n => (n === 0 ? '' : n === 1 ? 'tomorrow' : n === -1 ? 'yesterday' : n > 0 ? `in ${n} days` : `${-n} days ago`)
+
+// 'now', or the clock time with its day: "07:00 tomorrow". `from` is the time the day is counted from.
+export const intercomDue = (due, from, offsetMin) =>
+  due <= from ? 'now' : `${clockText(due, offsetMin)} ${dayWord(dayNumber(due, offsetMin) - dayNumber(from, offsetMin)) || 'today'}`
+
+// The row that says how often an open session looks for a message.
+export const INTERCOM_CHECK_ROW = `Each open session checks every ${HEARTBEAT_MS / 1000} s.`
+
+// What the receiving session is told. "Late" is a send more than one beat past its due time.
+export function intercomLine(msg, sentAt, offsetMin) {
+  const from = clean(msg.fromName, 40) || 'a session'
+  const day = dayWord(dayNumber(msg.due, offsetMin) - dayNumber(sentAt, offsetMin))
+  const when = sentAt - msg.due > HEARTBEAT_MS ? `sent late, was due ${day ? day + ' ' : ''}${clockText(msg.due, offsetMin)}` : `sent ${clockText(sentAt, offsetMin)}`
+  return `Message from ${from} ${when}: ${msg.text}`
+}
+
+// 'queued' and 'refused' are the receiving mod's own word on its submit. An ack still at 'sending' means the mod claimed the
+// message and the submit may have run, but its result was not saved. No ack after the due time is not reached.
+// The mod cannot see whether the session acted, so no state here says so.
+export function intercomState(msg, ack, now) {
+  if (ack && (ack.state === 'queued' || ack.state === 'refused')) return ack.state
+  if (ack && ack.state === 'sending') return 'may be queued'
+  return now < msg.due ? 'not due yet' : 'not reached'
+}
+
+// Read back from the store: another writer on the machine may have put anything there.
+export function readIntercom(raw) {
+  if (!raw || typeof raw !== 'object' || (raw.v !== 1 && raw.v !== 2)) return null
+  const at = num(raw.at, 0, 8.64e15)
+  const due = num(raw.due, 0, 8.64e15)
+  if (at === null || due === null || typeof raw.text !== 'string' || !raw.text || typeof raw.from !== 'string') return null
+  if (!Array.isArray(raw.recipients)) return null
+  return {
+    from: raw.from,
+    fromName: clean(raw.fromName, 40),
+    at,
+    due,
+    action: raw.action === 'wind down' ? 'wind down' : 'message',
+    text: raw.text,
+    recipients: raw.recipients.filter(r => typeof r === 'string').slice(0, MAX_KEYS),
+    filter: typeof raw.filter === 'string' ? raw.filter.slice(0, FILTER_MAX) : '',
+  }
+}
+
+export function readIntercomDraft(raw) {
+  if (!raw || typeof raw !== 'object' || (raw.v !== 1 && raw.v !== 2)) return null
+  const at = num(raw.at, 0, 8.64e15)
+  const due = num(raw.due, 0, 8.64e15)
+  if (at === null || due === null || typeof raw.text !== 'string' || !raw.text) return null
+  return { at, due, action: raw.action === 'wind down' ? 'wind down' : 'message', text: raw.text, filter: typeof raw.filter === 'string' ? raw.filter.slice(0, FILTER_MAX) : '' }
+}
+
+// Greedy wrap: each row is `width` characters or fewer with its indent. A word longer than a row is cut.
+function wrapRows(text, width, indent = '') {
+  const room = width - Array.from(indent).length
+  const out = []
+  for (const line of String(text).split('\n')) {
+    const words = line.split(/\s+/).filter(Boolean)
+    if (!words.length) { out.push(''); continue }
+    let row = ''
+    const flush = () => { if (row) out.push(indent + row); row = '' }
+    for (const word of words) {
+      let chars = Array.from(word)
+      if (chars.length > room) { flush(); while (chars.length > room) { out.push(indent + chars.slice(0, room).join('')); chars = chars.slice(room) } }
+      const piece = chars.join('')
+      if (row && Array.from(row).length + 1 + chars.length > room) flush()
+      row = row ? row + ' ' + piece : piece
+    }
+    flush()
+  }
+  return out
+}
+
+// Every reply goes through here, so no row is over ROW_MAX whatever a name or an error holds.
+export const intercomText = rows => rows.flatMap(r => (Array.from(r).length > ROW_MAX ? wrapRows(r, ROW_MAX) : [r])).join('\n')
+
+// How long ago a session's last turn start or end was, in the first unit that fits. No time is unknown, never guessed.
+function activeText(act, now) {
+  if (typeof act !== 'number') return 'active unknown'
+  const min = Math.floor(Math.max(0, now - act) / 60_000)
+  if (min < 1) return 'active now'
+  if (min < 60) return `active ${min}m ago`
+  if (min < 2880) return `active ${Math.floor(min / 60)}h ago`
+  return `active ${Math.min(999, Math.floor(min / 1440))}d ago`
+}
+
+// One session row: short id, state, activity, then the branch. The branch goes last and takes what room is left, so the row
+// never passes ROW_MAX and the state and activity always show. `msgState` is the list's message state, which takes the place of the
+// session's own state in a column of 14, so the activity lines up down the list.
+function sessionRow(indent, s, now, msgState) {
+  const id = s.id.slice(0, 4)
+  if (s.gone) return `${indent}${id} no longer open`
+  const state = msgState === undefined ? (s.state === 'working' || s.state === 'waiting' ? s.state + ' ' : 'unknown ') : msgState.padEnd(14)
+  const head = `${indent}${id} ${state}${activeText(s.act, now)} `
+  const room = Math.max(1, ROW_MAX - Array.from(head).length)
+  const branch = Array.from(s.branch || '-')
+  return head + (branch.length > room ? branch.slice(0, room - 1).join('') + '…' : branch.join(''))
+}
+
+// A header row per repo with its count, repos in name order, rows within a repo most recent activity first. rowOf(indent, s) is
+// the row of one session.
+function groupRows(sessions, now, indent, rowOf) {
+  const repos = new Map()
+  for (const s of sessions) repos.set(s.repo, [...(repos.get(s.repo) ?? []), s])
+  const rows = []
+  for (const name of [...repos.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+    const list = repos.get(name).sort((a, b) => (b.act ?? -1) - (a.act ?? -1) || (a.id < b.id ? -1 : 1))
+    rows.push(`${indent}${clean(name, 40)} (${list.length})`, ...list.map(s => rowOf(indent + '  ', s)))
+  }
+  return rows
+}
+
+// The rows a filter that matches no open session refuses with.
+export function intercomNoMatch(rows, dropped, noAct, stays, missing = []) {
+  const counts = matchCounts(dropped, noAct, missing)
+  return intercomText(['Nothing was saved.', 'No session matches.', '', ...rows, ...(counts.length ? ['', ...counts] : []), ...(stays ? ['', 'The draft stays.'] : [])])
+}
+
+// The preview of a draft: who gets it, when, and the exact words. who: { from, to: [{ id, repo, branch, state, act }] }; a
+// filtered draft also has who.rows (filterRows), who.dropped, who.noAct and who.missing.
+export function intercomPreview(draft, who, offsetMin) {
+  const to = who.to ?? []
+  const filtered = !!(who.rows && who.rows.length)
+  const rows = ['Intercom draft. Nothing goes out until you confirm.', 'It reaches local sessions only.', '']
+  if (filtered) rows.push(...who.rows, '')
+  if (to.length) rows.push(filtered ? `${to.length} session${to.length === 1 ? ' matches' : 's match'}:` : `To ${to.length} session${to.length === 1 ? '' : 's'} open now:`, ...groupRows(to, draft.at, '  ', (i, s) => sessionRow(i, s, draft.at)))
+  else rows.push('No other session is open now.')
+  const counts = filtered ? matchCounts(who.dropped, who.noAct, who.missing) : []
+  if (counts.length) rows.push('', ...counts)
+  if (draft.due > draft.at) rows.push('', filtered ? LATER_FILTERED : to.length ? 'Sessions open at the due time will get it too.' : 'Sessions open at the due time will get it.')
+  rows.push('', `Due ${intercomDue(draft.due, draft.at, offsetMin)}.`)
+  if (draft.action === 'wind down') rows.push('Each session then runs a safe stop.')
+  rows.push('', `Message from ${clean(who.from, 40) || 'a session'}, sent at the due time:`, ...wrapRows(draft.text, ROW_MAX, '  '))
+  rows.push('', 'To send it, type:', '/intercom confirm', '', 'To drop it, type:', '/intercom cancel')
+  return intercomText(rows)
+}
+
+// The list: one block per message, its sessions grouped by repo. items: [{ msg, acks: Map(id -> ack) }]; infoOf(id) is the
+// session's entry as { repo, branch, state, act }, or null when it has none left (its row says so, with no message state).
+export function intercomList(items, infoOf, now, offsetMin) {
+  const rows = ['Intercom reaches local sessions only.', INTERCOM_CHECK_ROW, 'Queued means the session took the prompt.', 'A closed or sleeping session checks again when it wakes.']
+  if (!items.length) rows.push('', 'No messages yet. To write one, type:', '/intercom <text>')
+  for (const { msg, acks } of items) {
+    // Late: some session took it more than one beat past its due time.
+    const late = [...acks.values()].some(a => a && typeof a.at === 'number' && a.at - msg.due > HEARTBEAT_MS)
+    const day = dayWord(dayNumber(msg.due, offsetMin) - dayNumber(now, offsetMin))
+    rows.push('', `From ${clean(msg.fromName, 55) || 'a session'}`)
+    if (msg.action === 'wind down') rows.push('  Wind down.')
+    rows.push(`  Due ${clockText(msg.due, offsetMin)}${day ? ' ' + day : ''}${late ? ', late' : ''}.`, `  Says: ${clean(msg.text, 52)}`)
+    if (!msg.recipients.length) rows.push('  No session was open when you wrote it.')
+    else rows.push('  Sessions:')
+    const open = []
+    const closed = []
+    for (const id of msg.recipients) { const i = infoOf(id); if (i) open.push({ ...i, id }); else closed.push({ id, gone: true }) }
+    rows.push(...groupRows(open, now, '    ', (i, s) => sessionRow(i, s, now, intercomState(msg, acks.get(s.id), now))), ...closed.map(s => sessionRow('    ', s, now)))
+    if (msg.due > msg.at) rows.push(msg.filter ? `  ${LATER_FILTERED}` : `  Sessions open at ${clockText(msg.due, offsetMin)} get it.`)
+  }
+  return intercomText(rows)
+}
+
 // One session's running record. The hooks feed it; entry() and detail() read it.
 export function makeTracker() {
   let t
   const reset = () => {
-    t = { inTurn: false, pending: new Set(), spawns: new Map(), recent: [], files: new Set(), ask: 0, deny: 0, turn: { tools: 0, edits: 0, asks: 0 }, receipt: null, git: { branch: '', dirty: null, unpushed: null, rt: null }, agents: [], ctx: null, repo: '' }
+    t = { inTurn: false, pending: new Set(), spawns: new Map(), recent: [], files: new Set(), ask: 0, deny: 0, turn: { tools: 0, edits: 0, asks: 0 }, receipt: null, git: { branch: '', dirty: null, unpushed: null, rt: null }, agents: [], ctx: null, repo: '', act: null }
   }
   reset()
   const live = () => t.agents.filter(a => LIVE.has(a.status))
@@ -555,6 +1049,8 @@ export function makeTracker() {
     reset,
     isIdle: () => !t.inTurn,
     turnStart() { t.inTurn = true; t.pending.clear(); t.turn = { tools: 0, edits: 0, asks: 0 } },
+    // The session's last activity: the host clock at a turn start, a turn end or a /clear. A failed clock read keeps the last one.
+    touch(at) { if (typeof at === 'number') t.act = at },
     turnComplete({ durationMs, isAborted }) {
       t.inTurn = false
       t.pending.clear()
@@ -579,7 +1075,7 @@ export function makeTracker() {
     setCtx(p) { t.ctx = p },
     setRepo(r) { t.repo = r },
     entry(now) {
-      return buildEntry({ repo: t.repo, branch: t.git.branch, working: t.inTurn, ask: t.pending.size > 0, dirty: t.git.dirty, unpushed: t.git.unpushed, agents: live().length, spawns: t.spawns, ctx: t.ctx, rt: t.git.rt, now })
+      return buildEntry({ repo: t.repo, branch: t.git.branch, working: t.inTurn, ask: t.pending.size > 0, dirty: t.git.dirty, unpushed: t.git.unpushed, agents: live().length, spawns: t.spawns, ctx: t.ctx, rt: t.git.rt, act: t.act, now })
     },
     detail(now) {
       return buildDetail({ now, recent: t.recent, files: t.files.size, agents: live(), spawns: t.spawns, perm: { ask: t.ask, deny: t.deny, wait: t.pending.size }, receipt: t.receipt })

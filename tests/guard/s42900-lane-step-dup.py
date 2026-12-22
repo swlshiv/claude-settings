@@ -138,26 +138,34 @@ def write_stepdup_transcripts():
 lazy_fixture([role_path(name) for name in STEPDUP_LINES], write_stepdup_transcripts)
 
 
-def stepdup_create(name, expected, transcript, tags, prompt=LANE_PROMPT, carries=(), lacks=(), env_path=STEPDUP_NO_OPEN_PR):
+def stepdup_create(name, expected, transcript, tags, prompt=LANE_PROMPT, carries=(), lacks=(), env_path=STEPDUP_NO_OPEN_PR,
+                   cwd=NOGIT):
     """A create_session the rule judges. The call is a lane start that passes the lane rules (its Grant line, effort,
-    model and source), so only lane-step-dup decides it. An allow must print nothing."""
+    model and source), so only lane-step-dup decides it. An allow must print nothing. `cwd` is the checkout the start
+    runs in: a checkout with a lease on the step (section 13410's lt_lease_clone) is the lease arm's read."""
     add("lane-step-dup: " + name, expected, rule=None if expected == "allow" else STEPDUP_RULE, tool=CREATE_SESSION,
-        cwd=NOGIT, transcript=transcript, env=ROLE_ENV, silent=expected == "allow", carries=carries, lacks=lacks,
+        cwd=cwd, transcript=transcript, env=ROLE_ENV, silent=expected == "allow", carries=carries, lacks=lacks,
         env_path=env_path, title="Lane dup-step: do the step", tags=list(tags), prompt=prompt, effort=LANE_EFFORT_FIELD,
         model="sonnet", source_url=LANE_SOURCE_URL)
 
 
-def stepdup_send(name, expected, transcript, message, target=STEPDUP_NEW, carries=(), lacks=(), env_path=STEPDUP_NO_OPEN_PR):
+def stepdup_send(name, expected, transcript, message, target=STEPDUP_NEW, carries=(), lacks=(), env_path=STEPDUP_NO_OPEN_PR,
+                 cwd=NOGIT):
     """A send_message the rule judges. The target's own record is in the transcript, so lane-one-topic passes the brief
     and only lane-step-dup decides it. An allow must print nothing."""
     add("lane-step-dup: " + name, expected, rule=None if expected == "allow" else STEPDUP_RULE, tool=SEND_MESSAGE,
-        cwd=NOGIT, transcript=transcript, env=ROLE_ENV, silent=expected == "allow", carries=carries, lacks=lacks,
+        cwd=cwd, transcript=transcript, env=ROLE_ENV, silent=expected == "allow", carries=carries, lacks=lacks,
         env_path=env_path, session_id=target, message=message)
 
 
 # Refused: a live session carries the step. The refusal names that session.
 stepdup_create("a create_session tagged cs-step:dup-step-a is refused while a live session in the cs-repo carries it, and names that session",
                "deny", role_path("stepdup-create-carrier"), STEP_CREATE_TAGS, carries=STEPDUP_CARRIER)
+# Refused: a start with no step tag takes its step from its brief line. Its cs-topic matches the brief, so only the
+# step read decides it.
+stepdup_create("a create_session with a brief line for dup-step-a and no step tag is refused while a live session in the cs-repo carries it, and names that session",
+               "deny", role_path("stepdup-create-carrier"), ["cs-build:lane", "cs-topic:dup-topic", "cs-repo:o/r"],
+               prompt=LANE_GRANT + "\n" + STEPDUP_BRIEF, carries=STEPDUP_CARRIER)
 stepdup_send("a brief for dup-step-a to a new lane is refused while a live session carries the step, and names that session",
              "deny", role_path("stepdup-send-carrier"), STEPDUP_BRIEF, carries=STEPDUP_CARRIER)
 # Refused: the carrier is read from a chain's second page, so the chain is read to its end.
@@ -205,6 +213,10 @@ stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when a who
                "allow", role_path("stepdup-create-empty"), STEP_CREATE_TAGS)
 stepdup_create("a create_session tagged cs-step:dup-step-c is allowed when the live carrier holds only dup-step-a",
                "allow", role_path("stepdup-create-carrier"), ["cs-build:lane", "cs-step:dup-step-c", "cs-repo:o/r"])
+# Allowed: the start's cs-step tag names the step and its brief line names another. The tag wins, as it does on main.
+stepdup_create("a create_session tagged cs-step:dup-step-c with a brief line for dup-step-a is allowed when the live carrier holds only dup-step-a: the tag names the step",
+               "allow", role_path("stepdup-create-carrier"), ["cs-build:lane", "cs-step:dup-step-c", "cs-topic:dup-topic", "cs-repo:o/r"],
+               prompt=LANE_GRANT + "\n" + STEPDUP_BRIEF)
 stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when the live carrier holds only dup-step-ab: a step id is exact",
                "allow", role_path("stepdup-create-near"), STEP_CREATE_TAGS)
 stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when the live carrier is in another cs-repo",
@@ -274,3 +286,51 @@ stepdup_send("a lane brief for dup-step-a to a cs-build:triage target is refused
 # Allowed, pinned as it is now: the same brief to the same triage target passes once a whole read shows no carrier.
 stepdup_send("a lane brief for dup-step-a to a cs-build:triage target is allowed with a whole list_sessions read that shows no carrier",
              "allow", role_path("step-triage-listed"), STEPDUP_BRIEF, target=ROLE_OTHER)
+
+
+# The lease arm of the create (decision lease, slice 3a): a live lease on the step, read from this checkout's origin, refuses
+# a start on that step with the tag read's verdict unchanged beside it. The lease is named by the step's lease name, the one
+# home in shared_names. A holder with a digit after `session_` gets a send id too; the create arm needs none. The refusal's
+# remedy is `lease show` on the step, never `lease lift`: only the owner lifts a lease.
+from shared_names import step_lease_name  # noqa: E402  the step lease name's one home (hooks/shared_names.py)
+
+STEPDUP_LEASE = step_lease_name("dup-step-a")
+STEPDUP_HOLDER = "session_1STEPDUPHOLD01"  # a cloud lane that took the step lease on its topic
+STEPDUP_HELD = lt_lease_clone("stepdup-held", holder=STEPDUP_HOLDER, lease=STEPDUP_LEASE, topic="dup-topic")
+STEPDUP_CALLER = lt_lease_clone("stepdup-caller", holder=LT_CLOUD_HOLDER, lease=STEPDUP_LEASE, topic="dup-topic")  # this run's caller
+STEPDUP_RELEASED = lt_lease_clone("stepdup-released", holder=STEPDUP_HOLDER, given=True, lease=STEPDUP_LEASE, topic="dup-topic")
+STEPDUP_FREE = lt_lease_clone("stepdup-free", lease=STEPDUP_LEASE)
+STEPDUP_UNREACHABLE = lt_lease_clone("stepdup-unreachable", holder=STEPDUP_HOLDER, missing=True, lease=STEPDUP_LEASE)
+STEPDUP_LEASE_REMEDY = ("lease show " + STEPDUP_LEASE,)
+# The lease read runs git, so the lease cases put git's folder on the guard's PATH beside the no-open-pull-request stand-in.
+STEPDUP_LEASE_PATH = STEPDUP_NO_OPEN_PR + os.pathsep + GIT_PATH
+# The gh stand-in alone, so `git remote get-url` cannot start here. The interpreter's folder is left out: on some hosts it holds git.
+STEPDUP_NOGIT_PATH = ARCHCLOSED
+
+# Refused: the step's lease is live on origin. The whole read holds no carrier, so only the lease refuses the start.
+stepdup_create("a create_session tagged cs-step:dup-step-a is refused while the step's lease is live on origin, though the whole read holds no carrier",
+               "deny", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, carries=STEPDUP_LEASE_REMEDY, lacks=("lease lift",),
+               cwd=STEPDUP_HELD, env_path=STEPDUP_LEASE_PATH)
+# Refused: the caller holds the step's lease itself. The arm takes no id compare, so the caller's own lease refuses too.
+stepdup_create("a create_session tagged cs-step:dup-step-a is refused when the caller itself holds the step's lease",
+               "deny", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, carries=STEPDUP_LEASE_REMEDY, lacks=("lease lift",),
+               cwd=STEPDUP_CALLER, env_path=STEPDUP_LEASE_PATH)
+# Refused: the lease read cannot finish, so the guard cannot tell whether the step is held. The refusal is unknown, not free.
+stepdup_create("a create_session tagged cs-step:dup-step-a is refused when the step's lease cannot be read from origin",
+               "deny", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, carries=("dup-step-a",), lacks=("lease lift",),
+               cwd=STEPDUP_UNREACHABLE, env_path=STEPDUP_LEASE_PATH)
+# Allowed, the green control: a given-back lease holds nothing, so the tag read decides, and it finds no carrier.
+stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when the step's lease was given back and the whole read holds no carrier",
+               "allow", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, cwd=STEPDUP_RELEASED, env_path=STEPDUP_LEASE_PATH)
+# Allowed, the green control: no lease ref on the step, so the tag read decides as it does on main.
+stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when no lease is taken on the step and the whole read holds no carrier",
+               "allow", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, cwd=STEPDUP_FREE, env_path=STEPDUP_LEASE_PATH)
+# Refused: git names no origin for the checkout, so the step's lease cannot be read from it. The refusal is unknown, not free,
+# though the lease is not taken and the whole read holds no carrier.
+stepdup_create("a create_session tagged cs-step:dup-step-a is refused when git names no origin for its checkout",
+               "deny", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, carries=("could not be read from this checkout's origin",),
+               lacks=("lease lift",), cwd=STEPDUP_FREE, env_path=STEPDUP_NOGIT_PATH)
+# Allowed, the green control beside that refusal: a checkout with no origin remote at all is no lease's repo, so the tag read
+# decides. git answers "no such remote" here, which is no unknown.
+stepdup_create("a create_session tagged cs-step:dup-step-a is allowed in a checkout with no origin remote, the whole read holds no carrier",
+               "allow", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, cwd=PUSHNOREMOTE, env_path=STEPDUP_LEASE_PATH)

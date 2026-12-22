@@ -1,0 +1,1 @@
+- no-row-remedy-two-its: Finding F9, a nit in the review log of PR 4755 (the lease page-writer read change). The no-row remedy (NO_ROW_REMEDY in the report guard) reads "write it and give it back". The first "it" means the item. The second "it" means the lease. Seen: 2026-12-13 x1

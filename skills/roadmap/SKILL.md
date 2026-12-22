@@ -3,7 +3,7 @@ name: roadmap
 description: Use when a session builds a repo's roadmap block, or the user says "build the roadmap" or "update the status tab". Bakes the steps on the repo's record branch and the record homes in the checkout into the roadmap block of the repo's one page, and prints the upkeep list for triage.
 ---
 
-A repo has one page. Its Status tab shows the repo's plan from its homes. This
+A repo has one page. Its Status tab shows three lists from the repo's homes: work in progress, recently landed and open items. This
 skill publishes no page. The script makes one marked roadmap block, and the page writer splices
 it into the live page (see "Publish the roadmap block"). The old roadmap URL retires: it gets no more
 publishes. The page's URL is the link of the `waiting-page` role entry in `artifacts` of the layout extras file. The old `waiting-page` key is the fallback. The `roadmap` key there
@@ -33,6 +33,7 @@ the whole old read-only page. Nothing publishes it.
   nothing. Offline, a GitHub-origin checkout with no local record exits 1 and writes no block (fail closed); with a
   local record it reads that copy and warns on stderr. The block is as old as that read.
 - `--block` needs `--out`, on either path.
+- `--status-json FILE` writes the `ROADMAP_DATA` data as canonical JSON to FILE alone, with no `--out`: it feeds the record branch's `waiting/status.json`.
 
 The record homes (decisions, debts, debt notes, notes, plans, specs) come from the checkout, at the paths
 `lint/layout.py` gives. A home that is not there reads "unknown", never "none". The notes folder is optional in the
@@ -58,9 +59,9 @@ grant (decision `agent-model-cap`).
 
 ## Records and health
 
-The Records view shows Health, then each listed record kind (decisions, debts, plans): its count, as
+The old read-only page's Records view shows Health, then each listed record kind (decisions, debts, plans): its count, as
 `ls | wc -l` counts it, and its newest five entries by add commit, linked to GitHub. In a shallow
-clone the newest list reads "unknown", because the history stops before the files were added.
+clone the newest list reads "unknown", because the history stops before the files were added. The Status tab draws none of this.
 
 Health shows the repo map, the compliance scores and the session board. The map's path comes from
 the extras: `{"map": "<path>", "github": "<owner>/<repo>"}`, under `"roadmap"` in the
@@ -69,7 +70,7 @@ home yet, and the session board's store lives on one machine, so both read "unkn
 
 ## Live work
 
-The Status tab's Live work line shows each open project thread's state (asking in its chat, working,
+The Status tab's Live work line, inside Work in progress, shows each open project thread's state (asking in its chat, working,
 ready for review, failed, stopped) and the open pull requests, folded to one line of counts. Its body
 lists the threads, the pull requests and the branches. The roadmap build script cannot reach project threads or
 GitHub, so the publisher reads them just before the build and passes one file:
@@ -95,18 +96,21 @@ GitHub, so the publisher reads them just before the build and passes one file:
   the pull, `reviewLog` when the pull has a posted review log. The stale-draft row skips a draft with either
   true, matched by pull number. A present key must be a JSON bool (`null` counts as non-bool); a pull row with a non-bool value is skipped, so the
   stale-draft, pair, unlaned and lanes-to-archive rows read unknown. `branches`: lane branches with no open pull request.
-- `landedPulls` (optional, beside the keys above): `[{"number", "branch", "head"?, "merged"?, "replacedBy"?}]`, the repo's pull
+- `landedPulls` (optional, beside the keys above): `[{"number", "branch", "head"?, "merged"?, "replacedBy"?, "title"?, "mergedAt"?, "url"?}]`, the repo's pull
   requests closed in the last 14 days whose base is the default branch, each with its head ref (`branch`), head sha
-  (`head`), GitHub's `merged` flag and, for a pull closed as replaced, `replacedBy` (the replacing pull's number). Triage's live-file brief must fill it; see "A merge marks a step".
+  (`head`), GitHub's `merged` flag and, for a pull closed as replaced, `replacedBy` (the replacing pull's number). A merged row also carries
+  `title` and `mergedAt` (GitHub's `merged_at`, an ISO time with a zone), which the Recently landed list draws; a missing one reads "not read". Triage's live-file brief must fill it; see "A merge marks a step".
 - `sessions`: `list_sessions`, every page, each row copied as it comes with only these fields.
   `status_bucket` is the bucket list_sessions returns (`SESSION_STATUS_BUCKET_WORKING`, `_BLOCKED`, `_REVIEW_READY`, `_COMPLETED`, `_FAILED`);
   it is optional, and a row without it reads as not completed. The upkeep list reads the rows for steps
-  in progress and for lanes to archive. A live file with no `sessions` list still renders
-  Live work.
+  in progress and for lanes to archive. The build also reads the live `step-<slug>` leases on origin (`read_step_leases`): each
+  marks its step live in `liveSteps` and `sessionSteps`, never in `liveRows`. A failed lease read adds nothing and `leaseWhy`
+  says why. Cost: the processes `lease.tips` starts and one `git remote get-url`, unmeasured, once per build run whose live file reads and
+  holds a `sessions` list; any other live file starts none. A live file with no `sessions` list still renders Live work.
 - `items`: `ArtifactData list items` of the repo's page, every page, each row copied with only
   `n`, `status`, `home`, `lane` and `owner`. `lane` is where the item's answer went: the lane's slug, a tier name
   such as `batch-runner`, or `null` for none. Copy it when the item has one; leave the key out when the
-  page row has none. `owner` is the session that reads the answer, also optional. The build keeps each
+  page row has none. `owner` is a session id that only an older item carries, also optional: a new item's receiver is its `home`, a roadmap step. The build keeps each
   exactly when its key is present. The upkeep list reads the items for page rulings and for lanes to archive,
   and the red line reads `lane` for stalled items. A live file with no `items` list still renders Live work.
 - `ledger`: each open pull request's next act. Triage's publish step runs one more command, `merge --reviewed --json`
@@ -386,6 +390,7 @@ After each build the roadmap build script prints the upkeep list for the triage 
 - `lanes to nudge` (ruling R56): each working lane whose step another open step's `blockedBy` names, or whose step has `express` true, and whose `updated_at` is at or before the live file's `lastReadAt` (the previous read's `readAt`): no report or message since then. Each entry is `<session id> (<step ids>; blocks <step> or express; <PR>)`. The coordinator sends each flagged lane one line and nothing is broadcast. A bound row with no bucket name that is waited on, or, with a waited-on working lane, a missing `lastReadAt` or `updated_at` reads one `unknown (<why>)` entry. `updated_at` is a proxy for a sent message and is unmeasured. The live file does not carry `lastReadAt` or the rows' `updated_at` yet. It will once step `make-live-copies-updated-at` lands. Until then a row that needs them reads `unknown`.
 - `status drift`: a step whose hand status differs from the status the build derives. The build prints one line per step, `status drift: <id> (hand <x>, derived <y>)`, and lists the same entries as `<id> (hand <x>, derived <y>)` in this row. It never changes the exit code. Derived is `done` when a merged proof names the step. A merged proof is a `Step:` trailer on main, or a `landedPulls` row that is merged or whose head is on main. A `done` step is read too. Else derived is `doing` when an open pull's branch is the step id or `lane/<id>`. Else the hand status stands and nothing is flagged. A merged proof beats an open pull. Hand `active` agrees with derived `doing`. Any other difference is flagged: `blocked`, `folded`, `todo`, `ready` or `done` against derived `doing`, or any hand status but `done` against derived `done`. No session tag is a source, so a live `cs-step` session derives nothing. The row reads `unknown (<why>)`, as the sibling rows do, when the read is unknown: no `--live` file, a pulls list that is missing, stale or has skipped rows, skipped `landedPulls` rows, or main that cannot be read. A live file with no `landedPulls` list reads unknown only when the build finds no drift. An unknown pulls read derives no `doing`, but a merged proof from main still derives `done`, and its line still prints. Main unreadable prints no line. The row reads `0` only for a known-good read with no drift. Checks: `skills/roadmap/test_derived_status.py` (`DerivedStatus`), through `status_drift` in `build.py`;
 - `done without check`: a `done` step updated on or after the cutoff (`DONE_CHECK_SINCE`, in the build script) that names no Done check. It is also listed when its note, why and ask hold no `Done check green on main:` (any case) with a `#N`, `PR N`, URL or commit hash right after it. Triage's close writes that line, such as `Done check green on main: #1312.` The instruction is in the Triage bullet of the operating model (skill `project-ops`). A `done` step updated before the cutoff is not judged, because the Done check line had not shipped then.
+- `test spot check`: shown only in a checkout that holds `lint/spot_check_labelled.json`. It reads `roadmap/data/meta/test-spot-check.json` (the last-run file) on the record branch. It reads `due`, with the whole pack command (`git fetch origin main && python3 lint/spot_check_pack.py --since <commit> --head origin/main --out ...`), when the last run is over 7 days old, when a pack of it was not trusted, when the file holds fewer packs than the run wrote (both of those start at the commit the run started from), or when there is no file (the command then starts at the seed commit). A file that parses and lacks a field reads `unknown`, and so does a cut-off one, which prints the command from the seed commit. A row that read a whole file ends with the pack tally (`35 packs, 34 checked, 1 not checked`). Triage runs the weekly spot check (decision `test-spot-check`). A malformed meta file never stops the build.
 
 ## Cost
 

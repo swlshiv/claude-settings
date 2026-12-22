@@ -1,0 +1,1 @@
+- cloud-sender-form-unmeasured: The cloud form of fromSession for ack matching is unmeasured. The peer sender read takes origin.fromSession from a cloud record, and the tests build that record in code. No recorded measure of a real cloud record appears in the docs. Decision: questions-go-to-owner. Seen: 2026-12-14 x1
