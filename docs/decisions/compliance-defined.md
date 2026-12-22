@@ -51,17 +51,6 @@ No check reads these five. The ruling holds for all five.
 
 Unmeasured: how many paragraphs and list items the check flags across the owner's child repos.
 
-## Scope of the compliance check, 2026-12-21
-
-Not built. Not checked. No probe, check or merge queue for these exists yet. None of these lines is a grant.
-
-- owner, 2026-12-21 19:46 CST (hedged, "probably"): the compliance check covers every thing claude-settings makes or does. All repos then follow the same shared processes that the owner wants in all his projects.
-- owner, 2026-12-21 19:46 CST (hedged, "ideally"): the session that runs the compliance check builds a merge queue, as claude-settings has one.
-- owner, 2026-12-21 19:46 CST (a question, not a rule): why would draft rules differ? Should child repos copy the structure that claude-settings has built?
-- owner, 2026-12-21 19:46 CST (hedged, "idk"): unsure whether a child that switches a hook off is a problem, or a matter of awareness of it.
-
-Source: the 19:46 feedback in the compliance-check session chat (ids fb-1946-*).
-
 ## Why
 
 Child text that departs from a shared rule, with no exemption named, gives a session two answers to one question. The session can follow the child's text and miss the claude-settings rule.
