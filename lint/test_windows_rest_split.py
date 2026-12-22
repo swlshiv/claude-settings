@@ -19,6 +19,7 @@ from test_windows_split import (CHECKS, RECORDS_ONLY_CONDITION, SPEC_JOBS, SUITE
 from all_jobs_passed_rules import needs_of  # noqa: E402  the one home of the needs reader
 from test_windows_split import CHECKS_JOB, SUITE_FLAG, WINDOWS_GUARD_JOBS, WINDOWS_MERGE_JOBS, eval_with  # noqa: E402  the one home of the merge and rest flags, the shard families and the flag evaluator
 from test_windows_split import FULL_OFF_READY_PR, GUARD_JOB, GUARD_SLICE, SHARD_CMD, SLICE, WINDOWS_SHARDED_CMDS, key, shard_base  # noqa: E402  the one home of the step keys, the slice commands, the shard bases and the sharded family steps
+from test_windows_split import PUSH_OFF_SHARDS, QUEUE_SHARDS, short_run_off  # noqa: E402  the one home of the daily-only and queue shard lists
 from workflow_steps import job_block  # noqa: E402  the one home of the job parser
 
 REST_PREFIX = "checks-windows-rest"
@@ -27,6 +28,8 @@ CI_DONE = "ci-done"
 # The Windows full shards that must stay in checks.yml: every shard past the first of the guard and merge families (SHARD_COUNTS).
 # The held-shard case fails if one is dropped, which would leave its untagged cases unrun.
 HELD_SHARDS = WINDOWS_GUARD_JOBS[1:] + WINDOWS_MERGE_JOBS[1:]
+# The held shards that start on the daily alone. A queue shard (QUEUE_SHARDS) is held too, and starts like its base job.
+DAILY_ONLY_SHARDS = PUSH_OFF_SHARDS
 SKIP_EVENTS = ("push", "pull_request", "schedule", "workflow_dispatch")
 # The compile queue's suites that must run on Windows, where the Job Object CPU path is. Each runs in exactly one checks-windows-rest job.
 # A later suite is one more line here. Exact run strings, so a python3 run in the ubuntu checks-hooks job does not count.
@@ -56,11 +59,11 @@ def open_events(name, st):
     (the prose judge and the main-run cases) and its whole-file steps (FULL_OFF_READY_PR), run on a push, a schedule and a dispatch, never on a ready pull request. A pull-request lint step of `checks` runs on a pull request alone: it reads base..HEAD
     through the base ref, which a push has none of. Every other step keeps all four events: a shard job past the first gates its start at
     the job level, which the held-shard case pins."""
-    if name in (GUARD_JOB, "checks-windows-merge"):
+    if name in (GUARD_JOB, "checks-windows-merge", *QUEUE_SHARDS):
         k = key(st)
         if k in (SLICE, GUARD_SLICE):
             return ("pull_request",)
-        if k in (SHARD_CMD[name], *WINDOWS_SHARDED_CMDS) or k in FULL_OFF_READY_PR.get(name, ()):
+        if k in (SHARD_CMD[shard_base(name) or name], *WINDOWS_SHARDED_CMDS) or k in FULL_OFF_READY_PR.get(name, ()):
             return ("push", "schedule", "workflow_dispatch")
     if name == CHECKS_JOB and st.get("name") in pull_request_lint_steps():
         return ("pull_request",)
@@ -114,13 +117,14 @@ class WindowsRestSplit(unittest.TestCase):
         for name in HELD_SHARDS:
             expr = self.jobs.get(name, {}).get("if")
             self.assertIsNotNone(expr, f"{name} has no job-level if, so it cannot be held to the daily shape")
-            body = job_if_without_records(expr)
+            body = job_if_without_records(short_run_off(expr))
             for event in ("schedule", "workflow_dispatch"):
                 self.assertTrue(eval_if(body, event, "true", draft=False), f"{name} does not run on a {event}: if {expr}")
-            self.assertFalse(eval_if(body, "pull_request", "true", draft=False), f"{name} starts on a ready pull request: if {expr}")
+            if name in DAILY_ONLY_SHARDS:
+                self.assertFalse(eval_if(body, "pull_request", "true", draft=False), f"{name} starts on a ready pull request: if {expr}")
 
     def test_a_draft_pull_request_runs_no_held_windows_full_shard(self):
-        for name in HELD_SHARDS:
+        for name in DAILY_ONLY_SHARDS:
             expr = self.jobs.get(name, {}).get("if")
             self.assertIsNotNone(expr, f"{name} has no job-level if, so it would run on a draft pull request")
             self.assertFalse(eval_if(job_if_without_records(expr), "pull_request", "true", draft=True),

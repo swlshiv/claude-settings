@@ -6,7 +6,7 @@ The consultant works the owner's claude-settings gripes with Sim Manager, the se
 
 - `ledger/claude-settings-open-work.md`: the open sheet. Open gripes sit in its gripe section. Its open items were ported to roadmap steps (commit fb809fe8db, decision `open-work-to-roadmap`).
 - `ledger/claude-settings-done-work.md`: the done sheet. Completed gripes go here. It is archived, not ported (decision `open-work-to-roadmap`): `archive/ledger-sim-manager` holds a copy (commit c2cfc5c3c0).
-- `ledger/claude-settings-gripes-owner-decisions.md`: the owner-decisions sheet. It held gripes that needed the owner, with the owner's words by time. The owner retired it (21:46 CST Dec 5, 2026; decision `open-work-to-roadmap`). `archive/ledger-sim-manager` holds a copy (commit c2cfc5c3c0).
+- `ledger/claude-settings-gripes-owner-decisions.md`: the owner-decisions sheet. It held gripes that needed the owner, with the owner's words by time. Retired (21:46 CST Dec 5, 2026; decision `open-work-to-roadmap`). `archive/ledger-sim-manager` holds a copy (commit c2cfc5c3c0).
 
 ## Gripe ruling
 
@@ -15,15 +15,13 @@ Owner, 2026-11-22:
 - **One gripe at a time** (23:16 CST). The consultant asks Sim Manager for the single top-ranked open gripe only.
 - **Build what it can settle** (23:16 CST). Agents build a gripe only when the decision is clear, by the 23:34 CST test below, which governs. Lanes do not build gripes. The change merges to main. Sim Manager moves the gripe to the done sheet; the consultant then asks for the next gripe.
 - **Three in work at most** (23:16 CST). At most three gripes are in work at once.
-- **Owner-needed gripes** (23:16 CST). A gripe that needs the owner goes to the owner-decisions sheet, with the gripe and the consultant's questions. A gripe paused after work began names its branch, PR or commit in that sheet.
-- **Gripe questions go only to that sheet** (23:24 CST, owner's option a on where questions go). Gripe questions never go to the page. Owner: "There is no claude-settings page to be managed at this time on this account nor am i asking for one." This narrows rule `questions-go-to-owner` for gripe questions only.
+- **Owner-needed gripes** (23:16 CST). owner, 2026-12-21 20:36 CST: gripes that need him go to the waiting page. Such a gripe goes there with the gripe and the consultant's questions. A gripe paused after work began names its branch, PR or commit on that page.
 - **Build on a clear decision** (23:34 CST). Owner: "one clear fix is not the bar, just is one option with the context of the gripe make it a clear DECISION (so a slightttly lower bar)". The consultant builds a gripe when, with the gripe's context, the decision is clear, even if several fixes are possible. It lists that build under the report's Done label, so the owner can undo it. A gripe goes to the owner when the decision is not clear, or when the consultant parks it under the 23:36 CST bullet.
-- **Park a gripe it should not fix** (23:36 CST). The consultant may park a gripe in the owner-decisions sheet when it judges the gripe one it should not fix on its own, even when the decision is clear. Owner: "i will allow u to decide if a gripe u get feels like one u shudnt fix (like its a bad gripe to fix on ur own even if it has a clear decision) then u can park it in for owner too".
+- **Park a gripe it should not fix** (23:36 CST). The consultant may park a gripe on the waiting page when it judges the gripe one it should not fix on its own, even when the decision is clear. Owner: "i will allow u to decide if a gripe u get feels like one u shudnt fix (like its a bad gripe to fix on ur own even if it has a clear decision) then u can park it in for owner too".
 
 ## Why
 
 - Gripes come with context. Owner: "the gripes come with context, you will be able to make informed decisions a good amount of the time to need no further ruling from me on."
-- The owner has no claude-settings page to manage at this time on this account, so gripe questions wait in one sheet.
 - The ruling gives no reason for the three-gripe cap or for the top-gripe-only pick.
 
 ## Rulings on gripes

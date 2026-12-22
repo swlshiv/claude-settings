@@ -289,7 +289,7 @@
                           The open-PR clash reads the open PRs through the host's open_pulls (GitHub REST `GET pulls`, the read a lane or runner has),
                           and a failed list read prints `unknown open-PR clash`, never a pass. A clash counts only with a PR that is not a draft; a clash
                           with a draft is a report line `#N shares files: a, b`, read from the changed files alone, with no merge-tree (PRE_READY_CLASH_SCOPE: "ready", or "all" for every open PR).
-                          A conflict on the generated index alone (the records page and the catalog), or on a concept page only between its generated block's markers, is skipped with one note line, since CI and the merge tool rebuild them; a conflict on any other path, or on a concept page's hand text, is still a clash.
+                          A conflict on the generated index alone (the records page and the catalog) is skipped with one note line, since CI and the merge tool rebuild them; a conflict on any other path, a concept page included, is still a clash.
                           A repo with no readyChecks prints `unknown pre-ready: no merge.readyChecks declared` and exits 1.
                           Cost: see fast_checks, run_ready_checks, pre_ready_rows, cross_measure.
   merge <pr> --take-out   take this session's own pull request out of its base's merge queue (GraphQL dequeuePullRequest), under the merge lock. Merges nothing.
@@ -318,7 +318,8 @@ Under a merge_queue rule on the base (Host.queue_rule, read under every merge.re
 `merge N --confirm` on a pull request the queue merged runs the after-merge steps alone (confirm_merged). It takes no merge lock; after_landed holds the clone's after-merge lock (after_merge_lock) around the local base and afterMerge, waiting for another run's turn at most AFTER_MERGE_LOCK_WAIT_SECONDS.
 An enqueue holds the merge lock for one span (confirm): the queue-entry read (Host.queue_entries), the `git merge-tree` of the head with each entry's head and the read of the guard test section numbers the head and each entry add (queue_clash) and the enqueue call; the fetch of the branch heads runs before the take. The record claim, its push, prove and every wait for a pushed head run unlocked: GitHub's queue orders the merges. A live lock is waited for at most ENQUEUE_LOCK_WAIT_SECONDS before the span (take_merge_lock, patient). confirm refuses on a conflict, naming the entry and files, on a section number that the head and an entry ahead both add, naming the number, both files, the entry and the next free number (SECTION_CLASH_CITE), and on a failed read: the queue, a head the clone lacks, a merge-tree with no answer or a section read (READ_CITE). A PUT merge (no queue rule) takes the merge lock and stops at once on a live one. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
 """
-import argparse, calendar, collections, concurrent.futures, contextlib, datetime, email.utils, fnmatch, functools, importlib.util,io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse, uuid
+import collections  # noqa: F401  read only by merge/merge_ready_pass.py, as _m.collections
+import argparse, calendar, concurrent.futures,contextlib,datetime, email.utils, fnmatch, functools, importlib.util,io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse, uuid
 import ast, hashlib, inspect  # noqa: F401  read only by merge/merge_lane_lint.py, as _m.ast, _m.hashlib and _m.inspect: every name that file reads is read from here
 import heapq  # noqa: F401  read only by merge/merge_main_run.py, as _m.heapq
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
@@ -332,7 +333,7 @@ ALARM_EVENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "a
 RECORDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint", "hook_catalog.py")  # the records-page generator; the tool brings it, a repo adds nothing
 sys.path.insert(0, os.path.dirname(RECORDS))
 try:
-    from hook_catalog import RECORDS_PAGE, GENERATED_PAGES, CONCEPTS_DIR, PAGE as CATALOG_PAGE, is_generated_page, is_concept_page, concept_block_span, ConceptError, text_outside_block, gitignore_lists  # noqa: E402  the pages the generator writes; one home, so a conflict on the page is told from any other and page_only reads the generator's own list
+    from hook_catalog import RECORDS_PAGE, GENERATED_PAGES, CONCEPTS_DIR, PAGE as CATALOG_PAGE, is_generated_page, is_concept_page, text_outside_block, gitignore_lists  # noqa: E402  the pages the generator writes; one home, so a conflict on the page is told from any other and page_only reads the generator's own list
 except Exception as e:  # a missing or broken module: one line, no traceback when run; an ImportError when imported
     _why = "merge: cannot load the records generator, module hook_catalog (lint/hook_catalog.py): " + " ".join(f"{type(e).__name__}: {e}".split())
     if __name__ == "__main__":
@@ -2890,7 +2891,6 @@ _CLAIM_COMMAND = "node actions/stamp/" + os.path.basename(STAMP) + " --claim"  #
 VERIFIED_CLAIM = f"Verified: {_CLAIM_COMMAND}; {_GENERATOR} -> both exited 0"  # do_claim and rebuild_records ran before the commit, and each raises Stop on a nonzero exit
 VERIFIED_PAGE = f"Verified: {_GENERATOR} -> exited 0 and changed the records page"  # a page-only commit exists only when rebuild_records changed the tree
 _CATALOG_GENERATOR = "python3 " + GENERATOR_REL  # the plain run rebuild_pages starts for the catalog
-_CONCEPT_GENERATOR = _CATALOG_GENERATOR + " --concepts"  # the concept write rebuild_pages starts for the concept pages
 VERIFIED_PAGES = "Verified: {ran} -> each exited 0 and the tree changed"  # the ready pass's commit exists only when rebuild_pages changed the tree; {ran} lists the generator runs of that pass
 VERIFIED_BASE_PAGE = "Verified: git show {ref}:" + RECORDS_PAGE + " -> the page was taken from the base byte for byte"  # take_base_page's commit: the page is the base's, not the generator's; {ref} is the base ref
 
@@ -3090,33 +3090,15 @@ def do_claim(wt, cfgrel, base):
 def identity(wt):
     return [] if git(wt, "config", "user.email")[1] and git(wt, "config", "user.name")[1] else ["-c", "user.name=merge", "-c", "user.email=merge@localhost"]  # a runner has no identity
 
-def head_render_differs(wt, base_ref):
-    """True when the head's own generator (head_generator) is a different file from the one the silent-undo check reads a concept page with: `base_ref`'s lint/hook_catalog.py, or the tool's
-    copy when the base has none. The blobs are compared by id, so a checkout's line ends change nothing. A read that fails counts as different."""
-    if not head_generator(wt):
-        return False
-    c, mine = git(wt, "rev-parse", f"HEAD:{GENERATOR_REL}")
-    c2, theirs = git(wt, "rev-parse", f"{base_ref}:{GENERATOR_REL}")
-    if c2:
-        c2, theirs = git(wt, "hash-object", RECORDS)
-    return bool(c or c2) or mine != theirs
-
-def commit_claim(wt, trailer, verified=None, pages=None, ran=None, base_ref=None, dropped=None, env=None):
+def commit_claim(wt, trailer, verified=None, pages=None, ran=None, env=None):
     """One commit for the claim and the rebuilt records page. No trailer: the page alone. `verified`: the Verified line of a page-only commit whose page is not
     the generator's output (take_base_page), so the commit keeps PAGE_SUBJECT, which page_only reads, and carries no Drops-lines line: the rebuilt page that follows it has one.
     `pages`: the paths rebuild_pages changed, for the ready pass's one commit. It carries a Drops-lines line for the records page and for the catalog when it holds them,
-    and the pass's own Verified line, which names the generator commands `ran` (rebuild_pages' second result) and no other. A concept page needs none while the silent-undo check
-    reads it through concept_regenerated, which renders with the base's generator. It gets one only when it is in `dropped` (rebuild_pages' third result: the concept pages whose
-    lines the concept write itself dropped) and `base_ref` is given and the head's own generator differs from that one (head_render_differs), since a page rendered by another
-    copy may drop lines the base's render keeps. The trailer excuses the page's path for the whole PR range, so it cannot tell a line the write dropped from a line the lane
-    dropped earlier on the same page. None, or the records page alone: the line of old.
+    and the pass's own Verified line, which names the generator commands `ran` (rebuild_pages' second result) and no other. None, or the records page alone: the line of old.
     `env`: the environment of the commit, for a caller whose commit must repeat (merge_dates); None takes the clock."""
     git(wt, "add", "-A")
     # One last paragraph holds each trailer, so git reads Record-claim and Drops-lines beside the Verified line (lint/check_red_run.py).
     drops = [f"Drops-lines: {p} -- a generated page, rebuilt by the generator" for p in (pages or [RECORDS_PAGE]) if p in GENERATED_PAGES]  # the silent-undo check reads a rebuilt whole page as generated
-    concepts = [p for p in dropped or () if p in (pages or ()) and is_concept_page(p)]
-    if concepts and base_ref and head_render_differs(wt, base_ref):
-        drops += [f"Drops-lines: {p} -- a concept page, rebuilt by the head's own generator" for p in concepts]
     verified_pages = VERIFIED_PAGE if pages in (None, [RECORDS_PAGE]) else VERIFIED_PAGES.format(ran="; ".join(ran or [_GENERATOR]))
     msg = ["-m", "Claim record numbers", "-m", trailer + "\n" + VERIFIED_CLAIM] if trailer else ["-m", PAGE_SUBJECT, "-m", verified] if verified else ["-m", PAGE_SUBJECT,
            "-m", "\n".join(drops + [verified_pages])]
@@ -3163,43 +3145,21 @@ def pages_dropped_by_base(wt, base):
 
 def head_generator(wt):
     """-> the path of the head's own lint/hook_catalog.py in the worktree `wt`, or None when the head has none, so the tool's copy writes. The ready check
-    "Hook catalog check" runs the head's copy, so the catalog and concept pages must be written by it. The head's script runs here as it already runs in the ready checks."""
+    "Hook catalog check" runs the head's copy, so the catalog must be written by it. The head's script runs here as it already runs in the ready checks."""
     own = os.path.join(wt, *GENERATOR_REL.split("/"))
     return own if os.path.isfile(own) else None
 
-def fetch_store(wt):
-    """Fetch origin's record branch, the ruled store a concept write reads. A checkout whose copy is behind would write older ruling lines back over a page that
-    records a newer store commit. A failed fetch raises Stop when this checkout holds a copy of the ref, which may be behind; with no copy the write itself stops on the absent store.
-    A record branch key that cannot be read raises Stop: no branch to fetch is named."""
-    ref, why = ruled_store.store_ref(wt)
-    if why:
-        raise Stop(f"the record branch of this checkout cannot be read ({why}), so the ruled store a concept page is written from was not fetched, and nothing was pushed {RECORDS_CITE}")
-    try:
-        fetch_branch(wt, ref.partition("/")[2], f"so a concept page would be written from an older copy of the store, and nothing was pushed {RECORDS_CITE}")
-    except Stop:
-        if ruled_store.store_commit(wt):
-            raise
-
-def page_lines(wt, rel):
-    """-> how often each line occurs in the file `rel` of the worktree `wt`: a Counter, empty when the file is absent. A Counter difference names the lines one read of a page lost against another."""
-    try:
-        with open(os.path.join(wt, *rel.split("/")), encoding="utf-8", errors="replace", newline="") as f:
-            return collections.Counter(f.read().splitlines())
-    except OSError:
-        return collections.Counter()
-
 def rebuild_pages(wt, base=None):
-    """The ready pass's rebuild: the catalog generator (the plain run) when the head tracks docs/catalog.md, then the concept write when it tracks a concept page, then the records
-    generator, on the worktree, and nothing else (decision records-index-at-merge, owner 01:38 CST Dec 4, 2026). The catalog and concept pages are written by the head's own
+    """The ready pass's rebuild: the catalog generator (the plain run) when the head tracks docs/catalog.md, then the records
+    generator, on the worktree, and nothing else (decision records-index-at-merge, owner 01:38 CST Dec 4, 2026). The catalog is written by the head's own
     lint/hook_catalog.py when it has one, else by the tool's copy (head_generator), so the head's own "Hook catalog check" reads what the pass wrote. The records step is last and is always the tool's copy,
-    so the records page is the tool's render even when the plain catalog run wrote it first. A kind the head does not track is skipped with no generator start: the pass never creates a repo's first catalog or concept page.
-    The concept write first fetches origin's record branch (fetch_store). -> (the paths the runs changed; the commands that ran as the Verified line lists them: `_GENERATOR` first and always, though its step runs last, then the catalog and concept
-    commands only for a kind that ran; the concept pages whose lines the concept write itself dropped, each page as it stood just before that write against the page after it), ([], ran, []) when no run changed a file.
-    The tree hash before and after is the proof, as in rebuild_records. The concept write passes `--concepts` with no `--out`, which renders each concept page
-    and writes none of them (lint/hook_catalog.py _run_concepts), so it changes no page. Called from draft_step alone: not heal_page, not the ready confirm.
-    `base`: a page the base dropped (pages_dropped_by_base) is not rebuilt: nothing is written or committed for it, and one line each says so. The generators write every page they find, a dropped one included
-    (the plain run writes the records page too, the concept write every concept page), so each dropped page is put back as the head has it before the records step and the tree compare. A tree that cannot be read, or a page that cannot be put back, raises Stop.
-    Cost: the records run, the catalog run (about 15 s on the PC, Dec 3, 2026) and the concept run (about 14 s), the last two only for a kind the head tracks, and one `git fetch` of origin's record branch before the concept run; with `base`, the reads of pages_dropped_by_base, and one `git checkout` per dropped page."""
+    so the records page is the tool's render even when the plain catalog run wrote it first. A kind the head does not track is skipped with no generator start: the pass never creates a repo's first catalog. It writes no concept page.
+    -> (the paths the runs changed; the commands that ran as the Verified line lists them: `_GENERATOR` first and always, though its step runs last, then the catalog
+    command only when it ran), ([], ran) when no run changed a file.
+    The tree hash before and after is the proof, as in rebuild_records. Called from draft_step and ready_checks_while_waiting: not heal_page, not the ready confirm.
+    `base`: a page the base dropped (pages_dropped_by_base) is not rebuilt: nothing is written or committed for it, and one line each says so. The plain run writes the records page too,
+    a dropped one included, so each dropped page is put back as the head has it before the records step and the tree compare. A tree that cannot be read, or a page that cannot be put back, raises Stop.
+    Cost: the records run and the catalog run (about 15 s on the PC, Dec 3, 2026), the last only when the head tracks it; with `base`, the reads of pages_dropped_by_base, and one `git checkout` per dropped page."""
     def tree():
         git(wt, "add", "-A")
         return git(wt, "write-tree")[1]
@@ -3210,21 +3170,13 @@ def rebuild_pages(wt, base=None):
     ran = [] if RECORDS_PAGE in base_dropped else [_GENERATOR]
     tracked = [f for f in tracked_pages(wt) if f not in base_dropped]
     own = head_generator(wt)
-    lines_dropped = []
 
     def write(mode, what):
         run_records(wt, mode, what, **({"generator": own} if own else {}))  # the tool's copy is run_records's default: a head with no copy of its own passes nothing extra
     if CATALOG_PAGE in tracked:
         write((), "the catalog")
         ran.append(_CATALOG_GENERATOR)
-    concept_pages = [f for f in tracked if is_concept_page(f)]
-    if concept_pages:
-        fetch_store(wt)
-        held = {f: page_lines(wt, f) for f in concept_pages}  # each page as the write finds it
-        write(("--concepts",), "the concept pages")
-        ran.append(_CONCEPT_GENERATOR)
-        lines_dropped = [f for f in concept_pages if held[f] - page_lines(wt, f)]
-    for rel in base_dropped:  # a generator writes each page it finds, a dropped one too: it stays as the head has it
+    for rel in base_dropped:  # the plain run writes the records page, a dropped one too: it stays as the head has it
         c, out = git(wt, "checkout", "HEAD", "--", rel)
         if c:
             raise Stop(f"cannot put back {rel}, which origin/{base} dropped, so nothing was pushed {RECORDS_CITE}: {' '.join(out.split())[:200]}")
@@ -3232,16 +3184,16 @@ def rebuild_pages(wt, base=None):
         rebuild_records(wt)  # the records step is rebuild_records's own, so its call is still the one the draft step made
     after = tree()
     if after == before:
-        return [], ran, []
+        return [], ran
     c, out = git(wt, "diff-tree", "--name-only", "-r", before, after)
     if c:
         raise Stop(f"cannot tell which pages the rebuild changed, so nothing was pushed {RECORDS_CITE}: {out}")
-    return out.split(), ran, lines_dropped
+    return out.split(), ran
 
 def run_records(wt, mode=("--records-only",), what="the records page", generator=None):
     """Run the generator on the worktree in `mode`, nothing else: the records-only mode by default, the plain run `()` (the catalog, and the records page
-    with it), or `("--concepts",)`. A generator that cannot start or exits nonzero raises Stop, naming `what` it could not rebuild. `generator`: the script to run, the head's own copy
-    for the ready pass's catalog and concept writes (head_generator); None is the tool's copy, RECORDS, which every proof (pages_generated) uses. The one home of the run:
+    with it). A generator that cannot start or exits nonzero raises Stop, naming `what` it could not rebuild. `generator`: the script to run, the head's own copy
+    for the ready pass's catalog write (head_generator); None is the tool's copy, RECORDS, which every proof (pages_generated) uses. The one home of the run:
     rebuild_records and rebuild_pages (the tool's own rebuilds) and pages_generated (the proof of a page) all call it."""
     c, out = sh([sys.executable, generator or RECORDS, "--root", wt, *mode])
     if c:
@@ -4471,40 +4423,6 @@ def merge_tree(root, ours, theirs):
         return "conflict", fields[0], [f for f in fields[1:] if f]
     return "unknown", None, [f"git merge-tree exited {c}: {' '.join(out.split())[:200]}"]
 
-CONFLICT_OPEN, CONFLICT_BASE, CONFLICT_MID, CONFLICT_CLOSE = "<<<<<<<", "|||||||", "=======", ">>>>>>>"  # the lines git writes round a conflicted hunk; the base line shows only in a diff3 style
-
-def block_only_conflict(text):
-    """True when `text`, a concept page as `git merge-tree` wrote it, holds one marker pair of the generated block and at least one whole conflict hunk, and every
-    hunk and every `<<<<<<<` or `>>>>>>>` line lies between the two block markers: the conflict is the block's alone, which the generator rewrites. A hunk is a
-    `<<<<<<<` line, then `=======`, then `>>>>>>>`, in that order (a diff3 `|||||||` base line inside the hunk is accepted); a `=======` line outside a hunk is plain text. False for no text (a failed read), a page that
-    concept_block_span rejects (not exactly one marker pair), no whole hunk (a file-level conflict keeps the text and writes no hunk), a `>>>>>>>` with no `<<<<<<<`
-    before it, an unclosed hunk, a nested `<<<<<<<`, or a `<<<<<<<` or `>>>>>>>` line outside the block. Pure; no git start."""
-    if text is None:
-        return False
-    try:
-        begin, end = concept_block_span(text)
-    except ConceptError:
-        return False
-    stage, hunks, pos = 0, 0, 0  # stage: 0 outside a hunk, 1 after `<<<<<<<`, 2 after its `=======`
-    for line in text.splitlines(keepends=True):
-        word = line[:7]
-        if word in (CONFLICT_OPEN, CONFLICT_CLOSE) and not begin < pos < end:
-            return False
-        if word == CONFLICT_OPEN:
-            if stage:
-                return False
-            stage = 1
-        elif word == CONFLICT_BASE and stage == 1:
-            pass
-        elif line.rstrip("\r\n") == CONFLICT_MID and stage == 1:
-            stage = 2
-        elif word == CONFLICT_CLOSE:
-            if stage != 2:
-                return False
-            stage, hunks = 0, hunks + 1
-        pos += len(line)
-    return stage == 0 and hunks > 0
-
 def conflicting_files(root, ours, theirs):
     """-> (state, files) of `git merge-tree --write-tree` on two commits: "clean" (exit 0), "conflict" with the conflicted paths (exit 1),
     or "unknown" with one line of why (merge_tree)."""
@@ -4549,10 +4467,10 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
     this head's (paths_meet) is skipped before any merge-tree: with hundreds open, only an overlap can clash. A diff git cannot read does not skip.
     `draft_idle` (scope "ready" only; the pre-ready run sets it, the read-only fast-checks run does not): a counted clash with a non-draft PR whose head is red and idle on GitHub's clock (idle_prs.draft_one) returns that PR to draft with one comment, then reads as a report line, not a fail. Any other read of it (keep, unknown, a cloud route that cannot draft, an unread GitHub clock) leaves the clash counted.
     Cost of that read per counted clash with a non-draft PR: head_state's 2 check page reads and 1 `actions/runs` read, plus the base's required names once a run (idle_prs.py); one draft call and one comment when it drafts.
-    In scope "all" or "ready" a pair whose conflicted paths are all rebuilt is no clash, and one line names the skipped pages. A path is rebuilt when it is in GENERATED_PAGES (the records page and the catalog, which CI and the merge tool rebuild whole), or a concept page whose conflict lies only inside its generated block (block_only_conflict, read from the merged tree `git merge-tree` wrote). A concept page with a `<<<<<<<` or `>>>>>>>` line outside the block, with no marker pair or more than one, with no whole conflict hunk (a file-level conflict, such as one side deleting the page, writes none), with an unclosed or unpaired hunk, or that cannot be read is not skipped: its hand text is real. A pair with any other conflicted path, or none named, is still a clash; a mixed one names only the paths that are not rebuilt. The lane scope skips nothing.
+    In scope "all" or "ready" a pair whose conflicted paths are all rebuilt is no clash, and one line names the skipped pages. A path is rebuilt when it is in GENERATED_PAGES (the records page and the catalog, which CI and the merge tool rebuild whole). A concept page is not one: its conflict is a clash. A pair with any other conflicted path, or none named, is still a clash; a mixed one names only the paths that are not rebuilt. The lane scope skips nothing.
     A PR whose `draft` field is not true or false is an unknown in scope "ready", never a pass. So is a draft whose changed files cannot be read (its head, or this one, not in the clone).
     Cost of scope "all" or "ready": one list read (a REST page per 100 PRs), one fetch of every branch head, then per other open PR on the base one `git diff`
-    start (PROBE_WORKERS at once), and for an overlap with a counted PR one merge-tree of the two heads (PROBE_WORKERS at once) and, for a clash only, merge_reason's, and one `git show` per conflicted concept page. No file or process is kept."""
+    start (PROBE_WORKERS at once), and for an overlap with a counted PR one merge-tree of the two heads (PROBE_WORKERS at once) and, for a clash only, merge_reason's. No file or process is kept."""
     lane = set(LANE_SESSION.findall(body or ""))
     rows = {d["number"]: d for d in host.open_pulls() if d["number"] != n}
     for m in with_prs:
@@ -4608,30 +4526,23 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
 
     def read_pair(m):
         """-> ((state, files), why) for PR `m`. why: merge_reason of #m's head, which the lint reads for a clean pair too; scope "all" reads it only for a clash,
-        since whether #m's own head conflicts with the base decides if the clash counts. The third value is the merged tree's id (None on unknown), which the wide scopes read a conflicted concept page from."""
+        since whether #m's own head conflicts with the base decides if the clash counts."""
         sha = rows[m]["head"]["sha"]
-        state, tree, files = merge_tree(root, head, sha)
-        return (state, files), (merge_reason(root, m, base, sha, fetched) if not wide or state == "conflict" else None), tree
+        state, _tree, files = merge_tree(root, head, sha)
+        return (state, files), (merge_reason(root, m, base, sha, fetched) if not wide or state == "conflict" else None)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=PROBE_WORKERS) as pool:  # each merge-tree is its own git process, and writes only objects
         read = dict(zip(todo, pool.map(read_pair, todo)))
     skipped_pages = set()
     for m in todo:
-        (state, files), why, tree = read[m]
+        (state, files), why = read[m]
         if state == "unknown":
             unknown.append(f"  #{m}: {files[0]}")
             continue
         if state == "clean":
             continue
-        if wide:  # CI and the merge tool rebuild the records page, the catalog and each concept page's block, so a conflict on them alone is no clash; a path of any other kind keeps the clash
-            def rebuilt(f):
-                if f in GENERATED_PAGES:
-                    return True
-                if not is_concept_page(f):
-                    return False
-                c, text = git(root, "show", f"{tree}:{f}")  # the page as merge-tree wrote it, conflict markers in; a failed read is a clash
-                return not c and block_only_conflict(text)
-            kept = [f for f in files if not rebuilt(f)]
+        if wide:  # CI and the merge tool rebuild the records page and the catalog, so a conflict on them alone is no clash; a path of any other kind keeps the clash
+            kept = [f for f in files if f not in GENERATED_PAGES]
             if files and not kept:  # a conflict that names no path is not skipped: it still reads as a clash with "(no file name read)"
                 skipped_pages.update(files)
                 continue

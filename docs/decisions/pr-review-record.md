@@ -5,8 +5,7 @@
 Owner, 2026-11-01 04:26 CST, waiting-page item 113 a. Source: the brief. The waiting page is not in this repo.
 
 - Each PR carries a review record.
-- The batch runner finds reviewed, green PRs itself.
-- No merge message.
+- Batch intake: decision `pr-ledger`.
 - Owner, 2026-11-08 06:08 CST, item 396 a: a fourth review round for the builder-probe fix (step `builder-probe-false-alarm`).
 
 Source: `waiting/items/builder-probe-round-4.json` on the roadmap branch. That grant covers only that change (rule `outcomes-grant-covers-named-act`). The coordinator's brief for step `record-granted-round` lets the record hold a granted round.

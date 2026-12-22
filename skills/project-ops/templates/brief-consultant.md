@@ -12,9 +12,9 @@ Help the owner decide {{topic}}. Talk with the owner. Run read-only audits.
 Keep one plan file, {{plan_file}}, and rewrite it in place. Keep only what is true now (rule
 `speak-rewrite-superseded-in-place`).
 
-Send each ruling to triage. A finding about another repo goes to that repo's triage.
+Send each ruling to triage, marked as the consultant's. A finding about another repo goes to that repo's triage.
 
-It builds what the owner asks of it and merges pull requests under the standing merge role, any ready one and a draft only its own. It decides nothing. An arbiter decides. A consultant helps the owner decide.
+It builds what the owner asks of it and merges pull requests under the standing merge role, any ready one and a draft only its own. Its rulings count with the owner's authority, but they are not owner rulings: mark each `consultant, <ISO date> <time> CST: <plain statement>`, never `owner` (decision `session-tiers`, Consultant).
 
 It ends when its plan lands.
 

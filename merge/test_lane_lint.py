@@ -3058,7 +3058,7 @@ class CrossMeasure(LaneFixture):
                 skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
                 self.assertEqual(skipped, [], "scope %s skipped the concept page %s, whose hand text is no generated index: %s" % (scope, CONCEPT_PAGE, printed))
 
-    def test_a_clash_only_inside_a_concept_block_passes_in_the_wide_scopes(self):  # the drop: the generator rebuilds the block, so a conflict that lies only between its markers is no clash
+    def test_a_clash_only_inside_a_concept_block_still_refuses_in_the_wide_scopes(self):  # no tool rewrites a concept block, so a conflict between its markers is a clash
         head, sib = self.concept_clash(concept_text(BLOCK_MAIN), concept_text(BLOCK_LANE7), concept_text(BLOCK_LANE8))
         inside, outside = self.conflicts_by_block(self.merged_concept_page(head, sib))
         self.assertGreater(inside, 0, "precondition: no conflict marker lies inside the block, so the case probes nothing")
@@ -3066,11 +3066,11 @@ class CrossMeasure(LaneFixture):
         for scope in ("all", "ready"):
             with self.subTest(scope=scope):
                 fails, reports, stop, printed = self.wide_measure(scope)
-                self.assertEqual(fails, "", "a clash only inside a concept block refused in scope %s: %s" % (scope, fails))
-                self.assertEqual(reports, [], "a clash only inside a concept block was reported in scope %s: %s" % (scope, reports))
+                self.assertTrue(names_pr(fails, 8), "a clash only inside a concept block did not refuse in scope %s: %s" % (scope, fails))
+                self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, CONCEPT_PAGE, fails))
                 self.assertEqual(stop, "", "a clash only inside a concept block stopped in scope %s: %s" % (scope, stop))
                 skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
-                self.assertTrue(skipped, "scope %s printed no skipped-pages line naming %s: %s" % (scope, CONCEPT_PAGE, printed))
+                self.assertEqual(skipped, [], "scope %s skipped the concept page %s, which nothing rebuilds: %s" % (scope, CONCEPT_PAGE, printed))
 
     def test_a_concept_page_clash_in_its_hand_text_and_its_block_still_refuses_in_the_wide_scopes(self):  # the keep: a conflict outside the block is the lane's own hand text, so the page is no skip
         head, sib = self.concept_clash(concept_text(BLOCK_MAIN), concept_text(BLOCK_LANE7, above=HAND_LANE7), concept_text(BLOCK_LANE8, above=HAND_LANE8))
@@ -3141,12 +3141,6 @@ class CrossMeasure(LaneFixture):
                 self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, CONCEPT_PAGE, fails))
                 self.assertEqual(stop, "", "a concept page whose merged tree cannot be read stopped in scope %s: %s" % (scope, stop))
 
-    def test_a_block_holding_only_a_closing_marker_line_is_no_block_only_conflict(self):  # the false pass: a `>>>>>>>` line with no `<<<<<<<` is no conflict hunk, so the page is no skip
-        hunk = concept_text("<<<<<<< lane seven\n- ruling: lane seven\n=======\n- ruling: lane eight\n>>>>>>> lane eight\n")  # a real conflict hunk inside the block
-        self.assertTrue(merge.block_only_conflict(hunk), "a block-only conflict hunk does not read as a block-only conflict, so the control probes nothing")
-        closing = concept_text(">>>>>>> lane seven\n" + BLOCK_MAIN)  # one closing marker line inside the block and no opening marker anywhere
-        self.assertFalse(merge.block_only_conflict(closing), "a block holding only a closing marker line reads as a block-only conflict, so its page is skipped with no hunk to rebuild")
-
     def test_a_file_level_conflict_with_a_marker_line_in_its_block_still_refuses_in_the_wide_scopes(self):  # the keep: git keeps a file-level conflict's text with no hunk, so a marker-like line in the block is no block-only conflict
         head, sib = self.concept_clash(concept_text(BLOCK_MAIN), None, concept_text(LITERAL_BLOCK))  # the lane head deletes the page; PR 8 types a marker-like line into its block
         merged = self.merged_concept_page(head, sib)
@@ -3161,7 +3155,7 @@ class CrossMeasure(LaneFixture):
                 skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
                 self.assertEqual(skipped, [], "scope %s skipped the concept page %s, which holds no conflict hunk: %s" % (scope, CONCEPT_PAGE, printed))
 
-    def test_a_mixed_clash_of_a_block_only_concept_page_and_a_real_file_names_only_the_real_file(self):  # the keep: the block-only page is rebuilt, and the real file beside it is still the clash, the one named
+    def test_a_mixed_clash_of_a_block_only_concept_page_and_a_real_file_names_both(self):  # nothing rebuilds the page, so it is a clash beside the real file
         real = "shared-note.txt"
         head, sib = self.concept_clash(concept_text(BLOCK_MAIN), concept_text(BLOCK_LANE7), concept_text(BLOCK_LANE8),
                                        real=(real, "Shared note.\n", "Lane seven's note.\n", "Lane eight's note.\n"))
@@ -3174,7 +3168,7 @@ class CrossMeasure(LaneFixture):
                 fails, reports, stop, printed = self.wide_measure(scope)
                 self.assertTrue(names_pr(fails, 8), "a mixed clash did not refuse in scope %s: %s" % (scope, fails))
                 self.assertIn(real, fails, "the refusal in scope %s does not name the real file %s: %s" % (scope, real, fails))
-                self.assertNotIn(CONCEPT_PAGE, fails, "the refusal in scope %s names the block-only concept page %s, which is rebuilt: %s" % (scope, CONCEPT_PAGE, fails))
+                self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s beside the real file: %s" % (scope, CONCEPT_PAGE, fails))
                 self.assertEqual(stop, "", "a mixed clash stopped in scope %s: %s" % (scope, stop))
 
     def test_a_marker_like_line_in_a_fenced_block_of_hand_text_still_refuses_in_the_wide_scopes(self):  # the pin: a marker-like line in a code fence of the hand text reads as outside the block, so the page refuses today
