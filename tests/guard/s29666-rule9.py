@@ -1,7 +1,7 @@
 # section 29666
 FAMILY = "rule9"  # the family the cases below had before this section
 
-# ---- Lane effort pin. A lane session runs Sonnet at medium effort. A create_session that tags a lane
+# ---- Lane effort pin. A lane runs Sonnet at medium effort. A create_session that tags a lane
 # names that effort in its `effort` field, and its prompt opens with the owner's grant: the first
 # non-blank line is `Grant: <owner words>, <time>`, and the brief follows it. A prompt that is only
 # the effort command is refused. Calls without the lane tag are not judged by this rule.

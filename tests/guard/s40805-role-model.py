@@ -1331,7 +1331,7 @@ role_opus_refuse("role-model: builder on fable is denied under agent-model-cap a
 role_model_refuse("role-model: reviewer on an unranked model with no round line is denied, with no empty round blanks in its remedy",
                   "reviewer", "mystery-model-7", "Check the diff for typos.", lacks=ROLE_LACKS + ROLE_NAMING + ("()", "N = "))
 # A later-round fix verifier's brief lifts a reviewer on Sonnet when its first line is the round marker and then `(fix check)`.
-# The round row reads that line, so the lift comes from the row, not from FIX_CHECK_MARKER.
+# The round row reads that line, so the lift comes from the row, not from the fix verifier marker.
 role_model_allow("role-model: round row: reviewer on sonnet with Round 2 of 3 (fix check) on line one is allowed, as a round 2 brief",
                  "reviewer", "sonnet", "Round 2 of 3 (fix check). Re-run the cases.")
 # The first-round sentence and the fix verifier round form stay out of an Explore's and a test-author's refusal.

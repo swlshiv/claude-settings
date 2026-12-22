@@ -485,7 +485,7 @@ class PlanPremises(unittest.TestCase):
 
 class LaneEffort(unittest.TestCase):
     # The check reads the record it is given as a path. A record at docs/decisions/agent-model-cap.md fails
-    # unless the lane session row's effort cell starts with the lane effort, medium.
+    # unless the lane row's effort cell starts with the lane effort, medium.
     def record(self, effort):
         return verdict(RECORD_RELPATH, text=LANE_RECORD % effort)
 
