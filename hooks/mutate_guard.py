@@ -5363,7 +5363,7 @@ def _profile_of(item: str, root: str, cache: dict):
     return cache[item]
 
 
-SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the scope lists that name every file; the suites that read it see each added file
+SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the scope lists that name every file; the suites that read it see each added file but an added docs/*.md
 # The suites that read every path, whatever the diff picks: a queue run adds them to the list. ci-scope.sh reads this literal by ast
 # (its wrapper unions it into the padded list), so it stays one plain tuple of strings. lint/test_ci_scope.py WholeTreeCensus keeps it
 # equal to the suites that list the repository's own files, so a suite that reads a folder no import reaches is named here.
@@ -5725,7 +5725,8 @@ def lint_suites_main(argv) -> int:
     """`--lint-suites BASE`: print the suites that test any file of `git diff BASE...HEAD`, a line each, sorted. It is the
     one selector `bin/ci-job --lint` asks for the CI steps with a suite it runs. Unlike `--tests-for`, a listed file also gets
     the suites its scan finds, and a suite also gets a `.py` file that a module it loads imports (`chain`). A file the diff
-    adds (status A) also picks each suite that reads the scope script (`scope_readers`). Exit 2 with one
+    adds (status A) also picks each suite that reads the scope script (`scope_readers`), except an added `.md` under `docs/`,
+    which is new and so is none of the five records the script names. Exit 2 with one
     `ERROR` line when the diff or the file list cannot be read. Cost: one `git diff`, then, when the diff holds a file, one
     `git ls-files` and one parse of each tracked `test_*.py` and of each module they reach, once for the whole diff."""
     import argparse
@@ -5749,8 +5750,10 @@ def lint_suites_main(argv) -> int:
             return 2
     cache = {}  # one profile of each tracked file for both selectors
     names = suites_for_paths(changed, tracked, union=True, chain=True, cache=cache)
-    if added:
+    if any(not (path.startswith("docs/") and path.endswith(".md")) for path in added):
         # An added file changes the scope lists the script holds, so each suite that reads the script is picked (scope_readers).
+        # An added `.md` under docs/ is new, so it is none of the five records that ci-scope.sh's case arm names as unmapped, and that
+        # script's own `*.py|docs/*.md` arm reads it as mapped: it picks no scope reader.
         names |= scope_readers(tracked, os.curdir, cache)
     # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite.
     on_disk = set(tracked)
@@ -6117,19 +6120,38 @@ def verdict_digest(sources):
     return digest.hexdigest()
 
 
+USAGE = """usage: python hooks/mutate_guard.py
+           the whole mutation campaign, which takes no argument (CI runs it)
+       python hooks/mutate_guard.py --report | --replay | --changed | --known-defects | --tests-for | --lint-suites ...
+The docstring at the top of this file describes the modes; --lint-suites BASE lists the suites a change since BASE reaches."""
+
+
+def mode_of(args):
+    """The entry point of the mode that `args` names, else None."""
+    for flag, run in (("--report", report_main), ("--replay", replay_main), ("--changed", changed_main),
+                      ("--known-defects", known_defects_main), ("--tests-for", tests_for_main),
+                      ("--lint-suites", lint_suites_main)):
+        if flag in args:
+            return run
+    return None
+
+
+def cli(args) -> int:
+    """The command line. An argument that names no mode prints the usage and starts nothing: the campaign is long and
+    takes none, so a word such as --help must not start it."""
+    if args and mode_of(args) is None:
+        if "-h" in args or "--help" in args:
+            print(USAGE)
+            return 0
+        print("ERROR unknown argument: %s\n%s" % (" ".join(args), USAGE))
+        return 2
+    return main()
+
+
 def main() -> int:
-    if "--report" in sys.argv[1:]:
-        return report_main(sys.argv[1:])
-    if "--replay" in sys.argv[1:]:
-        return replay_main(sys.argv[1:])
-    if "--changed" in sys.argv[1:]:
-        return changed_main(sys.argv[1:])
-    if "--known-defects" in sys.argv[1:]:
-        return known_defects_main(sys.argv[1:])
-    if "--tests-for" in sys.argv[1:]:
-        return tests_for_main(sys.argv[1:])
-    if "--lint-suites" in sys.argv[1:]:
-        return lint_suites_main(sys.argv[1:])
+    mode = mode_of(sys.argv[1:])
+    if mode:
+        return mode(sys.argv[1:])
     sources = {}
     for name, (path, _suite, _variable, _stem) in TARGETS.items():
         with open(path, encoding="utf-8") as handle:
@@ -6253,4 +6275,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli(sys.argv[1:]))

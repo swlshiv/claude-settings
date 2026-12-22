@@ -291,7 +291,7 @@
                           The open-PR clash reads the open PRs through the host's open_pulls (GitHub REST `GET pulls`, the read a lane or runner has),
                           and a failed list read prints `unknown open-PR clash`, never a pass. A clash counts only with a PR that is not a draft; a clash
                           with a draft is a report line `#N shares files: a, b`, read from the changed files alone, with no merge-tree (PRE_READY_CLASH_SCOPE: "ready", or "all" for every open PR).
-                          A conflict on the generated index alone (the records page and the catalog), is skipped with one note line, since CI and the merge tool rebuild them; a conflict on any other path, a concept page included, is still a clash.
+                          A conflict on the generated index alone (the records page and the catalog) is skipped with one note line, since CI and the merge tool rebuild them; a conflict on any other path, a concept page included, is still a clash.
                           A repo with no readyChecks prints `unknown pre-ready: no merge.readyChecks declared` and exits 1.
                           Cost: see fast_checks, run_ready_checks, pre_ready_rows, cross_measure.
   merge <pr> --take-out   take this session's own pull request out of its base's merge queue (GraphQL dequeuePullRequest), under the merge lock. Merges nothing.

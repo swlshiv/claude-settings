@@ -10,7 +10,7 @@ Scope: the start-lane mod (`mods/start-lane`, tool `start_lane`) is offered to e
 - Initiation: Always `user_asked`. It is not an input, and no input can change it.
 - Result: A started session returns the app's text, as it came, as `{ result: <string> }`. An error returns `{ deny: <text> }`, which the model reads as an error result. Whether the audit and the session board count it as a failed call is unmeasured, as is whether PostToolUse fires for a mod's tool at all. An error is a result the app marks `isError`, a result text that begins "Not started:", or a thrown error (text "start_lane: the call threw: <message>. A session may have started; check the session list before you call again.").
 - One call: The tool never retries on a refusal, and never retries after an error, because an error can follow a start. It never throws.
-- Cost, as this lane reads the scope above; the ruling covers the scope only. Any session that loads the mod can start a session on a turn the owner's message did not open, because the app's turn-origin gate does not stop a start made by installed code. That cause was measured twice (a probe, 18:09 CST Dec 6, 2026; a probe, 13:43 CST Dec 20, 2026). Every such start is labelled `user_asked`.
+- Cost, as this lane reads the scope above; the ruling covers the scope only. Any session that loads the mod can start a session on a turn the owner's message did not open, because the app's turn-origin refusal does not reach a start made by installed code. That cause was measured twice (a probe, 18:09 CST Dec 6, 2026; a probe, 13:43 CST Dec 20, 2026). Every such start is labelled `user_asked`.
 
 ## Owner pick
 
@@ -18,7 +18,7 @@ Scope: the start-lane mod (`mods/start-lane`, tool `start_lane`) is offered to e
 
 ## Cause
 
-The app refuses a start on a turn the owner's own message did not open (the turn-origin gate, measured). Remote Control only changes the wording of the refusal: "The user is working over Remote Control, and this turn didn't begin with a message from them". It is not the cause.
+The app refuses a start on a turn the owner's own message did not open (the turn-origin refusal, measured). Remote Control only changes the wording of the refusal: "The user is working over Remote Control, and this turn didn't begin with a message from them". It is not the cause.
 
 ## Evidence
 
@@ -33,7 +33,7 @@ The 18:09 CST Dec 6 probe's control came from another session at another time. T
 
 ## What this relies on
 
-The route uses a gap in the app: the app lets a start made by installed code through the gate that stops the model's own start. A later app version may close it. Then `start_lane` returns the refusal text and the Coordinator starts nothing until the owner types a turn. Nothing in this repo detects that change.
+The route uses a gap in the app: the app lets a start made by installed code past the refusal that stops the model's own start. A later app version may close it. Then `start_lane` returns the refusal text and the Coordinator starts nothing until the owner types a turn. Nothing in this repo detects that change.
 
 Covered by name: the post-call start audit (`start-checks-after-call`), the started session's model check (`hooks/start_check.py`), and the session-board usage brake at 90% and started-session count (`session-board-mod-limits`) read a `start_lane` call as they read a `start_session` call. `hooks/start_session_audit.py` and `hooks/start_check.py` import `START_LANE_TOOL` (`hooks/shared_names.py`). Three places copy the name as text: `mods/session-board/hooks/lib.mjs` (`SESSION_START_TOOLS`), the PostToolUse matcher in `settings.json`, and the `tool.run` matcher in `mods/start-lane/hooks/register.mjs`. `START_LANE_TOOL` itself copies the name `mods/start-lane` registers. `agents/general-purpose.md`, `agents/claude.md`, `agents/designer.md` and `agents/design-reviewer.md` withhold `mcp__start-lane__*` as they withhold `mcp__ccd_session__*`.
 

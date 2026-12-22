@@ -1,0 +1,1 @@
+- strip-redirect-table-rows: the scanner table `STRIP_REDIRECT_CASES` (tests/guard/s29942-merge.py) has no row for `<<<`, a spaced `>& log`, or `2>&1)`, and `<<<` has no case at any level. Decision: `test-practices`. Found in review of PR 4798. Seen: 2026-12-13 x1

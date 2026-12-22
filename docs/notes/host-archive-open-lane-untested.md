@@ -1,0 +1,1 @@
+- host-archive-open-lane-untested: the desktop `self` archive on the host's local id (`host_local_id` in hooks/lease.py, read by `archive_hit` in hooks/guard_merge.py) has no deny case for a lane with an open pull request. The only host-id self case in tests/guard/s14736-lane-closes-after-records.py is a merged lane (`desk-self-merged`). Seen: 2026-12-21 x1

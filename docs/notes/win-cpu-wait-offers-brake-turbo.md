@@ -1,0 +1,1 @@
+- win-cpu-wait-offers-brake-turbo: the Windows CPU wait text (hooks/guard_load_brake.py `_cpu_text`) still offers `brake turbo` as a way past the wait, but no Windows turbo factor row exists, so a Windows wait judges the normal limit under turbo and the offer changes nothing. Seen: 2026-12-21 x1
