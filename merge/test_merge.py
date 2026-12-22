@@ -23422,8 +23422,9 @@ class LintCleanMainMergeCarry(ReviewEnv, RecordsEnv):
         for a, b, top in ((claim, fx.main, merged), (first, fx.main2, again)):
             self.assertEqual(self.git_merged(a, b), (0, fx.trees[top]), "fixture: the merge is not git's clean merge")
         for passed, merge_top, top, what in ((claim, merged, page, "claim, merge, page"), (first, again, again, "merge, claim, merge")):
-            self.assertTrue(self.carry(fx, merge_top, passed=[passed]), f"control: a PASS on the claim of {what} does not carry to the merge above it")
-            self.assertFalse(self.carry(fx, top), f"{what} carried the PASS of the reviewed head: a claim before a merge does not carry")
+            with self.subTest(what=what):
+                self.assertTrue(self.carry(fx, merge_top, passed=[passed]), f"control: a PASS on the claim of {what} does not carry to the merge above it")
+                self.assertFalse(self.carry(fx, top), f"{what} carried the PASS of the reviewed head: a claim before a merge does not carry")
 
     def test_p_a_default_branch_failure_is_not_carried_and_never_falls_back_to_the_pull_request_base(self):
         fx = self.real_commits()
