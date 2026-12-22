@@ -1,0 +1,1 @@
+- record-ref-proxy-case: `test_4_stale_pages_keeps_no_record_ref_constant` in `skills/waiting-page/test_stale_pages.py` asserts only that no name `RECORD_REF` exists, so a renamed module constant passes it. See decision `copied-lists-fail`. Seen: 2026-12-21 x1

@@ -1729,6 +1729,10 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/waiting-page/test_splice.py ')) }}
         run: python3 skills/waiting-page/test_splice.py
 
+      - name: Waiting page view fixture suite
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/waiting-page/test_view.py ')) }}
+        run: python3 skills/waiting-page/test_view.py
+
       - name: Waiting page grant check suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/waiting-page/test_page_grant.py ')) }}
         run: python3 skills/waiting-page/test_page_grant.py
@@ -2313,6 +2317,10 @@ jobs:
       - name: Protected-path suite
         if: ${{ needs.scope.outputs.checks_guard == 'true' }}
         run: python3 hooks/test_guard_protected.py
+
+      - name: Waiting-raw-commit cost suite
+        if: ${{ needs.scope.outputs.checks_guard == 'true' }}
+        run: python3 hooks/test_guard_waiting_raw.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
