@@ -2,7 +2,7 @@
 
 **What.** `parse_review` in `merge/merge_review_log.py` ends a review record at its first `---` line and reads nothing below it. The review-log guard judges only the lines above it. So the verdict rests on the Round lines alone. A record whose Round lines read PASS, with an open `[Important]` finding below `---`, reads done.
 
-**Where.** `merge/merge_review_log.py`, `parse_review`. `merge/merge.py`, `review_state`. `hooks/guard_review_log.py`. `docs/decisions/pr-review-record.md`, the findings bullet, which states that the verdict rests on the verdict line.
+**Where.** `merge/merge_review_log.py`, `parse_review`. `merge/merge_review_read.py`, `review_state`. `hooks/guard_review_log.py`. `docs/decisions/pr-review-record.md`, the findings bullet, which states that the verdict rests on the verdict line.
 
 **Decision.** `pr-review-record` (the review record form, which says the verdict rests on the verdict line above `---`).
 
