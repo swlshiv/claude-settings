@@ -202,7 +202,7 @@ Commands, one per line:
 - A message whose text starts with the word `to` is read as a filter, so it cannot start with that word.
 - A message cannot start with `/`, also after a time, a filter or `wind down`. Sessions reject a prompt of your own words that starts with it, so the draft is refused. A `/` later in the text is fine.
 - `/intercom wind down <text>` and `/intercom at 7am wind down <text>` also add the safe-stop text to the same prompt. `wind down` is only a leading shortcut. The rest of the text is free.
-- `/intercom confirm` saves the draft as the message. Only the person can confirm, and only in an attended session. The reply says "Intercom saved.".
+- `/intercom confirm` saves the draft as the message. Only the person can confirm, and only in an attended session. The reply says "Intercom saved.". The pane's Send, then "Yes, send to N", does the same (see "The /intercom pane").
 - `/intercom cancel` deletes the draft.
 - `/intercom` lists each message and each session's state.
 
@@ -214,7 +214,8 @@ States, one per session:
 - `refused`: the host dropped the prompt.
 - `may be queued`: the ack still reads "sending". The prompt may have been submitted, but its result was not saved.
 - `not due yet`: the due time has not come.
-- `not reached`: the due time came and the session wrote no final ack.
+- `not taken yet`: the due time came and the session wrote no ack, for one 30 s beat from the later of the saved time and the due time.
+- `not reached`: that beat passed and the session wrote no final ack.
 
 Samples. Each block is the reply the command prints. The times come from a fixed test clock, read in CST.
 
@@ -435,17 +436,19 @@ What it cannot promise:
 
 ## The /intercom pane
 
-A bare `/intercom` and each draft write open a pane (`session-board-intercom`) beside the text reply. `confirm` and `cancel` open none, but redraw an open one. The design is Message first (`docs/design/intercom-pane-notes.md`).
+A bare `/intercom` and each draft write open a pane (`session-board-intercom`) beside the text reply. `confirm` and `cancel` open none, but redraw an open one. The design is Message first (`docs/design/intercom-pane-notes.md`), with the picks and Send of `docs/design/intercom-pane-controls-notes.md`.
 
-The pane only reads. A press carries no origin, so no Button writes, sends, confirms or cancels. `/intercom confirm` and `/intercom cancel` are typed. Buttons change the view only: the item picker (two or more items) and a repo header that hides or shows its sessions (two or more repos). "Read again" shows after a failed read.
+The pane picks who gets the draft and sends it. The words, the time and `wind down` stay typed. A press carries no origin, so no origin check runs for it. Each write press (a pick, Send, Yes, Drop draft, Put it back) writes nothing in a cloud or unattended session, or from a tree that is no longer current. Plugins, peers and schedules may not send.
 
 What it draws, for one item at a time:
 
-- **Draft:** the bare text in a box, the due time and filter rows, the sessions by repo, then the lines to type. A filter that now matches no session shows `/intercom to <filter> <text>` to change the filter, and `/intercom cancel`. That line keeps the draft's due time, while it is ahead, and its `wind down`.
-- **Message:** the sender and saved time, the text in a box, the due time, the sessions by repo with one mark per state, a key row with each state's word and count, and the closed sessions under "Closed (n)". A late message says how many sessions took it late. An unfiltered message has its "Sessions open at" line only before its due time.
+- **Draft:** the bare text in a box, the due time, the line that changes the words or the time (it keeps the draft's due time, while it is ahead, and its `wind down`), then the picks: State (Any, Working, Waiting), Active (Any time, or within a number of hours that - and + move to the times at which a session joins or leaves), the count with Send, and one row per repo. Each repo starts closed and has a Pick button. An open repo has "Skip" and "Keep" per session. A shared id gets no Skip, and a repo name with a comma or a space gets no Pick. A filter has no length limit. A pick that matches no session is stored, Send is absent, and "Clear picks" shows. A pick writes the stored draft the typed command writes.
+- **Send:** writes nothing. It shows the text, the due time and the list, with "Go back" and "Yes, send to N". With a filter, Yes sends to the list shown, and asks again if a listed session closed. With no filter, it asks again if a session opened or closed. A draft due now is due at the moment of Yes.
+- **Drop draft:** one press. "Put it back" restores the draft from the mod's memory, until the session ends.
+- **Message:** the sender and saved time, the text in a box, the due time, the sessions by repo (each closed) with one mark per state, a key row with each state's word and count, and the closed sessions under "Closed (n)". A late message says how many sessions took it late. An unfiltered message has its "Sessions open at" line only before its due time.
 - **Other states:** no messages yet, a failed read (not an empty list), and a cloud session.
 
-The pane reads the store once and keeps that in memory. A command, "Read again", and each 30 s beat while a message's state can still change drop it, so the next draw reads again. An ack that still reads `sending` a beat after its claim no longer counts as able to change. A message that another session saves does not redraw a pane in which every state is final.
+The pane reads the store once and keeps that in memory. A command, a press that writes, "Read again", and each 30 s beat while there is a draft or a message's state can still change drop it, so the next draw reads again. An ack that still reads `sending` a beat after its claim no longer counts as able to change. A message that another session saves does not redraw a pane with no draft in which every state is final.
 
 Measured: the pane's tree and its presses against the test host (`session-board.test.mjs`, the "intercom pane" cases).
 
@@ -453,6 +456,8 @@ Unmeasured, and for the owner to check live after the merge:
 
 1. The host places the pane in the desktop app, in a terminal and on mobile.
 2. The real host accepts the tree without skipping it (the test host does not check props).
-3. The five state marks draw one cell wide in the terminal.
+3. The six state marks and the check mark draw one cell wide in the terminal.
 4. The pane redraws after a press, a command and a beat.
+6. A session row's branch wraps under its fixed cells on a narrow pane.
+7. Inside a press, `$.process.hookEnv()` shows the session as attended. If it does not, every write press is refused.
 5. The installed Claude Code honours `asUser`. A host that ignores it keeps the "sent a message" frame. The 2.1.353 types have the field.

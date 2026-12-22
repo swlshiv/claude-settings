@@ -83,7 +83,6 @@ html.frame body { background: var(--ground); color: var(--tk-text); font: 14px/1
     <button data-s="open">Largest repo open</button>
     <button data-s="filtered">Filtered</button>
     <button data-s="nomatch">Nothing matches</button>
-    <button data-s="full">Filter full</button>
     <button data-s="confirm">Confirm step</button>
     <button data-s="changed">List changed</button>
     <button data-s="sent">Sent</button>
@@ -91,7 +90,7 @@ html.frame body { background: var(--ground); color: var(--tk-text); font: 14px/1
     <button data-s="dropped">Draft dropped</button>
   </div>
   <div class="row" id="optRow"><span>After Yes</span>
-    <button data-f="new">Not checked yet</button>
+    <button data-f="new">Not taken yet</button>
     <button data-f="today">Not reached at once</button>
     <button class="hide" data-hide="today" data-name="Not reached at once">Hide Not reached at once</button>
   </div>
@@ -103,7 +102,7 @@ html.frame body { background: var(--ground); color: var(--tk-text); font: 14px/1
     <button id="labBtn">Labels on</button>
   </div>
   <p>Every control in a frame works. Each frame keeps its own draft. The stored filter under each frame is the word list the typed command would hold.</p>
-  <p id="links">Deep links: <code>#s=empty|draft|open|filtered|nomatch|full|confirm|changed|sent|unattended|dropped &amp;f=new|today &amp;w=all|wide|narrow|phone &amp;t=all|light|dark &amp;lab=off &amp;hide=today</code>. The element being chosen is <code>#pick-intercom</code>. Drawn from <code>intercomPaneTree</code> and <code>intercomTargets</code> (<code>hooks/register.mjs</code>), <code>parseFilter</code>, <code>intercomMatch</code> and <code>skipClash</code> (<code>hooks/lib.mjs</code>) at d484a47242d. The three widths are stand-ins. Notes: intercom-pane-controls-notes.md.</p>
+  <p id="links">Deep links: <code>#s=empty|draft|open|filtered|nomatch|confirm|changed|sent|unattended|dropped &amp;f=new|today &amp;w=all|wide|narrow|phone &amp;t=all|light|dark &amp;lab=off &amp;hide=today</code>. The element being chosen is <code>#pick-intercom</code>. Drawn from <code>intercomPaneTree</code> and <code>intercomTargets</code> (<code>hooks/register.mjs</code>), <code>parseFilter</code>, <code>intercomMatch</code> and <code>skipClash</code> (<code>hooks/lib.mjs</code>) at d484a47242d. The three widths are stand-ins. Notes: intercom-pane-controls-notes.md.</p>
 </header>
 <main class="stage" id="pick-intercom" data-harness></main>
 
@@ -128,7 +127,6 @@ const BASE = [
 ]
 let ALL = BASE // the sessions open now
 const REPOS = [...new Set(BASE.map(s => s.repo))].sort()
-const FILTER_MAX = 200 // lib.mjs
 const CHECK_ROW = 'Each open session checks every 30 s.'
 const LATER_FILTERED = 'Sessions that open later do not get it.'
 const clashes = s => ALL.some(o => o !== s && o.id === s.id)
@@ -150,7 +148,6 @@ const START = {
   draft: {}, open: { open: ['repo-b'] },
   filtered: { f: { repos: ['repo-b', 'repo-c'], states: ['waiting'], windows: [{ n: 1, unit: 'h' }], skips: [big[2].id] }, open: ['repo-b'] },
   nomatch: { f: { repos: ['repo-g'], states: ['working'], windows: [], skips: [] } },
-  full: { f: { repos: ['repo-b'], states: [], windows: [], skips: big.slice(0, 18).map(s => s.id) }, open: ['repo-b'], note: { at: 'skip:' + big[18].id, why: 'skipped' } },
   confirm: { f: { repos: ['repo-b', 'repo-c'], states: ['waiting'], windows: [], skips: [big[2].id] }, view: 'confirm' },
   changed: { f: { repos: ['repo-b', 'repo-c'], states: ['waiting'], windows: [], skips: [big[2].id] }, view: 'confirm', changed: true, gone: 'eeee' },
   sent: { f: { repos: ['repo-b', 'repo-c'], states: ['waiting'], windows: [], skips: [big[2].id] }, view: 'sent', dueNow: true },
@@ -190,21 +187,19 @@ function Button(p) {
   b.className = 'bt' + (p.variant === 'primary' ? ' primary' : '') + (p.plain ? ' plain' : '')
   b.dataset.key = p.key; if (p.id) b.id = p.id
   b.append(p.child || document.createTextNode(p.label))
-  b.onclick = () => { D.note = null; p.onPress(); draw(p.key) }
+  b.onclick = () => { p.onPress(); draw(p.key) }
   return b
 }
 const col = (p, ...k) => Box({ flexDirection: 'column', ...p }, ...k)
 const dim = s => Text(s, { dimColor: true })
 const bold = (s, o) => Text(s, { bold: true, ...o })
 
-// ---- Presses. Each writes the same stored draft the typed command writes. A filter over FILTER_MAX is not written.
-function change(at, why, edit) {
+// ---- Presses. Each writes the same stored draft the typed command writes.
+function change(edit) {
   const f = structuredClone(D.f); edit(f)
-  if (token(f).length > FILTER_MAX) { D.note = { at, why }; return }
   D.f = f
 }
 const flip = (list, v) => { const i = list.indexOf(v); if (i < 0) list.push(v); else list.splice(i, 1) }
-const answer = at => D.note && D.note.at === at ? Text(`Not ${D.note.why}. The filter is full at ${FILTER_MAX} characters. Keep a session, or clear the picks and narrow by state or activity first.`, { color: 'error' }) : null
 
 // The window sizes a press can land on: the next whole hour (or minute, for a typed minute window) at which a session joins.
 // Every number comes from the open sessions, so the pane offers none of its own.
@@ -219,8 +214,8 @@ const tick = (on, label) => (on ? '\u2713 ' : '') + label
 const field = (name, ...kids) => Box({ alignItems: 'center' }, Box({ width: '20%', flexShrink: 0 }, dim(name)), Box({ width: '80%', gap: 'xs', flexWrap: 'wrap', alignItems: 'center' }, ...kids))
 function whoBlock() {
   const f = D.f, w = f.windows
-  const state = (label, on, next) => Button({ key: 'state:' + label, label: tick(on, label), onPress: () => change('who', 'changed', x => { x.states = next }) })
-  const set = (key, label, next, on) => Button({ key, label: tick(on, label), onPress: () => change('who', 'changed', x => { x.windows = next }) })
+  const state = (label, on, next) => Button({ key: 'state:' + label, label: tick(on, label), onPress: () => change(x => { x.states = next }) })
+  const set = (key, label, next, on) => Button({ key, label: tick(on, label), onPress: () => change(x => { x.windows = next }) })
   let within
   if (!w.length) { const first = windowSteps('h')[0]; within = [set('within', `Within ${first}h`, [{ n: first, unit: 'h' }])] }
   else if (w.length > 1) within = [bold('\u2713 Within ' + w.map(x => x.n + x.unit).join(' or '))]
@@ -230,8 +225,7 @@ function whoBlock() {
   }
   return col({ gap: 'sm', id: 'who', lab: 'New: state and activity' },
     field('State', state('Any', !f.states.length, []), state('Working', f.states.includes('working'), ['working']), state('Waiting', f.states.includes('waiting'), ['waiting'])),
-    field('Active', set('any-time', 'Any time', [], !w.length), ...within),
-    answer('who'))
+    field('Active', set('any-time', 'Any time', [], !w.length), ...within))
 }
 
 function sendBlock() {
@@ -251,12 +245,11 @@ function sessionRow(s) {
   const skipped = D.f.skips.includes(s.id), at = 'skip:' + s.id
   return col({ gap: 'xs' },
     Box({ gap: 'sm', alignItems: 'center' },
-      Box({ width: 13, flexShrink: 0 }, clashes(s) ? bold(s.id) : Button({ key: at, label: (skipped ? 'Keep ' : 'Skip ') + s.id, onPress: () => change(at, 'skipped', f => flip(f.skips, s.id)) })),
+      Box({ width: 13, flexShrink: 0 }, clashes(s) ? bold(s.id) : Button({ key: at, label: (skipped ? 'Keep ' : 'Skip ') + s.id, onPress: () => change(f => flip(f.skips, s.id)) })),
       Box({ flexGrow: 1, columnGap: 'sm', flexWrap: 'wrap' },
         Box({ width: 8, flexShrink: 0 }, skipped ? bold('skipped') : dim(s.state)),
         Box({ width: 14, flexShrink: 0 }, dim(act(s.m))),
-        Box({ width: 16, flexGrow: 1 }, Text(s.branch, { dimColor: skipped, wrap: 'truncate-end' })))),
-    answer(at))
+        Box({ width: 16, flexGrow: 1 }, Text(s.branch, { dimColor: skipped, wrap: 'truncate-end' })))))
 }
 function repoList() {
   const f = D.f
@@ -271,8 +264,7 @@ function repoList() {
       return col({ gap: 'xs' },
         Box({ gap: 'sm', alignItems: 'center', justifyContent: 'space-between' },
           shown.length ? Button({ key: 'repo:' + repo, plain: true, child: bold((open ? '\u25BE ' : '\u25B8 ') + name), onPress: () => flipOpen(repo) }) : dim(name),
-          Button({ key: 'pick:' + repo, label: tick(picked, picked ? 'Picked' : 'Pick'), onPress: () => change('pick:' + repo, 'picked', x => flip(x.repos, repo)) })),
-        answer('pick:' + repo),
+          Button({ key: 'pick:' + repo, label: tick(picked, picked ? 'Picked' : 'Pick'), onPress: () => change(x => flip(x.repos, repo)) })),
         open && shown.length ? col({ gap: 'sm', paddingLeft: 'md' }, shown.map(sessionRow),
           shown.some(clashes) ? dim('Two sessions share one id, so neither can be skipped alone.') : null,
           all.length > shown.length ? dim(`${plural(all.length - shown.length, 'more does', 'more do')} not match.`) : null) : null)
@@ -314,7 +306,7 @@ function confirmCard() {
 // The saved message, in the built message card. `f=today` shows what intercomState returns today for a message due now.
 function sentCard() {
   const to = D.to, today = D.dueNow && hash().f === 'today'
-  const st = !D.dueNow ? { word: 'not due yet', glyph: '\u25CC', color: 'subtle' } : today ? { word: 'not reached', glyph: '\u25CB', color: 'warning' } : { word: 'not checked yet', glyph: '\u25CC', color: 'subtle' }
+  const st = !D.dueNow ? { word: 'not due yet', glyph: '\u25CC', color: 'subtle' } : today ? { word: 'not reached', glyph: '\u25CB', color: 'warning' } : { word: 'not taken yet', glyph: '\u25CC', color: 'subtle' }
   const mark = () => Text(st.glyph, { color: st.color })
   return col({ gap: 'md' },
     col({ id: 'saved', lab: 'New: answer to Yes' }, bold(`Intercom saved for ${plural(to.length, 'session', 'sessions')}.`), dim('Saved 06:58, from repo-a.')),
@@ -355,7 +347,7 @@ function drawFrame() {
   root.classList.toggle('lab', h.lab !== 'off')
   document.body.className = h.w === 'phone' ? 'phone' : ''
   ALL = BASE.filter(s => s.id !== st.gone)
-  D = { f: structuredClone(st.f || none()), view: st.view || 'draft', open: new Set(st.open), note: st.note || null, changed: !!st.changed, away: !!st.away, dueNow: !!st.dueNow }
+  D = { f: structuredClone(st.f || none()), view: st.view || 'draft', open: new Set(st.open), changed: !!st.changed, away: !!st.away, dueNow: !!st.dueNow }
   D.to = match(D.f)
   draw()
 }

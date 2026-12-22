@@ -34,7 +34,7 @@ Departs from: decision `session-messages`, section "One route", for `/intercom` 
 
 ## The rule
 
-Only the person's typed command can draft, confirm or cancel. The origin check is `isUserOrigin`, the same one `/brake` uses. Confirm also needs an attended session (`CLAUDE_CODE_SESSION_ATTENDED` is "1") and is refused in a cloud session. Any other origin writes nothing. No peer, plugin, schedule, continuation or coordinator can trigger a send.
+The person drafts and cancels with the typed command, and confirms with the typed command or the pane's two presses. Plugins, peers, schedules, continuations and coordinators may not send. A typed write checks the origin with `isUserOrigin`, the same one `/brake` uses. A press carries no origin, so no origin check runs for it. A typed confirm and each write press need an attended session (`CLAUDE_CODE_SESSION_ATTENDED` is "1") and are refused in a cloud session. A press from a tree that is no longer current writes nothing.
 
 - Draft: `/intercom [at <time>] [to <filter>] [wind down] <text>` writes the person's draft, the key `intercom-draft:<senderId>`. The time comes first, then the filter. It sends nothing. The preview lists the sessions open now, or the sessions a filter matches, then the exact text, the due time, and the line `/intercom confirm`.
 - Time forms: `at 7am`, `at 7:30pm` or `at 19:30` is the next such time on the computer's clock. `in 30m` or `in 2h` is that long from now. With no time, the message is due now. Only the leading words are read. A time word in the middle of the text is text.
@@ -62,7 +62,8 @@ The build for them (lane branch `intercom-groups`, mod 0.1.26):
 - Words of one kind join with OR (repo names, states, activity windows). Different kinds join with AND. Each skip drops its session.
 - `active unknown` never matches an activity window. Such a session counts as having no activity time.
 - A skip id that two open sessions share is refused. The refusal names both sessions and says to filter by repo.
-- A filter that matches no session is refused. Nothing is stored.
+- A typed filter that matches no session is refused. Nothing is stored. A pick that matches no session is stored, and Send is absent.
+- A filter has no length limit.
 - A message whose text starts with the word `to` is read as a filter. A message cannot start with the word `to`.
 - A filtered message is stored under `intercomf:` as version 2, and its acks under `ackf:`. The mod before filters (0.1.25, on origin/main) scans only `intercom:` and `ack:`, so it neither reads nor deletes them. Unfiltered messages stay version 1 under `intercom:` and `ack:`.
 - A session loaded after confirm gets nothing from a filtered message, even before its due time. Only the sessions the filter matched at confirm get it.
@@ -79,13 +80,14 @@ The build for them (lane branch `intercom-groups`, mod 0.1.26):
 - `refused`: the host dropped the prompt.
 - `may be queued`: the ack still reads `sending`. The prompt may have been submitted, but its result was not saved.
 - `not due yet`: the due time has not come.
-- `not reached`: the due time came and the session wrote no final ack. Usual causes: the app is closed, the computer sleeps, or the session's mod did not beat. The confirm refuses a cloud session. A session on another machine has no entry in this store.
+- `not taken yet`: the due time came and the session wrote no ack, for one beat from the later of the saved time and the due time.
+- `not reached`: that beat passed and the session wrote no final ack. Usual causes: the app is closed, the computer sleeps, or the session's mod did not beat. The confirm refuses a cloud session. A session on another machine has no entry in this store.
 
 "Delivered" is never shown. The mod cannot read whether the session acted on the prompt. "Sent to all" is never shown. Each state is per session.
 
 ## The pane
 
-The pane only reads: a press carries no origin, so no Button writes, sends, confirms or cancels. Its design is `docs/design/intercom-pane-notes.md`, Message first. Its prompt box holds the bare text. `mods/session-board/README.md`, "The /intercom pane", says what it draws.
+The pane picks who gets the draft and sends it (the ruling of 2026-12-22 15:16 CST). Send writes nothing and shows the list. "Yes, send to N" saves the message. With a filter it sends to the list shown, and asks again if a listed session closed. With no filter it asks again if a session opened or closed. A draft due now is due at the moment of Yes. Its designs are `docs/design/intercom-pane-notes.md`, Message first, and `docs/design/intercom-pane-controls-notes.md`. `mods/session-board/README.md`, "The /intercom pane", says what it draws.
 
 ## What it cannot promise
 
@@ -97,7 +99,7 @@ The pane only reads: a press carries no origin, so no Button writes, sends, conf
 
 ## Cost
 
-The cost, in short: the beat adds no process and no timer. The beat lists the store keys once when no intercom key exists. When a message exists, it reads each intercom key once, and a delivery writes at most two ack writes. The counts are pinned by the named test cases in decision `session-board-mod-limits`, section "The intercom command". The activity time `act` is saved in the session's own entry record, which the mod already writes at turn start and turn end. It adds no store call and no `store.keys`. The per-call cost is unmeasured.
+The cost, in short: the beat adds no process and no timer. The beat lists the store keys once when no intercom key exists. When a message exists, it reads each intercom key once, and a delivery writes at most two ack writes. The counts are pinned by the named test cases in decision `session-board-mod-limits`, section "The intercom command". The activity time `act` is saved in the session's own entry record, which the mod already writes at turn start and turn end. It adds no store call and no `store.keys`. An open pane that holds a draft reads the store and the hook env again on each beat, with no new timer. Each write press reads the hook env once. The per-call cost is unmeasured.
 
 ## Why
 
