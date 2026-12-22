@@ -5,6 +5,7 @@
 - owner, 2026-12-12 (time 13:53 CST from the asking lane's note, not checked in the repo): asked why `merge/merge.py` is one file, and whether that makes sense.
 - owner, 2026-12-12 (time 14:02 CST from the asking lane's note, not checked in the repo): asked why the quick check, `lane_lint`, sits in a larger file while the test files are split out, as the decision records are.
 - owner, 2026-12-16 (time 19:41 CST from the asking lane's note, not checked in the repo): said it is time to split `merge.py`.
+- owner, 2026-12-17 12:45 CST: asked why the lane keeps handing out cards to split the families out of `merge.py`, rather than doing the splits itself.
 - **Flat or folder: not ruled.** owner, 2026-12-16 (time 19:41 CST from the asking lane's note, not checked in the repo), asked this lane in chat what splitting into folders or files means; no answer yet. The owner may overrule the lane's flat reading in "What it means".
 
 ## What it means
@@ -30,6 +31,8 @@ Departs from: the rule in "What it means" that a family's tests move with it. Th
 
 Departs from: the rule in "What it means" that a family's code and tests move whole. The ninth family moves 34 names and three test classes. Most reader tests stay in `merge/test_merge.py`, which runs slow real git. Windows time for the moved classes is unmeasured. The PR list and the release readers stay in `merge/merge.py` for a later cut.
 
+Departs from: the rule in "What it means" that a family's tests move with it. The tenth family, `Host`, keeps its tests in `merge/test_merge.py`, as the seventh family's did. They share `FakeHost` and `Env` there, and a new file would add Windows time.
+
 ## Why flat
 
 - `merge/launch.py` runs `merge/merge.py` from a detached temporary worktree (`launch.py` line 4), and `bin/merge` starts `launch.py`. Line 34 of `launch.py` runs `import merge` with `sys.path[0]` set to that tree's `merge` folder (launch.py run). So a sibling module imports with no change.
@@ -52,7 +55,8 @@ Departs from: the rule in "What it means" that a family's code and tests move wh
 - Built: the sixth family, in PR 5184 (the queue family move): the enqueue, the clash read, the take-out and the queue hint, in `merge/merge_queue.py`, loaded as `_q`. `combine_hint` and the ready list stay in `merge.py`, because the lane lint family calls `combine_hint`.
 - Built: the seventh family, the ready pass (58 names), in PR 5204 (the ready pass family move), merged as commit e521e7f26e0: `merge/merge_ready_pass.py`, loaded as `_rp`. Its tests stay in their files, as the lost-work family's did.
 - Built in PR 5258, merged as commit 39dcc4b78fc: the eighth family, the review log parser (18 names: 10 functions, 8 constants), in `merge/merge_review_log.py`, loaded as `_rl`. Its tests moved to `merge/test_merge_review_log.py`.
-- Built in PR 5345, not yet on main: the ninth family, the review log readers (34 names), in `merge/merge_review_read.py`, loaded as `_rr`. `round_three_refusal` and `edits_outside_conflict` stay in `merge/merge.py`, because a moved list line reads as a copy. Three test classes move to `merge/test_merge_review_read.py`. The PR list and the release readers stay in `merge/merge.py` for a later cut.
+- Built in PR 5345, merged as commit fea8dc490fd: the ninth family, the review log readers (34 names), in `merge/merge_review_read.py`, loaded as `_rr`. `round_three_refusal` and `edits_outside_conflict` stay in `merge/merge.py`, because a moved list line reads as a copy. Three test classes move to `merge/test_merge_review_read.py`. The PR list and the release readers stay in `merge/merge.py` for a later cut.
+- Built in PR 5357: the tenth family, the class `Host` (1,335 lines, 86 methods; `merge.py` lines 1447 to 2781 at origin/main `3e575db75d4`), in `merge/merge_host.py`, loaded as `_ho`, above the `_ll` line. The module holds only `_m` and the class. No helper moves. Its loader test reads the file from a method's `__code__.co_filename`, because `load_family` does not register the module, and a class is not a module function. Its tests stay in their files.
 - The owner asked for the split. The flat layout is the lane's pick, not an owner ruling.
 - Next: the rest of `merge/merge.py` and `merge/test_merge.py`, one PR per family.
 

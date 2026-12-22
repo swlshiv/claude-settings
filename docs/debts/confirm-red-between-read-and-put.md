@@ -2,7 +2,7 @@
 
 **What.** `confirm` reads the head's checks, then sends `PUT pulls/<n>/merge` with the head sha as its guard. A required check that turns red between the read and the PUT still merges. The design names this as a known limit, in the same window as main. Whether the admin-bypass PUT refuses a pending or red check is unknown.
 
-**Where.** `merge/merge.py`, the head read in `confirm`, and the merge call `pulls/<n>/merge` (the `Host` merge method).
+**Where.** `merge/merge.py`, the head read in `confirm`, and the merge call `pulls/<n>/merge` (the `Host.merge` method in `merge/merge_host.py`).
 
 **Decision.** `standing-merge-grant` (the required checks must pass on the head that merges).
 

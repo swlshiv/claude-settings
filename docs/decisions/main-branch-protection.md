@@ -43,7 +43,7 @@ Reason: agent rules alone did not stop red merges.
 
 ## Built, not yet live
 
-Built in `ruleset_names` and `protection_names` (`merge/merge.py`), and in `main` and `ruled_body` (`skills/project-ops/scripts/protect.py`). This record merges with that code. Live is still classic protection, and merge queue ruleset 29362865 on swlshiv/claude-settings (lane brief; not re-read by this edit). No repo has the shared-form ruleset yet.
+Built in `ruleset_names` and `protection_names` (`merge/merge_host.py`), and in `main` and `ruled_body` (`skills/project-ops/scripts/protect.py`). This record merges with that code. Live is still classic protection, and merge queue ruleset 29362865 on swlshiv/claude-settings (lane brief; not re-read by this edit). No repo has the shared-form ruleset yet.
 
 - Merge tool, owner ruling c (2026-11-11 19:49 CST, "c is prob best"). The merge tool reads `main`'s ruleset first (`ruleset_names`, one read of `rules/branches/<base>`). Classic protection is read second (`protection_names`), and only when the ruleset names no check. The owner chose c over the ruling that a repo changes to fit a shared tool, never the tool to fit a repo. The step lands before any sweep removes old protection.
   - A ruleset with no check rule, or no ruleset (an empty list), hands the names to classic protection.
@@ -52,7 +52,7 @@ Built in `ruleset_names` and `protection_names` (`merge/merge.py`), and in `main
   - Not set: no pull-request rule, no approval count, no strict policy of its own. Those are planned, not ruled.
   - The Admin role's actor id is 5 (`ADMIN_ROLE_ID`). UNKNOWN: not confirmed against a live ruleset. No shared-form ruleset exists on any repo yet. Verify when the sweep applies the first one.
 - `merge.requiredChecks` is `"first-proof"` on `main` (see The ruling). `"protection"` is the lane's pick, not an owner ruling. Under `"protection"` the merge tool names the ruleset's checks when it names any, and classic protection's only when it names none. So `"protection"` names one set, never both.
-- Under `"protection"`, `merge/merge.py` refuses a base that names no required check ("no required checks are named for"). That refusal stops every merge until the code change lands (builder work, not made by this edit: `hooks/required_check.py` (`REQUIRED_CHECK`), beside `protect.py` and `merge/merge.py`). Under `"none"` it does not stop.
+- Under `"protection"`, `merge/merge_host.py` refuses a base that names no required check ("no required checks are named for"). That refusal stops every merge until the code change lands (builder work, not made by this edit: `hooks/required_check.py` (`REQUIRED_CHECK`), beside `protect.py` and `merge/merge.py`). Under `"none"` it does not stop.
 
 ## Ruled, not yet built
 
