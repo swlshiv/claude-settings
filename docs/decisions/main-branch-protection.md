@@ -46,7 +46,7 @@ Reason: agent rules alone did not stop red merges.
 
 Facts, not rulings. Owner ruling: see The ruling.
 
-- The org plan reads enterprise (`gh api orgs/swlshiv`, per the lane brief; not re-read by this edit), so a private repo can have a queue. q_max is archived, so no queue can be set on it.
+- The org plan reads enterprise (`gh api orgs/swlshiv`, per the lane brief; not re-read by this edit), so a private repo can have a queue. q_max is compassdc/q_max (owner, 2026-12-22 15:16 CST: counts for this rule). REST read: private, not archived, admin true. The compassdc org plan is not shown, so private merge-queue support there is unknown. The old swlshiv/q_max is archived and takes no queue.
 - A repo's queue waits until its workflow has a `merge_group` trigger and its `all-jobs-passed` job's `if:` admits `merge_group`. A skipped job satisfies a required check (decision `draft-until-reviewed`). `checks.yml` at commit 0934d9fc23a has both.
 - A private repo with no hosted CI has no rollup to report. Its queue waits until it has a workflow with the rollup (decision `private-repos-no-ci`: hosted CI in a private repo only once brought to compliance, owner, 2026-12-21 21:18 CST).
 - Nothing is turned on by this edit. No live GitHub setting was written or read. swlshiv/claude-settings already has queue ruleset 29362865 (see Built, not yet live).
