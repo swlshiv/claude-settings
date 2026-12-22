@@ -1,0 +1,12 @@
+{
+ "id": "rotate-gh-token-shivinate7",
+ "title": "Rotate the gh token a failing test printed",
+ "status": "blocked",
+ "phase": "now",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T11:22:57-06:00",
+ "why": "A failing hook test printed the whole environment, a live gh OAuth token of shivinate7 included, into local logs and a builder agent's transcript (lane hang-helper's report, 11:22 CST Dec 22; not checked by triage).",
+ "note": "The owner's act: revoke GitHub CLI and sign in again. The lane says the public CI log holds no token-shaped string, and it is fixing the test.",
+ "source": "Lane hang-helper session message to triage, 11:22 CST Dec 22."
+}
