@@ -1594,9 +1594,9 @@ def placeholder_problem(text):
 NAMED_ROLES = {"builder", "reviewer", "test-author", "record-writer"}
 SPAWN_TOOLS = {"Agent", "Task"}
 # A model names the roles just before it: "builder sonnet", "builder: sonnet", "builder (sonnet)",
-# and "builder and reviewer sonnet" all count. A fix verifier is a reviewer's name too. A round and an
-# agent id may stand between, and the model may carry its "claude-" prefix. After a comma, a model that a role follows
-# is that next role's: "sonnet builder, opus reviewer" gives the builder no opus.
+# and "builder and reviewer sonnet" all count. A "fix check" or "fix verifier" is a reviewer's name too.
+# A round and an agent id may stand between, and the model may carry its "claude-" prefix. After a comma, a model that a
+# role follows is that next role's, so the role before the comma takes none.
 _ROLE = r"(?:builder|reviewer|test-author|record-writer|fix[\s-]+check|fix[\s-]+verifier)"
 _BETWEEN = r"(?:\s+(?:round\s+\d+|`?a[0-9a-f]{16}\b`?))*"
 _NEXT_ROLES_MODEL = r"(?!(?:claude-)?(?:" + "|".join(MODEL_FAMILIES) + r")[-.\d]*(?:\s+\d[.\d]*)?\s+" + _ROLE + r")"
