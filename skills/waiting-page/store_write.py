@@ -231,7 +231,7 @@ def apply(docs, writes):
             node[last] = text.replace(write["old_str"], write["new_str"])
             private_scan(node[last], "%s.%s" % (name, write["field"]))  # the pieces can join into private text
             found[key[1]] = data
-        if isinstance(asked, dict) and op == "update" and found[key[1]].get("text") != asked.get("text"):
+        if isinstance(asked, dict) and op in ("update", "str_replace") and found[key[1]].get("text") != asked.get("text"):
             raise Refused("ask", "no session changes the text of an ask: %s" % key[1])
     return touched, deleted
 
