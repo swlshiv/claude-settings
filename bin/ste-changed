@@ -50,8 +50,8 @@ def find_root():
 ROOT = find_root()
 ACTION = os.path.join(ROOT, "actions", "ste-lint")
 # Every file of this repo the CI step runs: LINT_HAND, which no walk root reaches, and each lint/ and hooks/ file that
-# LINT_ENTRIES import at any depth (hooks/pin_files.py, the one home of the walk; merge/merge.py reads the two tuples below
-# through it, and bin/ci-job reads LINT_HAND alone). The hand files: the step's action files, the data files the linter reads, the file stale_cites loads
+# LINT_ENTRIES import at any depth (hooks/pin_files.py, the one home of the walk; bin/ci-job and merge/merge_lane_lint.py
+# read LINT_HAND alone through it). The hand files: the step's action files, the data files the linter reads, the file stale_cites loads
 # by path, and stale_cites with its direct imports. The walk starts at the linter's own entries, not stale_cites's, except
 # lint/hook_catalog.py: stale_cites imports it lazily (`off_tree_pages`) and it imports further lint/ files, so it walks too.
 LINT_ENTRIES = ("lint/ste_lint.py", "lint/layout.py", "lint/hook_catalog.py")
