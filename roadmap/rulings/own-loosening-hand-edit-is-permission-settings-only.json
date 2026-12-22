@@ -2,11 +2,11 @@
  "id": "own-loosening-hand-edit-is-permission-settings-only",
  "at": "2026-12-21T19:57:00-06:00",
  "title": "His own hand edit is owed for permission settings only; a lane writes the relayed-yes text line",
- "ruling": "Owner, received 19:57 CST Dec 21 (relayed), to 'permission settings only, so a lane writes this text line': 'agreed'. It narrows the last sentence of ruling own-1165-a-b-d-e-relayed-yes-groups. Who merges the pull request was not said.",
+ "ruling": "Superseded 23:36 CST Dec 21 by ruling own-remove-hand-edit-loosening-ruling. Earlier text: Owner, received 19:57 CST Dec 21 (relayed), to 'permission settings only, so a lane writes this text line': 'agreed'. It narrows the last sentence of ruling own-1165-a-b-d-e-relayed-yes-groups. Who merges the pull request was not said.",
  "quote": "agreed",
  "source": "Grants-list session message to triage, 19:59 CST Dec 21, quoting the owner's typed words in its chat (relayed; triage did not read the chat).",
  "relayed": true,
- "status": "open",
+ "status": "superseded",
  "supersedes_none": true,
  "step": "grants-list-rulings-dec21"
 }

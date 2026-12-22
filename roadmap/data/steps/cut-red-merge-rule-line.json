@@ -1,0 +1,12 @@
+{
+ "id": "cut-red-merge-rule-line",
+ "title": "Cut the red pull request rule line to fewer words",
+ "status": "todo",
+ "phase": "later",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-21T23:51:16-06:00",
+ "why": "He asked whether writing CLAUDE.md rule git-never-merge-failing-ci down like this makes sense (ruling own-cut-red-merge-rule-line).",
+ "note": "The line is already nine words and he has not approved a cut. No lane yet.",
+ "source": "Grants-list session message to triage, Dec 21."
+}

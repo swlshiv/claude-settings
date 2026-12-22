@@ -1,11 +1,11 @@
 {
  "id": "prose-judge-refuses-new-owner-quotes",
  "title": "The record check refuses a new owner quote in a record",
- "status": "todo",
+ "status": "dropped",
  "repo": "shivinate7/claude-settings",
  "blockedBy": [],
- "why": "Decision cull-rules says a tracked file does not quote him except a grant; hooks/prose_judge.py does not name that.",
+ "why": "Decision cull-rules says a tracked file does not quote him except a grant; hooks/prose_judge.py does not name that.\n\nOlder note text (moved Dec 21): 23:25 CST Dec 21: 'measure first probs?' (own-quote-check-measure-first); build nothing. Same reply, a view and not a ruling: 'idk if ruling is the firmest wording i wanna use it's moreso quoting is token wasteful so there's no reason for it usually i coudl care less really but keeping quoitng for grants maybe makes it more efficient? (send a refuter on this)'. The side session runs the refuter and the measure.",
  "source": "Side session message to triage, 21:42 CST Dec 21.",
- "note": "23:25 CST Dec 21: 'measure first probs?' (own-quote-check-measure-first); build nothing. Same reply, a view and not a ruling: 'idk if ruling is the firmest wording i wanna use it's moreso quoting is token wasteful so there's no reason for it usually i coudl care less really but keeping quoitng for grants maybe makes it more efficient? (send a refuter on this)'. The side session runs the refuter and the measure.",
- "updatedAt": "2026-12-21T23:28:46-06:00"
+ "note": "He approved quoting as a preference with no check (own-quoting-is-preference-no-check), so no check is built. Lane quote-preference (builder in the shrink-rules side session) edits cull-rules and drops the history-clause allowance in hooks/prose_judge.py. Queue no second lane.",
+ "updatedAt": "2026-12-21T23:51:16-06:00"
 }

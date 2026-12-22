@@ -13,5 +13,5 @@
  ],
  "title": "Merge-flow fixes take an express lane.",
  "step": "busy-file-stacked-batches",
- "audit": "read against origin/main and later entries, 2026-11-12 15:20 CST: docs/decisions/no-merge-during-batch-ci.md has no express lane or cancel-a-running-batch text; ci-hygiene step 8 (SKILL.md:59) has no pointer to it. Carried by step busy-file-stacked-batches note (also ci-batch-mac-runner, mutate-guard-split and others on the express list)."
+ "audit": "read against origin/main and later entries, 2026-11-12 15:20 CST: docs/decisions/no-merge-during-batch-ci.md has no express lane or cancel-a-running-batch text; ci-hygiene step 8 (SKILL.md:59) has no pointer to it. Carried by step busy-file-stacked-batches note (also ci-batch-mac-runner, mutate-guard-split and others on the express list). 23:55 CST Dec 21: its home, decision no-merge-during-batch-ci, is gone from main (retired by 26703c0e37c). A side session reports the sentence 'A lane outside this list does not take the express lane' is stale; lane quote-preference restores the open list in decision express-batch."
 }

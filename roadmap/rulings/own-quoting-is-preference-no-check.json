@@ -1,0 +1,12 @@
+{
+ "id": "own-quoting-is-preference-no-check",
+ "at": "2026-12-21T23:38:00-06:00",
+ "title": "Quoting the owner is a preference with no check",
+ "ruling": "Owner, 23:38 CST Dec 21 (relayed), approved 'quoting is a preference, no check' (the question card 1254 then showed). Also, on the history-clause allowance in hooks/prose_judge.py: 'for sure stale'. Lane quote-preference edits decision cull-rules and drops the allowance.",
+ "quote": "quoting is a preference, no check",
+ "source": "Shrink-rules side session messages to triage, 23:49 to 23:52 CST Dec 21, quoting the owner's chat (relayed; triage did not read the chat).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "prose-judge-refuses-new-owner-quotes"
+}
