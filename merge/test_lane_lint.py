@@ -9737,7 +9737,7 @@ class CiJobHeadCopy(LaneFixture):
         self.assertEqual(pass_lines(text), [], "the lint printed a PASS line beside the head copy's hang: " + text)
         self.assertIn("HANG hang-probe", text, "the refusal does not name the head copy's hang: " + text)
 
-    BASE_IMPORT = "git_reads"  # a hooks module the tool's bin/ci-job does not import (tool_ci_job_imports checks it); origin/main's bin/ci-job does
+    BASE_IMPORT = "base_only_module"  # a made-up hooks module, so the tool's bin/ci-job does not import it; only the fixture's origin/main holds and imports it
 
     def make_base_import(self, module):
         """origin/main's bin/ci-job imports hooks/<module>.py, as bin/ci-job reaches its own hooks/ modules: a sys.path line first. main holds that

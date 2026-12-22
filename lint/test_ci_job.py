@@ -1043,6 +1043,33 @@ class SteAction(Job):
         rc, lines, out = self.run_job(step("STE lint", uses="$/actions/ste-lint"), args=("--lint",))
         self.assertEqual((rc, self.verdicts(lines)), (1, ["base:", "FAIL"]), out)
 
+    def test_ste_changed_with_a_commit_id_on_origin_main_lints_from_main(self):
+        """The commit is older than origin/main, and main since added b.md with its own finding. Compared with main, only the
+        lane's a.md is linted. The control: `main` itself."""
+        self.branch_with(self.NEGATIVE)
+        old = subprocess.run(["git", "-C", self.root, "rev-parse", "main"], env=ENV, capture_output=True, text=True).stdout.strip()
+        self.git("checkout", "-q", "main")
+        with open(os.path.join(self.root, "b.md"), "w", encoding="utf-8") as f:
+            f.write("# T\n\n" + self.NEGATIVE + "\n")
+        self.git("add", "b.md")
+        self.git("commit", "-qm", "later on main")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-q", "lane")
+        self.git("merge", "-q", "--no-edit", "main")
+
+        def ste_changed(base):
+            done = subprocess.run([sys.executable, os.path.join(HERE, "..", "bin", "ste-changed"), base], cwd=self.root,
+                                  env=ENV, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+            out = done.stdout + done.stderr
+            return (done.returncode, "a.md" in out, "b.md" in out), out
+
+        found, out = ste_changed("main")
+        self.assertEqual(found, (1, True, False), "premise: `ste-changed main` does not name a.md alone:\n" + out)
+        for base in (old, "origin/" + old):
+            with self.subTest(base=base.replace(old, "<commit id>")):
+                found, out = ste_changed(base)
+                self.assertEqual(found, (1, True, False), "a commit id on origin/main did not lint from main:\n" + out)
+
     def test_another_action_is_still_not_run_locally(self):
         rc, lines, out = self.run_job(step("other", uses="actions/checkout@v4"), args=("--base", "origin/main"))
         self.assertEqual(self.verdicts(lines), ["not run locally"], out)
@@ -1118,6 +1145,16 @@ class GithubBaseRef(Job):
     def test_the_base_keeps_every_slash_after_its_remote(self):
         verdicts, seen, out = self.seen_after(step("seen", self.SEEN), args=("--base", "origin/release/1.2"))
         self.assertEqual((verdicts, seen), (["PASS"], "release/1.2"), out)
+
+    def test_a_commit_id_on_origin_main_reads_as_main(self):
+        self.git("commit", "-qm", "older", "--allow-empty")
+        old = subprocess.run(["git", "-C", self.root, "rev-parse", "HEAD"], env=ENV, capture_output=True, text=True).stdout.strip()
+        self.git("commit", "-qm", "newer", "--allow-empty")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        for base in (old, "origin/" + old):
+            with self.subTest(base=base.replace(old, "<commit id>")):
+                verdicts, seen, out = self.seen_after(step("seen", self.SEEN), args=("--base", base))
+                self.assertEqual((verdicts, seen), (["PASS"], "main"), out)
 
     def test_a_base_replaces_a_github_base_ref_the_caller_set(self):
         verdicts, seen, out = self.seen_after(step("seen", self.SEEN), args=("--base", "origin/main"),
