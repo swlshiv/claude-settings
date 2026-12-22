@@ -61,4 +61,4 @@ No rules file carries the codes. A printed line does, at the moments a code chan
 
 ## Cost
 
-Per owner message: no new process (the message hook that runs already reads the title it is given) and no file written. Per next-step box: one process, which reads the end of the transcript and writes no file. Per code change: one rename call by the session.
+Per owner message: no new process (the message hook that runs already reads the title it is given) and no file written (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per code change: at most one rename call by the session.
