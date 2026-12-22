@@ -6,4 +6,4 @@
 
 **Decision.** `none`
 
-**Retire.** Closed when the `ci` probe gives a verdict for a workflow whose detect step uses `set -euo pipefail`, `|| true` or `while read`, and when no needed job on claude-settings reads unknown for draft-skip or queue-ready because of scope output guesses. The cases `lint/test_compliance_probes.py::ChildCi.test_a_detect_step_with_pipefail_or_or_true_gets_a_verdict` and `lint/test_compliance_probes.py::ChildCi.test_scope_output_guesses_that_disagree_do_not_make_needers_unknown` show it closed. Neither case is written yet, so both read red until the fix adds them.
+**Retire.** Closed when the `ci` probe gives a verdict for a workflow whose detect step uses `set -euo pipefail`, `|| true` or `while read`, and when no needed job on claude-settings reads unknown for draft-skip or queue-ready because of scope output guesses. The closing PR adds one case to `lint/test_compliance_probes.py` for each symptom, and the file must run green with both. No such case is written yet.
