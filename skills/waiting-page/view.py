@@ -101,13 +101,12 @@ def build_view(store_dir):
     docs = read_collections(store_dir)
     keep, last_send = run_filter(docs)
     kept = set(keep)
-    view = {
-        "v": VERSION,
-        "items": {doc_id: docs["items"][doc_id] for doc_id in keep},
-        "answers": {doc_id: data for doc_id, data in docs["answers"].items() if doc_id in kept},
-        "receipts": {doc_id: data for doc_id, data in docs["receipts"].items() if doc_id in kept},
-        "asks": docs["asks"],
-        "groups": docs["groups"],
-        "meta": {"page": docs["meta"].get("page"), "lastSend": last_send},
-    }
+    view = dict(  # every collection, whole unless narrowed here
+        docs,
+        v=VERSION,
+        items={doc_id: docs["items"][doc_id] for doc_id in keep},
+        answers={doc_id: data for doc_id, data in docs["answers"].items() if doc_id in kept},
+        receipts={doc_id: data for doc_id, data in docs["receipts"].items() if doc_id in kept},
+        meta={"page": docs["meta"].get("page"), "lastSend": last_send},
+    )
     return export_page.canonical(view).encode("utf-8")
