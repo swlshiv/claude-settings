@@ -1,0 +1,1 @@
+- draft-run-skips-untouched-tests: a draft pull request's CI run tests only the touched files, while the merge queue runs all of them, so a red in another file shows first in the queue. Seen: 2026-12-22 x1

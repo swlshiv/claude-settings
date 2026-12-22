@@ -811,6 +811,54 @@ class CodeCheckCouldNotStart(unittest.TestCase):
         self.assertIn("mypy found problems", out, out)
 
 
+class CodeCheckCommandLineLength(unittest.TestCase):
+    """Windows refuses a command line past 32,767 characters (hooks/limits.json, row windows-cmdline-chars), so ruff and shellcheck
+    over every tracked file must start in more than one piece once the list is long. The launch is stubbed: each start records its
+    command line, so the case reads what the tool would have been handed and never runs a tool."""
+
+    def starts_for(self, runner, key, ext):
+        sys.path.insert(0, os.path.join(REPO, "hooks"))
+        try:
+            import limits
+        finally:
+            sys.path.pop(0)
+        names = ["services/billing/module_%04d/handlers/file_%04d.%s" % (i // 10, i, ext) for i in range(1100)]
+        lines = []
+
+        def record(cmd, cwd, text=True):
+            lines.append(list(cmd))
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        with mock.patch.dict(os.environ):
+            os.environ.pop("CODE_CHECK_TOOLS", None)
+            plan = runner({"std": code_check.load_standard(), "files": [], "found": {key: names}, "modules": []})
+        with mock.patch.object(code_check, "sh", record):
+            problems = code_check.execute(plan[0], plan[1], ".", *plan[2:])
+        return names, lines, problems, int(limits.limit("windows-cmdline-chars"))
+
+    def assert_fits(self, runner, key, ext):
+        names, lines, problems, limit = self.starts_for(runner, key, ext)
+        wanted = set(names)
+        self.assertEqual(problems, [])
+        self.assertGreater(len(lines), 1, "one start took all 1,100 paths")
+        longest = max(len(subprocess.list2cmdline(c)) for c in lines)
+        self.assertLess(longest, limit, "a start's command line is %d characters, past the %d limit" % (longest, limit))
+        self.assertEqual([a for c in lines for a in c if a in wanted], names, "a path was dropped, repeated or reordered")
+
+    def test_ruff_over_1100_paths_starts_in_pieces_that_fit(self):
+        self.assert_fits(code_check.run_ruff, "python", "py")
+
+    def test_shellcheck_over_1100_paths_starts_in_pieces_that_fit(self):
+        self.assert_fits(code_check.run_shellcheck, "shell", "sh")
+
+    def test_a_short_list_starts_once(self):  # control: a list that fits is not cut
+        with mock.patch.dict(os.environ):
+            os.environ.pop("CODE_CHECK_TOOLS", None)
+            plan = code_check.run_ruff({"std": code_check.load_standard(), "files": [], "found": {"python": ["a.py", "b.py"]}, "modules": []})
+        starts = plan[1] if plan[1] and isinstance(plan[1][0], list) else [plan[1]]
+        self.assertEqual(len(starts), 1)
+        self.assertEqual(starts[0][-2:], ["a.py", "b.py"])
+
+
 class CodeCheckFileListing(unittest.TestCase):
     """A file listing that git cannot read is unknown, never a PASS: with no file list the check would pass having checked nothing.
     The control is the same files in a repo, whose listing reads, and that one passes."""

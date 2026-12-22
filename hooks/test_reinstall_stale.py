@@ -57,6 +57,8 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(REPO, "testing"))
+import tracked_tree  # noqa: E402  copy_closure: the hook and the modules it imports (testing/tracked_tree.py)
 import stale_install  # noqa: E402  the hook under test: its CAUSE_MAX is the cut the cases pin
 import limits  # noqa: E402  the one reader of hooks/limits.json (hooks/limits.py); HERE is on the path when run as a script
 from git_bash import find_git_bash  # noqa: E402  the Git Bash the hook runs the installer with (hooks/git_bash.py)
@@ -698,15 +700,10 @@ def linked_pin(name, behind_by=0):
 
 
 def hook_copy(folder):
-    """Copies the hook under test and its helpers into folder/hooks, as a checkout of this commit holds them. The copy
-    is the product code, so the link below has a real file to reach; no test file is copied. limits.py and limits.json
-    come too: the hook reads its installer bound from the limits row when it runs (install_timeout)."""
-    os.makedirs(os.path.join(folder, "hooks"), exist_ok=True)
-    for name in ("stale_install.py", "_nowindow.py", "limits.py", "limits.json", "shared_names.py", "git_bash.py"):
-        source = os.path.join(HERE, name)
-        if name == "shared_names.py" and not os.path.exists(source):
-            continue  # the one home of the names the pin and the guard share; copied once it is in the tree
-        shutil.copyfile(source, os.path.join(folder, "hooks", name))
+    """Copies the hook under test and each module it imports into folder/hooks, as a checkout of this commit holds them. The copy
+    is the product code, so the link below has a real file to reach; no test file is copied. limits.json is read, never imported:
+    the hook reads its installer bound from the limits row when it runs (install_timeout)."""
+    tracked_tree.copy_closure(folder, ["hooks/stale_install.py"], ["hooks"], data=["hooks/limits.json"], root=REPO)
 
 
 def pin_clone(name):

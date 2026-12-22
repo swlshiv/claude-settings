@@ -45,7 +45,6 @@
 - drops-dot-slash-guard-lint: ./decisions/a.md after Drops-lines passes the guard but the lint's exact match refuses it (hooks/guard.py cited_record_path)
 - drops-mixed-paragraph-exempt: guard exempts a last paragraph mixing prose and the Drops-lines trailer; git does not read it as trailers, so the cite stays in history (hooks/guard.py) Fix: none — rare and harmless. Until: 2026-11-19
 - drops-reads-msg-unlike-git: guard refuses a folded Drops-lines trailer and reads a --file=- body last, unlike git; false refusals only (hooks/guard.py) Fix: none — rare and harmless. Until: 2026-11-20
-- drops-stdin-message-unread: a commit message from -F - stdin is never read, so a prose cite there passes (hooks/guard.py cited_record_path) Fix: none — rare and harmless. Until: 2026-11-21
 - drops-whole-token-no-mutant: no mutant removes the whole-token match of the Drops-lines cite; comma and semicolon cases stand in (hooks/mutate_guard.py, hooks/test_guard.py) Fix: none — rare and harmless. Until: 2026-11-22
 - dw-bare-stop-row-blind: test_no_stop_row_runs_decision_watch passes a detector that sees only the quoted Stop row form (lint/test_settings_matcher.py) Fix: none — rare and harmless. Until: 2026-11-23
 - dw-busy-stop-skipped: a Stop that lands while a judge runs is skipped (SKIP busy) and not judged unless a later Stop comes (hooks/decision_watch.py, mods/decision-watch) Fix: none — owner decides (decision decision-watch-mod-limits). Until: 2026-11-24

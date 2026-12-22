@@ -1428,6 +1428,10 @@ jobs:
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_limits.py ')) }}
         run: python3 hooks/test_limits.py
 
+      - name: Command-line chunk cut suite
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_cmdline_chunks.py ')) }}
+        run: python3 hooks/test_cmdline_chunks.py
+
       - name: Answered-claim fixture suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_answered_claims.py ')) }}
         run: python3 hooks/test_answered_claims.py
@@ -1551,6 +1555,10 @@ jobs:
       - name: Session gh login hook suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_session_gh_login.py ')) }}
         run: python3 hooks/test_session_gh_login.py
+
+      - name: Session gh login plain-line suite
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_session_gh_login_plain.py ')) }}
+        run: python3 hooks/test_session_gh_login_plain.py
 
       - name: No-window helper fixture suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_nowindow.py ')) }}
@@ -1946,6 +1954,10 @@ jobs:
       - name: Merge launcher fixture suite (bin/merge)
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_cmd.py
+
+      - name: Merge cloud allow rules cases suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_cloud_allow.py
 
       - name: Repaired-merge counter fixture suite
         if: ${{ needs.scope.outputs.code == 'true' }}
@@ -3818,8 +3830,8 @@ jobs:
   # is MISS or UNKNOWN, or a base entry is MISSING from the head list or CHANGED on it.
   # The action passes no budget and no suite timeout: its steps have no time limit, and only the hang stop of their shell ends them
   # (owner, 11:04 CST Dec 14, 2026, "b) Remove them"; decision hang-stop). `--suite-timeout` in `hooks/mutate_guard.py` has no default, so only the
-  # hang stop ends a suite. An install is still cut at INSTALL_TIMEOUT, 900 s (`hooks/mutate_shared.py`), for each install command, run once per
-  # lockfile hash, install and link: the tool's bound, not the action's. `--known-defects` runs its own install after the `--changed` step removes
+  # hang stop ends a suite. An install has no time limit either, only the hang stop (`hooks/mutate_shared.py`), for each install command, run once per
+  # lockfile hash, install and link. `--known-defects` runs its own install after the `--changed` step removes
   # its deps. claude_settings has no install.
   mutation-report:
     name: "Linux: mutation report"
@@ -4186,6 +4198,10 @@ jobs:
       - name: Merge launcher fixture suite (merge.cmd)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python merge/test_cmd.py
+
+      - name: Merge cloud allow rules cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_cloud_allow.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)

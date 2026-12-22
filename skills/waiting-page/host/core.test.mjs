@@ -14,8 +14,12 @@
      dismissed is a time or null (mark unread), and at orders it against a later mark. The re line is not pinned.
    - The re-read after a 409 is any GET to api.github.com. The test pins the call order, not the re-read's URL.
    - GET /state?addr= and GET /status?addr= take the device key as POST /send does, and a refused address is 400 as
-     POST /send's is. The view and status files come through deps as readView(addr) and readStatus(addr): each resolves
-     to the file's text, and rejects when the read fails.
+     POST /send's is. The view and status files are waiting/view.json and waiting/status.json on the repo and branch
+     STORE_REPOS maps the address to. Each is read from the Contents API with the installation token, the raw media
+     type and `cache: "no-store"`, never from the raw host, whose CDN serves a branch name's old bytes. A read that
+     fails or is not 200 is a 502.
+   - GET /state reads the view only after the mail read has answered. A capture writes the view and then takes the
+     mail, so one that lands between the two reads still leaves the answer in the reply.
    - The mail read is one GraphQL call. Its reply the route reads is data.repository.object, the tree at mail/<addr>
      with `oid` and `entries`, and data.repository.ref.target.history.nodes: the first node's `author.name` is the
      folder's last-commit author. A blob's `object` holds `text`. The request names `mail:mail/<addr>` in the mailbox repo.
@@ -64,6 +68,12 @@ const json = (body, status) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 const GRAPHQL = "https://api.github.com/graphql";
+// Where the view and status files live: another repo and branch than the mail's.
+const STORE_REPO = "swlshiv/page-test";
+const STORE_BRANCH = "roadmap";
+const RAW_TYPE = "application/vnd.github.raw+json";
+const storeUrl = (kind) => `https://api.github.com/repos/${STORE_REPO}/contents/waiting/${kind}.json?ref=${STORE_BRANCH}`;
+const RAW_HOST = `https://raw.githubusercontent.com/${STORE_REPO}/${STORE_BRANCH}/waiting/`;
 /* The view and status files are valid JSON with odd whitespace, on purpose: a route that parses and re-serialises
    either one changes its bytes, and the reply must carry them as they are. */
 const VIEW = '{ "v" :1,\r\n\t"items": [ {"id": "q-1", "kind": "answer"} ]  }\n';
@@ -120,22 +130,51 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
   const getQueue = [...gets];
   const delQueue = [...dels];
   const store = new Map(Object.entries(files));
-  // The read side: `state` is what GitHub and the files hold now, and a case changes it between requests. `reads`
-  // counts the view and status reads the route makes through deps.
-  const state = { view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, folderAuthor: "page-host[bot]", noHistory: false };
-  const reads = { view: [], status: [] };
+  // The read side: `state` is what GitHub holds now, and a case changes it between requests. `viewFails` and
+  // `statusFails` are "throw" or the status the store file's read answers. `answered` runs after a store or mail read
+  // has taken its copy of `state`, so a case can change the branch between the two.
+  const state = { view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, folderAuthor: "page-host[bot]", noHistory: false, answered: null };
+  // The raw host's CDN: the first bytes it served for a file, whatever the branch holds since.
+  const cdn = new Map();
+  const answer = (response) => {
+    state.answered?.();
+    return response;
+  };
+  const storeRead = (kind, serve) => {
+    const fails = state[`${kind}Fails`];
+    if (fails === "throw") throw new TypeError("fetch failed");
+    return answer(fails ? json({ message: "refused" }, fails) : serve());
+  };
   const fetch = async (url, init = {}) => {
     const u = String(url);
     const method = (init.method || "GET").toUpperCase();
-    calls.push({ url: u, method, headers: new Headers(init.headers || {}), body: init.body ?? null });
+    calls.push({ url: u, method, headers: new Headers(init.headers || {}), body: init.body ?? null, cache: init.cache });
     if (method === "POST" && /\/app\/installations\/\d+\/access_tokens$/.test(u)) {
       const token = `ghs_test_${tokens.length + 1}`;
       tokens.push(token);
       return json({ token, expires_at: new Date(clock.t + 3600e3).toISOString() }, 201);
     }
     if (method === "POST" && u === GRAPHQL) {
+      // One macrotask, so a store read started beside this one takes its copy first.
+      await new Promise(setImmediate);
       if (state.mailStatus !== 200) return json({ message: "API rate limit exceeded" }, state.mailStatus);
-      return json(treeReply(state), 200);
+      return answer(json(treeReply(state), 200));
+    }
+    const stored = new RegExp(`^https://api\\.github\\.com/repos/${STORE_REPO}/contents/waiting/(view|status)\\.json\\b`).exec(u);
+    if (method === "GET" && stored) {
+      const kind = stored[1];
+      return storeRead(kind, () => {
+        if (new URL(u).searchParams.get("ref") !== STORE_BRANCH) return json({ message: "Not Found" }, 404);
+        if (new Headers(init.headers).get("accept") === RAW_TYPE) return new Response(state[kind], { status: 200 });
+        return json({ type: "file", encoding: "base64", content: wrap64(state[kind]) }, 200);
+      });
+    }
+    if (method === "GET" && u.startsWith(RAW_HOST)) {
+      const kind = u.slice(RAW_HOST.length).replace(/\.json.*$/, "");
+      return storeRead(kind, () => {
+        if (!cdn.has(kind)) cdn.set(kind, state[kind]);
+        return new Response(cdn.get(kind), { status: 200 });
+      });
     }
     if (method === "PUT" && u.includes("/contents/mail/")) {
       const text = Buffer.from(JSON.parse(init.body).content, "base64").toString("utf8");
@@ -189,24 +228,15 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
     APP_ID: "4242",
     INSTALLATION_ID: String(100 + worldNo),
     APP_PRIVATE_KEY: privateKey,
+    STORE_REPOS: `${ADDR}=${STORE_REPO}@${STORE_BRANCH}`,
   };
-  const readFile = (kind, addr) => {
-    reads[kind].push(addr);
-    if (state[`${kind}Fails`]) throw new TypeError("fetch failed");
-    return state[kind];
-  };
-  const deps = {
-    fetch,
-    now: () => clock.t,
-    readView: async (addr) => readFile("view", addr),
-    readStatus: async (addr) => readFile("status", addr),
-  };
+  const deps = { fetch, now: () => clock.t };
   // `bin/mail take` in one step: the file leaves mail/ and lands in done/ with its Taken-by line.
   function take(url) {
     store.set(url.replace("/contents/mail/", "/contents/done/"), takenText(store.get(url)));
     store.delete(url);
   }
-  return { env, deps, calls, tokens, clock, installId: env.INSTALLATION_ID, reads, state, store };
+  return { env, deps, calls, tokens, clock, installId: env.INSTALLATION_ID, state, store };
 }
 
 /* A request. `key: null` sends no Authorization header; `body: null` sends none; `ifNoneMatch` sends that header. */
@@ -818,7 +848,17 @@ test("a submit after a 200 carries a new id (control)", async () => {
 
 /* Each case first asserts that the request reached the route (its status), then asserts the claim. */
 const READ_ROUTES = ["/state", "/status"];
-const subrequests = (w) => w.calls.length + w.reads.view.length + w.reads.status.length;
+const subrequests = (w) => w.calls.length;
+/* The store file reads a route made, wherever it sent them. */
+const storeCalls = (w) => w.calls.filter((c) => c.url.includes("/waiting/"));
+/* The one store read of `kind` is the Contents API's, on the store branch, with the App's token, raw and uncached. */
+function assertStoreRead(w, kind, route) {
+  assert.deepEqual(storeCalls(w).map((c) => c.url), [storeUrl(kind)], `GET ${route}: ${kind} file read URL`);
+  const [read] = storeCalls(w);
+  assert.equal(read.headers.get("authorization"), `Bearer ${w.tokens[0]}`, `GET ${route}: ${kind} read authorization`);
+  assert.equal(read.headers.get("accept"), RAW_TYPE, `GET ${route}: ${kind} read accept`);
+  assert.equal(read.cache, "no-store", `GET ${route}: ${kind} read cache mode`);
+}
 const graphQL = (w) => w.calls.filter((c) => c.url === GRAPHQL && c.method === "POST");
 const etagOf = (res) => res.headers.get("etag") || "";
 /* The body each route serves, and a changed copy of it: the ETag must move when that body does. */
@@ -1056,8 +1096,27 @@ test("GET /state makes at most three subrequests: the token, the view and the ma
   const res = await run(w, readReq());
   assert.equal(res.status, 200, "GET /state: status");
   assert.ok(subrequests(w) <= 3, `GET /state: subrequest count is ${subrequests(w)}`);
-  assert.deepEqual(w.reads.view, [ADDR], "GET /state: view reads, one for the address");
-  assert.deepEqual(w.reads.status, [], "GET /state: status reads");
+  assertStoreRead(w, "view", "/state");
+});
+
+test("GET /state keeps an answer in the reply when a capture lands between its two reads", async () => {
+  const w = world();
+  const warm = await run(w, readReq()); // caches the token, so it does not order the reads below
+  assert.equal(warm.status, 200, "GET /state, first read: status");
+  const captured = VIEW.replace('"answer"', '"answered"');
+  // The capture: the view takes the answer and the mail is taken, once, after whichever read answers first.
+  w.state.answered = () => {
+    w.state.answered = null;
+    w.state.view = captured;
+    w.state.mail = [];
+  };
+  const res = await run(w, readReq());
+  assert.equal(res.status, 200, "GET /state, capture between the reads: status");
+  const text = await res.text();
+  assert.ok(
+    text.includes(`"view":${captured},`) || text.includes('"id":"q-1","text"'),
+    "GET /state: the answer is in neither the mail nor the view, so the answered card reopens",
+  );
 });
 
 test("GET /state's ETag changes when the mail tree changes, with the view unchanged", async () => {
@@ -1070,14 +1129,20 @@ test("GET /state's ETag changes when the mail tree changes, with the view unchan
   assert.notEqual(etagOf(second), etagOf(first), "GET /state: ETag after the mail tree changed");
 });
 
+/* How a store file's read fails: a thrown fetch, a missing file, a refused token. */
+const STORE_FAILURES = ["throw", 404, 403];
+
 test("GET /state answers 502 that names the view when the view read fails, with no partial reply", async () => {
-  const w = world();
-  w.state.viewFails = true;
-  const res = await run(w, readReq());
-  const text = await res.text();
-  assert.equal(res.status, 502, "GET /state, view read fails: status");
-  assert.match(text, /view/i, "GET /state, view read fails: text does not name the view");
-  assert.ok(!text.includes('"view":') && !text.includes('"mail":['), "GET /state, view read fails: partial reply");
+  for (const how of STORE_FAILURES) {
+    const w = world();
+    w.state.viewFails = how;
+    const res = await run(w, readReq());
+    const text = await res.text();
+    assert.equal(res.status, 502, `GET /state, view read ${how}: status`);
+    assert.match(text, /view/i, `GET /state, view read ${how}: text does not name the view`);
+    assert.ok(!text.includes('"view":') && !text.includes('"mail":['), `GET /state, view read ${how}: partial reply`);
+    assert.ok(!text.includes("ghs_test_"), `GET /state, view read ${how}: the reply echoes the App token`);
+  }
 });
 
 for (const code of [403, 502]) {
@@ -1105,16 +1170,19 @@ test("GET /status reads the status file once, for the address", async () => {
   const w = world();
   const res = await run(w, readReq({ route: "/status" }));
   assert.equal(res.status, 200, "GET /status: status");
-  assert.deepEqual(w.reads.status, [ADDR], "GET /status: status reads");
+  assertStoreRead(w, "status", "/status");
 });
 
 test("GET /status answers 502 that names the status when its read fails", async () => {
-  const w = world();
-  w.state.statusFails = true;
-  const res = await run(w, readReq({ route: "/status" }));
-  const text = await res.text();
-  assert.equal(res.status, 502, "GET /status, read fails: status");
-  assert.match(text, /status/i, "GET /status, read fails: text does not name the status");
+  for (const how of STORE_FAILURES) {
+    const w = world();
+    w.state.statusFails = how;
+    const res = await run(w, readReq({ route: "/status" }));
+    const text = await res.text();
+    assert.equal(res.status, 502, `GET /status, read ${how}: status`);
+    assert.match(text, /status/i, `GET /status, read ${how}: text does not name the status`);
+    assert.ok(!text.includes("ghs_test_"), `GET /status, read ${how}: the reply echoes the App token`);
+  }
 });
 
 /* ---------- POST /undo: delete an open mail the page wrote ---------- */

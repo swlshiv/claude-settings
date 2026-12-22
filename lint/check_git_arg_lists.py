@@ -8,7 +8,8 @@ cure is `rev_input` in hooks/git_reads.py plus `--stdin`. A call that is bounded
 
     python3 lint/check_git_arg_lists.py [--root DIR]
 
-Reads each non-test .py file under hooks, lint, merge, janitor and bin with the language's own parser. A call is a git revision
+Reads each non-test .py file under hooks, lint, merge, janitor and bin, and each extensionless file in bin whose first line is a
+python shebang, with the language's own parser. A call is a git revision
 read when it names `log` or `rev-list` and either its first list argument starts with the string "git" or it calls a function named
 git or ending in `_git`. A starred argument is exempt when it is the enclosing function's own `*args` (a forwarder), a fixed flag set or an
 ALL-CAPS constant. It reads the direct forms only: a list built in a name and passed on, a caller of a helper not named git or
@@ -137,14 +138,32 @@ def scan_source(text, path="<source>"):
     return sites
 
 
+def _is_python_script(path):
+    """True when the file's first line is a `#!` line that names python: an extensionless script in bin/ has no .py to say so."""
+    try:
+        with open(path, "rb") as handle:
+            first = handle.readline(200)
+    except OSError:
+        return False
+    return first.startswith(b"#!") and b"python" in first
+
+
+def _is_read(base, name, path):
+    if name.startswith("test_"):
+        return False
+    if name.endswith(".py"):
+        return True
+    return "." not in name and os.path.basename(base) == "bin" and _is_python_script(path)
+
+
 def problems(root):
     found = []
     for folder in FOLDERS:
         for base, _dirs, names in os.walk(os.path.join(root, folder)):
             for name in sorted(names):
-                if not name.endswith(".py") or name.startswith("test_"):
-                    continue
                 path = os.path.join(base, name)
+                if not _is_read(base, name, path):
+                    continue
                 rel = os.path.relpath(path, root).replace(os.sep, "/")
                 try:
                     with open(path, encoding="utf-8") as handle:
