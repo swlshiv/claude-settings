@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-21T18:30:21-06:00",
+ "id": "step-readers-leftovers-dec21",
+ "title": "Two leftovers from PR 5202: stale debt lines and a possible clock guard false alarm",
+ "why": "Lane step-readers, 18:29 CST Dec 21 (relayed; not checked by triage). At the merge of PR 5202 the merge tool called two lines of debt mcp-merge-no-repo-tag stale. PR 5202's round 1 review suggested guard message-time-matches-clock gave a false alarm; unchecked and not recorded with guard-outcome. The lane's third item, Dependabot alert 2, reads fixed on GitHub (semver, medium), so it needs no work.",
+ "note": "Unclaimed; no prior work found.",
+ "source": "lane step-readers message to triage, 18:29 CST Dec 21"
+}
