@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 75abc133bdf86649aa236ed1950aa7fa7749648b
+Built from commit 5102867f775ad5c6e39e9f8ee6b2f1a9e573b144
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -739,6 +739,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `pinoff1-freshness-flaky` | Case pinoff1 expected one freshness line and got none, on a commit that changed only the records page (run 39080117103). | [`docs/debts/pinoff1-freshness-flaky.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pinoff1-freshness-flaky.md) |
 | `pipe-later-read-refused` | `hooks/guard_stream.py` refuses a piped git write when any later command follows it, so `commit \| tail -3; echo done` is refused. | [`docs/debts/pipe-later-read-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pipe-later-read-refused.md) |
 | `playwright-rows-measure` | Unmeasured: whether the Playwright rows in the guard suite (family `kill`, `tests/guard/`) still stop a real mistake. | [`docs/debts/playwright-rows-measure.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/playwright-rows-measure.md) |
+| `pr-opens-over-uncommitted-work` | A hook refused a whole command that staged and committed, so no part of it ran. | [`docs/debts/pr-opens-over-uncommitted-work.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pr-opens-over-uncommitted-work.md) |
 | `pr-ready-unguarded` | The `draft-pr` guard rule reads only the create command and the MCP create tool. | [`docs/debts/pr-ready-unguarded.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pr-ready-unguarded.md) |
 | `prejoin-skip-no-mutate-mark` | The batch runner's pre-join lint skips the mutation run when a hand-off lint PASS names the live head. | [`docs/debts/prejoin-skip-no-mutate-mark.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/prejoin-skip-no-mutate-mark.md) |
 | `press-clause-hides-owner-press` | The press-link check excuses a session-subject clause when it holds no `you` and no owner's name as subject of a present or future press or act verb. | [`docs/debts/press-clause-hides-owner-press.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/press-clause-hides-owner-press.md) |
