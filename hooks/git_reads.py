@@ -391,6 +391,23 @@ def _common_dir_from_files(where: str):
         return None  # any failure reading the files falls back to git; a raise here would fail the guard open
 
 
+def _in_no_checkout(where: str) -> bool:
+    """True when no folder at or above `where` holds a `.git` entry and no git location variable is set, so a git read
+    there can only say that it is in no checkout."""
+    if any(os.environ.get(name) for name in _GIT_LOCATION_ENV):
+        return False
+    try:
+        folder = os.path.realpath(where)
+        while not os.path.exists(os.path.join(folder, ".git")):
+            parent = os.path.dirname(folder)
+            if parent == folder:
+                return True
+            folder = parent
+    except Exception:
+        pass  # unread: the read keeps its default bound
+    return False
+
+
 def _read_common_dir(where: str):
     """Return the absolute, realpath'd git COMMON directory for `where`, or None when it could
     not be read. The checkout's files give it with no git start (`_common_dir_from_files`). Where they do not, git
@@ -406,7 +423,10 @@ def _read_common_dir(where: str):
     by_file = _common_dir_from_files(where)
     if by_file:
         return by_file
-    top = _git(where, "rev-parse", "--show-toplevel")
+    # In no checkout the read is capped on pipes: the hang stop writes temp files, and an agent's allowed MCP call writes
+    # no file (decision agent-no-remote-tools, Cost).
+    cap = {"timeout": 10} if _in_no_checkout(where) else {}  # time-pinned-ok: main's cap, on a read that only says no
+    top = _git(where, "rev-parse", "--show-toplevel", **cap)
     if top is None or top.returncode != 0:
         return None
     toplevel = top.stdout.strip()
