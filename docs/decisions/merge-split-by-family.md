@@ -5,7 +5,7 @@
 - owner, 2026-12-12 (time 13:53 CST from the asking lane's note, not checked in the repo): asked why `merge/merge.py` is one file, and whether that makes sense.
 - owner, 2026-12-12 (time 14:02 CST from the asking lane's note, not checked in the repo): asked why the quick check, `lane_lint`, sits in a larger file while the test files are split out, as the decision records are.
 - owner, 2026-12-16 (time 19:41 CST from the asking lane's note, not checked in the repo): said it is time to split `merge.py`.
-- owner, 2026-12-17 12:45 CST: asked why the lane keeps handing out cards to split the families out of `merge.py`, rather than doing the splits itself.
+- owner, 2026-12-17 12:45 CST, typed: "why do you keep throwing cards to split the fmailies out of merge . py rther than doing them yourself (and why are you going iteratively rather than in parallel?"
 - **Flat or folder: not ruled.** owner, 2026-12-16 (time 19:41 CST from the asking lane's note, not checked in the repo), asked this lane in chat what splitting into folders or files means; no answer yet. The owner may overrule the lane's flat reading in "What it means".
 
 ## What it means
@@ -61,6 +61,7 @@ Departs from: the rule in "What it means" that a family's tests move with it. Th
 - Built in PR 5357: the tenth family, the class `Host` (1,335 lines, 86 methods; `merge.py` lines 1447 to 2781 at origin/main `3e575db75d4`), in `merge/merge_host.py`, loaded as `_ho`, above the `_ll` line. The module holds only `_m` and the class. No helper moves. Its loader test reads the file from a method's `__code__.co_filename`, because `load_family` does not register the module, and a class is not a module function. Its tests stay in their files.
 - Built in this PR (its number is set at merge): the eleventh family, the PR list and the release readers (15 names: five `PR_` constants, five helper functions, `reviewed_read`, three `RELEASE_` constants and `release_check`), in `merge/merge_pr_ledger.py`, loaded as `_pl`, after the `_rr` line. `rollup_green` stays in `merge/merge.py`. Its tests stay in their files, as the tenth family's did.
 - The owner asked for the split. The flat layout is the lane's pick, not an owner ruling.
+- Built: the cloud allow and repo merge rule tests (`ShellScan`, `CloudAllow`, `RepoMergeRules`) moved to `merge/test_cloud_allow.py`. No code moved.
 - Next: the rest of `merge/merge.py` and `merge/test_merge.py`, one PR per family.
 
 ## Related

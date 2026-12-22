@@ -9,11 +9,11 @@ cannot be read or parsed is UNKNOWN, never a pass. Cases: lint/test_one_utf8_hom
 Incident: bin/red-run crashed on Windows' cp1252 pipe because five bin tools each carried their own
 `reconfigure(encoding=...)` and red-run carried none (decision `one-utf8-stream-function`).
 
-Scope: git-tracked product Python under bin, hooks and lint (.py, and extensionless bin files with a python shebang).
+Scope: git-tracked product Python under bin, hooks, lint and merge (.py, and extensionless bin files with a python shebang).
 Test files (test_*, *_test.py) are not product.
 Rule 1: no call `<stream>.reconfigure(...)` that passes `encoding=`, `errors=` or a `**` splat. The helper's own file is the one
 exception. Its name comes from the helper module, never from a copy here.
-Rule 2: every bin entry point calls the helper, so a tool that prints a child's or a file's text cannot forget it.
+Rule 2: every bin entry point, and every merge/ file with a `__main__` guard, calls the helper, so a tool that prints a child's or a file's text cannot forget it.
 Exception to rule 2: a comment line `# utf8-home: <reason>` in the file. A standalone shim that imports no repo code
 needs it. A marker with no reason excuses nothing. Rule 1 has no exception.
 Ceilings, not scanned: a reconfigure through a variable's alias, and a stream wrapped by `io.TextIOWrapper`.
@@ -33,7 +33,7 @@ import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hook
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 HELPER_FN = utf8_streams.force_utf8_streams.__name__
 HELPER_FILE = "hooks/" + os.path.basename(utf8_streams.__file__).replace(".pyc", ".py")
-DIRS = ("bin", "hooks", "lint")
+DIRS = ("bin", "hooks", "lint", "merge")
 SHEBANG = re.compile(rb"^#!.*python")
 MARKER = re.compile(r"^#\s*utf8-home:[ \t]*\S")
 
@@ -44,7 +44,7 @@ def is_test(rel):
 
 
 def product_kind(rel, head):
-    """'bin' for a bin entry point, 'py' for other product Python, else None."""
+    """'bin' for a bin entry point, 'py' for other product Python, else None. A merge/ file is 'py' here: scan() makes it an entry point when it has a `__main__` guard."""
     top = rel.split("/", 1)[0]
     if top not in DIRS or is_test(rel) or rel == HELPER_FILE:
         return None
@@ -61,6 +61,13 @@ def has_marker(data):
     return any(t.type == tokenize.COMMENT and not t.line[:t.start[1]].strip() and MARKER.match(t.string) for t in tokens)
 
 
+def is_main_guard(node):
+    """True for a top-level `if __name__ == "__main__":`."""
+    t = node.test if isinstance(node, ast.If) else None
+    return (isinstance(t, ast.Compare) and isinstance(t.left, ast.Name) and t.left.id == "__name__"
+            and len(t.comparators) == 1 and isinstance(t.comparators[0], ast.Constant) and t.comparators[0].value == "__main__")
+
+
 def scan(rel, kind, data):
     """Offence lines for one file, or (None, why) when it cannot be parsed."""
     try:
@@ -68,6 +75,8 @@ def scan(rel, kind, data):
     except (SyntaxError, ValueError, UnicodeDecodeError) as exc:
         return None, "%s: not parsed: %s" % (rel, exc)
     hits, calls_helper = [], False
+    if kind == "py" and rel.startswith("merge/") and any(is_main_guard(n) for n in tree.body):
+        kind = "bin"
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue

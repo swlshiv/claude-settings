@@ -1947,6 +1947,10 @@ jobs:
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_cmd.py
 
+      - name: Merge cloud allow rules cases suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_cloud_allow.py
+
       - name: Repaired-merge counter fixture suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_repaired_merges.py
@@ -4178,6 +4182,10 @@ jobs:
       - name: Merge launcher fixture suite (merge.cmd)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python merge/test_cmd.py
+
+      - name: Merge cloud allow rules cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_cloud_allow.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
