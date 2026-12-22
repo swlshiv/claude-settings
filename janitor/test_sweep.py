@@ -56,6 +56,8 @@ import test_nowindow  # noqa: E402  silent_starts, the one silent-child stand-in
 import guard  # noqa: E402
 import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import sweep  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testing"))
+import silent_child as stand_in  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
 EXPIRED_DAYS = sweep.TOMBSTONE_TTL_DAYS + 1  # one day past the tombstone's life: the ages of the purge cases follow the one constant
 
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
@@ -9933,6 +9935,32 @@ class StrictWorktreeTests(unittest.TestCase):
         self.assertEqual(seen, [True, False])
 
 
+@contextlib.contextmanager
+def silent_git(subcommand, answer=""):
+    """The git start that holds `subcommand` runs a silent, idle child for longer than the hang window and less than
+    10 s, then prints `answer` with exit 0. Yields the list of picked starts."""
+    with mock.patch.object(stand_in, "SILENT_S", 3 * stand_in.WINDOW), \
+            stand_in.silent_child(sweep._nowindow, lambda argv: subcommand in argv, answer) as reached:
+        yield reached
+
+
+@contextlib.contextmanager
+def recorded_limits(subcommand, answer=None):
+    """The `timeout` of each `_nowindow.run` start that holds `subcommand`. With `answer`, that start is not run and
+    returns it. Only the number is kept, so a failure prints no argument and no environment."""
+    real, seen = sweep._nowindow.run, []
+
+    def run(argv, *args, **kwargs):
+        if subcommand in argv:
+            seen.append(kwargs.get("timeout"))
+            if answer is not None:
+                return answer
+        return real(argv, *args, **kwargs)
+
+    with mock.patch.object(sweep._nowindow, "run", run):
+        yield seen
+
+
 class RemoteLivenessTests(unittest.TestCase):
     """A tree is "pushed" only when reachable from a head the remote lists NOW, read with `git
     ls-remote` (read-only). These cases call the decisions, not the run, so this clone is never
@@ -9989,6 +10017,16 @@ class RemoteLivenessTests(unittest.TestCase):
         self.assertEqual(decision["action"], "keep", decision)
         self.assertTrue(decision["reason"].startswith("unpushed"), decision["reason"])
         self.assertIs(sweep.fully_pushed(self.gone), False)
+        head = run_vcs(self.gone, "rev-parse", "HEAD").stdout.strip()
+        main = run_vcs(self.root, "rev-parse", "main").stdout.strip()
+        with sweep.git_reads.reads_bounded(), recorded_limits("rev-list") as limits_seen:
+            sweep._unpushed_among(self.gone, [head], {main})
+        self.assertEqual(limits_seen, [30], "the SessionEnd run's rev-list lost its 30 s limit")
+        # rev-list had 30 s, so the stand-in's own length (above the window, below 30 s) tells the two apart.
+        with stand_in.silent_child(sweep._nowindow, lambda argv: "rev-list" in argv) as reached:
+            unpushed = sweep._unpushed_among(self.gone, [head], {main})
+        self.assertTrue(reached, "scope: no `git rev-list` start was picked")
+        self.assertTrue(unpushed is None, "a silent `git rev-list` was waited out, not stopped on a hang")
 
     def test_a_branch_still_live_on_the_remote_is_pushed_so_idle_25_hours_is_reaped(self):
         self.assertIs(sweep.fully_pushed(self.live), True)
@@ -9996,6 +10034,10 @@ class RemoteLivenessTests(unittest.TestCase):
         decision = sweep.decide_worktree(self.root, self.entry(self.live))
         self.assertEqual(decision["action"], "reap", decision)
         self.assertEqual(decision["reason"], "removable")
+        with silent_git("cat-file") as reached:
+            heads = sweep._live_remote_heads(self.live)
+        self.assertTrue(reached, "scope: no `git cat-file` start was picked")
+        self.assertTrue(heads is None, "a silent `git cat-file` was waited out, not read as a failed read")
 
     def test_an_unreadable_remote_keeps_a_tree_that_looks_pushed(self):
         missing = os.path.join(ROOT, "remote-live-no-such-origin.git")
@@ -10008,6 +10050,17 @@ class RemoteLivenessTests(unittest.TestCase):
             run_vcs(self.root, "remote", "set-url", "origin", self.bare)
         self.assertEqual(decision["action"], "keep", decision)
         self.assertEqual(decision["reason"], "unreadable-subject", decision["reason"])
+        # At SessionEnd the fetch keeps min(10, time left): 10 with no deadline, 4 with 4 s left.
+        done = subprocess.CompletedProcess([], 1, "", "")
+        for deadline, want in ((None, 10), (1004.0, 4.0)):
+            with mock.patch.object(sweep, "_DEADLINE", deadline), mock.patch.object(sweep, "_now", lambda: 1000.0), \
+                    sweep.git_reads.reads_bounded(), recorded_limits("fetch", done) as limits_seen:
+                sweep._fetch_prune(self.root)
+            self.assertEqual(limits_seen, [want], "the SessionEnd run's fetch lost its bound of min(10, time left)")
+        with silent_git("fetch") as reached:
+            fetched = sweep._fetch_prune(self.root)
+        self.assertTrue(reached, "scope: no `git fetch` start was picked")
+        self.assertIs(fetched, False, "a silent `git fetch` was waited out, not stopped on a hang")
 
     def test_ls_remote_runs_with_credential_prompts_off(self):
         """The `git ls-remote` that _live_remote_heads runs must carry
@@ -10028,6 +10081,11 @@ class RemoteLivenessTests(unittest.TestCase):
         for env in seen:
             self.assertEqual(env.get("GIT_TERMINAL_PROMPT"), "0", env)
             self.assertEqual(env.get("GCM_INTERACTIVE"), "never", env)
+        head = run_vcs(self.live, "rev-parse", "HEAD").stdout.strip()
+        with silent_git("ls-remote", "%s\trefs/heads/lane-live\n" % head) as reached:
+            heads = sweep._live_remote_heads(self.live)
+        self.assertTrue(reached, "scope: no `git ls-remote` start was picked")
+        self.assertTrue(heads is None, "a silent `git ls-remote` was waited out, not stopped on a hang")
 
 
 # --------------------------------------------------------------------------- run log, agent worktrees, strays, default base

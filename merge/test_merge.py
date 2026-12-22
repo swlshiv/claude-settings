@@ -17511,6 +17511,14 @@ class ExpressPath(ScopedRepo, Env):
         before = self.refs()
         rc, out = self.run_express()
         self.assert_refused(rc, out, before, "unknown")
+        # A scope script that goes silent is stopped on a hang: its exit is the stop's own, and reads as unknown.
+        sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testing"))
+        import silent_child as stand_in  # a silent, idle child that a hang stop must end (testing/silent_child.py)
+        picks = lambda argv: any("merge-express-" in str(a) and str(a).endswith(".sh") for a in argv[1:])
+        with stand_in.silent_child(merge._nowindow, picks) as reached:
+            rc, out = self.run_express()
+        self.assertTrue(reached, "scope: the scope script's start was not picked")
+        self.assert_refused(rc, out, before, "unknown", "exit %d" % merge._nowindow.HANG_EXIT)
 
     def test_a_scope_script_that_writes_nothing_is_refused_as_unknown(self):
         self.store(self.RULINGS)
