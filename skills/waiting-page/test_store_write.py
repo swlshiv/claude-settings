@@ -806,7 +806,7 @@ class UndoCapture(MailSide):
         kept = answer(3, day % 10, choice="a", followup=True)
         self.give("ans-kept", kept, "item-0003")
         self.reply("item-0003", kept)
-        # copy-of: hooks/test_feedback_inbox.py: the close record page.html answerBody writes; only its keys match, and no non-test file holds them for Python
+        # That answers it: page.html answerBody keeps the pick, under a new `at` and act "close"
         closing = dict(kept, at=day % 12, act="close")
         for name, over in (("changed-pick", answer(3, day % 11, choice="b")), ("that-answers-it", closing)):
             self.give("ans-over-" + name, over, "item-0003")
