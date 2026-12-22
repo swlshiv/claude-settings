@@ -2,11 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "status": "todo",
+ "status": "doing",
  "id": "role-models-nits-rest",
  "title": "Leftovers from the role-model nits: old check names, stale item 137 cites and one owed report",
  "why": "Left out of PR 5228 (lane spawn-model-pick, relayed, not checked by triage except the first cite): about 20 'fix check' case names in the role-model guard suite; 'fix check' prose in the merge tool; stale 'item 137' cites in hooks/guard_review_policy.py line 156 (read on main) and two guard suites. Carried from the older step: an after-merge report for PR 4843 from the old sizing session's transcript 056f06b9, not read.",
- "note": "Unclaimed; not started.",
+ "note": "19:39 CST Dec 21 (Coordinator): lane role-models-nits started, session local_4fe5936a-66cf-49d9-b524-0490880f6be7. No PR yet.",
  "source": "lane spawn-model-pick message to triage, 17:32 CST Dec 21",
- "updatedAt": "2026-12-21T17:47:32-06:00"
+ "updatedAt": "2026-12-21T19:42:58-06:00"
 }

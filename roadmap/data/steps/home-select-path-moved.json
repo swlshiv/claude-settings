@@ -2,11 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "status": "todo",
+ "status": "doing",
  "id": "home-select-path-moved",
  "title": "The mutation harness calls a home test selector at a path home no longer has",
  "why": "HOME_SELECT in hooks/mutate_guard.py runs scripts/tests-for.mjs. In home's origin/main the file is tools/tests-for.mjs, so home's select fails and every changed suite runs. No check catches a REPLAY_PROFILES path that is missing from its repo. It is a debt candidate for docs/debts.",
- "note": "Read by triage Dec 21 on main 0b55785fcc9 and on GitHub: home has tools/tests-for.mjs and no scripts/tests-for.mjs. Unclaimed; no prior work found.",
+ "note": "19:39 CST Dec 21 (Coordinator): lane home-select-path started, session local_6e0d0ee6-a4d0-4819-8371-e51418b0489f; it does not edit the home repo. No PR yet.",
  "source": "test-map-design lane message to triage, 17:46 CST Dec 21; figures in draft PR 5250",
- "updatedAt": "2026-12-21T17:47:32-06:00"
+ "updatedAt": "2026-12-21T19:42:58-06:00"
 }

@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-21T19:42:58-06:00",
+ "id": "pick-parts-each-get-a-step",
+ "title": "When the owner picks an option with two or more parts, each part gets its own tracked step",
+ "why": "Prior-work planning session, 19:42 CST Dec 21 (relayed): it filed only the first part of his 'Own-words first' pick and then told him the second part had no go.",
+ "note": "Unclaimed. Per rule outcomes-mechanize-rules it wants a check, not only prose.",
+ "source": "prior-work planning session message to triage, 19:42 CST Dec 21"
+}
