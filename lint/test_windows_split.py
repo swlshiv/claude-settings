@@ -660,6 +660,7 @@ SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windo
 # (merge/test_merge_review_log.py), the review state cases (merge/test_merge_review_read.py) and the cloud allow rules cases
 # (merge/test_cloud_allow.py) carry no windows-slice mark, so the ready-PR slice never ran them, and their steps are off on a
 # ready pull_request like the base job's full step. Each value is the tuple of the run commands of those steps.
+# copy-of: .github/workflows/checks.yml: REQUIRED holds each name too, so WindowsSplit.test_each_suite_runs_exactly_once fails when one leaves
 FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_pr_ledger.py",
                                           "python merge/test_merge_queue.py",
                                           "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py",
