@@ -626,8 +626,8 @@ def windows_jobs(text):
     return {n: j for n, j in all_jobs(text).items() if j["os"] == "windows-latest"}
 
 
-# The Windows slices (MERGE_TESTS / GUARD_TESTS=windows-slice) are gone (R62): the ready-PR shards run every case. A step
-# that still runs one is named by its key, so the pins can say it is gone. The slice step has the same `run:` as the full step.
+# A Windows slice step (MERGE_TESTS / GUARD_TESTS=windows-slice) runs only the marked cases. It has the same `run:` as
+# the full step, so the pins name it by this key.
 SLICE = "python merge/test_merge.py [windows-slice]"
 GUARD_CMD = "python hooks/test_guard.py"
 GUARD_SLICE = "python hooks/test_guard.py [windows-slice]"
