@@ -1,0 +1,1 @@
+- ruleset-and-classic-names: while both a ruleset and classic protection exist, the tool names the ruleset's checks only (merge/merge_host.py `Host.protection_names`). GitHub's own merge check still enforces both, so a classic-only check fails the merge with a clear refusal. Decision: main-branch-protection. Seen: 2026-11-12 x1

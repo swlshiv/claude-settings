@@ -10,7 +10,7 @@ owner, 2026-12-13 14:52 CST: asks why the merge steps still run by hand. The aim
 
 After a review, the batch runner still does three things by hand:
 
-1. It marks the draft PR ready. `Host.ready` (merge/merge.py) sends nothing and returns False, so the PR stays a draft.
+1. It marks the draft PR ready. `Host.ready` (merge/merge_host.py) sends nothing and returns False, so the PR stays a draft.
 2. It waits for the ready run, then runs `merge N --confirm`. The CI wake (hooks/ci_wake.py, `triggers`) watches a ready run only after a `gh pr ready` call. It watches the merge's own run only after `merge N --confirm` (`watch_merge`).
 3. It posts the review log as a PR comment. `merge N --review-record` prints the log and posts nothing.
 

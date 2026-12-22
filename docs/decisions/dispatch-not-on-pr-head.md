@@ -29,7 +29,7 @@ This guard is a bandaid (rule `building-fix-cause-not-symptom`). It works around
 
 Check runs attach to a commit, not to a branch. Read on origin/main 314db9ef94. The same lines hold on the branch base c6b368930d.
 
-- `Host.checks` reads `commits/{sha}/check-runs` and `commits/{sha}/status`, with no event or branch filter (`merge/merge.py:1842-1855`).
+- `Host.checks` reads `commits/{sha}/check-runs` and `commits/{sha}/status`, with no event or branch filter (`Host.checks` in `merge/merge_host.py`).
 - `Host.runs` reads `GET actions/runs` with `head_sha=<sha>` for every event (`Host.runs` in the merge tool).
 - `judge_runs` keeps the newest run per workflow name (`merge/merge.py:1995-2011`). So a manual run made after the PR run is the run that is judged.
 - `head_state` reads both on the head (`merge/merge.py:2140-2163`).
