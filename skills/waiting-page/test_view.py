@@ -35,8 +35,8 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the
 import export_page  # noqa: E402  the store's own canonical text: the view must be that text of its data
 
 BASE = datetime.datetime(2026, 12, 1, 0, 0)  # the fixture's clock: a fixed base, never the machine's time
-COLLECTIONS = ("items", "answers", "receipts", "asks", "groups", "meta")
-VIEW_KEYS = {"v", "items", "answers", "receipts", "asks", "groups", "meta"}
+COLLECTIONS = export_page.COLLECTIONS  # test_export_page.py pins these equal to lint/layout.py WAITING_COLLECTIONS
+VIEW_KEYS = {"v", *COLLECTIONS}  # the cases below name each collection, and the keys case pins the count at seven
 META = {"title": "Queue", "version": 1}
 RUN_FOLDER = None
 
@@ -62,6 +62,7 @@ def key(n):
 
 def doc(n, status, **changes):
     """An item shaped as the page's items are, with synthetic values."""
+    # copy-of: skills/waiting-page/test_export_page.py: this item has no lastAnswer and its own status and times
     found = {"id": key(n), "n": n, "kind": "decision", "status": status, "title": "Item %d" % n, "added": at(n)}
     found.update(changes)
     return found
@@ -113,6 +114,7 @@ def dump_doc(data, key_order):
 def write_store(store, items=None, answers=None, receipts=None, asks=None, groups=None, meta=None, key_order=None):
     """A waiting copy: the six collection folders, each with the docs given for it, written in the order given. key_order
     sets the key order of each doc's text (see dump_doc)."""
+    # copy-of: skills/waiting-page/export_page.py: maps each collection to its own parameter
     given = {"items": items, "answers": answers, "receipts": receipts, "asks": asks, "groups": groups, "meta": meta}
     for name in COLLECTIONS:
         folder = os.path.join(store, name)
@@ -146,6 +148,7 @@ def mixed(reverse=False):
     `reverse` gives the same docs in the reverse insertion order, so a store written from it lists its files the other way."""
     def order(found):
         return dict(reversed(list(found.items()))) if reverse else found
+    # copy-of: skills/waiting-page/export_page.py: each collection has its own fixture docs
     return {
         "items": order({key(1): open_item(1), key(2): open_item(2), key(3): closed_line(3), key(4): read_line(4),
                         key(5): ruling(5, closed=at(6))}),
@@ -295,6 +298,7 @@ class Canonical(Base):
     def test_the_view_has_the_seven_keys_the_spec_names_and_the_two_meta_keys(self):
         write_store(self.store, **mixed())
         view = self.view_of()
+        self.assertEqual(len(VIEW_KEYS), 7, "scope: the store no longer has the spec's six collections")
         self.assertEqual(set(view), VIEW_KEYS, "the view's top-level keys are not the spec's")
         self.assertEqual(view["v"], 1, "the view's version is not 1")
         self.assertEqual(set(view["meta"]), {"page", "lastSend"}, "meta does not hold page and lastSend")
