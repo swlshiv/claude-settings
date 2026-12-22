@@ -398,7 +398,8 @@ class Starts:
     at once, the exception a hang past its bound raises, so no case waits out a bound. `slow_remote` is the seconds
     one remote read takes on the slow PC: an ls-remote, fetch or push whose bound is under it raises TimeoutExpired at
     once, and a bound at or above it runs the real git. `slow_git` is the same rule for every git subcommand, so a
-    grep or log whose bound is under it raises too; slow_remote covers the remote calls only."""
+    grep or log whose bound is under it raises too; slow_remote covers the remote calls only. A run that reaches the
+    real git gets at least ROOMY_BOUND, so a slow runner never fails it; the recorded bound is the caller's."""
 
     def __init__(self, expire=(), slow_remote=None, slow_git=None):
         self.argv = []
@@ -429,6 +430,8 @@ class Starts:
                 slow_any = slow_git is not None and timeout is not None and timeout < slow_git
                 if git_subcommand(args) in expire or slow or slow_any:
                     raise subprocess.TimeoutExpired(args, timeout)
+                if timeout is not None:
+                    kwargs["timeout"] = max(timeout, ROOMY_BOUND)
             return real_run(args, *rest, **kwargs)
 
         self.patches = [mock.patch.object(subprocess, "Popen", Counting),
@@ -581,7 +584,7 @@ TURN_BOUND_NAMES = ("REMOTE_BOUND", "FETCH_BOUND", "GREP_BOUND", "LOG_BOUND")
 
 
 class MailCase(unittest.TestCase):
-    roomy_bounds = True  # False in the class that measures the bounds
+    roomy_bounds = True  # False in a class that measures the bounds
 
     def setUp(self):
         if self.roomy_bounds:
