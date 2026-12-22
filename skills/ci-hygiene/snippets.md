@@ -72,20 +72,20 @@ Read the ruleset first, the way the merge tool does:
 gh api repos/<owner>/<repo>/rules/branches/<branch>
 ```
 
-Read its `required_status_checks` rule. It must name no check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST). If no ruleset names a check, read the classic protection:
+Read its `required_status_checks` rule. It must name no check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST), or only one that the repo's own ruling keeps (decision `main-branch-protection`). If no ruleset names a check, read the classic protection:
 
 ```sh
 gh api repos/<owner>/<repo>/branches/<branch>/protection
 ```
 
-Read `required_status_checks` in that output. It must name no check.
+Read `required_status_checks` in that output. The same rule holds.
 
 A skipped job fails the rollup, unless `scope-skips` names it (step 19). So skip a scoped-out
 suite at its CI step, and the job still passes. A required job that never starts, because of a
 path filter on the whole workflow, stops the merge. Require a matrix through one fan-in job with
 `if: always()`. Its check name stays fixed when the matrix changes.
 
-No check is required now (ruling `own-all-jobs-passed-removed`). `protect.py`, the one script that
+The shared form requires no check now (ruling `own-all-jobs-passed-removed`). `protect.py`, the one script that
 writes the ruled ruleset, still accepts only `all-jobs-passed` for `--check`, and refuses any other name.
 Its code change is pending (builder work). Preview first. The preview changes nothing. It prints what differs from the ruled form, such as the checks the ruleset holds now.
 
