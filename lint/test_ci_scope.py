@@ -3192,6 +3192,9 @@ class NarrowedScopeArms(FlagAsserts, unittest.TestCase):
             # queue value, true.
             "a touched step that no flag can start": renamed(plain_step(
                 extra="        if: ${{ needs.scope.outputs.pr_full == 'false' && needs.scope.outputs.shoot == 'true' }}\n")),
+            # install_pr is a declared scope output with no value in QUEUE_VALUES. Read as empty, `!= 'true'` would start the step.
+            "an if: that reads a declared output outside QUEUE_VALUES": renamed(
+                plain_step(extra="        if: ${{ needs.scope.outputs.install_pr != 'true' }}\n")),
         }
         for name, (base, head) in cases.items():
             with self.subTest(change=name):
@@ -3203,6 +3206,16 @@ class NarrowedScopeArms(FlagAsserts, unittest.TestCase):
         base = swapped(real_workflow(), ADD_BEFORE, plain_step(extra=f"        if: ${{{{ {cond} }}}}\n") + ADD_BEFORE)
         got = workflow_run(base, swapped(base, "name: Added suite\n", "name: Renamed suite\n"))
         self.assertFlags(got, want_true=("code", "shoot"))
+
+    def test_the_readers_queue_values_are_what_the_script_writes(self):
+        # QUEUE_VALUES (lint/workflow_steps.py) is a copy of ci-scope.sh's outputs, so the script is run on a narrowed diff and read.
+        values = workflow_steps.QUEUE_VALUES
+        self.assertTrue(values, "QUEUE_VALUES is empty, so the check would pass with nothing to check")
+        for event, kw in (("merge_group", {}), ("push", {"proven": True})):
+            with self.subTest(event=event):
+                got = run([SCOPE_REL], event=event, existing=[SCOPE_REL], **kw)
+                self.assertEqual({name: got.get(name) for name in values}, values,
+                                 "the reader's queue values differ from the script's outputs")
 
     def test_a_removed_step_and_the_old_form_of_a_changed_if_count(self):
         base = swapped(real_workflow(), ADD_BEFORE, shoot_step() + ADD_BEFORE)
