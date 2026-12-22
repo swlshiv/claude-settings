@@ -149,8 +149,8 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   .claude/layout-extras.json and `merge.requiredChecks` "none" is a known gap that waits for compliance.
   draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. A job that runs
   on a draft is light when each step of it that runs on a draft is a CI_LIGHT_USES action or a detect step: a step
-  whose id the job's `outputs:` reads, in a job not on macOS whose outputs an `if:` or `runs-on:` reads, and it is
-  not heavy. A step is heavy when its `run:` script tests or builds: a hit of the CPU brake's cpu_heavy_hits that
+  whose id the job's `outputs:` reads, in a job not on macOS whose outputs an `if:` or `runs-on:` reads, and its
+  script has no cpu_heavy_hits hit. A step is heavy when its `run:` script tests or builds: a hit of the CPU brake's cpu_heavy_hits that
   CI_NOT_HEAVY does not match. A job is a gap when such a step runs, or when it is on macOS and another step that
   runs has a `run:` script or an action not in that list. Another `run:` step (a lint, an install, an unsure
   command), another unknown action, a reusable workflow or an unread step `if:` is unknown. queue-ready: a merge_group
@@ -2155,11 +2155,19 @@ def ci_eval(expr, event, draft=False, results=None):
     return answers.pop()
 
 
+def ci_heavy_hits(step):
+    """The CPU brake's heavy hits of the step's `run:` script. A quoted one-line script is read without its quotes."""
+    from all_jobs_passed_rules import step_key, yaml_scalar
+    from workflow_steps import run_body
+    body = run_body(step) or ""
+    if body == step_key(step, "run"):
+        body = yaml_scalar(body)
+    return cpu_heavy_hits(split_segments(strip_heredoc_bodies(body)))
+
+
 def ci_heavy(step):
     """True when the step's `run:` script is shown to test or build."""
-    from workflow_steps import run_body
-    hits = cpu_heavy_hits(split_segments(strip_heredoc_bodies(run_body(step) or "")))
-    return any(not CI_NOT_HEAVY.fullmatch(hit) for hit in hits)
+    return any(not CI_NOT_HEAVY.fullmatch(hit) for hit in ci_heavy_hits(step))
 
 
 class CiWorkflow:
@@ -2251,7 +2259,7 @@ class CiWorkflow:
             detects = set()
         heavy, hidden = False, None
         for step, answer in running:
-            if step_key(step, "id") in detects and not ci_heavy(step):
+            if step_key(step, "id") in detects and not ci_heavy_hits(step):
                 continue
             uses = yaml_scalar(step_key(step, "uses") or "")
             script = step_key(step, "run") is not None
@@ -2392,7 +2400,7 @@ def ci_items(root, files, rel, flow):
     for job in needed:
         state = flow.runs(job, "pull_request", True)
         if state is None:
-            items.append(("draft-skip", "unknown", "job %s: its `if:` or a job it needs cannot be read" % job))
+            items.append(("draft-skip", "unknown", "job %s: its `if:` or a job it needs cannot be read, or depends on an output" % job))
         elif state:
             grade, why = flow.draft_load(job)
             if grade != "pass":
