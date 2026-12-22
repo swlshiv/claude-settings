@@ -1,0 +1,1 @@
+- running-role-holds-old-text: a standing session that does not run `lease take` again never sees role text added after its last take. The Coordinator lease holder's last take was 2026-12-07 and the Triage holder's 2026-12-21 17:44 CST, both before their delegate-first lines merged (read from their transcripts). Seen: 2026-12-22 x1

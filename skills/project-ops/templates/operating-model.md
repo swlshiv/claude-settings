@@ -135,7 +135,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   Batch checks go to the batch runner. It compacts in place. Each ruling it makes goes to the page writer, which
   adds a closed item with an Overturn choice (decision `session-tiers`, Arbiter).
 - **Consultant.** A session the owner starts on demand, in claude-settings. The consultant is not a tier: the owner starts
-  it, and no coordinator sets its tag. The guard reads the tag `cs-build:consultant`. It talks with the owner and runs read-only audits. It keeps one plan file, rewritten in place. It sends
+  it, and no coordinator sets its tag. The guard reads the tag `cs-build:consultant`. It talks with the owner and runs read-only audits. It sends an item-by-item loop to one read-only Explore for the whole list (claude-settings decision `session-tiers`, Delegation duties). It keeps one plan file, rewritten in place. It sends
   each ruling to triage. A finding about another repo goes to that repo's triage. It builds what the owner asks of it and
   merges pull requests under the standing merge role, any ready one and a draft only its own. Its rulings count with the owner's authority, but they are not owner rulings: each is marked `consultant, <ISO date> <time> CST: <plain statement>`, never `owner` (decision `session-tiers`, Consultant). It ends when its plan lands. The name
   "advisor" is not used, since the built-in advisor (`advisorModel`) has it (decision `session-tiers`, Consultant).

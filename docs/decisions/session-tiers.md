@@ -189,7 +189,7 @@ Owner rulings, 2026-10-28 CDT unless dated. They name the session roles and how 
   - Evidence: a read-only Explore audit at 00:27 CST, a sample of calls (not 12 h; thinking text and runner 11 unread; counts are in the brief of step `role-sessions-fan-out`, not re-counted here). It found no agent calls by two batch runners and the consultant in the calls read. The coordinator's reported loss was dropped items (its own words), not slow reads.
   - Every spawner: independent calls go in one turn. A read-only sweep or sort goes to an Explore.
   - Batch runner: its lint, REST reads and per-PR checks run in parallel. It marks ready after review, and again after any return to draft, with no queue gate (decision `draft-until-reviewed`), and merges one PR at a time (no merge during a batch run).
-  - Triage: keeps its filings, and sends its checks and sorts to agents.
+  - Triage: keeps the judgment, and sends its mundane process work, filings among it, to agents (owner, 19:21 CST Dec 11, relayed; the Triage bullet in `templates/operating-model.md`).
   - Consultant: sends an item-by-item loop to one read-only Explore for the whole list.
   - Coordinator: a wake batches its reads in one turn and lists every lane's `needs_action` in one call. Rule `parallelism-keep-going` starts each ready item with its questions answered.
   - Not built: a check. A count of consecutive one-call read turns would be an unmeasured cost, and a dropped item shows in no transcript count.
