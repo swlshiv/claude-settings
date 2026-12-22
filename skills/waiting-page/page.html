@@ -2748,17 +2748,44 @@ function lineBody(it, a, msgs, kept) {
 const typedAdd = (it) => String(state.add[it.id] || "").trim();
 // What a box holds beyond the words that were sent from it: what he typed while the write ran.
 const typedSince = (now, sent) => { const cur = String(now || "").trim(), was = String(sent || "").trim(); return cur === was ? "" : cur.startsWith(was) ? cur.slice(was.length).trim() : now; };
-// An item's box writes a message on its saved answer, else the card's comment. A newer reply turns the first into the second, so the words typed move with it:
-// the box still shows them and the page's Send takes them. An Undo under way puts its own drafts back first.
+// A row's box keeps an item's words where its route sends them: a message on the saved answer (`add`), the card's comment (`draft`) or the ask's reply
+// draft (`about`). When the route changes, the words move with it, so the box still shows them and Send takes them. A comment moves to `about` only as
+// the row typed it: one typed on the card stays there. An Undo under way puts its own drafts back first.
+const rowNote = (() => { try { return JSON.parse(localStorage.getItem("waiting.rowNote") || "{}"); } catch (e) { return {}; } })();
+const setRowNote = (id, note) => { if (note) rowNote[id] = note; else delete rowNote[id]; try { localStorage.setItem("waiting.rowNote", JSON.stringify(rowNote)); } catch (e) {} };
 function carryWords() {
-  if (!(feed.items && feed.answers && feed.receipts) || holdingForMeta() || state.sentPanels.some((p) => p.busy)) return;
+  if (!(feed.items && feed.answers && feed.receipts) || holdingForMeta() || state.sending || state.sentPanels.some((p) => p.busy)) return false;
+  let carried = false;
   state.items.forEach((it) => {
-    if (!typedAdd(it) || state.adding[it.id] || stripRoute(it) !== "draft") return;
-    const note = [(state.draft[it.id] || {}).note, state.add[it.id]].filter((t) => String(t || "").trim()).join("\n\n");
-    setDraft(it, { note });
-    delete state.add[it.id]; saveAdd();
-    mirrorTo("n-" + it.id, note); // a card that is not rebuilt for this keeps its old box
+    if (state.adding[it.id]) return;
+    const route = stripRoute(it), key = "i-" + it.id, rp = repOf(key), note = (state.draft[it.id] || {}).note || "";
+    const joined = (words) => words.filter((t) => String(t || "").trim()).join("\n\n");
+    if (route === "about") {
+      const mine = note === rowNote[it.id] ? note : "", moved = joined([mine, state.add[it.id]]);
+      if (!moved) return;
+      carried = true;
+      rp.text = joined([rp.text, moved]); saveReplyDraft(key);
+      delete state.add[it.id]; saveAdd();
+      if (mine) { setDraft(it, { note: "" }); mirrorTo("n-" + it.id, ""); }
+      return;
+    }
+    const asked = askState.busy ? "" : rp.text.trim() ? rp.text : "";
+    if (route === "add") {
+      if (!asked) return;
+      carried = true;
+      state.add[it.id] = joined([state.add[it.id], asked]); saveAdd();
+      mirrorTo("add-" + it.id, state.add[it.id]);
+    } else {
+      if (!asked && !typedAdd(it)) return;
+      carried = true;
+      const next = joined([note, state.add[it.id], asked]);
+      setDraft(it, { note: next }); setRowNote(it.id, next);
+      delete state.add[it.id]; saveAdd();
+      mirrorTo("n-" + it.id, next); // a card that is not rebuilt for this keeps its old box
+    }
+    if (asked) { rp.text = ""; saveReplyDraft(key); }
   });
+  return carried;
 }
 // An answer in Sent takes a reply too: a saved answer that waits on nobody, on an item that no run or PR holds, and is no park.
 const sentAnswer = (it) => { const a = savedOf(it); return !!a && !isRuling(it) && !("waits" in it) && a.act !== "park" && a.act !== "close" && !withTriage(it); };
@@ -3562,7 +3589,7 @@ function stripTarget(r) {
         : "Your reply goes to " + askWriter() + " as a comment. No. " + it.n + " is still yours to answer when it comes back." }),
     input: (v) => {
       box.err = ""; box.note = ""; delete state.notice[it.id];
-      if (add) { state.add[it.id] = v; saveAdd(); } else { edited(); setDraft(it, { note: v }); }
+      if (add) { state.add[it.id] = v; saveAdd(); } else { edited(); setDraft(it, { note: v }); setRowNote(it.id, v); }
       mirrorTo((add ? "add-" : "n-") + it.id, v); renderRail(); renderBar();
     },
     setNote: (n) => { box.note = n; },
@@ -3586,6 +3613,9 @@ function openStripBox(r) {
   // The whole form shows above the bar when it fits under the header, else the box alone.
   const room = innerHeight - parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) - 64;
   (ta.form.offsetHeight <= room ? ta.form : ta).scrollIntoView({ block: "nearest" });
+  // The Ask button floats above the bar: scroll on until it covers no part of Send reply.
+  const go = ta.form.querySelector(".askgo").getBoundingClientRect(), fab = $("askFab").getBoundingClientRect();
+  if (ta.form.offsetHeight <= room && go.bottom > fab.top && go.top < fab.bottom && go.right > fab.left && go.left < fab.right) window.scrollBy(0, Math.ceil(go.bottom - fab.top));
 }
 // What he wrote on an item: the last message at or before the reply goes above it, each later one below it.
 function stripWords(it) {
@@ -3943,7 +3973,7 @@ async function sendAll(list, solo, words) {
       const told = await notifyClaude(noticeText(entries, "Saved on the waiting page."), can);
       setSentStatus(panel, told === true ? TOLD : ANSWER_NOT_TOLD(told));
     }
-  } finally { idle(); state.sending = false; renderBar(); syncReplyForms(); }
+  } finally { idle(); state.sending = false; if (carryWords()) renderStrip(); renderBar(); syncReplyForms(); } // a route that changed during the write moves its words now
 }
 
 // Each write of an answer that is not an Undo goes through here. It first retires each older receipt's Undo for that item, which would else take the newer write back.
@@ -5001,6 +5031,7 @@ async function sendAsk(rk, row) {
   else s.line = { kind: "allfail", code: batch.find((r) => r.err).err, n: batch.length, where };
   // Only the words that were sent leave the box: words typed while the write ran stay as the draft.
   if (rp && sent) { const was = batch[0].text; if (row) stripBox(row.key).open = false; else rp.open = false; rp.text = typedSince(rp.text, was); rp.err = ""; rp.note = ""; saveReplyDraft(rk); }
+  carryWords(); // a route that changed during the write moves its words now
   renderAsks();
   // A send that saved every ask closes the sheet, so the receipt in the bar covers no card. Words typed during the write keep it open.
   if (!rp && sent && wrote.length === batch.length && !box.value.trim() && !s.stack.length) closeSheet();
@@ -5047,7 +5078,7 @@ async function undoAsk() {
     if (rk) { const rp = repOf(rk); rp.text = rp.text.trim() ? texts[0] + "\n\n" + rp.text : texts[0]; if (row) { stripBox(row).open = true; strip.open[row] = strip.kept[row] = true; } else rp.open = true; rp.err = ""; rp.note = ""; saveReplyDraft(rk); }
     else $("askText").focus({ preventScroll: true });
   }
-  saveAskStack(); renderAsks();
+  saveAskStack(); carryWords(); renderAsks();
   if (rk && s.line && s.line.kind === "undone") { const ta = $(row ? "srt-" + row : "rt-" + rk); if (ta) ta.focus({ preventScroll: true }); }
   if (gone.length) notifyClaude(fitBytes("Undone on the waiting page. " + (gone.length === 1 ? "Ask " + gone[0].id + " is withdrawn." : "Asks " + gone.map((g) => g.id).join(", ") + " are withdrawn.")), await canTell());
 }

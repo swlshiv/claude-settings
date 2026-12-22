@@ -91,10 +91,10 @@ A closed item has no row in the strip, so it has no Reply.
 
 Only choice 7 needs an owner grant. Without it, Close removes the row. Unsent words on a question still his,
 a kept pick or a waiting question stay in the card's box, and an ask's stay in the Ask area. On an answer in Sent,
-or an item with `waits` or parked, they stay in this browser only: no other box shows them, and the bar's Send does
-not take them. They are in the row's box again if a new reply brings the row back. When a new reply gives an item back to him as
-a question to answer, its unsent words move to the card's comment box, and the bar's Send takes them. The rest can be
-built meanwhile.
+or an item with `waits` or parked, they stay in this browser only: no other box shows them. The bar's Send takes words on
+an answer in Sent only while the row's box is open, and never takes those on an item with `waits` or parked. They are
+in the row's box again if a new reply brings the row back. When a new reply gives an item back to him as a question to
+answer, its unsent words move to the card's comment box, and the bar's Send takes them. The rest can be built meanwhile.
 
 ## For the builder
 
