@@ -4592,20 +4592,29 @@ class ParallelPreviewTests(unittest.TestCase):
     def _worktree_names(self, result):
         return [os.path.basename(w["path"]) for w in result["worktrees"]]
 
-    def test_the_worktree_order_holds_when_the_first_pass_rewrites_an_index(self):
-        # Scope: before any pass, tree one idles longer than tree two, so a plain pass lists one
-        # first. A pass that rewrites one's index (racy entry) makes one the newer; the cached
-        # pass then ranks it last. The order must not change with the index mtimes a pass wrote.
+    def test_a_preview_pass_leaves_a_racy_index_unwritten(self):
+        # Scope: before any pass, tree one idles longer than tree two, and its index is racy, so
+        # a status read that may write would rewrite it. A preview must not write what it reads:
+        # tree one's index stays as it was, and so the plain and cached passes list the
+        # worktrees in the same order.
         root, paths = self._two_lane_repo("preview-order", racy_first=True)
         now = time.time()
         self.assertGreater(sweep.worktree_idle_seconds(paths["one"], now=now),
                            sweep.worktree_idle_seconds(paths["two"], now=now) + 3000,
                            "scope: tree one is not the longer idle")
+        admin = run_vcs(paths["one"], "rev-parse", "--absolute-git-dir").stdout.strip()
+        index = os.path.join(admin, "index")
+        with open(index, "rb") as handle:
+            bytes_before = handle.read()
+        mtime_before = os.stat(index).st_mtime_ns
         log = os.path.join(ROOT, "preview-order.log")
         plain = sweep.sweep_repo(root, False, log)
-        idle_one_after = sweep.worktree_idle_seconds(paths["one"])
-        self.assertLess(idle_one_after, 600,
-                        "scope: the plain pass did not rewrite tree one's index (idle %s)" % idle_one_after)
+        with open(index, "rb") as handle:
+            bytes_after = handle.read()
+        self.assertEqual(os.stat(index).st_mtime_ns, mtime_before,
+                         "the preview pass rewrote tree one's index (its mtime moved)")
+        self.assertEqual(bytes_after, bytes_before,
+                         "the preview pass rewrote tree one's index (its bytes changed)")
         undo = sweep._begin_preview_cache()
         try:
             fast = sweep.sweep_repo(root, False, log)
