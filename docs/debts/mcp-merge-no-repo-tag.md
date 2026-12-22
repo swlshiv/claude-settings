@@ -4,6 +4,6 @@
 
 **Where.** `hooks/guard.py`, the `MERGE_TOOLS` clause (`merge_check`), beside `repo_proof_hit` in `hooks/guard_merge.py`.
 
-**Decision.** The decision `merge-confirm-repo`: a cloud merge confirm acts only in a repo its own record names.
+**Decision.** The decision `merge-confirm-repo`: a cloud merge confirm acts only from a checkout that proves the session: a lane branch or a lease holder, never a record's tags.
 
 **Retire.** In a cloud session, the MCP merge tool is denied for a merge whose checkout proves neither a lane nor a lease holder, as the Bash route is denied (read `hooks/guard_merge.py` `repo_proof_hit`). A case in `tests/guard/s29942-merge.py` `REPO_RULE` must show both: a session with no lease, denied, and a session that holds one, allowed.
