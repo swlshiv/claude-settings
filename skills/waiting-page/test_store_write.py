@@ -296,7 +296,8 @@ class Refusals(StoreCase):
                 self.elsewhere("items/item-0001", item(1, title="Theirs " + writes["op"]))
                 self.elsewhere("items/item-0005", item(5, title="Theirs " + writes["op"]))
                 self.git(self.seeder, "push", "-q", "origin", STORE)
-                self.assertRefused(self.store([writes]), "changed", at=self.tip())
+                theirs = self.tip()  # read before the write: an argument list evaluates the write first
+                self.assertRefused(self.store([writes]), "changed", at=theirs)
 
     def test_another_doc_changed_since_the_read_tip_passes(self):
         theirs = self.elsewhere("items/item-0004", item(4))
@@ -306,7 +307,8 @@ class Refusals(StoreCase):
 
     def test_a_read_tip_the_branch_does_not_hold_refuses(self):
         stray = self.elsewhere("items/item-0004", item(4))  # never pushed
-        for tip in (stray, "0" * 40):
+        local = self.git(self.clone, "rev-parse", "main")  # held here, not in the store branch's history
+        for tip in (stray, local):
             with self.subTest(tip=tip[:8]):
                 self.assertRefused(self.store([write("set", "items/item-0003", item(3))], tip=tip), "tip")
 
