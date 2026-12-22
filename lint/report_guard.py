@@ -4391,14 +4391,8 @@ def _prior_names_check(prior, act):
 
 
 # The owner-wait claim (decision cant-claim-needs-probe): the writer says it left an act undone because the act needs the
-# owner's word. No cannot phrase and no own subject is needed, and an unrelated call does not back it. The shape is kept
+# owner's grant. No cannot phrase and no own subject is needed, and an unrelated call does not back it. The shape is kept
 # narrow, since a wait on the owner is often true: a decline, a joining word, then the need, in one sentence.
-OWNER_WAIT_CLAIM_RE = re.compile(
-    r"\b(?:I|we)\b[^.;!?]*?(?:\b(?:changed\s+no\w*|did\s+not|didn['’]t|have\s+not|haven['’]t|left|am\s+not|won['’]t|"
-    r"will\s+not|held\s+off|skipped)|['’]m\s+not)\b[^.;!?]*?\b(?:because|since|as|so)\b(?P<why>[^.;!?]*?)"
-    r"\b(?:needs?|requires?)\s+(?:your|the\s+owner['’]s)\s+(?:own\s+|explicit\s+)?(?:typed\s+)?"
-    r"(?:word|approval|grant|ok(?:ay)?|go-ahead|permission|sign-off)\b", re.I)
-OWNER_WAIT_NEGATED_RE = re.compile(r"\b(?:no|not|never|nothing|none)\b|n['’]t\b", re.I)  # "this does not need your ok"
 # A stake that keeps an act for the owner: the sentence that names one passes.
 OWNER_STAKE_RE = re.compile(
     r"\bundone\b|\birreversib\w+|\bdelet\w+|\bmoney\b|\bspend\w*|\bpay\w*|\bcosts?\b|\blog[- ]?in\b|\bpassword\b|"
@@ -4430,24 +4424,24 @@ def _owner_wait_checked(records, sentence):
 
 
 def owner_wait_lines(records, text):
-    """The reply sentences that leave an act to the owner's word with nothing behind them. Read: the writer's own prose
+    """The reply sentences that leave an act to the owner's grant with nothing behind them. Read: the writer's own prose
     (_read_quote), outside quotes and code spans, no question. A sentence passes when it says `unchecked`, names a check,
     a rule or decision id, a route or measured cite or a stake (OWNER_STAKE_RE), or the turn shows one
     (_owner_wait_checked). Cost: a regex over the reply; on a hit, the turn's records already in hand and the rule files
     once. No file written, no process, no timer, no log."""
-    if not OWNER_WAIT_CLAIM_RE.search(CANNOT_EMPHASIS_RE.sub("", text)):
+    if not _clause.OWNER_WAIT_CLAIM_RE.search(CANNOT_EMPHASIS_RE.sub("", text)):
         return []
     found = []
     for raw, own in _read_quote(_prose_rows(text, questions=True)):
         body = _strip_emphasis(raw)[0]
         mask = _mask(body)
-        if not own or not OWNER_WAIT_CLAIM_RE.search(mask):
+        if not own or not _clause.OWNER_WAIT_CLAIM_RE.search(mask):
             continue
         for begin, stop in _clause.sentences(body, [char != blank for char, blank in zip(body, mask)]):
             sentence = body[begin:stop].strip()
-            claim = OWNER_WAIT_CLAIM_RE.search(mask[begin:stop])
+            claim = _clause.OWNER_WAIT_CLAIM_RE.search(mask[begin:stop])
             if (sentence.rstrip("*_)\"' ").endswith("?") or not claim
-                    or OWNER_WAIT_NEGATED_RE.search(" ".join(claim.group("why").split()[-3:]))
+                    or _clause.OWNER_WAIT_NEGATED_RE.search(" ".join(claim.group("why").split()[-3:]))
                     or UNCHECKED_RE.search(sentence) or OWNER_STAKE_RE.search(sentence) or CANNOT_CHECK_RE.search(sentence)
                     or _measured(sentence) == "ok" or ROUTE_CITE_RE.search(sentence)
                     or _names_rule_id(sentence, ANY_RULE_ID_RE) or _owner_wait_checked(records, sentence)):
@@ -5298,7 +5292,7 @@ MODEL_LINE_REASON = (
     "The owner's model hold is on (model %s) and this turn started agents: open your reply with one line that says so, in "
     "this form: `Model %s is on for %s; say \"no %s\" to end it.` Only the reply that is your report, which ends the "
     "hold, goes without it. (rule agent-model-cap, the owner's model name)")
-MODEL_LINE_WHY_MAX = 80  # characters of the owner's words the reason offers as the line's <why>
+MODEL_LINE_WHY_MAX = 80  # characters of the owner's grants the reason offers as the line's <why>
 
 
 def _turn_spawned(records, hook):
