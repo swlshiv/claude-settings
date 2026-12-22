@@ -483,6 +483,7 @@ class Capture(MailSide):
         rows = (("pick", "item-0003", answer(3, note="", choice="a", label="A: Red")),
                 ("comment", "item-0002", answer(2, note="why this one?", choice="none", label="comment", commentOnly=True)),
                 ("park", "item-0001", answer(1, "2026-12-02T00:00:00.000Z", act="park", note="later")),
+                # copy-of: hooks/test_feedback_inbox.py: the parked record page.html answerBody writes; only its keys match, and no non-test file holds them for Python
                 ("unpark", "park.line-1", {"parked": True, "id": "line-1", "act": "unpark", "ref": "step", "note": "",
                                            "at": WHEN}))
         for name, target, body in rows:
