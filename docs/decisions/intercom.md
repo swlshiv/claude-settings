@@ -99,7 +99,7 @@ The pane picks who gets the draft and sends it (the ruling of 2026-12-22 15:16 C
 
 ## Cost
 
-The cost, in short: the beat adds no process and no timer. The beat lists the store keys once when no intercom key exists. When a message exists, it reads each intercom key once, and a delivery writes at most two ack writes. The counts are pinned by the named test cases in decision `session-board-mod-limits`, section "The intercom command". The activity time `act` is saved in the session's own entry record, which the mod already writes at turn start and turn end. It adds no store call and no `store.keys`. An open pane that holds a draft reads the store and the hook env again on each beat, with no new timer. Each write press reads the hook env once. The per-call cost is unmeasured.
+The cost, in short: the beat adds no process and no timer. The beat lists the store keys once when no intercom key exists. When a message exists, it reads each intercom key once, and a delivery writes at most two ack writes. The counts are pinned by the named test cases in decision `session-board-mod-limits`, section "The intercom command". The activity time `act` is saved in the session's own entry record, which the mod already writes at turn start and turn end. It adds no store call and no `store.keys`. An open pane that holds a draft reads the store and the hook env again on each beat, with no new timer. A write press also reads the hook env. The per-call cost is unmeasured.
 
 ## Why
 
