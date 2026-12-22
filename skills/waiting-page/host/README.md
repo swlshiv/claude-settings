@@ -26,16 +26,13 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 
 ## Read rules
 
-- Both routes check the device key, then the address (as `/send` does), before any read.
+- Both routes check the device key, then the address (as `/send` does), before any read. Cite: core.mjs `readRoute`; core.test.mjs "GET /state with no key makes no upstream call or read" and "GET /state for an address outside ALLOWED_ADDRS makes no upstream call or read".
 - `GET /status` replies the bytes of the repo's `waiting/status.json`. `GET /state` replies
-  `{"v":1,"view":<waiting/view.json bytes>,"mail":[{id,text,author}]}`. The view is spliced in as it stands, never parsed.
-- `mail` holds every file directly under `mail/<addr>/` on the `mail` branch (never `done/`), from one GraphQL call.
-  `author` is the author of the last commit that touched that folder, since GraphQL gives a file no commit of its own.
-  No cap on the list. A GitHub limit or a failed or partial read gets 502 naming `view` or `mail`, never a short list.
+  `{"v":1,"view":<waiting/view.json bytes>,"mail":[{id,text,author}]}`. The view is spliced in as it stands, never parsed. Cite: core.mjs `readStoreFile` (returns the text, no parse) and `readRoute`; core.test.mjs "GET /status with a good key gets 200 with the status file's bytes verbatim" and "GET /state splices a view of CRLF and tabs byte for byte". No test covers a view that is not JSON.
+- `mail` holds every `.md` file directly under `mail/<addr>/` on the `mail` branch (never `done/`), from one GraphQL call. Cite: core.mjs `readMail` (the `.md` filter, the `errors` check and the `isTruncated` check); core.test.mjs "GET /state's mail holds only files directly under the address folder, never done/" and "GET /state returns all ten open mail files, with no cap on their count". `author` is the author of the last commit that touched that folder, since GraphQL gives a file no commit of its own (core.mjs `readMail`; core.test.mjs "GET /state's reply parses as v 1, the view as its JSON value, and mail entries of id, text and author"). No cap on the list. A GitHub limit or a failed or partial read gets 502 naming `view` or `mail`, never a short list (core.test.mjs "GET /state answers 502 that names the mail when GitHub answers <code>, with no partial list"). No test covers a truncated blob or an `errors` array in the GraphQL reply.
 - Both replies carry a quoted ETag and `Cache-Control: no-store`. `If-None-Match` on it gets 304 with no body. The
-  `/status` ETag hashes the status bytes. The `/state` ETag hashes the view bytes and the mail tree's object id.
-- `readView` and `readStatus` in `deps` default to a fetch of the raw file on `raw.githubusercontent.com`: no App, so
-  the store repo must be public, and the CDN can lag a push by minutes.
+  `/status` ETag hashes the status bytes. The `/state` ETag hashes the view bytes and the mail tree's object id. Cite: core.mjs `bytesReply` and `readRoute`; core.test.mjs "GET /state with If-None-Match equal to its ETag gets 304 with an empty body" and "GET /state's ETag changes when the mail tree changes, with the view unchanged".
+- `readView` and `readStatus` in `deps` default to a fetch of the raw file on `raw.githubusercontent.com` (core.mjs `readStoreFile`, and the defaults in `route`). The fetch sends no token, so the store repo must be public for it to read (not tested). The CDN lag after a push is unmeasured.
 
 ## Environment names
 
@@ -43,13 +40,15 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 | --- | --- | --- |
 | `MAILBOX_REPO` | var | `owner/repo` of the mailbox |
 | `ALLOWED_ADDRS` | var | comma-joined page addresses a send may target |
-| `STORE_REPOS` | var (a guess, owner sets it) | comma-joined `addr=owner/repo@branch`: the repo and branch holding `waiting/view.json` and `waiting/status.json` |
+| `STORE_REPOS` | var (a guess, owner sets it; wrangler.toml line 10) | comma-joined `addr=owner/repo@branch`: the repo and branch holding `waiting/view.json` and `waiting/status.json` |
 | `APP_ID`, `INSTALLATION_ID` | var, set by the owner | the GitHub App and its install on the mailbox repo |
 | `APP_PRIVATE_KEY` | secret | the App's PKCS#8 PEM key (`BEGIN PRIVATE KEY`) |
 | `DEVICE_KEY_HASHES` | secret | comma-joined `label:sha256hex`; the phone sends the key as `Authorization: Bearer <key>` |
 
 A PKCS#1 key (`BEGIN RSA PRIVATE KEY`) is refused with a 500. Convert it first:
-`openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>`.
+`openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>`. Cite: core.test.mjs "a PKCS#1 key gets 500 that names the openssl pkcs8 conversion".
+
+The names in the table are the ones core.mjs reads (`env.<NAME>`). `DEVICE_KEY_HASHES` and `APP_PRIVATE_KEY` are set with `wrangler secret put` (wrangler.toml line 5).
 
 ## Test
 

@@ -24,14 +24,14 @@ Harm: the store writer's hit list is skipped, and the generated view goes stale.
 
 ## What it refuses
 
-The rule reads a store path as `waiting/` or anything under it, in any letter case. It acts only in a checkout whose tree holds a `waiting/` folder. On a case-folding disk (the macOS default) that folder matches in any letter case. On a case-sensitive disk only `waiting/` counts.
+The rule reads a store path as `waiting/` or anything under it, in any letter case. It acts only in a checkout whose tree holds a `waiting/` folder. On a case-folding disk (the macOS default) that folder matches in any letter case. On a case-sensitive disk only `waiting/` counts. Cite: `hooks/guard_waiting_raw.py` `under_store` (lowercases the path) and `store_top` (the checkout must hold a `waiting` folder). Tests: `test_a_bare_commit_all_in_a_checkout_with_no_store_runs_no_git_status` and `test_a_write_under_a_waiting_path_in_a_checkout_with_no_store_runs_no_git_status` in `hooks/test_guard_waiting_raw.py`. No test covers a mixed-case path.
 
 It refuses, in such a checkout:
 
-- A Write or Edit to a path under the store.
-- A Bash shell write to a store path, by any verb: a remove, a move, `sed -i`, a redirect, or a `git checkout` or `git restore` of a path, from any revision or the index. A `git checkout` that makes a branch (`-b`, `-B`, `--orphan`) passes, and so does a `git restore --staged` alone, which rewrites the index only.
-- A Bash `git add`, `git rm`, `git mv` or `git commit` that names a store path. A commit that names one is refused with or without `-a`.
-- A `git commit -a` that names no store path, when the store holds a tracked change that `-a` would take. See The lane's picks below.
+- A Write or Edit to a path under the store. Cite: `hooks/guard_waiting_raw.py` `hit`; tests `test_a_write_under_the_store_runs_no_git_status` and `test_an_edit_of_a_store_item_runs_no_git_status`.
+- A Bash shell write to a store path, by any verb: a remove, a move, `sed -i`, a redirect, or a `git checkout` or `git restore` of a path, from any revision or the index. A `git checkout` that makes a branch (`-b`, `-B`, `--orphan`) passes, and so does a `git restore --staged` alone, which rewrites the index only. Cite: `shell_write_in_store` in `hooks/guard_waiting_raw.py` calls `_shell_write_hit` in `hooks/guard_frozen.py`; the branch and `--staged` exemptions are its lines 268-272. No test in `hooks/test_guard_waiting_raw.py` covers these forms.
+- A Bash `git add`, `git rm`, `git mv` or `git commit` that names a store path. A commit that names one is refused with or without `-a`. Cite: `segment_hit` in `hooks/guard_waiting_raw.py`; test `test_a_git_add_of_a_store_path_runs_no_git_status`. No test covers `git rm`, `git mv` or a named commit.
+- A `git commit -a` that names no store path, when the store holds a tracked change that `-a` would take. See The lane's picks below. Cite: `segment_hit` and `commit_all_changes_store` in `hooks/guard_waiting_raw.py`; test `test_a_bare_commit_all_with_a_changed_store_runs_git_status_once_and_is_refused`.
 
 The refusal names no path. Its remedy names the store writer, `export_page.py`, which writes the copy, its view and its commit together.
 
