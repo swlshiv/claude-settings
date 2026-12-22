@@ -149,7 +149,7 @@
     "parallelism-keep-going": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Judged by hooks/reply_judge.py, an async Stop command hook that calls Haiku at xhigh and returns a finding as a note on the next turn, per reply-judge-samples-never-refuses and keep-going-check-one-concept. It reads each Next and Unstarted line and never refuses. It wakes no idle session."
+        "reason": "Judged by hooks/reply_judge.py, an async Stop command hook that calls the model on its `agent-model-cap` row and returns a finding as a note on the next turn, per reply-judge-samples-never-refuses and keep-going-check-one-concept. It reads each Next and Unstarted line and never refuses. It wakes no idle session."
       }
     },
     "parallelism-argue-max-parallelism": {

@@ -5,7 +5,7 @@
 There is one keep-going check: the reply judge, `hooks/reply_judge.py`, under its rule `parallelism-keep-going`. No word list runs beside it.
 
 - Owner, typed in chat at about 23:39 CST Dec 21 2026: "i think skipping here is a mistake" (the judge was told to skip `Unstarted:` and Next lines).
-- Owner, same time: "weird it sounds like we accidentally buitl two systmes in parallel first of all so id say step one is ensure a merge occurs i dont want two setups".
+- Owner, same time: "weird it sounds like we accidentally buitl two systmes in parallel", and "step one is ensure a merge occurs i dont want two setups".
 - Owner, same time: "ya true that + forced check ins etc" (the check needs a way to wake an idle session).
 - Owner, 09:15 CST Dec 10 2026, in the consultant's chat, relayed: "feel like all of this should combine and be remolded as one concept".
 
@@ -26,7 +26,7 @@ Home: hooks/reply_judge.py
 - A model reads meaning, so it judges "I start it next turn" against "waits for PR #N" where a word list cannot.
 - One model call per Stop, the call the judge already makes. No new process, file or timer.
 - The judge never refuses (decision `reply-judge-samples-never-refuses`). Waiting-page item 1045 (when a check refuses) asked about a refusing check. None is built. Item 1047 (a typed override lifts a refusal) applies only if one is built.
-- The report guard's Unstarted check (`unstarted_problem` in `lint/report_guard.py`) stays. It refuses a missing `Unstarted:` line and a wait with no cause, which is the report's shape, not the judgment of a stall.
+- The report guard's Unstarted check (`unstarted_problem` in `lint/report_guard.py`) stays. It refuses a missing `Unstarted:` line and a wait with no cause, which covers the report's shape. It does not judge a stall.
 
 ## Not built
 
