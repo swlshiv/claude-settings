@@ -539,8 +539,8 @@ class T(unittest.TestCase):
             self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
 
     def test_hang_stop_child_printing_a_byte_each_window_is_not_stopped(self):
-        """Control. A child that prints a byte every 0.5 s for 4 s is never silent for N = 2 s, so it is not stopped."""
-        code = "import time\nfor _ in range(8):\n    print('.', flush=True)\n    time.sleep(0.5)\nprint('END-MARK')"
+        """Control. A child that prints a new letter every 0.5 s for 4 s is never silent for N = 2 s, so it is not stopped."""
+        code = "import time\nfor i in range(8):\n    print(chr(ord('g') + i), flush=True)\n    time.sleep(0.5)\nprint('END-MARK')"
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
             log = os.path.join(d, "v.log")
             r = run(code, log, {"VERDICT_HANG_SECONDS": "2"}, timeout=60)
@@ -687,11 +687,11 @@ class T(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", HANG_SKIP)
     def test_hang_stop_printing_child_makes_no_process_table_read(self):
-        """Control. While the child prints a byte every 0.1 s, verdict starts no ps: a process-table read happens only on
+        """Control. While the child prints a new line every 0.1 s, verdict starts no ps: a process-table read happens only on
         a silent wake (decision hang-stop). The child's own ps start first proves the counting shim is on the child's PATH.
         The disk watch runs in the same wait, with both drives clear: it reads them at least once, so the watch is on. Its reads per
         tick are not bounded here: that bound needs a synthetic clock (a gap in the disk-stop cases)."""
-        code = PS_SCOPE + "import time\nfor _ in range(30):\n    print('.', flush=True)\n    time.sleep(0.1)\nprint('END-MARK')"
+        code = PS_SCOPE + "import time\nfor i in range(30):\n    print(chr(ord('g') + i // 10) + chr(ord('g') + i % 10), flush=True)\n    time.sleep(0.1)\nprint('END-MARK')"
         log = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "reads.txt")
         with watch_on():  # a CI runner sets CI, which turns the disk watch off: the case needs it on
             starts, r = self.count_ps_starts(code, 2, launcher=DISK_LAUNCH, extra=stand_in_env(log=log))
