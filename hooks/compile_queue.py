@@ -98,6 +98,7 @@ import contextlib
 import hashlib
 import os
 import re
+import select
 import shlex
 import signal
 import socket
@@ -1065,6 +1066,28 @@ class _WinTimes:
                 self.k.CloseHandle(handle)
 
 
+def _put(data, drain):
+    """Writes `data` to fd 1 and returns what is left: empty, unless the pipe is non-blocking and full, which is a slow reader and no
+    broken pipe. With `drain` it waits for the reader instead, until a stop signal is taken. Another OSError is the caller's."""
+    while data:
+        try:
+            data = data[os.write(1, data):]
+        except BlockingIOError:
+            if not drain or _child["got"]:
+                break
+            if on_windows():  # select takes sockets only there
+                time.sleep(0.05)
+            else:
+                select.select([], [1], [], 0.5)
+    return data
+
+
+def _say_on_stdout(text):
+    """A stop's own lines, past a full non-blocking pipe. A reader that is gone loses them."""
+    with contextlib.suppress(OSError):
+        _put(memoryview((text + "\n").encode("utf-8", "replace")), True)
+
+
 class HangWatch:
     """A queued CMD's hang stop (decision hang-stop): no new stdout and no CPU in its tree for `hang` seconds ends the tree, as
     hooks/_nowindow.py run_until_hang judges it, and as there CMD's stdout is a temp file, so nothing waits on a pipe that a
@@ -1077,6 +1100,7 @@ class HangWatch:
         self.step = min(120, max(1.0, hang / 4))
         self.state = {"seen": 0, "quiet": None, "base": None}
         self.tree, self.due, self.reader_gone = None, None, False
+        self.pending = b""  # read from the log, not yet taken by our stdout
 
     @classmethod
     def open(cls, hang):
@@ -1097,22 +1121,26 @@ class HangWatch:
         _nowindow.put_in_job(proc)
         self.due = time.monotonic() + self.step
 
-    def copy(self, proc):
-        """Writes CMD's new output to our stdout. When our reader is gone, CMD's tree gets SIGPIPE, as it would have from the pipe."""
+    def copy(self, proc, drain=False):
+        """Writes CMD's new output to our stdout. A full non-blocking pipe keeps the rest for the next step, so the wait loop's stops
+        go on, or with `drain` waits for the reader (_put). When our reader is gone, CMD's tree gets SIGPIPE, as it would have from
+        the pipe."""
         if self.reader_gone:
             return
         if os.fstat(self.back.fileno()).st_size < self.back.tell():  # CMD truncated its own stdout
             self.back.seek(0)
         try:
             while True:
-                data = self.back.read(65536)
-                if not data:
+                self.pending = self.pending or memoryview(self.back.read(65536))
+                if not self.pending:
                     return
-                view = memoryview(data)
-                while view:
-                    view = view[os.write(1, view):]
-        except OSError:
+                self.pending = _put(self.pending, drain)
+                if self.pending:
+                    return
+        except OSError as err:
             self.reader_gone = True
+            if not isinstance(err, BrokenPipeError):
+                say("CMD's output could not be copied on (%s)" % err)
             if proc.poll() is None:
                 with contextlib.suppress(OSError):
                     _signal_child(proc, getattr(signal, "SIGPIPE", signal.SIGTERM))
@@ -1132,7 +1160,7 @@ class HangWatch:
     def close(self, proc=None):
         """Copies what is left. The log is kept only after a stop, as the HANG line names it."""
         if proc is not None:
-            self.copy(proc)
+            self.copy(proc, drain=True)
         self.out.close()
         self.back.close()
         if self.tree is None:
@@ -1140,8 +1168,8 @@ class HangWatch:
                 os.remove(self.path)
 
     def report(self, cmd, took):
-        print("\n".join(self.verdict.tree_lines(self.tree)))
-        print(_nowindow.hang_line(prog_name(cmd), _nowindow.HANG_EXIT, self.hang, "%.1fs" % took, self.path), flush=True)
+        line = _nowindow.hang_line(prog_name(cmd), _nowindow.HANG_EXIT, self.hang, "%.1fs" % took, self.path)
+        _say_on_stdout("\n".join([*self.verdict.tree_lines(self.tree), line]))
 
 
 def run_cmd(cmd, slot, cost=None, watch=None, hang=0):
@@ -1217,7 +1245,7 @@ def run_cmd(cmd, slot, cost=None, watch=None, hang=0):
     if _child["got"]:
         return 128 + _child["got"]
     if disk:
-        print(disk, flush=True)
+        _say_on_stdout(disk)
         return _nowindow.DISK_EXIT
     if quiet and quiet.tree is not None:
         quiet.report(cmd, time.monotonic() - started)

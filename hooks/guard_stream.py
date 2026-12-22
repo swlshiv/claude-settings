@@ -1835,6 +1835,7 @@ FG_BUILD_TEST_SCRIPT_NAME = re.compile(FG_BUILD_TEST_SCRIPT)
 FG_SCRIPT_NAME = re.compile(FG_BUILD_TEST_SCRIPT + "|lint|check|install|verify|ci$")
 # A make target that lints or installs, and no build or test: `make lint` is not required. `make check` often runs tests, so it is.
 FG_MAKE_LINT_TARGET = re.compile(r"lint|format|fmt|install")
+FG_MAKE_SHIP_TARGETS = frozenset(("phone", "testflight"))  # each only calls bin/ios-ship, which queues its own compile
 FG_INTERPRETERS = frozenset(("node", "bash", "sh", "zsh", "ruby", "deno", "pwsh", "powershell"))
 FG_TEST_FILE = re.compile(r"(?:^tests?\.\w+$|^test[_-]|[_-]tests?\.\w+$|\.(?:test|spec)\.\w+$|^run[_-]?tests?\.\w+$)")
 FG_TEST_DIR = re.compile(r"(?:^|/)tests?/")  # a script kept in a test folder, such as tests/run.sh
@@ -1845,7 +1846,12 @@ FG_VERSION_V = frozenset((
     "eslint", "jest", "vitest", "docker", "ruby", "gem",
 ))
 FG_QUICK_FLAGS = {  # per program, the flags that run nothing: an info read or a dry run
-    "xcodebuild": ("-version", "-showsdks", "-help", "-usage"),
+    "xcodebuild": ("-version", "-showsdks", "-help", "-usage", "-list", "-showBuildSettings"),
+    "pytest": ("--collect-only", "--co"),
+    "py.test": ("--collect-only", "--co"),
+    "playwright": ("--list",),
+    "gradle": ("--stop",),
+    "gradlew": ("--stop",),
     "make": ("-n", "--dry-run", "--just-print", "--recon"),
     "gmake": ("-n", "--dry-run", "--just-print", "--recon"),
 }
@@ -1871,10 +1877,19 @@ def _fg_verb_hit(word: str, args, verbs=FG_VERBS) -> str:
 def _fg_info_read(word: str, args) -> bool:
     """True for a call that runs nothing. `--version`, `--help` and `-h` print and exit, so they count anywhere.
     A lone `-v` counts only for a FG_VERSION_V program, since `pytest -v` runs the tests. A FG_QUICK_FLAGS flag
-    counts for its own program only, so `make -n` is quick and `pytest -n 4` is not."""
+    counts for its own program only, so `make -n` is quick and `pytest -n 4` is not. The program `npx` or `python -m pytest`
+    runs is read as itself. `gradle tasks` lists the tasks."""
     if "--version" in args or "--help" in args or "-h" in args:
         return True
     if word in FG_VERSION_V and list(args) == ["-v"]:
+        return True
+    if word == "npx" and args and args[0] in FG_QUICK_FLAGS:
+        return _fg_info_read(args[0], args[1:])
+    if SCRIPT_INTERPRETER.match(word) and "-m" in args:
+        at = list(args).index("-m")
+        if args[at + 1:at + 2] == ["pytest"]:
+            return _fg_info_read("pytest", args[at + 2:])
+    if word in ("gradle", "gradlew") and _fg_positional(args) == ["tasks"]:
         return True
     return any(arg in FG_QUICK_FLAGS.get(word, ()) for arg in args)
 
@@ -2030,8 +2045,8 @@ def _recovery_segment(segment: str, depth: int) -> bool:
     return any(_recovery_segment(part, depth + 1) for part in split_segments(script)) if script else False
 
 
-def _fg_make_lints_only(args) -> bool:
-    """True when a make call names targets and each one lints or installs. A redirect ends the words make reads."""
+def _fg_make_needs_no_queue(args) -> bool:
+    """True when a make call names targets and each one lints, installs or ships through ios-ship. A redirect ends the words make reads."""
     targets, skip = [], False
     for arg in args:
         if "<" in arg or ">" in arg:
@@ -2042,7 +2057,8 @@ def _fg_make_lints_only(args) -> bool:
             skip = True
         elif not arg.startswith("-") and "=" not in arg and not arg.isdigit():
             targets.append(arg)
-    return bool(targets) and all(FG_MAKE_LINT_TARGET.search(t) and not FG_BUILD_TEST_SCRIPT_NAME.search(t) for t in targets)
+    return bool(targets) and all(
+        t in FG_MAKE_SHIP_TARGETS or FG_MAKE_LINT_TARGET.search(t) and not FG_BUILD_TEST_SCRIPT_NAME.search(t) for t in targets)
 
 
 def _fg_word_hit(tokens, at: int, cpu: bool = False, required: bool = False) -> str:
@@ -2060,7 +2076,7 @@ def _fg_word_hit(tokens, at: int, cpu: bool = False, required: bool = False) -> 
         return "verdict " + word
     if required:
         if word in FG_QUEUE_EXEMPT or word == "playwright" and positional[:1] != ["test"] or (
-                word in ("make", "gmake") and _fg_make_lints_only(args)):
+                word in ("make", "gmake") and _fg_make_needs_no_queue(args)):
             return ""
         programs, modules, installers, verbs = (
             FG_BUILD_TEST_PROGRAMS, FG_BUILD_TEST_MODULES, FG_BUILD_TEST_INSTALLERS, FG_BUILD_TEST_VERBS)
@@ -2078,7 +2094,7 @@ def _fg_word_hit(tokens, at: int, cpu: bool = False, required: bool = False) -> 
         return _fg_package_hit(word, _fg_package_positional(word, args), package_verbs, names)
     if word == "npx" and positional[:1] and (positional[0] in programs or positional[0] == "tsc"):
         return "" if required and (positional[0] in FG_QUEUE_EXEMPT or positional[0] == "playwright" and positional[1:2] != ["test"]
-                                   ) else word + " " + positional[0]
+                                   or positional[0] == "tsc" and "--noEmit" in args) else word + " " + positional[0]
     if word in FG_INSTALLERS:
         verb = positional[0] if positional else ""
         if verb in installers.get(word, ()) and (word != "uv" or verb != "tool" and (
@@ -2086,7 +2102,8 @@ def _fg_word_hit(tokens, at: int, cpu: bool = False, required: bool = False) -> 
             return word + " " + verb
         return ""
     if word == "tsc":
-        return "" if "-w" in args or "--watch" in args else word
+        # A type check writes no build, so the queue does not require it.
+        return "" if "-w" in args or "--watch" in args or required and "--noEmit" in args else word
     if _fg_test_file(tokens[at]):  # a test file run directly
         return word
     if SCRIPT_INTERPRETER.match(word) or word in FG_INTERPRETERS:
