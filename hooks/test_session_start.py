@@ -821,7 +821,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertTrue(told, "no sentence names ~/.claude/bin/merge --idle-lanes --live FILE")
 
     def test_the_idle_lanes_sentence_puts_get_session_not_the_command_after_each_merge(self):
-        # No merge runs or prints the list (owner, 2026-12-21): after each merge the runner reads the merged lanes; the command is a hand run.
+        # No merge runs or prints the list: after each merge the runner reads the merged lanes; the command is a hand run.
         sentence = self.idle_lanes_sentence()
         self.assertRegex(sentence, r"runs get_session after each merge")
         self.assertNotRegex(sentence, r"after (?:each|every) merge[^(]*merge --idle-lanes")
