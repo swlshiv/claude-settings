@@ -63,9 +63,10 @@ Owner, 2026-11-18 19:03 CST: "if i say haiku it should work, there shouldnt be a
 
 ## What stays with the audit
 
-The PostToolUse audit, `start_session_audit.py` (`reasons`), is flag-only. After a `start_session` call, it flags a start for one of three reasons:
+Naming no model is no reason (ruling `own-drop-no-model-start-flag`, in decision `start-session-not-pretooluse`). The first-prompt block judges the started session's real model.
 
-- It names no model. Session pick: the started session refuses its first prompt above Sonnet, so the caller restarts it with `model` set.
+The PostToolUse audit, `start_session_audit.py` (`reasons`), is flag-only. After a `start_session` call, it flags a start for one of two reasons:
+
 - It is a lane start that names Opus or Fable with no owner grant.
 - The calling session had not read its handoff.
 
