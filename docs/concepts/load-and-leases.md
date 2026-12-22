@@ -1,6 +1,6 @@
 # Concept: load-and-leases
 
-Built from commit 33619dff32cc0cc810bd27070be58c2c3f310a31
+Built from commit 0832a9f7bb3a633400b01bfbfdc9d8899b89c5fa
 
 Load and leases covers the caps on how much machine, usage or API budget a session may take, and the leases and locks that one session holds at a time. The caps are load, disk, usage percent, GitHub budget, and the load of a shared box. The leases include the lease on a shared simulator. Each ruling or record that governs one of these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -29,7 +29,7 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 <!-- concept-rulings:begin -->
 Built from store commit 78cb2d9a4c3764672e2f56022a8bb9d1092cb640
 
-Built from records commit 33619dff32cc0cc810bd27070be58c2c3f310a31
+Built from records commit 0832a9f7bb3a633400b01bfbfdc9d8899b89c5fa
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -46,7 +46,7 @@ Built from records commit 33619dff32cc0cc810bd27070be58c2c3f310a31
 - record, 2026-10-22: "Busy." — machine-load-brake, no step
 - record, 2026-11-19: "Full." — machine-load-brake, no step
 - record, no date: "A running job stops on a full disk." — machine-load-brake, no step
-- record, no date: "Not covered: `start_session`." — machine-load-brake, no step
+- record, no date: "A session start: `start_session` and `start_lane`." — machine-load-brake, no step
 - record, no date: "The refusal" — machine-load-brake, no step
 - record, 2026-11-19: "A read error counts as normal." — machine-load-brake, no step
 - record, 2026-11-19: "Linux memory beside Mac and Windows (session pick, 2026-11-19 23:08 CST; not an owner ruling)." — machine-load-brake, no step
@@ -90,7 +90,7 @@ Built from records commit 33619dff32cc0cc810bd27070be58c2c3f310a31
 - record, no date: "Attribution." — gh-api-budget, no step
 - record, 2026-12-13: "The queue hint's cost" — gh-api-budget, no step
 - record, no date: "Output stream." — gh-api-budget, no step
-- record, 2026-11-15: The start checks run in the started session, ruling text: `Every started session runs two checks on itself.` — start-checks-after-call, no step
+- record, 2026-12-04: The start checks run in the started session, ruling text: `Every started session runs two checks on itself.` — start-checks-after-call, no step
 - record, 2026-10-27: A shared machine names one owning repo, ruling text: `Owner, 2026-10-27 13:22 CDT (cmsg_01DoF7thf3iq2Srr1UsfXgh2FS8R88VGL2A75ER5mnDyai), roadmap step c140: the HA Green box (4 GB) is loaded by home, degen and maila…` — shared-resource-owner, no step
 - record, no date: "Holder." — merge-lock, no step
 - record, no date: "Time limit." — merge-lock, no step

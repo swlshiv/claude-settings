@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit 33619dff32cc0cc810bd27070be58c2c3f310a31
+Built from commit 0832a9f7bb3a633400b01bfbfdc9d8899b89c5fa
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -148,7 +148,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 <!-- concept-rulings:begin -->
 Built from store commit 78cb2d9a4c3764672e2f56022a8bb9d1092cb640
 
-Built from records commit 33619dff32cc0cc810bd27070be58c2c3f310a31
+Built from records commit 0832a9f7bb3a633400b01bfbfdc9d8899b89c5fa
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -242,7 +242,7 @@ Built from records commit 33619dff32cc0cc810bd27070be58c2c3f310a31
 - record, 2026-10-22: "Busy." — machine-load-brake, no step
 - record, 2026-11-19: "Full." — machine-load-brake, no step
 - record, no date: "A running job stops on a full disk." — machine-load-brake, no step
-- record, no date: "Not covered: `start_session`." — machine-load-brake, no step
+- record, no date: "A session start: `start_session` and `start_lane`." — machine-load-brake, no step
 - record, no date: "The refusal" — machine-load-brake, no step
 - record, 2026-11-19: "A read error counts as normal." — machine-load-brake, no step
 - record, 2026-11-19: "Linux memory beside Mac and Windows (session pick, 2026-11-19 23:08 CST; not an owner ruling)." — machine-load-brake, no step

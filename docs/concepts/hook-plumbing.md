@@ -1,6 +1,6 @@
 # Concept: hook-plumbing
 
-Built from commit 33619dff32cc0cc810bd27070be58c2c3f310a31
+Built from commit 0832a9f7bb3a633400b01bfbfdc9d8899b89c5fa
 
 Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and judges. A record or ruling is a member when its subject is how a hook is wired (event, matcher, filter, type, input fields, exit code, hook-file install), the shared modules hook checks import, the hook catalog, or how a model judge is wired, fed, authed, batched or fails. What a judge or guard refuses goes to its own concept. Each ruling or record that governs this subject is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -47,7 +47,7 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 <!-- concept-rulings:begin -->
 Built from store commit 78cb2d9a4c3764672e2f56022a8bb9d1092cb640
 
-Built from records commit 33619dff32cc0cc810bd27070be58c2c3f310a31
+Built from records commit 0832a9f7bb3a633400b01bfbfdc9d8899b89c5fa
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-14T00:12:37-06:00: `"Reopen 809. Fix: the Claude desktop app shows an "Allow Claude to start the session?" card on every mcp__ccd_session__start_session call, even in Bypass mode, because our guard hook lists that tool."` — store own-809-reopen-hook-card, step start-session-not-pretooluse
@@ -74,7 +74,7 @@ Built from records commit 33619dff32cc0cc810bd27070be58c2c3f310a31
 - record, no date: "The proof." — start-session-not-pretooluse, no step
 - record, no date: "The audit." — start-session-not-pretooluse, no step
 - record, no date: "The test." — start-session-not-pretooluse, no step
-- record, 2026-11-15: The start checks run in the started session, ruling text: `Every started session runs two checks on itself.` — start-checks-after-call, no step
+- record, 2026-12-04: The start checks run in the started session, ruling text: `Every started session runs two checks on itself.` — start-checks-after-call, no step
 - record, 2026-11-08: Checks share the clause parser, ruling text: `` The checks that read prose by sentence and clause use one module, `lint/_clause.py`. `` — checks-share-the-clause-parser, no step
 - record, 2026-10-07: Haiku prompt hooks, ruling text: `**Prompt hooks judge rules that no script can parse.** Each refuses the call when it finds a breach (owner ruling 2026-10-07).` — haiku-prompt-hooks, no step
 - record, 2026-12-16: A failed judge call shows the owner one shared alert, ruling text: `Kind: build Plan: docs/decisions/judge-fail-alert.md#what-it-means (all) Home: hooks/decision_watch.py` — judge-fail-alert, no step

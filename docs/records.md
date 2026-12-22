@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 33619dff32cc0cc810bd27070be58c2c3f310a31
+Built from commit 0832a9f7bb3a633400b01bfbfdc9d8899b89c5fa
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -841,6 +841,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `squash-lane-branch-kept` | `cut_local` deletes a local branch only when its tip is an ancestor of the merged head. | [`docs/debts/squash-lane-branch-kept.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/squash-lane-branch-kept.md) |
 | `stable-has-no-ruleset` | `stable` has no ruleset, so nothing blocks a delete or a force-push of it. | [`docs/debts/stable-has-no-ruleset.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stable-has-no-ruleset.md) |
 | `stack-breaks-review-log` | Lane lint refuses two pull request heads that conflict and says to stack one on the other. | [`docs/debts/stack-breaks-review-log.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stack-breaks-review-log.md) |
+| `stale-cite-false-alarms` | STALE009 fails a test cite that puts the constant and the file in another order, such as "In `P`, the `NAME` cases assert", where P is skills/waiting-page/tests/page.test.mjs. | [`docs/debts/stale-cite-false-alarms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stale-cite-false-alarms.md) |
 | `stale010-basename-cite-silent` | A cite such as `(guard.py missing_fn)` names a file with no folder part. | [`docs/debts/stale010-basename-cite-silent.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stale010-basename-cite-silent.md) |
 | `stale010-call-form-bypass` | `` `lint/x.py` `no_such()` `` matches no cite form, so STALE010 and STALE002 never read it. | [`docs/debts/stale010-call-form-bypass.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stale010-call-form-bypass.md) |
 | `stale010-class-level-names` | `names_in` binds only module-level names and the defs directly in a module-level class. | [`docs/debts/stale010-class-level-names.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stale010-class-level-names.md) |
