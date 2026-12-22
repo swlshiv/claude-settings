@@ -50,7 +50,8 @@ def tearDownModule():
 
 
 def item(n, **changes):
-    found = {"id": "item-%04d" % n, "n": n, "kind": "note", "status": "open", "title": "Item %d" % n, "added": WHEN}
+    # copy-of: skills/waiting-page/test_export_page.py: a bare note item, with none of that item's options or links
+    found ={"id": "item-%04d" % n, "n": n, "kind": "note", "status": "open", "title": "Item %d" % n, "added": WHEN}
     found.update(changes)
     return found
 
