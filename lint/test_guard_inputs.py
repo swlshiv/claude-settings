@@ -276,7 +276,7 @@ FIXTURE_NAMES = {
     ".gitignore": "a fixture .gitignore written into temp lanes, read as the command repo's copy (hooks/guard_merge.py:1176)",
     "docs/decisions/premise-format.md": "a record name inside a fixture's text",
     ".github/dependabot.yml": "a fixture file written into a temp repo",
-    ".github/workflows/checks.yml": "a fixture file written into a temp repo; ci-scope.sh's own rule turns on for the real file",
+    ".github/workflows/checks.yml": "a fixture file written into a temp repo; test_ci_scope.py NarrowedScopeArms keeps guard on for the real file",
     "install.ps1": "a fixture file in temp clones",
     "actions/stamp/stamp.mjs": "a name inside a fixture command string",
     "actions/stamp/test_stamp.mjs": "a name inside a fixture command string",
