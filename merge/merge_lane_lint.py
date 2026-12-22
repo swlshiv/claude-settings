@@ -378,7 +378,7 @@ def mutate_run_check(wt):
         if c == _m._nowindow.HANG_EXIT:
             # A shard the hang stop ended judged no mutant: it proves nothing either way. It still fails the lint, but as a hang, never as a failed mutant.
             tail = out.splitlines()[-TOUCHED_TAIL_LINES:]  # the cause of a hang is the last lines printed
-            return (f"mutation test run {wall} s, hung", ["\n".join([f"the mutation test run hung: no new output and no CPU for {_m._nowindow.HANG_SECONDS_DEFAULT} s, so the hang stop ended it "
+            return (f"mutation test run {wall} s, hung", ["\n".join([f"the mutation test run hung: no new output and no CPU, or only repeated lines, for {_m._nowindow.HANG_SECONDS_DEFAULT} s, so the hang stop ended it "
                     f"(exit {c}) after {wall} s. The stop is no mutant verdict: the run was cut off" + ("; last stdout lines:" if tail else "; it printed no stdout"), *tail])])
         failures = []
         if counts is None:

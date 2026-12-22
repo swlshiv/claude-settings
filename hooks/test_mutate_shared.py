@@ -1151,7 +1151,7 @@ STOP_SUITE = ("import os\nimport time\nhere = os.path.dirname(os.path.abspath(__
 # output moving, so the hang stop never fires on it. It passes. Each print is flushed: a block-buffered pipe would look silent.
 ACTIVE_STEP = 0.5
 ACTIVE_TICKS = 8
-ACTIVE_SUITE = ("import sys\nimport time\nfor _ in range(%d):\n    print('tick', flush=True)\n    time.sleep(%s)\n"
+ACTIVE_SUITE = ("import sys\nimport time\nfor i in range(%d):\n    print('tick ' + chr(ord('g') + i), flush=True)\n    time.sleep(%s)\n"
                 "print('PASS: clean layout', flush=True)\nsys.exit(0)\n") % (ACTIVE_TICKS, ACTIVE_STEP)
 # The suite of the timeout cases. It reads the mutant's copy folder, since an anchor lands in whichever guard module
 # holds it: the hung mutant carries HANG_TOKEN, hangs and logs each hang; the killed mutant carries KILL_TOKEN and
