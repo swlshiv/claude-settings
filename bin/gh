@@ -5,7 +5,7 @@
 # Exec the real gh at once, with no python, when CLAUDECODE is unset, CLAUDE_GH_OWNER is set, GH_TOKEN or GITHUB_TOKEN is
 # set and CLAUDE_GH_SESSION_LOGIN is not, the subcommand is not `api`, `run` or `pr diff`, or no App folder holds an app.json. Else hooks/gh_app.py
 # decides: a REST read of a repo that an App lists runs with that App's installation token, any other call
-# runs as it came (decision gh-api-budget). install.sh and install.ps1 land this file (install.ps1 skips only bin/rm). On
+# runs as it came (decision gh-api-budget). install.sh lands this file (on Windows it skips only bin/rm). On
 # Windows only Git Bash reaches it: PowerShell and cmd run gh.exe and pass over a file with no extension.
 
 # Sets REAL to the first gh on PATH that is not a copy of this shim. No fork, no grep. Empty when none.

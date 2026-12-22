@@ -300,6 +300,8 @@ def quiet_note_reason(prompt) -> str:
     parse. The app's own Linked-sessions blocks and side-sessions-event frames are not owner text. A string scan: no
     file read, no process."""
     import shared_names as names
+    # Imported by name so the rule audit can read the cite in the block reason.
+    from shared_names import QUIET_REPORT_REASON
     if not isinstance(prompt, str) or names.SIDE_NOTE_TURN_END not in prompt:
         return ""
     reminder = re.compile(r"<system-reminder>\n(.*?)\n</system-reminder>", re.S)
@@ -314,22 +316,32 @@ def quiet_note_reason(prompt) -> str:
         head, lead, tail = block.partition(names.SIDE_NOTE_REPORT_LEAD)
         # The whole block must be the app's own sentence from end to end: an extra sentence (waiting, stopped) before or
         # after the report, or a second report, makes it a note this hook does not know, and it passes.
-        if not (lead and re.fullmatch(r'The session ".*" you started \([^)]*\)%s(?: \(branch "[^"]*"\))?\. Its Claude Code session is \S+\. '
-                % re.escape(names.SIDE_NOTE_TURN_END), head)):
+        if not (lead and re.fullmatch(r'The session ".*" you started \([^)]*\)%s%s%s'
+                % (re.escape(names.SIDE_NOTE_TURN_END), names.SIDE_NOTE_HEAD_SUFFIX_RE, names.SIDE_NOTE_HEAD_END_RE), head)):
             return ""
         quoted = tail.lstrip()
         cut = quoted.rfind('"' + names.SIDE_NOTE_REPORT_TRAIL)
-        if not quoted.startswith('"') or cut < 1 or names.SIDE_NOTE_REPORT_LEAD in quoted:
+        if not quoted.startswith('"') or cut < 1:
             return ""
         if not re.fullmatch(names.SIDE_NOTE_TRAILER_RE, quoted[cut + 1:]):
             return ""
-        report = quoted[1:cut].strip()
-        if report.startswith(names.HOOK_BLOCK_PREFIX):
+        report = quoted[1:cut].replace(names.SIDE_NOTE_BREAK, "\n").strip()
+        blocked = report.startswith(names.HOOK_BLOCK_PREFIX)
+        if blocked:
             report = report[len(names.HOOK_BLOCK_PREFIX):].strip()
-        if not report.startswith(names.QUIET_REPORT_MARK) or "\n" in report:
+        if not report.startswith(names.QUIET_REPORT_MARK):
+            return ""
+        # A note for a child's own blocked prompt quotes the hook's reason line, then the whole prompt over many lines.
+        own_prompt = blocked and "\n" in report and report.split("\n", 1)[0].strip() == QUIET_REPORT_REASON
+        if "\n" in report and not own_prompt:
+            return ""
+        # That prompt may itself hold a note, whose quotes the app makes single. Any other further report lead is a second report.
+        after = next((line.strip() for line in report.split("\n")[1:] if line.strip()), "")
+        nested = quoted.split(names.SIDE_NOTE_REPORT_LEAD)[1:]
+        if nested and not (own_prompt and after.startswith("Original prompt:") and all(part.startswith("'") for part in nested)):
             return ""
         reports += 1
-    return names.QUIET_REPORT_MARK + " quiet child report, dropped (rule output-quiet-report-mark)." if reports else ""
+    return QUIET_REPORT_REASON if reports else ""
 
 
 def main() -> int:
