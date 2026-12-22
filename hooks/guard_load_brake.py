@@ -37,8 +37,9 @@ from shared_names import LANE_TAG
 # agent's shell or file write also reads load (RUNNING_AGENT_TOOLS, below). A cloud session (CLAUDE_CODE_REMOTE
 # "true") brakes a start call at a full disk (read once from "/") or at memory over its Full point, and skips busy and every
 # running-agent call (decision machine-load-brake, "Cloud sessions").
-# SESSION_TOOL stays in the list, but no PreToolUse hook sees a start_session call (see SESSION_TOOL), so the brake does not
-# read the load for it. The audit after the call does not read load either.
+# SESSION_TOOL stays in the list, but no PreToolUse hook sees a start_session call (see SESSION_TOOL). The session-board
+# mod calls load_hit with it from its own tool.call handler, for start_session and start_lane (mods/session-board/hooks/
+# lib.mjs START_LOAD_PY). The audit after the call does not read load.
 START_TOOLS = SPAWN_TOOLS + ("Workflow", SESSION_TOOL)
 MEMORY_BUSY_ROW, MEMORY_FULL_ROW = "memory-busy", "memory-full"   # the rows of hooks/limits.json that hold the two memory points (owner, 16:41 CST Dec 10 2026)
 LOAD_BUSY_DISK_SHARE, LOAD_BUSY_DISK_GB = 10.0, 15.0   # busy: free under the smaller of the two

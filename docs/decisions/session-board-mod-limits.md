@@ -42,7 +42,7 @@ its work. An ask clears when its tool call returns. A git read that began before
 
 ## The question-box check
 
-session-board holds two guards. Rule `question-box-while-work` refuses AskUserQuestion while this session's own work runs, or once it has started another session (`questions-go-to-owner`, questions go to the owner). Rule `usage-brake` is the second (section "The usage brake" below). Every other hook in the mod observes only.
+session-board holds three guards. Rule `question-box-while-work` refuses AskUserQuestion while this session's own work runs, or once it has started another session (`questions-go-to-owner`, questions go to the owner). Rule `usage-brake` is the second (section "The usage brake" below). Rule `load-brake` is the third (section "The load brake at a session start" below). Every other hook in the mod observes only.
 
 - **Agents.** The host's agent list, read once per box. A pending, running or waiting agent counts. The asking loop does not count itself.
 - **Background tasks.** A background command or workflow counts. A Bash call whose result names a background task adds it, and a Workflow call adds its task. Its task notice removes it. A TaskStop call removes its task too (see "A missed notice" below). A missed notice holds the box until Claude runs TaskStop on that id or the session ends. A monitor does not count: it watches for as long as the session lives.
@@ -55,7 +55,7 @@ Why: Oct 26, a UI session waited on a question box while its background agents f
 
 Risk kind: incident, per `building-guard-needs-mistake-or-grant`. Landed 2026-10-27.
 
-Cost, per `outcomes-mechanize-rules`: process starts, none on a box allowed after a good read, and none for a session start. Otherwise one python start per `guard.log` line, which is a refusal, or a box allowed because the list was unknown; `mods/session-board/session-board.test.mjs` pins one line per refusal. Files written: that one line (unmeasured). How often: once per AskUserQuestion call (unmeasured). No timer and no watcher; the agent list is read inside the check. `mods/session-board/session-board.test.mjs` (the "question box" cases) pins the zero starts on an allowed box and one `guard.log` line per refusal.
+Cost, per `outcomes-mechanize-rules`: process starts, none on a box allowed after a good read, and none for counting a session start. Otherwise one python start per `guard.log` line, which is a refusal, or a box allowed because the list was unknown; `mods/session-board/session-board.test.mjs` pins one line per refusal. Files written: that one line (unmeasured). How often: once per AskUserQuestion call (unmeasured). No timer and no watcher; the agent list is read inside the check. `mods/session-board/session-board.test.mjs` (the "question box" cases) pins the zero starts on an allowed box and one `guard.log` line per refusal.
 
 ## The usage brake
 
@@ -70,6 +70,14 @@ Why: a subscription account that runs out mid-work loses the unsaved work (decis
 Risk kind: owner ruling, per `building-guard-needs-mistake-or-grant`: the owner set the five lines on 2026-12-13 21:47 CST and chose the mod on 2026-12-04 22:59 CST.
 
 Cost, per `outcomes-mechanize-rules`: process starts, none while nothing is refused, no 88% crossing happens and no resume request waits. One python start per refusal, a second with `python` when `python3` fails, which also writes its one `guard.log` line; and one for each 88% crossing's prompt, with nothing refused, as `/safe-stop` runs it, and one for each Resume, for the handoff path, with a second when `python3` fails (unmeasured). Files written: that line; one store key per crossing; one `usage:<id>` key per reading; the stop mark and resume keys (unmeasured). How often: once per refused tool call (unmeasured). No timer and no watcher; the level comes from an event the host raises, or from a saved reading taken at turn start and on the heartbeat. `mods/session-board/session-board.test.mjs` (the "usage brake" cases) pins the zero starts while nothing is refused, at most one per refusal when `python3` runs, and one store write per crossing. The saved lines are read once from the store at each `session.measure` reading (unmeasured, not pinned by a test), with no process and no timer. A `/brake` that saves lines writes one store key, and `/brake load` with a mode writes the load brake's mode file, with no process (decision `machine-load-brake`; unmeasured).
+
+## The load brake at a session start
+
+Rule `load-brake` refuses `start_session` and `start_lane` from the `tool.call` hook when the machine is Full. Decision `machine-load-brake` (a session start) holds what it refuses and the ruling.
+
+Risk kind: owner ruling, per `building-guard-needs-mistake-or-grant`: ruling `own-overloaded-start-is-stopped`, 2026-12-21 20:36 CST (relayed).
+
+Cost, per `outcomes-mechanize-rules`: process starts, one python start per local `start_session` or `start_lane` call, after the usage brake lets it pass, and a second with `python` when `python3` does not start or exits nonzero with no Full reading. None on any other tool. Each is bounded at 10 s. Files written: none on a start that is not Full, one `guard.log` line per Full reading (unmeasured). How often: once per local session start (unmeasured). No timer and no watcher. `mods/session-board/session-board.test.mjs` (the "load brake" cases) pins the one start per call and the zero starts for other tools.
 
 ## The heartbeat
 
