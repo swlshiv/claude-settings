@@ -186,6 +186,8 @@ class QuietReports(unittest.TestCase):
                 ("unmarked reason", blocked_note(blocked_report(unmarked))),
                 ("mark only inside the original prompt",
                  blocked_note(blocked_report(unmarked, BREAK.join((reason, NESTED))))),
+                ("no Original prompt line before a nested report",
+                 blocked_note(BREAK.join((shared_names.HOOK_BLOCK_PREFIX, reason, NESTED)))),
                 ("extra head sentence", blocked_note(marked, ". It is waiting on the user for an answer")),
                 ("second report", second)):
             with self.subTest(label):
