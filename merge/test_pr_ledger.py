@@ -11,7 +11,7 @@ the output a reader reads. The clock is Host.now, held at NOW, so no case reads 
 THE OUTPUT CONTRACT these cases read (merge.py builds it):
   one line per open pull request, starting `#<n> <branch> <sha9> `. Its review state stays as it is today. Before `; CI` it carries
     `; next: <act>, owner <owner>, age <H>h` and `, RED` after the age when the act is red.
-    <act> is one of: batch | in #<n> | lane round <n> | fix check | fresh full review | waits on <item> | batch run | blocked on #<n> | lane lint | none
+    <act> is one of: batch | in #<n> | lane round <n> | fix verifier | fresh full review | waits on <item> | batch run | blocked on #<n> | lane lint | none
     `in #<n>`: a done record whose pull request an open integration PR #<n> carries in its freeze block (not batch; owner goal, 10:47 CST Nov 20)
     `lane lint` (owner lane) is a done record with no lane-lint PASS at its head; `lane` is accepted too.
   after the lines, two numbers, each on its own line:
@@ -170,7 +170,7 @@ class NextActReds(LedgerCase):
         out = self.reviewed(host)
         self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} stale: ", "control: #7's record does not read stale at the live head")
         act, _red = self.next_act(out, 7)
-        self.assertEqual(act, "fix check", f"#7's record is for {OLD[:9]}, the live head is {LIVE[:9]}, and it has no Fix check line:\n{out}")
+        self.assertEqual(act, "fix verifier", f"#7's record is for {OLD[:9]}, the live head is {LIVE[:9]}, and it has no Fix check line:\n{out}")
 
     def test_a_done_record_older_than_one_batch_cycle_reads_batch_and_red(self):
         out = self.reviewed(LedgerHost([pull(7)], comments=[record(7, 30), lint(7)]))
@@ -317,8 +317,8 @@ class NextActShapes(LedgerCase):
         host = LedgerHost([pull(7)], comments=[record(7, 10, head=OLD)], commits={LIVE: [OLD]})
         out = self.reviewed(host)
         act, red = self.next_act(out, 7)
-        self.assertEqual(act, "fix check", f"#7's record is for {OLD[:9]} and has no Fix check line:\n{out}")
-        self.assertFalse(red, f"#7's fix check has waited 10 h, and its line reads RED:\n{out}")
+        self.assertEqual(act, "fix verifier", f"#7's record is for {OLD[:9]} and has no Fix check line:\n{out}")
+        self.assertFalse(red, f"#7's fix verifier has waited 10 h, and its line reads RED:\n{out}")
 
     def test_a_fresh_full_review_at_10_h_is_not_red(self):
         fix = tm.fix_verifier_line("FAIL", head=OTHER)
@@ -388,8 +388,8 @@ class NextActShapes(LedgerCase):
         out = self.reviewed(host)
         self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} stale: ", "control: #7's record does not read stale at the live head")
         act, red = self.next_act(out, 7)
-        self.assertEqual(act, "fix check", f"control: #7's record is for {OLD[:9]} and has no Fix check line:\n{out}")
-        self.assertFalse(red, f"#7's fix check has waited 1000 h, and a fix check has no age limit, so its line reads RED:\n{out}")
+        self.assertEqual(act, "fix verifier", f"control: #7's record is for {OLD[:9]} and has no Fix check line:\n{out}")
+        self.assertFalse(red, f"#7's fix verifier has waited 1000 h, and a fix verifier has no age limit, so its line reads RED:\n{out}")
 
     def test_a_fresh_full_review_at_1000_h_is_not_red(self):
         fix = tm.fix_verifier_line("FAIL", head=OTHER)
