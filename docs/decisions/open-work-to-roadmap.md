@@ -33,9 +33,5 @@ The open sheet and the done sheet: `ledger/claude-settings-open-work.md` and `le
 
 Built in part. The open sheet is ported: commit fb809fe8db on the `roadmap` ref (19:20 CST Dec 5, 2026) wrote it into 572 roadmap steps. The open, done and owner-decisions sheets have an archive copy: `archive/ledger-sim-manager` and `ledger/sim-manager` both point at commit c2cfc5c3c0 (read 17:50 CST Dec 21, 2026). PR 4347 (branch `ledger-push-timely`) closed unmerged at 18:25 CST Dec 5, 2026, after its branch was archived as `archive/ledger-push-timely` (e0fcf7169f). The sheets and the rules that read them stay as their records say, until their own steps retire them: decision `gripe-loop`, decision `check-before-add` and decision `search-claim-matches-search`. The Sim Manager's and Windows' archive plan is not an owner ruling. It is in note `windows-archive-plan`. The owner-decisions sheet is retired (21:46 CST, above).
 
-## Open point
-
-The Why bullet in decision `gripe-loop` says the owner has no claude-settings page to manage. The gain in the pick says steps are "shown on the page". The 23:24 CST Nov 22 bullet in decision `gripe-loop` keeps gripe questions off the page. The owner has not said which holds after the port.
-
 Kind: process
 Home: skills/roadmap/SKILL.md
