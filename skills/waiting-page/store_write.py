@@ -42,8 +42,8 @@ import override  # noqa: E402
 import question_form  # noqa: E402  the item and parked-line rules
 import view  # noqa: E402  the one home of the view's bytes
 
-STORE_DIR = "waiting"
-VIEW_PATH = STORE_DIR + "/" + export_page.VIEW_FILE
+WAITING_DIR = "waiting"
+VIEW_PATH = WAITING_DIR + "/" + export_page.VIEW_FILE
 OPS = ("set", "update", "str_replace", "delete")
 DOC_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # one path part; `park.<id>` holds a dot
 ANSWERS = "answers"  # the owner's words: a session may only delete one, to close it
@@ -118,7 +118,7 @@ def load_writes(path):
 
 
 def doc_path(write):
-    return "%s/%s/%s.json" % (STORE_DIR, write["collection"], write["doc_id"])
+    return "%s/%s/%s.json" % (WAITING_DIR, write["collection"], write["doc_id"])
 
 
 def private_scan(node, label):
@@ -175,7 +175,7 @@ def blobs(top, commit, paths):
 
 def read_docs(top, commit):
     """{collection: {doc id: data}} of the store at `commit`, the shape view.py reads."""
-    held = blobs(top, commit, [STORE_DIR + "/" + name for name in export_page.COLLECTIONS])
+    held = blobs(top, commit, [WAITING_DIR + "/" + name for name in export_page.COLLECTIONS])
     wanted = [(path, sha) for path, sha in sorted(held.items()) if path.endswith(".json")]
     docs = {name: {} for name in export_page.COLLECTIONS}
     if not wanted:
