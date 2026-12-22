@@ -609,7 +609,7 @@ class OnlyAdded(unittest.TestCase):
         # that must print (None when the row passes). A deleted copy-of marker edits the list or constant under it, so that copy
         # is judged though the range adds no line to it; a marker deleted with its copy judges nothing. A list the range removes
         # from one file and adds to a new one, its own line or the line above edited, moved and is no new copy; one removed
-        # list excuses one added list only. A refusing row prints exactly one refusal, at a path that starts with `want`.
+        # list excuses one added list only. A list edited in place or a marked one excuses nothing. A refusing row prints exactly one refusal, at a path that starts with `want`.
         marked = {HOME: py_list("UV_FLAGS", TWELVE), "hooks/copy_flags.py": MARK + py_list("UV_FLAGS", TWELVE)}
         old, new = "hooks/old_flags.py", "hooks/new_flags.py"
         held = {HOME: py_list("UV_FLAGS", TWELVE), old: call_block(TWELVE)}  # HOME, untouched, is the home of the moved list
@@ -623,6 +623,12 @@ class OnlyAdded(unittest.TestCase):
              ("hooks/move_a.py:", "hooks/move_b.py:")),
             ("list kept in the old file the range edits", held, {old: call_block(TWELVE) + "VALUE = 1\n", new: edited}, (),
              new + ":1: copied-lists:"),
+            ("home grows in place", {HOME: py_list("UV_FLAGS", TWELVE)},
+             {HOME: py_list("UV_FLAGS", TWELVE + ["cpl-flag-13"]), new: py_list("OTHER_FLAGS", TWELVE)}, (), new + ":1: copied-lists:"),
+            ("marked removed", {HOME: py_list("UV_FLAGS", TWELVE), old: MARK + py_list("UV_FLAGS", TWELVE)},
+             {old: "VALUE = 1\n", new: py_list("OTHER_FLAGS", TWELVE)}, (), new + ":1: copied-lists:"),
+            ("verbatim move uses it", held, {old: "VALUE = 1\n", "hooks/move_a.py": call_block(TWELVE), "hooks/move_b.py": edited},
+             (), "hooks/move_b.py:"),
             ("list grows", {HOME: py_list("UV_FLAGS", TWELVE), "hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)},
              {"hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE + ["cpl-flag-13"])}, (), "hooks/copy_flags.py:1: copied-lists:"),
             ("marker deleted above a list", marked, {"hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)}, (),
