@@ -73,7 +73,7 @@ The build for them (lane branch `intercom-groups`, mod 0.1.26):
 
 `/intercom` with no words lists each message and each recipient's state:
 
-- `queued`: the host took the prompt. It waits for the session's next turn. A live desktop run on 2026-12-21 showed that a queued intercom prompt starts a turn.
+- `queued`: the host took the prompt. It waits for the session's next turn. A live desktop run on 2026-12-21 showed that a queued intercom prompt, sent without `asUser`, starts a turn. With `asUser` it is unmeasured (debt `sb-command-turn-unknown`).
 - `refused`: the host dropped the prompt.
 - `may be queued`: the ack still reads `sending`. The prompt may have been submitted, but its result was not saved.
 - `not due yet`: the due time has not come.
