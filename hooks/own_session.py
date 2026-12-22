@@ -301,11 +301,13 @@ def record_send_id(fields):
     return ""
 
 
-def _live_leases(where, hats=None):
+def _live_leases(where, hats=None, hang=None):
     """[(hat, role, record)] for each hat of `hats` (default every hat) whose lease ref in the checkout `where` holds a live
     lease, in hat order; record is the parsed lease record. A released record, a record that names an act's pid or child (an
     act's lease is no standing session), a hat with no ref, and a record that cannot be judged (lease.Unknown) are left out.
     None when the refs cannot be read (no folder, git did not start or failed), so a caller can tell that from no live lease.
+    `hang`: the hang stop of the read (git_reads._git); it loads bin/verdict, so a caller that the guard reaches passes None,
+    since an installed guard's folder has no bin/ beside it.
     Cost: one `git for-each-ref` start, local; no network, no file written."""
     import lease
     if not isinstance(where, str) or not where or not os.path.isdir(where):
@@ -313,10 +315,9 @@ def _live_leases(where, hats=None):
     named = [(hat, role) for hat, role in LEASE_ROLE_WORDS if hats is None or hat in hats]
     if not named:
         return []
-    import _nowindow
     from git_reads import _git
     shown = _git(where, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(contents)%00",
-                 *[LEASE_TRACKING + hat for hat, _role in named], hang=_nowindow.hang_seconds_default())
+                 *[LEASE_TRACKING + hat for hat, _role in named], hang=hang)
     if shown is None or shown.returncode != 0:
         return None
     parts = shown.stdout.split("\x00")
@@ -355,8 +356,9 @@ def _lease_rows(where, hats=None):
 def lease_held_by(where, hat, holders):
     """Whether the live lease on `hat` in the checkout `where` names one of `holders` on its `holder:` line: True or False,
     None when the refs cannot be read. It compares the holder line itself (lease.holder_id forms the session's own id), not the
-    send id, which is "" for a holder of another shape. One local git read."""
-    leases = _live_leases(where, (hat,))
+    send id, which is "" for a holder of another shape. One local git read, under the hang stop: only the Stop readers call it."""
+    import _nowindow
+    leases = _live_leases(where, (hat,), hang=_nowindow.hang_seconds_default())
     if leases is None:
         return None
     wanted = {h for h in holders if h}

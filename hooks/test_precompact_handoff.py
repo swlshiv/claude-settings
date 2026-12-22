@@ -3719,6 +3719,27 @@ def case_owner_waits_lease_holder_is_coordinator():
         c.cleanup()
 
 
+def case_owner_waits_lease_rows_read_from_a_copy_with_no_bin():
+    """An installed guard loads its modules from a folder with no bin/ beside it (hooks/guard.d/<id>/), and the guard reads
+    the lease rows there, so the read may need no file outside the copy."""
+    c = Case("ow_lease_copy")
+    try:
+        put_lease(c, "coordinator", lease_fixture.lease_text("coordinator", c.session_id))
+        flat = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "hooks")
+        os.makedirs(flat)
+        for name in os.listdir(HERE):
+            if name.endswith(".py"):
+                shutil.copy(os.path.join(HERE, name), flat)
+        child = ("import sys; sys.path.insert(0, %r); import own_session\n"
+                 "rows = own_session._lease_rows(%r, ('coordinator',))\n"
+                 "print('None' if rows is None else len(rows))\n" % (flat, c.repo))
+        done = subprocess.run([sys.executable, "-c", child], capture_output=True, text=True)
+        check("owner waits lease (copy with no bin/): the lease row reads",
+              done.stdout.strip() == "1", "stdout: %r stderr: %r" % (done.stdout, done.stderr[-400:]))
+    finally:
+        c.cleanup()
+
+
 def case_owner_waits_lease_read_cost_of_a_plain_stop():
     """A Stop with a handoff and a payload `cwd` reads the coordinator lease even when the transcript is no coordinator's: that
     read is one local `git for-each-ref` of the lease refs, no network, no file. A payload with no `cwd` starts none."""
@@ -5691,6 +5712,7 @@ def main() -> int:
     case_owner_waits_agent_payload_stays_quiet()
     case_owner_waits_non_coordinator_stays_quiet()
     case_owner_waits_lease_holder_is_coordinator()
+    case_owner_waits_lease_rows_read_from_a_copy_with_no_bin()
     case_owner_waits_lease_read_cost_of_a_plain_stop()
     case_owner_waits_no_handoff_stays_quiet()
     case_owner_waits_fails_open()
