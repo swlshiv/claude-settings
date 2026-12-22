@@ -32,7 +32,7 @@ The owner's words (21:19 CST Nov 24 2026) are "a ready PR runs only Windows-mark
 
 ## The accepted risk
 
-A Windows-only break in an unmarked test now reaches main. A ready pull request does not run it, and a merge queue run does not run it either, except where it sits in guard shard 1 of 5. An unmarked git-half test of part 1 therefore first shows in the daily run (or a manual run). An unmarked guard test in shards 2 to 5 also first shows there.
+A Windows-only break in an unmarked guard or git-half test now reaches main. A ready pull request does not run it, and a merge queue run does not run it either, except where it sits in guard shard 1 of 5. An unmarked git-half test of part 1 therefore first shows in the daily run (or a manual run). An unmarked guard test in shards 2 to 5 also first shows there.
 
 ## What narrows it
 
