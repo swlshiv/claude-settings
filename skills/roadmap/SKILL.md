@@ -416,4 +416,4 @@ No watcher, no timer, no log.
 
 ## Tests
 
-`python3 skills/roadmap/test_build.py` and `python3 skills/roadmap/test_derived_status.py` in the claude-settings checkout.
+`compile-queue run -- python3 skills/roadmap/test_build.py` and `compile-queue run -- python3 skills/roadmap/test_derived_status.py` in the claude-settings checkout.
