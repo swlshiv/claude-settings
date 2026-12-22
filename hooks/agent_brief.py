@@ -13,7 +13,6 @@ stops an agent from starting.
 import json
 import os
 import sys
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # a runner other than `python agent_brief.py` still finds guard_core
 try:
@@ -242,5 +241,4 @@ def main():
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main())

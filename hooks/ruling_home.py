@@ -79,7 +79,6 @@ import os
 import re
 import subprocess
 import sys
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
@@ -650,5 +649,4 @@ def main():
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     main()

@@ -35,7 +35,6 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 import decision_watch  # noqa: E402  invoke_model and LINE_VERDICTS: the one model caller (hooks/decision_watch.py)
 import merge  # noqa: E402  prose_judge_prompt and readable_verdicts: the one home of the judge (merge/merge_prose_judge.py, read through merge)
 import stale_cites  # noqa: E402  paren_cites, cite_kind, backing_path: the one home of a cite (lint/stale_cites.py)
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 HOLDS = ("TRUE",)
 FLAGGED = ("STALE", "PARTLY_STALE", "HALF")
@@ -150,5 +149,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main())

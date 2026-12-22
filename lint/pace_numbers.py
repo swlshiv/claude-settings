@@ -28,8 +28,6 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _transcript  # noqa: E402  the shared readers: one home
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 SPAWN_TOOLS = ("Agent", "Task")
 # A task that ended its work, whatever the cause. The notice carries no other ending status.
@@ -226,5 +224,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

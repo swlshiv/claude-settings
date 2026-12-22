@@ -26,12 +26,9 @@ The splice refuses, and writes no file, when the live page has no block, an uncl
 than one block, and when FILE is not one marked block. The message names the roadmap block.
 Cost: one read of each file and one write; no process starts.
 """
-import os
 import argparse
 import re
 import sys
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks"))
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 OPEN, CLOSE = "roadmap:data", "/roadmap:data"
 DESIGN = "designData"
@@ -199,5 +196,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

@@ -36,8 +36,6 @@ import re
 import subprocess
 import sys
 import uuid
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 LAYOUT_FILE = "lint/layout.json"  # relative to the claude-settings root; hooks/guard.py holds the same literal
 LAYOUT_PATH = os.path.join(os.path.dirname(os.path.realpath(__file__)), os.path.basename(LAYOUT_FILE))
@@ -945,7 +943,6 @@ def fill_note_paths(root, text):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     import sys
     # python3 lint/layout.py path <root> <kind>: one path, for a shell step.
     # python3 lint/layout.py waiting-page <root>: the page URL, or "unknown".

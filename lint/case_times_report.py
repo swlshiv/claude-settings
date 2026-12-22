@@ -26,8 +26,6 @@ import json
 import os
 import statistics
 import sys
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 FLAG_RATIO = 10
 FLAG_FLOOR_S = 1.0
@@ -134,5 +132,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main())

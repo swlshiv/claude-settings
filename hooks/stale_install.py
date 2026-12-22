@@ -71,7 +71,6 @@ except ImportError:  # same: a hook never dies for a helper that has not landed
         return None
 
 from shared_names import LIVE_PIN_SUFFIX, PIN_SCRIPT, PIN_TREE  # the one home of the pin's names (hooks/shared_names.py); not guard_frozen, which is costly to import
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 RECORD_NAME = ".claude-settings-install.json"
 SEEN_NAME = ".claude-settings-refresh-seen"
@@ -593,5 +592,4 @@ def main():
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main())

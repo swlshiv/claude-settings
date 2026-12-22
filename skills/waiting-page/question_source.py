@@ -26,13 +26,10 @@ It returns {"chat": text, "item": dict}.
 
 At most 26 options: the page repeats its letters after Z. Standard library only. Cost: one process, no file, no network.
 """
-import os
 import json
 import re
 import string
 import sys
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks"))
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 CITE = "Page item: "
 SHOWN_FIELDS = ("key", "id", "label")
@@ -134,5 +131,4 @@ def main():
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main())

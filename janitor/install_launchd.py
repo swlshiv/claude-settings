@@ -30,8 +30,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import install_job  # noqa: E402  the shared core: command, default time, flags, worktree refusal
 import _nowindow  # noqa: E402  (found because install_job puts hooks/ on sys.path) the one home of a no-window child start (hooks/_nowindow.py)
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 LABEL = "com.claude-settings.janitor.daily-sweep"
 # The same on every machine: it holds no user folder.
@@ -98,5 +96,4 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main())

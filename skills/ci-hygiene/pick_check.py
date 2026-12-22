@@ -21,7 +21,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
 import _nowindow  # noqa: E402
 import mutate_guard  # noqa: E402  the home of REPLAY_PROFILES and WHOLE_TREE_SUITES
 import mutate_shared  # noqa: E402
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 BATCH_MERGE = re.compile(r"^Merge pull request #\d+ from [^/\s]+/batch-")
 OWN_PROFILE = "claude_settings"  # the one profile whose repository has a WHOLE_TREE_SUITES list
@@ -184,5 +183,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main())

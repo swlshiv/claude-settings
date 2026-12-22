@@ -32,8 +32,6 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _guard_sections  # noqa: E402  the one home of how a section file's header reads
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 NAME = "check_hook_dup_names"
 ALLOW = "lint/hook_dup_names_allow.json"
@@ -229,5 +227,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

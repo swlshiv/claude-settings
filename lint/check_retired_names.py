@@ -36,8 +36,6 @@ import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py;
 import cut_list  # the one home of a cut list's total line (hooks/cut_list.py)
 from hook_catalog import (CONCEPT_BEGIN, CONCEPT_END, CONCEPT_MEMBER, ConceptError,  # the one home of a concept page
                           is_concept_page, lines_outside_fences, recorded_commit)  # its markers, members and commit
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SELF = "lint/check_retired_names.py"
@@ -412,5 +410,4 @@ def main(args):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

@@ -112,7 +112,6 @@ from collections import namedtuple
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 SLOT_FLOOR = 3
 WAITER_CELLS = 16
@@ -178,7 +177,7 @@ def uname_s():
     """`uname -s`, or '' when it cannot be read. Not bin/sim-lease's `out`: that module imports fcntl, which Windows lacks, and the
     off-switch must answer before any sim-lease load."""
     try:
-        done = _nowindow.run(["uname", "-s"], capture_output=True, text=True, timeout=30)
+        done = _nowindow.run(["uname", "-s"], capture_output=True, text=True, hang=_nowindow.hang_seconds_default())
     except (OSError, subprocess.SubprocessError):
         return ""
     return done.stdout.strip() if done.returncode == 0 else ""
@@ -1475,5 +1474,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main())

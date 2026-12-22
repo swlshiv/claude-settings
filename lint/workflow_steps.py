@@ -13,8 +13,6 @@ import os
 import re
 import sys
 from itertools import combinations
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 # The Linux jobs that hold the suites of the one old `checks` job, split for wall time: the lint family (`checks`, `checks-2`, `checks-3`,
 # `checks-4` and `checks-5`, named by merge.lintJobs in .github/stamp.json), the hooks/ suites (checks-hooks and checks-hooks-2), the other suites (checks-rest and checks-rest-2), the
@@ -708,5 +706,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

@@ -24,7 +24,6 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import own_session  # noqa: E402  the one home of the local id shape
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 
 # A session id such as session_abc, or a local id (own_session._LOCAL_ID, the one home of that shape). The field name
@@ -183,5 +182,4 @@ def main():
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main())

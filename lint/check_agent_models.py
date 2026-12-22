@@ -61,7 +61,6 @@ _spec = importlib.util.spec_from_file_location("guard", os.path.join(ROOT, "hook
 _guard = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_guard)
 import guard_agent_spawn as _spawn  # noqa: E402  the one reader of the judge rows, beside the role rows (hooks/guard_agent_spawn.py)
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 HAIKU_ROLES = tuple(role.lower() for role in _guard.HAIKU_ROLES)
 LANE_EFFORT = _guard.LANE_EFFORT
 REMOTE_SERVER = _guard.REMOTE_SERVER
@@ -1603,5 +1602,4 @@ def main(argv) -> int:
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

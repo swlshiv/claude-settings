@@ -3,15 +3,12 @@
 
     scripts/readme_links.py [FILE]    exit 1, listing each dead link
 """
-import os
 import ipaddress
 import re
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks"))
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 # Inline links, autolinks and bare URLs. Trailing punctuation is not part of a URL.
 URL = re.compile(r"https?://[^\s)>\]\"'`]+")
@@ -80,5 +77,4 @@ def main(path="README.md", skip=skip_reason):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main(*sys.argv[1:2]))

@@ -321,8 +321,6 @@ from shared_names import (  # noqa: E402  the one home of the machine tag names,
 from shared_names import MACHINE_TAGS, NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check derives its frames from the lists, and the turn start reads a queued notice by them
 
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 # guard.py owns the one shell parser this repo trusts: quote-aware segment splitting,
 # heredoc-body stripping, and `git_calls`, which resolves each `git` invocation past `sudo`
@@ -5929,5 +5927,4 @@ def _stop_hook():
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     main()

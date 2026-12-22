@@ -68,8 +68,6 @@ import re
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks"))
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 NS_M = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -1108,7 +1106,8 @@ def run(root, selected, out):
 
 
 def main(argv):
-    utf8_streams.force_utf8_streams(errors="backslashreplace")  # a path with a non-console character must not stop a print
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")  # a path with a non-console character must not stop a print
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--root", default=".")
     parser.add_argument("--checks", default="all", help="comma list of check ids, or all")

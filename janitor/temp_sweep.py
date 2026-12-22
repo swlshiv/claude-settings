@@ -30,7 +30,6 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
 from shared_names import config_dir  # noqa: E402  the one home of the config dir, no guard module
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 IDLE_SECONDS = 24 * 3600
 FIXED_TMP_DIR = "/tmp"  # read at call time, so a case can point it at a fixture
@@ -185,5 +184,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

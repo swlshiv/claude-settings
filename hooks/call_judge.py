@@ -97,7 +97,6 @@ if HERE not in sys.path:
 import shared_names  # noqa: E402
 from shared_names import EXPLORE_AUDIT_MARKER  # noqa: E402
 from shared_names import DATA_TOOL, MODEL_FAMILIES  # noqa: E402  stdlib only: the one home of the tool name and the model list
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 OK_SHAPE = {"ok": (True, False)}
 SPAWN_RULE, QUESTION_RULE = "spawn-judge", "question-judge"
@@ -916,5 +915,4 @@ def main():
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(hook_main())

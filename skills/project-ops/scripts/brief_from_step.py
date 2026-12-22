@@ -57,7 +57,6 @@ sys.path.append(os.path.join(ROOT, "hooks"))
 import _nowindow  # noqa: E402  the one home for starting a child process with no console window
 import shared_names  # noqa: E402  the one home of the step lease name (step_lease_name)
 from shared_names import BRIEF_FIELDS, FIX_CHECK_MARKER  # noqa: E402  glossary-ok: the name is the code's own; the rename to fix verifier is not built
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 TEMPLATE = os.path.join(HERE, "..", "templates", "brief.md")  # the one template
 FILES_MARKER = "<coordinator names the files>"
@@ -461,5 +460,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

@@ -60,8 +60,6 @@ import os
 import sys
 import re
 import urllib.parse
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks"))
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 BATCH_PREFIX = "batch-"
 MAIN = "main"
@@ -519,5 +517,4 @@ def main(env=None):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main())

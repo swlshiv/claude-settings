@@ -21,8 +21,6 @@ import posixpath
 import shlex
 import subprocess
 import sys
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks"))
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 HATCH = "PRE_COMMIT_GUARD=off"
 SYMLINK_MODE = "120000"
@@ -146,5 +144,4 @@ def main():
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     main()

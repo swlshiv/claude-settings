@@ -64,7 +64,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))
 import mutate_shared  # noqa: E402
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 SWEEP = os.path.join(HERE, "sweep.py")
 SUITE = os.path.join(HERE, "test_sweep.py")
@@ -993,14 +992,6 @@ MUTATIONS = [
      '"--porcelain", "-z")',
      'test_show_untracked_files_no_cannot_hide_a_fresh_file'),
 
-    ('build dirs: the idle read moves after git status',
-     'agent_end_reap',
-     '            entry = dict(entry, idle=sweep.worktree_idle_seconds(entry["path"]))\n'
-     '            decision = sweep.decide_agent_end_worktree(root, entry, sweep.AGENT_END_IDLE_SECONDS)\n',
-     '            decision = sweep.decide_agent_end_worktree(root, entry, sweep.AGENT_END_IDLE_SECONDS)\n'
-     '            entry = dict(entry, idle=sweep.worktree_idle_seconds(entry["path"]))\n',
-     'test_the_idle_read_comes_before_git_status_rewrites_the_index'),
-
     ('build dirs: a tree idle under 30 minutes loses its folders',
      'agent_end_reap',
      '    if idle < sweep.AGENT_END_IDLE_SECONDS:\n        return "recently-active',
@@ -1309,13 +1300,13 @@ MUTATIONS = [
      '    for name in ("index", os.path.join("logs", "HEAD")):',
      '    for name in ("index",):',
      "test_strict_activity_in_any_one_admin_file_keeps_the_tree"),
-    ("strict: idle is read after git status has touched the index",
-     "sweep",
-     '    idle = worktree_idle_seconds(entry["path"]) if not attended else None\n'
-     '    path = entry["path"]\n    dirty = git_reads.porcelain(path)\n',
-     '    path = entry["path"]\n    dirty = git_reads.porcelain(path)\n'
-     '    idle = worktree_idle_seconds(path) if not attended else None\n',
-     "test_strict_removes_a_merged_tree_idle_2_hours"),
+    # The status read must not refresh (rewrite) the index: a rewrite moves the tree's idle clock, so a preview
+    # pass would reorder the worktrees it lists.
+    ("preview: the porcelain status read may rewrite the index",
+     "git_reads",
+     'args = ["--no-optional-locks", "status", "--porcelain"]',
+     'args = ["status", "--porcelain"]',
+     "test_a_preview_pass_leaves_a_racy_index_unwritten"),
     ("strict: sweep_repo drops the flag before it judges a worktree",
      "sweep",
      'return decide_worktree(root, entry, attended, agent_rule, batch, mode == "fast", own_lock_rule)',
@@ -1917,5 +1908,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main())

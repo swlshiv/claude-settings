@@ -40,8 +40,6 @@ import check_silent_undo as undo  # noqa: E402  the one home of the PR body's ke
 import layout  # noqa: E402  the one home of where the debts folder is
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py; check_record_slugs puts hooks on the path)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py): on Windows PATH's bash can be the WSL launcher
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 Unknown = records.Unknown  # a git read failed, so the closes are not known
 CITE = "Retire-run"
@@ -440,5 +438,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

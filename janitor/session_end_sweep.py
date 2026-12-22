@@ -39,7 +39,6 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))
 import git_reads  # noqa: E402
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 try:
     import limits  # the one home of the fixed limits (hooks/limits.py)
 except Exception:  # a hook never dies for a missing helper; with no rows, the budget is unreadable and no sweep runs
@@ -272,7 +271,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     try:
         with git_reads.reads_bounded():  # the total-time cap on each read, which this hook's budget is sized on
             main()

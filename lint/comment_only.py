@@ -45,7 +45,6 @@ sys.path.insert(0, HERE)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import check_comment_narration as narration  # noqa: E402  the one home of the shell comment scan
 import _guard_sections  # noqa: E402  the one home of a guard section file's header
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 COOKIE = re.compile(r"coding[:=]\s*[-\w.]+")
 CONTINUATION = re.compile(r"(?<!\\)(?:\\\\)*\\$")  # an odd run of backslashes ends the line: the next line joins it
@@ -148,5 +147,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main())

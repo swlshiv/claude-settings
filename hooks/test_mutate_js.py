@@ -31,6 +31,9 @@ sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import mutate_shared  # noqa: E402
+import _nowindow  # noqa: E402  the module js_mutants starts node through
+sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+from silent_child import silent_child  # noqa: E402  the one stand-in for a silent, idle child under a hang stop
 
 NODE = shutil.which("node") or "node"
 RUN = ""  # this run's folder, made in setUpModule and removed in tearDownModule
@@ -405,6 +408,13 @@ class JsMutantsTests(unittest.TestCase):
     def test_a_parse_error_raises_value_error(self):
         with self.assertRaises(ValueError):
             mutate_shared.js_mutants(write("broken.mjs", "function (\n"))
+        with self.subTest("a silent engine is stopped on a hang"):
+            source = write("gate.ts", TS_SOURCE)
+            with silent_child(_nowindow, lambda argv: argv[1:2] == [mutate_shared.JS_ENGINE], "[]") as reached:
+                with self.assertRaisesRegex(ValueError, "the JS engine did not run",
+                                            msg="a silent JS engine was not stopped on a hang: its late list was read"):
+                    mutate_shared.js_mutants(source)
+            self.assertTrue(reached, "js_mutants started no JS engine")
 
     def test_an_empty_lines_set_gives_no_mutant(self):
         path = write("gate.ts", TS_SOURCE)

@@ -42,7 +42,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from _nowindow import HANG_SECONDS_DEFAULT  # noqa: E402  the hang stop's one home: the seconds with no byte after which a call ends
 from hook_catalog import CONCEPTS_DIR  # noqa: E402  the folder of the concept pages: one home
 from ruled_store import fetch_store_tip  # noqa: E402  names the ruled store's branch: one home
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 IDENTITY = {
     "GIT_AUTHOR_NAME": "github-actions[bot]",
@@ -214,5 +213,4 @@ def main():
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main())

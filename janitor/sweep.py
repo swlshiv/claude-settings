@@ -80,7 +80,6 @@ sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))
 import git_reads  # noqa: E402  (the preview cache patches the reads where they live; no guard module loads)
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 try:
     import proc_env  # the one home of the exec-environment tag read (hooks/proc_env.py)
 except ImportError:  # a hook never dies for a missing helper; with no read, no pid is marked and nothing is stopped
@@ -4961,7 +4960,6 @@ def _sweep_roots(args, roots, restore_log_path, mode):
 
 if __name__ == "__main__":
     # Not a hook: a read stops on a hang. The SessionEnd run, under that event's cap, keeps the total-time cap.
-    utf8_streams.force_utf8_streams()
     bound = {} if "--session-end" in sys.argv[1:] else {"hang": _nowindow.hang_seconds_default()}
     with git_reads.reads_bounded(**bound):
         sys.exit(main())

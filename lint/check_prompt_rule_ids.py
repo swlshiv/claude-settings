@@ -53,8 +53,6 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import compliance_probes  # noqa: E402  the one home of the decision record slugs and the decisions folders
 import rule_audit  # noqa: E402  the one home of the anchor pattern, the anchor files and the guard rule names
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 # hooks/ file -> {prompt constant: how its strings read}. `ids`: each string is an id. `prose`: ids
 # are read from id positions.
@@ -330,5 +328,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

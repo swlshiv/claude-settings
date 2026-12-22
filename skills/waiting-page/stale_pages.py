@@ -225,7 +225,8 @@ Cost: one python process, at most one read-only git process (no fetch, no networ
 extra process for --answers (it reads one more file, a folder one per answer), no
 file written without --write, no timer, thread or child left running. Single-page mode never imports `layout`; batch and session-line modes do.
 Without --items: 0 gh processes. With it: one gh process per open item with a `waits` field, at most WAIT_CAP, each
-run to its end or its 30 s cap before the next (a lane line starts none); no file written, no timer, no process left running.
+run to its end, stopped only on a hang (its temp files are removed), before the next (a lane line starts none); no timer,
+no process left running.
 """
 import argparse
 import datetime
@@ -241,7 +242,6 @@ sys.path.insert(1, os.path.join(os.path.expanduser("~"), ".claude", "lint"))
 sys.path.insert(2, os.path.join(HERE, "..", "..", "hooks"))
 sys.path.insert(3, os.path.join(os.path.expanduser("~"), ".claude", "hooks"))
 import splice  # noqa: E402  the one home of the roadmap block's markers (beside this script)
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 TEMPLATE = os.path.join(HERE, "page.html")
 DESIGN = re.compile(r'(<script type="application/json" id="designData">).*?(</script>)', re.S)
@@ -723,11 +723,12 @@ def parse_waits(waits):
 
 
 def ask_gh(argv):
-    """The parsed JSON gh prints for `argv`, or ValueError with the cause. One gh process, ended or killed at GIT_TIMEOUT."""
+    """The parsed JSON gh prints for `argv`, or ValueError with the cause. One gh process, with no time limit, stopped only on a hang."""
     gh = os.environ.get("WAITING_PAGE_GH") or "gh"
     try:
         import _nowindow  # the one home of a no-window child start, as read_origin_main
-        done = _nowindow.run([_nowindow.resolve_program(gh)] + argv, capture_output=True, text=True, timeout=GIT_TIMEOUT, stdin=subprocess.DEVNULL)
+        done = _nowindow.run([_nowindow.resolve_program(gh)] + argv, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                             hang=_nowindow.hang_seconds_default())
     except (ImportError, OSError, subprocess.SubprocessError) as err:
         raise ValueError("gh did not run (%s)" % type(err).__name__)
     if done.returncode != 0:
@@ -1784,5 +1785,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

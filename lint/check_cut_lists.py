@@ -36,7 +36,6 @@ sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 sys.path.insert(0, HERE)
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 import find_copies  # noqa: E402  the one home of the folders a tree walk skips (lint/find_copies.py, SKIP_DIRS)
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 MARKER = re.compile(r"#\s*cut-ok:(.*)$")
 # "and 5 more", "and %d more", "and {n} more", "and {len(x) - 5} more" (an f-string's placeholder is read as `{}`).
@@ -377,5 +376,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

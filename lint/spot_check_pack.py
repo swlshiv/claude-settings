@@ -53,7 +53,6 @@ import textwrap
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
-import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 PLANTS_FILE = "lint/spot_check_labelled.json"
 LAST_RUN_FILE = "last-run.json"  # in the key folder
 # The fields of the last-run file, in the order spot_check_summary (skills/roadmap/build.py) reads them. Score mode writes
@@ -884,5 +883,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    utf8_streams.force_utf8_streams()
     sys.exit(main())
