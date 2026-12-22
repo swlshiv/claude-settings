@@ -1215,7 +1215,7 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertEqual(self.true_set(run(["bin/compile-queue"], existing=["bin/compile-queue"])), {"shell_macos", "code"})
 
     # hooks/compile_queue.py keeps the hooks arm's flags (rest, macOS, code, guard; sweep is a derived flag, outside ALL) and adds the
-    # shell-macos job: the queue's no-op gate reads uname, so its Mac job runs too. It adds `shoot`: the waiting page export suite reaches
+    # shell-macos job: the queue's no-op check reads uname, so its Mac job runs too. It adds `shoot`: the page export suite reaches
     # this module through the guard. Named failure: without the shell-macos add, that job skips a queue change.
     def test_compile_queue_module_edit_also_turns_on_the_macos_shell_job(self):
         self.assertEqual(self.true_set(run(["hooks/compile_queue.py"], existing=["hooks/compile_queue.py"])),
