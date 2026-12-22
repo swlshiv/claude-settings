@@ -18,7 +18,7 @@
 #    name in the device list (`simctl list devices -j`); the cases give it that list from the stub's devices.json.
 #  - A failed boot exits non-zero, runs no xcodebuild, and shuts nothing down.
 #  - No booted-device count stops an own boot (ruling sims-load-brake-only): beside any number of booted devices it boots.
-#    The lease, with its load limit, is the only gate.
+#    Its own boot still needs a lease, which checks the load.
 #  - A no-op lease (sim-lease prints none: CI or GITHUB_ACTIONS true, or not Darwin): it boots nothing, runs nothing,
 #    prints one stderr line saying no lease, and exits 1.
 #  - --hold: no xcodebuild. It takes the lock and a device as above, prints `sim-test: holding <UDID> as pid <PID> for <S>s`
