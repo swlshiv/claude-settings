@@ -1,0 +1,12 @@
+{
+ "id": "pr-5296-prose-judge-findings",
+ "title": "Prose findings the merge tool reported on PR 5296",
+ "status": "todo",
+ "phase": "later",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T00:13:59-06:00",
+ "why": "The merge tool's prose judge on merged PR 5296 reported one stale claim and several unbacked ones.",
+ "note": "Stale: docs/decisions/stall-watch.md:281 says the CLAUDE_AGENT_ID marker was measured on macOS; the proc_env.py docstring says the macOS read is unmeasured (Linux only). Unbacked: GLOSSARY.md:76; gripe-loop.md:9,18,20; pr-ledger.md:17,18,100; push-skip-on-proven-tree.md:43; session-tiers.md:13,14; restart-plan.md:166; layout-writer-key-stale.md:8. None checked; several may predate the PR.",
+ "source": "Grants-list session message to triage, 00:13 CST Dec 22."
+}
