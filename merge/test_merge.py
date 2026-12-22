@@ -19090,7 +19090,7 @@ class MergeRoleCheck(CloudSession):
                 self.assert_refused(CLAUDE_CODE_REMOTE_SESSION_ID=session)
 
     def test_the_refusal_goes_to_stderr_and_hands_the_pr_to_the_batch_runner(self):
-        # The review record lives on the PR, and the session tells the active batch runner (ruling own-sessions-hand-ready-prs-to-batch-runner).
+        # The review log lives on the PR, and the session tells the active batch runner (ruling own-sessions-hand-ready-prs-to-batch-runner).
         # So the refusal names both steps. It does not hand over the number and the head.
         rc, out, err = self.run_main("7", "--confirm")
         self.assertEqual(rc, 1, out + err)
