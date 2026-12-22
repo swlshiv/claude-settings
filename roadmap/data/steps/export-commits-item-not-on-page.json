@@ -1,0 +1,12 @@
+{
+ "id": "export-commits-item-not-on-page",
+ "title": "The page export commits a local item the page does not have",
+ "status": "todo",
+ "phase": "later",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T13:57:33-06:00",
+ "why": "On Dec 22 an export committed a draft card file that was never written to the page (commit 209b2d1d7d2); no check stops it.",
+ "note": "The draft is card 1263, held for its mockup pictures. No lane.",
+ "source": "Triage and its export agent, 13:57 CST Dec 22."
+}
