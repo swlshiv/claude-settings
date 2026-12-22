@@ -58,7 +58,6 @@ class ClosingParen(unittest.TestCase):
             calls = [guard_merge.git_call_of(s) for s in guard_core.split_segments(command)]
             pushes = [c for c in calls if c and c[0] == "push"]
             self.assertEqual([c[1] for c in pushes], [want], command)
-        self.assertEqual(guard_merge.git_call_of("(git status)"), ("status", []))
 
     def test_a_closer_of_a_command_substitution_stays(self):
         """`$(printf origin) main`: the `)` ends the `$( )` span that guard_merge._command_words joins, so it
@@ -67,6 +66,12 @@ class ClosingParen(unittest.TestCase):
         self.assertEqual(args, ["$(printf", "origin)", "main"])
         self.assertEqual(guard_core.without_closers(["$(a", "b))"]), ["$(a", "b)"])
         self.assertEqual(guard_merge._command_words(args), ["$(printf origin)", "main"])
+
+    def test_another_verb_keeps_its_words(self):
+        """Only a push is cut: `echo \\$(git reset --hard)` prints text, and `--hard)` keeps it from reading as a reset."""
+        calls = [c for seg in guard_core.split_segments("echo \\$(git reset --hard)") for c in guard_core.git_calls(seg)]
+        self.assertEqual(calls, [("reset", ["--hard)"])])
+        self.assertEqual(guard_merge.git_call_of("(git status)"), ("status)", []))
 
     def test_a_balanced_paren_inside_a_word_stays(self):
         self.assertEqual(guard_push_delete.push_refspecs(push_args("git push origin 'a(b)'")), ("origin", ["a(b)"]))

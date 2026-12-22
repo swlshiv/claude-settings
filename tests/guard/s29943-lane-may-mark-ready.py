@@ -49,6 +49,11 @@ sh("merge-role-proof: a lane marks its own lane PR ready with --role lane --step
 sh("merge-role-proof: a lane marks its lane PR ready when the head is lane/<its step>, the other form of its branch, is allowed",
    LANE_READY_NOW, "allow", silent=True, cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
+# Case 1d: a `)` glued to the last word closes a subshell around the merge, and it is no part of the flag (_command_words), so the
+# lane's own ready mark in a subshell reads as the same call and is allowed. A `--ready)` that kept its `)` would read as no ready flag.
+sh("merge-role-proof: a lane marks its own lane PR ready inside a subshell is allowed",
+   "(" + LANE_READY_NOW + ")", "allow", silent=True, cwd=LANE_BR_ON, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
 # Case 1c (red on the old guard): the tagged record names the step, the head is the step's branch, and the checkout is main. The
 # tags prove the step on the old guard; the checkout must prove it, so the mark is refused from main. role_proof_hit refuses it first
 # (6a, the checkout is not on the step's branch), so this case never reaches _lane_ready_own_pr. The head cases from the step's branch

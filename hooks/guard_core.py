@@ -1454,9 +1454,17 @@ def without_closers(args):
     return out
 
 
+def subcommand_call(word: str, args):
+    """(subcommand, arguments) of one git call. A push's arguments end where its command does
+    (`without_closers`). Another verb keeps every word as written: `echo \\$(git reset --hard)` reaches
+    this reader with its `$` escape already dropped, and only the `)` left on `--hard)` keeps it from
+    reading as a reset."""
+    verb = word.lower()
+    return verb, without_closers(args) if verb == "push" else args
+
+
 def git_calls(segment: str):
-    """Return (subcommand, arguments) for every `git` call in one segment. The arguments end where the
-    command does: the `)` that closes a subshell around it is no argument (`without_closers`)."""
+    """Return (subcommand, arguments) for every `git` call in one segment."""
     text = REDIRECTION.sub(" ", segment)
     # shlex unquotes a pathspec (`'*.json'`, `"f.txt"`); a segment it cannot parse falls back to
     # a whitespace split, the old reader.
@@ -1469,9 +1477,7 @@ def git_calls(segment: str):
         if basename(tokens[index]) in ("git", "git.exe"):
             cursor = _git_subcommand_index(tokens, index)
             if cursor < len(tokens):
-                word = without_closers([tokens[cursor]])
-                if word:
-                    calls.append((word[0].lower(), without_closers(tokens[cursor + 1:])))
+                calls.append(subcommand_call(tokens[cursor], tokens[cursor + 1:]))
             index = cursor + 1
             continue
         index += 1

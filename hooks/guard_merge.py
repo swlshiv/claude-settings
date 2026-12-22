@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from guard_core import (
-    COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, without_closers, redirect_width, basename, cap_safe, command_root, GIT_WORK_TREE_RE,
+    COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, subcommand_call, redirect_width, basename, cap_safe, command_root, GIT_WORK_TREE_RE,
     REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
     is_cloud, lint_dir, shell_abs, strip_heredoc_bodies, strip_redirections,
 )
@@ -67,10 +67,7 @@ def git_call_of(segment: str):
     cursor = _git_subcommand_index(tokens, index)
     if cursor >= len(tokens):
         return None
-    word = without_closers([tokens[cursor]])   # a subshell's closing `)` is no argument (guard_core.without_closers)
-    if not word:
-        return None
-    return word[0].lower(), without_closers(tokens[cursor + 1:])
+    return subcommand_call(tokens[cursor], tokens[cursor + 1:])
 
 
 def _gh_root_repo_flag(tokens, index):
