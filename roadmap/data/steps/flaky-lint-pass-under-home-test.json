@@ -1,0 +1,12 @@
+{
+ "id": "flaky-lint-pass-under-home-test",
+ "title": "A batch-lint test failed once in a merge group and passed on the next",
+ "status": "todo",
+ "phase": "later",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T03:32:11-06:00",
+ "why": "test_a_lint_run_without_the_knob_saves_its_pass_under_the_home_folder (BatchLintFlags, 'Linux: merge and install suites') failed in merge group f7127826e for PR 5286, a records-only change, at about 03:3x CST Dec 22 ('lint saved no pass under HOME').",
+ "note": "The next group, f2b316f97, holding the same commits, passed. Read as flaky by the sending session; not proven, not checked by triage. No lane.",
+ "source": "Grants-list session message to triage, 03:32 CST Dec 22."
+}
