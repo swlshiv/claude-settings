@@ -1,0 +1,1 @@
+- casem12-no-marked-mirror: hooks/test_install_src.sh `caseM12` failed once in a local macOS run of shard 3/3 on commit a956c5c2249 (2026-12-21): "FIXTURE the first install left no marked mirror", 102 passed, 1 failed. CI did not report it for that shard. Unchecked: whether it happens only on this machine. Seen: 2026-12-21 x1

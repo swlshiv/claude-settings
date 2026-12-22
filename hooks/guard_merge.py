@@ -2757,7 +2757,7 @@ ROLE_REASON = (
     "merge-role-proof: this session does not prove the merge role it claims. "
     "A batch runner, a coordinator, a triage and a consultant prove their merge right with the hat lease each holds, which the merge tool reads itself, so none of them records a role. "
     "A lane proves its role by its checkout: be on the lane's own branch, `lane/<slug>` for step <slug> (create it when it does not exist, else switch to it), in a claude-settings checkout, "
-    "name that step with --step, then retry; or post the review log on the PR for your branch, and the batch runner finds it "
+    "name that step with --step, then retry; or post the review log on the PR for your branch and, once the review passes, message the active batch runner "
     "(list_sessions, tag cs-build:batch-runner, same cs-repo, names the runner; get_session on a listed session shows its tags). "
     "(ruling own-998-b-lane-branch-proof, a lane proves itself by its branch)"
 )

@@ -4200,6 +4200,10 @@ MUTATIONS = [
      'def lint_start_hit_of(tool: str, tool_input) -> str:',
      'def lint_start_hit_of(tool: str, tool_input) -> str:\n    return ""',
      "guard", 'bin/ci-job --lint, background, 3.1 GB free of 926 GB: full, refused'),
+    ('load-brake: a critical Mac pressure level reads as not critical',
+     '    return level.value >= MACOS_PRESSURE_CRITICAL',
+     '    return False',
+     "guard", 'Agent on darwin, memory 40%, pressure critical: full, refused, names the pressure'),
     # The drops-lines-trailer push refusal (decision silent-undo-check-design), read by octopus_push_hit in hooks/guard_merge.py.
     # Each row kills on the case that names its piece, so the case name is the proof of the cause.
     ('drops-lines-trailer: the push range is read without excluding the remote\'s refs, so a misplaced commit the remote holds is refused',
