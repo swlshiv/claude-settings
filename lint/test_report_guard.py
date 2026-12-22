@@ -8227,8 +8227,11 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         for reply in beside:
             self.reset_calls()
             out, _ = self.stop(self.decided, reply, model_fail=True)
-            self.assertEqual(set(out), {"systemMessage"}, reply)
+            self.assertEqual(set(out), {"systemMessage", "hookSpecificOutput"}, reply)  # no decision: no block
             self.assertIn("Judge call failed: report guard past-ruling check error", out["systemMessage"], reply)
+            told = out["hookSpecificOutput"]
+            self.assertEqual(told.get("hookEventName"), "Stop", reply)
+            self.assertIn("Judge call failed: report guard past-ruling check error", told.get("additionalContext") or "", reply)
 
     def test_a_second_stop_after_a_peer_message_makes_no_call_for_an_old_question(self):
         # The question was asked on the first Stop. A plain reply after a peer message must not ask it again.

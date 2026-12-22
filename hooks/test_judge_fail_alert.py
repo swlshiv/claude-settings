@@ -5,7 +5,9 @@ shared mechanism, one failure code; "if/when more judges are added they'll get t
 Part A (ROWS): each judge point runs as a hook process. Its model call is stubbed to time out, or to fail, and the
 check is that stdout is one JSON object whose systemMessage holds the shared alert: ALERT_HEAD, then the judge's name and
 the outcome word of its mode (timeout for a timeout or a block, error for an error). A judge that answers gets no alert
-(the control). A fail-closed judge still refuses, in the same object.
+(the control). A fail-closed judge still refuses, in the same object. The same object also tells Claude to report the
+failure in its reply (owner, 23:18 CST Dec 21, 2026): hookSpecificOutput names the row's event (ROW_EVENTS) and its
+additionalContext leads with the failure and the ask (ContextTests holds the merge itself).
 
 Part B (CoverageTests): every .py under hooks/ and lint/ is read with ast. A module that refers to a model entry
 (decision_watch.invoke_model, decision_watch._run_model) or to any function that reaches one, in any scanned module,
@@ -34,10 +36,19 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import decision_watch as DW  # noqa: E402  the model entries under test (hooks/decision_watch.py)
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.py)
 
 ALERT_HEAD = "Judge call failed"  # the shared lead of the alert (decision_watch.JUDGE_ALERT_HEAD); a literal here, so a change shows
 OUTCOMES = ("timeout", "error")  # the two failure codes, the words log_judge_call writes for them
 LOCAL_TIME = "hooks/local_time.py"  # the prompt-time hook: its failure object also carries the held output, in additionalContext
+
+TELL_OWNER = "The owner asked to be told of this in the reply to him."  # the ask in the context line; a literal, so a change shows
+# The hook event each row's object names. A row absent here must be in NO_CONTEXT.
+ROW_EVENTS = {"handoff": "PreToolUse", "spawn": "PreToolUse", "question": "PreToolUse", "prose": "PreToolUse",
+              "sendmessage": "PreToolUse", "sendmessage_join": "PreToolUse", "reply": "Stop", "feedback": "Stop",
+              "report": "Stop", "model_ask": "UserPromptSubmit", "override_ask": "UserPromptSubmit",
+              "odd_model": "UserPromptSubmit", "odd_scope": "UserPromptSubmit"}
+NO_CONTEXT = {"decision_watch": "the decision watch runs as a mod with no Stop row, so its main() gets no context wiring"}
 
 ENTRY_DEFS = ("invoke_model", "_run_model")  # decision_watch's two model entries: the public call and the process call
 SCAN_DIRS = ("hooks", "lint")  # the folders whose .py files the coverage scan reads
@@ -343,17 +354,30 @@ def check_failure_alert(test, row, mode, stdout, stderr, calls):
     outcome = "error" if mode == "error" else row.outcome
     test.assertIn("%s %s" % (row.judge, outcome), message,
                   "%s: systemMessage does not name %r with the outcome %r (%s mode)" % (row.name, row.judge, outcome, mode))
+    if row.name not in NO_CONTEXT:
+        check_context(test, row, obj, message)
     if row.run == LOCAL_TIME:
         # The prompt-time hook's object holds the held output as additionalContext, beside the alert. A systemMessage check never reads it.
-        hook_out = obj.get("hookSpecificOutput") or {}
-        test.assertEqual(hook_out.get("hookEventName"), "UserPromptSubmit",
-                         "%s: the object's hookSpecificOutput must name the UserPromptSubmit event" % row.name)
-        test.assertIn("Local time:", hook_out.get("additionalContext") or "",
+        test.assertIn("Local time:", (obj.get("hookSpecificOutput") or {}).get("additionalContext") or "",
                       "%s: hookSpecificOutput.additionalContext lacks the Local time line" % row.name)
     if row.fail_closed:
         test.assertEqual(refusal_of(obj), "deny", "%s: a fail-closed judge must still refuse, in the same object" % row.name)
     else:
         test.assertNotEqual(refusal_of(obj), "deny", "%s: a fail-open judge must not refuse" % row.name)
+
+
+def check_context(test, row, obj, message):
+    """The object tells Claude: its hookSpecificOutput names the row's event, and additionalContext leads with the same
+    failure list the systemMessage holds (judge, outcome, cause), then asks Claude to tell the owner."""
+    test.assertIn(row.name, ROW_EVENTS, "%s: name the row's event in ROW_EVENTS, or its reason in NO_CONTEXT" % row.name)
+    hook_out = obj.get("hookSpecificOutput") or {}
+    test.assertEqual(hook_out.get("hookEventName"), ROW_EVENTS[row.name],
+                     "%s: hookSpecificOutput must name the row's hook event" % row.name)
+    context = hook_out.get("additionalContext") or ""
+    failures = message[message.index(ALERT_HEAD):].split(". A judge timeout or error")[0]
+    test.assertTrue(context.startswith(failures), "%s: additionalContext must lead with %r; it is %r"
+                    % (row.name, failures, context[:300]))
+    test.assertIn(TELL_OWNER, context, "%s: additionalContext does not ask Claude to tell the owner" % row.name)
 
 
 def check_control(test, row, stdout, stderr, calls):
@@ -364,6 +388,9 @@ def check_control(test, row, stdout, stderr, calls):
     message = obj.get("systemMessage") if isinstance(obj, dict) else None
     test.assertFalse(isinstance(message, str) and ALERT_HEAD in message,
                      "%s: an answered judge must not raise the alert (systemMessage %r)" % (row.name, message))
+    hook_out = (obj.get("hookSpecificOutput") if isinstance(obj, dict) else None) or {}
+    test.assertNotIn(ALERT_HEAD, hook_out.get("additionalContext") or "",
+                     "%s: an answered judge must not tell Claude of a failure" % row.name)
 
 
 class RowTests(unittest.TestCase):
@@ -552,7 +579,7 @@ import test_feedback_inbox as T
 repo = T.repeat_repo("judge-alert-feedback", step=True)
 T.write_inbox(sys.argv[2], T.NEW_SID, [(T.EARLY_HEADER, T.MSG_ONE, [T.ITEM_LINE])])
 shutil.move(repo, sys.argv[3])  # this process's test-temp folder is removed at its exit: the repo must outlive it
-print(json.dumps({"repo": sys.argv[3], "sid": T.NEW_SID}))
+print(json.dumps({"repo": sys.argv[3], "sid": T.NEW_SID, "turns": T.turns_rel(T.NEW_SID)}))
 '''
 
 
@@ -568,10 +595,22 @@ def _feedback_setup(case):
         fixture = {}  # no fixture: the case's hook gets no stop, and the row's reach check names it
         case["setup_error"] = proc.stderr.decode("utf-8", "replace")[-300:]
     case["repo"], case["sid"] = fixture.get("repo", case["cwd"]), fixture.get("sid", SESSION)
+    case["turns"] = fixture.get("turns", "")
 
 
 def _feedback_stdin(case):
     return _json_line({"hook_event_name": "Stop", "session_id": case["sid"], "stop_hook_active": False, "cwd": case["repo"]})
+
+
+def _feedback_stdin_active(case):
+    return _json_line(dict(json.loads(_feedback_stdin(case)), stop_hook_active=True))
+
+
+def _feedback_unwritable_setup(case):
+    """The feedback fixture with a folder at the turn-state file's path, so the Stop's state write fails."""
+    _feedback_setup(case)
+    if case["turns"]:
+        os.makedirs(os.path.join(case["config"], case["turns"]))
 
 
 def _report_stdin(case):
@@ -729,6 +768,85 @@ class OddAnswerTests(unittest.TestCase):
         code, stdout, stderr, calls = run_case(ODD_SCOPE, "answer", OPUS_ANSWER, answers=(OPUS_ANSWER, ODD_ROLES_ANSWER))
         self.assertEqual(code, 0, "the hook must exit 0 (stderr: %s)" % stderr[-300:])
         check_failure_alert(self, ODD_SCOPE, "error", stdout, stderr, calls)
+
+
+# ----------------------------------------------------------------- Part E: what tells Claude, and when it must not
+
+# The event a call with no hookSpecificOutput object takes: the label of its log_as (a tool name means PreToolUse).
+LABEL_EVENTS = (("Stop", "Stop"), ("UserPromptSubmit", "UserPromptSubmit"), ("Write", "PreToolUse"))
+RECORDED_EVENT = r'''
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import decision_watch as DW
+DW._run_model = lambda *args: (None, "boom")
+DW.invoke_model("probe", row="prose judge", log_as=(sys.argv[2], "jfa-session-0001"))
+own = {"hookSpecificOutput": {"hookEventName": "PreToolUse"}}
+print(json.dumps([DW.with_judge_alert(None), DW.with_judge_alert(own)]))
+'''
+
+
+class ContextTests(unittest.TestCase):
+    """Part E: the merge of the alert into hookSpecificOutput, and the feedback guard's stop on a repeat loop."""
+
+    def merged(self, out, cause="boom"):
+        """with_judge_alert(out) in this process, with one noted failure and no event recorded by a model call."""
+        with mock.patch.object(DW, "JUDGE_FAILURES", []):
+            DW.note_judge_failure("prose judge", "error", cause)
+            return DW.with_judge_alert(out) or {}
+
+    def test_context_keeps_the_fields_the_object_holds(self):
+        held = {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "no",
+                "updatedInput": {"a": 1}, "additionalContext": "held hint"}
+        got = self.merged({"systemMessage": "kept note", "hookSpecificOutput": dict(held)}).get("hookSpecificOutput") or {}
+        context = got.get("additionalContext") or ""
+        self.assertTrue(context.startswith("Judge call failed: prose judge error (boom)"),
+                        "the judge line must come first in additionalContext: %r" % context)
+        self.assertIn("held hint", context, "the additionalContext the object held is lost")
+        self.assertEqual(dict(got, additionalContext=None), dict(held, additionalContext=None),
+                         "a field of the held hookSpecificOutput changed")
+        for out in (None, {"systemMessage": "kept note"}):  # the control: no object event and no recorded one
+            got = self.merged(out)
+            self.assertEqual(set(got), {"systemMessage"}, "with no event there is no hookSpecificOutput to name: %r" % got)
+
+    def test_cause_over_the_cap_is_dropped_and_the_held_text_stays(self):
+        cap = limits.field_cap("additionalContext")
+        held = "h" * (cap - 1000)
+        out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": held}}
+        context = (self.merged(out, cause="c" * (cap + 5)).get("hookSpecificOutput") or {}).get("additionalContext") or ""
+        self.assertTrue(context.startswith("Judge call failed: prose judge error"), "no judge line first: %r" % context[:80])
+        self.assertIn(TELL_OWNER, context, "the ask to tell the owner is lost over the cap")
+        self.assertIn(held, context, "the held text is lost over the cap")
+        self.assertLessEqual(len(context), cap, "additionalContext passes its cap")
+
+    def test_a_model_call_records_its_event_and_the_object_s_own_event_wins(self):
+        for label, event in LABEL_EVENTS:
+            config = os.path.join(RUN[0], "recorded-%s" % label)
+            os.makedirs(config, exist_ok=True)
+            proc = subprocess.run([sys.executable, "-c", RECORDED_EVENT, HERE, label], capture_output=True, timeout=60,
+                                  env=dict(os.environ, CLAUDE_CONFIG_DIR=config))
+            self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace")[-300:])
+            bare, own = json.loads(proc.stdout.decode("utf-8").strip().splitlines()[-1])
+            self.assertEqual((bare.get("hookSpecificOutput") or {}).get("hookEventName"), event,
+                             "a call labelled %r must name the event %r: %r" % (label, event, bare))
+            self.assertEqual((own.get("hookSpecificOutput") or {}).get("hookEventName"), "PreToolUse",
+                             "the object's own hookEventName must win over the %r call's: %r" % (label, own))
+
+    def test_feedback_guard_withholds_context_only_when_its_state_write_fails(self):
+        saved = Row("feedback", "hooks/feedback_guard.py", "feedback guard", _feedback_stdin_active, setup=_feedback_setup,
+                    control_answer='{"repeats": []}')
+        code, stdout, stderr, calls = run_case(saved, "timeout", "")
+        self.assertEqual(code, 0, stderr[-300:])
+        check_failure_alert(self, saved, "timeout", stdout, stderr, calls)  # stop_hook_active true is no reason to withhold
+        unsaved = Row("feedback", "hooks/feedback_guard.py", "feedback guard", _feedback_stdin_active,
+                      setup=_feedback_unwritable_setup, control_answer='{"repeats": []}')
+        code, stdout, stderr, calls = run_case(unsaved, "timeout", "")
+        self.assertIn("turn state not saved", stderr, "the case's state write did not fail")
+        self.assertTrue(calls, "the failed-write case never reached the model call; stderr: %s" % stderr[-300:])
+        obj, why = one_object(stdout)
+        self.assertIsNotNone(obj, why)
+        self.assertIn(ALERT_HEAD, obj.get("systemMessage") or "", "the screen alert must stay")
+        self.assertNotIn(ALERT_HEAD, (obj.get("hookSpecificOutput") or {}).get("additionalContext") or "",
+                         "a Stop that could not save its state judges again, so it must not give Claude another turn")
 
 
 if __name__ == "__main__":
