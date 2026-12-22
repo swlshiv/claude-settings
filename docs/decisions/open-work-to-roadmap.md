@@ -12,9 +12,9 @@ Owner, 21:46 CST Dec 5, 2026, typed in the Sim Manager session's chat and relaye
 
 Reading, not owner words: "the gripes file" means the owner-decisions sheet (waiting-page item 989's wording). This is the first reading.
 
-Owner, 15:00 CST Dec 22, 2026, typed in the retire-gripes lane's chat and relayed. Word for word: "take those answers to be filed with triage and then eliminate the file"; "remove the rule" (ruling `own-retire-gripe-owner-decisions-sheet` on `roadmap`).
+It answers waiting-page item 989 (the owner's question on solved gripes whose cause was a non-compliant repo), pick a: "such findings become repo notes and the gripes decisions sheet is archived". The owner-decisions sheet is deleted from `ledger/sim-manager` (Dec 22, 2026, ruling below); `archive/ledger-sim-manager` holds a copy (commit c2cfc5c3c0). The owner answered waiting-page item 991 (21:47 CST Dec 5, 2026), on the work tool and work item names in the old ledger sheets: they are not a privacy concern, so there is no scrub (decision `public-paths-no-scrub`).
 
-It answers waiting-page item 989 (the owner's question on solved gripes whose cause was a non-compliant repo), pick a: "such findings become repo notes and the gripes decisions sheet is archived". The owner-decisions sheet is deleted from `ledger/sim-manager` (15:00 CST Dec 22); `archive/ledger-sim-manager` holds a copy (commit c2cfc5c3c0). The owner answered waiting-page item 991 (21:47 CST Dec 5, 2026), on the work tool and work item names in the old ledger sheets: they are not a privacy concern, so there is no scrub (decision `public-paths-no-scrub`).
+Owner, 15:00 CST Dec 22, 2026, typed in the retire-gripes lane's chat and relayed. Word for word: "take those answers to be filed with triage and then eliminate the file"; "remove the rule" (ruling `own-retire-gripe-owner-decisions-sheet` on `roadmap`).
 
 Sim Manager's reading of 18:16, file not named by owner: every gripes file on the ledger. The open gripes port as open-work rows. The owner-decisions sheet is deleted (above).
 
