@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 9955b5b677c5c9aa0c1fe08e1ce4a487176323e4
+Built from commit fea8dc490fdb486b9eea7251df0c28d2fdf6c874
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -583,7 +583,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `feedback-guard-skips-app-strip` | The four `owner_text` reads in the feedback guard cut the app blocks first (`_owner_typed`). | [`docs/debts/feedback-guard-skips-app-strip.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/feedback-guard-skips-app-strip.md) |
 | `ff-first-lane-not-a-tip` | The old tip reader read merge commits only, so a lane that fast-forwarded onto the base had its tip unread and its branch never cut. | [`docs/debts/ff-first-lane-not-a-tip.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ff-first-lane-not-a-tip.md) |
 | `find-xargs-test-write` | A builder can write a test by mistake through a path that a shell command supplies. | [`docs/debts/find-xargs-test-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/find-xargs-test-write.md) |
-| `fix-verifier-names-all-important` | `review_state` in `merge/merge.py` reads each record's rounds, Fix verifier verdict and Fix verifier model. | [`docs/debts/fix-verifier-names-all-important.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-names-all-important.md) |
+| `fix-verifier-names-all-important` | `review_state` in `merge/merge_review_read.py` reads each record's rounds, Fix verifier verdict and Fix verifier model. | [`docs/debts/fix-verifier-names-all-important.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-names-all-important.md) |
 | `fix-verifier-needs-prior-record` | `merge --review-record --fix-check` refuses (exit 2) unless HEAD is the Head of the newest earlier review log comment on the pull request. | [`docs/debts/fix-verifier-needs-prior-record.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-needs-prior-record.md) |
 | `fix-verifier-takes-sibling-merge` | `merge <pr> --review-record --fix-check` accepts a fix head whose second parent is a lane commit the base already holds. | [`docs/debts/fix-verifier-takes-sibling-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-takes-sibling-merge.md) |
 | `fixed-number-name-no-time-word` | The fixed-number scan in `lint/find_time_pinned.py` flags a number bound to a name only when the name holds a time or size word. | [`docs/debts/fixed-number-name-no-time-word.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fixed-number-name-no-time-word.md) |
@@ -598,7 +598,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `gh-scan-misses-forms` | `bare_gh_starts` in the GhStartsResolve test does not see a `gh` start when the argv is held in a variable. | [`docs/debts/gh-scan-misses-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-scan-misses-forms.md) |
 | `gh-token-print-misses-forms` | Rule `gh-token-print` refuses session Bash and PowerShell calls that print the token or the environment. | [`docs/debts/gh-token-print-misses-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-token-print-misses-forms.md) |
 | `gh-version-unpinned` | Nothing pins or checks the gh version the merge tool reads. | [`docs/debts/gh-version-unpinned.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-version-unpinned.md) |
-| `grant-cite-format-only` | Only `--review-record` reads the ruled store, through `ruling_cite_unproven` in `merge/merge.py`. | [`docs/debts/grant-cite-format-only.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/grant-cite-format-only.md) |
+| `grant-cite-format-only` | Only `--review-record` reads the ruled store, through `ruling_cite_unproven` in `merge/merge_review_read.py`. | [`docs/debts/grant-cite-format-only.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/grant-cite-format-only.md) |
 | `green-head-base-not-compared` | `green-head.sh` names the newest earlier green run of the pull request, with no base check. | [`docs/debts/green-head-base-not-compared.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/green-head-base-not-compared.md) |
 | `gripe-reword-counts-as-add` | The check-before-add guard takes a gripe's id as the words before the first colon of its bullet (`gripe_id` in `lint/search_claims.py`). | [`docs/debts/gripe-reword-counts-as-add.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gripe-reword-counts-as-add.md) |
 | `guard-history-read-slow-at-stop` | In a session with many background merges, the read of the whole history costs up to 23 s at a Stop. | [`docs/debts/guard-history-read-slow-at-stop.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-history-read-slow-at-stop.md) |

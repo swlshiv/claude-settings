@@ -1,6 +1,6 @@
 # Concept: install-stable
 
-Built from commit 9955b5b677c5c9aa0c1fe08e1ce4a487176323e4
+Built from commit fea8dc490fdb486b9eea7251df0c28d2fdf6c874
 
 Install-stable covers install, the stable branch, and pins. It says how a session gets claude-settings onto a machine and keeps it fresh, which commit it follows (stable or main), and how tool, action and version pins are set and kept in step. Each ruling or record that governs those things is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -44,9 +44,9 @@ Install-stable covers install, the stable branch, and pins. It says how a sessio
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit f25376c9b9f162281083a32f3a6daa812c93242f
+Built from store commit bf45adeb536484458421e0640727afcc3373e415
 
-Built from records commit 9955b5b677c5c9aa0c1fe08e1ce4a487176323e4
+Built from records commit fea8dc490fdb486b9eea7251df0c28d2fdf6c874
 
 - owner, 2026-11-16T12:59:00-06:00: `"Just keep stable matching main for now then if that's easiest / Probably is easiest; Like keep that as a match every time main merges stable goes ahead too"` — store stable-follows-main-every-merge, step github-billing-blocks-ci
 - owner, 2026-11-16T12:52:00-06:00: `"We should point everyone at main rather htan stable temporarily for this time."` — store point-everyone-at-main, step github-billing-blocks-ci
