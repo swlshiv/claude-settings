@@ -190,9 +190,10 @@ BEAT_WORDS, QUIET_WORDS = "verdict: still running, ", "verdict: quiet stretch: "
 VARIES = re.compile(SGR + rb"|0x[0-9a-fA-F]+|\b[0-9a-fA-F]{7,}\b|\d+")  # what differs between two printings of one line: colour, hex run, number
 PROGRESS_ROW = re.compile(rb"^[.FEsxXR]+(?: *\[ *\d+%\])?\r?\n", re.M)  # a finished pytest progress row, alike for long in a healthy run: the repeat rule reads it as no line
 class Repeats:
-    """Tells output that keeps arriving with no new completed line. Memory is bounded on any log: it is read in CHUNK pieces, an unfinished
-    line is held up to KEPT_CARRY bytes (a longer one counts as new), and at most 2 x KEPT_CARRY line hashes are kept, in two generations.
-    A forgotten line reads as new, so no bound can cause a stop."""
+    """Tells output that keeps arriving with no new completed line. One wake reads at most CHUNK bytes, the newest, so a fast loop never makes a
+    wake outlast the gap rule, or hold up the disk watch; older unread output is skipped, not judged. Memory is bounded on any log: an
+    unfinished line is held up to KEPT_CARRY bytes (a longer one counts as new), and at most 2 x KEPT_CARRY line hashes are kept, in two
+    generations. A forgotten line reads as new, so that bound cannot cause a stop."""
     ignored = (BEAT_WORDS.encode(), QUIET_WORDS.encode())
     def __init__(self, at): self.at, self.carry, self.long, self.new, self.old, self.since, self.latest, self.reader = at, b"", False, set(), set(), None, None, None
     def read(self, f, size):  # never through f's own position: where `f` is a temp file, the child writes through the same open file
@@ -204,25 +205,26 @@ class Repeats:
                 self.reader = open(f.name, "rb", buffering=0, opener=lambda p, flags: os.open(p, flags | os.O_TEMPORARY))
         self.reader.seek(self.at)
         return self.reader.read(size)
-    def scan(self, f, size):  # the lines completed up to `size`: True when any is new, False when all were seen, None when there is none
+    def scan(self, f, size):  # the newest lines completed up to `size`: True when any is new, False when all were seen, None when there is none
         if size < self.at: self.__init__(size)  # the file was cut short
+        skipped = size - self.at > CHUNK
+        if skipped: self.at, self.carry, self.long = size - CHUNK, b"", False  # a half line held over the skip is no part of what follows
+        chunk = self.read(f, size - self.at)
+        self.at += len(chunk)
+        data = self.carry + chunk
+        end = data.rfind(b"\n") + 1
+        done, self.carry = data[:end], data[end:]
         found = None
-        while self.at < size:
-            chunk = self.read(f, min(CHUNK, size - self.at))
-            if not chunk: break
-            self.at += len(chunk)
-            data = self.carry + chunk
-            end = data.rfind(b"\n") + 1
-            done, self.carry = data[:end], data[end:]
-            if self.long and end: done, self.long, found = done[done.index(b"\n") + 1:], False, True
-            if self.long or len(self.carry) > KEPT_CARRY: self.carry, self.long = b"", True
-            for line in set(VARIES.sub(b"#", PROGRESS_ROW.sub(b"", re.sub(SGR, b"", done))).split(b"\n")[:-1]):
-                if line.startswith(self.ignored) or not line.rstrip(b"\r"): continue  # a blank line is no line either
-                key = hash(line.rstrip(b"\r"))
-                if key in self.new or key in self.old: found = bool(found); continue
-                found = True
-                if len(self.new) >= KEPT_CARRY: self.old, self.new = self.new, set()
-                self.new.add(key)
+        if skipped: done = done[done.find(b"\n") + 1:]  # the window starts mid-line: that piece is no line
+        elif self.long and end: done, self.long, found = done[done.index(b"\n") + 1:], False, True
+        if self.long or len(self.carry) > KEPT_CARRY: self.carry, self.long = b"", True
+        for line in set(VARIES.sub(b"#", PROGRESS_ROW.sub(b"", re.sub(SGR, b"", done))).split(b"\n")[:-1]):
+            if line.startswith(self.ignored) or not line.rstrip(b"\r"): continue  # a blank line is no line either
+            key = hash(line.rstrip(b"\r"))
+            if key in self.new or key in self.old: found = bool(found); continue
+            found = True
+            if len(self.new) >= KEPT_CARRY: self.old, self.new = self.new, set()
+            self.new.add(key)
         return found
     def span(self, f, size, now, woke, n):
         """Seconds from the first repeated line since the last new one to `woke`, the wake before this one, so never longer than the real
