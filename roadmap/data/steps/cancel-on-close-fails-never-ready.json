@@ -1,0 +1,11 @@
+{
+ "title": "The cancel-on-close job fails when a never-ready draft is closed and reopened",
+ "status": "todo",
+ "phase": "now",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T17:21:54-06:00",
+ "why": "The red cancel check stays on the head, merge --ready refuses it, and only a new head clears it.",
+ "note": "Seen once on PR 5403, run 51187032555: \"nothing cancelled: unknown: the PR has no convert_to_draft or converted_to_draft event, so there is no cut-off time\", exit 1. Lane report, not rechecked. No lane yet.",
+ "source": "message from lane compile-queue (local_8956eb39), 17:21 CST Dec 22 (relayed)"
+}
