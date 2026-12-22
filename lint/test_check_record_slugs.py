@@ -209,7 +209,7 @@ class RecordSlugsTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(MODULE), "module absent: lint/check_record_slugs.py")
         self.tree = tempfile.mkdtemp(prefix="rsl_", dir=RUN_FOLDER)
         self.addCleanup(tracked_tree.rm_tree, self.tree)
-        tracked_tree.copy_tracked(self.tree, "lint", "hooks")  # the layout and the check's imports
+        tracked_tree.copy_tracked(self.tree, "lint", "hooks", "bin")  # the layout, the imports and bin/verdict's hang stop
         shutil.copyfile(MODULE, os.path.join(self.tree, "lint", "check_record_slugs.py"))
         # tracked_tree leaves out test_ files, and the section check finds the folder through the runner, so copy it.
         shutil.copyfile(RUNNER, os.path.join(self.tree, "hooks", "test_guard.py"))
@@ -1314,6 +1314,21 @@ class RecordSlugsTests(unittest.TestCase):
         lines = out.splitlines()
         self.assertEqual(lines[:1], ["debts opened 2, closed 0"], out)
         self.assertEqual(sorted(lines[1:]), ["+ later-debt", "+ root-debt"], out)
+
+    def test_debt_flow_shallow_probe_takes_the_process_hang_window_not_a_hook_window(self):
+        # debt_flow runs outside a hook: its shallow probe on a parentless START names the process's own hang window.
+        self.commit_base()
+        start = self.git_out("rev-parse", "HEAD").strip()
+        spec = importlib.util.spec_from_file_location("check_record_slugs_hang", MODULE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        window = 7  # not a default of either window, so only hang_seconds_default can supply it
+        with mock.patch.object(module._nowindow, "hang_seconds_default", return_value=window), \
+                mock.patch.object(module.git_reads, "is_shallow", return_value=False) as probe:
+            module.debt_flow(self.tree, start, "HEAD")
+        self.assertEqual(probe.call_count, 1, "scope: START has no parent, so the shallow probe runs once")
+        self.assertEqual(probe.call_args.kwargs, {"hang": window},
+                         "the shallow probe does not take the process's hang window")
 
     def test_debt_flow_with_only_the_readme_and_the_notes_file_changed_names_no_debt(self):
         self.put(DEBT_README, "# Debts\n\nOne debt per file.\n")

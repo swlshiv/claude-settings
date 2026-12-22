@@ -493,6 +493,17 @@ def unattended_git_env(env):
     Dec 17); with both it failed in 1 s."""
     return {**(os.environ if env is None else env), **UNATTENDED_GIT}
 
+def outside_hook_reads(fn):
+    """`fn` with its janitor reads stopped on a hang (decision hang-stop): the merge tool is no hook, so a read that names no
+    bound does not take the hook's silence window."""
+    @functools.wraps(fn)
+    def bounded(*args, **kwargs):
+        import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
+        with git_reads.reads_bounded(hang=_nowindow.hang_seconds_default()):
+            return fn(*args, **kwargs)
+    return bounded
+
+
 def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, raw=False, stdout_only=False, tree=False, hang=None):
     """-> (code, output): stdout and stderr joined. `stdout_only`: a call that exits 0 gives stdout alone, so a caller that parses the output never reads a
     stderr hint (gh 2.105 prints one with exit 0 in an agent session). A failed call keeps both streams, so a refusal shows the tool's own text.
@@ -765,7 +776,7 @@ def deepen_shallow(wt):
     import git_reads  # hooks/git_reads.py: the one shallow probe
     refs = ("-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
     for step in (*(f"--deepen={n}" for n in DEEPEN_STEPS), "--unshallow"):
-        if git_reads.is_shallow(wt) is not True:
+        if git_reads.is_shallow(wt, hang=_nowindow.hang_seconds_default()) is not True:
             return
         code, out = git_fetch_retry_lock(wt, step, *refs)
         if code:
@@ -2078,6 +2089,7 @@ def _keep_words(reason):
         return "a read on it failed, so it is not judged removable."
     return reason + "."
 
+@outside_hook_reads
 def remove_held_tree(root, branch, held, merged):
     """Remove the one worktree `held` that holds `branch`, by the janitor sweep's fast path
     (janitor/sweep.py `decide_worktree`, `remove_worktree`): one home for what may go, no --force.
@@ -3014,7 +3026,7 @@ def head_holds(root, tip, head):
     held = ancestor(root, tip, head)
     if held is None:
         import git_reads  # hooks/git_reads.py: the one shallow probe
-        if git_reads.is_shallow(root) is True:
+        if git_reads.is_shallow(root, hang=_nowindow.hang_seconds_default()) is True:
             git(root, "fetch", "-q", "--unshallow", "origin", "+refs/heads/*:refs/remotes/origin/*")  # a failed fetch leaves the read unknown
             held = ancestor(root, tip, head)
     return held
@@ -3284,6 +3296,7 @@ def landed_sweep():
     from shared_names import config_dir  # hooks/shared_names.py, the one home of the config dir, on sys.path from the top of this file
     return os.path.join(config_dir(), "janitor", "sweep.py")
 
+@outside_hook_reads
 def run_safe_sweep(root):
     """The one safe janitor sweep, run in this process on `root`: janitor/sweep.py sweep_repo in "fast" mode with confirm on and attended off. Fast
     mode judges worktrees only, with no fetch, and reaps only a clean, idle tree already in the default branch that no lock holds, so it asks

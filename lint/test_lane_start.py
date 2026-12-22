@@ -24,6 +24,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.append(os.path.join(REPO, "testing"))
+import slow_git  # noqa: E402  the short read window and the slow git (testing/slow_git.py)
 sys.path.insert(0, os.path.join(REPO, "hooks"))
 from shared_names import step_lease_name  # noqa: E402  the one home of the step lease name (decision lease); stdlib only
 
@@ -267,6 +269,21 @@ class LaneStartHelper(unittest.TestCase):
         self.assertEqual(run.stdout, "", "a refused lane start printed on stdout: %r" % run.stdout[:120])
         if rule:
             self.assertIn(rule, run.stderr, "the refusal names no %s: %s" % (rule, run.stderr))
+
+    @unittest.skipIf(os.name == "nt", "the slow git stand-in is a POSIX script")
+    def test_the_helpers_git_reads_outlast_a_hooks_silence_window(self):
+        # bin/lane-start is no hook: each git read it makes, the guard's rules included, takes the long hang stop
+        slow = slow_git.slow(os.path.join(self.work, "slow"))
+        env = helper_env()
+        env.pop("VERDICT_HANG_SECONDS", None)
+        env.update(PATH=slow.bin + os.pathsep + env["PATH"], SLOW_GIT_LOG=slow.log)
+        where = self.checkout()
+        run = subprocess.run(slow.python(HELPER, SLUG, TOPIC, GRANT, self.brief("Do the task.\n")),
+                             cwd=where, capture_output=True, text=True, timeout=300, env=env)
+        self.assertEqual(run.returncode, 0, "bin/lane-start exits %d: %s" % (run.returncode, run.stderr))
+        started, stopped = slow_git.reads(slow.log)
+        self.assertGreater(len(started), 1, "scope: the helper's own read and the guard's reads run git: %r" % started)
+        self.assertEqual(stopped, [], "a read outside a hook was stopped on the hook's silence window")
 
     def test_a_start_prints_one_json_object_with_the_create_session_fields(self):
         fields = self.start("--repo", OWNER_REPO)

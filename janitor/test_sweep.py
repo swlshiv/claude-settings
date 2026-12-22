@@ -6495,6 +6495,28 @@ class _AgentEndFixture(unittest.TestCase):
         _age_admin_files(path, 31 * 60)
         require(sweep.worktree_idle_seconds(path) >= 31 * 60 - 60, "control tree %s is not 31 min idle" % path)
 
+    def cut_short_remove(self, subject, injected, matches):
+        """A stand-in for `_nowindow.run`, the one start a hook git read goes through. The first bounded
+        `git worktree remove` whose argv `matches` accepts deletes one tracked file of `subject` and raises
+        what that bound raises: ChildHung for a hang stop, TimeoutExpired for a total limit. Bounded is a
+        `hang` above 0, or with no `hang` a finite `timeout`. Every other call runs for real."""
+        nowindow = sweep.git_reads._nowindow
+        real_run = nowindow.run
+
+        def cut_short(argv, *args, **kwargs):
+            timeout, hang = kwargs.get("timeout"), kwargs.get("hang")
+            bounded = hang > 0 if hang is not None else timeout is not None
+            if (not injected and isinstance(argv, list) and argv[3:5] == ["worktree", "remove"]
+                    and bounded and matches(argv)):
+                injected.append(argv)
+                os.remove(os.path.join(subject, "f.txt"))
+                if hang is not None:
+                    raise nowindow.ChildHung(argv, hang)
+                raise subprocess.TimeoutExpired(argv, timeout)
+            return real_run(argv, *args, **kwargs)
+
+        return cut_short
+
     def lock(self, path, reason):
         require(run_vcs(self.primary, "worktree", "lock", path, "--reason", reason).returncode == 0,
                 "lock of %s failed" % path)
@@ -8212,29 +8234,20 @@ class AgentEndDeadHostLockTests(_AgentEndFixture):
         the lock back after a failed remove, so the half-removed tree stays locked by the dead host. The
         next agent end writes the deleted file back only when `_restore_cut_short` reads the finish proof,
         and then removes the tree. The fault is simulated the way the cut-short removal case in this file
-        simulates it: the first worktree remove with a finite timeout deletes one tracked file and raises
-        TimeoutExpired. Git calls without a timeout run for real."""
+        simulates it: the first bounded worktree remove deletes one tracked file and is stopped
+        (`cut_short_remove`). Every other git call runs for real."""
         ending = self.add("cutdeadend")
         subject = self.finished_tree("cutdead", lock=self.dead_ticks_lock("cutdead"))
         self.write_stop_row("cutdead", subject)
         self.age_agent_transcript("cutdead", 31)
-        real_run = subprocess.run
         injected = []
-
-        def cut_short(argv, *args, **kwargs):
-            timeout = kwargs.get("timeout")
-            if (not injected and isinstance(argv, list) and argv[3:5] == ["worktree", "remove"]
-                    and timeout is not None and any(_norm_path(str(part)) == _norm_path(subject) for part in argv)):
-                injected.append(argv)
-                os.remove(os.path.join(subject, "f.txt"))
-                raise subprocess.TimeoutExpired(argv, timeout)
-            return real_run(argv, *args, **kwargs)
+        cut_short = self.cut_short_remove(subject, injected, lambda argv: any(_norm_path(str(part)) == _norm_path(subject) for part in argv))
 
         self.age_control(subject)
-        with mock.patch.object(subprocess, "run", new=cut_short):
+        with mock.patch.object(sweep.git_reads._nowindow, "run", new=cut_short):
             self.run_in_process("cutdeadend", ending, extra=self.payload_extra(self.running_elsewhere()))
         with self.subTest(precondition="the removal was cut short, and the tree is still locked by its dead host"):
-            self.assertTrue(injected, "the fault never landed: no finite-timeout worktree remove ran for the subject")
+            self.assertTrue(injected, "the fault never landed: no bounded worktree remove ran for the subject")
             self.assertTrue(os.path.isdir(subject), "the cut-short removal finished the tree; nothing is left to restore")
             self.assertTrue(guard.worktree_locked(self.primary, subject), "the relock after the cut-short remove did not take")
         self.age_control(subject)
@@ -9010,32 +9023,23 @@ class AgentEndRulingTests(_AgentEndFixture):
             self.assertEqual(self.lock_reason(subject), live, "the live lock was cleared or replaced")
 
     def test_a_worktree_remove_cut_short_by_its_timeout_is_not_left_half_removed(self):
-        """guard._git kills `git worktree remove` at its timeout and returns None, so a removal
+        """git_reads._git stops `git worktree remove` at its bound and returns None, so a removal
         cut short can leave a half-removed tree. A tree left behind must say it was cut short,
-        not only "remove failed". The fault is SIMULATED: the first worktree remove with a
-        finite timeout deletes one tracked file and raises TimeoutExpired. Git calls without a
-        timeout run for real, so a change that drops the timeout, or moves the removal into a
-        detached child, is not faulted. The fault targets ANOTHER finished agent's idle tree
+        not only "remove failed". The fault is SIMULATED: the first bounded worktree remove
+        deletes one tracked file and is stopped (`cut_short_remove`). Every other git call runs
+        for real, so a change that drops the bound, or moves the removal into a detached child,
+        is not faulted. The fault targets ANOTHER finished agent's idle tree
         (the own tree is always kept), matched by name."""
         ending = self.add("cutend")
         subject = self.control_tree("cutshort")
         name = os.path.basename(subject)
-        real_run = subprocess.run
         injected = []
-
-        def cut_short(argv, *args, **kwargs):
-            timeout = kwargs.get("timeout")
-            if (not injected and isinstance(argv, list) and argv[3:5] == ["worktree", "remove"]
-                    and timeout is not None and any(name in str(part) for part in argv)):
-                injected.append(argv)
-                os.remove(os.path.join(subject, "f.txt"))
-                raise subprocess.TimeoutExpired(argv, timeout)
-            return real_run(argv, *args, **kwargs)
+        cut_short = self.cut_short_remove(subject, injected, lambda argv: any(name in str(part) for part in argv))
 
         self.age_control(subject)
-        with mock.patch.object(subprocess, "run", new=cut_short):
+        with mock.patch.object(sweep.git_reads._nowindow, "run", new=cut_short):
             first = self.run_in_process("cutend", ending)
-        self.assertTrue(injected, "the fault never landed: no finite-timeout worktree remove ran for the subject")
+        self.assertTrue(injected, "the fault never landed: no bounded worktree remove ran for the subject")
         if os.path.exists(subject):
             with self.subTest(arm="tree left behind by the cut-short remove"):
                 row = self.row_for(first, subject) or {}

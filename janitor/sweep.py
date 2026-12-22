@@ -3162,7 +3162,7 @@ def _admin_dir(path: str):
 
 
 def _restore_cut_short(where: str, entry: dict):
-    """`git_reads._git` stops `git worktree remove` at 10 s, which
+    """`git_reads._git` stops `git worktree remove` (at 10 s in the SessionEnd run, else on a hang), which
     can leave a tree half deleted. `remove_worktree` writes REMOVAL_MARKER before each remove. When
     the marker is there and every dirty line is a deleted tracked file, this writes the missing
     files back from the index (`checkout-index` without -f never overwrites a file that exists), so
@@ -3350,7 +3350,7 @@ _SECRET_SHAPES = {}  # the lazy import of the one home of the token shapes, skil
 
 
 def _git_long(path: str, args, env=None):
-    """One git run in PATH, for the reads and writes that outlast `git_reads._git`'s 10 s. A prompt
+    """One git run in PATH, for the reads and writes that outlast the bound of a `git_reads._git` read. A prompt
     never opens. No bound of ours: the caller's hook or Bash timeout stops a hang. None when git did not run."""
     try:
         return _nowindow.run(
@@ -4959,4 +4959,7 @@ def _sweep_roots(args, roots, restore_log_path, mode):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Not a hook: a read stops on a hang. The SessionEnd run, under that event's cap, keeps the total-time cap.
+    bound = {} if "--session-end" in sys.argv[1:] else {"hang": _nowindow.hang_seconds_default()}
+    with git_reads.reads_bounded(**bound):
+        sys.exit(main())

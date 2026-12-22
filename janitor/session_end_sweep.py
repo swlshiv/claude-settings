@@ -61,7 +61,7 @@ SWEEP_PATH = os.environ.get("JANITOR_SWEEP_PATH") or os.path.join(HERE, "sweep.p
 # calling the function in-process. There is no name here for an environment to carry.
 
 
-# `hooks/git_reads.py._git`'s own per-call subprocess timeout. A plain constant, not a read of the
+# The total-time cap `hooks/git_reads.py._git` keeps for this hook's reads (`reads_bounded` with no argument). A plain constant, not a read of the
 # real file: IT MUST STAY IN SYNC BY HAND with `git_reads._git`'s `timeout=`. HookBudgetFitsUnderItsHostCeiling
 # reads `git_reads._git`'s own source and goes red when the two drift apart.
 GUARD_GIT_CALL_TIMEOUT_SECONDS = 10.0
@@ -272,7 +272,8 @@ def main() -> None:
 
 if __name__ == "__main__":
     try:
-        main()
+        with git_reads.reads_bounded():  # the total-time cap on each read, which this hook's budget is sized on
+            main()
     except Exception:
         pass
     sys.exit(0)

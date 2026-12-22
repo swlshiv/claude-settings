@@ -827,6 +827,40 @@ class HangStopCall(unittest.TestCase):
         done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
         self.assertEqual(done.returncode, -signal.SIGTERM, "the caller was not ended by its signal: %r" % (done.stdout + done.stderr,))
 
+    def _load_verdict_in_a_tree_copy(self, prelude=""):
+        """Runs load_verdict() in a child over a copy of the tree, after `prelude` (`tree` and `hooks` name the copy)."""
+        # The install test copies bin/ whole, so a cache folder the load leaves there fails it. A copy of the tree, and a
+        # child with no Python cache setting of its own or its build's, so no setting can hide the write.
+        tree = os.path.realpath(tempfile.mkdtemp(dir=_test_temp.run_folder()))
+        for rel in ("hooks/_nowindow.py", "hooks/git_bash.py", "hooks/shared_names.py", "hooks/utf8_streams.py",
+                    "hooks/launch_guard.py", "bin/verdict"):
+            os.makedirs(os.path.join(tree, os.path.dirname(rel)), exist_ok=True)
+            shutil.copy(os.path.join(ROOT, rel), os.path.join(tree, rel))
+        child = ("import os, sys; sys.pycache_prefix = None; tree = %r; hooks = os.path.join(tree, 'hooks'); sys.path.insert(0, hooks)\n"
+                 "%s"
+                 "import _nowindow\n"
+                 "before = sys.dont_write_bytecode\n"
+                 "_nowindow.load_verdict()\n"
+                 "print(before, sys.dont_write_bytecode)\n" % (tree, prelude))
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")}
+        done = subprocess.run([sys.executable, "-c", child], capture_output=True, text=True, env=env)
+        self.assertEqual(done.returncode, 0, "the load failed: %r" % (done.stderr,))
+        return tree, done.stdout.split()
+
+    def test_loading_verdict_writes_no_bytecode_into_the_tree(self):
+        tree, flags = self._load_verdict_in_a_tree_copy()
+        self.assertFalse(os.path.exists(os.path.join(tree, "bin", "__pycache__")), "load_verdict left bin/__pycache__ in the tree")
+        self.assertEqual(flags, ["False", "False"], "load_verdict changed sys.dont_write_bytecode")
+
+    def test_loading_verdict_under_the_guard_launcher_writes_no_bytecode_into_bin(self):
+        # launch_guard.cached_code patches get_code on the loader class, and that get_code writes the cache with
+        # py_compile, so a loader subclass that only refuses the write is never asked.
+        tree, _ = self._load_verdict_in_a_tree_copy(
+            "import launch_guard\n"
+            "assert launch_guard.cached_code(os.path.join(hooks, 'launch_guard.py'), tree) is not None\n")
+        self.assertTrue(os.path.exists(os.path.join(tree, "hooks", "__pycache__")), "the launcher's loader patch wrote no cache at all")
+        self.assertFalse(os.path.exists(os.path.join(tree, "bin", "__pycache__")), "load_verdict under the launcher left bin/__pycache__ in the tree")
+
     def test_hang_seconds_default_reads_the_environment_and_falls_back_to_the_default(self):
         with mock.patch.dict(os.environ, {"VERDICT_HANG_SECONDS": "7"}):
             self.assertEqual(self.h.hang_seconds_default(), 7, "VERDICT_HANG_SECONDS=7 does not set the hang stop to 7 s")
@@ -977,6 +1011,216 @@ class HangStopRun(unittest.TestCase):
         with self.subTest(form="no capture"):
             got = self.done("pass", hang=30)
             self.assertEqual((got.returncode, got.stdout, got.stderr), (0, None, None))
+
+
+READ_ROW = "hook-read-silence-seconds"  # the row of hooks/limits.json that holds the silence window of a read inside a hook
+
+# A stand-in for git. STAND_MODE is "silent" (idle, no output), "busy" (CPU, no output) or "printing" (idle, one line each 0.25 s).
+# Left alone it runs STAND_SECONDS, then answers STAND_OUT with exit STAND_EXIT. The shallow probe is answered
+# at once. STAND_MODE "enospc" fails as git does on a full disk, but only while its stdout is a file: on a pipe it answers.
+STAND_GIT = """
+import os, stat, sys, time
+if "--is-shallow-repository" in sys.argv:
+    print("false")
+    sys.exit(0)
+mode, seconds = os.environ["STAND_MODE"], float(os.environ["STAND_SECONDS"])
+end = time.monotonic() + seconds
+while time.monotonic() < end:
+    if mode == "busy":
+        continue
+    time.sleep(0.25 if mode == "printing" else seconds)
+    if mode == "printing":
+        print(flush=True)
+if mode == "enospc" and stat.S_ISREG(os.fstat(1).st_mode):
+    sys.stderr.write("fatal: write failure on standard output: No space left on device\\n")
+    sys.exit(128)
+sys.stdout.write(os.environ.get("STAND_OUT", ""))
+sys.exit(int(os.environ.get("STAND_EXIT", "0")))
+"""
+
+
+class HookReadHang(unittest.TestCase):
+    """A git_reads read inside a hook is stopped on silence, at the window of READ_ROW, never on total time (decision hang-stop)."""
+
+    SILENT_SECONDS = 7  # well past the patched window, and under the 10 s total-time cap, so an uncut read still answers
+    SHA = "a" * 40
+
+    def setUp(self):
+        import git_reads
+        import guard_merge
+        import limits
+        self.reads, self.guard, self.limits = git_reads, guard_merge, limits
+        self.tmp = tempfile.mkdtemp(prefix="hook-read-", dir=_test_temp.run_folder())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.stand = os.path.join(self.tmp, "stand_git.py")
+        with open(self.stand, "w") as handle:
+            handle.write(STAND_GIT)
+
+    @contextlib.contextmanager
+    def git_is(self, mode, seconds, code=0, out="", window=1):
+        """Each `git` start runs the stand-in (mode "real": the real git), and READ_ROW holds `window` seconds. -> the list of git starts."""
+        with open(self.limits.limits_path(), encoding="utf-8") as handle:
+            data = json.load(handle)
+        owners = next(r for r in data["rows"] if r.get("source_kind") == "owner-ruling")  # a valid row to remold
+        data["rows"] = [r for r in data["rows"] if r["id"] != READ_ROW] + [dict(owners, id=READ_ROW, value=window)]
+        patched = os.path.join(self.tmp, "limits.json")
+        with open(patched, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        stand, starts = self.stand, []
+
+        class StandIn(subprocess.Popen):
+            def __init__(self, args, *rest, **kwargs):
+                if isinstance(args, list) and args[:1] == ["git"]:
+                    starts.append(args)
+                    if mode != "real":
+                        args = [sys.executable, stand, *args[1:]]
+                super().__init__(args, *rest, **kwargs)
+
+        env = {"STAND_MODE": mode, "STAND_SECONDS": str(seconds), "STAND_EXIT": str(code), "STAND_OUT": out}
+        with mock.patch.dict(os.environ, env), mock.patch.object(subprocess, "Popen", StandIn), \
+                mock.patch.object(self.limits, "limits_path", lambda: patched):
+            yield starts
+
+    def rewritten(self):
+        return self.guard._rewritten(self.tmp, "origin/lane", "origin/lane", "HEAD")
+
+    def landed(self):
+        return self.guard._desktop_branch_landed({"branch": "lane", "cwd": self.tmp})
+
+    def test_the_window_is_the_owners_60_seconds(self):
+        row = next((r for r in self.limits.rows() if r["id"] == READ_ROW), None)
+        self.assertIsNotNone(row, "hooks/limits.json holds no row %s" % READ_ROW)
+        self.assertEqual((row["value"], row["unit"], row["source_kind"]), (60, "s", "owner-ruling"))
+        self.assertIn("20:10", row["source"], "the row's source does not cite the owner's ruling")
+
+    def test_a_silent_git_reads_as_unknown_at_the_guards_two_ancestry_reads(self):
+        # exit 1 is "not an ancestor" and exit 0 is "ancestor": an uncut read answers True at both sites, an unknown one False
+        for name, site, code in (("rewritten", self.rewritten, 1), ("desktop landed", self.landed, 0)):
+            with self.subTest(site=name), self.git_is("silent", self.SILENT_SECONDS, code=code):
+                self.assertIs(site(), False, "the silent read was waited out, not stopped as unknown")
+
+    def test_a_silent_git_is_stopped_in_each_form_of_read(self):
+        line = "%s commit 1\n" % self.SHA
+        with self.subTest(read="plain"), self.git_is("silent", self.SILENT_SECONDS, out="x\n"):
+            self.assertIsNone(self.reads._git(self.tmp, "status"), "the silent read was waited out")
+        with self.subTest(read="stdin"), self.git_is("silent", self.SILENT_SECONDS, out=line):
+            self.assertEqual(self.reads.held_commits(self.tmp, [self.SHA]), [], "the silent --stdin read was waited out")
+        with self.subTest(read="env"), self.git_is("silent", self.SILENT_SECONDS, out="%s\trefs/heads/x\n" % self.SHA):
+            self.assertIsNone(self.reads.ls_remote_heads(self.tmp, "origin"), "the silent ls-remote was waited out")
+        with self.subTest(read="ancestry cause"), self.git_is("silent", self.SILENT_SECONDS):
+            answer, cause = self.reads.branch_ancestry(self.tmp, "base", "tip")
+            self.assertIsNone(answer, "the silent ancestry read was waited out")
+            self.assertIn("1 s", cause, "the cause does not name the window that stopped the read")
+
+    def test_a_busy_or_printing_git_is_not_cut(self):
+        for mode in ("busy", "printing"):
+            for name, site, code in (("rewritten", self.rewritten, 1), ("desktop landed", self.landed, 0)):
+                with self.subTest(git=mode, site=name), self.git_is(mode, 4, code=code):
+                    self.assertIs(site(), True, "a %s git was cut before it answered" % mode)
+
+    def test_a_full_disk_leaves_a_default_window_read_on_the_pipe_read(self):
+        # the hang stop needs a temp file: a disk that refuses one must not blind the reads the recovery sweep needs
+        full = OSError(28, "No space left on device")
+        forms = (("in a hook", contextlib.nullcontext, {}), ("outside a hook", functools.partial(self.reads.reads_bounded, hang=600), {}),
+                 ("explicit hang=", contextlib.nullcontext, {"hang": 600}))
+        for where, bound, named in forms:
+            with self.subTest(where=where), bound(), mock.patch.object(tempfile, "TemporaryFile", side_effect=full), \
+                    mock.patch.object(self.reads._nowindow, "run", wraps=self.reads._nowindow.run) as run:
+                self.assert_pipe_read(self.reads._git(self.tmp, "--version", **named), run)
+
+    def assert_pipe_read(self, got, run, out="git version"):
+        """`got` is git's answer, and the last read through `run` was the pipe read on its old bound."""
+        self.assertIsNotNone(got, "a full disk left the git read with no answer")
+        self.assertEqual(got.returncode, 0, "the failed read was handed back, stderr %r" % got.stderr)
+        self.assertIn(out, got.stdout)
+        kwargs = run.call_args.kwargs
+        self.assertEqual((kwargs.get("timeout"), kwargs.get("hang")), (10, None),
+                         "the fallback read does not keep the pipe read's old 10 s bound")
+
+    FORMS = (("default window", {}), ("explicit hang=", {"hang": 600}))
+
+    def test_a_git_that_cannot_write_its_temp_file_is_read_again_on_pipes(self):
+        # a temp file that opens and then takes no write: git exits 128, and its `fatal:` line cannot be written either
+        empty = os.path.join(self.tmp, "read-only")
+        open(empty, "wb").close()
+
+        def read_only(*args, **kwargs):
+            return open(empty, "rb", buffering=0)
+
+        for form, named in self.FORMS:
+            with self.subTest(read=form), self.git_is("real", 0, window=30) as starts, \
+                    mock.patch.object(tempfile, "TemporaryFile", read_only), \
+                    mock.patch.object(self.reads._nowindow, "run", wraps=self.reads._nowindow.run) as run:
+                self.assert_pipe_read(self.reads._git(self.tmp, "--version", **named), run)
+                self.assertEqual(len(starts), 2, "git did not run exactly once on the file and once on pipes")
+
+    def test_a_git_that_reports_no_space_left_is_read_again_on_pipes(self):
+        for form, named in self.FORMS:
+            with self.subTest(read=form), self.git_is("enospc", 0, out="ok\n", window=30) as starts, \
+                    mock.patch.object(self.reads._nowindow, "run", wraps=self.reads._nowindow.run) as run:
+                self.assert_pipe_read(self.reads._git(self.tmp, "status", **named), run, out="ok")
+                self.assertEqual(len(starts), 2, "git did not run exactly once on the file and once on pipes")
+
+    def test_a_git_that_fails_on_its_own_runs_once(self):
+        nowhere = os.path.join(self.tmp, "none")
+        cases = (("a fatal: 128", ("--git-dir=" + nowhere, "rev-parse", "HEAD"), 128, "fatal:"),
+                 ("a silent exit 1", ("config", "--file", nowhere, "--get", "no.such"), 1, ""))
+        for name, args, code, words in cases:
+            for form, named in self.FORMS:
+                with self.subTest(exit=name, read=form), self.git_is("real", 0, window=30) as starts:
+                    got = self.reads._git(self.tmp, *args, **named)
+                    self.assertEqual(got and got.returncode, code, "git's own answer did not reach the caller")
+                    self.assertIn(words, got.stderr)
+                    self.assertEqual(len(starts), 1, "git's own failure was read a second time")
+
+    def test_a_named_hang_read_with_no_bin_verdict_is_read_on_pipes(self):
+        with mock.patch.object(self.reads._nowindow, "VERDICT_PATH", os.path.join(self.tmp, "no-verdict")), \
+                mock.patch.object(self.reads._nowindow, "run", wraps=self.reads._nowindow.run) as run:
+            got = self.reads._git(self.tmp, "--version", hang=600)
+            self.assertIsNotNone(got, "a copy of hooks/ with no bin/verdict left the named hang= read with no answer")
+            self.assert_pipe_read(got, run)
+
+    def test_reads_bounded_gives_its_bound_to_a_read_that_names_none_and_only_inside_the_block(self):
+        with self.git_is("silent", 4, out="x\n"):
+            for name, bound in (("no argument: the total-time cap", {}), ("hang=", {"hang": 30})):
+                with self.subTest(bound=name), self.reads.reads_bounded(**bound):
+                    self.assertIsNotNone(self.reads._git(self.tmp, "status"), "the hook window cut a read inside the block")
+            self.assertIsNone(self.reads._git(self.tmp, "status"), "the block's bound outlived the block")
+
+    def test_the_merge_tools_janitor_reads_outlast_the_hook_window(self):
+        spec = importlib.util.spec_from_file_location("merge_for_hook_reads", os.path.join(ROOT, "merge", "merge.py"))
+        merge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(merge)
+        with mock.patch.object(sys, "path", [os.path.join(ROOT, "janitor")] + sys.path):
+            import sweep
+        window = 37  # no default of any bound, so only hang_seconds_default can supply it
+
+        def read():
+            self.reads._git(self.tmp, "status")
+
+        def safe_sweep():
+            with mock.patch.object(sweep, "sweep_repo", lambda *a, **k: read() or {}), \
+                    mock.patch.object(sweep, "default_restore_log_path", lambda: os.path.join(self.tmp, "restore.jsonl")):
+                merge.run_safe_sweep(self.tmp)
+
+        def held_tree():
+            with mock.patch.object(sweep, "parse_worktree_list", lambda root: read() or []), \
+                    mock.patch.object(merge, "say", lambda *a, **k: None):
+                merge.remove_held_tree(self.tmp, "lane", os.path.join(self.tmp, "held"), "HEAD")
+
+        for name, run in (("run_safe_sweep", safe_sweep), ("remove_held_tree", held_tree)):
+            with self.subTest(entry=name), self.git_is("silent", 0), mock.patch.object(sys, "path", list(sys.path)), \
+                    mock.patch.object(merge._nowindow, "hang_seconds_default", return_value=window), \
+                    mock.patch.object(self.reads._nowindow, "run", wraps=self.reads._nowindow.run) as started:
+                run()
+                self.assertEqual(started.call_count, 1, "scope: the entry point reads git once")
+                self.assertEqual(started.call_args.kwargs.get("hang"), window, "a janitor read of the merge tool does not take the long hang stop")
+
+    def test_a_caller_that_passes_its_own_hang_keeps_it(self):
+        helper = load_helper()
+        with self.git_is("silent", 4):
+            got = self.reads.branch_ancestry(self.tmp, "base", "tip", hang=helper.hang_seconds_default())
+        self.assertEqual(got, (True, ""), "the hook window cut a caller that gave its own hang=")
 
 
 if __name__ == "__main__":

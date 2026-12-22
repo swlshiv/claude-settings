@@ -108,7 +108,7 @@ def pin_report(note=False):
         else:
             drift = True
             day = here("log", "-1", "--format=%cs", sha)
-            older = git_reads.branch_is_ancestor(ROOT, "HEAD", sha)  # None in a shallow clone: the cut reads exit 1
+            older = git_reads.branch_is_ancestor(ROOT, "HEAD", sha, hang=_nowindow.hang_seconds_default())  # None in a shallow clone: the cut reads exit 1
             if older is None:
                 print("%s (%s, %s), whose %s differs from this copy's. How the pin "
                       "relates to this copy is unknown (shallow clone): the history between them is cut. Run "

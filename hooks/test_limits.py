@@ -313,6 +313,7 @@ MAIN_KINDS = {
     "github-rest-timeout": "outside-doc",
     "hook-additional-context-table-chars": "outside-code",
     "hook-permission-decision-reason-table-chars": "outside-code",
+    "hook-read-silence-seconds": "owner-ruling",
     "hook-reason-table-chars": "outside-code",
     "hook-stop-reason-table-chars": "outside-code",
     "hook-system-message-table-chars": "outside-code",

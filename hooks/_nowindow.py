@@ -53,11 +53,15 @@ VERDICT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__f
 def load_verdict():
     """bin/verdict as a module, loaded by path since it has no .py name: the one home of the hang check, for a caller that watches
     its own child under it (bin/hang-shell, merge/merge.py)."""
-    import importlib.machinery
-    import importlib.util
-    loader = importlib.machinery.SourceFileLoader("verdict", VERDICT_PATH)
-    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("verdict", loader))
-    loader.exec_module(module)
+    import types
+
+    # Compiled here, with no import loader. A loader can cache bytecode beside the script (hooks/launch_guard.py patches
+    # get_code to write one), and the install test reads a bin/__pycache__ as a file that did not land.
+    module = types.ModuleType("verdict")
+    module.__file__ = VERDICT_PATH
+    with open(VERDICT_PATH, "rb") as handle:
+        code = compile(handle.read(), VERDICT_PATH, "exec", dont_inherit=True)
+    exec(code, module.__dict__)
     return module
 
 
@@ -193,7 +197,7 @@ def run(*args, tree=False, hang=None, **kwargs):
 
     `hang=N` (decision hang-stop): no time limit, and `timeout` is ignored. The child and its tree are stopped, raising ChildHung, after N seconds
     with no new output and no CPU in the tree, or with output lines that keep arriving for N seconds with none new (CPU does not count then);
-    0 is no stop. Output is what stdout and stderr capture (capture_output or PIPE): output sent
+    0 is no stop. A temp file that cannot be made raises NoTempFile before the child starts. Output is what stdout and stderr capture (capture_output or PIPE): output sent
     elsewhere is not seen, so such a child is judged by its CPU alone. A copy of hooks/ with no bin/verdict has no hang check, and runs with no limit."""
     if hang is not None:
         kwargs.pop("timeout", None)
@@ -258,6 +262,27 @@ class ChildHung(subprocess.TimeoutExpired):
         return "stopped on a hang: %s %d s" % (self.words, self.timeout)
 
 
+class NoTempFile(OSError):
+    """The hang stop's temp file could not be made or filled (a full disk). No child was started, so a caller may run it another way."""
+
+
+def temp_file(data=b""):
+    """A temp file of the hang stop that holds `data`, at its start. Unbuffered, so a failed write raises here and not at the close."""
+    try:
+        file = tempfile.TemporaryFile(buffering=0)
+        try:
+            left = memoryview(data)
+            while left:
+                left = left[file.write(left):]
+            file.seek(0)
+        except OSError:
+            file.close()
+            raise
+    except OSError as error:
+        raise NoTempFile(*error.args) from error
+    return file
+
+
 def _run_hang(hang, *args, input=None, capture_output=False, check=False, **kwargs):
     """run(hang=N): subprocess.run's arguments, result and errors. The child writes to temp files, not pipes, so the stop can read how far the
     output has grown, and a grandchild that keeps a stream open holds nothing up."""
@@ -269,17 +294,17 @@ def _run_hang(hang, *args, input=None, capture_output=False, check=False, **kwar
         if kwargs.get("stdout") is not None or kwargs.get("stderr") is not None:
             raise ValueError("stdout and stderr arguments may not be used with capture_output.")
         kwargs["stdout"] = kwargs["stderr"] = subprocess.PIPE
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err, tempfile.TemporaryFile() as feed:
+    data = input
+    if input is not None and text:
+        encoded = io.BytesIO()
+        writer = io.TextIOWrapper(encoded, **decode)
+        writer.write(input)
+        writer.flush()
+        data = encoded.getvalue()
+    with temp_file() as out, temp_file() as err, temp_file(data or b"") as feed:
         taken = {name: file for name, file in (("stdout", out), ("stderr", err)) if kwargs.get(name) == subprocess.PIPE}
         kwargs.update(taken)
         if input is not None:
-            if text:
-                writer = io.TextIOWrapper(feed, **decode)
-                writer.write(input)
-                writer.detach()  # flushes, and leaves `feed` open
-            else:
-                feed.write(input)
-            feed.seek(0)
             kwargs["stdin"] = feed
         elif kwargs.get("stdin") == subprocess.PIPE:
             kwargs["stdin"] = subprocess.DEVNULL  # run() with a pipe and no input closes it at once
@@ -852,7 +877,7 @@ def run_until_hang(args, hang=None, cwd=None, env=None, stdin=None, stderr=None)
     (ours) or subprocess.STDOUT (into the same file, in order). -> (exit code, stdout text, HANG_WORDS or REPEAT_WORDS when the stop ended the run, else False). A hang ends the tree
     with exit HANG_EXIT. A SIGTERM or SIGHUP sent to the caller ends the child's tree first and then reaches the caller."""
     hang = hang_seconds_default() if hang is None else hang
-    with tempfile.TemporaryFile() as out:
+    with temp_file() as out:
         _, code, stopped = _watch(hang, out, args, cwd=cwd, env=env, stdin=stdin, stdout=out, stderr=stderr)
         out.seek(0)
         return code, out.read().decode("utf-8", errors="replace"), stopped

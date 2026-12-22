@@ -9,6 +9,7 @@
 # nothing is on stdout). The repo is --repo, else the checkout's own (git_reads.github_repo). Writes no file.
 import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
+import _nowindow  # noqa: E402
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import git_reads  # noqa: E402
 import guard  # noqa: E402  the lane-start rules, so the helper checks with what the guard applies
@@ -82,4 +83,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    # Not a hook: each git read, the guard's rules included, stops on a hang and not on a hook's silence window.
+    with git_reads.reads_bounded(hang=_nowindow.hang_seconds_default()):
+        sys.exit(main(sys.argv[1:]))
