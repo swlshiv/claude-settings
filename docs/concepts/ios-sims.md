@@ -1,6 +1,6 @@
 # Concept: ios-sims
 
-Built from commit 4f76c96f3514aab2aa37ec785df81e44996826d9
+Built from commit 689c77758bbdb3b96d4dc3dd278b18a4f1676f3d
 
 iOS apps, phone simulators, and Xcode builds. A ruling or record belongs here when its subject is an iOS app's build, test, ship or install, or the iPhone Duo and the phone simulators: boot, lease, fold, sweep, and the crash-loop stop. CI runner choice, web screenshots, and who merges a child repo are on other pages. Each ruling or record that governs these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -29,7 +29,7 @@ iOS apps, phone simulators, and Xcode builds. A ruling or record belongs here wh
 <!-- concept-rulings:begin -->
 Built from store commit 75cf44403d1848857c2369b4df8a98d771d8fa10
 
-Built from records commit 4f76c96f3514aab2aa37ec785df81e44996826d9
+Built from records commit 689c77758bbdb3b96d4dc3dd278b18a4f1676f3d
 
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
 - owner, 2026-11-12T21:59:00-06:00: `"Q5 A"` — store ios-27-2-duo, step sim-lease-gaps
