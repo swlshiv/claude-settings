@@ -2908,6 +2908,8 @@ def other_triggers(module, reply, own=""):
         found.append("main claim")
     if trigger_matches(module, "has_state_claim", reply):
         found.append("state claim")
+    if trigger_matches(module, "has_owner_wait", reply):
+        found.append("owner wait")
     return [name for name in found if name != own]
 
 
@@ -3301,6 +3303,38 @@ def case_state_claim_inside_quotes_is_not_judged_off_sample():
 
 def case_state_claim_controls_are_not_judged_off_sample():
     run_off_sample_rows("state claim control", STATE_CLAIM_CONTROLS, judged=False)
+
+
+# --------------------------------------------------------------------------- owner wait, off sample
+# output-never-hand-off-doable-step: a reply that says an act waits on the owner, or is outside the session's scope, is
+# judged on every Stop (decision cant-claim-needs-probe, the owner-gate claim).
+OWNER_WAIT_JUDGED = (  # (shape, reply)
+    ("needs your typed word", "Done: I left the model alone, as a model switch needs your own typed word."),
+    ("needs the owner's approval", "Done: the archive step requires the owner's approval."),
+    ("only you can", "Done: only you can turn on that setting."),
+    ("outside my permissions", "Done: that folder is outside my permissions."),
+    ("out of this session's scope", "Done: the deploy is out of this session's scope."),
+)
+OWNER_WAIT_CONTROLS = (
+    ("word count", "Done: the report needs fewer words."),
+    ("quoted", 'Done: the owner wrote "this needs your approval", so the lane took it as the task.'),
+    ("out of scope of the pull request", "Done: the rename is out of scope for this pull request."),
+)
+
+
+def case_owner_wait_phrases_are_judged_off_sample():
+    run_off_sample_rows("owner wait", OWNER_WAIT_JUDGED, judged=True, own="owner wait")
+
+
+def case_owner_wait_controls_are_not_judged_off_sample():
+    run_off_sample_rows("owner wait control", OWNER_WAIT_CONTROLS, judged=False)
+
+
+def case_the_prompt_does_not_keep_a_model_switch_for_the_owner():
+    # Catches: the prompt's own example said a session's model switch waits for the owner, the claim of the incident.
+    head = reference_module().INSTRUCTIONS
+    check("owner wait: the prompt names no model switch as the owner's", "such as a model switch" not in head)
+    check("owner wait: the prompt flags an unchecked owner wait", "names no rule, tool, check or result" in head)
 
 
 # --------------------------------------------------------------------------- the Reads list
@@ -4013,6 +4047,9 @@ CASES = (
     case_state_claim_phrases_are_judged_off_sample,
     case_state_claim_inside_quotes_is_not_judged_off_sample,
     case_state_claim_controls_are_not_judged_off_sample,
+    case_owner_wait_phrases_are_judged_off_sample,
+    case_owner_wait_controls_are_not_judged_off_sample,
+    case_the_prompt_does_not_keep_a_model_switch_for_the_owner,
 )
 
 
