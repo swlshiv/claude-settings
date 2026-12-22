@@ -5893,12 +5893,19 @@ def _git_call_scope(calls, head, tail):
     return calls[0][1]
 
 
+def _check_bounded(name, kwargs):
+    """The git call is bounded: a hang stop above 0, or with no `hang` a total `timeout` (_nowindow.run drops `timeout` when `hang`
+    is given). The detail names those two values only: the kwargs hold the environment, which holds tokens."""
+    timeout, hang = kwargs.get("timeout"), kwargs.get("hang")
+    check(name, hang > 0 if hang is not None else timeout is not None, "timeout=%r hang=%r" % (timeout, hang))
+
+
 def case_git_read_makes_one_git_call_with_a_timeout():
-    # Control, green on the old code: the read is one git call, and the call has a timeout.
+    # Control, green on the old code: the read is one git call, and the call is bounded.
     calls, _ = _recorded_git_read(lambda git_reads: git_reads._git("repo-folder", "rev-parse", "--show-toplevel"))
     kwargs = _git_call_scope(calls, GIT_CALL_HEAD + ["rev-parse"], ["--show-toplevel"])
     if kwargs is not None:
-        check("git read control: the git call has a timeout", kwargs.get("timeout") is not None, str(kwargs))
+        _check_bounded("git read control: the git call has a timeout", kwargs)
 
 
 def case_git_read_ends_the_whole_tree_on_timeout():
@@ -5911,11 +5918,11 @@ def case_git_read_ends_the_whole_tree_on_timeout():
 
 
 def case_fetch_remote_makes_one_fetch_with_a_timeout():
-    # Control, green on the old code: the fetch is one git fetch of origin with a timeout, and a clean exit reads True.
+    # Control, green on the old code: the fetch is one bounded git fetch of origin, and a clean exit reads True.
     calls, result = _recorded_git_read(lambda git_reads: git_reads.fetch_remote("repo-folder", "origin"))
     kwargs = _git_call_scope(calls, GIT_CALL_HEAD + ["fetch"], ["origin"])
     if kwargs is not None:
-        check("fetch control: the git fetch has a timeout", kwargs.get("timeout") is not None, str(kwargs))
+        _check_bounded("fetch control: the git fetch has a timeout", kwargs)
     check("fetch control: a clean fetch reads True", result is True, repr(result))
 
 
