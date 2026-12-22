@@ -395,7 +395,8 @@ const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
 // mod's start (hooks/shared_names.py START_LANE_TOOL) or the cloud start. The guard is Python, so its names are
 // copied here. Exact MCP names only: a lookalike such as create_session_tags or another server's start_session
 // is not a start.
-export const SESSION_START_TOOLS = ['mcp__ccd_session__start_session', 'mcp__start-lane__start_lane', 'mcp__claude-code-remote__create_session']
+export const LOCAL_START_TOOLS = ['mcp__ccd_session__start_session', 'mcp__start-lane__start_lane'] // they start on this computer
+export const SESSION_START_TOOLS = [...LOCAL_START_TOOLS, 'mcp__claude-code-remote__create_session']
 export const startsSession = tool => SESSION_START_TOOLS.includes(tool)
 
 // A tool.call result that answered without error (isError or is_error): a deny or an error result is no start.
@@ -708,6 +709,25 @@ export const BRAKE_PY = [
   'ok = lifted in override.LIFTS',
   'print(lifted if ok else None)',
   'if not ok: print(override.offer(rule, None, agent or None))',
+].join('\n')
+
+// Python that asks hooks/guard_load_brake.py whether the machine is Full before a session starts on this computer
+// (rule load-brake, decision machine-load-brake). load_hit judges it as a start_session call: that refuses at Full only.
+// argv: hooks folder, session id, agent id ("" for the main loop), tool. Prints nothing when not Full. When Full it prints
+// and flushes `full` and the reason before anything that can fail, then the LIFTED word, or the override offer.
+export const START_LOAD_PY = [
+  ...HOOKS_PATH_PY,
+  'import guard_core as g, guard_load_brake as b, override',
+  'sid, agent, tool = sys.argv[2:5]',
+  'reason, matched = b.load_hit(b.SESSION_TOOL, {})',
+  'if not reason: sys.exit(0)',
+  'print("full\\nLoad brake (rule %s): %s" % (b.LOAD_BRAKE_RULE, reason), flush=True)',
+  'g.set_log_session(sid)',
+  'g.set_override_context(sid, agent or None)',
+  'lifted = override.take(sid, agent or None, override.now(), b.LOAD_BRAKE_RULE)',
+  'ok = lifted in override.LIFTS',
+  'g.record(tool, lifted if ok else "deny", b.LOAD_BRAKE_RULE, matched)',
+  'print(override.LIFTED if ok else override.offer(b.LOAD_BRAKE_RULE, None, agent or None))', // one word for every lift
 ].join('\n')
 
 // What `safeStop` returns once the prompt is queued. The wind-down reads it to know the prompt went.
