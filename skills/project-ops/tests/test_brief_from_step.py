@@ -31,7 +31,6 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 import test_ruled_store as fixture  # noqa: E402  the store helpers, the one home (lint/test_ruled_store.py)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import shared_names  # noqa: E402  the one home of a brief's header fields, BRIEF_FIELDS (hooks/shared_names.py)
-import guard_core  # noqa: E402  the one list of roles that name no prior work, PRIOR_WORK_EXEMPT_ROLES (hooks/guard_core.py)
 import guard_agent_spawn  # noqa: E402  the one reader of agent frontmatter keys (hooks/guard_agent_spawn.py)
 from test_scaffold import NEGATION, has_sentence, sentences  # noqa: E402  the one home of sentence splitting
 
