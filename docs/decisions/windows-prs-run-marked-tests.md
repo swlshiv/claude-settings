@@ -18,12 +18,13 @@ The owner's words (21:19 CST Nov 24 2026) are "a ready PR runs only Windows-mark
 
 ## What runs now
 
-- A ready pull request starts 11 Windows jobs. It started 20 before this cut. The 11 are `checks-windows`, `pointer-windows`, `checks-windows-guard`, `checks-windows-merge`, `checks-windows-rest`, `checks-windows-rest-2` to `checks-windows-rest-5`, `checks-windows-sweep` and `checks-windows-sweep-2`. On a base with a merge queue rule, a ready pull request starts none of them and the queue's run starts them (`pr_full` in `.github/scripts/ci-scope.sh`).
+- A ready pull request starts 12 Windows jobs. It started 20 before this cut. The 12 are `checks-windows`, `pointer-windows`, `checks-windows-guard`, `checks-windows-guard-6`, `checks-windows-merge`, `checks-windows-rest`, `checks-windows-rest-2` to `checks-windows-rest-5`, `checks-windows-sweep` and `checks-windows-sweep-2`. On a base with a merge queue rule, a ready pull request starts none of them and the queue's run starts them (`pr_full` in `.github/scripts/ci-scope.sh`).
 - On a ready pull request, base job `checks-windows-guard` runs the step "Guard fixture suite (Windows slice)", with `GUARD_TESTS=windows-slice`. It needs the scope flag `windows_guard`. A merge queue run does not run this step.
 - On a ready pull request or a merge queue run, base job `checks-windows-merge` runs the step "Merge tool git-half fixture suite (Windows slice)", with `MERGE_TESTS=windows-slice`. It needs the scope flag `checks_windows_merge`. On a queue run it also needs the `code` flag.
-- The slice runs only the tests marked for Windows. On a merge queue run, base job `checks-windows-guard` runs its "Guard fixture suite (shard 1 of 5)" step whole, when its scope flag is set. On a schedule or a dispatch, that step runs too, and the merge job runs "Merge tool git-half fixture suite (shard 1 of 10)" whole. That merge step does not run on a ready pull request or a queue run.
+- The slice runs only the tests marked for Windows. On a merge queue run, base job `checks-windows-guard` runs its "Guard fixture suite (shard 1 of 10)" step whole, when its scope flag is set. On a schedule or a dispatch, that step runs too, and the merge job runs "Merge tool git-half fixture suite (shard 1 of 10)" whole. That merge step does not run on a ready pull request or a queue run.
 - Ten flag-gated Windows jobs run their full suite on a ready pull request when their scope flag is set, that is, when the pull request touches files they test: `pointer-windows`, `checks-windows`, `checks-windows-sweep`, `checks-windows-sweep-2`, `checks-windows-rest` and `checks-windows-rest-2` to `checks-windows-rest-5`, and `checks-windows-merge` for its two launcher steps, "Merge launcher fixture suite" and "Merge launcher fixture suite (merge.cmd)".
 - The 13 full shard jobs, `checks-windows-guard-2` to `-5` and `checks-windows-merge-2` to `-10`, run on the daily schedule and on manual dispatch only. They are not in the `needs` of `all-jobs-passed`. `ci-done` still needs them.
+- The merge queue's fifth of the Windows guard suite runs in two jobs, so it ends sooner: `checks-windows-guard` (`GUARD_SHARD` 1/10) and `checks-windows-guard-6` (`GUARD_SHARD` 6/10). `checks-windows-guard-6` starts where `checks-windows-guard` starts. Its suite step runs on a merge_group, a schedule and a dispatch. On a ready pull request the job starts and skips that step, and it runs no slice. `all-jobs-passed` needs it. Source: the owner's ask to shard more on every run kind, 14:55 CST Dec 21 2026; the split is the session's pick.
 
 ## The cost removed
 
@@ -32,7 +33,7 @@ The owner's words (21:19 CST Nov 24 2026) are "a ready PR runs only Windows-mark
 
 ## The accepted risk
 
-A Windows-only break in an unmarked guard or git-half test now reaches main. A ready pull request does not run it, and a merge queue run does not run it either, except where it sits in guard shard 1 of 5. An unmarked git-half test of part 1 therefore first shows in the daily run (or a manual run). An unmarked guard test in shards 2 to 5 also first shows there.
+A Windows-only break in an unmarked guard or git-half test now reaches main. A ready pull request does not run it, and a merge queue run does not run it either, except where it sits in guard shard 1 of 10 or 6 of 10. An unmarked git-half test of part 1 therefore first shows in the daily run (or a manual run). An unmarked guard test outside those two guard shards also first shows there.
 
 ## What narrows it
 
