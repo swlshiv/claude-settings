@@ -11,7 +11,7 @@ The shared CI recipe is `skills/ci-hygiene/SKILL.md`. This file holds the facts 
 claude-settings' own CI. Each step number below is a step of that skill.
 
 - **Merge queue (step 8).** An organization owns claude-settings, so its main can have a GitHub merge queue,
-  and it has one. The queue's ruleset also requires `all-jobs-passed` (decision `merge-needs-current-base`).
+  and it has one.
 - **Merge queue cases (step 8, observed 2026-12-13).** A queued pull request refused pushes: claude-settings
   PR 4748 did, even after it returned to draft. An UNMERGEABLE entry showed the second behaviour: PR 4778
   behind PR 4759 (`read-only-no-ask`) at 18:12 CST. A clash showed the third: claude-settings PR 4748, 16:44
@@ -43,5 +43,8 @@ claude-settings' own CI. Each step number below is a step of that skill.
 - **Branch protection (the section "Before you skip a job").** On claude-settings `main`, `stamp.json` says
   `"first-proof"`: CI is live on the base, and `merge` names no check, so it reads no check name from the
   ruleset or the protection.
+- **Required check (the same section, and audit item 3).** The ruleset on `main` requires `all-jobs-passed`.
+  The shared removal does not apply to claude-settings (owner, 2026-12-21 19:57 CST; decision
+  `main-branch-protection`; commit `0d5de4bc600`).
 - **Red-main alarm (opt-in templates).** `.github/workflows/full-run-alarm.yml` runs the `ci-alarm` template
   on a scheduled or dispatched `checks` run on main.

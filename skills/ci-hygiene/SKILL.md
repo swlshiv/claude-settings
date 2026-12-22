@@ -291,7 +291,8 @@ Fork PRs run code you did not write. Apply these to a public repo. See `snippets
 
 ## Before you skip a job
 
-Branch protection requires no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST).
+In the shared form, branch protection requires no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST).
+A repo's own ruling may keep one. Its CI rule names it (decision `main-branch-protection`).
 Decision `same-check-kinds` (every repo runs the same check kinds) sets the rule for the rollup. The
 `all-jobs-passed` rollup still runs. It lists every other job in `needs:`, and its `if:` holds `always()`. The rollup fails a
 needed job that failed, was cancelled or was skipped, unless `scope-skips` names the skip. Without
@@ -300,7 +301,7 @@ still runs and passes (step 19).
 A draft cannot merge, so a rollup that skips on a draft blocks nothing (step 11). Read the protection rule first:
 `snippets.md`, section 3b.
 
-The branch protection names no required check. `merge.requiredChecks` in
+In the shared form, the branch protection names no required check. `merge.requiredChecks` in
 `.github/stamp.json` says `"protection"` for a repo that names its checks there, so `merge` reads the names from there. A pinned list in
 `stamp.json` stops `merge` when it differs from a non-empty list in the ruleset, or in classic protection
 when the ruleset names none, and the refusal names both sets. An empty or unreadable list does not stop
@@ -372,9 +373,9 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    job-level `if:` skips it on every `pull_request` event, such as a nightly-only or push-only job. A
    PR can then never turn it red. Read that job's `if:`. A job off `needs:` that can run on a PR is a no.
    A job with a scope flag in its job-level `if:` stays in `needs:`, and `scope-skips` names it with that flag.
-3. Does branch protection require no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST)? Read
-   `gh api repos/<owner>/<repo>/branches/main/protection`, and count `required_status_checks.checks`. It must be zero.
-   A 403 is unknown.
+3. Does branch protection require no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST), or only one that
+   the repo's own ruling keeps and its CI rule names? Read `gh api repos/<owner>/<repo>/rules/branches/main` and
+   `gh api repos/<owner>/<repo>/branches/main/protection`. Read each `required_status_checks`. A 403 is unknown.
 4. Do the PR triggers include `opened`, `synchronize`, `reopened` and `ready_for_review`? Read each
    `on: pull_request: types:` line.
 5. Does every heavy job skip on a draft, directly or through `needs:`? Read each job's `if:` and `needs:`.
