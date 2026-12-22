@@ -1,6 +1,6 @@
 # Concept: merging
 
-Built from commit 139e1d3b8544df6a8ee7fb073eea03960a700eeb
+Built from commit 71d17f67e376fb6097df872cef2f5ab353f5eb00
 
 Merging covers how a pull request reaches main: who may merge, the merge tool's gates and mechanics, ready and draft, holds, red main, and branch cleanup. This page is split: its sibling, batches, covers how lanes are batched and combined when the situation calls for a batch. Review-record content, guard command shapes, role powers, and CI jobs and installs are covered on other pages. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -110,9 +110,9 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 979178fff9fa9c4915780a8a26566cfaeac1cc09
+Built from store commit 0a0e16786f247fef232d1ef3b38229556fb65b3f
 
-Built from records commit 139e1d3b8544df6a8ee7fb073eea03960a700eeb
+Built from records commit 71d17f67e376fb6097df872cef2f5ab353f5eb00
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
