@@ -1,48 +1,48 @@
 {
- "added": "2026-12-21T21:42:54-06:00",
- "context": "Goal: records that stay short in every repo.\nProblem (rule): should the model check on record edits refuse new quotes of you, given that it changes what the check accepts in every repo?\nBased on (read): the check refuses old quotes and does not name the ruling that records do not quote you, at hooks/prose_judge.py:51.\nDeparts from: main's record check lets a new quote of you into a record \u2014 option a refuses it unless it is a grant.\nWaiting on: nothing is built; the shrink-rules side session acts next.",
- "home": "step prose-judge-refuses-new-owner-quotes",
- "id": "record-check-refuses-new-quotes",
- "kind": "decision",
- "n": 1248,
- "options": [
-  {
-   "key": "a",
-   "id": "yes",
-   "label": "Yes",
-   "how": "The model check on record edits also refuses a new quote of you, unless it is a grant.",
-   "gain": "New quotes stop at write time.",
-   "lose": "It may refuse a quote you wanted kept."
-  },
-  {
-   "key": "b",
-   "id": "no",
-   "label": "No",
-   "how": "The check stays as it is.",
-   "gain": "Nothing changes.",
-   "lose": "Quotes keep piling up in records."
-  }
- ],
- "owner": "local_9783a05e-a83e-497f-8b5a-2ba4a43fcd3d",
- "port": false,
- "rank": 95,
- "rankWhy": "A side session waits on it.",
- "recommended": "a",
- "repo": "swlshiv/claude-settings",
- "short": "Refuse new quotes",
- "shown": [
-  {
-   "key": "a",
-   "id": "yes",
-   "label": "Yes"
-  },
-  {
-   "key": "b",
-   "id": "no",
-   "label": "No"
-  }
- ],
- "status": "open",
- "title": "Should the record check refuse new quotes of you in decision records?",
- "why": "The asking session's lean: quotes stop where they are written."
+  "added": "2026-12-21T21:42:54-06:00",
+  "context": "Goal: records that stay short in every repo.\nProblem (rule): should the model check on record edits refuse new quotes of you, given that it changes what the check accepts in every repo?\nBased on (read): the check refuses old quotes and does not name the ruling that records do not quote you, at hooks/prose_judge.py:51.\nDeparts from: main's record check lets a new quote of you into a record \u2014 option a refuses it unless it is a grant.\nWaiting on: nothing is built; the shrink-rules side session acts next.",
+  "home": "step prose-judge-refuses-new-owner-quotes",
+  "id": "record-check-refuses-new-quotes",
+  "kind": "decision",
+  "n": 1248,
+  "options": [
+    {
+      "gain": "New quotes stop at write time.",
+      "how": "The model check on record edits also refuses a new quote of you, unless it is a grant.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "It may refuse a quote you wanted kept."
+    },
+    {
+      "gain": "Nothing changes.",
+      "how": "The check stays as it is.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "Quotes keep piling up in records."
+    }
+  ],
+  "owner": "local_9783a05e-a83e-497f-8b5a-2ba4a43fcd3d",
+  "port": false,
+  "rank": 95,
+  "rankWhy": "A side session waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Refuse new quotes",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should the record check refuse new quotes of you in decision records?",
+  "why": "The asking session's lean: quotes stop where they are written."
 }
