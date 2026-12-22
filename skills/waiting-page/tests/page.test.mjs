@@ -8876,6 +8876,317 @@ test("replies strip: control: with no unread reply the page draws no strip and n
   assert.equal(await page.getByText("A reply came from").count(), 0, "a nudge shows with no unread reply");
 });
 
+// ---------------------------------------------------------------- reply from the strip (step strip-reply)
+// Contract: docs/design/strip-reply-notes.md, choices 1 to 6 and 8 to 10, and its table. Choice 7 (a row with unsent words) waits on the owner and no case
+// here reads it. The strip's controls are found by their words inside the row, never by an id, since the builder gives the strip's boxes ids of their own.
+const SR_WHO = "cs triage", SR_META = { writer: SR_WHO };
+const SR_WORDS = "Does it also name the pull request that went ahead?";
+const SR_ITEM = mk("sr-item", 61, { added: at(5), owner: SR_WHO, reply: "Red, not grey.", replied: REPLIED_AT });
+const SR_OTHER = mk("sr-other", 62, { added: NEW_ADDED });
+const SR_ASK = { ...STRIP_ASK, id: "ask-sr", owner: "triage" };
+const SR_KEPT = answerOf(SR_ITEM, "a", { note: "Kept it.", followup: true });
+// The page with one item whose reply is unread, plus an open card. `over` adds to the item, and every other option goes to open().
+const srOpen = (t, { over = {}, ...opts } = {}) => open(t, { items: [SR_OTHER, { ...SR_ITEM, ...over }], meta: SR_META, clock: LOAD_AT, ...opts });
+const srAsk = (t, opts = {}) => open(t, { items: [SR_OTHER], meta: SR_META, dbExtra: { asks: { [SR_ASK.id]: SR_ASK } }, ...opts });
+async function srRow(page, words) {
+  await stripMust(page);
+  const row = stripRow(page, words);
+  await need(row, `the strip has no row for ${words}`);
+  await headOf(row).click();
+  return row;
+}
+// The Ask area folds an answered ask to one line, which opens before its Reply shows.
+const srUnfold = async (page) => { const line = page.locator(`li#row-${SR_ASK.id} .frow`); if (await line.count()) await line.click(); };
+const srItemRow = (page) => srRow(page, `No. ${SR_ITEM.n}`);
+const srReplyPress = (row) => row.getByRole("button", { name: /^Reply\b/ });
+const srSend = (row) => row.getByRole("button", { name: /^Send (your )?reply/i });
+const srBox = (row) => row.getByRole("textbox");
+async function srStart(row) {
+  await need(srReplyPress(row), "the open row has no Reply press");
+  await srReplyPress(row).click();
+  await need(srBox(row), "Reply opened no box in the row");
+}
+async function srType(row, words = SR_WORDS) {
+  await srStart(row);
+  await srBox(row).fill(words);
+  await need(srSend(row), "the row's box has no Send reply");
+}
+const srSendWords = async (row, words = SR_WORDS) => { await srType(row, words); await srSend(row).click(); };
+const srAnswer = (page, id = SR_ITEM.id) => page.evaluate((k) => window.__answers()[k] || null, id);
+const srAsks = (page) => page.evaluate(() => window.__log.filter((l) => l[1] === "asks" && l[0] === "set").map((l) => l[3]));
+const srBarUndo = (page) => page.getByRole("button", { name: /^Undo send \(/ });
+const srTexts = (rec) => ((rec && rec.messages) || []).map((m) => m.text);
+const srRowText = async (row) => flat((await row.innerText()) || "");
+
+// Each kind of item row: the answers the store holds, and what Send reply leaves in the item's record.
+const SR_KINDS = [
+  { kind: "a kept pick that is back", answers: SR_KEPT, receipt: "Message added. Waiting on triage.", saved: { choice: "a", followup: true, at: ANSWERED_AT }, texts: ["Kept it.", SR_WORDS] },
+  { kind: "a question that waits on triage", answers: answerOf(SR_ITEM, "none", { at: "2026-10-29T00:00:00Z", note: "Which shade?" }), receipt: "Message added. Waiting on triage.", saved: { choice: "none", at: "2026-10-29T00:00:00Z" }, texts: ["Which shade?", SR_WORDS] },
+  { kind: "a question still his to answer", answers: {}, receipt: "Comment sent. Waiting on triage.", saved: { choice: "none", commentOnly: true, note: SR_WORDS }, texts: [] },
+  { kind: "an answer in Sent with no note", answers: answerOf(SR_ITEM, "a"), receipt: "Message added. Waiting on triage.", saved: { choice: "a", followup: true, at: ANSWERED_AT }, texts: [SR_WORDS] },
+  { kind: "an answer in Sent with a note", answers: answerOf(SR_ITEM, "a", { note: "Only if cheap." }), receipt: "Message added. Waiting on triage.", saved: { choice: "a", followup: true, at: ANSWERED_AT }, texts: ["Only if cheap.", SR_WORDS] },
+];
+
+for (const k of SR_KINDS) {
+  test(`strip reply: ${k.kind}: Send reply writes the card's record, the row keeps his words and who has them, and the bar's Undo puts the record back`, async (t) => {
+    const page = await srOpen(t, { answers: k.answers }); if (!page) return;
+    const row = await srItemRow(page);
+    const before = await srAnswer(page);
+    await srSendWords(row);
+    assert.ok(await holds(page, ([id, words]) => JSON.stringify(window.__answers()[id] || {}).includes(words), [SR_ITEM.id, SR_WORDS]), "Send reply saved no record that holds his words");
+    const body = await srAnswer(page);
+    assert.deepEqual(Object.fromEntries(Object.keys(k.saved).map((f) => [f, body[f]])), k.saved, `the saved record differs: ${JSON.stringify(body)}`);
+    assert.deepEqual(srTexts(body), k.texts, "the saved messages differ");
+    assert.equal(await sectionOf(page, SR_ITEM), "tier-wait", "the item is not in Waiting on triage after Send reply");
+    const said = await srRowText(row);
+    assert.ok(said.includes(SR_WORDS), `the row does not keep his words after Send reply: "${said}"`);
+    assert.match(said, /Waiting for cs triage/, "the row does not say who has his words");
+    assert.match(flat(await page.locator("#sent").textContent()), new RegExp(k.receipt.replace(/\./g, "\\.")), "the bar's receipt has other words");
+    assert.equal(await srBarUndo(page).count(), 1, "the bar offers no Undo send");
+    await srBarUndo(page).click();
+    assert.ok(await holds(page, ([id, was]) => JSON.stringify(window.__answers()[id] || null) === was, [SR_ITEM.id, JSON.stringify(before)]), `Undo did not put the record back: ${JSON.stringify(await srAnswer(page))}`);
+  });
+
+  test(`strip reply: ${k.kind}: a refused save keeps the words in the box, says so, offers Copy reply, and leaves the record alone`, async (t) => {
+    const page = await srOpen(t, { answers: k.answers }); if (!page) return;
+    const row = await srItemRow(page);
+    const before = await srAnswer(page);
+    await srType(row);
+    await page.evaluate(() => { window.__failAnswers = true; });
+    await srSend(row).click();
+    await holds(page, () => document.body.innerText.includes("Not saved (denied). Your reply is still in the box"));
+    assert.match(await srRowText(row), /Not saved \(denied\)\. Your reply is still in the box: copy it and paste it in chat\./, "the row does not tell the refused save");
+    assert.equal(await row.getByRole("button", { name: "Copy reply" }).count(), 1, "the row offers no Copy reply");
+    await need(srBox(row), "the box left the row after a refused save");
+    assert.equal(await srBox(row).inputValue(), SR_WORDS, "the refused save lost his words");
+    assert.deepEqual(await srAnswer(page), before, "a refused save changed the record");
+  });
+}
+
+test("strip reply: an answer in Sent that he replied to comes back to its tier with the pick kept when triage answers", async (t) => {
+  const page = await srOpen(t, { answers: answerOf(SR_ITEM, "a") }); if (!page) return;
+  assert.equal(await sectionOf(page, SR_ITEM), "tier-answered", "the answered item does not start in Sent");
+  await srSendWords(await srItemRow(page));
+  assert.ok(await holds(page, (id) => !!document.querySelector("#tier-wait #item-" + id), SR_ITEM.id), "the item did not move to Waiting on triage");
+  await page.evaluate((it) => window.__putItem(it), { ...SR_ITEM, reply: "Yes, it names it.", replied: "2026-11-07T00:00:00Z" });
+  assert.ok(await holds(page, (id) => !!document.querySelector("#tier-calm #item-" + id), SR_ITEM.id), "the answered item did not come back to its tier");
+  assert.match(flat(await card(page, SR_ITEM).textContent()), /Your pick stands/, "the card that came back does not keep the pick");
+});
+
+test("strip reply: words typed on an answer in Sent are taken by the bar's Send", async (t) => {
+  const page = await srOpen(t, { answers: answerOf(SR_ITEM, "a") }); if (!page) return;
+  await srType(await srItemRow(page));
+  assert.equal(await page.locator("#send").isDisabled(), false, "the bar's Send is off with words typed in the row");
+  await send(page);
+  assert.ok(await holds(page, ([id, words]) => ((window.__answers()[id] || {}).messages || []).some((m) => m.text === words), [SR_ITEM.id, SR_WORDS]), "the bar's Send did not take the words typed in the row");
+});
+
+test("strip reply: a pick on the card that he did not send goes with a comment from the row, and the hint says so", async (t) => {
+  const page = await srOpen(t); if (!page) return;
+  await choose(page, SR_ITEM, "b");
+  const row = await srItemRow(page);
+  await srType(row);
+  assert.match(await srRowText(row), /Your pick B on its card goes with it\./, "the hint does not say the pick goes with the reply");
+  await srSend(row).click();
+  assert.ok(await holds(page, (id) => !!window.__answers()[id], SR_ITEM.id), "Send reply saved nothing");
+  const body = await srAnswer(page);
+  assert.deepEqual([body.choice, body.note], ["b", SR_WORDS], `the reply did not take the card's pick: ${JSON.stringify(body)}`);
+});
+
+// One draft for one thread: what he types in the row is what the card's box holds.
+for (const [kind, answers, onCard] of [ // scope-ok: the card draws Reply only while no words are typed; its box is asserted below
+  ["a kept pick", SR_KEPT, async (page) => { const p = page.locator(`#keptreply-${SR_ITEM.id}`); if (await p.count()) await p.click(); return page.locator(`#add-${SR_ITEM.id}`); }],
+  ["a question still his to answer", {}, async (page) => page.locator(`#n-${SR_ITEM.id}`)],
+]) {
+  test(`strip reply: ${kind}: words typed in the row are in the card's own box, and the box's Close brings the row's presses back`, async (t) => {
+    const page = await srOpen(t, { answers }); if (!page) return;
+    const row = await srItemRow(page);
+    await srType(row);
+    await row.getByRole("button", { name: "Close", exact: true }).click();
+    assert.equal(await srBox(row).count(), 0, "the box's Close left the box open");
+    assert.equal(await row.getByRole("button", { name: "Mark unread" }).count(), 1, "the box's Close did not bring the row's presses back");
+    const box = await onCard(page);
+    await need(box, "the card has no box for this thread");
+    assert.equal(await box.inputValue(), SR_WORDS, "the card's box does not hold the words typed in the row");
+  });
+}
+
+for (const [kind, start] of [["an item row", async (t) => { const page = await srOpen(t, { answers: SR_KEPT }); return page && [page, await srItemRow(page)]; }],
+  ["an ask row", async (t) => { const page = await srAsk(t); return page && [page, await srRow(page, "Your ask")]; }]]) {
+  test(`strip reply: ${kind}: a press on Reply opens a labelled box with Send reply and one Close, in place of the row's presses`, async (t) => {
+    const s = await start(t); if (!s) return;
+    const [, row] = s;
+    await need(srReplyPress(row), "the open row has no Reply press");
+    assert.equal(await srBox(row).count(), 0, "the box is open before he presses Reply");
+    await srStart(row);
+    assert.equal(await row.getByRole("textbox", { name: "Your reply" }).count(), 1, "the box has no Your reply label");
+    assert.equal(await srBox(row).evaluate((e) => e === document.activeElement), true, "focus is not in the box after Reply");
+    assert.equal(await row.getByRole("button", { name: "Close", exact: true }).count(), 1, "the row does not show exactly one Close beside the box");
+    assert.equal(await row.getByRole("button", { name: "Mark unread" }).count(), 0, "the row's presses still show beside the box");
+    assert.equal(await srSend(row).isDisabled(), true, "Send reply is on with nothing typed");
+    assert.match(await srRowText(row), /Send reply turns on once you type\./, "the hint does not say why Send reply is off");
+    await srBox(row).fill(SR_WORDS);
+    assert.equal(await srSend(row).isDisabled(), false, "Send reply stays off once he types");
+  });
+}
+
+test("strip reply: Ctrl+Enter in an item row's box sends that item's reply, and writes no ask", async (t) => {
+  const page = await srOpen(t, { answers: SR_KEPT }); if (!page) return;
+  const row = await srItemRow(page);
+  await srType(row);
+  await srBox(row).press("Control+Enter");
+  assert.ok(await holds(page, ([id, words]) => ((window.__answers()[id] || {}).messages || []).some((m) => m.text === words), [SR_ITEM.id, SR_WORDS]), "Ctrl+Enter did not send the item's reply");
+  assert.deepEqual(await srAsks(page), [], "Ctrl+Enter wrote an ask");
+});
+
+test("strip reply: a push while he types in a row's box keeps the focus, the words and the caret", async (t) => {
+  const page = await srOpen(t, { answers: SR_KEPT }); if (!page) return;
+  const row = await srItemRow(page);
+  await srType(row);
+  await srBox(row).evaluate((e) => e.setSelectionRange(4, 4));
+  await page.evaluate((it) => window.__putItem(it), mk("sr-push", 63, { added: at(5), reply: "Another reply.", replied: REPLIED_AT }));
+  assert.ok(await holds(page, () => document.body.innerText.includes("Another reply.")), "the push did not redraw the strip");
+  const now = await page.evaluate(() => { const a = document.activeElement; return { inStrip: !!a.closest(".rstrip"), value: a.value, caret: a.selectionStart }; });
+  assert.deepEqual(now, { inStrip: true, value: SR_WORDS, caret: 4 }, "the push moved the focus or the caret, or lost words");
+});
+
+test("strip reply: the row's box and the card's or the Ask area's box for the same thread share no id", async (t) => {
+  const page = await srOpen(t, { answers: SR_KEPT, dbExtra: { asks: { [SR_ASK.id]: SR_ASK } } }); if (!page) return;
+  await page.click(`#keptreply-${SR_ITEM.id}`);
+  await srStart(await srItemRow(page));
+  await srStart(await srRow(page, "Your ask"));
+  await page.click("#askFab");
+  await srUnfold(page);
+  await page.click(`#reply-${SR_ASK.id}`);
+  const dup = await page.evaluate(() => { const ids = [...document.querySelectorAll("[id]")].map((e) => e.id); return [...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))]; });
+  assert.deepEqual(dup, [], "ids are on the page twice");
+});
+
+// Choice 6: the row shows the last thing he wrote, above the reply to it.
+for (const [kind, answers, last, earlier] of [
+  ["a kept pick with a later message", answerOf(SR_ITEM, "a", { note: "Kept it.", followup: true, messages: [{ text: "Kept it.", at: ANSWERED_AT }, { text: SR_WORDS, at: "2026-10-27T00:00:00Z" }] }), SR_WORDS, "Kept it."],
+  ["a comment", answerOf(SR_ITEM, "none", { note: SR_WORDS, commentOnly: true }), SR_WORDS, null],
+]) {
+  test(`strip reply: an item row shows the last thing he wrote above the reply to it: ${kind}`, async (t) => {
+    const page = await srOpen(t, { answers }); if (!page) return;
+    const said = await srRowText(await srItemRow(page));
+    const mine = said.indexOf(last), theirs = said.lastIndexOf(SR_ITEM.reply);
+    assert.ok(mine >= 0, `the row does not show the last thing he wrote: "${said}"`);
+    assert.ok(mine < theirs, `his words are not above the reply to them: "${said}"`);
+    if (earlier) assert.ok(!said.includes(earlier), `the row shows an earlier message too: "${said}"`);
+  });
+}
+
+test("strip reply: the presses' weights on a plain row are Reply outlined, Mark unread quiet, Close solid", async (t) => {
+  const page = await srOpen(t); if (!page) return;
+  const row = await srItemRow(page);
+  await need(srReplyPress(row), "the open row has no Reply press");
+  const weight = async (loc) => { const c = await loc.evaluate((e) => [...e.classList]); return c.includes("alt") ? "outlined" : c.includes("quiet") ? "quiet" : "solid"; };
+  assert.deepEqual([await weight(srReplyPress(row)), await weight(row.getByRole("button", { name: "Mark unread" })), await weight(row.getByRole("button", { name: "Close", exact: true }))], ["outlined", "quiet", "solid"]);
+});
+
+test("strip reply: the presses' weights on a kept pick are Reply and Go to its card outlined, Mark unread and Close quiet", async (t) => {
+  const page = await srOpen(t, { answers: SR_KEPT }); if (!page) return;
+  const row = await srItemRow(page);
+  await need(srReplyPress(row), "the open row of the kept pick has no Reply press");
+  const got = [];
+  for (const name of [/^Reply\b/, /^Go to its card/, /^Mark unread/, /^Close$/]) got.push(await row.getByRole("button", { name }).evaluate((e) => (e.classList.contains("alt") ? "outlined" : e.classList.contains("quiet") ? "quiet" : "solid")));
+  assert.deepEqual(got, ["outlined", "outlined", "quiet", "quiet"]);
+});
+
+test("strip reply: a blocked item's Reply is off, and the row says Cannot be sent", async (t) => {
+  const page = await srOpen(t, { over: { options: [DECISION.options[0], DECISION.options[0]] } }); if (!page) return;
+  const row = await srItemRow(page);
+  await need(srReplyPress(row), "the open row of a blocked item has no Reply press");
+  assert.equal(await srReplyPress(row).isDisabled(), true, "Reply is on for a blocked item");
+  assert.match(await srRowText(row), /Cannot be sent\./, "the row gives no reason for Reply being off");
+});
+
+test("strip reply: an ask row's Send reply writes the Ask area's reply record, keeps his words and who has them, and its Undo puts them back in the row's box", async (t) => {
+  const page = await srAsk(t); if (!page) return;
+  const row = await srRow(page, "Your ask");
+  await srSendWords(row);
+  assert.ok(await holds(page, () => window.__log.some((l) => l[0] === "set" && l[1] === "asks")), "Send reply wrote no ask record");
+  const [rec, ...more] = await srAsks(page);
+  assert.deepEqual([rec.text, rec.re, more.length], [SR_WORDS, SR_ASK.id, 0], "the reply record is not the Ask area's");
+  await holds(page, () => /Waiting for cs triage/.test(document.querySelector(".rstrip").innerText));
+  const said = await srRowText(row);
+  assert.ok(said.includes(SR_WORDS), `the row does not keep his words: "${said}"`);
+  assert.match(said, /Waiting for cs triage/, "the row does not say who has his words");
+  const undo = row.getByRole("button", { name: /^Undo send/ });
+  await need(undo, "the row has no Undo send");
+  await undo.click();
+  assert.ok(await holds(page, () => window.__log.some((l) => l[0] === "delete" && l[1] === "asks")), "Undo deleted no record");
+  await need(srBox(row), "Undo did not open the row's box again");
+  assert.equal(await srBox(row).inputValue(), SR_WORDS, "Undo did not put the words back in the row's box");
+});
+
+test("strip reply: an ask row's Undo is gone after 8 seconds", async (t) => {
+  const page = await srAsk(t, { timers: true }); if (!page) return;
+  await page.clock.runFor(100);
+  const row = await srRow(page, "Your ask");
+  await srSendWords(row);
+  await page.clock.runFor(1000);
+  const undo = row.getByRole("button", { name: /^Undo send/ });
+  await need(undo, "the row has no Undo send inside 8 s");
+  await page.clock.runFor(9000);
+  assert.equal(await undo.count(), 0, "Undo send still shows after 8 s");
+});
+
+test("strip reply: words typed in an ask row's box are in the Ask area's reply box", async (t) => {
+  const page = await srAsk(t); if (!page) return;
+  await srType(await srRow(page, "Your ask"));
+  await page.click("#askFab");
+  await srUnfold(page);
+  await page.click(`#reply-${SR_ASK.id}`);
+  assert.equal(await page.inputValue(`#rt-${SR_ASK.id}`), SR_WORDS, "the Ask area's reply box holds other words");
+});
+
+test("strip reply: a refused ask reply keeps the words in the row's box, says so and offers Copy reply", async (t) => {
+  const page = await srAsk(t, { failSetText: SR_WORDS }); if (!page) return;
+  const row = await srRow(page, "Your ask");
+  await srSendWords(row);
+  await holds(page, () => document.body.innerText.includes("Not saved (denied). Your reply is still in the box"));
+  assert.match(await srRowText(row), /Not saved \(denied\)\. Your reply is still in the box/, "the row does not tell the refused save");
+  assert.equal(await row.getByRole("button", { name: "Copy reply" }).count(), 1, "the row offers no Copy reply");
+  assert.equal(await srBox(row).inputValue(), SR_WORDS, "the refused save lost his words");
+});
+
+// Choice 10: an item that waits on a run or a PR, or that he parked, never comes back by a reply, so the reply goes as an ask about it.
+for (const [kind, over, answers] of [
+  ["an item that waits on a run", { waits: { repo: "swlshiv/claude-settings", run: 123 }, lastAnswer: { choice: "a", note: "", at: ANSWERED_AT } }, {}],
+  ["a parked item", {}, { [SR_ITEM.id]: { item: SR_ITEM.id, n: SR_ITEM.n, at: ANSWERED_AT, act: "park", note: "" } }],
+]) {
+  test(`strip reply: ${kind}: the reply goes as an ask about the item, and its Undo in the row puts the words back`, async (t) => {
+    const page = await srOpen(t, { over, answers }); if (!page) return;
+    const row = await srItemRow(page);
+    const before = await srAnswer(page);
+    await srType(row);
+    assert.match(await srRowText(row), new RegExp(`Your reply goes to cs triage as an ask about No\\. ${SR_ITEM.n}\\.`), "the hint does not say the reply goes as an ask");
+    await srSend(row).click();
+    assert.ok(await holds(page, () => window.__log.some((l) => l[0] === "set" && l[1] === "asks")), "Send reply wrote no ask");
+    const [rec, ...more] = await srAsks(page);
+    assert.deepEqual([rec.text, rec.about, rec.re, more.length], [SR_WORDS, SR_ITEM.n, undefined, 0], "the ask is not one ask about the item");
+    assert.deepEqual(await srAnswer(page), before, "the reply changed the item's record");
+    const undo = row.getByRole("button", { name: /^Undo send/ });
+    await need(undo, "the row has no Undo send");
+    await undo.click();
+    assert.ok(await holds(page, () => window.__log.some((l) => l[0] === "delete" && l[1] === "asks")), "Undo deleted no ask");
+    await need(srBox(row), "Undo did not open the row's box again");
+    assert.equal(await srBox(row).inputValue(), SR_WORDS, "Undo did not put the words back in the row's box");
+  });
+
+  test(`strip reply: ${kind}: a refused reply keeps the words in the box and offers Copy reply`, async (t) => {
+    const page = await srOpen(t, { over, answers, failSetText: SR_WORDS }); if (!page) return;
+    const row = await srItemRow(page);
+    await srSendWords(row);
+    await holds(page, () => document.body.innerText.includes("Your reply is still in the box"));
+    assert.match(await srRowText(row), /Not saved \(denied\)\. Your reply is still in the box/, "the row does not tell the refused save");
+    assert.equal(await row.getByRole("button", { name: "Copy reply" }).count(), 1, "the row offers no Copy reply");
+    assert.equal(await srBox(row).inputValue(), SR_WORDS, "the refused save lost his words");
+  });
+}
+
 // ---------------------------------------------------------------- ask-phase-out: one line, then Mark read (step ask-phase-out)
 // Contract: docs/design/ask-phase-out-notes.md, sections 2 to 5 and 7; the mockup is docs/design/ask-phase-out.html.
 // Rulings: owner pick 480 a (09:14 CST Nov 10): a routed ask or answered item shows one line, and Mark read takes it off the
