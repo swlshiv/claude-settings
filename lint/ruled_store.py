@@ -89,6 +89,8 @@ SESSION_ENTRIES = 5  # entry lines after the header; with the header and the com
 RULING_CUT = 100
 REF_CUT = 80
 GIT_TIMEOUT = 30
+# The two step-read states that mean git gave no answer at all.
+TIMED_OUT, NOT_STARTED = "unreadable: git timed out", "unreadable: git did not start"
 # The row for the most characters one Windows command line holds, NUL included. It is read when a non-empty path list
 # is cut, never at import: a hook or a fixture tree whose limits file holds one row imports this module and cuts none.
 COMMAND_LINE_LIMIT_ROW = "windows-cmdline-chars"
@@ -982,7 +984,7 @@ def _read_step_bytes(repo_dir, timeout):
         proc = _nowindow.Popen(["git", "-C", repo_dir, "cat-file", "--batch"], stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     except OSError:
-        return {}, "unreadable: git did not start"
+        return {}, NOT_STARTED
     fired = threading.Event()
 
     def cut_off():
@@ -1005,7 +1007,7 @@ def _read_step_bytes(repo_dir, timeout):
                 pipe.close()
             except Exception:
                 pass
-    return ({}, "unreadable: git timed out") if fired.is_set() else result
+    return ({}, TIMED_OUT) if fired.is_set() else result
 
 
 def _read_step_files(proc, ref, timeout):
