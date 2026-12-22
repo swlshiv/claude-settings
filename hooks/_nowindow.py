@@ -782,7 +782,7 @@ def hang_seconds_default():
 def run_until_hang(args, hang=None, cwd=None, env=None, stdin=None, stderr=None):
     """Run `args` with no time limit, stopped only on a hang: no new stdout and no CPU in its tree for `hang` seconds, or stdout lines that keep
     arriving for `hang` seconds with none new (bin/verdict hang_wait, the one home of the check). `hang` None reads hang_seconds_default; 0 is no stop. stdout is read back from a temp file; `stderr` is a file, None
-    (ours) or subprocess.STDOUT (into the same file, in order). -> (exit code, stdout text, True when the stop ended the run). A hang ends the tree
+    (ours) or subprocess.STDOUT (into the same file, in order). -> (exit code, stdout text, HANG_WORDS or REPEAT_WORDS when the stop ended the run, else False). A hang ends the tree
     with exit HANG_EXIT. A SIGTERM or SIGHUP sent to the caller ends the child's tree first and then reaches the caller."""
     hang = hang_seconds_default() if hang is None else hang
     watcher = load_verdict()
@@ -801,7 +801,8 @@ def run_until_hang(args, hang=None, cwd=None, env=None, stdin=None, stderr=None)
         if received:
             signal.raise_signal(received[0])
         out.seek(0)
-        return code, out.read().decode("utf-8", errors="replace"), stopped is not None
+        words = stopped is not None and (stopped[2] if len(stopped) > 2 else HANG_WORDS)
+        return code, out.read().decode("utf-8", errors="replace"), words
 
 
 if __name__ == "__main__":

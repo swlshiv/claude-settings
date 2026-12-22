@@ -188,6 +188,7 @@ def beat_seconds():  # the beat interval from $VERDICT_HEARTBEAT, in seconds: 12
     return n if n >= 1 else 120
 BEAT_WORDS, QUIET_WORDS = "verdict: still running, ", "verdict: quiet stretch: "  # verdict's own lines: the repeat rule reads them as no line at all
 VARIES = re.compile(SGR + rb"|0x[0-9a-fA-F]+|\b[0-9a-fA-F]{7,}\b|\d+")  # what differs between two printings of one line: colour, hex run, number
+PROGRESS_ROW = re.compile(rb"^[.FEsx]+(?: *\[ *\d+%\])?\r?\n", re.M)  # a finished pytest progress row, alike for long in a healthy run: the repeat rule reads it as no line
 class Repeats:
     """Tells output that keeps arriving with no new completed line. Memory is bounded on any log: it is read in CHUNK pieces, an unfinished
     line is held up to KEPT_CARRY bytes (a longer one counts as new), and at most 2 x KEPT_CARRY line hashes are kept, in two generations.
@@ -215,7 +216,7 @@ class Repeats:
             done, self.carry = data[:end], data[end:]
             if self.long and end: done, self.long, found = done[done.index(b"\n") + 1:], False, True
             if self.long or len(self.carry) > KEPT_CARRY: self.carry, self.long = b"", True
-            for line in set(VARIES.sub(b"#", done).split(b"\n")[:-1]):
+            for line in set(VARIES.sub(b"#", PROGRESS_ROW.sub(b"", re.sub(SGR, b"", done))).split(b"\n")[:-1]):
                 if line.startswith(self.ignored): continue
                 key = hash(line.rstrip(b"\r"))
                 if key in self.new or key in self.old: found = bool(found); continue

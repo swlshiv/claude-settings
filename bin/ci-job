@@ -307,7 +307,8 @@ def select_suites(top, base):
     except OSError as e:
         return None, str(e)
     if stopped:
-        return None, "the selector printed nothing and used no CPU for %d s, so the hang stop ended it" % hang
+        did = "printed %s" % _nowindow.REPEAT_WORDS if stopped == _nowindow.REPEAT_WORDS else "printed nothing and used no CPU for"
+            return None, "the selector %s %d s, so the hang stop ended it" % (did, hang)
     if code == 0:
         return set(text.split()), None
     return None, ((text + errors).strip().splitlines() or ["exit %d with no message" % code])[-1]
@@ -371,7 +372,8 @@ def scope_flags(top, base_sha, head_ref, head_sha, files=None):
     try:
         code, text, stopped = _nowindow.run_until_hang(argv + [slashed(script)], cwd=top, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT)
         if stopped:
-            return None, "the script printed nothing and used no CPU for %d s, so the hang stop ended it" % _nowindow.hang_seconds_default()
+            did = "printed %s" % _nowindow.REPEAT_WORDS if stopped == _nowindow.REPEAT_WORDS else "printed nothing and used no CPU for"
+            return None, "the script %s %d s, so the hang stop ended it" % (did, _nowindow.hang_seconds_default())
         if code != 0:
             return None, (text.strip().splitlines() or ["exit %d with no message" % code])[-1]
         with open(out, encoding="utf-8") as f:
