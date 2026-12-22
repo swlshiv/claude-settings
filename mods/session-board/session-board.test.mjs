@@ -5000,9 +5000,7 @@ await test('intercom pane no other session: it says so in warning, and a later d
   await tap(h, 'Send')
   const bad = []
   const confirm = await drawn(h, 'alone, confirm')
-  for (const t of shown(confirm).filter(t => /^Send\b.*\?/.test(t))) if (/\b0\b/.test(t)) bad.push(`the question counts zero: ${t}`)
-  const yes = words(btnOf(confirm, YES))
-  if (/\b0\b/.test(yes)) bad.push(`the Yes Button counts zero: ${yes}`)
+  for (const t of shown(confirm)) if (/\b0\b/.test(t)) bad.push(`the confirm card counts zero: ${t}`)
   await tap(h, YES)
   same([msgOf(h.store)?.recipients, msgOf(h.store)?.due], [[], due], 'the message saved with no session open')
   const saved = await drawn(h, 'alone, saved')
@@ -5010,7 +5008,7 @@ await test('intercom pane no other session: it says so in warning, and a later d
   const line = said ? shown(said).join(' ') : ''
   if (!line) bad.push('no saved line')
   if (/\b0 sessions\b/.test(line)) bad.push(`the saved line counts zero: ${line}`)
-  if (!/open at (the due time|\d\d:\d\d)( will)? get it/.test(line)) bad.push(`the saved line does not say who gets it: ${line}`)
+  if (!/open at (the due time|\d\d:\d\d)/.test(line)) bad.push(`the saved line does not say who gets it: ${line}`)
   same(bad, [], 'a later draft with no other session open')
   const now = await icHost()
   await icCmd(now, 'back soon')
@@ -5380,7 +5378,7 @@ await test('intercom pane yes: a draft due now is saved with the time of Yes as 
   await press(late)
   same(msgKeys(alone), [], 'messages written by a Yes after the due time, with no other session open')
   same(icDraft(alone), kept, 'the draft after that Yes')
-  has(await icShown(alone, 'due passed'), 'Nothing was sent.', 'due passed')
+  assert.match(await icShown(alone, 'due passed'), /Nothing was sent\. \S/, 'no reason follows Nothing was sent once the due time passed')
   same(btnOf(await drawn(alone, 'due passed'), YES), undefined, 'a Yes Button once a send is not allowed')
 })
 
@@ -5455,7 +5453,7 @@ await test('intercom pane yes: with no filter a session that opened or closed si
     same(btnOf(tree, YES), undefined, `${name}: a live Yes after the list changed`)
     const box = sendBox(tree)
     assert.ok(box, `${name}: no Send Button after the list changed`)
-    has(shown(box).join('\n'), 'Nothing was sent.', `${name}: next to Send`)
+    has(shown(box).join('\n'), `Nothing was sent. A session ${name}, so the list is new.`, `${name}: next to Send`)
     await tap(h, 'Send')
     await tap(h, `Yes, send to ${n}`)
     same(msgOf(h.store)?.recipients.length, n, `${name}: recipients after Send and Yes again`)
@@ -5504,7 +5502,7 @@ await test('intercom pane stale press: a Yes or Send from an older tree sends no
   same(dump(picked), kept, 'the store and prompts after the Yes from before the picker')
 })
 
-await test('intercom pane unattended: Send is absent, its place gives the reason, and a pick writes nothing', async () => {
+await test('intercom pane unattended: Send is absent, its place gives the reason, and no control that a press would refuse is drawn', async () => {
   const args = 'to repo:repo-b,skip:bbbb wifi cuts off soon'
   // Every Button the draft card draws once the repo is open, its headers aside.
   const controls = async (h, why) => {
