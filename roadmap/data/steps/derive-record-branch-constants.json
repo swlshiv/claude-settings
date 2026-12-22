@@ -1,14 +1,14 @@
 {
  "id": "derive-record-branch-constants",
  "title": "Derive the last two record-branch constants from layout.record_branch",
- "status": "todo",
+ "status": "done",
  "phase": "next",
  "blockedBy": [
   "step-folder-readers-one-reader"
  ],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-19T16:19:38-06:00",
- "why": "Decision copied-lists-fail: one home for the record branch name.",
- "note": "skills/project-ops/scripts/check_runner_state.py:24 HOME and skills/waiting-page/stale_pages.py:564 RECORD_REF (both read on origin/main) take their branch from lint/layout.py record_branch(root). One PR, after the caller PRs of lane step-readers-one-reader, which take the other four constants.",
+ "updatedAt": "2026-12-22T07:20:41-06:00",
+ "why": "Decision copied-lists-fail: one home for the record branch name. Older note text (moved Dec 22): skills/project-ops/scripts/check_runner_state.py:24 HOME and skills/waiting-page/stale_pages.py:564 RECORD_REF (both read on origin/main) take their branch from lint/layout.py record_branch(root). One PR, after the caller PRs of lane step-readers-one-reader, which take the other four constants.",
+ "note": "Read on origin/main: check_runner_state.py takes the branch from layout.record_branch, and stale_pages.py holds no RECORD_REF or literal record ref. Closed by triage on that read.",
  "source": "Lane step-readers-one-reader, Dec 19. Owner grant typed 11:03 CST Dec 19 in lane derive-not-hand-kept, relayed twice: \"approved, you may message it this and also ur answer to the questions\"."
 }

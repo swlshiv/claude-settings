@@ -1,12 +1,12 @@
 {
  "id": "step-folder-readers-one-reader",
  "title": "Move the remaining step-folder readers onto the one step reader",
- "status": "doing",
+ "status": "done",
  "phase": "now",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-20T13:05:18-06:00",
- "why": "Lane step-readers-one-reader (local_d0ae5160-ae96-431e-b048-1c46d09ef248), relayed Dec 18 and Dec 19. He approved the remaining caller PRs at 22:51 CST Dec 18, as the lane reports it (his words not quoted, so no ruling is filed).",
- "note": "Read on GitHub 13:5x CST Dec 19: PR 5016 merged (one reader for the question form and the feedback guard), PR 5062 merged (override._take_step), PR 5066 merged (check_artifact_cites.step_files). Remaining, one PR each (lane's list): search_claims, sendmessage_state, build, merge.py, stale_pages.read_steps, the step_statuses remold. merge.py overlaps lane merge-split and generated-pages part F. When 5066 merges, decision copied-lists-fail (its Dec 12 cases paragraph, about line 80) names STEP_FOLDER, a constant 5066 removes; the lane asks that it be added to the Limits rewrite, which the parent lane owns. Notes on main per the lane: step-records-nits, scan-not-caught-list-stale. Dec 20 12:55 (lane): PR 5167 merged (b9847d75ed), so the step folder and record ref come from lint/ruled_store.py; PR 5162 merged. Readers kept with no planned PR: docs/notes/step-readers-kept-no-pr.md on main.",
+ "updatedAt": "2026-12-22T07:20:41-06:00",
+ "why": "Lane step-readers-one-reader (local_d0ae5160-ae96-431e-b048-1c46d09ef248), relayed Dec 18 and Dec 19. He approved the remaining caller PRs at 22:51 CST Dec 18, as the lane reports it (his words not quoted, so no ruling is filed). Older note text (moved Dec 22): Read on GitHub 13:5x CST Dec 19: PR 5016 merged (one reader for the question form and the feedback guard), PR 5062 merged (override._take_step), PR 5066 merged (check_artifact_cites.step_files). Remaining, one PR each (lane's list): search_claims, sendmessage_state, build, merge.py, stale_pages.read_steps, the step_statuses remold. merge.py overlaps lane merge-split and generated-pages part F. When 5066 merges, decision copied-lists-fail (its Dec 12 cases paragraph, about line 80) names STEP_FOLDER, a constant 5066 removes; the lane asks that it be added to the Limits rewrite, which the parent lane owns. Notes on main per the lane: step-records-nits, scan-not-caught-list-stale. Dec 20 12:55 (lane): PR 5167 merged (b9847d75ed), so the step folder and record ref come from lint/ruled_store.py; PR 5162 merged. Readers kept with no planned PR: docs/notes/step-readers-kept-no-pr.md on main.",
+ "note": "PR 5342 merged (9955b5b677c, read on GitHub): the roadmap build reads through lint/ruled_store.py; the lane says it was the last step reader to move. Readers kept with no planned PR: docs/notes/step-readers-kept-no-pr.md on main.",
  "source": "messages from lane step-readers-one-reader, Dec 18 and Dec 19 2026 (relayed; PR states read on GitHub by triage)"
 }

@@ -1,0 +1,12 @@
+{
+ "id": "blob-texts-keeps-git-dir",
+ "title": "A wrong GIT_DIR could empty the roadmap build",
+ "status": "todo",
+ "phase": "later",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T07:20:41-06:00",
+ "why": "Left open by the lane of PR 5342 (its report, not checked by triage): the blob read keeps GIT_DIR, so a wrong one could empty the roadmap.",
+ "note": "No lane.",
+ "source": "Step-readers session message to triage, 07:20 CST Dec 22."
+}
