@@ -129,6 +129,9 @@ STEPDUP_LINES = {
                                  + role_target_call("t2", STEPDUP_NEW_TAGS, target="session_1STEPDUPHOLD01", wrapped=True),
     "stepdup-brief-holder-carrier": stepdup_list("l1", stepdup_fill(39) + [STEPDUP_CARRIER_ROW])
                                    + role_target_call("t2", STEPDUP_NEW_TAGS, target="session_1STEPDUPHOLD01", wrapped=True),
+    # The target carries the step and no cs-repo tag, so the lease of the checkout's origin judges it alone.
+    "stepdup-brief-carries-norepo": role_target_call("t0", ["cs-build:lane", "cs-topic:dup-topic", "cs-step:dup-step-a"],
+                                                     target=STEPDUP_NEW, wrapped=True),
     "stepdup-error-flat-id": stepdup_list("l1", stepdup_fill(40))
                              + stepdup_failed_create("c1", STEP_CREATE_TAGS, body='{"id":"session_ERR01"}', is_error=True),
 }
@@ -343,7 +346,8 @@ stepdup_create("a create_session tagged cs-step:dup-step-a is allowed in a check
                "allow", role_path("stepdup-create-empty"), STEP_CREATE_TAGS, cwd=PUSHNOREMOTE, env_path=STEPDUP_LEASE_PATH)
 
 # The lease arm of a brief: a live step lease whose holder is not the target refuses the brief, under lane-step-dup. The holder
-# is STEPDUP_HOLDER. A target that carries the step, and a desktop holder, are judged in section 15173.
+# is STEPDUP_HOLDER. A target that carries the step and a cs-repo tag, and a
+# desktop holder, are judged in section 15173.
 def stepdup_lease_send(name, expected, transcript, target, cwd, carries=(), lacks=()):
     """stepdup_send from a checkout with a lease on the step, with git on the guard's PATH."""
     stepdup_send(name, expected, role_path(transcript), STEPDUP_BRIEF, target=target, cwd=cwd, carries=carries, lacks=lacks,
@@ -352,6 +356,9 @@ def stepdup_lease_send(name, expected, transcript, target, cwd, carries=(), lack
 
 stepdup_lease_send("a brief to a lane with no step tag is refused while another session holds the step's lease, though the whole read holds no carrier",
                    "deny", "stepdup-brief-empty", STEPDUP_NEW, STEPDUP_HELD, carries=STEPDUP_LEASE_REMEDY, lacks=("lease lift",))
+# Refused: a target that carries the step and no cs-repo tag is judged by the lease of the checkout's origin alone.
+stepdup_lease_send("a brief to a lane that carries the step and no cs-repo tag is refused while another session holds the step's lease",
+                   "deny", "stepdup-brief-carries-norepo", STEPDUP_NEW, STEPDUP_HELD, carries=STEPDUP_LEASE_REMEDY, lacks=("lease lift",))
 # Refused: the target is no lane (cs-build:triage), and the step is still another session's.
 stepdup_lease_send("a lane brief to a cs-build:triage target is refused while another session holds the step's lease",
                    "deny", "step-triage-listed", ROLE_OTHER, STEPDUP_HELD, carries=STEPDUP_LEASE_REMEDY, lacks=("lease lift",))
