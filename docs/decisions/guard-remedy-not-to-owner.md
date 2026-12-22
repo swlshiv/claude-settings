@@ -37,7 +37,7 @@ What owes no report:
 
 - A call that a hook or a permission refused, which never ran (`_refused_call_ids`). A call that ran and failed still counts.
 - `git merge --ff-only origin/main` or `origin/master` with no other flag than a quiet one. The default branch is not read.
-- A landing that an accepted report of the same turn already followed. A refused report is not accepted. The other checks of the landed turn still run.
+- A landing that an accepted report of the same turn already followed. A refused report is not accepted, and neither is a report-shaped text that a tool call follows (`_ended_turn`). The other checks of the landed turn still run.
 
 ### Report-shape guard: Done kind (landed turns)
 

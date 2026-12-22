@@ -1598,8 +1598,10 @@ SPAWN_TOOLS = {"Agent", "Task"}
 # A round and an agent id may stand between, and the model may carry its "claude-" prefix. After a comma, a model that a
 # role follows is that next role's, so the role before the comma takes none.
 _ROLE = r"(?:builder|reviewer|test-author|record-writer|fix[\s-]+check|fix[\s-]+verifier)"
-_BETWEEN = r"(?:\s+(?:round\s+\d+|`?a[0-9a-f]{16}\b`?))*"
-_NEXT_ROLES_MODEL = r"(?!(?:claude-)?(?:" + "|".join(MODEL_FAMILIES) + r")[-.\d]*(?:\s+\d[.\d]*)?\s+" + _ROLE + r")"
+_BETWEEN = r"(?:(?:\s*,)?\s+(?:round\s+\d+|`?a[0-9a-f]{16}\b`?))*"
+# How that next role follows its model: bare or backticked, after a round, after a colon, or alone in parentheses.
+_ROLE_FOLLOWS = r"(?:\s+round\s+\d+)?(?:\s+`?" + _ROLE + r"|\s*:\s*" + _ROLE + r"|\s*\(\s*" + _ROLE + r"\s*\))"
+_NEXT_ROLES_MODEL = r"(?!(?:claude-)?(?:" + "|".join(MODEL_FAMILIES) + r")[-.\d]*(?:\s+\d[.\d]*)?" + _ROLE_FOLLOWS + r")"
 ROLE_MODEL_RE = re.compile(
     r"\b(" + _ROLE + r"(?:\s*(?:,|/|&|\band\b)\s*" + _ROLE + r")*)" + _BETWEEN +
     r"(?:\s*,\s*" + _NEXT_ROLES_MODEL + r"|\s*[:(]?\s*)(?:claude-)?(" + "|".join(MODEL_FAMILIES) + r")\b",
@@ -1790,10 +1792,22 @@ def _refused(records, i):
     return False
 
 
-def records_since_report(records, text):
+def _ended_turn(records, i):
+    """True when the reply at `records[i]` ended its turn: a message that reached the session, or the transcript's end,
+    comes before the next main-session assistant record. A text that a tool call follows was judged by no Stop."""
+    for rec in records[i + 1:]:
+        if is_incoming(rec) or queued_prompt(rec) is not None:
+            return True
+        if rec.get("type") == "assistant" and not rec.get("isSidechain"):
+            return False
+    return True
+
+
+def records_since_report(records, text, ended=False):
     """The records after the session's previous report, else all of them. `text` is the reply being judged:
     its own record is not a previous report. A report is the module's own shape test, `report_shape_ok`.
-    A report the Stop hook refused is no previous report: the session's correction answers it.
+    A report the Stop hook refused is no previous report: the session's correction answers it. With `ended`, neither is
+    a report-shaped text that did not end its turn: the read for whether a report was given, not for the model window.
     The scan runs backward and stops at that report, so a long transcript reads only its tail."""
     own_pending = True  # the newest reply is the one being judged when its text is `text`
     for i in range(len(records) - 1, -1, -1):
@@ -1804,7 +1818,7 @@ def records_since_report(records, text):
             own_pending = False
             if block_text(reply) == block_text(text):
                 continue
-        if report_shape_ok(reply) and not _refused(records, i):
+        if report_shape_ok(reply) and (not ended or _ended_turn(records, i)) and not _refused(records, i):
             return records[i + 1:]
     return records[:]
 
@@ -5797,9 +5811,9 @@ def _stop_hook():
         return
 
     shape_ok = report_shape_ok(text)
-    since = records_since_report(records, text)  # the records after the last accepted report
     missing = not shape_ok
     if missing:  # an accepted report this turn covers the landings before it: only a later one owes a report
+        since = records_since_report(records, text, ended=True)
         base = len(records) - len(since)
         if base > human_start:
             missing = turn_landed(since, history=records, start=max(turn_start, base - 1))
@@ -5811,7 +5825,7 @@ def _stop_hook():
             "a Done line does not say BUILT, RECORDED or OTHER, or says BUILT or RECORDED with no PR or commit: "
             + repr(item)))
     spawned = spawn_models(after)
-    models = (done_models_problem(text, spawned, spawn_models(records), report_window_models(records, since))
+    models = (done_models_problem(text, spawned, spawn_models(records), report_window_models(records, records_since_report(records, text)))
               if shape_ok else "")
     if models:
         reasons.append(MODELS_REASON % models)
