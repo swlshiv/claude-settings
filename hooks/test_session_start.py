@@ -6,6 +6,7 @@ session_start.sh` with the session payload on stdin. Stdlib only. Exit 0 on PASS
 
     python hooks/test_session_start.py
 """
+import collections
 import hashlib
 import importlib.util
 import json
@@ -1077,26 +1078,43 @@ class SessionStartHeldHatTests(LeaseOriginMixin, SessionStartAgentWorktreeNotice
         self.drop_lease("coordinator")
         with self.subTest("no lease ref"):
             self.assertEqual(self.held_lines(self.run_hook(source="resume")), [])
+        self.put_lease("coordinator", lease_text("coordinator", SESSION, "coordinator"))
+        self.assertEqual(self.held_lines(self.run_hook(source="resume")), [held_line("coordinator")],
+                         "control: the resume that fetches the ref")
+        vcs(self.primary, "remote", "set-url", "origin", self.origin + "-gone")
+        stale = vcs(self.primary, "log", "-1", "--format=%B", lease_fixture.lease_ref("coordinator")).stdout
+        self.assertIn("holder: " + SESSION, stale, "scope: no stale tracking ref names this session")
+        with self.subTest("a failed fetch and a stale held ref"):
+            self.assertEqual(self.held_lines(self.run_hook(source="resume")), [], "a line from refs not just fetched")
 
-    def test_the_take_line_adds_no_python_start_to_a_resumed_start(self):
+    def test_the_take_line_adds_one_git_read_and_no_python_start_to_a_resumed_start(self):
         self.put_leases({"coordinator": lease_text("coordinator", SESSION, "coordinator")})
-        folder = os.path.join(self.root, "shim-python")
+        folder = GitFixtureMixin.make_git_shim(self)  # one folder shims git and python3
+        git_log = os.path.join(self.root, GIT_STARTS_LOG)
         log = os.path.join(self.root, "python-starts.log")
         self.put(os.path.join(folder, "python3"), "#!/bin/sh\necho x >> '%s'\nexec '%s' \"$@\"\n" % (log, sys.executable))
         os.chmod(os.path.join(folder, "python3"), 0o755)
 
-        def starts(source):
-            open(log, "w").close()
-            lines = self.run_hook(source=source, path_dir=folder)
-            with open(log, encoding="utf-8") as handle:
-                return lines, len(handle.read().splitlines())
+        def starts(source, session_id=SESSION):
+            for path in (log, git_log):
+                open(path, "w").close()
+            lines = self.run_hook(source=source, path_dir=folder, session_id=session_id)
+            # The temp file of one run has another name in the next, so it reads as one word.
+            git = collections.Counter(re.sub(r"\S*/tmp\.\S+", "TMP", line) for line in log_lines(git_log))
+            return lines, len(log_lines(log)), git
 
         self.run_hook()  # the first start may do one-time work
-        _, plain = starts("startup")
+        _, plain, plain_git = starts("startup")
         self.assertGreater(plain, 0, "control: the shim counted no python start")
-        lines, count = starts("resume")
+        lines, count, git = starts("resume")
         self.assertEqual(self.held_lines(lines), [held_line("coordinator")], "scope: the counted start prints the line")
         self.assertLessEqual(count, plain, "a resume of a holder starts more python than a plain start")
+        added, dropped = git - plain_git, plain_git - git
+        self.assertEqual((sum(added.values()), dict(dropped)), (1, {}), "a resume's git starts over a plain start: %r" % dict(added))
+        self.assertRegex(next(iter(added)), r" for-each-ref .*refs/remotes/origin/lease/", "the added start is not the lease ref read")
+        with self.subTest("a resume with no session id"):
+            lines, _, bare = starts("resume", session_id=None)
+            self.assertEqual((self.held_lines(lines), dict(bare - plain_git)), ([], {}), "a session with no id read the refs")
 
 
 class SessionStartRosterTests(LeaseOriginMixin, SessionStartAgentWorktreeNoticeTests):
