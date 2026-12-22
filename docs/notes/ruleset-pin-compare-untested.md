@@ -1,1 +1,1 @@
-- ruleset-pin-compare-untested: no test covers the pinned `merge.requiredChecks` list against a ruleset. A mismatch stops the merge; an unreadable ruleset says so and the pin stays (merge/merge_host.py `Host.refuse_pinned_mismatch`). Decision: main-branch-protection.
+- ruleset-pin-compare-untested: no test covers the pinned `merge.requiredChecks` list against a ruleset. A mismatch stops the merge; an unreadable ruleset says so and the pin stays (merge/merge_host.py `Host.refuse_pinned_mismatch`). Decision: main-branch-protection. Seen: 2026-11-12 x1
