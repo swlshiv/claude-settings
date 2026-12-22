@@ -1,0 +1,1 @@
+- stale-cite-stale-comments-code: Stale text sits at lint/stale_cites.py lines 57 and 135 and at actions/ste-lint/run.sh lines 215 to 220. These are code files, so a builder fixes them. Found in the round 3 review of the design-notes cite check (pull request 5272). Seen: 2026-12-21 x1

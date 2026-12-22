@@ -44,8 +44,8 @@ A spawner is a session that starts its own agents. Each session role is a set of
   the batch runner's hand-in or hold list names the pull) and `reviewLog` (true when the pull has a posted review log),
   JSON bools, omitted when false or unknown. Each item row carries
   `lane` when the page item has one, so it can list an item whose lane is gone.
-  Triage is also the reader of the runner's `RUNNER-STATE` message: it saves the message to a file, runs
-  `python3 skills/project-ops/scripts/check_runner_state.py message <file> <file of git show origin/roadmap:plans/runner-state.json>`,
+  Triage is also the reader of the runner's `RUNNER-STATE` message: it saves the message to a file, fetches the repo's record branch (`roadmap` by default), runs
+  `python3 ~/.claude/skills/project-ops/scripts/check_runner_state.py message <file> <file of git show origin/roadmap:plans/runner-state.json>`,
   commits the JSON body whole, without a code fence, as `plans/runner-state.json`, pushes it, and answers the runner with the commit. On a problem it commits nothing and sends the runner the printed lines.
   It adds `--first` only when that `git show` fails because the file is absent. On any other read error the state is unknown: triage commits nothing and tells the runner (decision `runner-state-on-record`).
   The file also carries `landedPulls`: each pull request closed in the last 14 days whose base is the default
@@ -79,7 +79,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   - Claims: a claim about what a tool or agent can do is measured once, or marked unmeasured, before it goes to the owner.
   - Brief forms: a record-writer agent for each record write; a plain read-only Explore agent (no marker) for each read and scan; an Explore agent with `Audit:` as the first line of its brief only for an audit or a judgment of meaning, such as the proof for a close. For each build spawn, first run `~/.claude/bin/item-search --prior-work <words>` and write the brief's `Prior work:` line from its result (guard `spawn-searches-existing-builds`); an Explore spawn and a record-writer spawn are exempt.
 - **Batch runner.** A standing session. When a batch forms, it owns the integration batch (claude-settings decision `session-tiers`). It merges each PR on its own green run, alone or in a batch by the situation (except a lane's own claude-settings PR, claude-settings ruling `own-lanes-merge-claude-settings-prs`). It also owns the CI waits, the merge
-  tool runs and archiving lanes. It runs the merge tool on a machine that can run it. After each merge it reads the lane list that the merge prints (a `merge --idle-lanes` report, or an owed line with `check this lane` lines) and archives each pull-request lane that report lists (never a `check this lane` line) (decision `session-tiers`, Archive; ruling R46). The coordinator archives the rest.
+  tool runs and archiving lanes. It runs the merge tool on a machine that can run it. After each merge it archives the lane of each pull request it merged, never one that `keepSessions` names in `roadmap/live/live.json` on the record branch. The merge prints no lane list; `merge --idle-lanes` prints one from a fresh live file (decision `session-tiers`, Archive; ruling R46). The coordinator archives the rest.
   In each wake it runs `merge --reviewed` once, with one `--root` per repo it owns (its `cs-repo:` tags), and
   opens or builds each batch the output names in that wake. It runs each `--confirm` in the foreground (see below). A foreground wait on one repo's CI held another repo's
   hand-offs for 1 h 16 min once (decision `session-tiers`, incident 2026-11-07). Batch steps are in skill `ci-hygiene`, step 8. The left-out list
@@ -104,13 +104,14 @@ A spawner is a session that starts its own agents. Each session role is a set of
   Its working state (merge queue order, folds and their members, gos, holds with their end events, archive pass) lives in one file on the record branch,
   `plans/runner-state.json` (decision `runner-state-on-record`). The runner cannot push to that branch: triage is its one writer. After each merge the runner sends triage one message with
   `mcp__claude-code-remote__send_message`: `RUNNER-STATE <owner/repo> v<N> after merge #<PR>`, then the whole file as JSON, with `version` one higher than the last. It reads triage's answer (the commit)
-  before it starts the next merge; with no answer it sends again and tells the coordinator. At start and after each compaction it runs `git fetch origin roadmap`, then saves
+  before it starts the next merge; with no answer it sends again and tells the coordinator. At start and after each compaction it fetches the repo's record branch (`roadmap` by default: `git fetch origin roadmap`), then saves
   `git show origin/roadmap:plans/runner-state.json` to a file before any other act, and runs
-  `python3 skills/project-ops/scripts/check_runner_state.py recover <handoff> <file of git show origin/roadmap:plans/runner-state.json>`.
+  `python3 ~/.claude/skills/project-ops/scripts/check_runner_state.py recover <handoff> <file of git show origin/roadmap:plans/runner-state.json>`.
+  In these commands `roadmap` is the default: a repo with another record branch uses its own.
   When that `git show` fails because the file is absent, there is no state yet: the runner builds v1 from `skills/project-ops/templates/runner-state.json`
   (it fills `repo`, `runner`, `writtenAt`, `afterMerge` and the lists) and sends it as `v1`; triage checks it with `--first`. Any other read error is unknown, never empty: the runner merges nothing and tells the coordinator.
   A committed version below its last sent one means that a merge is missing: it rebuilds that merge from main's log since the file's `afterMerge.commit`
-  and sends the next version. Its handoff holds one pointer line and never the list, and before it ends a handoff it runs `python3 skills/project-ops/scripts/check_runner_state.py handoff <file>`.
+  and sends the next version. Its handoff holds one pointer line and never the list, and before it ends a handoff it runs `python3 ~/.claude/skills/project-ops/scripts/check_runner_state.py handoff <file>`.
   Of the merge work, the runner keeps only the merge itself and the CI wait for it. The merge lock serializes the merge. It hands the rest of that work to agents (on their rows, with the ceiling of decision `agent-model-cap`), and it builds only as rule `roles-orchestrator-never-builds` allows:
   - Each PR close comes from the PR ledger's replaced lines (decision `pr-ledger`, read by `merge --reviewed`; the act is in decision `session-tiers`, archiving lanes), with its comment: one agent per close. A step close stays with triage.
   - It runs `merge --lane-lint <pr>` once per lane, all lanes in parallel, one agent per lane.

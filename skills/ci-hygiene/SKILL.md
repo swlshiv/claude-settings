@@ -268,6 +268,12 @@ any, bumps them is set per repo.
     a ref such as `origin/main`; a suite that skips its rows on a shallow clone counts, since it stays green), and a comment above its checkout names that reader. Every other
     job keeps the default depth, which fetches one commit. Full history costs 27 to 62 s per job here, and the repo has
     thousands of branches. Decision `ci-checkout-cut` (checkout depth follows the reader).
+22. **Run the test-pick check.** Every run of this skill on a repo runs
+    `python3 ~/.claude/skills/ci-hygiene/pick_check.py --root <repo>`, on a checkout at
+    `origin/HEAD`. For a repo with no profile, write one and pass `--profile-file <json>`. The run of
+    the skill is not complete without its output. Fix each finding or record it. Wire the pick into CI
+    only where it pays. A non-zero exit is never a pass. A `missing-test` line is a real finding.
+    Any other non-zero exit is unknown.
 
 ## Public repos
 
@@ -410,3 +416,5 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
 16. Does each `fetch-depth: 0` name the step that reads history? Run
     `grep -n -B4 "fetch-depth: 0" .github/workflows/*.yml`. A checkout with no reader named is a no
     (step 21).
+17. Did this run of the skill run `pick_check.py` on the repo (step 22), with each finding fixed or
+    recorded? A non-zero exit is unknown.
