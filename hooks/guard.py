@@ -552,7 +552,6 @@ Other tools, in `judge` order:
   merge-checks, draft-pr, impeccable-review-only
                        deny. The MCP merge, pull request and Skill forms of the rules above.
   simulator-boot-bypass  deny. Text: hooks/guard_simulator.py
-  simulator-boot-cap     deny. Text: hooks/guard_simulator.py
   simulator-boot-twin    deny. Text: hooks/guard_simulator.py
   simulator-boot-route   deny. Text: hooks/guard_simulator.py
   simulator-boot-lease   deny. Text: hooks/guard_simulator.py
@@ -1236,7 +1235,6 @@ while True:
         import guard_simulator  # noqa: F401  its names come in by the from-import below
         from guard_simulator import (
             SIM_MCP,
-            SIM_BOOT_CAP,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _simctl_boot_args,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _sim_commands,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _xcodebuild_boot_names,  # noqa: F401  re-export: guard.<name> and its cites keep binding

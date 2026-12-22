@@ -9,20 +9,20 @@ Rule index (the full entry; guard.py keeps one line):
                        Simulator.app (`open -a Simulator`, `open -a Simulator.app`, an `open` of a
                        path that ends in Simulator.app, `open -b com.apple.iphonesimulator`).
                        Judged by the command word on the text alone, before any `simctl list`,
-                       and before the two rules below. The remedy is `sim-test`. An override
+                       and before the rules below. The remedy is `sim-test`. An override
                        lifts it. (sim-test-is-the-one-boot-path)
-  simulator-boot-cap, simulator-boot-twin
-                       deny. A simulator boot past the cap, or one that duplicates an idle device.
-                       They judge only `xcodebuild -destination` and the simulator MCP `launch`.
+  simulator-boot-twin
+                       deny. A simulator boot that duplicates an idle device.
+                       It judges only `xcodebuild -destination` and the simulator MCP `launch`.
                        (sweep-shuts-down-idle-simulators)
   simulator-boot-route
                        deny. An `xcodebuild -destination` that names a shut-down simulator. Judged
-                       after the cap and twin rules. The remedy is `sim-test` for the `test` action,
+                       after the twin rule. The remedy is `sim-test` for the `test` action,
                        else the generic destination. An override lifts it. (sim-test-is-the-one-boot-path)
   simulator-boot-lease
                        deny. A simulator MCP `launch` of a shut-down device, lock or no lock: no session
-                       holds a lease for it. The remedy is `sim-test`. Judged after the cap and twin
-                       rules. A launch of a booted device passes. An override lifts it.
+                       holds a lease for it. The remedy is `sim-test`. Judged after the twin
+                       rule. A launch of a booted device passes. An override lifts it.
                        (sim-test-is-the-one-boot-path)
 """
 import importlib
@@ -41,14 +41,13 @@ from guard_core import HOOKS_HOME as _HERE
 
 # ------------------------------------------------------------------ simulator boots
 #
-# Decision sweep-shuts-down-idle-simulators, rulings 3 and 4. A boot is an
+# Decision sweep-shuts-down-idle-simulators, ruling 4. A boot is an
 # `xcodebuild -destination` that names a shut-down simulator, or the simulator MCP tool's `launch`
 # naming one. `simctl list` runs only after a call matched as a boot. The idle test is the sweep
 # tier's own (`sweep.sim_keep_code`), imported lazily: janitor/sweep.py imports this file.
 # A raw `simctl boot` and a Simulator.app open are refused first, on the text alone, by
 # `simulator-boot-bypass` (decision sim-test-is-the-one-boot-path, ruling 4).
 SIM_MCP = "mcp__Claude_Code_iOS_Simulator__control"
-SIM_BOOT_CAP = 2
 
 
 def _simctl_boot_args(word: str, rest: list):
@@ -210,8 +209,8 @@ def sim_lease_holds(session: str, udids: list) -> bool:
 
 
 def sim_boot_refusal(tool: str, names: list, remedies: dict = None, session: str = "") -> None:
-    """Refuse a boot of any of NAMES when two devices are booted, or an idle twin is booted. After those two
-    rules, an `xcodebuild -destination` boot (REMEDIES maps a name to its remedy) is refused as
+    """Refuse a boot of any of NAMES when an idle twin is booted. After that
+    rule, an `xcodebuild -destination` boot (REMEDIES maps a name to its remedy) is refused as
     simulator-boot-route, and an MCP launch as simulator-boot-lease, unless SESSION holds a live sim-lease whose
     recorded udid is the launched device (sim_lease_holds)."""
     try:
@@ -236,11 +235,6 @@ def sim_boot_refusal(tool: str, names: list, remedies: dict = None, session: str
         if not hits:
             continue  # unknown device, or every match already up: not a boot
         booted = [d for d in devices if d["state"] == "Booted"]
-        if len(booted) >= SIM_BOOT_CAP:
-            refuse(tool, "deny", "simulator-boot-cap",
-                   "%d simulators are already booted: %s. Use one, or ask the owner to stop one, "
-                   "then boot." % (len(booted), "; ".join("%s (%s)" % (d["name"], d["udid"]) for d in booted)),
-                   name)
         boots, table, now = (sweep.sim_read_boots(os.path.join(guard_core.config_dir(), "state", "sim-boots.jsonl")),
                              sweep._read_ps_table(), time.time())
         for twin, want in ((t, w) for t in booted for w in hits):
