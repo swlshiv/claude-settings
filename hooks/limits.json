@@ -40,7 +40,7 @@
       "source": "https://code.claude.com/docs/en/env-vars.md, BASH_MAX_TIMEOUT_MS: \"Maximum timeout the model can set for a foreground Bash or PowerShell tool command, in milliseconds (default: 600000, or 10 minutes).\"",
       "date": "2026-12-02",
       "source_kind": "outside-doc",
-      "note": "A foreground command that runs longer is cut. The cap is the larger of this and BASH_DEFAULT_TIMEOUT_MS."
+      "note": "A foreground command at its timeout moves to the background, unless background tasks are disabled (https://code.claude.com/docs/en/tools-reference). The cap is the larger of this and BASH_DEFAULT_TIMEOUT_MS."
     },
     {
       "id": "command-hook-timeout",
