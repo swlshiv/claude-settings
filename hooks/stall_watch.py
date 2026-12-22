@@ -1501,23 +1501,21 @@ READY_URL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/[0-9]")  # the repo 
 OTHER_MOVES = frozenset(("popd", "chdir", "sl", "set-location", "push-location", "pop-location"))  # moves _cd_target does not read
 
 
-def moved_to(command, cwd, powershell=False):
-    """The folder a command's `gh pr ready` runs in: None when no `cd` comes before it, so the record's cwd is that folder,
-    else the folder the cds leave, '' when it cannot be told (a subshell, a variable, a move _cd_target does not read)."""
+def moved_to(command, cwd, stop, powershell=False):
+    """The folder the `gh pr ready` in the command's segment number `stop` (from 0, as shell_calls splits it) runs in: None
+    when no `cd` comes before it, so the record's cwd is that folder, else the folder the cds leave, '' when it cannot be
+    told (a subshell, a variable, a move _cd_target does not read)."""
     where, moved = cwd or "", False
-    for words in shell_calls(command, keep_quoted=True, powershell=powershell):
+    subshell = "(" in unquoted(command, powershell=powershell)  # a `(` in quotes or in a comment opens none
+    for words in shell_calls(command, keep_quoted=True, powershell=powershell)[:stop]:
         head = words[0].lstrip("({").lower()
         if head in ("cd", "pushd"):
-            where, moved = None if "(" in command else _cd_target(words[1:], where), True
+            where, moved = None if subshell else _cd_target(words[1:], where), True
         elif head in OTHER_MOVES:
             where, moved = None, True
-        start = resolve_command(words)
-        gh = None if start is None else gh_pr_call(words[start:])
-        if gh and gh[0] == "ready":
-            break
     if not moved:
         return None
-    return where if where and os.path.isabs(where) else ""
+    return where if where and _shell_isabs(where) else ""
 
 
 def track_events(command, call_id, cwd, powershell=False):
@@ -1856,8 +1854,8 @@ def ci_events(rec):
     text, tool), ('failed', call id, refused), ('merge', pr, call id, how, merged), ('mergeany', None, call id, how,
     merged), ('undo', pr, call id, 'now'), ('placed', check-in call id, returned id, fire time in epoch ms), ('delete',
     call id, the id it cancels), ('app', call id, tool, input text, desktop), ('appresult', call id, text),
-    ('unnamed', call id) for a ready call that names its PR by a variable or in quotes, ('at', call id, repo its PR URL names or None, moved_to's
-    answer) for a ready call after a cd or with a PR URL and no -R,
+    ('unnamed', call id) for a ready call that names its PR by a variable or in quotes, ('at', call id, repo its PR URL names with no -R or None,
+    moved_to's answer) for each `gh pr ready` that is not an --undo,
     ('verdict', word, what it names: a sha7, a PR or `?`), ('track', call id, kind, data, folder) for a call that opens a PR or reads one's status or head (see
     track_events; an MCP create_pull_request is kind 'create_mcp', and a `merge N --ready` is kind 'markready' with data
     N), ('blind', call id, 'ready' or 'draft') for a call that hooks/ci_wake.py is not started for on that route
@@ -1943,7 +1941,7 @@ def ci_events(rec):
                 if how == "merge":  # it opens a wait as `gh pr ready "$n"` does, since no watch covers it
                     events.append(("track", b.get("id"), "draft", ("", False), rec.get("cwd")))
                     events.append(("ready", "", b.get("id"), None, rec.get("cwd")))
-            for shell_words in shell_calls(inp["command"], powershell=powershell):
+            for index, shell_words in enumerate(shell_calls(inp["command"], powershell=powershell)):
                 start = resolve_command(shell_words)  # `env -u A verdict merge 5 --confirm` runs merge
                 if start is None:
                     continue
@@ -1954,12 +1952,12 @@ def ci_events(rec):
                     events.append(("undo", pr_ref(gh[1]), b.get("id"), "now") if "--undo" in gh[1]
                                   else ("ready", pr_ref(gh[1]), b.get("id"), repo_flag(words), rec.get("cwd")))
                     url = next(filter(None, map(READY_URL.search, gh[1])), None)
-                    moved = moved_to(inp["command"], rec.get("cwd"), powershell)
+                    moved = moved_to(inp["command"], rec.get("cwd"), index, powershell)
                     if not pr_ref(gh[1]) and any(flag_free(gh[1])):
                         events.append(("unnamed", b.get("id")))  # a quoted PR word is blanked here: the call is not bare
                     if repo_flag(words) is None and any(w.startswith(("-R", "--repo")) for w in words):
                         moved = ""  # a repo flag that does not read: no folder's repo stands in for it
-                    if moved is not None or (url and not repo_flag(words)):
+                    if "--undo" not in gh[1]:  # every ready call: the last one's answer is the open wait's
                         events.append(("at", b.get("id"), None if repo_flag(words) or not url else url.group(1), moved))
                 elif gh:
                     # --auto only queues the merge and --disable-auto drops it: neither has merged anything
@@ -2411,6 +2409,8 @@ def scan_ci_wait(transcript, cloud=True):
             # after a cd to another folder, the branch checked out in the record's folder says nothing
             branch = None if w[6] in unnamed or (number == "" and folder != w[4]) else ready_branch.get(w[6])
             where = repo or prs.folders.get(folder)
+            if not repo_key(where) and folder != w[4]:
+                return None  # the branch is of an unknown repo: a same-named branch of another repo is not this one
             number = branch and prs.newest(lambda n, b, r: b == branch and same_repo(where, r))
             if not number:
                 return None
@@ -2495,7 +2495,7 @@ def cancel_line(cancels, now):
 # settings.json gives the Stop entry no timeout, so the app's command-hook limit applies, not a short cut. The two bounded
 # reads, the busy check (BUSY_BUDGET, 6 s) and the gh calls (at most two, the open wait's PR and a parked wait's,
 # PR_STATE_TIMEOUT each), run one after the other, so their sum is 10 s: our own bound on how long a Stop waits.
-PR_STATE_TIMEOUT = 2  # seconds each gh call may take
+PR_STATE_TIMEOUT = 2  # seconds the one gh call may take
 SESSION_CWD = None  # the Stop payload's cwd: where pr_state runs gh for a PR with no named repo and no call folder
 
 
