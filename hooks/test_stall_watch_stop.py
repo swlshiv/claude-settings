@@ -3362,6 +3362,7 @@ def checkin(name):
 
 
 RET_A = "5c1e0a11"  # the id a CronCreate check-in returns in these cases
+RET_SHARED = "5c1e0a41"  # the id of a check-in that a parked wait and the open wait both hold (CI251)
 FIRED_AHEAD, UNFIRED_AHEAD = -60, 600  # seconds from NOW: a check-in's fire time, before or after the Stop
 
 
@@ -7263,7 +7264,11 @@ def CI251_parked_ready_wait_merged_by_hand_prints_the_cancel_line_for_its_checki
     check-in gets none and the session leaves a timer set for a PR that is done. The wanted behaviour: the Stop prints the
     cancel line for the parked check-in (CI142 does it for the open wait), in the notice of the same output that holds the
     block for the open wait. Per parked route (parked_routes, all check-ins unfired), scope: every PR open, no line. Subject:
-    CI_PR merged by hand, the line names CI_PR, the id RET_A and CronCreate, and no id of the open wait's check-in"""
+    CI_PR merged by hand, the line names CI_PR, the id RET_A and CronCreate, and no id of the open wait's check-in.
+    A check-in that the open wait also holds (set in the turn of the draft create, before its result, so both waits hold
+    it) is the open wait's: its CI run still needs it. The parked wait's cancel line never names it, whether its text is
+    generic or names both PRs. Scope per text: the Stop asks for CI_PR while it reads open and for CI_CREATED_PR once it
+    reads merged, so both waits hold a check-in. Control: the parked wait's own check-in is still listed beside it"""
     problems = []
     for label, records, open_pr in parked_routes(UNFIRED_AHEAD):
         scope = ci_in_process(records)
@@ -7278,6 +7283,29 @@ def CI251_parked_ready_wait_merged_by_hand_prints_the_cancel_line_for_its_checki
         problems += ["%s route: " % label + p
                      for p in cancel_text_problems(msg, CI_PR, ids=[RET_A], tool="CronCreate",
                                                    not_named=[RET_B, RET_C, RET_D], says=["delete"])]
+    create_call, create_result = opened("gh", number=CI_CREATED_PR, head="feat-made", check_in=False)
+    texts = (("generic", "check the CI run"), ("both PRs", "CI check on PR %s and PR %s" % (CI_PR, CI_CREATED_PR)))
+    for text_label, text in texts:
+        for own_label, own in (("shared check-in only", []), ("with its own check-in", cron_set(RET_A)[0])):
+            label = f"{text_label}, {own_label}"
+            shared_call, shared_result = cron_set(RET_SHARED, text=text)[0]
+            records = desktop([prompt("merge when green"), ready()] + own
+                              + [prompt("open the next one"), create_call, shared_call, create_result, shared_result])
+            scope = ci_in_process(records)
+            problems += ["%s, scope, both open: " % label + p for p in watched_out_problems(scope, CI_PR)]
+            out = ci_in_process(records, states={CI_PR: "merged"})
+            problems += ["%s, scope, the open wait holds a check-in: " % label + p
+                         for p in watched_out_problems(out, CI_CREATED_PR)]
+            try:
+                msg = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+            except (ValueError, KeyError, TypeError):
+                msg = ""
+            problems += expect(RET_SHARED not in msg,
+                               f"{label}: the cancel line of PR {CI_PR} names check-in {RET_SHARED}, which the open wait on "
+                               f"PR {CI_CREATED_PR} holds: {msg!r}")
+            if own:
+                problems += ["%s, control: " % label + p
+                             for p in cancel_text_problems(msg, CI_PR, ids=[RET_A], tool="CronCreate", says=["delete"])]
     return problems
 
 
