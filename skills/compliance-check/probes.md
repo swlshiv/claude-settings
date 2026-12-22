@@ -242,7 +242,7 @@ A bare `rule:<id>` with no "known exemption" never passes a departure. Text is c
 `$PY $P/lint/compliance_probes.py restates .` finds a child unit that copies the text of a claude-settings
 record. A child names the record and keeps only what applies to its repo (decision child-cites-not-copies).
 The fix goes in the child: replace the copy with the record's name.
-It reads the units of Supersede's files, plus `docs/rules/**/*.md`, the shared rule files and the layout's rules folder. It reads the records from the decisions folder of the
+It reads the units of Supersede's files, plus `docs/rules/**/*.md`, the shared rule files, the two ci-hygiene skill files (`SKILL.md` and `snippets.md`) and the layout's rules folder. It reads the records from the decisions folder of the
 parent clone, never the child's own. It holds no copy of them. Before it compares, it drops headings, `Kind:`,
 `Plan:` and `Home:` lines, HTML comments, code spans, numbers and time zones, on both sides. Quoted text is read.
 

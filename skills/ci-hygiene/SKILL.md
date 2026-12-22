@@ -32,7 +32,7 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    one group (owner, 2026-11-25 12:38 CST: option a; decision `test-strategy-reset`). A queued push run
    that a newer push replaces is cancelled before any job starts, so a red is blamed on a span of pull
    requests until the earlier run finishes. Put the PR draft state in the group, as `snippets.md`,
-   section 4 shows. A draft run skips every job (step 11), so it must never cancel a ready run.
+   section 4 shows. A draft run skips the heavy jobs (step 11), so it must never cancel a ready run.
    Runners with a low concurrency cap, such as hosted macOS, queue first.
    A workflow whose `pull_request` types include `labeled` or `unlabeled` keeps label runs out of the
    push group. This applies to a workflow-level group with `cancel-in-progress: true`. Key label runs
@@ -93,7 +93,7 @@ any, bumps them is set per repo.
    triggers a rebuild. The one change after the freeze is the drop of a blamed lane, with any
    lane that depends on it. A lane is blamed when a red run of the batch head names it. Build the batch as a draft,
    mark the integration PR ready, with no rebuild between. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup, or, where main has no merge queue, a batch-head lane-lint PASS
-   (decision `draft-until-reviewed`). A draft run skips every job, so never rebuild a draft batch
+   (decision `draft-until-reviewed`). A draft run skips the heavy jobs, so never rebuild a draft batch
    only to close it. The
    next batch builds and runs on top of the one in CI. A drop
    changes the running batch's head, so the next batch is built on the new head before the running batch merges.
@@ -194,15 +194,18 @@ any, bumps them is set per repo.
     Proof). A pipe hides a check's
     exit code. `lint | tail -1` exits 0 when lint fails. So a commit after it runs on a red check.
     Decide on the command's own exit code. See `snippets.md`, section 10.
-11. **No CI on a draft.** Run the PR workflow on `opened`, `synchronize`, `reopened` and
-    `ready_for_review`. Skip every job while the PR is a draft. The rollup job skips too. Its `if:`
-    is `always() && !github.event.pull_request.draft`. A fan-in job with `if: always()` needs its own
-    draft guard, or it fails on a draft. Read "Before you skip a job". Decision
-    `draft-until-reviewed` (every PR opens as a draft) holds the rule. A draft cannot merge, so it
-    needs no check. A PR goes ready after its last review, and again after any return to draft (step 8): a lane PR in the per-lane flow, the integration PR in a batch.
+11. **No heavy CI on a draft.** Run the PR workflow on `opened`, `synchronize`, `reopened` and
+    `ready_for_review`. Skip every heavy job while the PR is a draft. A repo may skip every job, as
+    `snippets.md`, section 5a does, or run its lint jobs on a draft, as claude-settings does. Where
+    every job skips, the rollup job skips too. Its `if:` is
+    `always() && !github.event.pull_request.draft`. A fan-in job with `if: always()` needs its own
+    draft guard where a job it needs skips on a draft, or it fails there. Read "Before you skip a
+    job". Decision `draft-until-reviewed` (every PR opens as a draft) holds the rule. A draft cannot
+    merge, so it needs no check to pass. On claude-settings, where the base has a merge queue,
+    `all-jobs-passed` runs on a draft too. A PR goes ready after its last review, and again after any return to draft (step 8): a lane PR in the per-lane flow, the integration PR in a batch.
     A workflow that also has `on: push` for all branches still runs on a draft branch.
     `gh pr create --draft` then `gh pr ready` fires two runs. Keep the draft state in the concurrency
-    group (step 4). Otherwise the skipped draft run cancels an in-progress ready run. A label run
+    group (step 4). Otherwise the draft run cancels an in-progress ready run. A label run
     is the same case: keep a label run out of the main run's group (step 4).
     Run `merge <pr> --ready` first. A cloud lane sends its role and step in that same call: `merge <pr> --role lane --step <step> --ready` (usage in `merge/merge.py`). When it exits 0 with the line "stays a draft (", mark ready by hand (`gh pr ready`, or in cloud MCP `update_pull_request`) and only after the draft run shows in `gh run list`. A ready sent seconds after the
     PR opens can give both runs `draft=false`. One then cancels the other. Its cancelled check runs
@@ -289,7 +292,7 @@ Decision `same-check-kinds` (every repo runs the same check kinds) sets the rule
 needed job that failed, was cancelled or was skipped, unless `scope-skips` names the skip. Without
 the rollup, a skipped job reads as passing. So a scoped-out suite skips at its CI step, and its job
 still runs and passes (step 19).
-The rollup skips on a draft, and a draft cannot merge (step 11). Read the protection rule first:
+A draft cannot merge, so a rollup that skips on a draft blocks nothing (step 11). Read the protection rule first:
 `snippets.md`, section 3b.
 
 The branch protection names no required check. `merge.requiredChecks` in
@@ -330,7 +333,7 @@ The seven opt-in templates of that decision:
 - `ruling-kind`: fails a PR that adds or edits a record with no valid Kind line. The caller needs
   checkout at `fetch-depth: 0`. It fails closed when the base cannot be read.
 - `claude-md-cites`: fails a run when a unit of the caller's rule files (`CLAUDE.md`, `.claude/**/*.md`,
-  `docs/rules/**/*.md`) copies claude-settings record text instead of naming the record. On a pull request it also
+  `docs/rules/**/*.md`, `skills/ci-hygiene/SKILL.md` and `snippets.md`) copies claude-settings record text instead of naming the record. On a pull request it also
   fails when a record and a rule unit that cites it change without each other (probe group `aligned`), unless
   the PR body has `Rules checked: <record> — no change`. It reads the PR body from the event through env. The
   caller needs checkout first, at `fetch-depth: 0`, and must not skip it on a docs-only change: records are `.md`.
@@ -369,7 +372,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    A 403 is unknown.
 4. Do the PR triggers include `opened`, `synchronize`, `reopened` and `ready_for_review`? Read each
    `on: pull_request: types:` line.
-5. Does every job skip on a draft, directly or through `needs:`? Read each job's `if:` and `needs:`.
+5. Does every heavy job skip on a draft, directly or through `needs:`? Read each job's `if:` and `needs:`.
 6. Does the top-level `concurrency:` group hold the PR draft state, and never cancel a default-branch
    run? Read the block. Compare it with `snippets.md`, section 4.
 7. Does no job or step set `timeout-minutes`, and does each workflow set `defaults.run.shell` to

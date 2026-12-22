@@ -465,6 +465,8 @@ OVERRIDE_CUE = re.compile(r"(?<!`)(?<!owner's )(?<!owner\u2019s )\boverrid(?:es?
 NOT_INHERITED = re.compile(r"\b(?:never|not|isn['’]t|aren['’]t) inherited\b", re.I)
 RULE_WORD = re.compile(r"\b(?:rules?|rulings?|designations?|tiers?|claude-settings)\b|CLAUDE\.md", re.I)
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+# The end of a plain sentence, with the brackets, quotes and emphasis marks that close over its stop (`first.** Run`).
+PLAIN_SENTENCE_END = re.compile(r"""[.!?][)\]"'*_\u201d\u2019]*(?=\s)""")
 KNOWN_EXEMPTION = re.compile(r"\bknown exemptions?\b", re.I)
 RULE_REF = re.compile(r"\brule:([a-z0-9][a-z0-9-]*)")
 ANCHOR_COMMENT = re.compile(r"<!--.*?-->", re.S)
@@ -580,17 +582,22 @@ def child_units(root, in_scope=None, listing=None, span_continues=False):
     return [(rel, first, unit) for rel, first, _, unit in units], files
 
 
-def split_sentences(rows):
+def split_sentences(rows, rel):
     """(first line, last line, text) of each sentence of a paragraph given as `paragraph_rows` rows. A sentence runs from
     the end of the previous `<!-- rule:X -->` anchor comment, or the paragraph's start, to its own anchor; text after the
     last anchor is a sentence of its own. An anchor inside a code span is code and ends nothing (STRIPPED). A unit with
-    no anchor is one sentence."""
+    no anchor is one sentence. In a file of CI_SKILL_FILES, which holds no anchor, an end of a plain sentence
+    (PLAIN_SENTENCE_END) ends a sentence too, but not one inside a code span or a comment."""
     joined = " ".join(t for _, t in rows)
     starts, at = [], 0
     for _, text in rows:
         starts.append(at)
         at += len(text) + 1
     ends = [m.end() for m in STRIPPED.finditer(joined) if not m.group("tick") and rule_audit.claude_md_anchors(m.group(0))]
+    if rel in CI_SKILL_FILES:
+        spans = [m.span() for m in STRIPPED.finditer(joined)]
+        plain = (m.end() for m in PLAIN_SENTENCE_END.finditer(joined) if not any(a <= m.start() < b for a, b in spans))
+        ends = sorted(set(ends).union(plain))
     if not ends or ends[-1] < len(joined):
         ends.append(len(joined))
     found, begin = [], 0
@@ -620,7 +627,7 @@ def child_unit_spans(root, in_scope=None, listing=None, span_continues=False, se
             raise CannotRun("cannot read %s" % rel)
         for first, last, rows in paragraph_rows(text, rel, span_continues):
             if sentences:
-                units.extend((rel, a, b, unit) for a, b, unit in split_sentences(rows))
+                units.extend((rel, a, b, unit) for a, b, unit in split_sentences(rows, rel))
             else:
                 units.append((rel, first, last, " ".join(t for _, t in rows)))
     return units, len(seen)
@@ -1632,7 +1639,8 @@ def old_sentences(lines, rel):
     `split_sentences`). A fence line is read as a blank line, so a base fence left open never makes the group unknown;
     the code in a fence then reads as sentences that no rule sentence matches."""
     text = "\n".join("" if FENCE.match(line) else line for line in lines)
-    return {flat(s) for _, _, rows in paragraph_rows(text, rel, span_continues=True) for _, _, s in split_sentences(rows)}
+    return {flat(s) for _, _, rows in paragraph_rows(text, rel, span_continues=True)
+            for _, _, s in split_sentences(rows, rel)}
 
 
 def home_anchors(text):
