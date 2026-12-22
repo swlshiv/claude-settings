@@ -19,6 +19,7 @@ import subprocess
 import sys
 import shutil
 import tempfile
+import threading
 import unittest
 import urllib.error
 import urllib.parse
@@ -5431,13 +5432,25 @@ class SpotCheckRow(UpkeepFixture):
         self.assertIn("cut off", detail, "a cut-off last-run file reads unknown with no cause:\n" + out)
         self.assertIn("--since 816aaff2d7 ", detail, "a cut-off last-run file does not print the command from the seed:\n" + out)
 
-    def test_a_cut_off_meta_file_other_than_the_last_run_stops_the_build(self):
-        self.meta_file("phases", '{"phases": [')  # cut off, as a half-written file is; the last-run file above still builds
-        self.on_main()
-        self.out.write_text(PAGE_SENTINEL, encoding="utf-8")
-        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
-        self.assertTrue(crash is not None or code != 0, "the build finished on a cut-off phases.json:\n" + out + err)
-        self.assertEqual(self.out.read_text(encoding="utf-8"), PAGE_SENTINEL, "the build wrote a page past a cut-off phases.json")
+    def test_a_cut_off_data_file_other_than_the_last_run_stops_the_build(self):
+        # The last-run name is exempt in meta only: a step or a topic under that name stops the build like any other.
+        for folder, stem in (("meta", "phases"), ("steps", "c2"), ("topics", "t02"), ("steps", "test-spot-check"),
+                             ("topics", "test-spot-check")):
+            with self.subTest(folder=folder, stem=stem):
+                git(self.repo, "checkout", "-q", "roadmap")
+                path = self.data / folder / (stem + ".json")
+                path.write_text('{"phases": [', encoding="utf-8")  # cut off, as a half-written file is
+                git(self.repo, "add", "-A")
+                git(self.repo, "commit", "-q", "-m", "cut " + stem)
+                self.on_main()
+                self.out.write_text(PAGE_SENTINEL, encoding="utf-8")
+                code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
+                page = self.out.read_text(encoding="utf-8")
+                git(self.repo, "checkout", "-q", "roadmap")
+                git(self.repo, "rm", "-q", str(path))
+                git(self.repo, "commit", "-q", "-m", "drop " + stem)
+                self.assertTrue(crash is not None or code != 0, "the build finished on a cut-off data file:\n" + out + err)
+                self.assertEqual(page, PAGE_SENTINEL, "the build wrote a page past a cut-off data file")
 
     def test_last_run_that_parses_but_lacks_a_field_reads_unknown(self):
         self.plants_file()
@@ -5463,6 +5476,110 @@ class SpotCheckRow(UpkeepFixture):
         self.last_run(self.last_run_json(self.OLD))
         _, out = self.build_from_main()
         self.assertNotIn(self.ROW, out, "a checkout with no plants file shows the row:\n" + out)
+
+
+def batch_answer(change):
+    """A patch that hands each `git cat-file --batch` answer of the build to change(specs, done) before the build reads it."""
+    real = subprocess.run
+
+    def run(argv, *args, **kwargs):
+        done = real(argv, *args, **kwargs)
+        if "cat-file" in argv and "--batch" in argv:
+            change(kwargs["input"].decode("utf-8").splitlines(), done)
+        return done
+    return mock.patch.object(subprocess, "run", run)
+
+
+class DataFileReads(Fixture):
+    """How build.load reads the step, topic and meta files of a record branch and of its working tree."""
+
+    STEPS = {"c2": STEP}
+
+    def ref_source(self):
+        self.on_main()
+        source, why = build.record_source(self.repo, "roadmap")
+        self.assertIsInstance(source, build.Ref, "scope: the source is no git ref: %s" % why)
+        return source
+
+    def cut_at_c2(self, inside, cuts):
+        """git dies with its answer cut at the record of step c2: before it, or `inside` its blob."""
+        def change(specs, done):
+            at = 0
+            for spec in specs:
+                end = done.stdout.index(b"\n", at)
+                size = int(done.stdout[at:end].rsplit(b" ", 1)[1])
+                if spec.endswith("steps/c2.json"):
+                    done.stdout = done.stdout[:end + 1 + size // 2 if inside else at]
+                    done.returncode = 128
+                    cuts.append(spec)
+                    return
+                at = end + 1 + size + 1
+        return batch_answer(change)
+
+    def test_one_blob_read_with_no_timeout_reads_every_data_file(self):
+        # A time cap on this read would answer nothing for a slow git, and the build would write a page with no steps.
+        source = self.ref_source()
+        real, caps = subprocess.Popen.communicate, []
+
+        def communicate(proc, input=None, timeout=None):
+            if "--batch" in proc.args:
+                caps.append(timeout)
+            return real(proc, input, timeout)
+        with mock.patch.object(subprocess.Popen, "communicate", communicate), \
+                mock.patch.object(threading, "Timer", wraps=threading.Timer) as timer:
+            data = build.load(source)
+        self.assertEqual(sorted(data["steps"]), ["c1", "c2"], "scope: the load did not read the steps")
+        self.assertEqual(caps, [None], "the data files are not read by one cat-file --batch with no timeout: %r" % caps)
+        self.assertEqual(timer.call_count, 0, "a timer cuts the blob read off")
+
+    def test_a_blob_answer_that_stops_early_keeps_the_files_it_read(self):
+        source, cuts = self.ref_source(), []
+        with self.cut_at_c2(False, cuts):
+            data = build.load(source)
+        self.assertEqual(len(cuts), 1, "scope: the answer was not cut")
+        self.assertEqual(sorted(data["steps"]), ["c1"], "the files read before git stopped were not kept")
+
+    def test_a_step_cut_off_in_the_blob_answer_is_a_json_error(self):
+        # The half blob is kept and parsed, so the build stops and the old page stays; a dropped step would not stop it.
+        source, cuts = self.ref_source(), []
+        with self.cut_at_c2(True, cuts), self.assertRaises(ValueError, msg="a cut-off step loaded as no step"):
+            build.load(source)
+        self.assertEqual(len(cuts), 1, "scope: the answer was not cut")
+
+    def test_a_failed_listing_of_the_data_folders_stops_the_build(self):
+        real, failed = subprocess.run, []
+
+        def run(argv, *args, **kwargs):
+            done = real(argv, *args, **kwargs)
+            if "ls-tree" in argv and any(str(a).startswith("roadmap/data/") for a in argv):
+                failed.append(argv)
+                done.returncode, done.stdout = 128, done.stdout[:0]
+            return done
+        self.on_main()
+        self.out.write_text(PAGE_SENTINEL, encoding="utf-8")
+        with mock.patch.object(subprocess, "run", run):
+            code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
+        self.assertTrue(failed, "scope: no listing of a data folder was failed")
+        self.assertIsNone(crash, "the build crashed on a failed listing: %s" % crash)
+        self.assertEqual(code, 1, "the build finished on a failed listing:\n" + out + err)
+        self.assertIn("git ls-tree failed on roadmap", err, "the message does not name the failed listing")
+        self.assertEqual(self.out.read_text(encoding="utf-8"), PAGE_SENTINEL, "the build wrote a page past a failed listing")
+
+    def test_bytes_that_are_not_utf8_are_replaced_from_a_ref_and_from_the_working_tree(self):
+        (self.data / "steps" / "c2.json").write_bytes(b'{"note": "caf\xe9"}')  # latin-1, not UTF-8
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "latin-1")
+        tree = build.load(build.Tree(self.repo))["steps"].get("c2")
+        ref = build.load(self.ref_source())["steps"].get("c2")
+        self.assertEqual((tree, ref), ({"note": "caf\ufffd"},) * 2,
+                         "a step that is not UTF-8 did not read with a replacement character from the tree and the ref")
+
+    def test_the_working_tree_gives_an_uncommitted_step_and_skips_a_file_it_cannot_read(self):
+        self.write_step("new", STEP)
+        (self.data / "steps" / "dir.json").mkdir()  # listed by name, and no file to read
+        data = build.load(build.Tree(self.repo))
+        self.assertEqual(sorted(data["steps"]), ["c1", "c2", "new"],
+                         "the working tree read is not the readable json files of the folder")
 
 
 class BlockOnly(Fixture):
