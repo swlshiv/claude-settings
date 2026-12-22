@@ -420,6 +420,16 @@ def check_id(reason):
     return re.sub(r" guard\b.*| \(.*", "", head).lower().replace(" ", "-")
 
 
+def check_ids(reason):
+    """check_id of `reason`, plus the owner-wait claim's own id "owner-wait". cannot_problem joins that claim into one
+    reason with the cannot claims, so it is read from the whole text: alone it replaces the shared id, beside another
+    claim it adds to it."""
+    ids = [check_id(reason)]
+    if OWNER_WAIT_NO_CHECK in reason:
+        ids = ["owner-wait"] if reason.startswith(OWNER_WAIT_NO_CHECK) else ids + ["owner-wait"]
+    return ids
+
+
 def log_blocks(reasons, session):
     """One guard.log `block` line for each check among the refusal `reasons`, so claimed false alarms can be counted
     against refusals. `block` is no deny and no ask, so a bare owner `override` never binds to it. Cost: one appended
@@ -430,7 +440,7 @@ def log_blocks(reasons, session):
         _hooks_on_path()
         import guard_core
         guard_core.set_log_session(session)
-        for rule in dict.fromkeys(check_id(reason) for reason in reasons if reason):
+        for rule in dict.fromkeys(rule for reason in reasons if reason for rule in check_ids(reason)):
             if rule:
                 guard_core.record("Stop", "block", rule, "")
     except Exception as exc:
@@ -4504,8 +4514,9 @@ OWNER_STAKE_RE = re.compile(
     r"\bsign[- ]?in\b|\bproduction\b|\bsen(?:d\w*|t)\b|\bmessag\w+|\be-?mail\w*|\bdeploy\w*|\blive\b|\bdevice\b", re.I)
 ANY_RULE_ID_RE = re.compile(r"(?<![\w-])([a-z][a-z0-9]*(?:-[a-z0-9]+)+)(?![\w-])", re.I)
 RULE_FILE_READ_RE = re.compile(r"docs/decisions|CLAUDE\.md|shiv-stylisms|output-styles", re.I)
+OWNER_WAIT_HEAD = "Owner-wait guard"
 OWNER_WAIT_NO_CHECK = (
-    "Owner-wait guard (cant-claim-needs-probe, rule output-never-hand-off-doable-step): a line says an act was left "
+    OWNER_WAIT_HEAD + " (cant-claim-needs-probe, log id owner-wait, rule output-never-hand-off-doable-step): a line says an act was left "
     "because it needs the owner, with no rule named and no try or check. Remedy: read the rule or search the tools for "
     "it, then say what that showed; or name the rule id; or put `unchecked` inside the sentence. Lines:")
 

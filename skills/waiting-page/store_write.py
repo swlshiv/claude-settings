@@ -10,8 +10,9 @@ ArtifactData batch shape (`op` set, update, str_replace or delete; `collection`;
 replaces top-level keys, and {"__delete__": true} removes one. A `set` that leaves out a stored `dismissed` keeps it. No write sets or
 deletes an ask, and an update or str_replace of one names only ASK_SESSION_FIELDS.
 
-`bin/mail take --store-branch` calls capture() for a page mail of kind answer, ask or read (the rules: decision
-page-moves-off-claude-artifacts, "Capture"). It is the one path that writes `answers/` or an ask; no flag here reaches it.
+`bin/mail take --store-branch` calls capture() for a page mail of kind answer, ask, read or undo (the rules: decision
+page-moves-off-claude-artifacts, "Capture"). It is the one path that writes `answers/` or an ask, or deletes an ask; no
+flag here reaches it.
 It adds the codes store-branch, sender, address and body, and its commit message holds a `Mail: <id>` line.
 
 The commit's parent is the branch tip. It holds each doc at waiting/<collection>/<id>.json and waiting/view.json as
@@ -309,36 +310,94 @@ def newest_time(answer):
     return max((found for found in times if found is not None), default=None)
 
 
-def captured_write(docs, kind, target, body):
-    """The one write a page mail makes on `docs`, or None when the store already holds what it says."""
+def not_newer(record, held):
+    """True when `held` has a time and `record`, which has one, is not newer."""
+    found = newest_time(held)
+    return found is not None and newest_time(record) <= found
+
+
+def parked_line(docs, target):
+    """True when `target` is `park.<id>` of a line that meta/page holds parked."""
+    parked = (docs["meta"].get("page") or {}).get("parked") or []
+    return any(isinstance(line, dict) and "park." + str(line.get("id")) == target for line in parked)
+
+
+def undo_body(body):
+    """True for {coll, id, of, prior, at, act?}: no act is an Undo. An ask takes an Undo with a null `prior` alone."""
+    act = body.get("act")
+    if body.get("coll") not in (ANSWERS, question_form.WAITING_ASKS) or "prior" not in body:
+        return False
+    if act not in (None, "withdraw", "unwithdraw"):
+        return False
+    prior, of = body["prior"], body.get("of")
+    if body["coll"] == question_form.WAITING_ASKS:
+        if act is not None or prior is not None:
+            return False
+    elif prior is not None and newest_time(prior) is None:
+        return False
+    if act == "unwithdraw":
+        return prior is not None
+    return isinstance(of, str) and stale_pages.parse_utc(of) is not None
+
+
+def undo_writes(docs, target, body):
+    """The writes that take back a record. Undo and withdraw act only while the store holds the record `of` names."""
+    coll, act, prior = body["coll"], body.get("act"), body["prior"]
+    stored = docs[coll].get(target)
+    restore = {"op": "set", "collection": coll, "doc_id": target, "data": prior}
+    item = docs[question_form.WAITING_ITEMS].get(target)
+    last = (item or {}).get("lastAnswer")
+    used = prior is not None and not_newer(prior, last)  # the writer read it, so it is not stored again
+    if act == "unwithdraw":
+        # A ruling (page.html isRuling) is closed, and its overturn is still the owner's to put back.
+        is_open = parked_line(docs, target) if target.startswith("park.") else item is not None and (
+            item.get("status") != "closed" or item.get("arbiter") is True and prior.get("choice") == "overturn")
+        return [restore] if stored is None and is_open and not used else []
+    if stored is None or newest_time(stored) != stale_pages.parse_utc(body["of"]):
+        return []
+    delete = {"op": "delete", "collection": coll, "doc_id": target}
+    if act == "withdraw":
+        return [delete]
+    if prior is not None:
+        # A replied follow-up stays stored (stale_pages.py reply batch), so a `prior` that is that record is put back.
+        kept = used and prior.get("followup") is True and newest_time({"at": prior.get("at")}) == newest_time({"at": last.get("at")})
+        return [restore] if kept or not used else [delete]
+    # A message newer than `at` was added over a kept answer, and that answer's receipt still holds.
+    added = newest_time({"at": stored.get("at")}) != newest_time(stored)
+    if coll == ANSWERS and not added and stored.get("act") != "close" and target in docs["receipts"]:
+        return [delete, {"op": "delete", "collection": "receipts", "doc_id": target}]
+    return [delete]
+
+
+def captured_writes(docs, kind, target, body):
+    """The writes a page mail makes on `docs`; none when the store already holds what it says."""
+    if kind == "undo":
+        return undo_writes(docs, target, body)
     missing = Refused("missing", "the store holds no target for this %s mail" % kind)
     if kind == "answer":
         item = docs[question_form.WAITING_ITEMS].get(target)
         if target.startswith("park."):
-            parked = (docs["meta"].get("page") or {}).get("parked") or []
-            if not any(isinstance(line, dict) and "park." + str(line.get("id")) == target for line in parked):
+            if not parked_line(docs, target):
                 raise missing
         elif item is None:
             raise missing
-        sent = newest_time(body)
-        held = [newest_time(docs[ANSWERS].get(target)), newest_time((item or {}).get("lastAnswer"))]
-        if any(found is not None and sent <= found for found in held):
-            return None
-        return {"op": "set", "collection": ANSWERS, "doc_id": target, "data": body}
+        if any(not_newer(body, held) for held in (docs[ANSWERS].get(target), (item or {}).get("lastAnswer"))):
+            return []
+        return [{"op": "set", "collection": ANSWERS, "doc_id": target, "data": body}]
     if kind == "ask":
         if target in docs[question_form.WAITING_ASKS]:
-            return None
-        return {"op": "set", "collection": question_form.WAITING_ASKS, "doc_id": target, "data": body}
+            return []
+        return [{"op": "set", "collection": question_form.WAITING_ASKS, "doc_id": target, "data": body}]
     stored = docs[body["coll"]].get(target)
     if stored is None:
         raise missing
     if stored.get("dismissed") == body["dismissed"]:
-        return None
-    return {"op": "update", "collection": body["coll"], "doc_id": target, "data": {"dismissed": body["dismissed"]}}
+        return []
+    return [{"op": "update", "collection": body["coll"], "doc_id": target, "data": {"dismissed": body["dismissed"]}}]
 
 
 def capture(branch, mid, kind, addr, sender, re_id, text):
-    """Write one page mail of kind answer, ask or read into the store on `branch`, once per mail id. `addr` is the address
+    """Write one page mail of kind answer, ask, read or undo into the store on `branch`, once per mail id. `addr` is the address
     the mail sits under. A refusal raises Refused. A rerun, or a mail the store is already past, writes nothing."""
     if not branch:
         raise Refused("store-branch", "a %s mail is taken only with --store-branch <branch>" % kind)
@@ -368,6 +427,9 @@ def capture(branch, mid, kind, addr, sender, re_id, text):
         if body.get("coll") not in MARKED or not (mark is None or isinstance(mark, str)
                                                   and stale_pages.parse_utc(mark) is not None):
             raise Refused("body", "a read mark is {coll: %s, id, dismissed: a time or null}" % " or ".join(MARKED))
+    if kind == "undo" and not undo_body(body):
+        raise Refused("body", "an undo is {coll: %s or %s, id, of: a time, prior: a record or null, act?}"
+                      % (ANSWERS, question_form.WAITING_ASKS))
     check_lease(top)
     line = MAIL_LINE + mid
 
@@ -376,8 +438,8 @@ def capture(branch, mid, kind, addr, sender, re_id, text):
         if any(line in message.splitlines() for message in said.split("\0")):  # a whole line: ids prefix each other
             return None
         docs = read_docs(top, tip)
-        write = captured_write(docs, kind, target, body)
-        return None if write is None else commit(top, tip, docs, [write], line)
+        writes = captured_writes(docs, kind, target, body)
+        return commit(top, tip, docs, writes, line) if writes else None
 
     return write_store(top, branch, build)
 

@@ -3408,7 +3408,7 @@ WORKFLOW_PATH = ".github/workflows/checks.yml"  # the file the lint reads its st
 LINT_TREE_FILE_TEXT = "# a file the head's tree holds and the lint tree is made without\n"  # the body of a file the LintTreeFileMain cases push; the lint never reads it
 SELECTOR = os.path.join(REPO, ".github", "scripts", "touched-tests.py")  # read at test time: its tables give the skip reasons, and the lint tree loads it
 # The selector execs hooks/mutate_guard.py for its loader scanner, and that file imports these at top level (testing/ by its ../testing path).
-SELECTOR_HOME = ("hooks/mutate_guard.py", "hooks/mutate_shared.py", "hooks/_nowindow.py", "testing/tracked_tree.py")
+SELECTOR_HOME = tuple(sorted(merge.pin_files.import_closure(REPO, ["hooks/mutate_guard.py"], ["hooks", "testing"])))  # derived by the one import walk, never typed
 LOAD_4 ="def load():\n    return 4\n"  # main's lint/load.py
 LOAD_8 = "def load():\n    return 8\n"  # lane-b's change to it
 BUDGET = "from load import load\nassert load() + 3 <= 10, 'the budget is over: load() + 3 > 10'\n"  # lane-a's test: holds on LOAD_4, fails on LOAD_8

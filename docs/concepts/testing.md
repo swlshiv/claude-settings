@@ -29,6 +29,7 @@ Testing covers test practices, red runs, and mutants. A record or ruling belongs
 - ruling: mutation-harness-lane-run
 - record: verified-trailer
 - record: test-spot-check
+- record: fixture-copies-by-import
 
 ## Rulings
 
