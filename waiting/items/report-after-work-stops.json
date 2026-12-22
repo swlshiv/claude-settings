@@ -1,0 +1,61 @@
+{
+ "added": "2026-12-21T23:48:48-06:00",
+ "context": "Goal: a report reaches you when work stops, not in the middle of it.\nProblem (rule): should the guard stop asking for a full report on a short mid-work note, which needs your word because you ruled on it once?\nBased on (ruling): every turn that pushes ends with the report, your words at 16:23 CST Nov 1, may be stale: you then asked for this question.\nBased on (assumed): in 14 days most missing-report refusals followed a reply of one or two lines, a second agent's count not rechecked.\nDeparts from: main asks for the report on every reply after a commit or push \u2014 option a lets a commit or push alone wait until running work stops.\nWaiting on: nothing stopped; the report-guard session acts next.",
+ "home": "step tracking-turn-report-clash",
+ "id": "report-after-work-stops",
+ "kind": "decision",
+ "n": 1255,
+ "options": [
+  {
+   "id": "wait",
+   "key": "a",
+   "label": "Wait while work runs",
+   "how": "A commit or push alone may send one line while a job runs, and a merge or new pull request always asks.",
+   "gain": "You get no report in the middle of work, and none is lost.",
+   "lose": "The guard needs more code than option b."
+  },
+  {
+   "id": "merge-only",
+   "key": "b",
+   "label": "Only after a merge or new PR",
+   "how": "The guard asks only after a merge or a new pull request.",
+   "gain": "The guard is the simplest.",
+   "lose": "A fix pushed to an open pull request gets no report."
+  },
+  {
+   "id": "keep",
+   "key": "c",
+   "label": "Keep it as it is",
+   "how": "The guard stays as it is.",
+   "gain": "Nothing changes for you.",
+   "lose": "You keep getting reports in the middle of work."
+  }
+ ],
+ "owner": "local_b82cb143-ea1d-4676-95fe-674d67ecdf70",
+ "port": false,
+ "rank": 95,
+ "rankWhy": "A review session waits on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Report while running",
+ "shown": [
+  {
+   "id": "wait",
+   "key": "a",
+   "label": "Wait while work runs"
+  },
+  {
+   "id": "merge-only",
+   "key": "b",
+   "label": "Only after a merge or new PR"
+  },
+  {
+   "id": "keep",
+   "key": "c",
+   "label": "Keep it as it is"
+  }
+ ],
+ "status": "open",
+ "title": "Should the full report wait while work is still running?",
+ "why": "A refuter gave both a and b as routes, and a keeps every report owed."
+}

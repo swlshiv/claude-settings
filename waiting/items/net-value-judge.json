@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-21T23:48:48-06:00",
+ "context": "Goal: the part of a failed change that merges is judged by someone who did not build it.\nProblem (rule): should a fresh judge plus a refuter decide which part may merge, since you said the text is vague?\nBased on (read): the rule weighs what a part makes worse against what it makes better, at docs/decisions/hold-unsafe-after-round-3.md:14.\nDeparts from: main names no independent judge for that weighing \u2014 option a adds a fresh judge and a refuter.\nWaiting on: nothing stopped; the grants-list session acts next.",
+ "home": "step grants-list-rulings-dec21",
+ "id": "net-value-judge",
+ "kind": "decision",
+ "n": 1257,
+ "options": [
+  {
+   "id": "judge",
+   "key": "a",
+   "label": "Yes",
+   "how": "A fresh judge and a refuter weigh each part, and a part they disagree on does not merge.",
+   "gain": "Nobody grades their own work.",
+   "lose": "You pay two more agent runs after a failed third round."
+  },
+  {
+   "id": "leave",
+   "key": "b",
+   "label": "No",
+   "how": "The text stays as it is.",
+   "gain": "You pay no extra runs.",
+   "lose": "The rule stays vague."
+  }
+ ],
+ "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+ "port": false,
+ "rank": 95,
+ "rankWhy": "No lane is stopped on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Who judges the split",
+ "shown": [
+  {
+   "id": "judge",
+   "key": "a",
+   "label": "Yes"
+  },
+  {
+   "id": "leave",
+   "key": "b",
+   "label": "No"
+  }
+ ],
+ "status": "open",
+ "title": "Should a fresh judge and a refuter decide what may merge after a failed round?",
+ "why": "The grants-list session's lean: nobody should grade their own work."
+}

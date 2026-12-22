@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-21T23:48:48-06:00",
+ "context": "Goal: one path for a change that fails review.\nProblem (rule): should the fourth round be removed, when you asked whether you ever grant it?\nBased on (read): a fourth round needs your grant and is the last, at output-styles/shiv-stylisms.md:128.\nBased on (measured): the recorded round-four grants date from Nov 13 to Dec 11, with none later.\nDeparts from: main allows a fourth round on your grant \u2014 option a removes it.\nWaiting on: nothing stopped; the grants-list session acts next.",
+ "home": "step grants-list-rulings-dec21",
+ "id": "round-four",
+ "kind": "decision",
+ "n": 1256,
+ "options": [
+  {
+   "id": "remove",
+   "key": "a",
+   "label": "Yes",
+   "how": "After round three, what failed goes into a new pull request.",
+   "gain": "You have one path and fewer questions from sessions.",
+   "lose": "You cannot grant one more round on the same pull request."
+  },
+  {
+   "id": "keep",
+   "key": "b",
+   "label": "No",
+   "how": "The fourth round stays, on your grant.",
+   "gain": "You keep the option of one more round.",
+   "lose": "You keep a rule that is rarely used."
+  }
+ ],
+ "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+ "port": false,
+ "rank": 95,
+ "rankWhy": "No lane is stopped on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Remove round four",
+ "shown": [
+  {
+   "id": "remove",
+   "key": "a",
+   "label": "Yes"
+  },
+  {
+   "id": "keep",
+   "key": "b",
+   "label": "No"
+  }
+ ],
+ "status": "open",
+ "title": "Should the fourth review round be removed?",
+ "why": "The grants-list session's lean: a new pull request already covers it."
+}
