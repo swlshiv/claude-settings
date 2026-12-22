@@ -3423,65 +3423,12 @@ MUTATIONS = [
      'isinstance(t, str) and t.strip().casefold() == LANE_TAG for t in lane_tags(tool_input))',
      'isinstance(t, str) and t.strip() == LANE_TAG for t in lane_tags(tool_input))',
      "guard", "floor lane: an upper-case lane tag on haiku gets the lane remedy"),
-    # ---- lane-title-slug. A lane create_session's title opens with `Lane <branch slug>:`. guard.py lane_title_hit reads the
-    # opening with shared_names.py LANE_TITLE_OPENING, cut from LANE_TITLE_FORM with LANE_SLUG_PATTERN for the placeholder.
-    # Each mutant breaks one clause: the verdict, the refusal, the lane tag condition, the empty or missing title, the colon,
-    # the slug, the Lane word, the anchor, the leading blanks, the slug's case, or the example opening. The printed form's
-    # one mutant changes its colon in the refusal; the opening is cut from the same form, so a changed form changes it too.
-    ("lane-title-slug: the hit always allows, so a lane start with a free title is allowed",
-     '    if LANE_TITLE_OPENING.match(text):\n        return ""\n    return text[:80] or "(none)"',
-     '    return ""',
-     "guard", "lane-title-slug: a lane start with a free title is denied"),
-    ("lane-title-slug: the refusal never fires, so a lane start with a free title is allowed",
-     '    if lane_title:\n        hits.append(("lane-title-slug", LANE_TITLE_REASON, lane_title))',
-     '    if False and lane_title:\n        hits.append(("lane-title-slug", LANE_TITLE_REASON, lane_title))',
-     "guard", "lane-title-slug: a lane start with a free title is denied"),
-    ("lane-title-slug: an empty title reads as no hit, so a lane start with an empty title is allowed",
-     '    return text[:80] or "(none)"',
-     '    return text[:80]',
-     "guard", "lane-title-slug: a lane start with an empty title is denied"),
-    ("lane-title-slug: a title that is not text reads as opening right, so a lane start with no title is allowed",
-     '    text = title.strip() if isinstance(title, str) else ""',
-     '    text = title.strip() if isinstance(title, str) else "Lane x: do the task"',
-     "guard", "lane-title-slug: a lane start with no title is denied"),
-    ("lane-title-slug: the opening needs no colon, so a title with no colon after the slug is allowed",
-     'LANE_TITLE_OPENING = re.compile(re.escape(_FORM_HEAD) + LANE_SLUG_PATTERN + re.escape(_FORM_TAIL))',
-     'LANE_TITLE_OPENING = re.compile(re.escape(_FORM_HEAD) + LANE_SLUG_PATTERN + re.escape(_FORM_TAIL) + "?")',
-     "guard", "lane-title-slug: a title with no colon after the slug is denied"),
-    ("lane-title-slug: the slug may be empty, so a title with Lane, a space and no slug is allowed",
-     'LANE_SLUG_PATTERN = r"[a-z0-9]+(?:-[a-z0-9]+)*"',
-     'LANE_SLUG_PATTERN = r"[a-z0-9]*(?:-[a-z0-9]+)*"',
-     "guard", "lane-title-slug: a title with Lane, a space and no slug is denied"),
-    ("lane-title-slug: the opening needs no Lane word, so a title that opens with the slug alone is allowed",
-     'LANE_TITLE_OPENING = re.compile(re.escape(_FORM_HEAD) + LANE_SLUG_PATTERN + re.escape(_FORM_TAIL))',
-     'LANE_TITLE_OPENING = re.compile("(?:" + re.escape(_FORM_HEAD) + ")?" + LANE_SLUG_PATTERN + re.escape(_FORM_TAIL))',
-     "guard", "lane-title-slug: a title with the slug and no Lane word is denied"),
-    ("lane-title-slug: the opening is searched, not matched, so a title that names the slug after its words is allowed",
-     '    if LANE_TITLE_OPENING.match(text):',
-     '    if LANE_TITLE_OPENING.search(text):',
-     "guard", "lane-title-slug: a title that names the slug after its words is denied"),
-    ("lane-title-slug: the leading blanks are not stripped, so a title that opens after leading blanks is denied",
-     '    text = title.strip() if isinstance(title, str) else ""',
-     '    text = title if isinstance(title, str) else ""',
-     "guard", "lane-title-slug: a lane start whose title opens after leading blanks is allowed"),
-    ("lane-title-slug: the slug may hold capitals, so a session number as the slug is allowed",
-     'LANE_SLUG_PATTERN = r"[a-z0-9]+(?:-[a-z0-9]+)*"',
-     'LANE_SLUG_PATTERN = r"[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*"',
-     "guard", "lane-title-slug: a title with a session number as its slug is denied"),
-    ("lane-title-slug: the refusal prints the form with its colon changed, so it does not carry the printed form verbatim",
-     '    % (LANE_TITLE_FORM, LANE_TITLE_EXAMPLE_OPENING)',
-     '    % (LANE_TITLE_FORM.replace(":", ";"), LANE_TITLE_EXAMPLE_OPENING)',
-     "guard", "lane-title-slug: the refusal carries the printed form verbatim"),
-    ("lane-title-slug: the example opening holds a session number, so the refusal shows Lane N as its example",
-     'LANE_TITLE_EXAMPLE_OPENING = _FORM_HEAD + "my-step" + _FORM_TAIL',
-     'LANE_TITLE_EXAMPLE_OPENING = _FORM_HEAD + "N20" + _FORM_TAIL',
-     "guard", "lane-title-slug: a lane start with a free title is denied"),
     # ---- lane_start_hits, the one collection. This drops lane-effort-pin from it. No other mutant touches its line, and a
-    # dropped rule must show in the one-rule case, the count of seven, or both.
+    # dropped rule must show in the one-rule case, the count of six, or both.
     ("lane-effort-pin: the rule is left out of the lane-start collection, so a lane start with effort medium alone is allowed",
      '    if lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      '    if False and lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
-     "guard", "lane-start-pass: a lane start that breaks all seven lane-start rules"),
+     "guard", "lane-start-pass: a lane start that breaks all six lane-start rules"),
     # RULE roadmap-one-writer. A push to the record branch needs the role's proof: the hat lease the session holds (ruling 992a,
     # _own_role_proved, read by record_writer_hit), or a lane's own tags with no set_session_tags call after them (_own_proved_tags).
     ("roadmap-one-writer: the record writer's proof is always true, so any push to the record branch is allowed",
@@ -4397,8 +4344,8 @@ GUARD_MODULE_FAMILIES = {
     # role_list_drift and the role-effort and review-policy readers. Its one mutant, the record branch read in record_branch_of,
     # meets the merge section, whose fork case names roadmap-fork. The role-model section's role-list cases meet role_list_drift.
     "hooks/guard_review_policy.py": ["role-model", "merge"],
-    # hooks/guard_lane_start.py holds the lane-start combiner moved out of guard.py: lane_start_hits and refuse_lane_start. Six
-    # mutants anchor there (lane-floor, lane-effort-pin, two lane-repo-tag, lane-start-settings, lane-title-slug). The rule9
+    # hooks/guard_lane_start.py holds the lane-start combiner moved out of guard.py: lane_start_hits and refuse_lane_start. Five
+    # mutants anchor there (lane-floor, lane-effort-pin, two lane-repo-tag, lane-start-settings). The rule9
     # family's sections hold each one's required case.
     "hooks/guard_lane_start.py": ["rule9"],
     # hooks/guard_load_brake.py holds the load-brake family moved out of guard.py. Its mutants meet the load-brake section.
@@ -5363,7 +5310,7 @@ def _profile_of(item: str, root: str, cache: dict):
     return cache[item]
 
 
-SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the scope lists that name every file; the suites that read it see each added file
+SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the scope lists that name every file; the suites that read it see each added file but an added docs/*.md
 # The suites that read every path, whatever the diff picks: a queue run adds them to the list. ci-scope.sh reads this literal by ast
 # (its wrapper unions it into the padded list), so it stays one plain tuple of strings. lint/test_ci_scope.py WholeTreeCensus keeps it
 # equal to the suites that list the repository's own files, so a suite that reads a folder no import reaches is named here.
@@ -5725,7 +5672,8 @@ def lint_suites_main(argv) -> int:
     """`--lint-suites BASE`: print the suites that test any file of `git diff BASE...HEAD`, a line each, sorted. It is the
     one selector `bin/ci-job --lint` asks for the CI steps with a suite it runs. Unlike `--tests-for`, a listed file also gets
     the suites its scan finds, and a suite also gets a `.py` file that a module it loads imports (`chain`). A file the diff
-    adds (status A) also picks each suite that reads the scope script (`scope_readers`). Exit 2 with one
+    adds (status A) also picks each suite that reads the scope script (`scope_readers`), except an added `.md` under `docs/`,
+    which is new and so is none of the five records the script names. Exit 2 with one
     `ERROR` line when the diff or the file list cannot be read. Cost: one `git diff`, then, when the diff holds a file, one
     `git ls-files` and one parse of each tracked `test_*.py` and of each module they reach, once for the whole diff."""
     import argparse
@@ -5749,8 +5697,10 @@ def lint_suites_main(argv) -> int:
             return 2
     cache = {}  # one profile of each tracked file for both selectors
     names = suites_for_paths(changed, tracked, union=True, chain=True, cache=cache)
-    if added:
+    if any(not (path.startswith("docs/") and path.endswith(".md")) for path in added):
         # An added file changes the scope lists the script holds, so each suite that reads the script is picked (scope_readers).
+        # An added `.md` under docs/ is new, so it is none of the five records that ci-scope.sh's case arm names as unmapped, and that
+        # script's own `*.py|docs/*.md` arm reads it as mapped: it picks no scope reader.
         names |= scope_readers(tracked, os.curdir, cache)
     # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite.
     on_disk = set(tracked)
@@ -6117,19 +6067,38 @@ def verdict_digest(sources):
     return digest.hexdigest()
 
 
+USAGE = """usage: python hooks/mutate_guard.py
+           the whole mutation campaign, which takes no argument (CI runs it)
+       python hooks/mutate_guard.py --report | --replay | --changed | --known-defects | --tests-for | --lint-suites ...
+The docstring at the top of this file describes the modes; --lint-suites BASE lists the suites a change since BASE reaches."""
+
+
+def mode_of(args):
+    """The entry point of the mode that `args` names, else None."""
+    for flag, run in (("--report", report_main), ("--replay", replay_main), ("--changed", changed_main),
+                      ("--known-defects", known_defects_main), ("--tests-for", tests_for_main),
+                      ("--lint-suites", lint_suites_main)):
+        if flag in args:
+            return run
+    return None
+
+
+def cli(args) -> int:
+    """The command line. An argument that names no mode prints the usage and starts nothing: the campaign is long and
+    takes none, so a word such as --help must not start it."""
+    if args and mode_of(args) is None:
+        if "-h" in args or "--help" in args:
+            print(USAGE)
+            return 0
+        print("ERROR unknown argument: %s\n%s" % (" ".join(args), USAGE))
+        return 2
+    return main()
+
+
 def main() -> int:
-    if "--report" in sys.argv[1:]:
-        return report_main(sys.argv[1:])
-    if "--replay" in sys.argv[1:]:
-        return replay_main(sys.argv[1:])
-    if "--changed" in sys.argv[1:]:
-        return changed_main(sys.argv[1:])
-    if "--known-defects" in sys.argv[1:]:
-        return known_defects_main(sys.argv[1:])
-    if "--tests-for" in sys.argv[1:]:
-        return tests_for_main(sys.argv[1:])
-    if "--lint-suites" in sys.argv[1:]:
-        return lint_suites_main(sys.argv[1:])
+    mode = mode_of(sys.argv[1:])
+    if mode:
+        return mode(sys.argv[1:])
     sources = {}
     for name, (path, _suite, _variable, _stem) in TARGETS.items():
         with open(path, encoding="utf-8") as handle:
@@ -6253,4 +6222,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli(sys.argv[1:]))

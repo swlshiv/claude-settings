@@ -2395,7 +2395,13 @@ def growth_verdict(base_src, messages, kept):
 def growth_check(root, base, head="HEAD"):
     """The growth verdict for base..head in `root`: the KEPT pairs that head's copy of this file adds over base's, and that no
     commit of the range names. The range is read by check_red_run.commits, the read the commit checks use. It leaves out
-    merge commits, so a trailer on a merge names nothing: a pair a merge adds needs a Reader-added line on another commit."""
+    merge commits, so a trailer on a merge names nothing: a pair a merge adds needs a Reader-added line on another commit.
+    Both the base copy and the range start at the merge base of base and head, so a pair that main dropped after the branch
+    was cut, or after a CI merge commit's older main, reads as unchanged. Git finding no merge base is unknown."""
+    try:
+        base = git(root, "merge-base", base, head)
+    except (RuntimeError, OSError):
+        return "unknown", "git finds no merge base of %s and %s, so KEPT growth is not checked" % (base, head)
     try:
         messages = [row[3] for row in check_red_run.commits(root, base, head, "", lambda rel: False)]
     except check_red_run.Unknown as err:
@@ -2470,6 +2476,44 @@ class StepReadersOneHome(unittest.TestCase):
                   message="Merge the base into pr-merge")
         with self.subTest("a merge of a base that already holds the pair"):
             self.assertEqual(growth_check(root, "refs/heads/base-ahead", "refs/heads/pr-merge"), ("checked", []))
+
+    def moved_main(self, name):
+        """-> (root, scratch, old, new, dropped): main at `old` holds `dropped`; main later moved to `new`, which dropped it."""
+        root, scratch = growth_repo(name)
+        dropped = ("skills/old.py", "read_old")
+        old = point_ref(root, "refs/heads/main", {RULED_FILE: kept_source([dropped])}, scratch, message="old main")
+        new = point_ref(root, "refs/heads/main", {RULED_FILE: kept_source([])}, scratch, parents=[old], message="main drops the pair")
+        return root, scratch, old, new, dropped
+
+    def test_growth_a_branch_cut_before_main_dropped_a_pair_adds_nothing(self):
+        root, scratch, old, new, dropped = self.moved_main("cut-before-drop")
+        point_ref(root, "refs/heads/pr", {RULED_FILE: kept_source([dropped])}, scratch, parents=[old], message="Test: unrelated")
+        self.assertEqual(growth_check(root, new, "refs/heads/pr"), ("checked", []),
+                         "a branch cut before main dropped %s::%s is read as adding it" % dropped)
+
+    def test_growth_still_flags_a_pair_added_beyond_the_merge_base_when_main_moved(self):
+        root, scratch, old, new, dropped = self.moved_main("add-beyond-base")
+        added = ("skills/new.py", "read_new")
+        point_ref(root, "refs/heads/pr", {RULED_FILE: kept_source([dropped, added])}, scratch, parents=[old], message="Test: add a reader")
+        self.assertEqual(growth_check(root, new, "refs/heads/pr"), ("checked", [added]),
+                         "only the pair the branch adds past its merge base should be flagged")
+
+    def test_growth_a_merge_commit_built_on_older_main_adds_nothing_once_main_moved(self):
+        root, scratch, old, new, dropped = self.moved_main("merge-on-older-main")
+        branch = point_ref(root, "refs/heads/pr", {RULED_FILE: kept_source([dropped])}, scratch, parents=[old], message="Test: unrelated")
+        point_ref(root, "refs/heads/ci-merge", {RULED_FILE: kept_source([dropped])}, scratch, parents=[old, branch],
+                  message="Merge the pull request into older main")
+        self.assertEqual(growth_check(root, new, "refs/heads/ci-merge"), ("checked", []),
+                         "a CI merge commit on older main is read as adding %s::%s" % dropped)
+
+    def test_growth_with_no_merge_base_is_unknown_not_clear(self):
+        root, scratch = growth_repo("no-merge-base")
+        pair = ("skills/x.py", "read_it")
+        point_ref(root, "refs/heads/main", {RULED_FILE: kept_source([pair])}, scratch, message="one root")
+        point_ref(root, "refs/heads/pr", {RULED_FILE: kept_source([pair])}, scratch, message="Test: another root")
+        verdict, why = growth_check(root, "refs/heads/main", "refs/heads/pr")
+        self.assertEqual(verdict, "unknown", "histories with no common commit were read as %r: %r" % (verdict, why))
+        self.assertIn("no merge base", why)
 
     def test_growth_names_each_added_pair_that_no_trailer_names(self):
         base = "KEPT = {('a.py', 'f'): 'r'}\n"
