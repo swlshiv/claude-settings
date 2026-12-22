@@ -1,0 +1,1 @@
+- deferred-line-names-no-step: no check makes a record line that defers work name a step. Decision cull-rules held a later slice with no step. Seen: 2026-12-21 x1

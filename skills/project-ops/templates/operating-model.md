@@ -61,7 +61,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   Triage splices the block into the repo's one page and publishes it (skill `roadmap`). Triage reviews the whole roadmap at each batch merge and when the owner
   asks. At each review, triage reads standing sessions' `Recovered:` lines, counts their `Handoff gave:` lines, and brings the no-limit
   rotation ruling (claude-settings decision `session-tiers`) back to the owner if losses repeat.
-  Triage also writes the rulings store, one file per owner ruling, stating each ruling once, in plain words with its date, and keeping his exact words only for a grant (decision `cull-rules`; ruling R59,
+  Triage also writes the rulings store, one file per owner ruling, stating each ruling once, in plain words with its date, preferred over a quote, and keeping his exact words for a grant (decision `cull-rules`; ruling R59,
   a ruling governs at once; `lint/ruled_store.py` checks the store).
   It closes the build's stale drafts once, then at each batch (decision `stalled-steps`; step
   `stale-draft-joint-pass`).
