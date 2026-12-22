@@ -1,11 +1,12 @@
 {
  "id": "overloaded-start-stops",
  "title": "A session start on an overloaded computer is stopped",
- "status": "todo",
+ "status": "doing",
  "repo": "shivinate7/claude-settings",
  "blockedBy": [],
  "why": "He ruled that an overloaded start stops instead of warning (ruling own-overloaded-start-is-stopped).",
  "source": "Grants-list session message to triage, about 20:37 CST Dec 21, quoting the owner's typed words in its chat (received 20:36 CST; relayed; triage did not read the chat).",
- "note": "Code change, no lane yet. First check what the load brake and usage brake already stop: he asked whether they do not stop it.",
- "updatedAt": "2026-12-21T20:38:10-06:00"
+ "note": "Code change, no lane yet. First check what the load brake and usage brake already stop: he asked whether they do not stop it. 21:41 CST Dec 21: held by the session 'High swap usage and memory hogs' (Coordinator, relayed: the owner passed it there at 21:29 CST, per the grants-list session; not heard by the Coordinator or triage).",
+ "updatedAt": "2026-12-21T21:41:43-06:00",
+ "lane": "local_9e33becf-4e29-4348-888a-7b9b0a72b339"
 }
