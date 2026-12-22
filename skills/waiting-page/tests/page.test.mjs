@@ -9036,7 +9036,16 @@ for (const [width, height, whole] of [[360, 300, false], [390, 844, true], [1100
     await need(srReplyPress(row), "the open row has no Reply press");
     // The press sits just above the send bar, the lowest place a thumb reaches it, so a form drawn in its place runs below the view unless the page scrolls to it.
     // Opening the row redraws and refits the strip on later frames, so the scroll waits for those and is read back after two more.
-    const gap = await srReplyPress(row).evaluate(async (e, settle) => { const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const d = () => e.getBoundingClientRect().bottom - document.querySelector(".bar").getBoundingClientRect().top + 2; if (!settle) { window.scrollBy({ top: d(), behavior: "instant" }); return 0; } for (let i = 0; i < 20; i++) { await frames(); if (Math.abs(d()) <= 2) break; window.scrollBy({ top: d(), behavior: "instant" }); } return Math.round(d()); }, whole);
+    // Each read looks the press up again: a redraw replaces the button, and a held one then measures as a zero box.
+    const offBar = (scroll) => srReplyPress(row).evaluate((e, scroll) => { const d = () => e.getBoundingClientRect().bottom - document.querySelector(".bar").getBoundingClientRect().top + 2; if (scroll) window.scrollBy({ top: d(), behavior: "instant" }); return Math.round(d()); }, scroll);
+    let gap = 0;
+    if (!whole) await offBar(true);
+    else for (let i = 0; i < 20; i++) {
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      gap = await offBar(false);
+      if (Math.abs(gap) <= 2) break;
+      await offBar(true);
+    }
     assert.ok(Math.abs(gap) <= 2, `the case could not put Reply just above the bar: it is ${gap}px off`);
     // A DOM click: a driver's click may scroll the page on its own, and only the page's own scroll counts here.
     await srReplyPress(row).evaluate((e) => e.click());
