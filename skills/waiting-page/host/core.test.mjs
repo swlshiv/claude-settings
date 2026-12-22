@@ -9,8 +9,8 @@
      and the message's from line carries it as page/<label>.
    - The device key rides in `Authorization: Bearer <key>`, as mailaudit's does.
    - The POST /send body is JSON {addr, id, re, body, kind}. kind is "answer" (the default) or "ask"; any other value is
-     refused. Every record the page writes other than an ask (a comment, a park) travels as kind answer, and body is
-     opaque text to the Worker.
+     refused. A comment and a park travel as kind answer, and body is opaque text to the Worker. How a read mark
+     travels is not pinned here.
    - The re-read after a 409 is any GET to api.github.com. The test pins the call order, not the re-read's URL.
 
    Run one file per call, from the repo root:
@@ -218,25 +218,28 @@ test("the PUT carries the message text, with the body as UTF-8", async () => {
    commentOnly mark that stops it reading as a pick. */
 const AT = "2031-01-01T00:00:00.000Z";
 const RECORDS = {
-  "a comment": { item: "q-1", n: 7, at: AT, note: "why this one?", choice: "none", label: "comment", commentOnly: true },
-  "a park of an open item": { item: "q-1", n: 7, at: AT, act: "park", note: "later" },
-  "an unpark of a parked line": { parked: true, id: "line-1", act: "unpark", ref: "step", note: "", at: AT },
+  "a comment": ["q-1", { item: "q-1", n: 7, at: AT, note: "why this one?", choice: "none", label: "comment", commentOnly: true }],
+  "a park of an open item": ["q-1", { item: "q-1", n: 7, at: AT, act: "park", note: "later" }],
+  "an unpark of a parked line": ["park.line-1", { parked: true, id: "line-1", act: "unpark", ref: "step", note: "", at: AT }],
 };
 
-for (const [what, record] of Object.entries(RECORDS)) {
+for (const [what, [re, record]] of Object.entries(RECORDS)) {
   test(`the PUT carries the message text of ${what} unchanged, as kind answer`, async () => {
     const w = world();
     const body = JSON.stringify(record);
-    await run(w, req({ body: { ...GOOD, body } }));
+    await run(w, req({ body: { ...GOOD, re, body } }));
     assert.ok(puts(w).length >= 1, "no PUT was made");
-    assert.equal(fileOf(puts(w)[0]).text, `Msg ans-1 from page/phone to ${ADDR} kind answer re q-1 try 1\nReply-to: page/phone\n\n${body}\n`, "message text");
+    assert.equal(fileOf(puts(w)[0]).text, `Msg ans-1 from page/phone to ${ADDR} kind answer re ${re} try 1\nReply-to: page/phone\n\n${body}\n`, "message text");
   });
 }
 
 /* ---------- ask: the one new mail kind ---------- */
 
-const ASK = { id: "ask-1", text: "Can it wait?", at: AT };
-const ASK_SEND = { addr: ADDR, id: "ask-1", re: null, kind: "ask", body: JSON.stringify(ASK) };
+/* The two asks page.html sendAsk writes: a new one, and a reply in a thread, which carries the answered ask's id. */
+const ASKS = {
+  "a new ask": { re: null, record: { id: "ask-1", text: "Can it wait?", at: AT } },
+  "a reply in an ask thread": { re: "ask-0", record: { id: "ask-1", text: "Why?", at: AT, re: "ask-0", about: 7 } },
+};
 
 /* hooks/mail.open_messages over one file, with its git calls faked: grep answers with the file's first line, as
    `git grep -e "^Msg "` prints it at a tip, and the age log answers with no row. */
@@ -252,18 +255,22 @@ sys.stdout.write(json.dumps(found))
 `;
 const HOOKS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../hooks");
 
-test("an ask is written as kind ask, and mail.open_messages lists it as one", async () => {
-  const w = world();
-  const res = await run(w, req({ body: ASK_SEND }));
-  assert.equal(res.status, 200, "ask: status");
-  assert.equal(puts(w).length, 1, "ask: PUT count");
-  const { text } = fileOf(puts(w)[0]);
-  const input = JSON.stringify({ path: `mail/${ADDR}/ask-1.md`, addr: ADDR, text });
-  const py = spawnSync("python3", ["-I", "-c", LIST_PY, HOOKS], { input, timeout: 20000, encoding: "utf8" });
-  assert.equal(py.status, 0, `python3 exited ${py.status}: ${py.stderr}`);
-  const listed = JSON.parse(py.stdout).map(({ id, addr, from, kind, re }) => ({ id, addr, from, kind, re }));
-  assert.deepEqual(listed, [{ id: "ask-1", addr: ADDR, from: "page/phone", kind: "ask", re: "-" }], "open_messages listing");
-});
+for (const [what, { re, record }] of Object.entries(ASKS)) {
+  test(`${what} is written as kind ask, and mail.open_messages lists it as one`, async () => {
+    const w = world();
+    const body = JSON.stringify(record);
+    const res = await run(w, req({ body: { addr: ADDR, id: "ask-1", re, kind: "ask", body } }));
+    assert.equal(res.status, 200, "ask: status");
+    assert.equal(puts(w).length, 1, "ask: PUT count");
+    const { text } = fileOf(puts(w)[0]);
+    const input = JSON.stringify({ path: `mail/${ADDR}/ask-1.md`, addr: ADDR, text });
+    const py = spawnSync("python3", ["-I", "-c", LIST_PY, HOOKS], { input, timeout: 20000, encoding: "utf8" });
+    assert.equal(py.status, 0, `python3 exited ${py.status}: ${py.stderr}`);
+    const listed = JSON.parse(py.stdout).map((m) => ({ id: m.id, addr: m.addr, from: m.from, kind: m.kind, re: m.re }));
+    assert.deepEqual(listed, [{ id: "ask-1", addr: ADDR, from: "page/phone", kind: "ask", re: re ?? "-" }], "open_messages listing");
+    assert.equal(text, `Msg ask-1 from page/phone to ${ADDR} kind ask re ${re ?? "-"} try 1\nReply-to: page/phone\n\n${body}\n`, "message text");
+  });
+}
 
 test("a kind of answer is sent as kind answer (control)", async () => {
   const w = world();
@@ -272,8 +279,8 @@ test("a kind of answer is sent as kind answer (control)", async () => {
   assert.equal(fileOf(puts(w)[0]).text, GOOD_TEXT, "message text");
 });
 
-/* The session mailbox's own kinds, and a value that is no kind: a phone key must not write any of them. */
-for (const kind of ["request", "inform", "reply", "park", ""]) {
+/* A session mailbox kind, a page record that is no mail kind, and the empty string: a phone key must not write any of them. */
+for (const kind of ["request", "park", ""]) {
   test(`a kind other than answer or ask gets 400 and makes no upstream call: ${JSON.stringify(kind)}`, async () => {
     const w = world();
     const res = await run(w, req({ body: { ...GOOD, kind } }));
