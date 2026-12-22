@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit c4585dc69edd22ec2549f333c77d5f33724cc849
+Built from commit 3415bce9dc440233a7e1d5c30312e13e9a2b838d
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -598,6 +598,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `gh-scan-misses-forms` | `bare_gh_starts` in the GhStartsResolve test does not see a `gh` start when the argv is held in a variable. | [`docs/debts/gh-scan-misses-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-scan-misses-forms.md) |
 | `gh-token-print-misses-forms` | Rule `gh-token-print` refuses session Bash and PowerShell calls that print the token or the environment. | [`docs/debts/gh-token-print-misses-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-token-print-misses-forms.md) |
 | `gh-version-unpinned` | Nothing pins or checks the gh version the merge tool reads. | [`docs/debts/gh-version-unpinned.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-version-unpinned.md) |
+| `grant-cite-format-only` | Only `--review-record` reads the ruled store, through `ruling_cite_unproven` in `merge/merge.py`. | [`docs/debts/grant-cite-format-only.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/grant-cite-format-only.md) |
 | `green-head-base-not-compared` | `green-head.sh` names the newest earlier green run of the pull request, with no base check. | [`docs/debts/green-head-base-not-compared.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/green-head-base-not-compared.md) |
 | `gripe-reword-counts-as-add` | The check-before-add guard takes a gripe's id as the words before the first colon of its bullet (`gripe_id` in `lint/search_claims.py`). | [`docs/debts/gripe-reword-counts-as-add.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gripe-reword-counts-as-add.md) |
 | `guard-history-read-slow-at-stop` | In a session with many background merges, the read of the whole history costs up to 23 s at a Stop. | [`docs/debts/guard-history-read-slow-at-stop.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-history-read-slow-at-stop.md) |
