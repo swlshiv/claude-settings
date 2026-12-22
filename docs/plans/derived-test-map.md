@@ -4,7 +4,7 @@ Roadmap step `test-map-design`. Design only: nothing here is built, and nothing 
 
 Refuter: refuter opus, 2026-12-21, revise (run a7e41792e00723a7b)
 
-Owner, typed in chat. 2026-12-20 12:40 CST: "i think more valuable would just be that like derived mapping table that lets tests be determined / identified specific to the changes of the PR so less jobs overall need to run". 2026-12-21 17:00 CST: "isn't the test map supposed to be derived and for all tests across this repo and ideally somehow part of the ci hygiene skill and thereby mechanized for my child repos ++ going fwd every test is automatically deerived into that test map?" and "i'd imagine that saves a lot of time and if not itm eans our tests arent well split out no?"
+Owner, typed in chat. 2026-12-20 12:40 CST: "i think more valuable would just be that like derived mapping table that lets tests be determined / identified specific to the changes of the PR so less jobs overall need to run". 2026-12-21 19:41 CST: "i mean it's more like the ci hygiene skill itself when ran should force this kind of check ran on the repo that i run the skill on, make sense?" 2026-12-21 17:00 CST: "isn't the test map supposed to be derived and for all tests across this repo and ideally somehow part of the ci hygiene skill and thereby mechanized for my child repos ++ going fwd every test is automatically deerived into that test map?" and "i'd imagine that saves a lot of time and if not itm eans our tests arent well split out no?"
 
 ## Goal
 
@@ -48,7 +48,13 @@ So the first work is rules that cover more paths, then the shared files, before 
 ## Design
 
 - **Picker:** call each repo's `select` command from one shared action, pinned by SHA like `actions/push-skip`. No new picker and no stored map. This gives up one identical reader for every language.
-- **Skill:** `ci-hygiene` gains a step that wires the action into a repo's CI where a replay shows it pays.
+- **Skill:** each run of `ci-hygiene` on a repo runs the test-pick check on that repo. The run is not complete without its result. One command does the check, so no session works it out by hand. It reports:
+  1. how many of the last 20 single changes would skip any tests;
+  2. the changed paths that no picker rule covers;
+  3. the shared files that reach most tests;
+  4. the tests that run on every change, and why;
+  5. a picker that does not run, such as a `select` path that no longer exists.
+  The skill then fixes each finding or records it, and wires the pick into CI only where the replay shows it pays. It runs when someone runs the skill, so it adds no timer and no cost per tool call.
 - **New tests:** extend `WholeTreeCensus` (`lint/test_ci_scope.py`) so each run-on-every-change suite carries a reason and its seconds, and a new one goes red.
 - **Misses:** a static reader does not know what it missed (`CENSUS_BLIND_SUITES`; debt `selector-misses-script-tests`). The daily full run is the backstop. It shows a miss later and does not stop one: `stable` moves on each green push run.
 
@@ -56,7 +62,7 @@ So the first work is rules that cover more paths, then the shared files, before 
 
 1. Replay recent per-lane changes through each repo's existing `select`: seconds skipped and, where a later run went red, whether the pick would have run that test.
 2. Here: split the largest run-always suites, then narrow the run-everything fallback and drop empty jobs.
-3. Add the shared action and the `ci-hygiene` step, and wire it only into repos where step 1 shows it pays.
+3. Turn the replay into the one command, add the `ci-hygiene` step and the shared action, and run the skill on each child repo.
 
 ## Choices for the owner
 
