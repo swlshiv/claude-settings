@@ -199,12 +199,13 @@ class Writes(StoreCase):
             write("set", "items/item-0003", item(3)),
             write("update", "items/item-0001", {"reply": "Done that.", "replied": WHEN}),
             write("update", "items/item-0002", {"added": {"__delete__": True}}),
-            write("str_replace", "asks/ask-1", field="text", old_str="next", new_str="due"),
+            write("update", "asks/ask-1", {"reply": "What is next"}),
+            write("str_replace", "asks/ask-1", field="reply", old_str="next", new_str="due"),
         ]))
         self.assertEqual(self.doc("items/item-0003"), item(3))
         self.assertEqual(self.doc("items/item-0001"), item(1, reply="Done that.", replied=WHEN))
         self.assertNotIn("added", self.doc("items/item-0002"))
-        self.assertEqual(self.doc("asks/ask-1")["text"], "What is due")
+        self.assertEqual(self.doc("asks/ask-1")["reply"], "What is due")
         self.assertEqual(self.git(self.bare, "show", new + ":waiting/items/item-0003.json") + "\n",
                          export_page.canonical(item(3)))
         self.assertFalse(self.git(self.bare, "log", "-1", "--format=%s", new).startswith("DELETE:"),
@@ -282,7 +283,11 @@ class Refusals(StoreCase):
         self.assertRefused(self.store([write("delete", "asks/ask-1")], tip=replied), "", at=replied)
 
     def test_no_session_replaces_an_ask(self):
-        self.assertRefused(self.store([write("set", "asks/ask-1", {"id": "ask-1", "at": WHEN, "text": "Replaced"})]), "")
+        for writes in (write("set", "asks/ask-1", {"id": "ask-1", "at": WHEN, "text": "Replaced"}),
+                       write("update", "asks/ask-1", {"text": "Replaced"}),
+                       write("str_replace", "asks/ask-1", field="text", old_str="next", new_str="due")):
+            with self.subTest(op=writes["op"]):
+                self.assertRefused(self.store([writes]), "ask")
 
     def test_an_update_of_a_missing_doc_refuses(self):
         self.assertRefused(self.store([write("update", "asks/ask-9", {"reply": "Soon."})]), "missing")
