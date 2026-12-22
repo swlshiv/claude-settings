@@ -60,7 +60,7 @@ MARKED = (question_form.WAITING_ITEMS, question_form.WAITING_ASKS)  # the collec
 MAIL_LINE = "Mail: "  # the commit message line that says which mail a capture wrote
 # The writer's wait after an answer's or ask's newest time, so capture never takes mail the owner can still Undo (skill
 # waiting-page, "wait 10 seconds"; the page's own Undo window is page.html UNDO_S).
-UNDO_WAIT_SECONDS = 10
+UNDO_WAIT_SECONDS = 10  # time-pinned-ok: a product wait, not a run limit: it outlasts the page's 8 s Undo
 
 
 class Refused(Exception):
@@ -341,9 +341,9 @@ def captured_write(docs, kind, target, body):
     return {"op": "update", "collection": body["coll"], "doc_id": target, "data": {"dismissed": body["dismissed"]}}
 
 
-def capture(branch, mid, kind, sender, re_id, text):
-    """Write one page mail of kind answer, ask or read into the store on `branch`, once per mail id. A refusal raises
-    Refused. A rerun, or a mail the store is already past, writes nothing."""
+def capture(branch, mid, kind, sender, re_id, text, read_at):
+    """Write one page mail of kind answer, ask or read into the store on `branch`, once per mail id. `read_at` is the clock before the
+    mail was read, so an Undo after the read cannot slip through the wait. A refusal raises Refused. A rerun, or a mail the store is already past, writes nothing."""
     if not branch:
         raise Refused("store-branch", "a %s mail is taken only with --store-branch <branch>" % kind)
     if not sender.startswith(PAGE_SENDER):
@@ -366,7 +366,7 @@ def capture(branch, mid, kind, sender, re_id, text):
         sent = newest_time(body)
         if sent is None:
             raise Refused("body", "the %s holds no readable time" % kind)
-        if time.time() - sent < UNDO_WAIT_SECONDS:
+        if read_at - sent < UNDO_WAIT_SECONDS:
             raise Refused("early", "the owner can still Undo it; take it %d s after its time" % UNDO_WAIT_SECONDS)
     if kind == "read":
         mark = body.get("dismissed", False)
