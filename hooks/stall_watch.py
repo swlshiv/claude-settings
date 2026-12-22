@@ -1971,13 +1971,14 @@ def names_pr(text, pr):
     return re.search(r"(?<![^\W_])%s(?![\w-])" % re.escape(pr), text or "") is not None
 
 
-# How a check-in's input text names a PR: "PR 12", "PR: 12", "PR #12", "pull request 12", "/pull/12" or "#12", the letters
+# How a check-in's input text names a PR: "PR 12", "PR: 12", "PR #12", "pull request 12", "/pull/12", "#12", "repo#12" or
+# "owner/repo#12" (no longer path, so a URL fragment names none), the letters
 # glued to the number ("PR12") or joined to it by a hyphen or underscore ("PR-12", "PR_12"). Only a plural word ("PRs 12, 34",
 # "PRs 12 and 34") opens a list, so the minutes in "PR 12, 14 minutes" name no PR. Each number is whole: "4525" is no mention
 # of PR 45. Group 1 holds a plural word's numbers, group 2 one number.
 CHECKIN_PR_REF = re.compile(r"(?<![\w-])(?:prs|pull requests)(?::\s*|\s*|[-_])#?"
                             r"(\d+(?![\w-])(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*)#?\d+(?![\w-]))*)"
-                            r"|(?:(?<![\w-])(?:pr|pull request|pull)(?::\s*|\s*|[-_])#?|/pull/|(?<![\w&])#)(\d+)(?![\w-])", re.I)
+                            r"|(?:(?<![\w-])(?:pr|pull request|pull)(?::\s*|\s*|[-_])#?|/pull/|(?<![\w&])#|(?<![\w./:&-])(?:[\w.-]+/)?[\w.-]+#)(\d+)(?![\w-])", re.I)
 
 
 def checkin_prs(text):
@@ -2126,8 +2127,9 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
     call, so the real merge still finds it. A call that failed (an error or a refused call) hands over nothing. A wait
     that names no number takes only the check-ins whose own text names the merged PR, since another PR's merge says
     nothing about the PR a check-in waits on. A check-in that names a PR no merge in the session shows merged is not
-    listed. A merge call that enqueued, failed or ran in the background merged nothing: the wait it closed stays closed,
-    and a later merge of that PR still takes its check-ins. A check-in that names an id in agents (the open agents) and
+    listed until a later merge of that PR, in any turn. A merge call that enqueued, failed or ran in the background counts
+    as no merge (a background call's outcome is unseen): the wait it closed stays closed, takes each later check-in that
+    names its PR, and a later merge that names that PR still takes its check-ins. A check-in that names an id in agents (the open agents) and
     no PR waits on that agent, so no merge lists it. The caller drops the fired ones: it holds the clock."""
     wait = None  # [pr, ids of the check-ins since the anchor, repo, what opened it: 'ready', 'read', 'coveredread' (a read that replaced its own PR's draft wait) or 'draft', folder, true when no watch covers it (a CI unknown or red line was read, its call failed, a push moved a ready PR's head, or a ready call followed such a push while the first watch still held the lock), the id of the ready call that opened it]
     last = None  # the wait a verdict or a dry run closed: a real merge after it still finds it
@@ -2139,7 +2141,8 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
     pending = []  # [merge call id, PR, check-in call id] for each merge of a wait in this turn
     merged = []  # [merge call id, PR] for each merge of the session that names its PR: the PRs known merged
     closing = {}  # merge call id -> (PR, the waits it takes)
-    queued = {}  # PR -> the waits of merge calls that merged nothing, kept for a later merge of that PR
+    queued = {}  # PR -> the waits of merge calls that count as no merge, kept for a later merge of that PR
+    owing = set()  # check-in ids a merge took: one that names a PR not yet merged is listed when that PR merges
     stale = {}  # PR -> check-in ids a replaced draft wait held: its merge still cancels them
     watch = {}  # (repo key, PR number) -> true when the desktop app watches it
     refused = set()  # (repo key, PR number) the app refused Auto-fix for: it cannot be set
@@ -2175,8 +2178,10 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
 
     def owed(ev, w):  # the pending rows that merge ev leaves behind on the wait w
         strict = not w[0].isdigit()  # a wait that names no number takes only the check-ins that name the merged PR
-        return [[ev[2], ev[1] or w[0], c] for c in placed
+        rows = [[ev[2], ev[1] or w[0], c] for c in placed
                 if c in held(w) and ((not ev[1] and strict) or checkin_waits_on(texts.get(c), ev[1] or w[0], strict))]
+        owing.update(row[2] for row in rows)
+        return rows
 
     with open(transcript, "rb") as f:
         for line in f:
@@ -2300,6 +2305,10 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
                     kinds[ev[1]], texts[ev[1]] = ev[3], ev[2]
                     for entry in tracked.values():
                         entry[1].append(ev[1])
+                    # An enqueued PR has no open wait, so its own check-in joins the wait kept for its merge.
+                    for number in checkin_prs(ev[2])[1] & set(queued):
+                        for held_wait in queued[number]:
+                            held_wait[1].add(ev[1])
                 if ev[0] == "failed":  # the call did nothing: no merge happened and no cancel took effect
                     deleted.pop(ev[1], None)
                     for entry in tracked.values():
@@ -2367,6 +2376,10 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
                     for held_wait in waits:
                         pending += owed(ev, held_wait)
                     closing[ev[2]] = (ev[1], waits)
+                if landing and ev[0] == "merge":
+                    rowed = {row[2] for row in pending}  # a row of this turn keeps the PR it names
+                    pending += [[ev[2], ev[1], c] for c in placed
+                                if c in owing - rowed and ev[1] in checkin_prs(texts.get(c))[1]]
                 target = wait if wait is not None else last
                 if target is None:
                     continue
