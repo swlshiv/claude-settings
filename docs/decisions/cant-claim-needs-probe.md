@@ -31,6 +31,8 @@ The check is `owner_wait_lines` in `lint/report_guard.py`, part of the one refus
 - the sentence names a rule or decision id, a check, a route or dated measured cite, or says `unchecked`;
 - the sentence names a stake by word: undone, irreversible, delete, money, spend, pay, cost, login, password, sign in, production, send, message, email, deploy, live or device.
 
+Each block writes a guard.log `block` line with the id `owner-wait`, apart from the other claims' id (`check_ids` in `lint/report_guard.py`), so a false alarm is claimed with `guard-outcome owner-wait false-alarm` and counted at the cull.
+
 It reads that one shape, since a wait on the owner is often true. A planner counted 12 hits of a narrower form in the final replies on the owner's Mac, 3 of them with nothing behind them; a refuter read those 3 and judged one the incident and at least one a true wait. The built check has not been measured. A false hit costs one rewrite that names the rule. Cost: a regex over the reply; on a hit, the turn's records and the rule files; no file, process, timer or log.
 
 Broader wording ("only you can", "outside my permissions") is not refused. It sends the Stop reply judge (`hooks/reply_judge.py`, decision `reply-judge-samples-never-refuses`), which only notes.
