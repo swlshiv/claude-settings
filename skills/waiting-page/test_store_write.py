@@ -9,7 +9,7 @@ The contract the cases hold.
     export_page.canonical text and waiting/view.json as view.build_view reads that commit. No working tree, index, HEAD or
     local branch moves.
   A refusal: a non-zero exit, a line `refused: <code>`, and origin's branch where it was. The codes: lease, live-branch,
-    tip, changed, match, answers, dismissed, private, collision, push, shape, missing, view, unknown, and the rule name of
+    tip, changed, match, answers, dismissed, ask, private, collision, push, shape, missing, view, unknown, and the rule name of
     hooks/question_form.py (item-field-rendered, parked-line-id) for a write its item_hit or park_id_hit refuses.
 
 With no store_write.py beside this file, the run is a stub that does nothing and exits 0, so each case fails by assertion.
@@ -280,7 +280,7 @@ class Refusals(StoreCase):
     def test_no_session_deletes_an_ask(self):
         self.assertWrote(self.store([write("update", "asks/ask-1", {"reply": "Soon."})]))  # allowed: a reply is added
         replied = self.tip()
-        self.assertRefused(self.store([write("delete", "asks/ask-1")], tip=replied), "", at=replied)
+        self.assertRefused(self.store([write("delete", "asks/ask-1")], tip=replied), "ask", at=replied)
 
     def test_no_session_replaces_an_ask(self):
         for writes in (write("set", "asks/ask-1", {"id": "ask-1", "at": WHEN, "text": "Replaced"}),
