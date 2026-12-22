@@ -31,8 +31,8 @@ Check runs attach to a commit, not to a branch. Read on origin/main 314db9ef94. 
 
 - `Host.checks` reads `commits/{sha}/check-runs` and `commits/{sha}/status`, with no event or branch filter (`Host.checks` in `merge/merge_host.py`).
 - `Host.runs` reads `GET actions/runs` with `head_sha=<sha>` for every event (`Host.runs` in the merge tool).
-- `judge_runs` keeps the newest run per workflow name (`merge/merge.py:1995-2011`). So a manual run made after the PR run is the run that is judged.
-- `head_state` reads both on the head (`merge/merge.py:2140-2163`).
+- `judge_runs` keeps the newest run per workflow name (`Host.judge_runs` in `merge/merge_host.py`). So a manual run made after the PR run is the run that is judged.
+- `head_state` reads both on the head (`Host.head_state` in `merge/merge_host.py`).
 
 So a branch at the same commit marks the same commit. A manual run made after a green PR run still turns the head red.
 

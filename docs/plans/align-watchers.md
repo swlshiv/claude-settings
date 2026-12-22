@@ -92,7 +92,7 @@ small, M medium, L large).
   and records. Rule 4 gives the form. Then one helper proves it (rule 5).
 - **Stall watch is one mechanism.** The wrapper and the watcher share one record, `stall-watch`. The map
   listed them twice.
-- **`ci_wake` and `merge/merge.py` share the `gh` call and the pause seam.** They do not share the loop.
+- **`ci_wake` and `merge/merge_host.py` share the `gh` call (`Host.gh`) and the pause seam.** They do not share the loop.
   `merge.py` has two loops of its own.
 - **Process scans.** One process scan per session end, not two (inferred from the map; unchecked). Q4 (decided) keeps the machine-wide scan in the daily job.
 - **Agent-end reap.** One record for the reap and its payload log. The process tiers keep their own record,
