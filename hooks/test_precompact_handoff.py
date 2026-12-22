@@ -3732,10 +3732,11 @@ def case_owner_waits_lease_rows_read_from_a_copy_with_no_bin():
                 shutil.copy(os.path.join(HERE, name), flat)
         child = ("import sys; sys.path.insert(0, %r); import own_session\n"
                  "rows = own_session._lease_rows(%r, ('coordinator',))\n"
-                 "print('None' if rows is None else len(rows))\n" % (flat, c.repo))
+                 "print('None' if rows is None else len(rows))\n"
+                 "print(own_session.lease_held_by(%r, 'coordinator', (%r,)))\n" % (flat, c.repo, c.repo, c.session_id))
         done = subprocess.run([sys.executable, "-c", child], capture_output=True, text=True)
-        check("owner waits lease (copy with no bin/): the lease row reads",
-              done.stdout.strip() == "1", "stdout: %r stderr: %r" % (done.stdout, done.stderr[-400:]))
+        check("owner waits lease (copy with no bin/): the lease row and its holder read",
+              done.stdout.split() == ["1", "True"], "stdout: %r stderr: %r" % (done.stdout, done.stderr[-400:]))
     finally:
         c.cleanup()
 
