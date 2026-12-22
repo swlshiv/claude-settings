@@ -13,6 +13,7 @@ Each case writes its own `.tool-versions`, puts fake tools first on PATH, then r
 subprocess. The cases assert on its exit code and its output. While the checker is absent, every case that
 expects a verdict fails on its exit-code or output assert, never on an import error.
 """
+import importlib.util
 import os
 import re
 import shlex
@@ -25,6 +26,8 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+from silent_child import silent_child  # noqa: E402  the one stand-in for a silent, idle child under a hang stop
 
 CHECK = os.path.join(HERE, "check_tool_pins.py")
 RUN_TIMEOUT = 60  # a hang guard well above a run of a few process starts
@@ -187,6 +190,14 @@ class MatchTests(ToolPinsCase):
         self.assertNotIn("Traceback", out, "a tool not on PATH must not crash the checker: %s" % out)
         self.assertIn("unknown", out, "a tool not on PATH must print unknown: %s" % out)
         self.assertIn("pinprobe-absent", out, "the unknown line must name the tool: %s" % out)
+        with self.subTest("a silent version command is stopped on a hang and reads as no output"):
+            spec = importlib.util.spec_from_file_location("check_tool_pins_under_test", CHECK)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            with silent_child(module._nowindow, lambda argv: argv[-1] == "--version", "pinprobe 1.0\n") as reached:
+                got = module.run_version_command('"%s" --version' % sys.executable)
+            self.assertIsNone(got, "a silent version command was not stopped on a hang: its late output was read")
+            self.assertTrue(reached, "run_version_command started no version command")
 
 
 class LocalModeTests(ToolPinsCase):

@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait, and its Recorder (testing/cpu_wait.py)
 import disk_floor  # noqa: E402  the one stand-in for the drive reads, and LAUNCHER for a child process (testing/disk_floor.py)
 import proc_fixture  # noqa: E402  the one home of the signal-test helpers: the TERM probe's tree, wait_gone (testing/proc_fixture.py)
+from silent_child import silent_child  # noqa: E402  the one stand-in for a silent, idle child under a hang stop
 
 ROOT = os.path.dirname(HERE)
 QUEUE_CMD = os.path.join(ROOT, "bin", "compile-queue")
@@ -239,6 +240,10 @@ class NoOpRunTest(CompileCpuCase):
 
     def test_queue_off_reads_ci_on_a_mac_host(self):
         self.check_queue_off_reads_var_first("CI")
+        module = load_queue_module()  # uname_s is not patched: its own read is under test
+        with silent_child(module._nowindow, lambda argv: argv == ["uname", "-s"], "Darwin\n") as reached:
+            self.assertEqual(module.uname_s(), "", "a silent `uname -s` was not stopped on a hang: its late answer was read")
+        self.assertTrue(reached, "uname_s started no `uname -s`")
 
     def test_queue_off_reads_github_actions_on_a_mac_host(self):
         self.check_queue_off_reads_var_first("GITHUB_ACTIONS")

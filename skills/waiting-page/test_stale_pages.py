@@ -28,6 +28,8 @@ HOOKS = os.path.realpath(os.path.join(HERE, "..", "..", "hooks"))
 sys.path.insert(0, LINT)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 import layout  # noqa: E402  the one home of the layout reader and of the account variable's name (lint/layout.py)
+sys.path.insert(0, os.path.join(HERE, "..", "..", "testing"))
+from silent_child import silent_child  # noqa: E402  the one stand-in for a silent, idle child under a hang stop
 
 TEMPLATE = os.path.join(HERE, "page.html")
 with open(TEMPLATE, encoding="utf-8") as f:
@@ -1060,6 +1062,15 @@ class Stale(unittest.TestCase):
                     r = self.items_run(page, items, env)
                     self.assert_page_word(r, word, code)
                     self.assert_wait_line(r, 154, RUN, "unknown")
+        with self.subTest(gh="is silent and is stopped on a hang"):
+            with mock.patch.object(sys, "path", [HERE, os.path.join(HERE, "..", "..", "hooks")] + sys.path):
+                import _nowindow
+                import stale_pages
+                with silent_child(_nowindow, lambda argv: argv[1:3] == ["run", "view"], RUN_DONE[1]) as reached:
+                    with self.assertRaisesRegex(ValueError, "gh did not run",
+                                                msg="a silent gh was not stopped on a hang: its late answer was read"):
+                        stale_pages.ask_gh(RUN_ARGV.split())
+            self.assertTrue(reached, "ask_gh started no gh")
 
     def test_without_items_gh_is_never_called(self):
         current, _ = self.current_and_behind()
