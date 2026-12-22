@@ -7283,7 +7283,10 @@ def CI250_parked_bare_or_branch_ready_wait_merged_by_hand_asks_no_auto_fix():
     parked wait's ask stays. Another repo: a `cd` into a folder no call showed a repo for, then a ready call that names a
     branch, names a branch of that repo, not of CI_PR's: no PR is read and the ask stays. The same holds with no `cd`, when
     the ready call (bare, or naming the branch) runs in another folder than the one that opened CI_PR, and no call showed a
-    repo for it. Scope: with no cd, in the folder that opened CI_PR, the branch ties to CI_PR and its merge drops the ask"""
+    repo for it. Scope: with no cd, in the folder that opened CI_PR, the branch ties to CI_PR and its merge drops the ask.
+    A create of another repo's PR on the same branch name, from the same folder (after a `cd`, with -R, or by MCP), does
+    not take the tie: with CI_OTHER_PR merged and CI_PR open, the Stop reads CI_PR and keeps the ask. A PR opened with -R
+    or MCP, from a folder no call showed a repo for, ties to a branch ready call of that same folder"""
     problems = []
     for label, command, named in (("bare ready", "gh pr ready", THIS_BRANCH),
                                   ("branch ready", "gh pr ready %s" % OWN_HEAD, OWN_HEAD)):
@@ -7320,6 +7323,32 @@ def CI250_parked_bare_or_branch_ready_wait_merged_by_hand_asks_no_auto_fix():
         out = stop_in_process(transcript(records), patch={"pr_state": state_reader({CI_PR: "merged"}, reads)}, remote=True)[1]
         problems += expect(reads == [], f"{label}: the branch is of an unknown repo, the Stop read PR {reads!r}")
         problems += ["%s: " % label + p for p in watched_out_problems(out, named)]
+
+    def stop_from_one_folder(creates, states):  # -> (the PRs read, the output): creates, then a branch ready, all in SCRATCH
+        records = desktop([dict(r, cwd=SCRATCH) for r in
+                           [prompt("merge when green")] + creates + [ready(command=named_ready)] + cron_set(RET_A)[0]])
+        reads = []
+        patch = {"pr_state": state_reader(states, reads)}
+        return reads, stop_in_process(transcript(records), patch=patch, remote=True)[1]
+
+    create = "gh pr " + "create"
+    other_repo = "repo-b"  # not CI_REPO
+    with_flag = create + ' -R %s/%%s --head %s --title "Lane" --body "x"' % (CI_OWNER, OWN_HEAD)
+    same_branch = {"number": CI_OTHER_PR, "head": OWN_HEAD, "draft": False, "repo": other_repo, "check_in": False}
+    after_cd = 'cd %s && %s --head %s --title "Lane" --body "x"' % (new_dir(), create, OWN_HEAD)
+    for label, second in (("other repo's create after cd", opened("gh", command=after_cd, **same_branch)),
+                          ("other repo's create with -R", opened("gh", command=with_flag % other_repo, **same_branch)),
+                          ("other repo's MCP create", opened("mcp", **same_branch))):
+        own = opened("gh", head=OWN_HEAD, draft=False, check_in=False)
+        reads, out = stop_from_one_folder(own + second, {CI_OTHER_PR: "merged"})
+        problems += expect(reads == [CI_PR], f"{label}: the wait is on PR {CI_PR}, the Stop read PR {reads!r}")
+        problems += ["%s, PR %s open: " % (label, CI_PR) + p for p in watched_out_problems(out, OWN_HEAD)]
+    for label, only in (("own PR opened with -R", opened("gh", head=OWN_HEAD, draft=False, check_in=False,
+                                                         command=with_flag % CI_REPO)),
+                        ("own PR opened with MCP", opened("mcp", head=OWN_HEAD, draft=False, check_in=False))):
+        reads, out = stop_from_one_folder(only, {CI_PR: "merged"})
+        problems += expect(reads == [CI_PR] and '"decision"' not in out,
+                           f"{label}: PR {CI_PR} is merged, want one read and no block, read {reads!r}: {out[:200]!r}")
     return problems
 
 
