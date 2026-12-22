@@ -1,48 +1,48 @@
 {
-  "added": "2026-12-21T23:31:07-06:00",
-  "context": "Goal: a session that stops with work it could start gets woken to start it.\nProblem (money): should model calls be spent to test a judge on past stops before anything is built?\nBased on (read): the reply judge never flags a wait that a Next or Unstarted line lists, at hooks/reply_judge.py:380.\nDeparts from: main has no test of the judge on those lines \u2014 option a adds one, run on past stops.\nWaiting on: nothing is built or run; the log review session acts next.",
-  "home": "step keep-going-stop-check",
-  "id": "keep-going-judge-test",
-  "kind": "decision",
-  "n": 1253,
-  "options": [
-    {
-      "gain": "You learn how often it would wake a session wrongly.",
-      "how": "Run the judge on past stops that were judged by hand, before any build.",
-      "id": "yes",
-      "key": "a",
-      "label": "Yes",
-      "lose": "About 80 small model calls."
-    },
-    {
-      "gain": "No spend.",
-      "how": "No test is run.",
-      "id": "no",
-      "key": "b",
-      "label": "No",
-      "lose": "Idle sessions stay idle and the check only logs."
-    }
-  ],
-  "owner": "local_76440a96-a557-4e97-aac7-7c74e570171d",
-  "port": false,
-  "rank": 95,
-  "rankWhy": "A review session waits on it.",
-  "recommended": "a",
-  "repo": "swlshiv/claude-settings",
-  "short": "Test the stop judge",
-  "shown": [
-    {
-      "id": "yes",
-      "key": "a",
-      "label": "Yes"
-    },
-    {
-      "id": "no",
-      "key": "b",
-      "label": "No"
-    }
-  ],
-  "status": "open",
-  "title": "Should a judge for keep-going stops be tested on past stops first?",
-  "why": "The review session's lean: the wrong-wake rate is known before any build."
+ "added": "2026-12-21T23:31:07-06:00",
+ "context": "Goal: a session that stops with work it could start gets woken to start it.\nProblem (money): should model calls be spent to test a judge on past stops before anything is built?\nBased on (read): the reply judge never flags a wait that a Next or Unstarted line lists, at hooks/reply_judge.py:380.\nBased on (read): the judge runs in the background, so its note waits for the session's next turn, at settings.json:178.\nDeparts from: main has no test of the judge on those lines \u2014 option a adds one, run on past stops.\nWaiting on: nothing is built or run; the log review session acts next.",
+ "home": "step keep-going-stop-check",
+ "id": "keep-going-judge-test",
+ "kind": "decision",
+ "n": 1253,
+ "options": [
+  {
+   "gain": "You learn how often it would wake a session wrongly.",
+   "how": "Run the judge on past stops that were judged by hand, before any build.",
+   "id": "yes",
+   "key": "a",
+   "label": "Yes",
+   "lose": "About 100 small model calls, with the cost in money unmeasured."
+  },
+  {
+   "gain": "No spend.",
+   "how": "No test is run.",
+   "id": "no",
+   "key": "b",
+   "label": "No",
+   "lose": "Idle sessions stay idle and the check only logs."
+  }
+ ],
+ "owner": "local_76440a96-a557-4e97-aac7-7c74e570171d",
+ "port": false,
+ "rank": 95,
+ "rankWhy": "A review session waits on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Test the stop judge",
+ "shown": [
+  {
+   "id": "yes",
+   "key": "a",
+   "label": "Yes"
+  },
+  {
+   "id": "no",
+   "key": "b",
+   "label": "No"
+  }
+ ],
+ "status": "open",
+ "title": "Should a judge for keep-going stops be tested on past stops first?",
+ "why": "The review session's lean: the wrong-wake rate is known before any build."
 }

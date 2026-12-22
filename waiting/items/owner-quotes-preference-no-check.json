@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-21T23:32:28-06:00",
+ "context": "Goal: records that spend few tokens without losing what a grant allows.\nProblem (rule): should quoting you become a preference with no check, with exact words kept only for grants?\nBased on (notes): the side session measured quoted text at 5 percent of the decision records, and 1.5 percent in the parts dated with your name.\nDeparts from: main's cull rule says a tracked file does not quote you except a grant \u2014 option a makes that a preference and drops the sweep of old quotes.\nWaiting on: nothing stopped; the side session acts next.",
+ "home": "step prose-judge-refuses-new-owner-quotes",
+ "id": "owner-quotes-preference-no-check",
+ "kind": "decision",
+ "n": 1254,
+ "options": [
+  {
+   "key": "a",
+   "id": "yes",
+   "label": "Yes",
+   "how": "Quoting you becomes a preference with no check, exact words are kept for grants, and the sweep of old quotes is dropped.",
+   "gain": "No new refusals and no sweep work.",
+   "lose": "Some records keep quotes."
+  },
+  {
+   "key": "b",
+   "id": "no",
+   "label": "No",
+   "how": "The rule stays as written.",
+   "gain": "The records end up with no quotes outside grants.",
+   "lose": "A sweep of old quotes stays queued for a small share of the text."
+  }
+ ],
+ "owner": "local_9783a05e-a83e-497f-8b5a-2ba4a43fcd3d",
+ "port": false,
+ "rank": 95,
+ "rankWhy": "A side session waits on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Quotes: no check",
+ "shown": [
+  {
+   "key": "a",
+   "id": "yes",
+   "label": "Yes"
+  },
+  {
+   "key": "b",
+   "id": "no",
+   "label": "No"
+  }
+ ],
+ "status": "open",
+ "title": "Should not quoting you become a preference with no check?",
+ "why": "The side session's lean: the measure shows quotes cost little."
+}
