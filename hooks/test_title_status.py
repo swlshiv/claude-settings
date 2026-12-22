@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""Cases for the session title status codes (decision session-title-status). Standard library only.
+
+Run it from the repository root:
+
+    python3 hooks/test_title_status.py
+
+Contract:
+- hooks/title_status.py: CODES, SEP, code_of(title) -> (code or "", rest).
+- hooks/local_time.py on UserPromptSubmit: a typed message removes a `!!` or `??` code through
+  `hookSpecificOutput.sessionTitle`. Nothing else does.
+- `title_status.py --wrap-up` (PostToolUse on mcp__ccd_turn__wrap_up) and the printed reminder lines: the title to set
+  is written as `<code> - `, and no other code is followed by ` - `. Every code is named. A reminder line shows only in
+  a desktop session. The merge tool's lines (`mq`, `fin`) have their cases in merge/test_merge.py.
+"""
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(REPO, "testing"))
+import cost_probe  # noqa: E402  the shared cost counters and the hook run (testing/cost_probe.py)
+from title_codes import CODES, set_codes  # noqa: E402  the codes the tests expect
+from app_notice_fixture import app_prompt  # noqa: E402  the one app block
+from shared_names import TASK_NOTIFICATION_TAG, SYSTEM_REMINDER_TAG, HAND_BACK_NAME, PEER_FRAME_NAME  # noqa: E402
+sys.path.append(os.path.join(REPO, "lint"))
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run
+
+ROOT = _test_temp.run_folder()
+MODULE = os.path.join(HERE, "title_status.py")
+LOCAL_TIME = os.path.join(HERE, "local_time.py")
+CI_WAKE = os.path.join(HERE, "ci_wake.py")
+SESSION = "title-status-case"
+CLEARED = {"MAILBOX_REPO": "", "MAILBOX_CACHE": "", "LOCAL_TIME_NOW": "2026-12-22T18:00:00+00:00", "GH_REPO": ""}
+
+
+def folder():
+    return tempfile.mkdtemp(prefix="case_", dir=ROOT)
+
+
+def custom_title(title):
+    return {"type": "custom-title", "customTitle": title, "sessionId": SESSION}
+
+
+def user_record(text, **extra):
+    return dict({"type": "user", "message": {"role": "user", "content": text}}, **extra)
+
+
+def transcript(where, records):
+    path = os.path.join(where, "transcript.jsonl")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("".join(json.dumps(r) + "\n" for r in records))
+    return path
+
+
+def env_for(where, entrypoint="claude-desktop"):
+    return dict(CLEARED, HOME=where, USERPROFILE=where, CLAUDE_CODE_ENTRYPOINT=entrypoint)
+
+
+def message(prompt="carry on", title=None, earlier=(), typed=True, readable=True, record=None):
+    """One UserPromptSubmit run of local_time.py. `earlier`: the transcript's custom-title values, oldest first."""
+    where = folder()
+    records = [custom_title(t) for t in earlier]
+    records.append(record if record is not None else user_record(prompt))
+    path = transcript(where, records) if readable else os.path.join(where, "missing.jsonl")
+    payload = {"session_id": SESSION, "prompt": prompt, "transcript_path": path, "cwd": where}
+    if title is not None:
+        payload["session_title"] = title
+    return cost_probe.run_hook(LOCAL_TIME, json.dumps(payload), where, env=env_for(where))
+
+
+def output_of(run):
+    """The hookSpecificOutput of a run, or {} when stdout is not one JSON object."""
+    try:
+        return json.loads(run["out"]).get("hookSpecificOutput") or {}
+    except (ValueError, AttributeError):
+        return {}
+
+
+class Code(unittest.TestCase):
+    def test_only_a_known_code_before_the_separator_is_a_code(self):
+        self.assertTrue(os.path.isfile(MODULE), "hooks/title_status.py does not exist")
+        spec = importlib.util.spec_from_file_location("title_status_under_test", MODULE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual((tuple(module.CODES), module.SEP), (CODES, " - "))
+        rows = [("%s - Ship it - C3" % c, (c, "Ship it - C3")) for c in CODES]
+        rows += [(t, ("", t)) for t in ("Held back - C3", "final report", "wait for CI", "rev-2 of the page",
+                                        "Ship the fin - C3", "!!urgent", "held", "Ship it - C3", "")]
+        for title, want in rows:
+            with self.subTest(title=title):
+                self.assertEqual(tuple(module.code_of(title)), want)
+
+
+class OwnerMessage(unittest.TestCase):
+    def assert_title(self, run, want):
+        self.assertEqual(run["code"], 0, run["err"])
+        out = output_of(run)
+        self.assertEqual(out.get("sessionTitle"), want, "the hook set no such session title:\n" + run["out"])
+        self.assertEqual(out.get("hookEventName"), "UserPromptSubmit")
+        self.assertIn("Local time:", out.get("additionalContext", ""), "the time line left the output")
+
+    def assert_no_title(self, run):
+        self.assertEqual(run["code"], 0, run["err"])
+        self.assertNotIn("sessionTitle", run["out"])
+        self.assertNotIn("Traceback", run["err"])
+        self.assertIn("Local time:", run["out"], "the time line was lost")
+
+    def test_a_typed_message_leaves_the_code_underneath(self):
+        x = "Ship it - C3"
+        rows = [("%s was under" % c, ["%s - %s" % (c, x), "?? - " + x, "!! - " + x], "%s - %s" % (c, x))
+                for c in ("held", "rev", "mq", "wait")]
+        rows += [("no earlier title", [], x),
+                 ("fin was under", ["fin - " + x], x),
+                 ("the bare title was under an older code", ["rev - " + x, x], x),
+                 ("fin was under an older code", ["rev - " + x, "fin - " + x], x),
+                 ("another title is skipped", ["mq - " + x, "rev - Other - C3"], "mq - " + x),
+                 ("only another title", ["rev - Other - C3"], x)]
+        for name, earlier, want in rows:
+            for code in ("!!", "??"):
+                with self.subTest(name, code=code):
+                    now = "%s - %s" % (code, x)
+                    self.assert_title(message(title=now, earlier=earlier + [now]), want)
+
+    def test_the_title_comes_from_the_input_and_else_from_the_transcript(self):
+        with self.subTest("no session_title: the last custom title"):
+            self.assert_title(message(earlier=["rev - X", "!! - X"]), "rev - X")
+        with self.subTest("an app block ahead of typed words is a typed message"):
+            self.assert_title(message(app_prompt("yes do that"), title="?? - X"), "X")
+        with self.subTest("the input wins over the transcript"):
+            self.assert_no_title(message(title="rev - X", earlier=["!! - X"]))
+        with self.subTest("unreadable transcript, no session_title"):
+            self.assert_no_title(message(readable=False))
+        with self.subTest("unreadable transcript, so the code underneath is unknown"):
+            self.assert_no_title(message(title="!! - X", readable=False))
+
+    def test_other_codes_and_messages_no_person_typed_change_nothing(self):
+        self.assert_title(message(title="!! - X"), "X")  # the allowed case beside the silent ones
+        for title in ["%s - X" % c for c in CODES[2:]] + ["X - C3", "Held back", "!!urgent", "??? - X"]:
+            with self.subTest(title=title):
+                self.assert_no_title(message(title=title))
+        frame = '<%s from="a">done</%s>'
+        rows = [("task notification", TASK_NOTIFICATION_TAG + "\n<status>completed</status>\n</task-notification>"),
+                ("peer message", frame % (PEER_FRAME_NAME, PEER_FRAME_NAME)),
+                ("framed agent message", "Another Claude session sent a message:\n" + frame % (HAND_BACK_NAME, HAND_BACK_NAME)),
+                ("system reminder", SYSTEM_REMINDER_TAG + "a timer fired</system-reminder>"),
+                ("CI monitor event", "<ci-monitor-event>\nCI red on abc1234\n</ci-monitor-event>")]
+        for name, prompt in rows:
+            with self.subTest(name):
+                self.assert_no_title(message(prompt, title="!! - X"))
+        with self.subTest("a timed check-in, known by its transcript record"):
+            prompt = "Check the CI run now"
+            record = user_record(prompt, isMeta=True, promptSource="system")
+            self.assert_no_title(message(prompt, title="!! - X", record=record))
+
+    def test_a_title_change_starts_no_process_and_writes_no_extra_file(self):
+        coded = message(title="!! - X")
+        plain = message(title="X")
+        self.assertEqual(output_of(coded).get("sessionTitle"), "X", "scope: the coded run set no title:\n" + coded["out"])
+        self.assertEqual(coded["children"], plain["children"])
+        self.assertEqual(coded["files"], plain["files"])
+
+
+def wrap_up(tool_input, title=None, readable=True, raw=None):
+    """One `title_status.py --wrap-up` run. -> (the run, its additionalContext or "", files changed in the folder)."""
+    where = folder()
+    records = [custom_title("rev - Older title")] + ([custom_title(title)] if title else [])
+    path = transcript(where, records) if readable else os.path.join(where, "missing.jsonl")
+    if raw is None:
+        raw = json.dumps({"session_id": SESSION, "tool_name": "mcp__ccd_turn__wrap_up", "tool_input": tool_input,
+                          "transcript_path": path, "cwd": where})
+    before = cost_probe.snapshot(where)
+    run = cost_probe.run_hook(MODULE, raw, where, env=env_for(where), args=("--wrap-up",))
+    changed = [f for f in cost_probe.written(before, cost_probe.snapshot(where)) if f != "events.log"]
+    out = output_of(run)
+    if out:
+        assert out.get("hookEventName") == "PostToolUse", run["out"]
+    return run, out.get("additionalContext", ""), changed
+
+
+class WrapUp(unittest.TestCase):
+    REST = "Ship it - C3"
+
+    def test_it_asks_for_a_rename_only_when_the_code_must_change(self):
+        x = self.REST
+        ask = {"recap": "r", "ask": "Merge it?"}
+        stuck = dict(ask, blocked=True)
+        done = {"recap": "r"}
+        rows = [("blocked ask", stuck, x, "!!"), ("open question", ask, x, "??"),
+                ("blocked over a question", stuck, "?? - " + x, "!!"), ("question over a block", ask, "!! - " + x, "??"),
+                ("question over review", ask, "rev - " + x, "??")]
+        for name, tool_input, title, want in rows:
+            with self.subTest(name):
+                run, text, changed = wrap_up(tool_input, title)
+                self.assertEqual(run["code"], 0, run["err"])
+                self.assertIn("mcp__ccd_session_mgmt__set_session_title", text, run["out"] + run["err"])
+                self.assertIn("%s - %s" % (want, x), text)
+                self.assertEqual(set_codes(text), [want])
+                self.assertEqual([c for c in CODES if c not in text], [], "a code is not named")
+                self.assertIn("unchanged", text)
+                self.assertEqual((run["children"], changed), ([], []), "a child process or a written file")
+        for code in ("!!", "??"):
+            with self.subTest("the ask is gone", code=code):
+                run, text, changed = wrap_up(done, "%s - %s" % (code, x))
+                self.assertIn("mcp__ccd_session_mgmt__set_session_title", text, run["out"] + run["err"])
+                self.assertIn(x, text)
+                self.assertEqual(set_codes(text), [], "the title to set still carries a code")
+        silent = [("already blocked", stuck, "!! - " + x), ("already asking", ask, "?? - " + x),
+                  ("nothing to remove", done, x), ("review stays", done, "rev - " + x), ("fin stays", done, "fin - " + x)]
+        for name, tool_input, title in silent:
+            with self.subTest(name):
+                run, _text, changed = wrap_up(tool_input, title)
+                self.assertEqual((run["code"], run["out"], changed), (0, "", []), run["err"])
+
+    def test_bad_or_empty_input_is_silent_and_an_unread_transcript_never_crashes(self):
+        for raw in ("", "not json", "[]", "{}", json.dumps({"tool_name": "mcp__ccd_turn__wrap_up", "tool_input": 7})):
+            with self.subTest(raw=raw):
+                run, _text, changed = wrap_up(None, raw=raw)
+                self.assertEqual((run["code"], run["out"], changed), (0, "", []), run["err"])
+        for tool_input in ({"recap": "r"}, {"recap": "r", "ask": "q", "blocked": True}):
+            with self.subTest("unreadable transcript", tool_input=tool_input):
+                run, _text, changed = wrap_up(tool_input, readable=False)
+                self.assertEqual((run["code"], run["out"], changed), (0, "", []), run["err"])
+                self.assertNotIn("Traceback", run["err"])
+
+    def test_settings_runs_it_after_the_next_step_box(self):
+        with open(os.path.join(REPO, "settings.json"), encoding="utf-8") as f:
+            groups = json.load(f)["hooks"]["PostToolUse"]
+        commands = [h["command"] for g in groups if g.get("matcher") == "mcp__ccd_turn__wrap_up" for h in g["hooks"]]
+        self.assertEqual(len(commands), 1, "settings.json has no single PostToolUse hook for mcp__ccd_turn__wrap_up")
+        if os.name == "nt":
+            return  # the row's shell form runs under Git Bash in the app; a Windows child cannot name that bash safely
+        where = folder()
+        payload = json.dumps({"tool_name": "mcp__ccd_turn__wrap_up", "tool_input": {"recap": "r", "ask": "q"},
+                              "transcript_path": transcript(where, [custom_title("X")])})
+        env = dict(os.environ, **env_for(where), CLAUDE_CONFIG_DIR=REPO, PYTHONDONTWRITEBYTECODE="1")
+        run = subprocess.run([shutil.which("bash"), "-c", commands[0]], input=payload, env=env, cwd=where,
+                             capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("?? - X", run.stdout, "the wired command printed no rename line: " + run.stderr)
+
+
+URL = "https://github.com/o/r/pull/7"
+
+
+def created(command="gh pr create --title t --body b", stdout=URL + "\n", entrypoint="claude-desktop"):
+    """One PostToolUse run of ci_wake.py on a Bash call. No gh is on PATH and the home holds no gh shim."""
+    where = folder()
+    empty = os.path.join(where, "bin")
+    os.makedirs(empty)
+    payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command},
+                          "tool_response": {"stdout": stdout, "stderr": ""}, "cwd": where})
+    env = dict(env_for(where, entrypoint), PATH=empty, CI_WAKE_LOCK_DIR=os.path.join(where, "locks"), CI_WAKE_DEADLINE="0")
+    return cost_probe.run_hook(CI_WAKE, payload, where, env=env)
+
+
+class PullRequestOpened(unittest.TestCase):
+    def test_a_desktop_session_is_told_to_show_rev(self):
+        for command in ("gh pr create --title t --body b", "gh pr create --draft --title t --body b"):
+            with self.subTest(command=command):
+                run = created(command)
+                # asyncRewake: the session reads this hook's stderr, and only on exit 2
+                self.assertEqual((run["code"], set_codes(run["err"])), (2, ["rev"]), "no `rev - ` line reached the session: " + run["err"])
+                self.assertEqual([c for c in CODES if c not in run["err"]], [], "a code is not named")
+                if "--draft" not in command:  # the draft watch has its own reads
+                    self.assertEqual(run["children"], [], "the line cost a process")
+        self.assertEqual(set_codes(created(entrypoint="claude-desktop-3p")["err"]), ["rev"])
+        silent = [("command line", {"entrypoint": "cli"}), ("cloud", {"entrypoint": "remote"}), ("unset", {"entrypoint": ""}),
+                  ("no PR URL: the create failed", {"stdout": ""}),
+                  ("the words are only quoted", {"command": 'echo "gh pr create"'}),
+                  ("another gh call", {"command": "gh pr view 7"})]
+        for name, change in silent:
+            with self.subTest(name):
+                run = created(**change)
+                self.assertEqual((run["code"], set_codes(run["err"] + run["out"])), (0, []), run["err"])
+
+
+if __name__ == "__main__":
+    unittest.main()
