@@ -89,6 +89,19 @@ Due before cutover:
 - Undo after capture. A captured mail has left `mail/`, so `POST /undo` gets 409, and capture does not wait before it takes.
 - The writer's 10-second wait in skill waiting-page (`SKILL.md`). Capture does not apply it: no ruling and no outsider gives the number (decision `outsider-fixed-numbers`).
 
+### The hosted page's reads
+
+`hostDb` in `skills/waiting-page/page.html` is the data layer of the hosted page. It answers the calls the page makes on `window.claude.use("db")`, so the artifact page takes its old path.
+
+- Config block: `<script type="application/json" id="hostConfig">{"addr":"repo/<owner>-<repo>"}</script>`, before the page's scripts. The Worker injects it. The Worker has no route that serves the page yet (`route` in `skills/waiting-page/host/core.mjs`).
+- Device key: `localStorage["waiting.key"]`, sent as `Authorization: Bearer <key>`. The page has no screen that stores it yet.
+- Read: `GET /state?addr=<addr>` (`readRoute` in `skills/waiting-page/host/core.mjs`) at load, every 30 s while the page is visible, and on focus. `If-None-Match` carries the ETag of the last read the page applied.
+- A failed or unreadable read changes nothing on the page. With no good read yet, the page stays on its loading line.
+- One read is applied in the order meta, groups, receipts, items, answers, asks.
+- The last Send is the view's `meta.lastSend`, or a later answer in the open mail (`freezeSeen`).
+- Open mail is laid over the view by `overlayMail`. It is a second copy of `capture` and `captured_write` in `skills/waiting-page/store_write.py`, because the page cannot import Python. `skills/waiting-page/tests/overlay_cases.json` runs against both and holds them equal. The page does not run capture's private-data scan, address check or lease check.
+- It reads only: every write call rejects with `read-only`.
+
 ### Slices
 
 Each slice names the grant it needs. A slice with no grant line is landed.
