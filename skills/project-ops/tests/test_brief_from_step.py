@@ -30,9 +30,7 @@ sys.path.append(os.path.join(SKILL, "..", "..", "hooks"))  # appended: a hook mo
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import test_ruled_store as fixture  # noqa: E402  the store helpers, the one home (lint/test_ruled_store.py)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
-import search_claims  # noqa: E402  the one matcher of a none's backing searches (lint/search_claims.py)
 import shared_names  # noqa: E402  the one home of a brief's header fields, BRIEF_FIELDS (hooks/shared_names.py)
-import guard_core  # noqa: E402  the one list of roles that name no prior work, PRIOR_WORK_EXEMPT_ROLES (hooks/guard_core.py)
 import guard_agent_spawn  # noqa: E402  the one reader of agent frontmatter keys (hooks/guard_agent_spawn.py)
 from test_scaffold import NEGATION, has_sentence, sentences  # noqa: E402  the one home of sentence splitting
 
@@ -145,7 +143,6 @@ PLAN_BRIEF = ("P1 [premise] the printer has no refuter path. Source: brief_from_
 # The blind designer form's sections (skills/design-explore/blind-brief.md). The printed designer brief has none of them.
 BLIND_SECTIONS = ("Job", "Device", "House rules", "Deliver")
 PRIOR = "#4373 (open)"  # the --prior-work text a build role's brief needs
-PRIOR_RULE = "spawn-searches-existing-builds"  # the rule a build brief with no Prior work line is refused under
 PLAIN_FILE = "skills/project-ops/scripts/brief_from_step.py"
 SUITE = "skills/project-ops/tests/test_brief_from_step.py"  # the suite `mutate_guard.py --tests-for` names for PLAIN_FILE
 
@@ -316,48 +313,6 @@ def tail_has(*patterns):
     return has_sentence(sentences(template_tail()), *patterns)
 
 
-# A builder's none is backed by the transcript's searches (lint/search_claims.py). These records are written in the shape
-# that matcher reads, JSON lines of tool calls and their results. The guard's record builders sit in a tests/guard script
-# this suite cannot import, so the few lines here are the one copy of that shape in this file.
-PRIOR_WORDS = "brief printer roles"
-PRIOR_NONE = "none found for %s" % PRIOR_WORDS  # a builder's none, whose words the session must search
-PR_LISTING = 'gh pr list --state all --search "%s"' % PRIOR_WORDS  # the every-state pull-request listing
-BRANCH_SEARCH = 'git log --all --grep="%s"' % PRIOR_WORDS  # one branch or main search of the same words
-
-
-def call_record(tool_id, name, tool_input):
-    return json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
-        {"type": "tool_use", "id": tool_id, "name": name, "input": tool_input}]}})
-
-
-def result_record(tool_id, text):
-    return json.dumps({"type": "user", "message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": tool_id, "content": [{"type": "text", "text": text}]}]}})
-
-
-def shell_call(tool_id, command, text):
-    return [call_record(tool_id, "Bash", {"command": command}), result_record(tool_id, text)]
-
-
-# A session that ran a git status and a Read, and no search: a none it is asked to back is unbacked.
-UNSEARCHED = ([json.dumps({"type": "user", "message": {"role": "user", "content": "Start the build."}})]
-              + shell_call("s0", "git status --short", "")
-              + [call_record("s9", "Read", {"file_path": "README.md"}), result_record("s9", "# claude-settings")])
-# The same session's two searches: an every-state listing and one branch or main search. They back no none on their own.
-SEARCHED_NO_RUN = UNSEARCHED + shell_call("s1", PR_LISTING, "[]") + shell_call("s2", BRANCH_SEARCH, "")
-# The same session, with a --prior-work run of the none's words that printed every source (decision
-# shared-savings-every-surface, Read A): the run is what backs the none.
-PRIOR_RUN = "bin/item-search --prior-work %s" % PRIOR_WORDS
-SEARCHED = SEARCHED_NO_RUN + shell_call("s3", PRIOR_RUN, "sources searched: 9/9\n0 hits in docs/decisions for %s" % PRIOR_WORDS)
-
-
-def backing(lines):
-    """True when the session holds a --prior-work run that backs PRIOR_NONE, as lint/search_claims.py reads it. The control
-    for a case."""
-    records = [json.loads(line) for line in lines]
-    return search_claims.prior_none_backed(search_claims.none_claim(PRIOR_NONE), search_claims.searches(records))
-
-
 class BriefCase(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="brief_from_step_", dir=RUN_FOLDER)
@@ -380,15 +335,6 @@ class BriefCase(unittest.TestCase):
         for ref, title in titles.items():
             fixture.point_ref(repo, ref, {STEP_PATH: json.dumps(step_doc(title=title), indent=2)}, self.root)
         return repo
-
-    def transcript(self, name, lines):
-        """A session transcript of JSON lines, in a folder of its own under this case's root, so no sibling is read."""
-        folder = os.path.join(self.root, name)
-        os.makedirs(folder)
-        path = os.path.join(folder, "session.jsonl")
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write("\n".join(lines) + "\n")
-        return path
 
     def store_state(self, repo):
         return fixture.ruled_store.read_store(repo, REF)[1]
@@ -750,10 +696,9 @@ class Cli(BriefCase):
         # --topic are the new refusals. Each flag is given alone, so the message names that one flag.
         repo = self.make_repo(step=step_doc())
         task, plan = self.refuter_files()
-        transcript = os.path.join(self.root, "session.jsonl")
         base = refuter_args("--task-file", task, "--plan-file", plan)
         for flag, *value in (("--files", PLAIN_FILE), ("--round", "2"), ("--prior-work", PRIOR),
-                             ("--transcript", transcript), ("--json",), ("--repo", repo), ("--ref", REF),
+                             ("--json",), ("--repo", repo), ("--ref", REF),
                              ("--topic", "brief printer")):
             with self.subTest(flag=flag):
                 done = cli(*base, flag, *value)
@@ -776,41 +721,26 @@ class Cli(BriefCase):
         for name in BLIND_SECTIONS:
             self.assertIsNone(section(done.stdout, name), "the designer brief has the blind form's ## %s section" % name)
 
-    def test_role_without_prior_work_exits_3_unless_the_exempt_list_names_it(self):
-        # A role off PRIOR_WORK_EXEMPT_ROLES prints a Prior work placeholder the guard refuses: exit 3 and the rule. A role
-        # on the list prints no Prior work line, and its bare brief passes the guard. The list is read, never retyped.
+    def test_role_without_prior_work_exits_0_and_prints_no_prior_work_line(self):
+        # An Agent call needs no Prior work line (owner, 15:02 CST Dec 21, 2026: own words first, then retire), so no
+        # role's bare brief is refused, and none prints an unfilled line.
         repo = self.make_repo(step=step_doc())
         for role in printer_roles():
             with self.subTest(role=role):
-                as_json = self.role_run(repo, role, "--prior-work", PRIOR, "--json")
-                self.assertEqual(as_json.returncode, 0, "control: --role %s with --prior-work did not exit 0 (exit %d)"
-                                 % (role, as_json.returncode))
-                agent = str(role_json(as_json.stdout, self).get("subagent_type", "")).lower()
                 bare = self.role_run(repo, role)
-                if agent in guard_core.PRIOR_WORK_EXEMPT_ROLES:
-                    self.assertEqual(bare.returncode, 0, "the exempt %s brief did not exit 0 with no --prior-work (exit %d): %s"
-                                     % (role, bare.returncode, bare.stderr.strip()))
-                    prior = [line for line in bare.stdout.splitlines() if line.strip().startswith("Prior work:")]
-                    self.assertEqual(prior, [], "the exempt %s brief prints a Prior work line" % role)
-                else:
-                    self.assertEqual(bare.returncode, 3,
-                                     "a %s brief with no --prior-work did not exit 3 (exit %d)" % (role, bare.returncode))
-                    self.assertIn(PRIOR_RULE, bare.stderr, "the refusal of the %s brief does not name the rule %s"
-                                  % (role, PRIOR_RULE))
-        # A none the session's transcript does not back is refused, as the live guard refuses it: exit 3 and the rule.
-        self.assertTrue(backing(SEARCHED) and not backing(UNSEARCHED) and not backing(SEARCHED_NO_RUN),
-                        "control: the transcripts do not read as backed, unbacked, and searched with no run")
-        unbacked = self.transcript("unsearched", UNSEARCHED)
-        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR_NONE, "--transcript", unbacked))
-        self.assertEqual(done.returncode, 3, "a builder none that its transcript does not back did not exit 3 (exit %d): %s"
+                self.assertEqual(bare.returncode, 0, "the %s brief did not exit 0 with no --prior-work (exit %d): %s"
+                                 % (role, bare.returncode, bare.stderr.strip()))
+                prior = [line for line in bare.stdout.splitlines() if line.strip().startswith("Prior work:")]
+                self.assertEqual(prior, [], "the %s brief prints a Prior work line" % role)
+
+    def test_role_brief_that_orders_a_tree_discard_exits_3(self):
+        # The printer still refuses what the guard's brief checks refuse: here a step whose Why orders a tree discard.
+        repo = self.make_repo(step=step_doc(why="Then run `git reset --hard`."))
+        done = self.role_run(repo, "builder")
+        self.assertEqual(done.returncode, 3, "a discard order did not exit 3 (exit %d): %s"
                          % (done.returncode, done.stderr.strip()))
-        self.assertIn(PRIOR_RULE, done.stderr, "the refusal of an unbacked none does not name the rule %s" % PRIOR_RULE)
-        # Both searches with no --prior-work run back no none: the run is what the rule reads.
-        no_run = self.transcript("searched-no-run", SEARCHED_NO_RUN)
-        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR_NONE, "--transcript", no_run))
-        self.assertEqual(done.returncode, 3, "a builder none with both searches and no --prior-work run did not exit 3 (exit %d)"
-                         % done.returncode)
-        self.assertIn(PRIOR_RULE, done.stderr, "the refusal of a none with no --prior-work run does not name the rule %s" % PRIOR_RULE)
+        self.assertIn("brief-destructive-git", done.stderr, "the refusal does not name its rule")
+        self.assertEqual(done.stdout, "", "a refused brief was printed")
 
     def test_build_role_with_prior_work_fills_the_prior_work_line(self):
         repo = self.make_repo(step=step_doc())
@@ -819,15 +749,6 @@ class Cli(BriefCase):
                          % (done.returncode, done.stderr.strip()))
         lines = [line.strip() for line in done.stdout.splitlines()]
         self.assertIn("Prior work: %s" % PRIOR, lines, "--prior-work does not fill the Prior work line")
-        # A none that the transcript backs passes, and fills the Prior work line (the green half of the refusal above).
-        self.assertTrue(backing(SEARCHED), "control: the searched transcript does not back the none")
-        backed = self.transcript("searched", SEARCHED)
-        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR_NONE, "--transcript", backed))
-        self.assertEqual(done.returncode, 0, "a builder none that its transcript backs did not exit 0 (exit %d): %s"
-                         % (done.returncode, done.stderr.strip()))
-        lines = [line.strip() for line in done.stdout.splitlines()]
-        self.assertIn("Prior work: %s" % PRIOR_NONE, lines,
-                      "a backed none does not fill the Prior work line")
 
     def test_round_two_builder_brief_opens_with_its_round_marker(self):
         repo = self.make_repo(step=step_doc())
