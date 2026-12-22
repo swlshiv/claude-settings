@@ -437,7 +437,7 @@ The pane only reads. A press carries no origin, so no Button writes, sends, conf
 
 What it draws, for one item at a time:
 
-- **Draft:** the bare text in a box, the due time and filter rows, the sessions by repo, then the lines to type. A filter that now matches no session shows `/intercom to <filter> <text>` to write it again, and `/intercom cancel`.
+- **Draft:** the bare text in a box, the due time and filter rows, the sessions by repo, then the lines to type. A filter that now matches no session shows `/intercom to <filter> <text>` to change the filter, and `/intercom cancel`.
 - **Message:** the sender and saved time, the text in a box, the due time, the sessions by repo with one mark per state, a key row with each state's word and count, and the closed sessions under "Closed (n)". A late message says how many sessions took it late, and drops the "Sessions open at" line.
 - **Other states:** no messages yet, a failed read (not an empty list), and a cloud session.
 

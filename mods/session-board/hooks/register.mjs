@@ -725,7 +725,7 @@ async function intercomPaneTree($, Box, Text, Button) {
           later ? text(filtered ? LATER_FILTERED : to.length ? 'Sessions open at the due time will get it too.' : 'Sessions open at the due time will get it.') : null),
       column({ gap: 'md', borderStyle: 'round', borderColor: 'suggestion', padding: 'md' },
         refused
-          ? typed('To write it again, type:', `/intercom to ${clean(draft.filter, 200)} <text>`)
+          ? typed('To change the filter, type:', '/intercom to <filter> <text>') // the same filter would be refused again
           : typed('To send it, type:', '/intercom confirm', { color: 'suggestion', bold: true }),
         typed('To drop it, type:', '/intercom cancel')))
   }
