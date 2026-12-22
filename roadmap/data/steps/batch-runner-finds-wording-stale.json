@@ -1,11 +1,12 @@
 {
  "id": "batch-runner-finds-wording-stale",
  "title": "Code text still says the batch runner finds pull requests itself",
- "status": "todo",
+ "status": "doing",
  "repo": "shivinate7/claude-settings",
  "blockedBy": [],
  "why": "Ruling own-sessions-hand-ready-prs-to-batch-runner: sessions reach out to an active batch runner; it does not take ready PRs on its own.",
  "source": "Grants-list session message to triage, 21:51 CST Dec 21.",
  "note": "Read on origin/main d8a8214507a: hooks/guard_merge.py:2760 and merge/test_merge.py:19038 still say the batch runner finds PRs; a grep found the same phrase nowhere else in merge or hooks. Reported too, not confirmed: merge/merge.py refusal texts (lines 7251, 7842), old Mac wording at lint/test_ci_scope.py:860 and skills/ci-hygiene/SKILL.md:231 (ruling own-mac-ci-wording-fixed). PR 5296 changes records only.",
- "updatedAt": "2026-12-21T21:51:52-06:00"
+ "updatedAt": "2026-12-21T21:53:12-06:00",
+ "lane": "local_9f91f9a3-07b3-4574-a092-c9bdb299b50e"
 }
