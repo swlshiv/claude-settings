@@ -409,7 +409,7 @@ class ClosureCases(unittest.TestCase):
         self.assertIn("hooks/delta.py", got)
         self.assertIn("hooks/epsilon.py", got)
 
-    def test_a_stdlib_name_is_no_repo_module_even_when_the_repo_has_a_folder_of_that_name(self):
+    def test_a_stdlib_name_is_no_repo_module(self):
         self.put("hooks/beta.py", "import json\nVALUE = 'b'\n")
         got = tracked_tree.copy_closure(self.dest("std"), ["bin/tool"], ["hooks"], root=self.repo)
         self.assertEqual(sorted(got), ["bin/tool", "hooks/alpha.py", "hooks/beta.py"])

@@ -34,7 +34,8 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  rm_tree removes the run folder
 import test_ci_scope  # noqa: E402  the scope run (run) and its run folder: setUpModule and tearDownModule below call its pair
-from test_ci_scope import BASH, guard_read_folders, imported_names  # noqa: E402  one home each: scope skip, folder list, import walk
+import pin_files  # noqa: E402  the one import walk (hooks/pin_files.py)
+from test_ci_scope import BASH, guard_read_folders  # noqa: E402  one home each: scope skip, folder list
 
 RUN_DIR = None
 
@@ -419,29 +420,9 @@ def named_repo_files(rel, tracked):
         return named_in_source(f.read(), rel, tracked)
 
 
-def module_file(name):
-    """The repo .py file a module name stands for in IMPORT_DIRS, or None: a/b.py, or a/b/__init__.py for a package."""
-    rel = name.replace(".", "/")
-    for folder in IMPORT_DIRS:
-        for cand in (f"{folder}/{rel}.py", f"{folder}/{rel}/__init__.py"):
-            if os.path.isfile(os.path.join(ROOT, *cand.split("/"))):
-                return cand
-    return None
-
-
 def import_closure(roots):
-    """The repo .py files the roots import, at any depth, the roots included."""
-    found, todo = set(roots), list(roots)
-    while todo:
-        rel = todo.pop()
-        with open(os.path.join(ROOT, *rel.split("/")), encoding="utf-8") as f:
-            tree = ast.parse(f.read(), rel)
-        for name in imported_names(tree):
-            hit = module_file(name)
-            if hit and hit not in found:
-                found.add(hit)
-                todo.append(hit)
-    return found
+    """The repo .py files the roots import, at any depth, the roots included, in IMPORT_DIRS (the one walk, hooks/pin_files.py)."""
+    return pin_files.import_closure(ROOT, roots, IMPORT_DIRS)
 
 
 class GuardInputsList(unittest.TestCase):
