@@ -49,8 +49,8 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import workflow_steps as ws  # noqa: E402  the one home of the step parser
 from test_ci_scope import DOC_CASES, DOC_FLAGS, doc_groups, step_runs, suite_steps, run as scope_run  # noqa: E402  ci-scope.sh run in a temp repo, the doc groups, the step `if:` reader, the suite-step reader
 from test_windows_split import (  # noqa: E402  the one home of the `if:` evaluator, the scope conditions and the doc condition builder
-    NO_MD_SCOPE_CONDITION, SCOPE_DOC_AGENTS, SCOPE_DOC_ANY, SCOPE_DOC_DECISIONS, SCOPE_DOC_DECISIONS_MAP_OTHER, SCOPE_DOC_DECISIONS_OTHER,
-    SCOPE_DOC_DECISIONS_RULES, SCOPE_DOC_DECISIONS_RULES_OTHER, SCOPE_DOC_DECISIONS_RULES_SKILLS, SCOPE_DOC_RULES, SCOPE_DOC_SKILLS,
+    NO_MD_SCOPE_CONDITION, SCOPE_DOC_ANY, SCOPE_DOC_DECISIONS, SCOPE_DOC_DECISIONS_MAP_OTHER, SCOPE_DOC_DECISIONS_OTHER,
+    SCOPE_DOC_DECISIONS_RULES, SCOPE_DOC_DECISIONS_RULES_OTHER, SCOPE_DOC_DECISIONS_RULES_SKILLS, SCOPE_DOC_RULES, SCOPE_DOC_RULES_AGENTS, SCOPE_DOC_SKILLS,
     SCOPE_DOC_SKILLS_AGENTS,
     SCOPE_DOC_SKILLS_DECISIONS, SCOPE_DOC_SKILLS_OTHER, doc_scope_condition, drop_condition, eval_if, job_if_without_records, keep_running_off,
     run_lines, suite_names, unwrap, LINUX_SUITES, RECORDS_ONLY_CONDITION, eval_value)
@@ -119,6 +119,7 @@ NO_MD = [
     'Quiet child report suite',
     'Lease file suite',
     'Directory before a segment suite',
+    'Push closing paren suite',
     'Refusal settle fixture suite',
     'Stop-hook triage hold suite',
     'Stop-hook question route suite',
@@ -178,6 +179,7 @@ NO_MD = [
     'Repo colour fixture suite',
     'Waiting page staleness fixture suite',
     'Waiting page splice fixture suite',
+    'Waiting page view fixture suite',
     'Waiting page grant check suite',
     'Waiting page grant answer-label suite',
     'Waiting page grant held suite',
@@ -261,8 +263,8 @@ DOC_STEPS = {
     'Landed-directory manifest agreement': ("skills",),
     'project-ops skill scaffold suite': ("skills",),
     'ios-apps skill starter suite': ("skills",),
-    'Agent brief fixture suite': ("agents",),
     # Several groups.
+    'Agent brief fixture suite': ("rules", "agents"),
     'Blind brief fixture suite': ("skills", "agents"),
     'Git mailbox wait suite': ("skills", "decisions"),
     'Stop-hook cannot-claim suite': ("decisions", "rules"),  # its slug check stats docs/decisions/<id>.md (lint/report_guard.py _names_rule_id)
@@ -315,7 +317,7 @@ SCOPE_OF = {
     frozenset(["decisions"]): SCOPE_DOC_DECISIONS,
     frozenset(["rules"]): SCOPE_DOC_RULES,
     frozenset(["skills"]): SCOPE_DOC_SKILLS,
-    frozenset(["agents"]): SCOPE_DOC_AGENTS,
+    frozenset(["rules", "agents"]): SCOPE_DOC_RULES_AGENTS,
     frozenset(["skills", "agents"]): SCOPE_DOC_SKILLS_AGENTS,
     frozenset(["decisions", "rules"]): SCOPE_DOC_DECISIONS_RULES,
     frozenset(["decisions", "rules", "other"]): SCOPE_DOC_DECISIONS_RULES_OTHER,
@@ -450,6 +452,7 @@ MAIN_STEPS = [
     'Quiet child report suite',
     'Lease file suite',
     'Directory before a segment suite',
+    'Push closing paren suite',
     'Refusal settle fixture suite',
     'Stop-hook guard fixture suite',
     'Stop-hook triage hold suite',
@@ -558,6 +561,7 @@ MAIN_STEPS = [
     'Retired repo fixture suite',
     'Waiting page staleness fixture suite',
     'Waiting page splice fixture suite',
+    'Waiting page view fixture suite',
     'Waiting page grant check suite',
     'Waiting page grant answer-label suite',
     'Waiting page grant held suite',

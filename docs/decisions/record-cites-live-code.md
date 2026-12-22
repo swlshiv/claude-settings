@@ -17,7 +17,7 @@ Coordinator readings:
 - 2026-11-08 08:43 CST, coordinator reading, process-only (pull request #1893 is the one that adds STALE010): "yes, fix debt stale010-no-top-folder now. Other repos will hit it when their ste-lint pin moves, so Claude is likely to hit it in normal work. Under item 386 it rides in your lane: open a follow-up PR now with `Merge after: #1893`. Reuse STALE003's top-folder test, and do not copy it. Red first: the src-layout cite and the `(django/db/models.py Model)` cite. It is a check change, so it runs rounds 1-3 from round 1. Point the debt's Fix line at its step."
 - 2026-11-08 10:23 CST, coordinator reading, process-only: pick (b), a cite into a top folder tracked in history is still checked, at one git log start.
 
-Lane pick, 2026-11-08 04:16 CST, process-only, under the 04:03 reading: a dead cite has one home, STALE010 (a cite into a tracked top folder to a Python name missing at head). STALE009 (a report that never fails) covers only a code claim with no cite. A name the range removed stays STALE002 (a cite to a name the range removed from its file). A deleted or renamed path stays STALE001 (a line naming a path the range deleted or renamed). The 04:03 reading says a missing name "is red". The lane reads that as red on added lines only. So a PR is never red on work it did not do.
+Lane pick, 2026-11-08 04:16 CST, process-only, under the 04:03 reading: a dead cite has one home, STALE010 (a cite into a tracked top folder to a name missing at head: a Python name, or a constant of a `*.test.mjs` file). STALE009 covers only a claim with no cite: a report in a decision record, a finding in a design notes file. A name the range removed stays STALE002 (a cite to a name the range removed from its file). A deleted or renamed path stays STALE001 (a line naming a path the range deleted or renamed). The 04:03 reading says a missing name "is red". The lane reads that as red on added lines only. So a PR is never red on work it did not do.
 
 Orchestrator ruling, 2026-11-13 11:47 CST, process-only (build brief of the rebuild of lane `record-claim-cites-code`): a failed `git log` of the history read is one `stale-cites: unknown` line with the exit 0, and the folder stays silent. It joins no exit-2 read of decision `stale-cites-at-merge`.
 
@@ -31,8 +31,10 @@ Claude writes both in normal work: it states what code does from memory, and it 
 ## How it works
 
 - The cite uses the forms the stale-prose check already reads: "`file.py` `name`", "(file.py name)" and a test node id.
-- STALE009 reports, never fails: a sentence on a line a range adds in a decision record that states what code does, with no code cite (lint/stale_cites.py `CodeClaimReader`).
+- STALE009 reports, never fails, in a decision record: a sentence on a line a range adds that states what code does, with no code cite (lint/stale_cites.py `CodeClaimReader`).
+- STALE009 fails the PR in a design notes file (`docs/design/*.md`): a sentence on an added line says a case or a test asserts something, with no test cite (lint/stale_cites.py `CaseClaimReader`). A test cite is an UPPER_SNAKE constant of a `*.test.mjs` file (lint/stale_cites.py `mjs_cites`), a quoted test title after its path, or a Python name in a test file named by a folder path. A negated or conditional sentence is no claim.
 - STALE010 fails the PR: an added line in governed Markdown cites a Python name in a tracked top folder, or in a top folder that history tracked and head no longer has. The file is absent at head, or the name is not bound there (lint/stale_cites.py `dead_name_cites`, `history_tops`). The top-folder test is the one STALE003 applies (lint/stale_cites.py `in_tracked_top`).
+- STALE010 also fails the PR on a constant cite of a `*.test.mjs` file that is absent at head, or that does not hold the name as a whole word (lint/stale_cites.py `head_texts`). The file is not parsed, and a quoted title is not judged. A bare file name passes when any tracked file of that name holds the word.
 - A top folder neither at head nor in history, such as `django/`, stays silent. History is one `git log` of deleted paths, started once per range when an added cite names a folder absent at head. A failed log is unknown, and the folder stays silent.
 - Whether the claim is true stays with the reviewer: `agents/reviewer.md` reads each cited name against its claim.
 - The module docstring of `lint/stale_cites.py` and `skills/fresh-prose/SKILL.md` state the cost. Both run inside the existing ste-lint step.
@@ -40,7 +42,7 @@ Claude writes both in normal work: it states what code does from memory, and it 
 ## Open
 
 - Recall of STALE009 is unmeasured; its known misses are in the debt notes (`docs/debts/notes.md`).
-- Dated by: a change to the cite forms under How it works, or STALE009 moving from a report to a finding.
+- Dated by: a change to the cite forms under How it works, or STALE009 failing a PR outside `docs/design/`.
 
 Kind: build
 Plan: docs/decisions/record-cites-live-code.md#how-it-works (all)

@@ -1,0 +1,1 @@
+- glossary-prose-flag-name: PR 5246 (glossary prose check), finding F7 (nit): `code_problems(prose=True)` switches comment and case-name reading, while the lint/check_glossary.py docstring says those are not prose. Seen: 2026-12-21 x1

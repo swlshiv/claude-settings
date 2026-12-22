@@ -38,7 +38,7 @@ Cause: pull request 4394 (closed, archived as `archive/review-record-foreground-
 The guard. A question with two or more options, asked through the question box or as an Input Needed pick, reaches the
 owner only when the session holds one of these:
 
-- A finished refuter run that the question cites by agent id, on a labelled line (Based on or Problem): `Refuter: <agent id>`.
+- A finished refuter run that the question cites by agent id: `Refuter: <agent id>`, on any line of the question text (read hooks/question_form.py refuter_cites). In the chat question box the cite still sits on a labelled line, because the form check refuses a bare line (read hooks/test_question_form.py, hooks/test_call_judge.py).
   The id must be a finished refuter run of the session; a background run counts once it has finished. A refuter whose brief only
   points at a file passes when its id is cited.
 - With no id cited: a finished refuter run whose whole brief holds every option label as a phrase, compared folded.

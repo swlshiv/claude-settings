@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from guard_core import (
-    COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, redirect_width, basename, cap_safe, command_root, GIT_WORK_TREE_RE,
+    COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, subcommand_call, redirect_width, basename, cap_safe, command_root, GIT_WORK_TREE_RE,
     REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
     is_cloud, lint_dir, shell_abs, strip_heredoc_bodies, strip_redirections,
 )
@@ -67,7 +67,7 @@ def git_call_of(segment: str):
     cursor = _git_subcommand_index(tokens, index)
     if cursor >= len(tokens):
         return None
-    return tokens[cursor].lower(), tokens[cursor + 1:]
+    return subcommand_call(tokens[cursor], tokens[cursor + 1:])
 
 
 def _gh_root_repo_flag(tokens, index):
@@ -2757,7 +2757,7 @@ ROLE_REASON = (
     "merge-role-proof: this session does not prove the merge role it claims. "
     "A batch runner, a coordinator, a triage and a consultant prove their merge right with the hat lease each holds, which the merge tool reads itself, so none of them records a role. "
     "A lane proves its role by its checkout: be on the lane's own branch, `lane/<slug>` for step <slug> (create it when it does not exist, else switch to it), in a claude-settings checkout, "
-    "name that step with --step, then retry; or post the review log on the PR for your branch, and the batch runner finds it "
+    "name that step with --step, then retry; or post the review log on the PR for your branch and, once the review passes, message the active batch runner "
     "(list_sessions, tag cs-build:batch-runner, same cs-repo, names the runner; get_session on a listed session shows its tags). "
     "(ruling own-998-b-lane-branch-proof, a lane proves itself by its branch)"
 )
@@ -4850,7 +4850,8 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
     return None
 
 
-# ---- a spawn not on the exempt list names the prior work it searched (rule spawn-searches-existing-builds)
+# ---- a Workflow agent() call or a lane names the prior work it searched (rule spawn-searches-existing-builds)
+# An Agent or Task call needs no line: the guard adds the hits of its own search to the brief (hooks/guard_inject.py).
 # The line is `Prior work: #N (state) | <branch>` or `Prior work: none found for <words>`, on a line of its own, with some
 # text after the colon. A line that is only `n/a`, a dash, `tbd` or a placeholder names nothing and is refused. A line that
 # names something, and a none (`none found for <words>`), pass only when the session's transcript (or its agents') shows a
@@ -4869,7 +4870,8 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
 # spawn (PRIOR_WORK_BLIND_REASON), as the guard fails closed on a missing part.
 PRIOR_WORK_LINE = "Prior work:"
 PRIOR_WORK_REASON = (
-    "this is a spawn not on the exempt list, and it has no `Prior work:` line that names anything. Run "
+    "this is a Workflow agent() spawn not on the exempt list, or a lane start or brief, and it has no `Prior work:` "
+    "line that names anything. Run "
     "`bin/item-search --prior-work <words of the brief>` first: it searches the pull requests in every state, the branches, "
     "the commit messages, the decisions, debts, notes, concept pages, the glossary and the roadmap in one run. Then add one "
     "line to the brief: `Prior work: #N (state) | <branch>`, or `Prior work: none found for <words>`. A bare `Prior work:` "
@@ -5096,11 +5098,12 @@ def spawn_role_of(tool_input) -> str:
     return str(tool_input.get("subagent_type") or "").strip().lower().rsplit(":", 1)[-1]
 
 
-def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", session=""):
-    """Return (matched, reason) when an Agent or Task spawn (or one Workflow agent() call, shaped as one) to any role but an exempt one names no prior work or rests a
+def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", session="", line_checked=True):
+    """Return (matched, reason) when a Workflow agent() call (shaped as an Agent spawn) to any role but an exempt one names no prior work or rests a
     none on no search (rule spawn-searches-existing-builds), else None. `exempt_roles` is guard_core.PRIOR_WORK_EXEMPT_ROLES,
     the one home of the readers, passed in by guard.py. An empty role is the default role and is judged. The lane forms
-    are prior_work_lane_hit."""
+    are prior_work_lane_hit. `line_checked` is False for an Agent or Task call, which needs no Prior work line, since the
+    guard adds the hits block itself (hooks/guard_inject.py): it is then refused only when its blind tag cannot be read."""
     from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
     if tool not in SPAWN_TOOLS or not isinstance(tool_input, dict):
         return None
@@ -5112,7 +5115,7 @@ def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", ses
         blind = is_blind(tool_input.get("prompt"), role)
     except Exception:  # a stale or missing blind_brief: judge() fails open on a raise, which would skip every spawn rule
         return "spawn whose blind tag cannot be read", PRIOR_WORK_BLIND_REASON
-    if blind:
+    if blind or not line_checked:
         return None
     return _prior_work_verdict(tool_input.get("prompt"), "spawn not on the exempt list", transcript,
                                role == TEST_AUTHOR_ROLE, session)

@@ -33,6 +33,7 @@ This risk existed before this change. The runner was already registered on a pub
 
 - At 14:05 CST Nov 25 2026 the runner was online and idle. Its labels: `self-hosted`, `macOS`, `ARM64`, `claude-settings-mac`.
 - One Mac runs one job at a time.
+- A macOS pick of two or more files is two shard jobs (`MACOS_SHARDS = 2` in `.github/scripts/touched-tests.py`, set by PR #5267, commit 0fc2c94dca7). The 2 is a session's pick, not an owner number. Both go to this Mac and run one after the other, so the split gains nothing while the variable is set.
 - A job sent to an offline runner queues. GitHub's time before it gives up is unverified. Clear the variable when the Mac is off.
 - The leg is not in `all-jobs-passed` and is not a required check. Under `merge.requiredChecks` "first-proof", which main pins (decision `merge-needs-current-base`), the lane lint reads no draft run, and the merge tool's confirm drops a pending run of a workflow with no required job (`required_only`, merge/merge.py). So a queued leg blocks no lane lint and no confirm.
 - The guard's head check, `head_read` in merge/merge.py (wrapped by `merge_check` in hooks/guard_merge.py, refused in hooks/guard.py), counts any unfinished run as pending. So a merge outside the merge tool, a raw `gh pr merge` or the GitHub MCP merge, is refused while the leg is queued. Remedy: the merge tool.
