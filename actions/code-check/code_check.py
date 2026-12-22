@@ -480,7 +480,7 @@ def tool(std, name):
     return Command(launch, len(launch))
 
 
-FALLBACK_CHUNK_CHARS = 20000  # the cut when hooks/cmdline_chunks.py cannot be imported: under the 32,767 of a Windows command line
+FALLBACK_CHUNK_CHARS = 20000  # the cut when hooks/cmdline_chunks.py cannot be imported: under the 32,767 of a Windows command line  # time-pinned-ok: fallback copy of the Windows command-line limit when the limits module cannot load; the home is the windows-cmdline-chars row of hooks/limits.json
 LAUNCHER_SLACK = 1000  # room for sh to resolve a bare launcher name to a longer path through PATH
 
 
@@ -496,7 +496,7 @@ def chunked(prefix, files):
         for f in files:
             if not out or size + len(f) + 1 >= FALLBACK_CHUNK_CHARS:
                 out.append([])
-                size = 0
+                size = 0  # time-pinned-ok: a running character count restarts at zero, not a limit
             out[-1].append(f)
             size += len(f) + 1
         return out

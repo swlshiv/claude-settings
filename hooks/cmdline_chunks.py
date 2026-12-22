@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 COMMAND_LINE_LIMIT_ROW = "windows-cmdline-chars"
-FALLBACK_LIMIT = 32767  # used only when hooks/limits.py cannot answer; the value of the row above on 2026-12-22
+FALLBACK_LIMIT = 32767  # used only when hooks/limits.py cannot answer; the same number as the row above  # time-pinned-ok: the Windows CreateProcessW limit, read from the windows-cmdline-chars row and copied here only as the no-reader fallback
 
 
 def command_line_limit():
