@@ -872,6 +872,8 @@ export function parseIntercom(args, now, offsetMin) {
   const wind = /^wind\s+down(?=\s|$)/i.exec(rest)
   if (wind) { action = 'wind down'; rest = rest.slice(wind[0].length).trim() }
   if (!rest) return { ok: false, why: ['Add the words to send.', '/intercom <text>'] }
+  // The message is submitted as the person's own words, and the host rejects such a prompt when it starts with "/".
+  if (rest.startsWith('/')) return { ok: false, why: ['A message cannot start with "/".', 'Sessions reject a prompt that starts with it.'] }
   return { ok: true, due, action, text: rest, filter }
 }
 
@@ -995,8 +997,8 @@ export const intercomClock = (t, now, offsetMin) => {
   return clockText(t, offsetMin) + (day ? ' ' + day : '')
 }
 
-// Late: some session took the message more than one beat past its due time.
-export const intercomLate = (msg, acks) => [...acks.values()].some(a => a && typeof a.at === 'number' && a.at - msg.due > HEARTBEAT_MS)
+// How many sessions took the message more than one beat past its due time. Any makes it late.
+export const intercomLate = (msg, acks) => [...acks.values()].filter(a => a && typeof a.at === 'number' && a.at - msg.due > HEARTBEAT_MS).length
 
 // The rows a filter that matches no open session refuses with.
 export function intercomNoMatch(rows, dropped, noAct, stays, missing = []) {
@@ -1031,7 +1033,8 @@ export function intercomList(items, infoOf, now, offsetMin) {
   for (const { msg, acks } of items) {
     rows.push('', `From ${clean(msg.fromName, 55) || 'a session'}`)
     if (msg.action === 'wind down') rows.push('  Wind down.')
-    rows.push(`  Due ${intercomClock(msg.due, now, offsetMin)}${intercomLate(msg, acks) ? ', late' : ''}.`, `  Says: ${clean(msg.text, 52)}`)
+    const late = intercomLate(msg, acks)
+    rows.push(`  Due ${intercomClock(msg.due, now, offsetMin)}${late ? ', late' : ''}.`, `  Says: ${clean(msg.text, 52)}`)
     if (!msg.recipients.length) rows.push('  No session was open when you wrote it.')
     else rows.push('  Sessions:')
     const open = []
@@ -1039,7 +1042,8 @@ export function intercomList(items, infoOf, now, offsetMin) {
     for (const id of msg.recipients) { const i = infoOf(id); if (i) open.push({ ...i, id }); else closed.push(id) }
     rows.push(...groupRows(open, now, '    ', (i, s) => sessionRow(i, s, now, intercomState(msg, acks.get(s.id), now))))
     if (closed.length) rows.push(`    Closed (${closed.length})`, ...closed.map(id => `      ${id.slice(0, 4)}`))
-    if (msg.due > msg.at) rows.push(msg.filter ? `  ${LATER_FILTERED}` : `  Sessions open at ${clockText(msg.due, offsetMin)} get it.`)
+    // On a late message that time has passed, so the row would promise nothing.
+    if (msg.due > msg.at && (msg.filter || !late)) rows.push(msg.filter ? `  ${LATER_FILTERED}` : `  Sessions open at ${clockText(msg.due, offsetMin)} get it.`)
   }
   return intercomText(rows)
 }

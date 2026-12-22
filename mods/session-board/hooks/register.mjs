@@ -643,7 +643,9 @@ async function intercomSnapshot($) {
     const draft = isSessionId(id) ? readIntercomDraft(await bounded($, $.store.get('intercom-draft:' + id))) : null
     const target = draft ? await intercomTargets($, id, now, draft.filter) : null
     const { items, info } = await readMessages($)
-    intercomPending = items.some(({ msg, acks }) => now < msg.due || msg.recipients.some(r => info.has(r) && !['queued', 'refused'].includes(intercomState(msg, acks.get(r), now))))
+    // An ack still at sending a beat after its claim was left there, so it no longer counts as able to change.
+    const open = (msg, ack) => { const s = intercomState(msg, ack, now); return s === 'may be queued' ? now - ack.at <= HEARTBEAT_MS : s !== 'queued' && s !== 'refused' }
+    intercomPending = items.some(({ msg, acks }) => now < msg.due || msg.recipients.some(r => info.has(r) && open(msg, acks.get(r))))
     return { now, offset: clockOffset(now), draft, target, items, info }
   } catch (err) { return { fail: clean(err && err.message, 100) || 'unknown error' } }
 }
@@ -658,13 +660,13 @@ async function intercomPaneTree($, Box, Text, Button) {
   const bold = s => text(s, { bold: true })
   const redraw = () => $.ui.invalidate('ui.render')
   const foot = column({}, dim('It reaches local sessions only.'), snap.cloud || snap.fail ? null : dim(INTERCOM_CHECK_ROW))
-  const page = (...kids) => column({ gap: 'sm' }, ...kids, foot)
+  const page = (...kids) => column({ gap: 'md' }, ...kids, foot)
 
   if (snap.cloud) {
     return page(column({}, text('This is a cloud session.', { bold: true, color: 'warning' }), text('A confirm here saves nothing, and it reaches no local session.'), dim('Type /intercom in a session on your computer.')))
   }
   if (snap.fail) {
-    return page(column({ gap: 'xs' }, text('Could not read the messages.', { bold: true, color: 'error' }), dim(snap.fail), dim('This is not an empty list.'),
+    return page(column({ gap: 'md' }, text('Could not read the messages.', { bold: true, color: 'error' }), dim(snap.fail), dim('This is not an empty list.'),
       box({}, Button({ key: 'read-again', label: 'Read again', onPress: () => { intercomData = null; redraw() } }))))
   }
 
@@ -680,25 +682,25 @@ async function intercomPaneTree($, Box, Text, Button) {
     const row = s => {
       const m = markFor && markFor(s)
       return box({ gap: 'sm' },
-        m ? box({ width: 1 }, glyph(m)) : null,
-        box({ width: 4 }, bold(s.id.slice(0, 4))),
-        m ? null : box({ width: 7 }, dim(s.state === 'working' || s.state === 'waiting' ? s.state : 'unknown')),
-        box({ width: 14 }, dim(activeText(s.act, now))),
+        m ? box({ width: 1, flexShrink: 0 }, glyph(m)) : null,
+        box({ width: 4, flexShrink: 0 }, bold(s.id.slice(0, 4))),
+        m ? null : box({ width: 7, flexShrink: 0 }, dim(s.state === 'working' || s.state === 'waiting' ? s.state : 'unknown')),
+        box({ width: 14, flexShrink: 0 }, dim(activeText(s.act, now))),
         box({ flexGrow: 1, flexShrink: 1 }, text(s.branch || '-', { dimColor: true, wrap: 'truncate-end' })))
     }
-    return column({ gap: 'xs' }, repos.map(([repo, list]) => {
+    return column({ gap: 'md' }, repos.map(([repo, list]) => {
       const shut = repos.length > 1 && intercomShut.has(repo)
       const label = `${clean(repo, 40)} (${list.length})`
       const head = repos.length > 1
         ? box({ gap: 'sm' },
-          Button({ key: 'repo:' + repo, label: (shut ? '▸ ' : '▾ ') + label, onPress: () => { if (!intercomShut.delete(repo)) intercomShut.add(repo); redraw() } }),
+          Button({ key: 'repo:' + repo, label: (shut ? '▸ ' : '▾ ') + label, plain: true, onPress: () => { if (!intercomShut.delete(repo)) intercomShut.add(repo); redraw() } }),
           shut && markFor ? list.map(s => glyph(markFor(s))) : null)
         : bold(label)
       return column({}, head, shut ? null : column({ paddingLeft: 'md' }, list.map(row)))
     }))
   }
 
-  const prompt = (caption, body, windDown) => column({ borderStyle: 'round', borderColor: 'promptBorder', padding: 'xs' },
+  const prompt = (caption, body, windDown) => column({ borderStyle: 'round', borderColor: 'promptBorder', padding: 'md' },
     dim(caption), text(body), windDown ? dim('Then the /safe-stop text, so each session runs a safe stop.') : null)
 
   const draftCard = () => {
@@ -708,21 +710,23 @@ async function intercomPaneTree($, Box, Text, Button) {
     const refused = target.refuse ? target.refuse.slice(1).filter(Boolean) : null // the reply's rows, less Nothing was saved.
     const counts = filtered && !refused ? matchCounts(target.dropped, target.noAct, target.missing) : []
     const typed = (lead, command, o) => column({}, dim(lead), text(command, o))
-    return column({ gap: 'sm' },
-      column({}, bold('Draft'), dim('Nothing goes out until you confirm.')),
+    return column({ gap: 'md' },
+      column({}, views.length > 1 ? null : bold('Draft'), dim('Nothing goes out until you confirm.')), // the picker already says Draft
       prompt(later ? 'Each session gets this prompt at the due time:' : 'Each session gets this prompt:', draft.text, draft.action === 'wind down'),
       column({}, bold(`Due ${intercomDue(draft.due, now, offset)}.`), filtered && !refused ? target.rows.map(r => text(r)) : null),
       refused
         ? column({}, refused.map((r, i) => (i ? dim(r) : text(r, { bold: true, color: 'warning' }))))
-        : column({ gap: 'xs' },
+        : column({ gap: 'md' },
           to.length
             ? bold(filtered ? `${to.length} session${to.length === 1 ? ' matches' : 's match'}:` : `To ${to.length} session${to.length === 1 ? '' : 's'} open now:`)
             : text('No other session is open now.', { bold: true, color: 'warning' }),
           to.length ? groups(to, null) : null,
           counts.length ? column({}, counts.map(dim)) : null,
           later ? text(filtered ? LATER_FILTERED : to.length ? 'Sessions open at the due time will get it too.' : 'Sessions open at the due time will get it.') : null),
-      column({ gap: 'xs', borderStyle: 'round', borderColor: 'suggestion', padding: 'xs' },
-        refused ? null : typed('To send it, type:', '/intercom confirm', { color: 'suggestion' }),
+      column({ gap: 'md', borderStyle: 'round', borderColor: 'suggestion', padding: 'md' },
+        refused
+          ? typed('To write it again, type:', `/intercom to ${clean(draft.filter, 200)} <text>`)
+          : typed('To send it, type:', '/intercom confirm', { color: 'suggestion', bold: true }),
         typed('To drop it, type:', '/intercom cancel')))
   }
 
@@ -735,50 +739,53 @@ async function intercomPaneTree($, Box, Text, Button) {
     const late = intercomLate(msg, acks)
     const f = msg.filter ? parseFilter(msg.filter) : null
     const key = INTERCOM_STATES.map(m => ({ m, n: open.filter(s => stateOf(item, s.id) === m).length })).filter(k => k.n)
-    return column({ gap: 'sm' },
+    return column({ gap: 'md' },
       column({}, bold(`From ${clean(msg.fromName, 40) || 'a session'}`), dim(`Saved ${intercomClock(msg.at, now, offset)}.`)),
       prompt('Says:', msg.text, msg.action === 'wind down'),
       column({},
         box({ gap: 'xs', flexWrap: 'wrap' },
           bold(`Due ${intercomClock(msg.due, now, offset)}${late ? ',' : '.'}`),
           late ? text('late.', { bold: true, color: 'warning' }) : null,
-          late ? dim('One session took it more than one beat after.') : null),
+          late ? dim(`${late === 1 ? 'One session' : `${late} sessions`} took it more than one beat after.`) : null),
         // The stored token reads as the draft's rows do, never raw.
         f ? (f.ok ? filterRows(f, open).map(r => text(r)) : dim('Filter not understood.')) : null),
       msg.recipients.length
-        ? column({ gap: 'xs' },
+        ? column({ gap: 'md' },
           bold(`Sessions (${msg.recipients.length})`),
           box({ gap: 'md', flexWrap: 'wrap' }, key.map(({ m, n }) => box({ gap: 'xs' }, glyph(m), text(`${n} ${m.state}`, m.state === 'not due yet' ? {} : { color: m.color, bold: true })))),
           groups(open, s => stateOf(item, s.id)),
           closed.length ? column({}, text(`Closed (${closed.length})`, { bold: true, dimColor: true }), column({ paddingLeft: 'md' }, closed.map(id => dim(id.slice(0, 4))))) : null)
         : dim('No session was open when you wrote it.'),
-      msg.due > msg.at ? text(msg.filter ? LATER_FILTERED : `Sessions open at ${clockText(msg.due, offset)} get it.`) : null)
+      msg.due > msg.at && (msg.filter || !late) ? text(msg.filter ? LATER_FILTERED : `Sessions open at ${clockText(msg.due, offset)} get it.`) : null)
   }
 
-  // Each message Button leads with the glyph of its worst state, so a refusal shows before its view opens.
-  const label = item => {
+  // Each message Button leads with the glyph of its worst state, so a refusal shows before its view opens. The chosen
+  // Button's glyph takes no colour, so it reads on the primary fill.
+  const label = (item, chosen) => {
     const marks = withInfo(item.msg.recipients).map(s => stateOf(item, s.id))
     const worst = INTERCOM_STATES.find(m => marks.includes(m))
     const words = Array.from(clean(item.msg.text, 200))
-    return `${worst ? worst.glyph + ' ' : ''}${intercomClock(item.msg.due, now, offset)}${intercomLate(item.msg, item.acks) ? ', late' : ''}: ${words.length > 12 ? words.slice(0, 11).join('') + '…' : words.join('')}`
+    const rest = `${intercomClock(item.msg.due, now, offset)}${intercomLate(item.msg, item.acks) ? ', late' : ''}: ${words.length > 12 ? words.slice(0, 11).join('') + '…' : words.join('')}`
+    return worst ? [text(worst.glyph, chosen ? {} : { color: worst.color }), ' ' + rest] : [rest]
   }
 
   const views = [...(draft ? [{ key: 'draft' }] : []), ...items]
   if (!views.length) {
-    return page(column({ gap: 'sm' },
+    const added = (name, ...values) => column({}, dim(name), column({ paddingLeft: 'md' }, values))
+    return page(column({ gap: 'md' },
       bold('No messages yet.'),
-      column({}, dim('To write one, type:'), text('/intercom <text>', { color: 'suggestion' })),
-      column({ gap: 'xs' },
+      column({}, dim('To write one, type:'), text('/intercom <text>', { color: 'suggestion', bold: true })),
+      column({ gap: 'md' },
         dim('Before the text you may add, in this order:'),
-        column({}, dim('When'), text('at 7am, at 19:30 or in 30m')),
-        column({}, dim('Who'), text('to <filter>, words joined by commas:'), dim('working, waiting, repo:<name>, active:<N>m, active:<N>h, skip:<4 hex digits>')),
-        column({}, dim('Then'), text('wind down, to add a safe stop')))))
+        added('When', text('at 7am, at 19:30 or in 30m')),
+        added('Who', text('to <filter>, words joined by commas:'), dim('working, waiting, repo:<name>, active:<N>m, active:<N>h, skip:<4 hex digits>')),
+        added('Then', text('wind down, to add a safe stop')))))
   }
   const shown = views.find(v => v.key === intercomPick) ?? views[0]
   const picker = views.length > 1
     ? box({ gap: 'xs', flexWrap: 'wrap' }, views.map(v => Button({
       key: 'view:' + v.key,
-      label: v.key === 'draft' ? 'Draft' : label(v),
+      ...(v.key === 'draft' ? { label: 'Draft' } : { children: label(v, v === shown) }),
       ...(v === shown ? { variant: 'primary' } : {}),
       onPress: () => { intercomPick = v.key; intercomShut.clear(); redraw() },
     })))
