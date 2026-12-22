@@ -29,6 +29,8 @@ to import from a test. A non-test home is named before a test one that holds mor
 Judged: with --base, a list with a line the range adds (moved lines excepted, lint/diff_moves.py) whose strings the base
 file did not already hold as a list, so a reflow or a move is no new copy. A range that deletes the `# copy-of:` marker above a
 list edits it too (freed_openers), and the list is judged though its strings are the base's. With --all, every list.
+A list the range removes from another scanned file is moved, not copied (moved_credit): each removed list excuses at most one
+added list with exactly the same strings, the one rank_key puts first. A marked list neither gives nor takes that excuse.
 
 Pointing at the home passes: an import, or a read of the home at run time, has no list in it. A copy that must stay says so
 on the line above the list's opener, in a Python comment:
@@ -78,7 +80,8 @@ not UTF-8 text, does not parse, or that git shows only as binary or untracked. A
 SHARE and FLOOR are the two fixed numbers. The comment on each says what the next value up and down does on this tree. No path is
 skipped: docs, mods, fixtures and lock files change no copy of the first sweep (before the `_test_` helper rule).
 
-Cost: no hook, no log, no timer, no process left running. With --base: one `git diff`, one `git diff -G copy-of:` for the deleted markers, one `git merge-base`, one `git ls-files`, one `git grep` for the markers, a
+Cost: no hook, no log, no timer, no process left running. With --base: one `git diff`, one `git diff -G copy-of:` for the deleted markers, one `git merge-base`, one `git ls-files`, one `git grep` for the markers, one
+`git show` of each changed file the check reads, when the range adds a list (moved_credit), a
 read of the text of each tracked .py, .json and workflow file, a parse of the files that spell enough of the judged strings to hold
 a home (may_hold; a file that spells a string another way, such as an escape, counts as spelling it), and one `git log` over the
 files of the lists that hold each other. A file whose text does not hold a key is read once more with each pair of adjacent string literals joined (`joined`), one regex pass over its text. Values add, with --base, a parse of the constants of each changed non-test .py file and of
@@ -101,7 +104,7 @@ import re
 import sys
 import tokenize
 import warnings
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
@@ -471,11 +474,12 @@ def place_rank(path, order, in_range):
     return (is_test(path), -order.get(path, -1), path in in_range, path)
 
 
-def judge(root, lists, candidates, in_range, comments_of, unchanged=(), fresh=None):
+def judge(root, lists, candidates, in_range, comments_of, unchanged=(), fresh=None, added=(), credit=()):
     """The refusal lines for `candidates` (Lst objects). `in_range` is the set of paths the range changes; `comments_of(path)`
     is that file's {line: comment}; `unchanged` holds the id of each candidate whose strings the base file already held, which
     only a marker judges. `fresh` holds the id of each candidate the base file held no list of (see run_range), or is None on the
-    whole tree."""
+    whole tree. `added` holds the unmarked lists the range adds, and `credit` counts the removed lists by their strings
+    (moved_credit)."""
     usable = [l for l in lists if len(l.strings) >= FLOOR]
     where = defaultdict(list)
     for index, lst in enumerate(usable):
@@ -514,6 +518,13 @@ def judge(root, lists, candidates, in_range, comments_of, unchanged=(), fresh=No
             return (id(lst) in fresh and other.path not in in_range) if fresh is not None else not mutual
         return rank_key(other.path) < rank_key(lst.path) if mutual else True
 
+    # The home-most added list takes the excuse, so a second one is still judged against it.
+    left, excused = Counter(credit), set()
+    for lst in sorted(added, key=lambda l: (rank_key(l.path), l.line)):
+        if left[lst.strings]:
+            left[lst.strings] -= 1
+            excused.add(id(lst))
+
     for lst in candidates:
         if len(lst.strings) < FLOOR:
             continue
@@ -523,7 +534,7 @@ def judge(root, lists, candidates, in_range, comments_of, unchanged=(), fresh=No
         if marker:
             out += stated_copy(lst, marker, usable)
             continue
-        if id(lst) in unchanged:
+        if id(lst) in unchanged or id(lst) in excused:
             continue
         homes = [(k, other) for other, k, mutual in pairs[id(lst)]
                  if not states_copy_of(other, lst.path, comments_of) and is_home(lst, other, mutual)]
@@ -808,12 +819,38 @@ def freed_openers(root, fork):
     return out
 
 
-def base_strings(root, fork, path):
-    """The string sets of the lists the file held at `fork`; none when the file did not exist or is unreadable there."""
+def base_lists(root, fork, path):
+    """(lists, comments) of the file at `fork`; both empty when the file did not exist or is unreadable there."""
     try:
-        return {l.strings for l in read_lists(path, narration.git("show", "%s:%s" % (fork, path), cwd=root))}
+        text = narration.git("show", "%s:%s" % (fork, path), cwd=root)
+        return read_lists(path, text), python_comments(text) if kind_of(path) == "python" else {}
     except Unread:
-        return set()
+        return [], {}
+
+
+def moved_credit(root, fork, paths, mine, added):
+    """{strings: n}, the lists with those strings that the range removes and no other new list accounts for. A removed list is
+    one the file held more of at `fork` than it holds now; a marked one gives no credit, so a move cannot drop its marker. A
+    list a file gains that is not in `added` (moved verbatim, or marked) uses up a removal first. A file that cannot be read at
+    the head gives no credit."""
+    gone, taken = Counter(), Counter()
+    for path in sorted(paths):
+        if kind_of(path) is None:
+            continue
+        head = mine.get(path)
+        if head is None:
+            head = []
+            if os.path.exists(os.path.join(root, path)):
+                try:
+                    head = read_lists(path, read_text(root, path))
+                except Unread:
+                    continue
+        before, comments = base_lists(root, fork, path)
+        was, now = Counter(l.strings for l in before), Counter(l.strings for l in head)
+        unmarked = Counter(l.strings for l in before if not MARKER.match(comments.get(l.line - 1, "").strip()))
+        gone += unmarked & (was - now)
+        taken += (now - was) - Counter(l.strings for l in added if l.path == path)
+    return gone - taken
 
 
 def run_range(root, base):
@@ -833,6 +870,7 @@ def run_range(root, base):
     unknown = ["unknown: %s: %s" % row for row in unseen]
     texts, mine, candidates, unchanged, fresh = {}, {}, [], set(), set()
     by_path, value_candidates = {}, []
+    added_lists = []
     comments = {}
 
     def comments_of(path):
@@ -855,11 +893,14 @@ def run_range(root, base):
         except Unread as e:
             unknown.append("unknown: %s" % e)
             continue
-        old = base_strings(root, fork, path)
+        old = {l.strings for l in base_lists(root, fork, path)[0]}
         for lst in touched(mine[path], added):
             candidates.append(lst)
             if lst.strings in old and lst.line not in freed.get(path, ()):
                 unchanged.add(id(lst))
+            if lst.strings not in old and lst.key not in JSON_KEPT and not MARKER.match(
+                    comments_of(path).get(lst.line - 1, "").strip()):
+                added_lists.append(lst)
             need = (SHARE * len(lst.strings) + 99) // 100
             if not any(len(lst.strings & held) >= need for held in old):
                 fresh.add(id(lst))
@@ -895,7 +936,8 @@ def run_range(root, base):
     unknown += value_homes(root, by_path, seen, value_candidates, {m.group(1) for c in value_candidates
                                                                       for m in [MARKER.match(comments_of(c.path).get(c.line - 1, "").strip())] if m})
 
-    failures = judge(root, lists, candidates, set(changed), comments_of, unchanged, fresh)
+    credit = moved_credit(root, fork, moved, mine, added_lists) if added_lists else Counter()
+    failures = judge(root, lists, candidates, set(changed), comments_of, unchanged, fresh, added_lists, credit)
     values = judge_values(root, by_path, value_candidates, set(changed), comments_of)
     kept, bad_rows = kept_rows(root, moved)
     # A marker is read in a file the range touches and where it names a home the range touches: an added gap detaches it too.
