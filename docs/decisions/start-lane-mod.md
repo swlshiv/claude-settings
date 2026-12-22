@@ -26,7 +26,7 @@ Scope: the start-lane mod (`mods/start-lane`, tool `start_lane`) is offered to e
 
 ## Cause
 
-The app refuses a start on a turn the owner's own message did not open (the turn-origin refusal, measured). Remote Control changes its wording: "The user is working over Remote Control, and this turn didn't begin with a message from them". Remote Control also has a second refusal. It stops a session that another session started from starting a session, even on a turn the owner's message opened. The app's own text gives the reason: "this session was started by another session or forked from one" (measured 19:27 CST Dec 21, 2026; controlled test 21:11-21:13 CST Dec 21, 2026). So Remote Control is a cause too.
+The app refuses a start on a turn the owner's own message did not open (the turn-origin refusal, measured). Remote Control changes its wording: "The user is working over Remote Control, and this turn didn't begin with a message from them". Remote Control also has a second refusal. It stops a session that another session started from starting a session, even on a turn the owner's message opened. The app's own text gives the reason: "this session was started by another session or forked from one" (measured 19:27 CST Dec 21, 2026, a `start_lane` call). The controlled test (21:11-21:13 CST Dec 21, 2026) also refused a session another session started; its text is not recorded. So Remote Control is a cause too.
 
 ## Evidence
 
@@ -48,14 +48,14 @@ The 18:09 CST Dec 6 probe's control came from another session at another time. T
 
 ## What this relies on
 
-The route uses a gap in the app: the app lets a start made by installed code past the refusal that stops the model's own start. The gap does not cover Remote Control's refusal of a session another session started (19:27 CST Dec 21, 2026; controlled test 21:11-21:13 CST Dec 21, 2026). A later app version may close it. Then `start_lane` returns the refusal text and the Coordinator starts nothing until the owner types a turn. Nothing in this repo detects that change.
+The route uses a gap in the app: the app lets a start made by installed code past the refusal that stops the model's own start. The gap does not cover Remote Control's refusal of a session another session started (`start_lane` at 19:27 and 19:29 CST Dec 21, 2026). A later app version may close it. Then `start_lane` returns the refusal text and the Coordinator starts nothing until the owner types a turn. Nothing in this repo detects that change.
 
 Covered by name: the post-call start audit (`start-checks-after-call`), the started session's model check (`hooks/start_check.py`), and the session-board usage brake at 90% and started-session count (`session-board-mod-limits`) read a `start_lane` call as they read a `start_session` call. `hooks/start_session_audit.py` and `hooks/start_check.py` import `START_LANE_TOOL` (`hooks/shared_names.py`). Three places copy the name as text: `mods/session-board/hooks/lib.mjs` (`SESSION_START_TOOLS`), the PostToolUse matcher in `settings.json`, and the `tool.run` matcher in `mods/start-lane/hooks/register.mjs`. `START_LANE_TOOL` itself copies the name `mods/start-lane` registers. `agents/general-purpose.md`, `agents/claude.md`, `agents/designer.md` and `agents/design-reviewer.md` withhold `mcp__start-lane__*` as they withhold `mcp__ccd_session__*`.
 
 Not covered:
 
 - The machine load brake (`machine-load-brake`) and the model floor read a start only at PreToolUse. No PreToolUse matcher lists `start_session` (decision `start-session-not-pretooluse`), and none lists `start_lane`: a hook on it may raise a card or prompt, unmeasured. A full machine is flagged in the started session, as for `start_session`.
-- The app's lineage reason (a session started by another session cannot start one) applied to a start made by installed code under Remote Control (19:27 CST Dec 21, 2026) and in the controlled test (21:11-21:13 CST Dec 21, 2026). Outside Remote Control it is unmeasured.
+- The app's lineage reason (a session started by another session cannot start one) applied to a start made by installed code under Remote Control: the refusals of `start_lane` at 19:27 and 19:29 CST Dec 21, 2026. The controlled test (21:11-21:13 CST Dec 21, 2026) refused a session another session started, but its tool is not recorded, so it is not shown to be installed code. Outside Remote Control it is unmeasured.
 - The host's handling of `{ deny }` returned from `tool.run` is unmeasured: the shape the audit (`hooks/start_session_audit.py`) and the session board (`mods/session-board/hooks/lib.mjs`, `answered`) receive for a refused or failed start. Both read a `deny` key, an `isError` or an `is_error` as no start.
 - `permission_mode` passes through unchanged. The harm: a session starts under a looser mode than the caller's. Measured 13:43 CST Dec 20, 2026: a start with no `permission_mode` argument ran in `bypassPermissions`. The caller's own mode is not known, and no app cap is measured when installed code skips the gate, so whether the app caps a start to the caller's mode is unmeasured.
 
