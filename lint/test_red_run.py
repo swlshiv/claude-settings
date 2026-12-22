@@ -40,6 +40,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import proc_fixture  # noqa: E402  the one home of the process waits and kills (testing/proc_fixture.py)
 import tracked_tree  # noqa: E402  copies and removes trees (testing/tracked_tree.py)
+import pin_files  # noqa: E402  the one import walk (hooks/pin_files.py)
 
 MODULE = os.path.abspath(os.environ.get("RED_RUN_UNDER_TEST") or os.path.join(HERE, "..", "bin", "red-run"))
 HANG_CAP = 120  # a hang guard, far above any one case
@@ -602,12 +603,13 @@ class RedRunTrackedCopyCases(RedRunFixture):
     )
 
     def helper_commit(self):
-        """Commit the probe, and the helper and its two imports read from this checkout at run time. A copy is stated here:
+        """Commit the probe, and the helper with each module it imports, read from this checkout at run time. The imports are found by
+        the import walk (pin_files.import_closure), so a module the helper gains is committed with no edit here. A copy is stated here:
         the probe runs the same helper and export name this checkout runs, and no test file is copied."""
+        files = {rel: read_text(os.path.join(HERE, "..", *rel.split("/")))
+                 for rel in pin_files.import_closure(os.path.join(HERE, ".."), ["testing/tracked_tree.py"], ["hooks"])}
         commit(self.repo, self.env, {
-            "testing/tracked_tree.py": read_text(os.path.join(HERE, "..", "testing", "tracked_tree.py")),
-            "hooks/_nowindow.py": read_text(os.path.join(HERE, "..", "hooks", "_nowindow.py")),
-            "hooks/tree_export.py": read_text(os.path.join(HERE, "..", "hooks", "tree_export.py")),
+            **files,
             "run_probe.py": self.PROBE,
             "probe/data.txt": "data\n",
             "probe/mod.py": "x = 1\n",
