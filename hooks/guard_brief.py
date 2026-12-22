@@ -439,11 +439,13 @@ def brief_claim_check(tool: str, tool_input):
 
 
 def spawn_search_check(tool: str, tool_input, transcript, session=""):
-    """(reason, matched) when a spawn not on PRIOR_WORK_EXEMPT_ROLES names no prior work it searched (rule
-    spawn-searches-existing-builds; the lane-brief check is the fallback), else None."""
+    """(reason, matched) when a Workflow agent() call not on PRIOR_WORK_EXEMPT_ROLES, a lane start or a lane brief names no
+    prior work it searched (rule spawn-searches-existing-builds), else None. An Agent or Task call needs no line: the guard
+    adds the hits block to it (hooks/guard_inject.py)."""
     unsearched = None
     for spawn in _brief_spawns(tool, tool_input):  # an Agent or Task call is one spawn; a Workflow agent() call is read as one
-        unsearched = prior_work_agent_hit(SPAWN_TOOLS[0], spawn, PRIOR_WORK_EXEMPT_ROLES, transcript, session)
+        unsearched = prior_work_agent_hit(SPAWN_TOOLS[0], spawn, PRIOR_WORK_EXEMPT_ROLES, transcript, session,
+                                          line_checked=tool not in SPAWN_TOOLS)
         if unsearched:
             break
     if not unsearched:  # two plain bindings, so the refusal audit reads both reasons (an `or` it cannot read)

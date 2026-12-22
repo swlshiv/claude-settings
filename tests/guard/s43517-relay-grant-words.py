@@ -148,6 +148,24 @@ relay_refuse("a quote lead before Grant: is judged: unlogged words are refused",
 for _label, _lead in (("dash", "- "), ("star", "* "), ("numbered", "1. "), ("quote", "> "), ("bold", "**")):
     relay_refuse("a %s lead before a grant with logged words is refused: the receiver reads no lead" % _label,
                  _lead + 'Grant: "go ahead and merge PR 12" (owner, 13:19 CST Nov 10) covers merging PR 12.')
+# The sender reads the receiver's own line form (shared_names.relay_line_re), so it refuses each line the receiver does not
+# read as a relay. The receiver full-matches a stripped line, case-sensitive, with a time that holds no `)`
+# (hooks/override.py grant_relayed). A relay-shaped line it does not read is RELAY_MISPLACED there: refused. Each line below
+# quotes logged words, so only its form is the cause.
+_LOGGED = '"go ahead and merge PR 12" (owner, 13:19 CST Nov 10) covers merging PR 12.'
+relay_refuse("an upper-case GRANT: marker is refused even with logged words: the receiver reads only Grant:",
+             'GRANT: ' + _LOGGED)
+relay_refuse("a time with a parenthesised zone, 12:19 (CST), is refused even with logged words: the receiver reads no `)` in it",
+             'Grant: "go ahead and merge PR 12" (owner, 12:19 (CST)) covers merging PR 12.')
+for _label, _lead in (("plus", "+ "), ("numbered-paren", "1) "), ("pipe", "| ")):
+    relay_refuse("a %s lead before a grant with logged words is refused: the receiver reads no lead" % _label,
+                 _lead + 'Grant: ' + _LOGGED)
+# Main judged a `_`, `__` or `*_` lead (the old lead class held `_`), and the receiver refuses each as RELAY_MISPLACED.
+for _label, _lead in (("underscore", "_"), ("double-underscore", "__"), ("star-underscore", "*_")):
+    relay_refuse("a %s lead before a grant with logged words is refused: the receiver reads no lead" % _label,
+                 _lead + 'Grant: ' + _LOGGED)
+# Control beside the refusals above: the receiver's own form, with logged words, is allowed.
+relay_allow("the receiver's own form with logged words is allowed", 'Grant: ' + _LOGGED)
 # Passes, unread: a Grant: mid-line is no relay, so no log is read. The sender's log here cannot be read.
 relay_allow("a Grant: mid-line is no relay: it passes with an unreadable log",
             'Status: the owner wrote Grant: "merge everything on main" (owner, 13:19 CST Nov 10) covers merging PR 12.',

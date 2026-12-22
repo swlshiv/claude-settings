@@ -13,12 +13,21 @@
 
 So the lines that name `set_session_tags`, a `tags` filter or `tags` rows describe a tool that session does not have. They are decision `session-tiers` (lines 56, 66, 104, 106, 216, 280-281), decision `brief-ids-in-roster` (line 26), `hooks/own_session.py` (line 176, the `set_session_tags` check, and line 376, `sessions_seen`) and `hooks/guard_merge.py` (line 3166, `_own_proved_tags`). Line 106 says the `tags` filter errored when tested 2026-11-12. The measured schema has no tags parameter at all.
 
+**Transcripts, 2026-11-01 to 12-11 (measured 2026-12-11).** No tag tool call and no `tags` key in any `list_sessions` or `get_session` result scanned. The tag tools appear in the tool list of three sessions only (2026-11-10 twice, 2026-12-10 once), all from the cloud remote server. A Desktop `list_sessions` row carries `cwd`, `branch`, `prNumber`, `prState` and `title`. `name` and `startedBy` appear only on a session another session started. `get_session` adds `originCwd`, `worktreePath` and `parentSessionId`.
+
+**Direction.** A tag read cannot be restored here. Desktop has no tag field or filter in any version seen (CLI 2.1.308 to 2.1.341, app 18.x to 19.9903.0). A store keyed by session id is a lease or the roster. The direction is: roles by lease; peers and lanes by the roster and the row fields. Session tags are removed everywhere (ruling `own-1163-tags-removed-everywhere`, owner, 16:04 CST Dec 12: "I said everywhere"). Plan `docs/plans/step-lease-readers.md` removes the readers.
+
+**Ruling.** Owner, 2026-12-07 14:39 CST, relayed as a paraphrase (ruling `own-tags-retired-leases-only`): session tags are retired, a cloud concept; only leases remain. Owner, 2026-12-11 17:52 CST: approved that the ruling covers every session tag, not only the consultant's.
+
 **Owner's hypothesis, unproven.** Owner, 16:07 CST Dec 11, typed in the waiting-page lane's chat: the tags may be only a relabeling of session names that never happened. The owner looked at the session list. The sessions are not in the tag label format. The roster shows titles such as "claude-settings Triage - C1". Those are session titles, not `cs-repo:` or `cs-build:` strings. This record does not prove or refute the hypothesis. It cannot say whether tags ever existed here.
 
 **Unknown.** Stated as unknown, not as false:
 - Whether the measurements in `brief-ids-in-roster` (line 26, 2026-11-15) and `session-tiers` (line 104, a lane's add and remove of tags, tested 2026-11-12) describe another app version or a tool set a lane had. The cause may be the tool version or the kind of session.
 - Whether a session transcript shows tags.
 - Which guards that read tags from `get_session` results ever see one.
+- Whether cloud tags work now. The two cloud sessions that claimed it are unreadable (`read_cloud_session`: "Session not found").
+- Desktop's result for a missing `tags` key (absent or `[]`).
+- Desktop tool names for archive, trust and send, beyond `send_message`.
 
 **Retire.** Done when either holds:
 - A session reads a peer's tags with one call, and a test proves it.

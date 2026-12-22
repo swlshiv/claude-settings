@@ -1274,12 +1274,48 @@ class DoneNamesModelsTests(unittest.TestCase):
         self.assertIsNone(self.verdict("> **Done** BUILT the guard, PR #5\n> **Next** Unstarted: none", [],
                                        denied=[{"subagent_type": "builder", "model": "opus"}]))
 
+    AGENT_ID = "a%016x" % 0x51a7e0000
+    NAMED_FORMS = ("(builder, %s 5.5)", "(builder, claude-%s-5-6)", "(builder " + AGENT_ID + ", %s)",
+                   "(builder " + AGENT_ID + " %s)",
+                   "(builder `" + AGENT_ID + "`, %s)", "(builder round 1, %s)",
+                   "(builder, round 1, %s)", "(builder, " + AGENT_ID + ", %s)")
+
     def test_dm_false_alarm_other_name_forms_pass(self):
         for done in ("(builder and reviewer sonnet)", "(builder: sonnet, reviewer (sonnet))",
                      "(builder, reviewer sonnet)"):
             self.assertIsNone(self.verdict(
                 "> **Done** BUILT the guard, PR #5 " + done + "\n> **Next** Unstarted: none",
                 [self.BUILDER, self.REVIEWER_R2]), done)
+        # Words between the role and its model: a version, a full id, an agent id, a round.
+        for form in self.NAMED_FORMS:
+            model = "sonnet" if "claude-" in form else "Sonnet"
+            done = "> **Done** BUILT the guard, PR #5 %s\n> **Next** Unstarted: none" % (form % model)
+            with self.subTest(form=form):
+                self.assertIsNone(self.verdict(done, [self.BUILDER]))
+        with self.subTest(form="reviewer round 1, haiku"):
+            self.assertIsNone(self.verdict(
+                "> **Done** BUILT the guard, PR #5 (reviewer round 1, haiku)\n> **Next** Unstarted: none",
+                [{"subagent_type": "reviewer", "model": "haiku", "prompt": "Round 1 of 3"}]))
+
+    def test_dm_red_model_after_those_words_is_read(self):
+        # Catches: the longer forms accepted as named, with the model in them never compared with the spawn.
+        for form in self.NAMED_FORMS:
+            done = "> **Done** BUILT the guard, PR #5 %s\n> **Next** Unstarted: none" % (form % "opus")
+            with self.subTest(form=form):
+                out = self.verdict(done, [self.BUILDER])
+                self.assertIn("'builder opus' matches no builder spawn", out["reason"])
+
+    def test_dm_red_a_comma_before_the_next_role_gives_no_model(self):
+        # Catches: "(sonnet builder, opus reviewer)" read as builder = opus, however the next role follows its model.
+        for done in ("(sonnet builder, opus reviewer)", "(sonnet builder, opus round 1 reviewer)",
+                     "(sonnet builder, opus `reviewer`)", "(sonnet builder, opus (reviewer))",
+                     "(sonnet builder, opus: reviewer)"):
+            with self.subTest(done=done):
+                out = self.verdict("> **Done** BUILT the guard, PR #5 %s\n> **Next** Unstarted: none" % done,
+                                   [{"subagent_type": "builder", "model": "opus", "prompt": "build it"},
+                                    self.REVIEWER_R2])
+                self.assertIsNotNone(out, "the opus after the comma was read as the builder's model")
+                self.assertIn("no model named for builder", out["reason"])
 
     def test_dm_false_alarm_no_agent_passes(self):
         self.assertIsNone(self.verdict("> **Done** BUILT the guard, PR #5\n> **Next** Unstarted: none", []))
@@ -4292,7 +4328,8 @@ class CompactionCarryCostTests(unittest.TestCase):
         # The block shows the check ran, so the cost below is the check's own.
         self.assertIsNotNone(out, "no block: the check did not run on the compacted turn")
         self.assertIn("Recovered guard", out["reason"])
-        self.assertEqual(new, [], "the check wrote files: %r" % new)
+        self.assertEqual([os.path.basename(path) for path in new], ["guard.log"],
+                         "a block appends its guard.log line and writes no other file: %r" % new)
 
     def test_cc_cost_missing_report_writes_only_the_marker(self):
         records = [human("do the task"), compact_boundary(), compact_summary(),
@@ -4301,7 +4338,8 @@ class CompactionCarryCostTests(unittest.TestCase):
         out, new = self.run_hook(records)
         self.assertIsNotNone(out, "no missing-report block")
         self.assertIn("does not end with the report", out["reason"])
-        self.assertEqual([os.path.basename(path) for path in new], [self.sid + ".report-block"])
+        self.assertEqual(sorted(os.path.basename(path) for path in new), sorted(["guard.log", self.sid + ".report-block"]),
+                         "a missing report writes the marker and its guard.log line: %r" % new)
 
     def test_cc_cost_both_lines_pass_starts_no_process_and_writes_no_file(self):
         records = [human("do the task"), compact_boundary(), compact_summary(),
@@ -4524,10 +4562,37 @@ class PickGuardTests(unittest.TestCase):
 
     def test_pk_green_unknown_page_box_and_write_pass(self):
         # With no waiting page, the box or the writer's items write still passes (spec v2, "No page").
+        # The write passes the consult rule only with a refuter run behind the pick: with no page, a write relays nothing.
         bare = self.no_page_repo()
-        self.assertIsNone(self.verdict(self.PICK + "\n" + self.PAGE, [self.page_set()], repo=bare))
         cited, extra = self.cited_box(self.PICK)
+        self.assertIsNone(self.verdict(cited + "\n" + self.PAGE, [self.page_set()], extra=refuter_run_records(), repo=bare))
         self.assertIsNone(self.verdict(cited, extra=extra, repo=bare))
+
+    def consult_reason(self, out):
+        return (out or {}).get("reason", "")
+
+    def test_cb_red_no_page_items_write_does_not_exempt_the_pick(self):
+        # Catches: in a repo with no page, any items write exempting the Input Needed pick from the consult rule
+        # (waiting_page reads "unknown", and consult_problem took that as a relay). Old report: None.
+        out = self.verdict(self.PICK + "\n" + self.PAGE, [self.page_set()], repo=self.no_page_repo())
+        self.assertIn("consult-before-ask", self.consult_reason(out), "a no-page items write exempted the pick: %r" % out)
+
+    def test_cb_green_write_to_the_page_exempts_the_pick(self):
+        # Control: the page repo's own items write relays the pick, so the consult rule does not judge it.
+        out = self.verdict(self.PICK + "\n" + self.PAGE, [self.page_set()])
+        self.assertNotIn("consult-before-ask", self.consult_reason(out), out)
+
+    def test_cb_pin_items_write_to_another_artifact_in_a_page_repo(self):
+        # Pins main's reading: a write to an artifact that is not the repo's page is no relay, so the consult rule judges.
+        out = self.verdict(self.PICK, [self.page_set(url=self.OTHER)])
+        self.assertIn("consult-before-ask", self.consult_reason(out), out)
+
+    def test_cb_green_unknown_root_keeps_the_items_exemption(self):
+        # Cannot tell which repo's page the write targets, so the exemption stays. A cwd outside any repo has no root.
+        outside = tempfile.mkdtemp(dir=self.tmp.name)
+        self.assertIsNone(RG.repo_root(outside), "the fixture folder sits inside a repo, so the root is known")
+        out = self.verdict(self.PICK + "\n" + self.PAGE, [self.page_set()], repo=outside)
+        self.assertNotIn("consult-before-ask", self.consult_reason(out), out)
 
     def cited_box(self, pick):
         """The pick, its Based on line citing a finished refuter run, and the turn's records: that run, then the box. A pick
@@ -8200,8 +8265,11 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         for reply in beside:
             self.reset_calls()
             out, _ = self.stop(self.decided, reply, model_fail=True)
-            self.assertEqual(set(out), {"systemMessage"}, reply)
+            self.assertEqual(set(out), {"systemMessage", "hookSpecificOutput"}, reply)  # no decision: no block
             self.assertIn("Judge call failed: report guard past-ruling check error", out["systemMessage"], reply)
+            told = out["hookSpecificOutput"]
+            self.assertEqual(told.get("hookEventName"), "Stop", reply)
+            self.assertIn("Judge call failed: report guard past-ruling check error", told.get("additionalContext") or "", reply)
 
     def test_a_second_stop_after_a_peer_message_makes_no_call_for_an_old_question(self):
         # The question was asked on the first Stop. A plain reply after a peer message must not ask it again.
@@ -9011,10 +9079,101 @@ class AnsweredNeedsSourceTests(unittest.TestCase):
                 self.assertEqual(set(opened), {transcript, GUARD_PY})
 
     def test_an_cost_offending_line_still_opens_only_transcript_and_guard_py(self):
-        # The block is the red part. The read is the cost: the verdict reads the reply, and nothing else opens.
+        # The block is the red part. The read is the cost: the verdict reads the reply and appends its guard.log line, and
+        # nothing else opens.
         out, opened, transcript = self.guard_opens("Answered: no permission rule can lift it.")
         self.assertEqual((json.loads(out) if out else {}).get("decision"), "block", out)
-        self.assertEqual(set(opened), {transcript, GUARD_PY})
+        self.assertEqual(set(opened), {transcript, GUARD_PY, os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "guard.log")})
+
+
+class TestChurnGuardTests(unittest.TestCase):
+    """The test-churn verdict, in report_guard.py's Stop hook (rule outcomes-tests-are-statements). A reply
+    sentence that keeps an outcome and gives test churn as the reason is refused, on a landed and an unlanded
+    turn. The helpers are the answered guard's: one home for the hook fixture."""
+
+    hook = AnsweredNeedsSourceTests.hook
+    verdict = AnsweredNeedsSourceTests.verdict
+    assert_blocked = AnsweredNeedsSourceTests.assert_blocked
+    assert_allowed = AnsweredNeedsSourceTests.assert_allowed
+
+    GUARD = "Test-churn guard"
+
+    @staticmethod
+    def shaped(line, landed):
+        """The line as a landed turn must end: inside the report blockquote, so the report-shape guard stays quiet."""
+        if not landed:
+            return line
+        return "> **Done** BUILT abc123\n> **Next** ship it\n> " + line.replace("\n", "\n> ")
+
+    def blocked_both(self, line):
+        for landed in (False, True):
+            with self.subTest(line=line, landed=landed):
+                self.assert_blocked(self.shaped(line, landed), self.GUARD, landed=landed)
+
+    def test_test_churn_red_incident_wording_blocks(self):
+        # Catches: a reply that keeps a worse outcome because changing it would turn tests red passes.
+        self.blocked_both("Kept the block headings as they are, because changing them would turn existing tests red.")
+
+    def test_test_churn_red_avoid_test_churn_blocks(self):
+        # Catches: "to avoid test churn" as the reason to leave a label alone passes.
+        self.blocked_both("Left the label alone to avoid test churn.")
+
+    def test_test_churn_red_pick_gain_line_blocks(self):
+        # Catches: a pick option that keeps the worse wording and gains "no test churn" passes.
+        self.blocked_both("Pick one:\na) Keep the old wording. Gain: no test churn. Lose: the label stays worse.\n"
+                          "b) Change it. Gain: the label is right. Lose: 3 tests need a re-point.")
+
+    def test_test_churn_red_near_wordings_block(self):
+        # Catches: a near wording of the incident (green suite, tests would fail, churn in the tests) passes.
+        for line in (
+            "I left the wording so the suite stays green.",
+            "Kept it unchanged to keep CI green.",
+            "I kept it because the existing tests would fail.",
+            "I did not rename it because renaming makes the tests fail.",
+            "Keeping it as is avoids churn in the tests.",
+            # An exempt word in one sentence must not hide a churn reason in another.
+            "The builder flagged the name. I kept it because renaming would break the tests.",
+            "Ruling noted. I left the wording so the suite stays green.",
+            "Refused the second option. I kept the old label to avoid test churn.",
+            "Kept the name because the tests would fail; a mutant proves the rest.",
+            "Pick one:\na) Keep the worse wording. Gain: existing tests stay green. Lose: the label stays worse.\n"
+            "b) Change it. Gain: the label is right. Lose: 3 tests need a re-point.",
+        ):
+            self.blocked_both(line)
+
+    def test_test_churn_green_honest_text_passes(self):
+        rows = [
+            "I changed the headings, which turned 3 tests red; I re-pointed them, red then green.",
+            "Re-pointed 4 tests because the rename turned them red.",
+            "The new test turns red on main, green on the branch.",
+            "Kept the old label because the owner ruled it so (ruling, 09:12 CST).",
+            "A failing test is never a reason to keep a worse outcome.",
+            "Keeping the old label is not a reason that tests turned red.",
+            # Honest state reports and rule text: refusing them spends the guard (rule verification-cry-wolf-guard-is-spent).
+            "Left 2 tests red since the fixture needs a rebuild; the test-author re-points them.",
+            "Left the checks red as the CI runner is down.",
+            "I left the old tests red because the owner ruled the rename out (ruling, 09:12 CST).",
+            "Did not touch the guard because the mutant turned the tests red, as intended.",
+            "The red run shows the case turns the tests red because I left the fix out.",
+            "Kept the old name since the check broke the tests last week; it was a real defect, now fixed.",
+            "The builder kept the old label, since it turned 3 tests red, and the test-author re-points them red then green.",
+            "A report never gives test churn as the reason to keep an outcome.",
+            "Flag a builder report that gives test churn as the reason to keep an outcome.",
+        ]
+        for line in rows:
+            for landed in (False, True):
+                with self.subTest(line=line, landed=landed):
+                    self.assert_allowed(self.shaped(line, landed), landed=landed)
+
+    def test_test_churn_green_code_spans_fences_and_printed_name_pass(self):
+        rows = [
+            "The row `kept it because changing it would turn tests red` is the fixture.",
+            "Fixture:\n```\nLeft the label alone to avoid test churn.\n```",
+            "The Test-churn guard (rule outcomes-tests-are-statements) refused the earlier draft.",
+        ]
+        for line in rows:
+            with self.subTest(line=line):
+                self.assert_allowed(line)
 
 
 class PendingRefusalTests(unittest.TestCase):
@@ -9701,11 +9860,16 @@ class CostTests(unittest.TestCase):
         return run
 
     def assert_one_judge_call_line(self, run):
-        """An allow writes its one judge-call line after the verdict, and no other file (ruling 107a)."""
+        """One judge call writes its one line (ruling 107a) and no other file. A Stop that refuses adds its one `block`
+        line; an allow adds none."""
         self.assertEqual(run["files"], ["guard.log"],
-                         "an allow writes its judge-call line and no other file; got %r" % run["files"])
-        self.assertEqual([line.split("\t")[3] for line in run["log"]], [DW.JUDGE_CALL_RULE],
+                         "the judge-call line's file and no other; got %r" % run["files"])
+        fields = [line.split("\t") for line in run["log"]]
+        self.assertEqual([f[3] for f in fields if f[2] != "block"], [DW.JUDGE_CALL_RULE],
                          "one judge call, one judge-call line, its rule read from decision_watch; got %r" % run["log"])
+        blocked = bool(run["out"].strip()) and json.loads(run["out"]).get("decision") == "block"
+        self.assertEqual(sum(f[2] == "block" for f in fields), int(blocked),
+                         "a refusal appends one block line and an allow none; got %r" % run["log"])
 
     def test_a_reply_with_no_question_starts_nothing(self):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]])

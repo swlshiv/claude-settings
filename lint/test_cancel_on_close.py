@@ -1136,6 +1136,13 @@ class ScriptMain(ScriptCase):
         self.assertEqual(cancelled_ids(fake.calls), [101],
                          "main did not cut off at the newest converted_to_draft time")
 
+    def test_the_events_api_name_convert_to_draft_is_the_cut_off(self):
+        err, fake, _ = self.run_main([run_of(id=101, created_at=BEFORE_DRAFT, pull_requests=[{"number": PR}])],
+                                     states=("open",), pr=pr_with_draft(True),
+                                     events=[event_of("convert_to_draft", DRAFT_AT)])
+        self.assertEqual(cancelled_ids(fake.calls), [101],
+                         "main did not read the issue events API's name for a return to draft")
+
     def test_a_checks_run_created_at_or_after_the_draft_time_is_kept(self):
         runs = [run_of(id=102, created_at=DRAFT_AT, pull_requests=[{"number": PR}]),
                 run_of(id=103, created_at=AFTER_DRAFT, pull_requests=[{"number": PR}])]

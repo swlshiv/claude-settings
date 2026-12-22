@@ -1,8 +1,8 @@
 # A fix verifier may name only some open Important findings
 
-**What.** `review_state` in `merge/merge.py` reads each record's rounds, Fix verifier verdict and Fix verifier model. It reads no finding ids. So a PASS fix verifier that names only some open Important findings reads done, and the review ends with an Important finding still open.
+**What.** `review_state` in `merge/merge_review_read.py` reads each record's rounds, Fix verifier verdict and Fix verifier model. It reads no finding ids. So a PASS fix verifier that names only some open Important findings reads done, and the review ends with an Important finding still open.
 
-**Where.** `merge/merge.py`, `review_state`. `agents/reviewer.md`, the Fix verifier paragraph, which states the rule that no code enforces.
+**Where.** `merge/merge_review_read.py`, `review_state`. `agents/reviewer.md`, the Fix verifier paragraph, which states the rule that no code enforces.
 
 **Decision.** `hold-unsafe-after-round-3` (the round rules and the fix verifier definition).
 

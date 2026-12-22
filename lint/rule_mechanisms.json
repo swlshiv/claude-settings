@@ -21,8 +21,10 @@
     },
     "outcomes-tests-are-statements": {
       "mechanism": {
-        "kind": "unmechanized",
-        "reason": "Sorting a failing test into re-point-and-show-red-then-green, real defect, possibly-stale, or already-ruled-out is a judgment call on the failure's cause. Whether a builder or reviewer actually applied that reasoning is not something a hook can read from a diff. agents/builder.md and agents/reviewer.md carrying the 4-class list is checkable, but proving the check works needs a test fixture, and builders do not write tests; left to a test-author to mechanize that slice."
+        "kind": "check",
+        "ref": "lint/report_guard.py",
+        "test": "lint/test_report_guard.py::TestChurnGuardTests.test_test_churn_red_incident_wording_blocks",
+        "reason": "The Test-churn guard reads only the session's reply and pick: a sentence that keeps an outcome and gives test churn as the reason is refused. Spawn briefs and a builder's own report are not read; the reviewer line in agents/reviewer.md covers the builder report. Left to judgment: sorting a failing test into re-point-and-show-red-then-green, real defect, possibly-stale, or already-ruled-out (classes a to d) is a call on the failure's cause. Whether a builder or reviewer applied that reasoning is not something a hook can read from a diff."
       }
     },
     "outcomes-grant-covers-named-act": {
@@ -71,7 +73,7 @@
     "roles-model-per-role-table": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "No check reads whether a workflow agent takes its role through agentType or runs its model from the model-per-role table."
+        "reason": "No check reads whether a workflow agent takes its role through agentType or runs its model from the model-per-role table. The restated-row check (lint/check_agent_models.py --base) reads only a line a pull request adds that restates a model beside a role or round word; it cannot see an agentType."
       }
     },
     "roles-sonnet-is-the-ceiling": {
@@ -135,7 +137,7 @@
     "parallelism-no-mid-task-talk": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Noted by the SendMessage wording judge (model claude-sonnet-5-5, in hooks/sendmessage_state.py) for every send except a reply to a peer, a send to a standing session, a send to an agent's id and a message that starts `Act:`, which pass with no judge call; no board state is read. A finding is a note and a guard.log line, never a refusal (owner, 23:58 CST Dec 12, 2026)."
+        "reason": "Noted by the SendMessage wording judge (model sonnet, in hooks/sendmessage_state.py) for every send except a reply to a peer, a send to a standing session, a send to an agent's id and a message that starts `Act:`, which pass with no judge call; no board state is read. A finding is a note and a guard.log line, never a refusal (owner, 23:58 CST Dec 12, 2026)."
       }
     },
     "parallelism-no-guessed-lane-cap": {
@@ -529,7 +531,7 @@
     "output-bring-decisions-as-question": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Judged by the AskUserQuestion agent hook (model claude-opus-5-5, in settings.json); it moves to a mechanism after the hook makes a real catch."
+        "reason": "Judged by the AskUserQuestion agent hook (model opus, in settings.json); it moves to a mechanism after the hook makes a real catch."
       }
     },
     "reports-order-of-labels": {
@@ -688,7 +690,7 @@
     "output-never-hand-off-doable-step": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Whether a step handed to the user was doable is a judgment on the reply and the tools available. The Stop reply judge (hooks/reply_judge.py, a model, never blocks) reads every Stop that has a reply, and judges this rule on 1 Stop in 5 and on every report that carries Input Needed, for the reason and the check on each item. A finding writes one guard.log line. Guard rule task-names-check refuses a waiting-page task with no Why yours line (decision task-names-its-check). Guard rule task-why-cited refuses a waiting-page task whose Why yours line gives a capability reason with no cite that holds: a route row that says refused or asks, or a dated measured cite (decision claims-carry-backing, part (v)). The page reads no refusals file. The Stop guard (lint/report_guard.py cannot_problem) refuses a reply line that says an act cannot be done when the turn holds no failed try of that act, or the line names no check (decision claims-carry-backing). Its probe form (the same function, decision cant-claim-needs-probe) refuses a reply line that says an act outside that table cannot be done when the turn holds no tool call, unless the line is in the past tense, names its check, says `unchecked` as a whole word or carries a route or measured cite."
+        "reason": "Whether a step handed to the user was doable is a judgment on the reply and the tools available. The Stop reply judge (hooks/reply_judge.py, a model, never blocks) reads every Stop that has a reply, and judges this rule on 1 Stop in 5 and on every report that carries Input Needed, for the reason and the check on each item. A finding writes one guard.log line. Guard rule task-names-check refuses a waiting-page task with no Why yours line (decision task-names-its-check). Guard rule task-why-cited refuses a waiting-page task whose Why yours line gives a capability reason with no cite that holds: a route row that says refused or asks, or a dated measured cite (decision claims-carry-backing, part (v)). The page reads no refusals file. The Stop guard (lint/report_guard.py cannot_problem) refuses a reply line that says an act cannot be done when the turn holds no failed try of that act, or the line names no check (decision claims-carry-backing). Its probe form (the same function, decision cant-claim-needs-probe) refuses a reply line that says an act outside that table cannot be done when the turn holds no tool call, unless the line is in the past tense, names its check, says `unchecked` as a whole word or carries a route or measured cite. The same function refuses a reply line that leaves an act undone because it needs the owner's grant, with no rule named and no try or check (the owner-wait claim of that decision)."
       }
     },
     "style-hand-off-cleanup": {
@@ -814,7 +816,7 @@
     "roles-review-cap-three": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Round counts live in briefs and reviewer reports. No check reads how many rounds a PR had. Which part may land rests on the round-3 reviewer's 'Net value:' line in agents/reviewer.md, which the orchestrator reads. The merge tool reads a record whose Net value is negative as open, never done (review_state in merge/merge.py)."
+        "reason": "Round counts live in briefs and reviewer reports. No check reads how many rounds a PR had. Which part may land rests on the round-3 reviewer's 'Net value:' line in agents/reviewer.md, which the orchestrator reads. The merge tool reads a record whose Net value is negative as open, never done (review_state in merge/merge_review_read.py)."
       }
     },
     "roles-findings-are-debts-or-notes": {

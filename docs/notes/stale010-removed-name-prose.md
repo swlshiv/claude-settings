@@ -1,0 +1,1 @@
+- stale010-removed-name-prose: STALE010 fails true prose about removed or planned names, such as "There is no `OLD_CASES` in `P`", where P is skills/waiting-page/tests/page.test.mjs. Found in the round 3 review of the design-notes cite check (pull request 5272). Seen: 2026-12-21 x1

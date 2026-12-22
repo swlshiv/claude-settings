@@ -42,7 +42,7 @@ The URL is the link of the `waiting-page` role entry in the `artifacts` key of t
 - `unknown` is not an error. Ask in the reply while anything runs, else in the terminal question
   box, and say in one line that the repo has no waiting page.
 - Never guess a URL, and never use the page of another repo.
-- A session-start line `waiting page <url> is behind main's page.html` or `waiting page <url>: freshness unknown, no page-built stamp` means the page is not proven current. The line names the link that `layout.waiting_page` returns for this session, and the stamp it reads is one per repo, so the line says nothing of another account's page. The writer republishes the page first, as its first act (see "Keep the page on main's code" in `reference/republish.md`). A lane that reads the line tells the writer and republishes nothing.
+- A session line at turn start, `waiting page <url> is behind main's page.html` or `waiting page <url>: freshness unknown, no page-built stamp`, means the page is not proven current. `session_line` in `stale_pages.py` writes it, and `hooks/local_time.py` prints it through `turn_line`. The line names the link that `layout.waiting_page` returns for this session. The stamps are per repo, not per account (`read_stamp`, `read_record_stamp`), so the line compares main with the repo's stamps whichever account's link it names. The page writer republishes the page first, before other work (`TURN_ORDER`; see "Keep the page on main's code" in `reference/republish.md`). Any other session, a lane included, tells the page writer and does not republish (`TURN_ORDER`).
 
 ## Print the page link
 
@@ -154,7 +154,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     When the line says a session cannot do the act (refused, denied, cannot, unavailable, 403), it ends with a cite: `(route <id>)`, an id from the route rows file whose row says refused or asks, or `(measured <YYYY-MM-DD>, <check and result>)`. A row that says the act works, an id no row holds, a measurement with no date, and a tool name in backticks are refused (guard rule `task-why-cited`).
   - `reply` (a string) is what the session says back to a comment or a note. The card shows it as a "Triage" row of its reply thread.
     The thread runs newest first, and the newest reply shows in full, however long (owner, 14:40 CST Dec 11, 2026). An earlier reply shows its first three lines, with a "Show more" button when it has more. Messages at or before the earlier of his last look and his last Send fold behind one control.
-  - The page lists each unread `reply`, an item's or an ask's, in the strip "New replies" above the tiers, one row each. A long strip shows the rows that fit about 60% of the screen height, then "Show all N replies". A closed item's reply has no row. A row opens to what he picked or asked, then the reply, with Mark unread and Close. A reply is unread while no `dismissed` is at or after it (`replied` on an item, `answered` on an ask). One that lands while the strip is out of view draws "A reply came from <owner>" with "Read it" in the Send bar.
+  - The page lists each unread `reply`, an item's or an ask's, in the strip "New replies" above the tiers, one row each. A long strip shows the rows that fit about 60% of the screen height, then "Show all N replies". A closed item's reply has no row. A row opens to what he picked or asked, the last thing he wrote, then the reply, with Reply, Mark unread and Close. Reply opens a box in the row. A reply sends his words alone, and a press staged on the card stays there, unsent. On a question still his to answer it goes as the card's comment. On a waiting question or an answer in Sent it is added to `answers/<id>`. On an item with `waits` or a parked item it is an ask with `about`. On an ask it is the Ask area's reply. A blocked item's Reply is off. A reply is unread while no `dismissed` is at or after it (`replied` on an item, `answered` on an ask). One that lands while the strip is out of view draws "A reply came from <owner>" with "Read it" in the Send bar.
   - `replied` (an ISO time) is when the writer last wrote `reply` or changed `waits`. The writer sets it to now in the same update. A write of `lastAnswer` alone never sets it, because it copies the owner's own answer. Dropping `lane` sets none. The page
     marks an item "New reply" when `replied` is later than both the owner's last Send (the same time that decides seen) and the owner's last visit
     (`waiting.visit` in the browser, which the page writes on each load; with none, the last Send alone decides). The page reads both once at load, so a Send or a
@@ -207,7 +207,8 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   Act on it as "Route and close" says for a kept pick.
   That answers it writes `act: "close"` with a new `at` on that record: the owner closes the item. Its pick stands.
   The owner may add to a question that waits on triage: the record then holds `messages`, a list of `{text, at}` whose first
-  entry is `note` and `at`, and `at` does not change. Reply to every message, not to `note` alone. The wake for an add carries
+  entry is `note` and `at`, and `at` does not change. With no note, the first entry is the first reply he added. A reply to an answer in
+  Sent adds `followup: true` and his words to the record, and keeps its pick and `at`. Reply to every message, not to `note` alone. The wake for an add carries
   the added text only.
   A decision answer also carries `label`, the words of the choice as the page showed them, so a reader sees what the letter meant: "A: Red" for a pick (the letter by position, then the option's `label`), a list of those for a `multi` item, "none of these" for none. `choice` stays the key, or the list of keys, and decides the answer. The answer also carries `optionId`, the id of the option picked (a list for a `multi` item), when every picked option has an id (ruling R60). If the item's option at that key no longer has that id, or, with no `optionId`, no longer has that letter and label, `page_grant.py` prints `held:` and exits 3: the owner confirms in words, and the answer is no grant. The same holds for a choice key the item no longer holds, when it equals `--pick`. The fields are new, so an older answer has neither.
   A changed answer that the owner leaves empty is withdrawn: Send reads "Withdraw answer" and
@@ -475,8 +476,10 @@ exception: on an item with `lane`, the writer tells the receiver the act is with
 report (see the park branch below). A `none` answer on this path gets no new options.
 
 - Already routed. The page writer reads `answers/` at each turn start, so a kept answer looks new. An answer whose item
-  already has `lane` and a `lastAnswer` with the same `at` is routed, open or closed. Skip it until the done report.
-- Kept pick. An answer with `followup: true` and no `act`. Act on the pick at once: move it to the item's home (step 1) and
+  already has `lane` and a `lastAnswer` with the same `at` is routed, open or closed. Skip it until the done report. Never skip a
+  `followup` record with a message newer than every time in `lastAnswer`: answer that message.
+- Kept pick. An answer with `followup: true` and no `act`. When the pick was acted on already (`receipts/<id>` holds a `filed`
+  at or after the answer's `at`, or the item has a `lane` and a `lastAnswer` with the same `at`), answer the new message only and never act on the pick again. Else act on the pick at once: move it to the item's home (step 1) and
   write `receipts/<id>` with `read` and `filed`. Keep the item `status: "open"`, keep `answers/<id>`, set no `waits`, and set `lastAnswer` to
   the answer's `choice` or `done`, `note`, `at`, `messages` and `followup`. Answer the question as `reply` with `replied`, with
   `--reply-batch` (step 4), passing `--receipt` so `filed` stays; it prints no delete for a follow-up. Reply again to each later message.

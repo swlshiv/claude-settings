@@ -25,8 +25,8 @@ first failed job's log (merge.py `failing_log_lines`, each cut to DETAIL_WIDTH c
 removed), or one `log unread: <reason>` line when that log could not be read or holds no failing line.
 Then it exits 2 once, which wakes the session. A repo with no active workflow, whose PR adds no
 .github/workflows file, has no CI to wait for, so it wakes with `CI none on <sha7>: no active workflow`. The
-Stop check closes its CI wait on that line from the transcript (stall_watch `open_ci_wait`), and makes one `gh` read of
-the PR's state only when a numbered wait is left open with a check-in not yet fired (stall_watch `stop`). A workflow
+Stop check closes its CI wait on that line from the transcript (stall_watch `open_ci_wait`), and reads a PR's state with
+`gh`, at most twice, only for a check-in not yet fired or a desktop Auto-fix ask (stall_watch `stop`). A workflow
 list with stderr output reads unknown, and the watch runs. It prints nothing and exits 0 when no watch starts, for a
 foreground ready call on a draft or when another watcher already holds every PR it would watch. Any error exits 2 with an unknown
 line, never 1. It lists runs, and reads a run's status and jobs (one `gh` child per poll; API requests per poll unmeasured), 30 s apart for the first 4 minutes, then at
@@ -1160,6 +1160,16 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
         return "main run %s: unknown. %s: %s" % (ident, type(e).__name__, e)
 
 
+def preload(merge):
+    """Loads what a watch imports only after its wait, while the tree it runs from is there: merge/install_from_main.sh
+    `prune_trees` removes it after two later installs. A load that fails is left to the read that needs it."""
+    try:
+        if merge is not None:
+            merge.load_clear_rule()
+    except Exception:
+        pass
+
+
 def main():
     data = json.load(sys.stdin)
     if not isinstance(data, dict):
@@ -1198,7 +1208,7 @@ def main():
     deadline = time.monotonic() + budget
     lock_dir = os.environ.get("CI_WAKE_LOCK_DIR") or os.path.join(tempfile.gettempdir(), "ci-wake-locks")
     from guard_merge import merge_module
-    merge_module()   # load once here, before the threads
+    preload(merge_module())   # load once here, before the threads
     lines = [None] * (len(calls) + len(merges) + len(ready_merges))
 
     wait = {"background": True} if background else {}   # the PR may not show the call's work yet

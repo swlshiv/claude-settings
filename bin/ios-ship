@@ -306,6 +306,8 @@ step() {
   tmo "$secs" "$@" >"$STEP_OUT" 2>&1 </dev/null; rc=$?
   cat "$STEP_OUT" >> "$LOG" 2>/dev/null
   (( rc == 0 )) && return 0
+  # The compile queue's hang stop exits 124 too, and prints a HANG line.
+  (( rc == 124 )) && grep -q '^HANG ' "$STEP_OUT" && die "$name" 124 "The compile queue stopped a hung command."
   (( rc == 124 )) && die "$name" 124 "Timed out after ${secs}s."
   if { [[ $name == install ]] && grep -qiE 'locked|not connected|unavailable|no devices|could not be found|CoreDeviceError error 4016([^0-9]|$)' "$STEP_OUT"; } ||
      { [[ $name == build ]] && grep -q 'Unable to find a device matching' "$STEP_OUT"; }; then

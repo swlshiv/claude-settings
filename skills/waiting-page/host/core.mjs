@@ -2,14 +2,21 @@
    Web globals only (fetch, crypto.subtle, TextEncoder, atob/btoa, URL, Response), so a plain node test runs the same
    code the Worker runs. No `node:` import: that would need the nodejs_compat flag and test another runtime.
 
-   Slice 1 holds two routes: POST /send writes one mail file through the GitHub Contents API, and GET / serves a bare
-   send form. env: DEVICE_KEY_HASHES (comma-joined `label:sha256hex`), ALLOWED_ADDRS (comma-joined page addresses),
-   MAILBOX_REPO, APP_ID, INSTALLATION_ID, APP_PRIVATE_KEY (PKCS#8 PEM). */
+   Routes: POST /send writes one mail file through the GitHub Contents API, GET / serves a bare send form, and GET
+   /state and GET /status read the store (the view and status files, and the open mail). POST /undo {addr, id} deletes
+   one open mail the page wrote: its first line says it is from page/<label>, for any label. env: DEVICE_KEY_HASHES
+   (comma-joined `label:sha256hex`), ALLOWED_ADDRS (comma-joined page addresses), STORE_REPOS (comma-joined
+   `addr=owner/repo@branch`, where the view and status files live), MAILBOX_REPO, APP_ID, INSTALLATION_ID,
+   APP_PRIVATE_KEY (PKCS#8 PEM). deps: fetch, now, readView(addr), readStatus(addr). */
 import { buildMessage, safe, safeId } from "./message.mjs";
 
 const GITHUB = "https://api.github.com";
 const MAX_BODY_BYTES = 64 * 1024;
 const MAIL_BRANCH = "mail";
+// The mail kinds a device key may write. buildMessage takes any path-safe kind, so the limit is here.
+const SEND_KINDS = ["answer", "ask", "read"];
+// The collections a read mark may name.
+const MARK_COLLS = ["items", "asks"];
 const TOKEN_MARGIN_MS = 60e3;
 const JWT_BACKDATE_S = 60; // GitHub advises an iat in the past, for clock drift
 const JWT_LIFETIME_S = 600; // GitHub's cap on a JWT's life is 10 minutes
@@ -50,7 +57,7 @@ async function deviceOf(key, env) {
 }
 
 class ConfigError extends Error {}
-/* A PUT whose reply never came: the file may be on the branch. */
+/* A PUT or DELETE whose reply never came: the branch may have changed. */
 class WriteUncertain extends Error {}
 
 async function importAppKey(pem) {
@@ -98,6 +105,21 @@ async function installationToken(env, deps) {
   return token;
 }
 
+// An ISO time with a zone, as toISOString writes it.
+const isTime = (v) => typeof v === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(v) && !Number.isNaN(Date.parse(v));
+
+/* A read mark's body: JSON {coll, id, dismissed, at}. dismissed null means unread. */
+function isMark(text) {
+  let mark;
+  try {
+    mark = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  const { coll, id, dismissed, at } = mark || {};
+  return MARK_COLLS.includes(coll) && safeId(id) && (dismissed === null || isTime(dismissed)) && isTime(at);
+}
+
 function reply(body, status) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 }
@@ -128,24 +150,41 @@ async function putMessage(env, deps, token, path, text, id) {
 
 const uncertainText = (id) => `send ${id} may have gone through; send the same id again to find out`;
 
+/* One file on the mail branch: {status, text, sha}, text and sha only on a 200. A thrown fetch or a 200 with no
+   readable content rejects. */
+async function readMailFile(env, deps, token, path) {
+  const res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/contents/${path}?ref=${MAIL_BRANCH}`, { headers: ghHeaders(token) });
+  if (res.status !== 200) return { status: res.status };
+  const file = await res.json();
+  if (file.encoding !== "base64" || typeof file.content !== "string") throw new Error("file reply unreadable");
+  const bytes = Uint8Array.from(atob(file.content.replace(/\s/g, "")), (c) => c.charCodeAt(0));
+  return { status: 200, text: new TextDecoder().decode(bytes), sha: file.sha };
+}
+
 /* True only when the file on the mail branch decodes to exactly `text`. A missing file, other text, or a failed or
    thrown read all give false, so the caller never calls the send done on a guess. */
 async function storedTextIs(env, deps, token, path, text) {
   try {
-    const res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/contents/${path}?ref=${MAIL_BRANCH}`, { headers: ghHeaders(token) });
-    if (res.status !== 200) return false;
-    const file = await res.json();
-    if (file.encoding !== "base64" || typeof file.content !== "string") return false;
-    const bytes = Uint8Array.from(atob(file.content.replace(/\s/g, "")), (c) => c.charCodeAt(0));
-    return new TextDecoder().decode(bytes) === text;
+    return (await readMailFile(env, deps, token, path)).text === text;
   } catch {
     return false;
   }
 }
 
-async function send(request, env, deps) {
+/* The label of the device whose key rides in `Authorization: Bearer <key>`, or null. */
+async function authorize(request, env) {
   const bearer = /^Bearer (.+)$/.exec(request.headers.get("authorization") || "");
-  const label = bearer ? await deviceOf(bearer[1], env) : null;
+  return bearer ? deviceOf(bearer[1], env) : null;
+}
+
+// The address list is config, so safe() is checked as well: a listed address with `..` must not reach a path.
+function addrAllowed(addr, env) {
+  const listed = (env.ALLOWED_ADDRS || "").split(",").map((a) => a.trim());
+  return safe(addr) && listed.includes(addr);
+}
+
+async function send(request, env, deps) {
+  const label = await authorize(request, env);
   if (!label) return reply({ error: "unauthorized" }, 401);
 
   let input;
@@ -154,18 +193,18 @@ async function send(request, env, deps) {
   } catch {
     return reply({ error: "bad body" }, 400);
   }
-  const { addr, id, re = null, body } = input && typeof input === "object" ? input : {};
+  const { addr, id, re = null, body, kind = "answer" } = input && typeof input === "object" ? input : {};
   if (typeof body !== "string") return reply({ error: "bad body" }, 400);
-  // The address list is config, so safe() is checked as well: a listed address with `..` must not reach a path.
-  const listed = (env.ALLOWED_ADDRS || "").split(",").map((a) => a.trim());
-  if (!safe(addr) || !listed.includes(addr)) return reply({ error: "address not allowed" }, 400);
+  if (!SEND_KINDS.includes(kind)) return reply({ error: "bad kind" }, 400);
+  if (!addrAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
   if (!safeId(id)) return reply({ error: "bad id" }, 400);
   // Bytes, not characters: the file holds UTF-8.
   if (enc.encode(body).length > MAX_BODY_BYTES) return reply({ error: "body over 64 KB" }, 413);
+  if (kind === "read" && !isMark(body)) return reply({ error: "bad mark" }, 400);
 
   let text;
   try {
-    text = buildMessage(id, `page/${label}`, addr, "answer", re, 1, body);
+    text = buildMessage(id, `page/${label}`, addr, kind, re, 1, body);
   } catch (err) {
     // A label from DEVICE_KEY_HASHES that is not path-safe is config, not the caller's input.
     return safe(`page/${label}`) ? reply({ error: String(err.message) }, 400) : reply({ error: "device label is not path-safe" }, 500);
@@ -192,6 +231,184 @@ async function send(request, env, deps) {
     if (err instanceof WriteUncertain) return reply({ error: uncertainText(id) }, 502);
     return reply({ error: "mailbox unreachable" }, 502);
   }
+}
+
+/* ---------- POST /undo ---------- */
+
+// The header line of a message the page wrote (message.mjs buildMessage, sender page/<label>). No `m` flag: a header
+// quoted in a body does not count.
+const FROM_PAGE = /^Msg \S+ from page\/\S+ to /;
+
+/* Read the open file, then delete it with that read's sha. A 409 or 404 on the DELETE means the branch changed under
+   it, so the file is read and judged again before one more DELETE. */
+async function deleteOpenMail(env, deps, token, addr, id) {
+  const openPath = `mail/${addr}/${id}.md`;
+  const refused = (what, status) => {
+    if (status === 401) tokenCache.delete(`${env.APP_ID}:${env.INSTALLATION_ID}`);
+    return reply({ error: `mailbox ${what} refused (${status}); undo ${id} not done` }, 502);
+  };
+  for (let attempt = 1; ; attempt++) {
+    const file = await readMailFile(env, deps, token, openPath);
+    if (file.status === 404) {
+      const taken = await readMailFile(env, deps, token, `done/${addr}/${id}.md`);
+      if (taken.status === 200) return reply({ error: `mail ${id} is already taken` }, 409);
+      if (taken.status === 404) return reply({ error: `no open mail ${id}` }, 404);
+      return refused("read", taken.status);
+    }
+    if (file.status !== 200) return refused("read", file.status);
+    if (!FROM_PAGE.test(file.text)) return reply({ error: `mail ${id} was not written by the page` }, 403);
+
+    let res;
+    try {
+      res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/contents/${openPath}`, {
+        method: "DELETE",
+        headers: { ...ghHeaders(token), "content-type": "application/json" },
+        body: JSON.stringify({ message: `page undo ${id}`, sha: file.sha, branch: MAIL_BRANCH }),
+      });
+    } catch {
+      throw new WriteUncertain();
+    }
+    if (res.status === 200) return reply({ id }, 200);
+    if (res.status === 502 || res.status === 504) throw new WriteUncertain();
+    if (res.status !== 409 && res.status !== 404) return refused("delete", res.status);
+    if (attempt === 2) return reply({ error: "mailbox busy, try again" }, 503);
+  }
+}
+
+async function undo(request, env, deps) {
+  if (!(await authorize(request, env))) return reply({ error: "unauthorized" }, 401);
+
+  let input;
+  try {
+    input = await request.json();
+  } catch {
+    return reply({ error: "bad body" }, 400);
+  }
+  const { addr, id } = input && typeof input === "object" ? input : {};
+  if (!addrAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
+  if (!safeId(id)) return reply({ error: "bad id" }, 400);
+
+  try {
+    return await deleteOpenMail(env, deps, await installationToken(env, deps), addr, id);
+  } catch (err) {
+    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+    if (err instanceof WriteUncertain) {
+      return reply({ error: `undo ${id} may have gone through; undo the same id again to find out` }, 502);
+    }
+    return reply({ error: "mailbox unreachable" }, 502);
+  }
+}
+
+/* ---------- GET /state and GET /status ---------- */
+
+class ReadFailed extends Error {}
+
+/* The raw file of the store for one address: waiting/<kind>.json on the repo and branch that STORE_REPOS maps it to. The
+   text is returned as it stands and is never parsed here. A missing mapping, a failed fetch or a non-200 answer rejects. */
+async function readStoreFile(kind, addr, env, fetchFn) {
+  const entry = (env.STORE_REPOS || "").split(",").map((e) => e.trim()).find((e) => e.startsWith(`${addr}=`));
+  const target = entry ? entry.slice(addr.length + 1) : "";
+  const at = target.indexOf("@");
+  if (at < 1 || at === target.length - 1) throw new ReadFailed(`no store repo is set for ${addr}`);
+  const url = `https://raw.githubusercontent.com/${target.slice(0, at)}/${target.slice(at + 1)}/waiting/${kind}.json`;
+  const res = await fetchFn(url, { headers: { "user-agent": "page-host" } });
+  if (res.status !== 200) throw new ReadFailed(`${kind} file answered ${res.status}`);
+  return res.text();
+}
+
+/* One GraphQL call: the files directly under mail/<addr>/ with their text, and the author of the last commit that
+   touched that folder. A blob has no commit of its own in GraphQL, so the author is the folder's. The done/ folder
+   comes back as a tree entry and is left out below. */
+const MAIL_QUERY = `query($owner:String!,$name:String!,$tree:String!,$branch:String!,$path:String!){
+  repository(owner:$owner,name:$name){
+    object(expression:$tree){ ... on Tree { oid entries { name type object { ... on Blob { oid text isTruncated } } } } }
+    ref(qualifiedName:$branch){ target { ... on Commit { history(path:$path,first:1){ nodes { author { name } } } } } }
+  }
+}`;
+
+/* The open mail for one address: {oid, mail}. A failed or partial read throws ReadFailed, never a short list. */
+async function readMail(env, deps, addr) {
+  const token = await installationToken(env, deps);
+  const [owner, name] = String(env.MAILBOX_REPO).split("/");
+  const path = `mail/${addr}`;
+  let res;
+  try {
+    res = await deps.fetch(`${GITHUB}/graphql`, {
+      method: "POST",
+      headers: { ...ghHeaders(token), "content-type": "application/json" },
+      body: JSON.stringify({ query: MAIL_QUERY, variables: { owner, name, tree: `${MAIL_BRANCH}:${path}`, branch: MAIL_BRANCH, path } }),
+    });
+  } catch {
+    throw new ReadFailed("GitHub was unreachable");
+  }
+  if (res.status !== 200) {
+    if (res.status === 401) tokenCache.delete(`${env.APP_ID}:${env.INSTALLATION_ID}`);
+    throw new ReadFailed(`GitHub answered ${res.status}`);
+  }
+  let answer;
+  try {
+    answer = await res.json();
+  } catch {
+    throw new ReadFailed("GitHub's answer was unreadable");
+  }
+  const repo = answer && answer.data && answer.data.repository;
+  if (!repo || (Array.isArray(answer.errors) && answer.errors.length)) throw new ReadFailed("GitHub's answer held errors");
+  // No folder yet (a null object) is no open mail.
+  const tree = repo.object;
+  if (!tree) return { oid: "none", mail: [] };
+  if (!Array.isArray(tree.entries) || typeof tree.oid !== "string") throw new ReadFailed("GitHub's answer had no file list");
+  const nodes = repo.ref && repo.ref.target && repo.ref.target.history && repo.ref.target.history.nodes;
+  const author = (nodes && nodes[0] && nodes[0].author && nodes[0].author.name) || null;
+  const mail = [];
+  for (const entry of tree.entries) {
+    if (entry.type !== "blob" || !entry.name.endsWith(".md")) continue;
+    const blob = entry.object;
+    if (!blob || typeof blob.text !== "string" || blob.isTruncated) throw new ReadFailed(`${entry.name} could not be read whole`);
+    mail.push({ id: entry.name.slice(0, -3), text: blob.text, author });
+  }
+  return { oid: tree.oid, mail };
+}
+
+const etagMatches = (header, etag) =>
+  (header || "").split(",").some((t) => t.trim() === "*" || t.trim().replace(/^W\//, "") === etag);
+
+/* A read route's reply: the bytes as they are, with an ETag, or a 304 with no body when If-None-Match holds it. */
+function bytesReply(request, text, etag) {
+  const headers = { etag, "cache-control": "no-store", "x-content-type-options": "nosniff" };
+  if (etagMatches(request.headers.get("if-none-match"), etag)) return new Response(null, { status: 304, headers });
+  return new Response(text, { status: 200, headers: { ...headers, "content-type": "application/json" } });
+}
+
+/* The device key first, then the address, then any read. */
+async function readRoute(kind, request, env, deps) {
+  if (!(await authorize(request, env))) return reply({ error: "unauthorized" }, 401);
+  const addr = new URL(request.url).searchParams.get("addr");
+  if (!addrAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
+  // The async wrapper turns a dep that throws before it returns a promise into a rejection too.
+  const readText = async (dep) => {
+    const text = await dep(addr);
+    if (typeof text !== "string") throw new ReadFailed("not text");
+    return text;
+  };
+  if (kind === "status") {
+    let status;
+    try {
+      status = await readText(deps.readStatus);
+    } catch {
+      return reply({ error: "status read failed" }, 502);
+    }
+    return bytesReply(request, status, `"${await sha256hex(status)}"`);
+  }
+  const [view, mail] = await Promise.allSettled([readText(deps.readView), readMail(env, deps, addr)]);
+  if (mail.status === "rejected" && mail.reason instanceof ConfigError) return reply({ error: mail.reason.message }, 500);
+  const failed = [];
+  if (view.status === "rejected") failed.push("view read failed");
+  if (mail.status === "rejected") {
+    failed.push(`mail read failed${mail.reason instanceof ReadFailed ? ` (${mail.reason.message})` : ""}`);
+  }
+  if (failed.length) return reply({ error: failed.join("; ") }, 502);
+  const text = `{"v":1,"view":${view.value},"mail":${JSON.stringify(mail.value.mail)}}`;
+  return bytesReply(request, text, `"${await sha256hex(`${mail.value.oid}\n${view.value}`)}"`);
 }
 
 const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -266,9 +483,15 @@ $("f").addEventListener("submit", async (event) => {
 export async function route(request, env, deps = {}) {
   // A bare fetch taken off globalThis throws "illegal invocation" in a Worker, so the default wraps it.
   const d = { fetch: deps.fetch || ((...args) => fetch(...args)), now: deps.now || (() => Date.now()) };
+  d.readView = deps.readView || ((addr) => readStoreFile("view", addr, env, d.fetch));
+  d.readStatus = deps.readStatus || ((addr) => readStoreFile("status", addr, env, d.fetch));
   const path = new URL(request.url).pathname;
   if (path === "/") return request.method === "GET" ? formPage(env) : reply({ error: "method not allowed" }, 405);
   if (path === "/send") return request.method === "POST" ? send(request, env, d) : reply({ error: "method not allowed" }, 405);
+  if (path === "/undo") return request.method === "POST" ? undo(request, env, d) : reply({ error: "method not allowed" }, 405);
+  if (path === "/state" || path === "/status") {
+    return request.method === "GET" ? readRoute(path.slice(1), request, env, d) : reply({ error: "method not allowed" }, 405);
+  }
   return reply({ error: "not found" }, 404);
 }
 

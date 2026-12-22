@@ -3,7 +3,8 @@
 This module holds the waiting-page rules (`port-question`, `page-stale`, `page-item-design` and the checks beside
 them: `data_tool_hit`, `page_stale_hit`, `page_design_hit`, `mockup_home_hit`), the question-form loader they call,
 and the crash refusal that loader prints (decision guard-split-by-family: a rule lives in its family's module).
-judge() in guard.py reads the names it needs through the loader's import.
+`hit` refuses the ArtifactData page rules. judge() in guard.py reads the other names it needs through the
+loader's import.
 """
 import importlib
 import json
@@ -12,7 +13,7 @@ import sys
 import time
 
 import guard_core
-from guard_core import HOOKS_HOME as _HERE, cap_safe, record
+from guard_core import HOOKS_HOME as _HERE, cap_safe, record, refuse
 from shared_names import DATA_TOOL
 
 # INSTALL_ID = "uninstalled"
@@ -350,3 +351,75 @@ def page_design_hit(writes, tool_input, cwd):
                "unknown: the %d s budget of this call is spent, %d item(s) not checked"
                % (PAGE_ITEM_DESIGN_BATCH_SECONDS, left))
     return None
+
+
+# ------------------------------------------------------------------ the page rules' refusals
+#
+# The dispatcher calls this for every judged call (decision guard-split-by-family), so a new page rule
+# needs no line of guard.py.
+def hit(call):
+    """Refuse an ArtifactData write that a page rule refuses."""
+    payload, tool, tool_input, cwd = call.payload, call.tool, call.tool_input, call.cwd
+    if tool == DATA_TOOL:
+        import override  # the writer's record id (cse_<x> read as session_<x>); the payload's id is a local UUID
+        (rule, matched), item_writes = data_tool_judge(tool_input, cwd, override.remote_session_id())
+        if data_tool_writer_writes(tool_input, cwd):  # an item write or delete of this repo's waiting page: only the page writer makes one
+            not_writer = page_writer_hit(payload, cwd)
+            if not_writer[0]:
+                refuse(tool, "deny", "page-writer-only", not_writer[0], not_writer[1])
+        if not rule and item_writes:
+            rule, matched = data_tool_label_hit(item_writes, payload.get("transcript_path"), cwd)
+        if rule:
+            question_form = _question_form_module()
+        # One literal refuse() per rule: lint/rule_audit.py reads only string-literal rule ids.
+        if rule == "parked-line-id":
+            refuse(tool, "deny", "parked-line-id", question_form.PAGE_REASONS["parked-line-id"], matched)
+        if rule == "port-question":
+            refuse(tool, "deny", "port-question", question_form.PAGE_REASONS["port-question"], matched)
+        if rule == "uniform-pick":
+            refuse(tool, "deny", "uniform-pick", question_form.PAGE_REASONS["uniform-pick"], matched)
+        if rule == "press-link":
+            refuse(tool, "deny", "press-link", question_form.PAGE_REASONS["press-link"], matched)
+        if rule == "command-in-item":
+            refuse(tool, "deny", "command-in-item", question_form.PAGE_REASONS["command-in-item"], matched)
+        if rule == "gh-login-switch":
+            refuse(tool, "deny", "gh-login-switch", question_form.PAGE_REASONS["gh-login-switch"], matched)
+        if rule == "task-names-check":
+            refuse(tool, "deny", "task-names-check", question_form.PAGE_REASONS["task-names-check"], matched)
+        if rule == "task-why-cited":
+            refuse(tool, "deny", "task-why-cited", question_form.PAGE_REASONS["task-why-cited"], matched)
+        if rule == "owner-judge":
+            refuse(tool, "deny", "owner-judge", question_form.PAGE_REASONS["owner-judge"], matched)
+        if rule == "option-letter-keys":
+            refuse(tool, "deny", "option-letter-keys", question_form.PAGE_REASONS["option-letter-keys"], matched)
+        if rule == "option-letters-frozen":
+            refuse(tool, "deny", "option-letters-frozen", question_form.PAGE_REASONS["option-letters-frozen"], matched)
+        if rule == "rework-off-page":
+            refuse(tool, "deny", "rework-off-page", question_form.PAGE_REASONS["rework-off-page"], matched)
+        if rule == "question-form":
+            refuse(tool, "deny", "question-form", question_form.PAGE_REASONS["question-form"], matched)
+        if rule == "question-departs":
+            refuse(tool, "deny", "question-departs", question_form.PAGE_REASONS["question-departs"], matched)
+        if rule == "item-field-rendered":
+            if str(matched).endswith(question_form.PAGE_ONLY_MARK):
+                refuse(tool, "deny", "item-field-rendered", question_form.PAGE_REASONS["item-field-page-only"], matched)
+            if str(matched).endswith(question_form.N_MARK):
+                refuse(tool, "deny", "item-field-rendered", question_form.n_lead(matched) + question_form.PAGE_REASONS["item-n-number"], matched)
+            refuse(tool, "deny", "item-field-rendered", question_form.PAGE_REASONS["item-field-rendered"], matched)
+        if rule == "stops-named-in-holds":
+            refuse(tool, "deny", "stops-named-in-holds", question_form.PAGE_REASONS["stops-named-in-holds"], matched)
+        if rule == "item-placed":
+            refuse(tool, "deny", "item-placed", question_form.n_lead(matched) + question_form.PAGE_REASONS["item-placed"], matched)
+        if rule == "item-home-step":
+            refuse(tool, "deny", "item-home-step", question_form.PAGE_REASONS["item-home-step"], matched)
+        if rule == "question-checked-with-repo":
+            refuse(tool, "deny", "question-checked-with-repo", question_form.PAGE_REASONS["question-checked-with-repo"], matched)
+        if rule == "option-labels-match-chat":
+            refuse(tool, "deny", "option-labels-match-chat", question_form.PAGE_REASONS["option-labels-match-chat"], matched)
+        if item_writes:
+            unhomed = mockup_home_hit(item_writes, tool_input, cwd)
+            if unhomed:
+                refuse(tool, "deny", "mockup-home", unhomed[0], unhomed[1])
+            unseen = page_design_hit(item_writes, tool_input, cwd)
+            if unseen:
+                refuse(tool, "deny", "page-item-design", unseen[0], unseen[1])

@@ -1,0 +1,1 @@
+- finder-timeout-name-edges: the fixed-number finder misses `timeout=NAME` when `global NAME` only reads it or a module comprehension reuses the name, and flags a `case NAME:` capture by mistake. Seen: 2026-12-21 x1

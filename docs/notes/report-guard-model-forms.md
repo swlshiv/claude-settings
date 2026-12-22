@@ -1,0 +1,1 @@
+- report-guard-model-forms: the Done-line model reader misreads "(sonnet builder, round 1 opus reviewer)" and reads no model in "(reviewer, opus: fix check PASS)", found by the fix check of PR 5335. Seen: 2026-12-22 x1

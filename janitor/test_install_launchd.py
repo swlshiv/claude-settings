@@ -33,6 +33,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 import guard  # noqa: E402
 import install_launchd  # noqa: E402
+import test_nowindow  # noqa: E402  silent_starts, the one silent-child stand-in (hooks/test_nowindow.py)
 
 VCS = "g" + "it"
 IDENT = ["-c", "user.email=install-cases@example.invalid", "-c", "user.name=install-cases"]
@@ -478,6 +479,14 @@ class InstallerUsesTheOneSharedCore(unittest.TestCase):
         import install_job
         self.assertEqual(install_launchd.build_plist("/r", 3, 17, "/l")["ProgramArguments"],
                          install_job.sweep_command("/r"))
+
+
+class SilentLaunchctl(unittest.TestCase):
+    def test_a_silent_launchctl_is_stopped_as_a_hang_and_reads_as_not_loaded(self):
+        with test_nowindow.silent_starts(install_launchd._nowindow) as ends:
+            loaded = install_launchd.job_is_loaded()
+        test_nowindow.assert_stopped_as_hung(self, ends)
+        self.assertIs(loaded, False, "a stopped launchctl read as a loaded job")
 
 
 if __name__ == "__main__":

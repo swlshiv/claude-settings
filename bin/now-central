@@ -6,6 +6,7 @@
 # The clock, the DST rule and the fill are hooks/local_time.py, the one home of the Central clock.
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import local_time  # noqa: E402  the one home of the Central clock and its DST rule
 USAGE = "usage: now-central [--full | --iso | --fill]"
 FORMS = {"--full": local_time.central_full, "--iso": local_time.central_iso}
@@ -19,6 +20,7 @@ def fill_stdin():
     sys.stdout.buffer.flush()
     return 0
 def main(argv):
+    utf8_streams.force_utf8_streams()
     if len(argv) > 1 or (argv and argv[0] not in FORMS and argv[0] != "--fill"):
         print(USAGE, file=sys.stderr); return 2
     if argv and argv[0] == "--fill":

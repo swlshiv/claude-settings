@@ -2,7 +2,8 @@
 # ste-changed <base>: lint what the CI ste-lint step lints, from the merge base of <base> and HEAD through the working
 # tree: the commits, the uncommitted edits and removals, and each untracked file .gitignore does not match.
 # It runs actions/ste-lint/run.sh, the one home of the step, with the step's env and defaults
-# read from actions/ste-lint/action.yml. Same output lines, same exit code. <base>: main or origin/main.
+# read from actions/ste-lint/action.yml. Same output lines, same exit code. <base>: main or a branch of origin, with or
+# without `origin/`. A commit id on origin/main reads as main, with one line on stderr (git_reads.origin_base).
 # Excludes: .ste-lint-exclude at the git top level of the repo being linted. EXCLUDE is set to the
 # input default, so an EXCLUDE in the caller's environment is ignored.
 # TREE_CITES=true in the env runs tree mode, as an opted-in repo's CI does; the workflow's tree-cites setting is not read.
@@ -20,8 +21,9 @@
 # Windows: bin\ste-changed.cmd. Needs bash (Git for Windows has it) and python3 on PATH.
 import os, re, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
-import git_reads  # noqa: E402  the one home of the ancestry read (hooks/git_reads.py)
+import git_reads  # noqa: E402  the one home of the ancestry read and a typed base's branch name (hooks/git_reads.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
 from pin_note import ENV as PIN_NOTE_ENV, MARKER as NOTE  # noqa: E402  the one home of the pin note's names (hooks/pin_note.py)
 from action_pin import pin_regex  # noqa: E402  the one home of the sha pin's pattern (hooks/action_pin.py)
@@ -49,8 +51,8 @@ def find_root():
 ROOT = find_root()
 ACTION = os.path.join(ROOT, "actions", "ste-lint")
 # Every file of this repo the CI step runs: LINT_HAND, which no walk root reaches, and each lint/ and hooks/ file that
-# LINT_ENTRIES import at any depth (hooks/pin_files.py, the one home of the walk; bin/ci-job and merge/merge.py read the two
-# tuples below through it). The hand files: the step's action files, the data files the linter reads, the file stale_cites loads
+# LINT_ENTRIES import at any depth (hooks/pin_files.py, the one home of the walk; bin/ci-job and merge/merge_lane_lint.py
+# read LINT_HAND alone through it). The hand files: the step's action files, the data files the linter reads, the file stale_cites loads
 # by path, and stale_cites with its direct imports. The walk starts at the linter's own entries, not stale_cites's, except
 # lint/hook_catalog.py: stale_cites imports it lazily (`off_tree_pages`) and it imports further lint/ files, so it walks too.
 LINT_ENTRIES = ("lint/ste_lint.py", "lint/layout.py", "lint/hook_catalog.py")
@@ -137,9 +139,13 @@ def find_bash():
 
 
 def main(argv):
+    utf8_streams.force_utf8_streams()
     if len(argv) != 1:
         sys.exit("usage: ste-changed <base>")
-    base = re.sub(r"^origin/", "", argv[0])
+    branch, said = git_reads.origin_base(os.getcwd(), argv[0], hang=_nowindow.hang_seconds_default())
+    if branch and said:
+        print(said, file=sys.stderr)
+    base = branch or re.sub(r"^origin/", "", argv[0])
     text = open(os.path.join(ACTION, "action.yml")).read()
     env = dict(os.environ, EVENT_NAME="pull_request", BASE_REF=base, DEFAULT_BRANCH=base,
                REF_NAME=out("rev-parse", "--abbrev-ref", "HEAD"), SCOPE="changed", FAIL="true",

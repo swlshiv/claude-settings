@@ -23,7 +23,7 @@ Pinned contract:
   (`STE007,STE008`) credits each code, and so does one the guard's logger cut at its field limit
   (`STE001,STE003 [cut]`). AllRulesTests checks the ids against the source.
 - --days all reads the whole log. Any other word is refused. AllRulesTests checks it.
-- --outcomes prints one row per rule: refusals (deny and ask lines), claimed false alarms, claimed
+- --outcomes prints one row per rule: refusals (deny, ask and block lines), claimed false alarms, claimed
   right, and the false-alarm share of refusals (whole percent). Rules sort by claimed false alarms,
   most first, under a line that says the claims are unchecked. An outcome line (decision `outcome`)
   is a claim, never a refusal: the pace read (--between --rule load-brake) and the deny, ask and
@@ -1420,6 +1420,7 @@ def outcome_fixture():
         refusal_line(when_on(21, 13), "ask", "merge-main"),
         refusal_line(when_on(21, 14), "deny", "merge-main"),
         refusal_line(when_on(21, 15), "deny", "merge-main"),
+        refusal_line(when_on(21, 16), "block", "merge-main"),  # a refusal lint/report_guard.py printed at Stop
         outcome_line(when_on(22, 1), "merge-main", "false-alarm", "gh merge"),
         outcome_line(when_on(22, 2), "quiet-rule", "false-alarm", "never refused"),
         outcome_line(when_on(22, 3), "quiet-rule", "false-alarm"),
@@ -1473,11 +1474,17 @@ class OutcomeReaderTests(unittest.TestCase):
         self.assertEqual(rows["load-brake"], (4, 3, 1, "75%"),
                          "refusals are deny and ask lines, so the noted line is not one")
         self.assertIn("merge-main", rows, "no row for merge-main")
-        self.assertEqual(rows["merge-main"], (4, 1, 0, "25%"), "two asks and two denies are four refusals")
+        self.assertEqual(rows["merge-main"], (5, 1, 0, "20%"), "two asks, two denies and one block are five refusals")
         self.assertIn("shared-tree", rows, "no row for shared-tree")
         self.assertEqual(rows["shared-tree"], (1, 0, 2, "0%"), "two right claims show as right, 0% false alarms")
         self.assertIn("quiet-rule", rows, "a rule with claims and no refusal still gets a row")
         self.assertEqual(rows["quiet-rule"][:3], (0, 2, 0), "no refusals, two false alarms, no right")
+
+    def test_default_counts_keep_a_block_line_as_a_refusal_not_a_note(self):
+        counted = self.default_counts([refusal_line(when_on(21, 0), "block", "merge-main"),
+                                       refusal_line(when_on(21, 1), "deny", "merge-main")]).get("merge-main", {})
+        self.assertEqual((sum(int(cell) for cell in counted.values()), counted.get("noted")), (2, "0"),
+                         "the default counts drop the block line, or count it as a note: %r" % counted)
 
     def test_rows_are_sorted_by_claimed_false_alarms_most_first(self):
         names = [row[0] for row in outcome_rows(self.report(outcome_fixture()))]

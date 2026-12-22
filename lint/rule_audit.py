@@ -10,6 +10,11 @@ the enforcement". Nothing measured that statement. This is the measurement. It r
 never at Stop: the map does not change turn to turn, so there is nothing to gain from paying
 its cost on every reply.
 
+`--base REF` is a second, separate check: hooks/guard.py gains no rule id over its merge base with REF, and
+every rule id in it is a string literal (the `code, why` table excepted). A rule belongs in a hooks/guard_<family>.py
+(decision guard-split-by-family). Accepted gap: a new refusal under an id guard.py already holds is not caught.
+Cost: one run per pull request in CI, two git starts, no file written.
+
 WHAT COUNTS AS A RULE. Each prescriptive sentence in a rule file carries an inline anchor,
 `<!-- rule:<slug> -->`, placed right after the sentence it names. The anchor is the stable
 key. A rule's wording can be reworded around its anchor without breaking this check; only
@@ -67,6 +72,7 @@ recorded in a decision file or an agent prompt is a different surface, ungoverne
 """
 from __future__ import annotations
 
+import argparse
 import ast
 import glob
 import json
@@ -104,7 +110,7 @@ CI_STEP_RE = re.compile(r'^\s*-\s*name:\s*(.+?)\s*$', re.MULTILINE)
 # mechanism (lower it) or adds an unmechanized rule (raise it, and say why in the message).
 # JUDGMENT_EXPECTED moves the same way for a rule only judgment can apply.
 RULE_FLOOR = 98
-UNMECHANIZED_EXPECTED = 60
+UNMECHANIZED_EXPECTED = 59
 JUDGMENT_EXPECTED = 29
 REASON_MIN_WORDS = 8
 
@@ -328,6 +334,26 @@ def label_pieces(arg, concat=False):
                 add(piece) if piece is not None else pieces.append(None)
         return pieces
     return None
+
+
+def case_labels(tree):
+    """[(first line, literal pieces, last line of the label argument)] of each guard case label that a registrar
+    (CASE_REGISTRARS, LB_ADD) or a label wrapper call registers with a literal string or a template as its first argument.
+    A slot is dropped. Any other argument gives nothing."""
+    wrappers = _label_wrappers(tree)
+    out = []
+    for n in ast.walk(tree):
+        if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.args
+                and (n.func.id in CASE_REGISTRARS or n.func.id == LB_ADD or n.func.id in wrappers)):
+            continue
+        arg = n.args[0]
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            out.append((n.lineno, [arg.value], arg.end_lineno))
+            continue
+        pieces = label_pieces(arg, True)
+        if pieces is not None:
+            out.append((n.lineno, [p for p in pieces if p is not None], arg.end_lineno))
+    return out
 
 
 def _label_template(arg):
@@ -751,7 +777,7 @@ def guard_rule_names(text: str, path: str = "<source>"):
     """The rule ids Python source writes to guard.log, read with `ast` so a comment or a string
     that shows a call names nothing. Three shapes write an id: a string literal in refuse() or
     record() (third argument) or ask_command() (first), by position or as `rule=`; the table in
-    diff_rule(); and the `code, why = {...}` role-scope table. A call that passes a variable names
+    diff_rule(); and the first string of each (id, reason) row of the `code, why = {...}` role-scope table. A call that passes a variable names
     no id. An f-string id cannot be listed, so it raises ValueError naming `path:line`: a rule
     that can fire but is not listed would hide from a never-fired cull."""
     ids = set()
@@ -776,7 +802,8 @@ def guard_rule_names(text: str, path: str = "<source>"):
                     ids |= _string_constants(stmt)
         elif (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Tuple)
               and [getattr(e, "id", "") for e in node.targets[0].elts] == ["code", "why"]):
-            ids |= _string_constants(node.value)
+            ids |= {row.elts[0].value for row in ast.walk(node.value) if isinstance(row, ast.Tuple) and row.elts
+                    and isinstance(row.elts[0], ast.Constant) and isinstance(row.elts[0].value, str)}  # a row is (id, reason)
     return ids
 
 
@@ -939,7 +966,97 @@ def check(
     return problems
 
 
-def main() -> None:
+def _is_id_table(value) -> bool:
+    """True for the `code, why` role table: a dict, or a `.get` on one, whose every (id, reason) pair starts
+    with a string literal, so guard_rule_names lists each id it can give."""
+    pairs = [n for n in ast.walk(value) if isinstance(n, ast.Tuple)]
+    return (any(isinstance(n, ast.Dict) for n in ast.walk(value)) and bool(pairs)
+            and all(p.elts and isinstance(p.elts[0], ast.Constant) and isinstance(p.elts[0].value, str) for p in pairs))
+
+
+def _table_calls(tree) -> set:
+    """The id() of each node inside a function whose every store of `code` is the `code, why` table."""
+    inside = set()
+    for func in ast.walk(tree):
+        if not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        stores = [n for n in ast.walk(func) if isinstance(n, ast.Name) and n.id == "code" and isinstance(n.ctx, ast.Store)]
+        tables = [n for n in ast.walk(func) if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Tuple)
+                  and [getattr(e, "id", "") for e in n.targets[0].elts] == ["code", "why"] and _is_id_table(n.value)]
+        if tables and len(stores) == len(tables):
+            inside |= {id(n) for n in ast.walk(func)}
+    return inside
+
+
+def unlisted_rule_calls(text: str):
+    """(line, name) of each rule call in `text` whose id is no string literal, the `code, why` table excepted."""
+    tree = ast.parse(text)
+    table = _table_calls(tree)
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
+        at = GUARD_RULE_ARG.get(name)
+        if at is None:
+            continue
+        arg = next((kw.value for kw in node.keywords if kw.arg == "rule"), None)
+        if any(isinstance(a, ast.Starred) for a in node.args[:at + 1]):
+            found.append((node.lineno, name))
+            continue
+        if len(node.args) > at:
+            arg = node.args[at]
+        if arg is None:
+            if any(kw.arg is None for kw in node.keywords):  # **kwargs may carry the id
+                found.append((node.lineno, name))
+        elif not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+                  or isinstance(arg, ast.Name) and arg.id == "code" and id(node) in table):
+            found.append((node.lineno, name))
+    return sorted(found)
+
+
+NEW_RULE_REMEDY = (
+    "Rules pile up in guard.py, and then many open PRs edit that one file and meet in it. Put the rule in a family "
+    "module, hooks/guard_<family>.py, as `hit(call)`, `shell_hit(call)` or `early_hit(call)` with a string literal "
+    "rule id. (decision guard-split-by-family)")
+
+
+def run_range(base: str, root: str = ROOT) -> int:
+    """Judge hooks/guard.py against its merge base with `base`: 0 pass, 1 a new or unlistable rule id, 2 unknown."""
+    import check_comment_narration as narration  # beside this file; imported here, so the plain audit never needs it
+
+    rel = "hooks/guard.py"
+    try:
+        fork = narration.git("merge-base", base, "HEAD", cwd=root).strip()
+        before = guard_rule_names(narration.git("show", "%s:%s" % (fork, rel), cwd=root), "merge base " + rel)
+        text = read(os.path.join(root, rel))
+        unlisted = unlisted_rule_calls(text)
+    except (narration.Unread, OSError, UnicodeError, SyntaxError, ValueError) as e:
+        print("rule_audit: UNKNOWN\n - %s was not judged against %s: %s" % (rel, base, " ".join(str(e).split())))
+        return 2
+    problems = ["%s:%d: %s() takes a rule id that is no string literal, so it cannot be listed. %s"
+                % (rel, line, name, NEW_RULE_REMEDY) for line, name in unlisted]
+    try:
+        added = sorted(guard_rule_names(text, rel) - before)
+    except ValueError as e:  # an f-string id: the line above names it
+        added, problems = [], problems or [str(e)]
+    problems += ["%s gains the rule id `%s`. %s" % (rel, rule, NEW_RULE_REMEDY) for rule in added]
+    if problems:
+        print("rule_audit: FAIL")
+        for p in problems:
+            print(" - " + p)
+        return 1
+    print("rule_audit: OK. %s gains no rule id since %s." % (rel, fork[:12]))
+    return 0
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--base", help="judge only hooks/guard.py's new rule ids against the merge base with this ref")
+    ap.add_argument("--root", default=ROOT, help="the repo --base reads (default: this one)")
+    args = ap.parse_args(argv)
+    if args.base:
+        sys.exit(run_range(args.base, os.path.abspath(args.root)))
     for path in RULE_FILES:
         if not os.path.exists(os.path.join(ROOT, path)):
             print(f"rule_audit: FAIL\n - {path} does not exist.")

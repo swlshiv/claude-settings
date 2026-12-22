@@ -372,8 +372,8 @@ class Tree:
             raise SystemExit("git ls-files failed in %s" % self.repo)
         return sorted(set(filter(None, out.split("\0"))))
 
-    def jsons(self, folder):
-        return ruled_store.data_files(self.repo, folder)
+    def data_texts(self, folders):
+        return ruled_store.tree_data_texts(self.repo, folders)
 
     def read(self, names):
         found = {}
@@ -397,34 +397,14 @@ class Ref:
             raise SystemExit("git ls-tree failed on %s" % self.ref)
         return sorted(set(filter(None, out.split("\0"))))
 
-    def jsons(self, folder):
-        names = ruled_store.data_names(self.repo, self.ref, folder)
-        if names is None:
+    def data_texts(self, folders):
+        texts = ruled_store.ref_data_texts(self.repo, self.ref, folders)
+        if texts is None:
             raise SystemExit("git ls-tree failed on %s" % self.ref)
-        return names
+        return texts
 
     def read(self, names):
-        """Every blob in one git cat-file process."""
-        if not names:
-            return {}
-        try:
-            done = _nowindow.run(["git", "-C", str(self.repo), "cat-file", "--batch"], capture_output=True,
-                                  input="".join("%s:%s\n" % (self.ref, n) for n in names).encode("utf-8"))
-        except OSError:
-            return {}
-        raw, at, found = done.stdout, 0, {}
-        for name in names:
-            end = raw.find(b"\n", at)
-            if end < 0:  # cat-file stopped early; the rest reads as missing
-                break
-            head = raw[at:end]
-            at = end + 1
-            if head.endswith(b" missing"):
-                continue
-            size = int(head.rsplit(b" ", 1)[1])
-            found[name] = raw[at:at + size].decode("utf-8", errors="replace")
-            at += size + 1
-        return found
+        return ruled_store.blob_texts(self.repo, self.ref, names)
 
 
 def fetch_origin_record(repo, branch):
@@ -512,16 +492,13 @@ class Meta(dict):
 def load(source):
     """{steps, topics, meta}, each {file stem: JSON}, in file-name order."""
     folders = ("steps", "topics", "meta")
-    names = {folder: source.jsons(folder) for folder in folders}
-    texts = source.read([n for folder in folders for n in names[folder]])
+    texts = source.data_texts(folders)
     data = {}
     for folder in folders:
         data[folder] = Meta() if folder == "meta" else {}
-        for name in names[folder]:
-            if name not in texts:
-                continue
+        for name, text in texts[folder].items():
             try:
-                data[folder][pathlib.PurePosixPath(name).stem] = json.loads(texts[name])
+                data[folder][pathlib.PurePosixPath(name).stem] = json.loads(text)
             except ValueError as err:
                 # The spot check's last-run file is written by a script and may be cut off. It is left out of the data, and its
                 # stem is kept for the row that reads it, so it never stops the build. Every other file stays a hard error: a
@@ -2643,72 +2620,6 @@ def idle_lanes_report(repo, live, record_branch=None, main_branch="main"):
     work = live_work(live, steps, slug)  # idle_lanes reads no lease: slice 5a leaves it alone
     marks = add_marks(marks, pull_landed_marks(repo, ref, steps, work))
     return idle_lanes(work, steps, marks, slug, repo, main_branch, unread, source.ref)
-
-
-SESSION_LINK = re.compile(r"claude\.ai/code/(session_[A-Za-z0-9_]+)")
-
-
-def lanes_to_check(steps, slugs, body, raw, landed, open_heads):
-    """Lines for the lanes behind the merged steps `slugs`, for a merge whose live file could not list the idle lanes
-    (stale, missing or unreadable). The lane is the step record's `lane`, else the last session link in the pull request
-    `body`. `raw` is the live file parsed, or None; `landed` is the set of steps whose Step trailer is on main (landed_marks), or None
-    when main could not be read; `open_heads` is a function that returns the set of head refs with an
-    open pull (it may raise: the read then counts as not read). It runs once, and only for a lane no earlier test skipped. Each line says to check the lane by hand, and none says to archive it: a stale file cannot prove
-    the lane is done. No line for a lane that is still working (its row is not completed or review ready, a step outside `slugs` is doing
-    under it and has no Step trailer on main, or an open pull is on its head; a step in `slugs` just landed, so its doing record does not hold the lane) or archived. A session in keepSessions (read at any age) prints one hold
-    line; a keepSessions that could not be read, or a live file that could not be read (`raw` None), prints an unknown line for a lane not already
-    skipped as working. Reads only what the caller loaded."""
-    keep, keep_why = keep_sessions(raw) if raw is not None else ({}, None)
-    rows = {r["id"]: r for r in raw.get("sessions") or [] if isinstance(r, dict) and isinstance(r.get("id"), str)} \
-        if raw is not None and isinstance(raw.get("sessions"), list) else {}
-    out, seen, read = [], set(), []
-
-    def heads_read():
-        if not read:
-            try:
-                read.append(open_heads())
-            except Exception:  # a failed read is unread, not empty
-                read.append(None)
-        return read[0]
-    for slug in sorted(set(slugs)):
-        step = steps.get(slug)
-        if step is None:
-            out.append("unknown (step %s has no record on the record branch, so its lane is not named)" % slug)
-            continue
-        lane = step.get("lane")
-        sid = lane.strip() if isinstance(lane, str) else ""
-        if not sid:
-            links = SESSION_LINK.findall(body or "")
-            sid = links[-1] if links else ""
-        if not sid:
-            out.append("unknown (step %s names no lane and the pull request body has no session link)" % slug)
-            continue
-        if sid in seen:
-            continue
-        seen.add(sid)
-        row = rows.get(sid)
-        if row and (row.get("session_status") == ARCHIVED_SESSION or row.get("status_bucket") not in IDLE_BUCKETS):
-            continue
-        holding = [k for k, d in steps.items() if k not in slugs and running_under(d, sid)]
-        if holding and landed is None:  # without main's trailers a doing step cannot be shown landed, and a lane is not dropped unread
-            out.append("unknown (the Step trailers on main could not be read, so lane %s is not named)" % sid)
-            continue
-        if any(k not in landed for k in holding):
-            continue  # a lane still working needs no keep list; a step in `slugs` just landed, and a doing step with a trailer on main is landed (as idle_lanes reads it)
-        if raw is None or keep_why:  # an unreadable file has no keep list: the owner may keep this lane
-            out.append("unknown (the keep list could not be read, so lane %s is not named)" % sid)
-            continue
-        if sid in keep:
-            out.append(kept_hold(keep[sid], sid))
-            continue
-        mine = {slug} | {k for k, d in steps.items() if isinstance(d.get("lane"), str) and d["lane"].strip() == sid}
-        heads = heads_read()
-        if heads is not None and {h for k in mine for h in lane_head_refs(k)} & heads:
-            continue
-        unread = [why for why, missing in (("its session state is not in the live file", row is None),
-                                          ("open pull requests were not read", heads is None)) if missing]
-        out.append("check this lane (step %s landed%s; lane %s)" % (slug, "; " + "; ".join(unread) if unread else "", sid))
-    return out
 
 
 def status_drift(steps, work, repo, main_branch, ref):

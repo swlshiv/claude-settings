@@ -8,7 +8,9 @@ Stop: when this turn ran `git commit`, `git push`, `git merge`, `git revert` or 
 (not with --abort, --quit, -n, --no-commit, -h or --help; --skip and --continue commit), `gh pr merge`,
 `gh pr create` or `gh pr update-branch` (not with --help or -h, nor `--disable-auto` on merge or `--web` on create),
 or a landing GitHub MCP tool (LANDING_TOOLS, which includes delete_file, update_pull_request_branch
-and enable_pr_auto_merge) after the last human message, refuse once unless the reply ends with one blockquote holding
+and enable_pr_auto_merge) after the last human message (a call a hook or a permission refused lands nothing, and
+neither does `git merge --ff-only origin/main` or origin/master; a landing that an accepted report of the turn already
+followed owes no second one), refuse once unless the reply ends with one blockquote holding
 the bold labels Done, Deviations, Input Needed, Next, in that order (CLAUDE.md, "Reports, in
 order"; the blockquote and no-fence rule lives in the `shiv-stylisms` output style). Prose may sit above the report on any turn. Nothing may follow the report.
 When stop_hook_active is set, the reply is already a rewrite, so the guard stays quiet, with two
@@ -30,6 +32,9 @@ guard: `step:<slug>`, the word debt, or a guard, check or hook word with a PR or
 Every refusal reaches the owner in chat (decision `guard-remedy-not-to-owner`). So each opens with one
 owner line from owner_line(): the check, what is wrong, and a cite of that decision. The steps to fix it live in
 that record, never in the reason.
+
+Each refusing Stop appends one guard.log `block` line per check (log_blocks). The cost lines of the single checks
+below leave that line out.
 
 On the same landed turns it also blocks (one block, all reasons joined) when a Done item lacks
 BUILT, RECORDED, or OTHER or a PR or commit ref (`reports-done-format`), or when the reply holds
@@ -107,6 +112,10 @@ guard's own name "Answered guard", an adjective in a condition, a modal followed
 no third-person owner after it, and the writer's own act on an object that names no person. One
 refusal per turn lists the lines and joins any other reason. A rewrite after a missing-report refusal is checked too. Risk
 kind and incident: decision answered-needs-source. Cost: regex over the reply, no file, no process.
+
+The test-churn check (rule `outcomes-tests-are-statements`): on any turn, landed or not, it refuses a reply sentence that
+keeps an outcome and gives test churn as the reason, and a pick line whose Gain says no test churn. Code, links, a negated
+rule and the guard's own name are skipped. Cost: regex over the reply, no file, no process.
 
 The page-path check: on any turn, landed or not, it refuses a reply that names an old Home Assistant page path, `/hassio/...`,
 bare or inside a URL. App pages are `/<app slug>` now. `/api/hassio/...` is the supervisor API and passes. Fences, question
@@ -202,7 +211,7 @@ The check runs on an unlanded stop only, and in a pure lane too (a transcript wh
 while the session ran (a queued_command attachment) counts as a message: the owner's queued prompt makes the turn the owner's, a queued
 notice or peer note starts a relay turn; only this check counts a queued message, the other turn readers do not. A frame that NOT_ONE_LINE_HEADS names is no relay frame, so such a turn is not judged;
 "broken" is the word list RELAY_BROKEN_RE, not a reading of the reply. An AskUserQuestion box is no exemption: only the reply's own text counts (an Input Needed item or a line ending in `?`). A relay turn that landed nothing after an earlier landing since the owner's last message
-is judged by the landing rules above, as before. The refusal offers the one-line form and names no act. Cost: a regex read of the
+is judged by the landing rules above, and owes no second report after an accepted one. The refusal offers the one-line form and names no act. Cost: a regex read of the
 reply, plus the turn's records already in hand and one `_turn_acks` read; no file, process, timer or log.
 
 Review-record check (incident: on Nov 7, 3 of 67 open PRs had a review record): in a lane (own get_session record tagged cs-build:lane, or with a parent), a reply line outside fences
@@ -210,7 +219,7 @@ that holds `round <N>` or `reviewer` and a capital PASS or PASSED claims a PASS,
 "did not PASS") claims nothing, nor does a PASS whose clause places it in the past ("was before the fix", "went stale"). Clauses split on `,`, `;` and `--`; a
 history word in another clause hides no claim. The line claims it for each PR it names, as
 `#<N>`, `PR <N>` or a github pull URL. The Stop is refused unless each such PR has a review record comment for its live head: the newest comment whose first line is
-the review marker, read by merge/merge.py parse_review (never retyped here), naming the PR, and that merge/merge.py live_review_state calls done for the live head,
+the review marker, read by merge/merge_review_log.py parse_review (never retyped here), naming the PR, and that merge/merge_review_read.py live_review_state calls done for the live head,
 the one read `merge --reviewed` makes: a record survives clean merges of main, and a clean-merge read that cannot run keeps it stale, so it still blocks. A claim with no
 PR on its line is refused and asks for the PR. With no record for the live head, the remedy names the act (`~/.claude/bin/merge <pr> --review-record ... --post`, which posts the
 review log) and never the live head; a record live_review_state reads open or held is refused with that state and its why, and no post act. A newest record that exists but does not parse is refused in its own words (PR named, "does not parse", the same
@@ -218,7 +227,7 @@ remedy as a missing record, with the post as a new comment), not as a missing re
 checkout the global rules file names (the copied cloud layout); a tool it cannot load is UNKNOWN. Reads: `gh api` REST only, two per claimed PR
 (the PR, then its issue comments, every page); a Stop with no claim, or in an owner-facing session, reads nothing. A failed read, or an error in the check, never
 blocks: it adds a systemMessage that says UNKNOWN. Cost: 2 gh reads per claimed PR in a lane Stop, plus the guard_merge and merge module imports; no file,
-process kept or timer. A stale record adds the clean-merge read (merge/merge.py clean_merges_after): one commit read and one compare per merge
+process kept or timer. A stale record adds the clean-merge read (merge/merge_review_read.py clean_merges_after): one commit read and one compare per merge
 commit, local git starts, and at most one `git fetch origin`, all inside the review check's REVIEW_CHECK_BUDGET. A records-page commit in the walk adds one
 temporary worktree, one `git show` and one run of the records generator, once per such commit. A stop_hook_active rewrite is not checked.
 """
@@ -302,6 +311,7 @@ def _hooks_on_path():
 
 
 _hooks_on_path()
+from shared_names import MAKE_VALUE_FLAGS  # noqa: E402
 from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
 from shared_names import QUIET_REPORT_MARK  # noqa: E402  the one home of the quiet-report mark, shared with hooks/start_check.py
@@ -349,6 +359,10 @@ PICK_NO_COMMIT_FLAGS = (("--abort", "--ab"), ("--quit", "--q"), ("--no-commit", 
 # Short options of revert and cherry-pick that take a value, glued or as the next word: the rest of
 # a cluster after one of them is its value, never more flags (`-Xignore-space-change` holds an n).
 PICK_SHORT_VALUE_FLAGS = "mXS"
+# A `git merge --ff-only` to one of these, with no flag but a quiet one, only brings a checkout up to date. The names are
+# written out: a read of origin's default branch would start a process.
+ORIGIN_DEFAULT_REFS = {"origin/main", "origin/master"}
+FF_ONLY_FLAGS = {"--ff-only", "-q", "--quiet"}
 # `update-branch` merges the base into the PR branch: a commit on the remote.
 GH_LANDING_PR_VERBS = {"merge", "create", "update-branch"}
 # Per verb, the flags that make the call write nothing. `gh pr create --dry-run` is absent on
@@ -389,10 +403,45 @@ def owner_line(check, wrong):
 CORRECTION_TAIL = "Post only the missing or corrected lines. Do not resend the reply."
 
 
-def emit_stop(payload, missing_report=False):
+def check_id(reason):
+    """The fixed guard.log rule id of the check that wrote `reason`, read from its check name, the text before the
+    first colon: the `rule x` it cites, else the name without "guard", as a slug ("Page-path guard" is page-path).
+    None for the past-ruling refusal and the triage hold, which write their own `deny` line."""
+    if reason.startswith(MODEL_LINE_REASON.split("%s")[0]):  # this reason opens with no check name
+        return "agent-model-cap"
+    head = reason.split(":", 1)[0]
+    if head.startswith("Based-on guard"):  # it cites the question-form rule, which is another check's id
+        return "based-on"
+    if head in (RELAY_RULE_REASON.split(":", 1)[0], HOLD_REASON.split(":", 1)[0]):
+        return None
+    cited = re.search(r"\brule ([a-z0-9-]+)", head)
+    if cited:
+        return cited.group(1)
+    return re.sub(r" guard\b.*| \(.*", "", head).lower().replace(" ", "-")
+
+
+def log_blocks(reasons, session):
+    """One guard.log `block` line for each check among the refusal `reasons`, so claimed false alarms can be counted
+    against refusals. `block` is no deny and no ask, so a bare owner `override` never binds to it. Cost: one appended
+    line per refusing check, no process and no other file. A log that cannot be written changes nothing."""
+    if not reasons:  # another hook's block through emit_stop keeps the session its own lines carry
+        return
+    try:
+        _hooks_on_path()
+        import guard_core
+        guard_core.set_log_session(session)
+        for rule in dict.fromkeys(check_id(reason) for reason in reasons if reason):
+            if rule:
+                guard_core.record("Stop", "block", rule, "")
+    except Exception as exc:
+        print("refusal log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+
+
+def emit_stop(payload, missing_report=False, refused=(), session=None):
     """The one emitter of the Stop hook's output. A block ends with CORRECTION_TAIL unless the reply is missing its
     report, which asks for the report itself. A payload that is no block prints as it is. Every reply guard prints
-    through here, so none can forget the tail."""
+    through here, so none can forget the tail. `refused` holds the reasons a block joins, one per check, for the log
+    lines of session `session`."""
     if payload and payload.get("decision") == "block" and not missing_report:
         reason = str(payload.get("reason") or "")
         if CORRECTION_TAIL not in reason:
@@ -404,6 +453,8 @@ def emit_stop(payload, missing_report=False):
             payload = guard_core.with_judge_alert(payload)
         except Exception:  # no guard_core: the output prints as it is
             pass
+    if payload and payload.get("decision") == "block":
+        log_blocks(refused, session)
     if payload:
         print(json.dumps(payload))
 
@@ -569,6 +620,12 @@ def _segment_lands_a_gh_write(segment):
     return not any(arg in no_write for arg in rest[2:])
 
 
+def _fast_forwards_to_origin_default(args):
+    """True when the `git merge` args are `--ff-only`, one of ORIGIN_DEFAULT_REFS and nothing else but a quiet flag."""
+    refs = [a for a in args if a not in FF_ONLY_FLAGS]
+    return "--ff-only" in args and len(refs) == 1 and refs[0] in ORIGIN_DEFAULT_REFS
+
+
 def _segment_lands_a_git_write(segment):
     """True when one of the segment's own `git` calls resolves to `commit`, `push`, or `merge`,
     or to a `revert` or `cherry-pick` that makes its commit (`_stops_before_a_commit`).
@@ -581,6 +638,8 @@ def _segment_lands_a_git_write(segment):
     `merge-base`, a different word than `merge`, and never matches.
     """
     for subcommand, args in guard.git_calls(segment):
+        if subcommand == "merge" and _fast_forwards_to_origin_default(args):
+            continue
         if subcommand in GIT_LANDING_SUBCOMMANDS:
             return True
         if subcommand in GIT_PICK_SUBCOMMANDS and not _stops_before_a_commit(args):
@@ -813,6 +872,22 @@ def _merge_firsts(history):
     return firsts
 
 
+def _refused_call_ids(records):
+    """The tool_use ids of the calls a hook or a permission turned away, so they never ran: swlshiv_precompaction's
+    refusal read, the one home. A PostToolUse hook error follows a call that ran. A read that cannot load gives none."""
+    failed = [b for rec in records for b in tool_results(rec) if b.get("is_error") is True]
+    if not failed:
+        return set()
+    try:
+        _hooks_on_path()
+        from swlshiv_precompaction import _refusal_line
+        return {b.get("tool_use_id") for b in failed
+                if (line := _refusal_line(b)) is not None and not line.startswith("PostToolUse:")}
+    except Exception as exc:
+        print("refused-call read: UNKNOWN, a refused call counts as a landing (%s)." % type(exc).__name__, file=sys.stderr)
+        return set()
+
+
 def turn_landed(records, history=None, start=None):
     """True when the turn's `records` landed something: a git or gh write, a landing tool, or a tool result that first shows one
     of this session's own pull requests merged (_merge_firsts) after the message at index `start` of `history`, the whole
@@ -824,8 +899,11 @@ def turn_landed(records, history=None, start=None):
         _load_guard()
     if guard is None:
         return False
+    refused = _refused_call_ids(records)
     for rec in records:
         for b in tool_uses(rec):
+            if b.get("id") in refused:
+                continue
             name = b.get("name")
             if name == "Bash":
                 cmd = (b.get("input") or {}).get("command") or ""
@@ -1279,6 +1357,79 @@ def answered_problem(text):
     return ANSWERED_REASON + "".join("\n- " + b for b in bad) if bad else ""
 
 
+# outcomes-tests-are-statements, with outcomes-judge-by-outcome: a sentence that keeps an outcome and gives test churn as
+# the reason is refused. One sentence must hold a keep act, a causal link and test churn; a pick line whose Gain says
+# "no test churn" is refused alone. Code, links and the guard's printed name are skipped; a negated rule is no claim.
+TEST_CHURN_CHECK = "Test-churn guard (rule outcomes-tests-are-statements)"
+TEST_CHURN_NAME_RE = re.compile(re.escape(TEST_CHURN_CHECK), re.I)
+TEST_CHURN_KEEP_RE = re.compile(
+    r"\b(?:kept|keep|keeps|keeping|left|leave|leaves|leaving|unchanged|retained|retain|retaining|declined|skipped|"
+    r"as is|as they are|as it is|no change|chose not to|(?:did\s+not|didn['\u2019]t|do\s+not|don['\u2019]t|not)\s+"
+    r"(?:to\s+)?(?:change|rename|touch|edit|fix|update))\b", re.I)
+TEST_CHURN_AS_IS_RE = re.compile(r"\bas (?:is|they are|it is)\b", re.I)
+TEST_CHURN_CAUSE_RE = re.compile(
+    r"\b(?:because|since|as|so|due\s+to|given\s+that|to\s+keep(?:ing)?|to\s+avoid|avoid(?:s|ing)?|"
+    r"so\s+as\s+not\s+to|in\s+order\s+not\s+to)\b", re.I)
+_TC_TESTS = r"(?:tests?|suites?|checks?|specs?)"
+_TC_FAIL = r"(?:fail|break|go\s+red|turn\s+red)"
+# "left" is no churn verb: "Left 2 tests red" reports a state. Past-tense "broke the tests" alone is no churn either.
+TEST_CHURN_RE = re.compile(
+    r"\btest\s+churn\b|\bchurn\s+(?:in|to|for|of)\s+the\s+" + _TC_TESTS + r"\b"
+    r"|\b(?:turn(?:s|ed|ing)?|make|makes|made|making|send|sends|sent|sending|break|breaks|breaking|"
+    r"fail|fails|failed|failing)\b[^.;\n]{0,40}?\b" + _TC_TESTS + r"\b[^.;\n]{0,15}?\bred\b"
+    r"|\b(?:break|breaks|breaking)\s+(?:(?:the|existing|current|other|old|those|these)\s+)?(?:tests?|suites?|specs?)\b"
+    r"|\b" + _TC_TESTS + r"\s+(?:would|will|might|could|may)\s+" + _TC_FAIL + r"\b"
+    r"|\b(?:makes?|making|renders?|rendering|causes?|causing)\s+(?:(?:the|existing|current|other|old)\s+)*"
+    + _TC_TESTS + r"\s+" + _TC_FAIL + r"\b"
+    r"|\b(?:suite|ci|" + _TC_TESTS + r"|build)\b[^.;\n]{0,15}?\b(?:stays?|remains?|keeps?|staying|keeping)\s+green\b"
+    r"|\bkeep(?:ing)?\s+(?:ci|the\s+suite|the\s+build|(?:the\s+|existing\s+)*" + _TC_TESTS + r")\s+green\b",
+    re.I)
+TEST_CHURN_NEGATOR_RE = re.compile(
+    r"\b(?:never|not|no)\s+(?:a\s+|an\s+)?(?:reason|excuse)\b|\bnot\s+because\b|\bis\s+no\s+excuse\b", re.I)
+# A line that reports a check, a ruling or a re-point states a state or a rule; it gives no churn reason.
+TEST_CHURN_EXEMPT_RE = re.compile(
+    r"\bre-?point|\brul(?:ing|ed)\b|\bmutants?\b|\bred[ -]runs?\b|\bred\s+then\s+green\b|\bas\s+(?:intended|expected)\b"
+    r"|\btest-author\b|\bflag(?:s|ged|ging)?\b|\brefus(?:e|es|ed|al)\b", re.I)
+TEST_CHURN_GAIN_RE = re.compile(
+    r"\bgain\s*:[^\n]{0,80}?(?:\bno\s+(?:test\s+churn|tests?\s+(?:turn(?:s|ed)?|go(?:es)?|break(?:s)?|broke|fail(?:s)?)\b)"
+    r"|\b(?:tests?|suites?|ci|checks?)\b[^.\n]{0,20}?\b(?:stays?|remains?|keeps?)\s+green\b)",
+    re.I)
+TEST_CHURN_SENTENCE_RE = re.compile(r"(?<=[.!?;])\s+")
+TEST_CHURN_REASON = owner_line(
+    TEST_CHURN_CHECK,
+    "each line below gives test churn as the reason to keep an outcome; a red test is re-pointed, red then green, "
+    "never a reason to keep a worse outcome for the person served") + " Lines: "
+
+
+def test_churn_problem(text):
+    """The refusal for reply sentences that keep an outcome and give test churn as the reason, else ''. One regex pass
+    over `text` the Stop hook already holds."""
+    if not TEST_CHURN_RE.search(text) and not TEST_CHURN_GAIN_RE.search(text):
+        return ""
+    bad = []
+    for body in _prose_lines(text, questions=True):
+        plain = TEST_CHURN_NAME_RE.sub(" ", CITE_SKIP_RE.sub(" ", CODE_SPAN.sub(" ", body)))
+        if TEST_CHURN_GAIN_RE.search(plain) and not TEST_CHURN_NEGATOR_RE.search(plain):
+            bad.append(body)
+            continue
+        for sentence in TEST_CHURN_SENTENCE_RE.split(plain):
+            keep = TEST_CHURN_KEEP_RE.search(sentence)
+            if not keep or TEST_CHURN_NEGATOR_RE.search(sentence):
+                continue
+            # Exemptions read the sentence, never the line: an exempt word beside a churn reason must not hide it.
+            if TEST_CHURN_EXEMPT_RE.search(sentence) or (
+                    re.search(r"\bgiv(?:e|es|en|ing)\s+test\s+churn\s+as\s+(?:the|a)\s+reason\b", sentence, re.I)
+                    and re.search(r"\b(?:never|not|no)\b", sentence, re.I)):
+                continue
+            blank = TEST_CHURN_AS_IS_RE.sub(lambda m: " " * len(m.group()), sentence)
+            cause = TEST_CHURN_CAUSE_RE.search(blank, keep.end())
+            # keep, then cause, then churn: churn before the cause is a state report ("left 2 tests red since ...")
+            if cause and any(m.start() >= cause.start() for m in TEST_CHURN_RE.finditer(blank)):
+                bad.append(sentence.strip())
+                break
+    return TEST_CHURN_REASON + "".join("\n- " + b for b in bad) if bad else ""
+
+
 # no-self-written-notification: a reply that holds notification markup as an opening tag reads, to the session and
 # its reader, as an agent, a result or an owner event that never happened. One constant names the tags: the value
 # is the attribute the same tag must carry (None: the tag name alone is enough), so a plain `<wake up>` or `<event>`
@@ -1444,16 +1595,23 @@ def placeholder_problem(text):
 NAMED_ROLES = {"builder", "reviewer", "test-author", "record-writer"}
 SPAWN_TOOLS = {"Agent", "Task"}
 # A model names the roles just before it: "builder sonnet", "builder: sonnet", "builder (sonnet)",
-# and "builder and reviewer sonnet" all count. A "fix check" or "fix verifier" is a reviewer's name too.
+# and "builder and reviewer sonnet" all count. A fix verifier (also written "fix check") is a reviewer too. model-row-ok: the forms the parser reads, glossary-ok: the old spelling it still accepts
+# A round and an agent id may stand between, and the model may carry its "claude-" prefix. After a comma, a model that a
+# role follows is that next role's, so the role before the comma takes none.
 _ROLE = r"(?:builder|reviewer|test-author|record-writer|fix[\s-]+check|fix[\s-]+verifier)"
+_BETWEEN = r"(?:(?:\s*,)?\s+(?:round\s+\d+|`?a[0-9a-f]{16}\b`?))*"
+# How that next role follows its model: bare or backticked, after a round, after a colon, or alone in parentheses.
+_ROLE_FOLLOWS = r"(?:\s+round\s+\d+)?(?:\s+`?" + _ROLE + r"|\s*:\s*" + _ROLE + r"|\s*\(\s*" + _ROLE + r"\s*\))"
+_NEXT_ROLES_MODEL = r"(?!(?:claude-)?(?:" + "|".join(MODEL_FAMILIES) + r")[-.\d]*(?:\s+\d[.\d]*)?" + _ROLE_FOLLOWS + r")"
 ROLE_MODEL_RE = re.compile(
-    r"\b(" + _ROLE + r"(?:\s*(?:,|/|&|\band\b)\s*" + _ROLE + r")*)\s*[:(]?\s*(" + "|".join(MODEL_FAMILIES) + r")\b",
+    r"\b(" + _ROLE + r"(?:\s*(?:,|/|&|\band\b)\s*" + _ROLE + r")*)" + _BETWEEN +
+    r"(?:\s*,\s*" + _NEXT_ROLES_MODEL + r"|\s*[:(]?\s*)(?:claude-)?(" + "|".join(MODEL_FAMILIES) + r")\b",
     re.I)
 ROLE_RE = re.compile(_ROLE, re.I)
 
 
 def _named_role(word):
-    """The spawn role a Done word names: a fix check or fix verifier is a reviewer."""
+    """The spawn role a Done word names: a fix verifier, also written "fix check", is a reviewer."""
     word = word.lower()
     return "reviewer" if word.startswith("fix") else word
 # A test hook: REPORT_GUARD_AGENTS_DIR points agent_pin at a fixture folder. Read once at import; unset or empty keeps the
@@ -1635,10 +1793,22 @@ def _refused(records, i):
     return False
 
 
-def records_since_report(records, text):
+def _ended_turn(records, i):
+    """True when the reply at `records[i]` ended its turn: a message that reached the session, or the transcript's end,
+    comes before the next main-session assistant record. A text that a tool call follows was judged by no Stop."""
+    for rec in records[i + 1:]:
+        if is_incoming(rec) or queued_prompt(rec) is not None:
+            return True
+        if rec.get("type") == "assistant" and not rec.get("isSidechain"):
+            return False
+    return True
+
+
+def records_since_report(records, text, ended=False):
     """The records after the session's previous report, else all of them. `text` is the reply being judged:
     its own record is not a previous report. A report is the module's own shape test, `report_shape_ok`.
-    A report the Stop hook refused is no previous report: the session's correction answers it.
+    A report the Stop hook refused is no previous report: the session's correction answers it. With `ended`, neither is
+    a report-shaped text that did not end its turn: the read for whether a report was given, not for the model window.
     The scan runs backward and stops at that report, so a long transcript reads only its tail."""
     own_pending = True  # the newest reply is the one being judged when its text is `text`
     for i in range(len(records) - 1, -1, -1):
@@ -1649,7 +1819,7 @@ def records_since_report(records, text):
             own_pending = False
             if block_text(reply) == block_text(text):
                 continue
-        if report_shape_ok(reply) and not _refused(records, i):
+        if report_shape_ok(reply) and (not ended or _ended_turn(records, i)) and not _refused(records, i):
             return records[i + 1:]
     return records[:]
 
@@ -2642,7 +2812,7 @@ def consult_problem(records, turn, text, hook):
     else ''. The reply is an ask, with a question box in the turn or none, in a repo with a waiting page or with none. A
     consult is a refuter run that the pick cites by agent id or whose brief holds its options, or a delivered send to the
     consultant (hooks/guard_search_claim.py consult_gap, the one reader, shared with the box). A turn that relays the pick
-    is not judged: a send to the page writer or the parent, or a write of the waiting page's items, hands the question to
+    is not judged: a send to the page writer or the parent, or a write of the waiting page's items (a repo with no page has none), hands the question to
     another session; a send to any other session does not. A peer's ack of this turn's send starts no turn (_turn_acks),
     so that send stays in it. A pick that declares `Owner-only: meaning` or `Owner-only: test` passes. Cost: one regex
     read of the item; the records are read only for such a pick, plus the reads of _turn_acks. Only when no refuter run
@@ -2656,8 +2826,7 @@ def consult_problem(records, turn, text, hook):
     writes = [u for u in uses if str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(u.get("input"), dict)
               and items_write(u["input"], tool_verb(u.get("name")))]
     if writes:
-        page = layout.waiting_page(root) if root else "unknown"
-        if any(page == "unknown" or layout.is_waiting_page_url(root, str(u["input"].get("url", ""))) for u in writes):
+        if not root or any(layout.is_waiting_page_url(root, str(u["input"].get("url", ""))) for u in writes):
             return ""
     if any(t & ({page_writer_id(records)} - {None, ""} | PARENT_TARGETS) for t in sends):
         return ""
@@ -2761,13 +2930,26 @@ def _own_lane_read(path, own_id):
 PAGE_WRITER_ROLE = "triage"  # the session role that always writes the waiting page
 
 
-def _is_page_writer(path):
-    """True when this session's own newest get_session record carries cs-build:triage: the triage session is the
-    repo's page writer, whatever parent id its record names (guard_merge's one triage reader)."""
+def _is_page_writer(path, root=None):
+    """True when this session is the repo's page writer: its own newest get_session record carries cs-build:triage (whatever
+    parent id the record names; guard_merge's one triage reader), or it holds the live lease/triage of the checkout `root`
+    (a departure from the tag alone: tag OR lease, so a lease holder with no tag newly passes). A lease read that fails, and
+    no `root`, leave the tag read alone to decide. Cost: the tag read, then one local git start when the tag is absent."""
     _hooks_on_path()
     from guard_merge import ROLE_TAG_PREFIX, _own_proved_tags
     tags = _own_proved_tags(path)  # the page right still reads the tag: ruling 992a moves the merge and triage proofs to the lease, and the page right is a later step
-    return tags is not None and ROLE_TAG_PREFIX + PAGE_WRITER_ROLE in tags
+    if tags is not None and ROLE_TAG_PREFIX + PAGE_WRITER_ROLE in tags:
+        return True
+    if not root:
+        return False
+    try:
+        import lease
+        import own_session
+        from override import remote_session_id
+        own = remote_session_id()
+        return bool(own) and own_session.lease_held_by(root, PAGE_WRITER_ROLE, (lease.holder_id(os.environ), own)) is True
+    except Exception:
+        return False
 
 
 def _turn_acts(records, turn, acks):
@@ -2936,7 +3118,7 @@ def _question_route(records, turn, hook, text=None):
         held = (queued - confirmed) | (parent_queued - parent_confirmed)
         if any(t & wanted and u.get("id") not in held for u, t in zip(uses, sends)):
             return "", ""
-        if not _is_page_writer(hook.get("transcript_path")):
+        if not _is_page_writer(hook.get("transcript_path"), repo_root(hook.get("cwd"))):
             # A held send to the parent was made, only queued: the lane text must not say it was not sent.
             sent_held = any(t & ({parent} | PARENT_TARGETS) and u.get("id") in held for u, t in zip(uses, sends))
             return (LANE_QUEUED_REFUSAL if sent_held else LANE_REFUSAL), ""
@@ -3696,8 +3878,8 @@ CANNOT_TEST_SCRIPT_RE = re.compile(r"^test[-_]|[-_.]test\b")
 CANNOT_INTERPRETER_RE = re.compile(r"^(?:bash|sh|zsh|node|python[\d.]*)$")  # a script runs as the word after these
 # The runners that name a script or target as an argument, with the flags that take a value, which are skipped.
 CANNOT_RUNNERS = {
-    "make": {"-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--include-dir", "--old-file", "--what-if"},
-    "gmake": {"-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--include-dir", "--old-file", "--what-if"},
+    "make": MAKE_VALUE_FLAGS,
+    "gmake": MAKE_VALUE_FLAGS,
     "npm": {"--prefix", "-w", "--workspace"}, "yarn": {"--cwd"}, "pnpm": {"-C", "--dir", "--filter", "-F"}}
 # The input fields that name a GitHub MCP call's target, read in this order.
 CANNOT_TARGET_FIELDS = ("pullNumber", "pull_number", "branch", "head")
@@ -3880,8 +4062,8 @@ def _joined_blocker(act, lead, so, after, tail):
 _RULE_IDS = []  # (roots, anchors), read once per hook run on the first slug that follows a claim
 
 
-def _names_rule_id(clause):
-    """True when a slug in parentheses in `clause` (CANNOT_RULE_ID_RE) is a real rule or decision id: a `rule:<id>`
+def _names_rule_id(clause, slug_re=CANNOT_RULE_ID_RE):
+    """True when a slug of `slug_re` in `clause` (by default one in parentheses) is a real rule or decision id: a `rule:<id>`
     anchor in the rule files (rule_audit.RULE_FILES, the one home of that list) or an <id>.md file in the decisions
     folder (layout.path). Both are read in this file's checkout and in the checkout the global CLAUDE.md points at
     (guard.pointer_checkout): an installed copy holds only the pointer and no decisions. Cost: on the first such slug of
@@ -3890,7 +4072,7 @@ def _names_rule_id(clause):
     reads this checkout alone. A checkout whose layout path does not read uses the layout's default; when that does not
     read either, the hook prints UNKNOWN and the slug skips. When no checkout's rule files can be read, the slug skips
     with no note: a guard that cannot read cannot accuse."""
-    slugs = [m.group(1).lower() for m in CANNOT_RULE_ID_RE.finditer(clause)]
+    slugs = [m.group(1).lower() for m in slug_re.finditer(clause)]
     if not slugs:
         return False
     if not _RULE_IDS:
@@ -4313,6 +4495,66 @@ def _prior_names_check(prior, act):
         act in _text_acts(span.group(2)) for span in CODE_SPAN.finditer(prior))
 
 
+# The owner-wait claim (decision cant-claim-needs-probe): the writer says it left an act undone because the act needs the
+# owner's grant. No cannot phrase and no own subject is needed, and an unrelated call does not back it. The shape is kept
+# narrow, since a wait on the owner is often true: a decline, a joining word, then the need, in one sentence.
+# A stake that keeps an act for the owner: the sentence that names one passes.
+OWNER_STAKE_RE = re.compile(
+    r"\bundone\b|\birreversib\w+|\bdelet\w+|\bmoney\b|\bspend\w*|\bpay\w*|\bcosts?\b|\blog[- ]?in\b|\bpassword\b|"
+    r"\bsign[- ]?in\b|\bproduction\b|\bsen(?:d\w*|t)\b|\bmessag\w+|\be-?mail\w*|\bdeploy\w*|\blive\b|\bdevice\b", re.I)
+ANY_RULE_ID_RE = re.compile(r"(?<![\w-])([a-z][a-z0-9]*(?:-[a-z0-9]+)+)(?![\w-])", re.I)
+RULE_FILE_READ_RE = re.compile(r"docs/decisions|CLAUDE\.md|shiv-stylisms|output-styles", re.I)
+OWNER_WAIT_NO_CHECK = (
+    "Owner-wait guard (cant-claim-needs-probe, rule output-never-hand-off-doable-step): a line says an act was left "
+    "because it needs the owner, with no rule named and no try or check. Remedy: read the rule or search the tools for "
+    "it, then say what that showed; or name the rule id; or put `unchecked` inside the sentence. Lines:")
+
+
+def _owner_wait_checked(records, sentence):
+    """True when the turn shows a try or a check for `sentence`: a failed call, a ToolSearch, a call of a tool whose name
+    shares a word with the sentence, or a read of a rule file. The input of a call that worked is never matched for the
+    act's words: a note that only mentions the act is no check."""
+    mine = [rec for rec in records if not rec.get("isSidechain")]
+    if failed_tool_use_ids(mine):
+        return True
+    said = set(re.findall(r"[a-z]{4,}", sentence.casefold()))
+    for rec in mine:
+        for use in tool_uses(rec):
+            name = str(use.get("name") or "").casefold()
+            if name == "toolsearch" or said & (set(name.rsplit("__", 1)[-1].split("_")) - {"session", "send", "list"}):
+                return True
+    _hooks_on_path()
+    from swlshiv_precompaction import read_call_texts
+    return any(RULE_FILE_READ_RE.search(call) for call in read_call_texts(mine))
+
+
+def owner_wait_lines(records, text):
+    """The reply sentences that leave an act to the owner's grant with nothing behind them. Read: the writer's own prose
+    (_read_quote), outside quotes and code spans, no question. A sentence passes when it says `unchecked`, names a check,
+    a rule or decision id, a route or measured cite or a stake (OWNER_STAKE_RE), or the turn shows one
+    (_owner_wait_checked). Cost: a regex over the reply; on a hit, the turn's records already in hand and the rule files
+    once. No file written, no process, no timer, no log."""
+    if not _clause.OWNER_WAIT_CLAIM_RE.search(CANNOT_EMPHASIS_RE.sub("", text)):
+        return []
+    found = []
+    for raw, own in _read_quote(_prose_rows(text, questions=True)):
+        body = _strip_emphasis(raw)[0]
+        mask = _mask(body)
+        if not own or not _clause.OWNER_WAIT_CLAIM_RE.search(mask):
+            continue
+        for begin, stop in _clause.sentences(body, [char != blank for char, blank in zip(body, mask)]):
+            sentence = body[begin:stop].strip()
+            claim = _clause.OWNER_WAIT_CLAIM_RE.search(mask[begin:stop])
+            if (sentence.rstrip("*_)\"' ").endswith("?") or not claim
+                    or _clause.OWNER_WAIT_NEGATED_RE.search(" ".join(claim.group("why").split()[-3:]))
+                    or UNCHECKED_RE.search(sentence) or OWNER_STAKE_RE.search(sentence) or CANNOT_CHECK_RE.search(sentence)
+                    or _measured(sentence) == "ok" or ROUTE_CITE_RE.search(sentence)
+                    or _names_rule_id(sentence, ANY_RULE_ID_RE) or _owner_wait_checked(records, sentence)):
+                continue
+            found.append(sentence)
+    return found
+
+
 def cannot_problem(records, text, refused=()):
     """The refusal for reply sentences that claim a table act cannot be done, else ''. `records` are those after the last
     human message. A sentence passes when a failed try of its act sits in them (failed_tries) or it carries a cite
@@ -4324,11 +4566,10 @@ def cannot_problem(records, text, refused=()):
     under the probe reason when `records` hold no main-session tool call, unless it reports a failure (a past phrase:
     could not), names its check (_names_probe_check), says `unchecked` as a whole word or carries a route or measured cite. The one refusal joins whichever reasons apply."""
     claims = _read_claims(text)
-    if not claims:
-        return ""
+    waiting = owner_wait_lines(records, text)
     table = [claim for claim in claims if claim[1]]
     on_table = {claim[0] for claim in table}  # a sentence that holds a table claim is listed under that reason alone
-    probes = [] if _main_tool_calls(records) else list(dict.fromkeys(
+    probes = [] if not claims or _main_tool_calls(records) else list(dict.fromkeys(
         claim[0] for claim in claims if not claim[1] and claim[0] not in on_table
         and (not claim[3] or PROBE_HAND_OFF_RE.search(claim[0]) or PROBE_HAND_OFF_RE.search(claim[5]))
         and not UNCHECKED_RE.search(claim[0])
@@ -4353,8 +4594,11 @@ def cannot_problem(records, text, refused=()):
                                                                   or _gives_reason(_head(sentence, tail), tail, following))) \
                 and sentence not in no_check:
             no_check.append(sentence)
+    reported = {_strip_emphasis(line)[0] for line in no_try + no_check + probes}  # listed once, under its own reason
+    waiting = [line for line in waiting if line not in reported]
     return " ".join(head + "".join("\n- " + line for line in lines)
-                    for head, lines in ((CANNOT_NO_TRY, no_try), (CANNOT_NO_CHECK, no_check), (CANNOT_NO_PROBE, probes))
+                    for head, lines in ((CANNOT_NO_TRY, no_try), (CANNOT_NO_CHECK, no_check), (CANNOT_NO_PROBE, probes),
+                                        (OWNER_WAIT_NO_CHECK, waiting))
                     if lines)
 
 
@@ -4621,7 +4865,7 @@ def review_record_problem(hook, text):
 
 
 def _live_state(merge_mod, rec, live, cwd, end):
-    """(state, why) of `rec` for the live head, from merge/merge.py live_review_state: the one read `merge --reviewed` makes, so the guard and
+    """(state, why) of `rec` for the live head, from merge/merge_review_read.py live_review_state: the one read `merge --reviewed` makes, so the guard and
     the list agree on a record that survives clean merges of main. Its reads share the time left of the whole check's budget (`end`). Any error reads as stale, so
     a record this check cannot prove done still blocks, as a stale record did before the clean-merge read."""
     try:
@@ -4693,6 +4937,9 @@ def rewrite_problems(hook):
         answered = answered_problem(text)
         if answered:
             reasons.append(answered)
+        churn = test_churn_problem(text)
+        if churn:
+            reasons.append(churn)
         notification = notification_markup_problem(text)
         if notification:
             reasons.append(notification)
@@ -5359,12 +5606,18 @@ def _stop_hook():
         except Exception:
             pass
         if hold and not reasons:
-            emit_stop({"decision": "block", "reason": hold_reason(hold)})
+            emit_stop({"decision": "block", "reason": hold_reason(hold)})  # the hold logged its own line
             return
         if hold:
             reasons.insert(0, hold_reason(hold))
         if reasons:
-            emit_stop({"decision": "block", "reason": " ".join(reasons) + " (rule reports-order-of-labels)"})
+            emit_stop({"decision": "block", "reason": " ".join(reasons) + " (rule reports-order-of-labels)"},
+                      refused=reasons, session=hook.get("session_id"))
+        else:  # nothing blocks: a failed judge's alert stays on screen, as telling Claude would start a turn on each failed call
+            home = sys.modules.get("decision_watch")
+            if home:
+                home.drop_judge_events()
+            emit_stop(None)
         return
     # A marker left by a rewrite that never ran must not reach a later turn: only the Stop
     # straight after a missing-report block may consume one.
@@ -5378,11 +5631,11 @@ def _stop_hook():
     # The refusals file is read for them before pending_refusals settles it.
     route = refusal_route_flags(hook)
 
-    def finish(payload, missing_report=False):
+    def finish(payload, missing_report=False, refused=()):
         if route:
             payload = dict(payload or {})
             payload["systemMessage"] = " ".join(filter(None, [payload.get("systemMessage"), *route]))
-        emit_stop(payload, missing_report)
+        emit_stop(payload, missing_report, refused, hook.get("session_id"))
 
     # The hand-off cite reads the refusals file before pending_refusals settles it away.
     reply = last_reply(hook)  # one read of the reply for the hand-off cite, the refusals and the report checks
@@ -5413,9 +5666,10 @@ def _stop_hook():
     # Every Stop, landed or not, settles the refusals file; the reason joins whichever block follows.
     pending = pending_refusals(hook, reply)
     refusal = refusal_reason(pending, hold)  # the triage hold joins the refusals
+    tool_refusal = refusal_reason(pending)  # the refused-tools check alone, for its log line: the hold logs its own
 
     def stop_for_refusal():
-        finish({"decision": "block", "reason": refusal} if refusal else None)
+        finish({"decision": "block", "reason": refusal} if refusal else None, refused=[tool_refusal])
 
     if not path or not os.path.exists(path):
         return stop_for_refusal()
@@ -5466,6 +5720,10 @@ def _stop_hook():
         relay = relay_reasons(after, text, hook.get("cwd"), hook.get("session_id"))
         try:
             relay.append(answered_problem(text))  # one block per turn, joined with any other reason, landed or not
+        except Exception:
+            pass
+        try:
+            relay.append(test_churn_problem(text))
         except Exception:
             pass
         try:
@@ -5559,11 +5817,12 @@ def _stop_hook():
             pick.append(refusal)
             pick.append(page_form)
             pick = [r for r in pick if r]
+            checks = [tool_refusal if r == refusal else r for r in pick]
             if pick:
                 reason = " ".join(pick) + " (rule reports-order-of-labels)"
                 if notification:
                     write_notification_marker(hook)
-                finish({"decision": "block", "reason": reason})
+                finish({"decision": "block", "reason": reason}, refused=checks)
             else:
                 finish({"systemMessage": note} if note else None)
         except Exception:
@@ -5571,7 +5830,13 @@ def _stop_hook():
         return
 
     shape_ok = report_shape_ok(text)
-    reasons = [] if shape_ok else [BLOCK_REASON]
+    missing = not shape_ok
+    if missing:  # an accepted report this turn covers the landings before it: only a later one owes a report
+        since = records_since_report(records, text, ended=True)
+        base = len(records) - len(since)
+        if base > human_start:
+            missing = turn_landed(since, history=records, start=max(turn_start, base - 1))
+    reasons = [BLOCK_REASON] if missing else []
     item = done_format_problem(text) if shape_ok else ""
     if item:
         reasons.append(owner_line(
@@ -5649,13 +5914,14 @@ def _stop_hook():
         # the last human message, so only the marker lets the correction's rewrite read this turn's spawns. The
         # marker's second word, NAMES_MARKER, limits that rewrite to the wrong name. A "no model named" refusal
         # leaves no marker.
-        if not shape_ok:
+        if missing:
             write_marker(hook, last_human_idx)
         elif WRONG_NAME_MARK in models:
             write_marker(hook, last_human_idx, NAMES_MARKER)
         if notification:
             write_notification_marker(hook)
-        finish({"decision": "block", "reason": reason}, missing_report=not shape_ok)
+        finish({"decision": "block", "reason": reason}, missing_report=missing,
+               refused=[tool_refusal if r == refusal else r for r in reasons])
     else:
         finish({"systemMessage": note} if note else None)
 

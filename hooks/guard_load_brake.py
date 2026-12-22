@@ -7,11 +7,13 @@ Other files reach these names through `guard`. The rule index stays in guard.py'
 """
 # INSTALL_ID = "uninstalled"
 
+import importlib
 import os
 import collections
 import json
 import re
 import shlex
+import stat
 import sys
 import tempfile
 import time
@@ -21,7 +23,7 @@ from guard_checkout import AGENT_ID
 from guard_core import SHELL_TOOLS, WRITE_TOOLS, is_cloud, split_segments, strip_heredoc_bodies
 from guard_handoff import AUDIT_SPAWN_PASSED
 from guard_rule9 import SESSION_TOOL, SPAWN_TOOLS
-from guard_stream import CHECK_COMMANDS, cpu_heavy_hits, lint_start_hit
+from guard_stream import CHECK_COMMANDS, cpu_heavy_hits, lint_start_hit, queue_required_hits
 from override import BRAKE_MODES, WAIT_RULE, brake_mode_path
 from shared_names import LANE_TAG
 
@@ -37,8 +39,9 @@ from shared_names import LANE_TAG
 # agent's shell or file write also reads load (RUNNING_AGENT_TOOLS, below). A cloud session (CLAUDE_CODE_REMOTE
 # "true") brakes a start call at a full disk (read once from "/") or at memory over its Full point, and skips busy and every
 # running-agent call (decision machine-load-brake, "Cloud sessions").
-# SESSION_TOOL stays in the list, but no PreToolUse hook sees a start_session call (see SESSION_TOOL), so the brake does not
-# read the load for it. The audit after the call does not read load either.
+# SESSION_TOOL stays in the list, but no PreToolUse hook sees a start_session call (see SESSION_TOOL). The session-board
+# mod calls load_hit with it from its own tool.call handler, for start_session and start_lane (mods/session-board/hooks/
+# lib.mjs START_LOAD_PY). The audit after the call does not read load.
 START_TOOLS = SPAWN_TOOLS + ("Workflow", SESSION_TOOL)
 MEMORY_BUSY_ROW, MEMORY_FULL_ROW = "memory-busy", "memory-full"   # the rows of hooks/limits.json that hold the two memory points (owner, 16:41 CST Dec 10 2026)
 LOAD_BUSY_DISK_SHARE, LOAD_BUSY_DISK_GB = 10.0, 15.0   # busy: free under the smaller of the two
@@ -431,6 +434,23 @@ def _read_memory():
     return None
 
 
+# macOS's own pressure level (kern.memorystatus_vm_pressure_level): 1 normal, 2 warning, 4 critical. Only critical is Full; warning
+# is not judged (decision machine-load-brake).
+MACOS_PRESSURE_CRITICAL = 4
+
+
+def _read_memory_critical():
+    """True when a Mac reports critical memory pressure, False at a lower level, None off a Mac or when unread."""
+    if sys.platform != "darwin" or is_cloud():
+        return None
+    import ctypes
+    level, size = ctypes.c_int(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_int))
+    if ctypes.CDLL(None).sysctlbyname(b"kern.memorystatus_vm_pressure_level", ctypes.byref(level),
+                                      ctypes.byref(size), None, 0) != 0:
+        return None
+    return level.value >= MACOS_PRESSURE_CRITICAL
+
+
 def _read_disk(path=None):
     """(GB free, GB total) of the drive that holds `path`, the home folder when none is given, 2**30 bytes to the GB.
     The lane lint calls it bare and so reads the home drive in every session."""
@@ -492,7 +512,7 @@ def disk_floor(drives=DISK_DRIVES, sweep=None) -> DiskFloor:
 
 
 def read_load() -> dict:
-    """The readings: memory_pct (percent in use, clamped to 0-100), disk_free_gb
+    """The readings: memory_pct (percent in use, clamped to 0-100), memory_critical (_read_memory_critical), disk_free_gb
     and disk_total_gb (GB, not clamped), load_per_cpu (the 5-minute load average per CPU, not clamped), cpu_limit (the
     Busy limit it is judged by), cpu_full_limit (the Full limit) and brake_mode (the mode both limits were set under, one
     open of the mode file). No child process. A reading that fails or cannot be read is None, and one failure hides no other. The
@@ -511,6 +531,10 @@ def read_load() -> dict:
             out[key] = None if value is None else min(100.0, max(0.0, float(value)))
         except Exception:
             out[key] = None
+    try:
+        out["memory_critical"] = _read_memory_critical()
+    except Exception:
+        out["memory_critical"] = None
     try:
         # A cloud start reads "/": df "available" (f_bavail, the free that shutil reports) is what it can use.
         out["disk_free_gb"], out["disk_total_gb"] = read_drive("home", start=True)
@@ -683,7 +707,7 @@ def cpu_full(reading) -> list:
 
 def load_full(reading, disk_only=False) -> list:
     """The readings over the full point, as text, or []. An unread or malformed reading counts as normal. `disk_only`
-    leaves memory out."""
+    leaves memory out, the Mac's critical pressure too."""
     if not isinstance(reading, dict):
         return []
     memory = _load_value(reading, "memory_pct")
@@ -693,6 +717,7 @@ def load_full(reading, disk_only=False) -> list:
     full_point = None if disk_only else memory_point(MEMORY_FULL_ROW)   # the memory row is read only when memory is judged
     return [t for t in (not disk_only and memory is not None and full_point is not None and memory > full_point
                         and "memory %.1f%% in use" % memory,
+                        not disk_only and reading.get("memory_critical") is True and "memory pressure critical",
                         disk_full and "disk %.1f GB free of %.0f GB" % (disk, disk_total)) if t]
 
 
@@ -714,14 +739,57 @@ LOAD_CPU_CI_JOB_REASON = ("the CPU is busy (%s) and this command is heavy (%s). 
                           "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
 
 
+# THE REQUIRED COMPILE QUEUE (decision machine-load-brake, "The compile queue is required, and its wait has no cap"). Where the queue
+# is on, a build or test shell is refused at any load, and no load is read for it.
+LOAD_QUEUE_REQUIRED_REASON = ("this command builds or runs tests (%s), and on this machine such a run goes through the compile queue. Run it as "
+                              "`compile-queue run -- <command>`, which waits for its turn with no time limit and then runs it; start it in the "
+                              "background (run_in_background), as a foreground call ends at the tool's own limit. A simulator test runs "
+                              "through `sim-test`. (decision machine-load-brake, the compile queue is required)")
+
+
+def queue_required_here() -> bool:
+    """True when the compile queue is on for this host (compile_queue.queue_on_here, no process) and its launcher is in this checkout."""
+    # Loaded by name, and only for a build or test shell, as background_work_running loads stall_watch: queue_on_here reads
+    # sys.platform and starts nothing, so this call reaches none of compile_queue's macOS arms, which the darwin-arm scan of
+    # test_guard reads from import statements.
+    compile_queue = importlib.import_module("compile_queue")
+    launcher = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "compile-queue")
+    if not compile_queue.queue_on_here():
+        return False
+    try:  # os.stat, not os.path.isfile: Windows answers isfile without it
+        return stat.S_ISREG(os.stat(launcher).st_mode)
+    except OSError:
+        return False
+
+
+def _shell_segments(tool, tool_input):
+    """The segments of a local shell call, else [] (a cloud host is Linux: no CPU row and no queue)."""
+    if tool not in SHELL_TOOLS or not isinstance(tool_input, dict) or is_cloud():
+        return []
+    return split_segments(strip_heredoc_bodies(tool_input.get("command") or ""))
+
+
+def queue_required_hit(tool: str, tool_input) -> tuple:
+    """(rule reason, matched) when this shell call runs a build or a test where the compile queue is required, else ("", ""). A cloud
+    session, CI, a missing launcher and a host with no queue require none. It reads no load. Never raises."""
+    try:
+        required = queue_required_hits(_shell_segments(tool, tool_input))
+        if required and queue_required_here():
+            return LOAD_QUEUE_REQUIRED_REASON % required[0], required[0]
+    except Exception:
+        pass
+    return "", ""
+
+
 def cpu_shell_hit(tool: str, tool_input) -> tuple:
     """(rule reason, matched) when this shell call runs a heavy command while the CPU is at or over the Busy limit, else ("", "").
-    A platform with no CPU row, an unread load and a call that cannot be read are never refused. Never raises."""
-    if tool not in SHELL_TOOLS or not isinstance(tool_input, dict) or is_cloud():   # a cloud host is Linux: no CPU row
-        return "", ""
+    A build or a test the queue requires is left to queue_required_hit, which guard.py asks after the other shell rules, so a
+    narrower refusal wins. A platform with no CPU row, an unread load and a call that cannot be read are never refused.
+    Never raises."""
     try:
-        hits = cpu_heavy_hits(split_segments(strip_heredoc_bodies(tool_input.get("command") or "")))
-        if not hits:
+        segments = _shell_segments(tool, tool_input)
+        hits = cpu_heavy_hits(segments)
+        if not hits or queue_required_hit(tool, tool_input)[0]:
             return "", ""
         heavy = next((hit for hit in hits if hit not in CHECK_COMMANDS), hits[0])   # name a local suite part first
         ci_only = all(hit in CHECK_COMMANDS for hit in hits)
