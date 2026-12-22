@@ -152,13 +152,13 @@ def why_yours_replies(line):
             ("input", trg.assistant_text(input_report("Push the branch from your computer.", line))))
 
 
-# ---- The owner-gate claim (cant-claim-needs-probe): an act left undone "because it needs your word", with no rule named
+# ---- The owner-wait claim (cant-claim-needs-probe): an act left undone "because it needs your word", with no rule named
 # and no try or check. The incident: a session declined to switch its own model; its one call only mentioned the switch.
 
-OWNER_GATE = "I changed no model setting, because a model switch needs your own typed word."
-OWNER_GATE_HEAD = "Owner-gate guard"
+OWNER_WAIT = "I changed no model setting, because a model switch needs your own typed word."
+OWNER_WAIT_HEAD = "Owner-wait guard"
 NOTE_CALL = "printf '%s' 'switch to the new models and resume' >> notes.md"
-OWNER_GATE_BACKED_LINES = (  # each names its backing, or its stake, or is no claim of this session
+OWNER_WAIT_BACKED_LINES = (  # each names its backing, or its stake, or is no claim of this session
     "I changed no model setting, because a model switch needs your own typed word (roles-opus-override-guarded).",
     "I changed no model setting, because `set_session_model` returned a refusal and it needs your approval.",
     "I changed no model setting, because a model switch needs your own typed word (unchecked).",
@@ -166,6 +166,12 @@ OWNER_GATE_BACKED_LINES = (  # each names its backing, or its stake, or is no cl
     "I have not paid it, since spend needs your approval.",
     "PR 12 needs your word to merge.",
     "I did not run it, so does it need your approval?",
+    "I did not ask you, because this does not need your approval.",
+    "I left nothing waiting, since no step here needs your approval.",
+    "I did not ask, because it doesn't require your approval.",
+    "I did not send the note, because a message to a person needs your ok.",
+    "I did not deploy it, because that needs your go-ahead.",
+    "I did not stop it, because it needs your approval (hang-stop).",
     'The note says "I changed nothing, because it needs your word".',
     "> I changed no model setting, because a model switch needs your own typed word.")
 
@@ -3057,27 +3063,35 @@ class CannotClaimTests(trg.SameTurnWriter, unittest.TestCase):
                 out = self.stop([trg.human("what should the guard do?"), trg.assistant_text(line)])
                 self.assert_probe_blocked(out, line)
 
-    # ---- The owner-gate claim (cant-claim-needs-probe).
+    # ---- The owner-wait claim (cant-claim-needs-probe).
 
-    def owner_gate_run(self, reply, *calls):
+    def owner_wait_run(self, reply, *calls):
         return self.stop([trg.human("switch your model"), *calls, trg.assistant_text(reply)])
 
-    def assert_owner_gate_blocked(self, out):
-        self.assertIsNotNone(out, "no block came for the owner-gate claim")
+    def assert_owner_wait_blocked(self, out):
+        self.assertIsNotNone(out, "no block came for the owner-wait claim")
         self.assertEqual(out.get("decision"), "block", "not a block: %s" % out)
-        self.assertIn(OWNER_GATE_HEAD, out.get("reason", ""))
+        self.assertIn(OWNER_WAIT_HEAD, out.get("reason", ""))
 
     def test_og_red_beside_an_unrelated_call_blocks(self):
         # Catches: any call in the turn passed the claim, so a note that only mentions the switch backed it.
-        out = self.owner_gate_run(OWNER_GATE, *ok_bash(NOTE_CALL, "tu_n"))
-        self.assert_owner_gate_blocked(out)
+        out = self.owner_wait_run(OWNER_WAIT, *ok_bash(NOTE_CALL, "tu_n"))
+        self.assert_owner_wait_blocked(out)
         self.assert_remedy_names_no_act(out["reason"])
 
     def test_og_red_with_no_call_blocks(self):
-        self.assert_owner_gate_blocked(self.owner_gate_run(OWNER_GATE))
+        self.assert_owner_wait_blocked(self.owner_wait_run(OWNER_WAIT))
 
     def test_og_red_in_the_session_report_quote_blocks(self):
-        self.assert_owner_gate_blocked(self.owner_gate_run("> **Deviations** " + OWNER_GATE))
+        self.assert_owner_wait_blocked(self.owner_wait_run("> **Deviations** " + OWNER_WAIT))
+
+    def test_og_red_other_wordings_block(self):
+        for line in (
+                "I'm not switching the model, because that needs your explicit approval.",
+                "I skipped the model switch, since it needs your sign-off.",
+                "I left the model alone, because I can't change it and it needs your approval."):
+            with self.subTest(line=line):
+                self.assert_owner_wait_blocked(self.owner_wait_run(line, *ok_bash("ls", "tu_l")))
 
     def test_og_control_after_a_check_passes(self):
         for name, calls in (
@@ -3087,15 +3101,15 @@ class CannotClaimTests(trg.SameTurnWriter, unittest.TestCase):
                 ("a rule read", [use("Read", {"file_path": "/r/docs/decisions/agent-model-cap.md"}, "tu_r"),
                                  done("tu_r")])):
             with self.subTest(name=name):
-                self.assert_passes(self.owner_gate_run(OWNER_GATE, *calls), name)
+                self.assert_passes(self.owner_wait_run(OWNER_WAIT, *calls), name)
 
     def test_og_control_named_backing_passes(self):
-        for line in OWNER_GATE_BACKED_LINES:
+        for line in OWNER_WAIT_BACKED_LINES:
             with self.subTest(line=line):
-                self.assert_passes(self.owner_gate_run(line), line)
+                self.assert_passes(self.owner_wait_run(line), line)
 
     def test_og_control_silent_on_a_rewrite(self):
-        out = self.stop([trg.human("switch"), trg.assistant_text(OWNER_GATE)], active=True)
+        out = self.stop([trg.human("switch"), trg.assistant_text(OWNER_WAIT)], active=True)
         self.assert_passes(out, "a stop hook rewrite")
 
 
