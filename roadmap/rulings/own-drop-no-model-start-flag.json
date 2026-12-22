@@ -1,0 +1,12 @@
+{
+ "id": "own-drop-no-model-start-flag",
+ "at": "2026-12-21T20:50:00-06:00",
+ "title": "The start audit drops the flag for a start that names no model",
+ "ruling": "Owner, 20:50 CST Dec 21, in the review session's own chat (typed or the answer button, not told apart): 'Drop it'. Merged in PR 5299.",
+ "quote": "Drop it",
+ "source": "Body of pull request 5299, read by triage Dec 22 (relayed; triage did not read the chat).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "start-audit-reads-real-model"
+}
