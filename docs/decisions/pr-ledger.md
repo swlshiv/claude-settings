@@ -12,11 +12,10 @@ Owner, 2026-11-07 12:22 CST, in chat to the coordinator. Quote:
 
 Coordinator, 2026-11-07 12:33 CST: the proposal is accepted as written (the owner asked to solve it; it can be undone).
 
-The intake rule rests on owner ruling 113 a (waiting-page item 113 a, 2026-11-01 04:26 CST, decision `pr-review-record`, a PR carries its review record on the PR): no merge message; the batch runner finds reviewed, green PRs itself. The coordinator's ruling:
+The intake rule:
 
-- Intake is record-only. A PR joins a batch only through its review record.
-- The batch runner batches from the review record, not from a message.
-- A lane's message is a wake only.
+- owner, 2026-12-21 20:36 CST: sessions reach out to the batch runner when it is active. The batch runner does not take ready PRs on its own; it takes one only when the owner says so.
+- A PR joins a batch only through its review record (owner ruling 113 a, waiting-page item 113 a, 2026-11-01 04:26 CST; decision `pr-review-record`).
 
 Later coordinator rulings, Nov 7:
 
@@ -98,7 +97,7 @@ Backfill done, once (owner, 10:36 CST Nov 30, 2026, type labels only). At 00:30 
 
 Readers:
 
-- Batch runner, at each wake. Its queue is the ledger. The ledger replaces its private list.
+- Batch runner, at each wake. It reads the ready PRs from the ledger and takes one only as the intake rule above sets. The ledger replaces its private list.
 - Triage, at each roadmap publish, from part 3b. `skills/roadmap/build.py` prints a `stalled pr:` line for each red PR. The line is red, like a stalled step. From part 4, the Stop hook in `lint/report_guard.py` holds triage until each line is disposed. Triage disposes a `stalled pr:` line the way it disposes a stalled step (decision `stalled-steps`): it gives the PR a next act, or names it under Input Needed, which escalates it to the coordinator.
 - Coordinator and batch runner reports carry the two numbers.
 - Lane side, part 2: `lint/report_guard.py` refuses a lane's final report that claims a round PASS with no review record for the live head.
