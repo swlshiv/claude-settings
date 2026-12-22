@@ -3231,6 +3231,38 @@
       "title": "The new check on claims in reports measured mostly false alarms: ship it narrowed, warn only, or drop it?",
       "why": "It keeps your refusal pick, fires rarely, and each refusal is cleared by one word."
     },
+    "rotate-gh-token": {
+      "added": "2026-12-22T11:22:57-06:00",
+      "command": {
+        "mac": "gh auth login -h github.com -p https -w",
+        "powershell": "gh auth login -h github.com -p https -w"
+      },
+      "context": "Goal: nobody who can read your local files can act as your GitHub account shivinate7.\nA failing test printed a live token of that account into local logs and an agent transcript on this Mac. A session counted no token in the public CI log.\nWhy yours: revoking and signing in need your login.\nRevoking may also sign out the same command line tool on your other machines.",
+      "home": "step rotate-gh-token-shivinate7",
+      "id": "rotate-gh-token",
+      "kind": "task",
+      "links": [
+        {
+          "label": "Authorized OAuth apps",
+          "url": "https://github.com/settings/applications"
+        }
+      ],
+      "minutes": 5,
+      "n": 1262,
+      "owner": "local_79c7c475-3897-4880-8765-44f3c9660fcb",
+      "port": false,
+      "rank": 1,
+      "rankWhy": "A live token is in local files.",
+      "repo": "swlshiv/claude-settings",
+      "short": "Rotate gh token",
+      "status": "open",
+      "steps": [
+        "Open the link below, find GitHub CLI and revoke it, signed in as shivinate7.",
+        "Paste the command below and finish the sign-in in the browser.",
+        "Restart any session you started before this, so it drops the old token."
+      ],
+      "title": "Rotate your GitHub command line token"
+    },
     "round-four": {
       "added": "2026-12-21T23:48:48-06:00",
       "context": "Goal: one path for a change that fails review.\nProblem (rule): should the fourth round be removed, when you asked whether you ever grant it?\nBased on (read): a fourth round needs your grant and is the last, at output-styles/shiv-stylisms.md:128.\nBased on (measured): the recorded round-four grants date from Nov 13 to Dec 11, with none later.\nDeparts from: main allows a fourth round on your grant \u2014 option a removes it.\nWaiting on: nothing stopped; the grants-list session acts next.",
