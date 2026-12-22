@@ -1043,6 +1043,55 @@ class HookReadHang(unittest.TestCase):
                 with self.subTest(git=mode, site=name), self.git_is(mode, 4, code=code):
                     self.assertIs(site(), True, "a %s git was cut before it answered" % mode)
 
+    def test_a_full_disk_leaves_a_default_window_read_on_the_pipe_read(self):
+        # the hang stop needs a temp file: a disk that refuses one must not blind the reads the recovery sweep needs
+        full = OSError(28, "No space left on device")
+        for where, bound in (("in a hook", contextlib.nullcontext), ("outside a hook", functools.partial(self.reads.reads_bounded, hang=600))):
+            with self.subTest(where=where), bound(), mock.patch.object(tempfile, "TemporaryFile", side_effect=full), \
+                    mock.patch.object(self.reads._nowindow, "run", wraps=self.reads._nowindow.run) as run:
+                got = self.reads._git(self.tmp, "--version")
+                self.assertIsNotNone(got, "a full disk left the git read with no answer")
+                self.assertIn("git version", got.stdout)
+                kwargs = run.call_args.kwargs
+                self.assertEqual((kwargs.get("timeout"), kwargs.get("hang")), (10, None),
+                                 "the fallback read does not keep the pipe read's old 10 s bound")
+
+    def test_reads_bounded_gives_its_bound_to_a_read_that_names_none_and_only_inside_the_block(self):
+        with self.git_is("silent", 4, out="x\n"):
+            for name, bound in (("no argument: the total-time cap", {}), ("hang=", {"hang": 30})):
+                with self.subTest(bound=name), self.reads.reads_bounded(**bound):
+                    self.assertIsNotNone(self.reads._git(self.tmp, "status"), "the hook window cut a read inside the block")
+            self.assertIsNone(self.reads._git(self.tmp, "status"), "the block's bound outlived the block")
+
+    def test_the_merge_tools_janitor_reads_outlast_the_hook_window(self):
+        spec = importlib.util.spec_from_file_location("merge_for_hook_reads", os.path.join(ROOT, "merge", "merge.py"))
+        merge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(merge)
+        with mock.patch.object(sys, "path", [os.path.join(ROOT, "janitor")] + sys.path):
+            import sweep
+        window = 37  # no default of any bound, so only hang_seconds_default can supply it
+
+        def read():
+            self.reads._git(self.tmp, "status")
+
+        def safe_sweep():
+            with mock.patch.object(sweep, "sweep_repo", lambda *a, **k: read() or {}), \
+                    mock.patch.object(sweep, "default_restore_log_path", lambda: os.path.join(self.tmp, "restore.jsonl")):
+                merge.run_safe_sweep(self.tmp)
+
+        def held_tree():
+            with mock.patch.object(sweep, "parse_worktree_list", lambda root: read() or []), \
+                    mock.patch.object(merge, "say", lambda *a, **k: None):
+                merge.remove_held_tree(self.tmp, "lane", os.path.join(self.tmp, "held"), "HEAD")
+
+        for name, run in (("run_safe_sweep", safe_sweep), ("remove_held_tree", held_tree)):
+            with self.subTest(entry=name), self.git_is("silent", 0), mock.patch.object(sys, "path", list(sys.path)), \
+                    mock.patch.object(merge._nowindow, "hang_seconds_default", return_value=window), \
+                    mock.patch.object(self.reads._nowindow, "run", wraps=self.reads._nowindow.run) as started:
+                run()
+                self.assertEqual(started.call_count, 1, "scope: the entry point reads git once")
+                self.assertEqual(started.call_args.kwargs.get("hang"), window, "a janitor read of the merge tool does not take the long hang stop")
+
     def test_a_caller_that_passes_its_own_hang_keeps_it(self):
         helper = load_helper()
         with self.git_is("silent", 4):

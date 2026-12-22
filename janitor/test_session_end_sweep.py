@@ -22,6 +22,7 @@ import io
 import json
 import os
 import re
+import runpy
 import shutil
 import signal
 import subprocess
@@ -994,6 +995,27 @@ class SessionEndHookStartsOneSweepProcess(unittest.TestCase):
         root = sweeps[0][sweeps[0].index(self.mod.SWEEP_PATH) + 1]
         self.assertEqual(os.path.normcase(os.path.realpath(root)), os.path.normcase(os.path.realpath(repo)),
                          "the git fallback named %r as the primary checkout, expected %r" % (root, repo))
+
+
+class SessionEndHookReadsKeepTheTotalTimeCap(unittest.TestCase):
+    """The hook's budget is sized on a total-time cap per git read (HookBudgetFitsUnderItsHostCeiling), so the script
+    run keeps that cap, not the silence window a read takes in another hook (decision hang-stop)."""
+
+    def test_each_git_read_of_the_script_run_is_capped_on_total_time(self):
+        import git_reads
+        repo = os.path.join(ROOT, "total_cap_repo")
+        make_repo(repo)
+        payload = json.dumps({"hook_event_name": "SessionEnd", "cwd": repo})
+        env = {"GIT_DIR": os.path.join(repo, ".git"),  # git reads in place of file reads
+               "JANITOR_SWEEP_PATH": os.path.join(ROOT, "no-sweep.py")}  # no sweep starts
+        with mock.patch.dict(os.environ, env), mock.patch.object(sys, "stdin", io.StringIO(payload)), \
+                mock.patch.object(sys, "path", list(sys.path)), \
+                mock.patch.object(git_reads._nowindow, "run", wraps=git_reads._nowindow.run) as run:
+            with self.assertRaises(SystemExit):
+                runpy.run_path(HOOK, run_name="__main__")
+        bounds = [(c.kwargs.get("timeout"), c.kwargs.get("hang")) for c in run.call_args_list if c.args[0][0] == "git"]
+        self.assertTrue(bounds, "scope: the hook ran no git read")
+        self.assertEqual(set(bounds), {(10, None)}, "a read of the script run is not on the 10 s total-time cap")
 
 
 from sweep import FETCH_THROTTLE_SECONDS  # noqa: E402  the window, read from its one home
