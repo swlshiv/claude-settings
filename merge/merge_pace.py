@@ -26,8 +26,10 @@ for _d in (os.path.join(HERE, "..", "lint"), os.path.join(HERE, "..", "hooks")):
     if _d not in sys.path:
         sys.path.insert(0, _d)
 import local_time  # noqa: E402  the one home of the Central clock (hooks/local_time.py)
+from proc_env import TAG_NAME as SESSION_ENV  # noqa: E402  the one home of the session id variable name (hooks/proc_env.py)
 
-SESSION_ENV = "CLAUDE_CODE_SESSION_ID"  # hooks/lease.py LOCAL_ENV reads the same variable
+_m = globals()["_m"]  # set by merge.py's load_family before this file runs; read as a global so that a static check sees it bound
+
 BRAKE_ROWS_SHOWN = 5  # readings listed after the count; the rest are counted only
 PREFIX = "pace: "
 
@@ -123,5 +125,5 @@ def pace_lines(root, commit, sha, plan_base, env=None):
         out += [PREFIX + x for x in (agent_lines(path, start, end) if path else ["unknown: %s" % why])]
         out.append(PREFIX + brake_line(start, end))
         return out
-    except Exception as e:  # noqa: BLE001  the merge has landed: a reader fault prints one unknown line, never a traceback
+    except (Exception, SystemExit) as e:  # noqa: BLE001  the merge has landed: a reader fault (argparse exits too) prints one unknown line, never a traceback
         return [PREFIX + "unknown: the pace reader failed (%s: %s)" % (type(e).__name__, str(e)[:120])]
