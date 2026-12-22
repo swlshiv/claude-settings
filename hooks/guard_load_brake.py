@@ -13,6 +13,7 @@ import collections
 import json
 import re
 import shlex
+import stat
 import sys
 import tempfile
 import time
@@ -730,7 +731,12 @@ def queue_required_here() -> bool:
     # test_guard reads from import statements.
     compile_queue = importlib.import_module("compile_queue")
     launcher = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "compile-queue")
-    return compile_queue.queue_on_here() and os.path.isfile(launcher)
+    if not compile_queue.queue_on_here():
+        return False
+    try:  # os.stat, not os.path.isfile: Windows answers isfile without it
+        return stat.S_ISREG(os.stat(launcher).st_mode)
+    except OSError:
+        return False
 
 
 def _shell_segments(tool, tool_input):
