@@ -44,7 +44,7 @@ under an fcntl.flock on the file lock in the same folder. The lock is held for o
 while sleeping.
 Cost: per call, one `uname`, one `ps` per recorded pid, and one `sysctl` on take and status (take: one `sysctl` per poll;
 a take that is not a no-op also makes one `simctl list devices -j`, never one per poll). Files written:
-leases.json, only when its content changes, plus the empty lock file. No daemon, no log.
+leases.json, only when its content changes, plus the empty lock file and the hang stop's temp files around `simctl list`, which are removed. No daemon, no log.
 Reader: the guard calls live_leases() and reads each lease's recorded `udid` to let a session's MCP launch boot the device
 its own live lease holds; a lease with no `udid` (an older take) grants nothing. It takes no flock and writes nothing: one read of leases.json and one `ps` per lease.
 macOS only in effect; it runs under python3's standard library alone.
@@ -126,9 +126,10 @@ def cpu_over(load, ncpu):
 
 def read_devices():
     """The available simulators of `xcrun simctl list devices -j` as [{name, udid}], or None when the list cannot be
-    read: a missing xcrun, a non-zero exit, a timeout, or JSON of the wrong shape."""
+    read: a missing xcrun, a non-zero exit, a hang, or JSON of the wrong shape."""
     try:
-        r = _nowindow.run(["xcrun", "simctl", "list", "devices", "-j"], capture_output=True, text=True, timeout=60)
+        r = _nowindow.run(["xcrun", "simctl", "list", "devices", "-j"], capture_output=True, text=True,
+                          hang=_nowindow.hang_seconds_default())
         if r.returncode != 0:
             return None
         groups = json.loads(r.stdout)["devices"]

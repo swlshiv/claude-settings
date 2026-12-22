@@ -1,0 +1,1 @@
+- judge-margin-epoch-reads: row judge-margin-past-ruling of hooks/limits.json is sized on five git reads of 10 s, but `git_reads.last_commit_epoch`, which the rewrite-stamp check calls up to five times, names no limit and in a hook takes the 60 s silence window. Seen: 2026-12-22 x1
