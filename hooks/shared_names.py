@@ -179,6 +179,10 @@ BRIEF_MARKERS = (
 # the default first; the fallback serves only a repo the default cannot reach (decision act-in-place, rule gh-login-switch).
 GH_DEFAULT_LOGIN = "shivinate7"
 GH_FALLBACK_LOGIN = "ssemwal-cdc"
+# The login for the owner of a session folder's github.com origin (lowercase keys). The compassdc org and the fallback
+# account take the fallback login; the swlshiv org and the default account take the default login.
+GH_LOGIN_BY_OWNER = {"compassdc": GH_FALLBACK_LOGIN, GH_FALLBACK_LOGIN: GH_FALLBACK_LOGIN,
+                     "swlshiv": GH_DEFAULT_LOGIN, GH_DEFAULT_LOGIN: GH_DEFAULT_LOGIN}
 # The repo that holds the shared waiting-page template, and the folder of it (rule page-form-to-template: a page
 # comment is rewritten into the template, never answered by a thread reply). The one home of both strings.
 # The GitHub org that owns the settings repo and its child repos. The gh logins above name the person and stay; these

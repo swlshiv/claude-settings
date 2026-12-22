@@ -161,16 +161,25 @@ class Sandbox:
         os.chmod(sh, 0o755)
         write(os.path.join(self.bin, "gh.cmd"), GH_CMD.replace("@LOG@", self.log), newline="\r\n")
 
+    def make_repo(self, url, name="repo"):
+        """A git repo under the case folder whose origin is `url`. `git init` and `git remote add` only: no network."""
+        folder = os.path.join(self.root, name)
+        env = base_env(self.home, os.environ.get("PATH", ""))
+        env["GIT_CONFIG_GLOBAL"] = os.devnull
+        for argv in (["git", "init", "-q", folder], ["git", "-C", folder, "remote", "add", "origin", url]):
+            subprocess.run(argv, check=True, capture_output=True, text=True, env=env, timeout=60)
+        return folder
+
 
 def event(sb, name="SessionStart"):
     return json.dumps({"hook_event_name": name, "session_id": "gh-login-test", "cwd": sb.work})
 
 
-def run_hook(sb, stdin, extra=None, path=None):
+def run_hook(sb, stdin, extra=None, path=None, cwd=None):
     env = base_env(sb.home, sb.bin if path is None else path)
     env.update(extra or {})
     return subprocess.run([sys.executable, HOOK], input=stdin, capture_output=True, text=True,
-                          env=env, cwd=sb.work, timeout=60)
+                          env=env, cwd=cwd or sb.work, timeout=60)
 
 
 def source_block(sb, extra):
@@ -445,6 +454,149 @@ def closed_stdin_exits_zero():
     if res is None:
         return ["no bash to close the hook's stdin with (hooks/git_bash.py finds Git for Windows' bash)"]
     return exit_zero(res) + stderr_traceback(res)
+
+
+# The owner lookup runs git, so these cases put the real PATH after the fake gh: the fake gh still answers first.
+def owner_path(sb):
+    return sb.bin + os.pathsep + os.environ.get("PATH", "")
+
+
+def event_cwd(folder):
+    return json.dumps({"hook_event_name": "SessionStart", "session_id": "gh-login-test", "cwd": folder})
+
+
+def picked_login_problems(text, login):
+    """The block reads the token of `login` and exports it as the session login, and names no other login."""
+    other = GH_FALLBACK_LOGIN if login == GH_DEFAULT_LOGIN else GH_DEFAULT_LOGIN
+    return (expect(count(text, MARK) == 1, "the env file does not hold exactly one `%s` marker line" % MARK)
+            + expect(("gh auth token -u %s" % login) in text, "the block does not read the token of %s" % login)
+            + session_login_problems(text, login)
+            + expect(("-u %s" % other) not in text, "the block also names %s" % other))
+
+
+def run_for_origin(sb, url, extra=None, process_cwd=None):
+    """Run the hook with the event cwd set to a repo whose origin is `url`. Returns the run and the env file text."""
+    repo = sb.make_repo(url)
+    env = {"CLAUDE_ENV_FILE": sb.env_file}
+    env.update(extra or {})
+    res = run_hook(sb, event_cwd(repo), extra=env, path=owner_path(sb), cwd=process_cwd)
+    return res, read_text(sb.env_file)
+
+
+OWNER_LOGINS = (("compassdc", GH_FALLBACK_LOGIN), ("ssemwal-cdc", GH_FALLBACK_LOGIN),
+                ("swlshiv", GH_DEFAULT_LOGIN), ("shivinate7", GH_DEFAULT_LOGIN))
+URL_FORMS = (("https", "https://github.com/%s/proj.git"), ("ssh", "git@github.com:%s/proj.git"))
+
+
+def origin_case(owner, login, form, template):
+    """The factory for one case per owner and URL form. The docstring is the case's name in the run output."""
+    def run():
+        sb = Sandbox("owner-%s-%s" % (owner, form))
+        res, text = run_for_origin(sb, template % owner)
+        return exit_zero(res) + stderr_traceback(res) + picked_login_problems(text, login)
+    run.__name__ = "origin_%s_%s" % (owner, form)
+    run.__doc__ = "Event cwd is a repo with a %s origin of owner %s: the block reads the token of %s." % (form, owner, login)
+    return case(run)
+
+
+for _owner, _login in OWNER_LOGINS:
+    for _form, _template in URL_FORMS:
+        origin_case(_owner, _login, _form, _template)
+
+
+@case
+def upper_case_owner_matches_the_map():
+    """The origin owner COMPASSDC in upper case still maps to ssemwal-cdc."""
+    sb = Sandbox("upper")
+    res, text = run_for_origin(sb, "https://github.com/COMPASSDC/proj.git")
+    return exit_zero(res) + stderr_traceback(res) + picked_login_problems(text, GH_FALLBACK_LOGIN)
+
+
+@case
+def owner_not_in_the_map_gets_the_default_login():
+    """An origin owner the map does not list gets the default login."""
+    sb = Sandbox("stranger")
+    res, text = run_for_origin(sb, "https://github.com/someone-else/proj.git")
+    return exit_zero(res) + stderr_traceback(res) + picked_login_problems(text, GH_DEFAULT_LOGIN)
+
+
+@case
+def origin_on_another_host_gets_the_default_login():
+    """A compassdc origin on a host that is not github.com (gitlab.com, a github.com lookalike) gets the default login."""
+    problems = []
+    for tag, url in (("gitlab", "https://gitlab.com/compassdc/proj.git"), ("gitlab-ssh", "git@gitlab.com:compassdc/proj.git"),
+                     ("lookalike", "https://github.com.example.org/compassdc/proj.git")):
+        sb = Sandbox("host-" + tag)
+        res, text = run_for_origin(sb, url)
+        problems += ["%s: %s" % (tag, p) for p in exit_zero(res) + stderr_traceback(res) + picked_login_problems(text, GH_DEFAULT_LOGIN)]
+    return problems
+
+
+@case
+def cwd_that_is_not_a_git_repo_gets_the_default_login():
+    """The event cwd is a plain folder while the hook's own process folder is a compassdc repo: the default login."""
+    sb = Sandbox("nogit")
+    process_repo = sb.make_repo("https://github.com/compassdc/proj.git", "process-repo")
+    res = run_hook(sb, event(sb), extra={"CLAUDE_ENV_FILE": sb.env_file}, path=owner_path(sb), cwd=process_repo)
+    return (exit_zero(res) + stderr_traceback(res)
+            + picked_login_problems(read_text(sb.env_file), GH_DEFAULT_LOGIN))
+
+
+@case
+def cwd_that_does_not_exist_gets_the_default_login():
+    """The event cwd names a folder that is not there: exit 0, no traceback, the default login."""
+    sb = Sandbox("gone")
+    res = run_hook(sb, event_cwd(os.path.join(sb.root, "no-such-folder")), extra={"CLAUDE_ENV_FILE": sb.env_file},
+                   path=owner_path(sb))
+    return (exit_zero(res) + stderr_traceback(res)
+            + picked_login_problems(read_text(sb.env_file), GH_DEFAULT_LOGIN))
+
+
+@case
+def event_without_cwd_never_uses_the_process_folder():
+    """The event has no cwd key and the hook's own process folder is a compassdc repo: the default login, not ssemwal-cdc."""
+    sb = Sandbox("nocwd")
+    process_repo = sb.make_repo("https://github.com/compassdc/proj.git", "process-repo")
+    stdin = json.dumps({"hook_event_name": "SessionStart", "session_id": "gh-login-test"})
+    res = run_hook(sb, stdin, extra={"CLAUDE_ENV_FILE": sb.env_file}, path=owner_path(sb), cwd=process_repo)
+    return (exit_zero(res) + stderr_traceback(res)
+            + picked_login_problems(read_text(sb.env_file), GH_DEFAULT_LOGIN))
+
+
+@case
+def claude_gh_login_beats_the_owner_map():
+    """CLAUDE_GH_LOGIN set to each login wins over the origin owner: ssemwal-cdc on a swlshiv repo, shivinate7 on a compassdc one."""
+    problems = []
+    for login, owner in ((GH_FALLBACK_LOGIN, "swlshiv"), (GH_DEFAULT_LOGIN, "compassdc")):
+        sb = Sandbox("beats-" + login)
+        res, text = run_for_origin(sb, "https://github.com/%s/proj.git" % owner, extra={"CLAUDE_GH_LOGIN": login})
+        problems += ["%s: %s" % (login, p) for p in exit_zero(res) + stderr_traceback(res) + picked_login_problems(text, login)]
+    return problems
+
+
+@case
+def bad_claude_gh_login_still_refuses_on_a_mapped_repo():
+    """CLAUDE_GH_LOGIN names neither login while the folder's owner is mapped: one stderr line and nothing written."""
+    sb = Sandbox("badwithmap")
+    write(sb.env_file, FOREIGN)
+    repo = sb.make_repo("https://github.com/compassdc/proj.git")
+    before = snapshot(sb.root)
+    res = run_hook(sb, event_cwd(repo), extra={"CLAUDE_ENV_FILE": sb.env_file, "CLAUDE_GH_LOGIN": "someone-else"},
+                   path=owner_path(sb))
+    lines = [line for line in res.stderr.splitlines() if line.strip()]
+    return (noop_problems(sb, before, res)
+            + expect(read_text(sb.env_file) == FOREIGN, "the refused run changed the env file")
+            + expect(len(lines) == 1, "the refused run printed %d stderr lines, expected one" % len(lines)))
+
+
+@case
+def owner_lookup_starts_no_gh():
+    """Picking the login from a compassdc origin starts no gh at all: the fake gh's record file is never made."""
+    sb = Sandbox("nogh-run")
+    res, text = run_for_origin(sb, "https://github.com/compassdc/proj.git")
+    return (exit_zero(res) + stderr_traceback(res)
+            + expect(count(text, MARK) == 1, "the hook wrote no block, so the lookup did not finish")
+            + expect(not os.path.exists(sb.log), "the hook started gh: %r" % read_text(sb.log)[:120]))
 
 
 if __name__ == "__main__":
