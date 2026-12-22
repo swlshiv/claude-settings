@@ -23,10 +23,10 @@ This repo defines how Shivam works in every repo. Its rules, hooks, skills, agen
   the ruleset is on; the grant covers no removal before that step lands. (restart-plan R45, ruling c, owner 19:49 CST Nov 11; the plan says the step lands before any sweep removes old protection) It may delete a branch whose last commit is on the default branch or on an archive
   branch. A request for any other act needs his word. Sources: decision `main-branch-protection` (ruling r, the shared ruleset; the admin bypass; ruling c, the merge tool reads rulesets); branch deletes: Cockpit item 219 a (2026-11-04 17:44 CST) and its pick a (17:55 CST), named in this bullet's header.
 - **Relayed yes** (owner, 2026-11-07 13:10 CST, coordinator-reported; typed in lane relayed-yes-allow,
-  13:19 CST). An owner yes to merge a named pull request, which a coordinator (the holder of `lease/coordinator`, hooks/lease.py)
+  13:19 CST). An owner yes to merge a pull request, which a coordinator (the holder of `lease/coordinator`, hooks/lease.py)
   relays to its batch runner, is the owner's grant for that merge. The batch runner merges it with the merge tool,
   under every merge check (`settings.json` `autoMode.allow`, entry "Relayed Merge Yes"; decision
-  `auto-mode-owner-acts`). A relayed yes covers no other act and no other session. The owner's
+  `auto-mode-owner-acts`). Owner, 2026-12-11 20:00 CST: a relayed yes also covers hooks, environment writes and repo-side permission changes; wider merges (any relayer, any pull request, and the flags that lift merge checks); models above Sonnet, such as Fable, beside Opus; and acts that cannot be undone (page item 1165, how far a relayed yes reaches, options a, b, d and e). Owner, 2026-12-11 17:05 CST: a relayed yes also counts for a relayed override and a relayed Opus grant (page item 1149, option b). A relayed override counts only after a check matches its quote to one whole record the owner typed (owner, 2026-12-17 08:58 CST). Not ruled: unmatched relays and cloud relays (page item 1165, option c). The owner's
   consultant (the holder of `lease/consultant`) may also relay a yes to a batch runner (entry "Consultant
   Relayed Merge Yes"). The entry has two paths. Direct: the owner typed `i want the allow rule` in batch
   runner 12's chat at 11:18 CST on 2026-11-15, which covers a consultant relay to the batch runner.
