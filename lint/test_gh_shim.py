@@ -26,7 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
 import gh_app  # noqa: E402  the shim's judge; GhRunAsOwner calls its run_as_owner
 sys.path.append(os.path.join(ROOT, "testing"))
-import slow_git  # noqa: E402  the short-window tree with a slow git (testing/slow_git.py)
+import slow_git  # noqa: E402  the short read window and the slow git (testing/slow_git.py)
 SHIM = os.environ.get("GH_SHIM_UNDER_TEST") or os.path.join(ROOT, "bin", "gh")
 REPO = "swlshiv/claude-settings"  # the repo app.json lists
 OTHER = "someone/elsewhere"  # a repo app.json does not list
@@ -340,16 +340,12 @@ class GhAppRoutes(GhCase):
 
     def test_the_origin_read_outlasts_a_hooks_silence_window(self):
         # the shim is no hook: a slow origin read takes the long hang stop, so the App still reads the repo
-        tree = self.path("tree")
-        slow_bin, log = slow_git.slow_tree(tree)
-        link = os.path.join(self.shimbin, "gh")
-        os.remove(link)
-        os.symlink(os.path.join(tree, "bin", "gh"), link)
+        slow = slow_git.slow(self.path("slow"))
         ps = self.bindir("psbin", ps=shutil.which("ps"))  # the hang stop reads CPU time from ps
-        path = os.pathsep.join([slow_bin, self.env()["PATH"], ps])
+        path = os.pathsep.join([slow.bin, self.env()["PATH"], ps])
         self.clear_log()
-        r = self.gh("run", "list", PATH=path, SLOW_GIT_LOG=log)
-        started, stopped = slow_git.reads(log)
+        r = self.gh("run", "list", PATH=path, SLOW_GIT_LOG=slow.log)
+        started, stopped = slow_git.reads(slow.log)
         self.assertEqual(len(started), 1, "scope: the shim reads the origin once: %r" % started)
         self.assertIn("remote get-url origin", started[0], "scope: the shim's one git read is not the origin read")
         self.assertEqual(stopped, [], "the origin read was stopped on the hook's silence window: %s" % r.stderr)
