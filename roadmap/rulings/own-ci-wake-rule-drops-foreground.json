@@ -1,0 +1,12 @@
+{
+ "id": "own-ci-wake-rule-drops-foreground",
+ "at": "2026-12-21T21:08:33-06:00",
+ "title": "The CI wake rule drops the word foreground, so a background push to a draft counts",
+ "ruling": "Owner, 21:08 CST Dec 21, picked 'Delete the word foreground' on page card 1204.",
+ "quote": "Delete the word foreground",
+ "source": "Saved on the waiting page by the owner, 21:08 CST Dec 21 (03:08Z); read by triage from the page's answers store.",
+ "relayed": false,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "ci-wake-push-clause"
+}

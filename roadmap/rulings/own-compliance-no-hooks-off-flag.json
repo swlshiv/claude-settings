@@ -1,0 +1,12 @@
+{
+ "id": "own-compliance-no-hooks-off-flag",
+ "at": "2026-12-21T21:08:33-06:00",
+ "title": "Compliance check adds no probe for a child repo that switches all hooks off",
+ "ruling": "Owner, 21:08 CST Dec 21, picked 'No, leave it' on page card 1225.",
+ "quote": "No, leave it",
+ "source": "Saved on the waiting page by the owner, 21:08 CST Dec 21 (03:08Z); read by triage from the page's answers store.",
+ "relayed": false,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "compliance-flags-hooks-off"
+}

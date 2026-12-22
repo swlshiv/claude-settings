@@ -4,8 +4,8 @@
  "phase": "now",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-20T14:16:05-06:00",
+ "updatedAt": "2026-12-21T21:09:29-06:00",
  "why": "Lane intercom (local_2dd321a2-61c1-4df7-993c-e4e4aaa37549), relayed 14:14 CST Dec 20: it needs the owner's pick of the pane direction before it builds. Mockups and notes are on origin/intercom-pane at 84abe33a15d (docs/design/intercom-pane-a.html, intercom-pane-b.html, intercom-pane-notes.md). The pane is read-only because a press carries no origin.",
- "note": "Page card 1209 holds the pick, a (recommended) Message first or b Tally first. Not built.",
+ "note": "Page card 1209 holds the pick, a (recommended) Message first or b Tally first. Not built. He picked message first at 21:08 CST Dec 21 (own-intercom-pane-message-first).",
  "source": "message from lane intercom, Dec 20 2026 (relayed; branch read on origin)"
 }
