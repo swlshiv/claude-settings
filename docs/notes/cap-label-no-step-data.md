@@ -1,1 +1,1 @@
-- cap-label-no-step-data: the "re-cap or split" label needs only a cancel at the full cap, so a red CI step followed by a hung always() CI step gets it too (merge/merge_host.py checks). Decision: none (skill ci-hygiene step 5) Fix: none — rare and harmless. Until: 2026-11-22 Seen: 2026-10-26 x1
+- cap-label-no-step-data: the "re-cap or split" label needs only a cancel at the full cap, so a red CI step followed by a hung always() CI step gets it too (merge/merge_host.py checks). Decision: none (skill ci-hygiene step 5) Fix: none — rare and harmless. Seen: 2026-12-22 x1
