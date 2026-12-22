@@ -1,48 +1,51 @@
 {
-  "added": "2026-12-21T18:41:50-06:00",
-  "context": "Goal: faster macOS draft runs with no made-up number.\nProblem (rule): the macOS split uses a 120-second cut-off that nobody gave, and only you can say whether to keep a fixed number.\nBased on (read): the Windows leg splits into shards with no time cut-off, at .github/scripts/touched-tests.py:957.\nDeparts from: main (the draft run's macOS leg is one job) \u2014 option a splits every pick of two or more files into two jobs.\nWaiting on: the draft pull request 5267 that makes the split; the lane that owns it acts next.",
-  "home": "step shard-draft-mac-leg",
-  "id": "mac-shard-cut-off",
-  "kind": "decision",
-  "n": 1229,
-  "options": [
-    {
-      "gain": "No new fixed number, and the same shape as the Windows leg.",
-      "how": "Every pick of two or more test files splits into two jobs, as the Windows leg splits with no time cut-off.",
-      "id": "no-cut-off",
-      "key": "a",
-      "label": "No cut-off",
-      "lose": "A tiny pick takes a second scarce macOS slot and about 20 s of setup."
-    },
-    {
-      "gain": "A small pick stays one job.",
-      "how": "The pick splits only when that saves at least 120 s, and the number is filed as one you set.",
-      "id": "keep-120",
-      "key": "b",
-      "label": "Keep 120 s as yours",
-      "lose": "There is one more fixed number to own."
-    }
-  ],
-  "owner": "local_dbfc785b-dcad-42fe-97f8-9589fff0a5e4",
-  "port": false,
-  "rank": 76,
-  "rankWhy": "A draft pull request waits on it.",
-  "recommended": "a",
-  "repo": "swlshiv/claude-settings",
-  "short": "Mac split cut-off",
-  "shown": [
-    {
-      "id": "no-cut-off",
-      "key": "a",
-      "label": "No cut-off"
-    },
-    {
-      "id": "keep-120",
-      "key": "b",
-      "label": "Keep 120 s as yours"
-    }
-  ],
-  "status": "open",
-  "title": "Should the macOS split drop its 120-second cut-off?",
-  "why": "The lane's lean: no new number, and it matches the Windows leg."
+ "added": "2026-12-21T18:41:50-06:00",
+ "context": "Goal: faster macOS draft runs with no made-up number.\nProblem (rule): the macOS split uses a 120-second cut-off that nobody gave, and only you can say whether to keep a fixed number.\nBased on (read): the Windows leg splits into shards with no time cut-off, at .github/scripts/touched-tests.py:957.\nDeparts from: main (the draft run's macOS leg is one job) \u2014 option a splits every pick of two or more files into two jobs.\nWaiting on: the draft pull request 5267 that makes the split; the lane that owns it acts next.",
+ "home": "step shard-draft-mac-leg",
+ "id": "mac-shard-cut-off",
+ "kind": "decision",
+ "n": 1229,
+ "options": [
+  {
+   "gain": "No new fixed number, and the same shape as the Windows leg.",
+   "how": "Every pick of two or more test files splits into two jobs, as the Windows leg splits with no time cut-off.",
+   "id": "no-cut-off",
+   "key": "a",
+   "label": "No cut-off",
+   "lose": "A tiny pick takes a second scarce macOS slot and about 20 s of setup."
+  },
+  {
+   "gain": "A small pick stays one job.",
+   "how": "The pick splits only when that saves at least 120 s, and the number is filed as one you set.",
+   "id": "keep-120",
+   "key": "b",
+   "label": "Keep 120 s as yours",
+   "lose": "There is one more fixed number to own."
+  }
+ ],
+ "owner": "local_dbfc785b-dcad-42fe-97f8-9589fff0a5e4",
+ "port": false,
+ "rank": 76,
+ "rankWhy": "A draft pull request waits on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Mac split cut-off",
+ "shown": [
+  {
+   "id": "no-cut-off",
+   "key": "a",
+   "label": "No cut-off"
+  },
+  {
+   "id": "keep-120",
+   "key": "b",
+   "label": "Keep 120 s as yours"
+  }
+ ],
+ "status": "closed",
+ "title": "Should the macOS split drop its 120-second cut-off?",
+ "why": "The lane's lean: no new number, and it matches the Windows leg.",
+ "closed": "2026-12-21T18:44:06-06:00",
+ "replied": "2026-12-21T18:44:06-06:00",
+ "reply": "The lane withdrew this question. It takes no cut-off, the same shape as the Windows leg. A second read said it did not need your word."
 }
