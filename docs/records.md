@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit dddcccbba9d0e96c81b7f0202d56054fd55a394e
+Built from commit 39dcc4b78fc961d8befed0ce332df95475f6f269
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -557,7 +557,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `confirm-preview-reads-carried` | The `--confirm` preview's records line reads only the carried head. | [`docs/debts/confirm-preview-reads-carried.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/confirm-preview-reads-carried.md) |
 | `confirm-proof-reads-per-merge` | A confirm under merge.requiredChecks "first-proof" reads the head's check runs, commit statuses and workflow runs: 3 GitHub reads per head read (one page each), or 6 when the proof is carried from a page or clean-merge commit (4 measured in the fake, 6 by code). | [`docs/debts/confirm-proof-reads-per-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/confirm-proof-reads-per-merge.md) |
 | `confirm-red-between-read-and-put` | `confirm` reads the head's checks, then sends `PUT pulls/<n>/merge` with the head sha as its guard. | [`docs/debts/confirm-red-between-read-and-put.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/confirm-red-between-read-and-put.md) |
-| `consult-cite-any-line` | The refuter cite (`Refuter: <agent id>`) counts on any line of a question. | [`docs/debts/consult-cite-any-line.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/consult-cite-any-line.md) |
 | `consult-cite-line-forms` | The consult check reads an `Owner-only:` line and a `Refuter:` cite only when the words stand bare. | [`docs/debts/consult-cite-line-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/consult-cite-line-forms.md) |
 | `consult-text-two-homes-left` | Two homes tell a session to take its own pick and say it in the reply, with no consult step first. | [`docs/debts/consult-text-two-homes-left.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/consult-text-two-homes-left.md) |
 | `copy-skill-prune-no-backup` | In copy mode, install.sh's land_refresh removes paths under a copied folder that the shipped copy lacks, and a repeat copy run takes no backup. | [`docs/debts/copy-skill-prune-no-backup.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/copy-skill-prune-no-backup.md) |
@@ -889,7 +888,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `unreadable-pid-verdict-inline` | Seven janitor sites each decide that a pid this user cannot read is no holder. | [`docs/debts/unreadable-pid-verdict-inline.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/unreadable-pid-verdict-inline.md) |
 | `unstarted-guard-held` | No check refuses a coordinator report whose `Unstarted:` line omits a step that is ready and not started (rule `reports-name-unstarted-items`). | [`docs/debts/unstarted-guard-held.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/unstarted-guard-held.md) |
 | `upgrade-strips-name-port` | The version 1 to 2 upgrade removes `:N` after a name whose extension is in `codeExtensions`. | [`docs/debts/upgrade-strips-name-port.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/upgrade-strips-name-port.md) |
-| `verdict-line-only-counts` | `parse_review` in `merge/merge.py` ends a review record at its first `---` line and reads nothing below it. | [`docs/debts/verdict-line-only-counts.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/verdict-line-only-counts.md) |
+| `verdict-line-only-counts` | `parse_review` in `merge/merge_review_log.py` ends a review record at its first `---` line and reads nothing below it. | [`docs/debts/verdict-line-only-counts.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/verdict-line-only-counts.md) |
 | `verdict-names-cap-untested` | `bin/verdict` keeps at most 300 failing case names in a FAIL excerpt (`NAMES = 300`). | [`docs/debts/verdict-names-cap-untested.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/verdict-names-cap-untested.md) |
 | `verdict-rewritten-xcode-output` | `verdict` needs a sign of a test run to fail a run with no test count. | [`docs/debts/verdict-rewritten-xcode-output.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/verdict-rewritten-xcode-output.md) |
 | `verdict-skip-label-false-alarm` | `bin/verdict` prints `SKIP <cmd>, N skipped` for a run that passes, when the unittest labels in its output contain the word "skipped". | [`docs/debts/verdict-skip-label-false-alarm.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/verdict-skip-label-false-alarm.md) |
