@@ -47,6 +47,7 @@ sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: no hook module sha
 import tracked_tree  # noqa: E402  copies the script under test into a scratch tree; rm_tree removes the run folder
 import test_nowindow  # noqa: E402  the one home of the whole-repo walk's skip list (SKIP_DIRS)
 import mutate_guard  # noqa: E402  the one home of the path-call names the selector reads (_PATH_NAMES, hooks/mutate_guard.py)
+from pin_files import import_closure, imported_names, repo_module  # noqa: E402,F401  the one import walk (hooks/pin_files.py); test_guard_inputs imports it from here
 import merge_tool_copy  # noqa: E402  the merge tool's source files: merge.py and each merge/merge_*.py (testing/merge_tool_copy.py)
 from workflow_steps import (  # noqa: E402  the one home of the step parser and of the if: reader
     SUITE_CMD, if_env, job_block, job_if, job_runs, job_workflow, starting_flags, step_blocks, step_commands, step_key,
@@ -464,50 +465,7 @@ SIM_SUITE_FILES = ("bin/sim-test", "lint/test_sim_test.sh", "bin/sim-noise-servi
 SHELL_MACOS_SUITE_FILES = ("hooks/config_watch.py", "hooks/launch_guard.py")
 
 
-def imported_names(tree):
-    """Each module name the tree imports, at any depth: `import a.b`; `from a import b` (`a`, and `a.b` in case `b` is a
-    module); a string literal given to importlib.import_module or __import__."""
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            yield from (alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            yield node.module
-            yield from (node.module + "." + alias.name for alias in node.names)
-        elif isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant) \
-                and isinstance(node.args[0].value, str):
-            fn = node.func
-            if (isinstance(fn, ast.Name) and fn.id == "__import__") or \
-                    (isinstance(fn, ast.Attribute) and fn.attr == "import_module"
-                     and isinstance(fn.value, ast.Name) and fn.value.id == "importlib"):
-                yield node.args[0].value
-
-
 REPO = os.path.realpath(os.path.join(HERE, ".."))
-
-
-def repo_module(root, name, folders):
-    """The repo file a module name stands for in `folders`, or None: a/b.py, or a/b/__init__.py for a package."""
-    rel = name.replace(".", "/")
-    for folder in folders:
-        for cand in ("%s/%s.py" % (folder, rel), "%s/%s/__init__.py" % (folder, rel)):
-            if os.path.isfile(os.path.join(root, cand)):
-                return cand
-    return None
-
-
-def import_closure(root, roots, folders):
-    """-> the repo files the roots import, at any depth, the roots included. A module name counts only when it resolves under
-    `folders`, the folders the suite puts on sys.path; any other name (a stdlib module, a function) counts nothing."""
-    found, todo = set(roots), list(roots)
-    while todo:
-        with open(os.path.join(root, todo.pop()), encoding="utf-8") as f:
-            tree = ast.parse(f.read())
-        for name in imported_names(tree):
-            hit = repo_module(root, name, folders)
-            if hit and hit not in found:
-                found.add(hit)
-                todo.append(hit)
-    return found
 
 
 def export_suite_files():
@@ -2709,23 +2667,16 @@ def successor_tree(name, selector_text=None, deriver_text=None):
     """A scratch tree with the scope script as the successor of this one, and a selector stub: the script finds its selector by its own
     location (`$(dirname ...)/../../hooks/mutate_guard.py`), so the stub sits at that path in the tree. Returns the script's path there.
     `selector_text` is the stub's source; None runs the real selector. lint/layout.json is copied too, as the script reads it. The
-    selector runs under the hang stop, so hooks/_nowindow.py and bin/verdict are copied too: _nowindow loads bin/verdict beside its folder,
-    and verdict imports hooks/shared_names.py (the enqueue line's one home) and hooks/utf8_streams.py, so those are copied as well.
+    selector runs under the hang stop, so hooks/_nowindow.py and bin/verdict are copied too (_nowindow loads bin/verdict beside its folder),
+    each with the modules it imports.
     The deriver is lint/workflow_steps.py and reads the tree's checks.yml, so both are copied; `deriver_text` is a stub in place of the
     deriver, to make it fail or hang."""
     tree = os.path.join(RUN_DIR, name)
     tracked_tree.copy_tracked(tree, ".github/scripts")
-    os.makedirs(os.path.join(tree, "hooks"), exist_ok=True)
-    os.makedirs(os.path.join(tree, "lint"), exist_ok=True)
-    os.makedirs(os.path.join(tree, "bin"), exist_ok=True)
-    os.makedirs(os.path.join(tree, ".github", "workflows"), exist_ok=True)
-    shutil.copy(os.path.join(REPO, "lint", "layout.json"), os.path.join(tree, "lint", "layout.json"))
-    shutil.copy(os.path.join(REPO, "hooks", "_nowindow.py"), os.path.join(tree, "hooks", "_nowindow.py"))
-    shutil.copy(os.path.join(REPO, "bin", "verdict"), os.path.join(tree, "bin", "verdict"))
-    shutil.copy(os.path.join(REPO, "hooks", "shared_names.py"), os.path.join(tree, "hooks", "shared_names.py"))
-    shutil.copy(os.path.join(REPO, "hooks", "utf8_streams.py"), os.path.join(tree, "hooks", "utf8_streams.py"))  # verdict imports it
-    shutil.copy(os.path.join(REPO, "lint", "workflow_steps.py"), os.path.join(tree, "lint", "workflow_steps.py"))
-    shutil.copy(os.path.join(REPO, ".github", "workflows", "checks.yml"), os.path.join(tree, ".github", "workflows", "checks.yml"))
+    # The tools and each module they import are copied by the import walk (copy_closure), so a module a tool gains is copied with no edit here.
+    # layout.json and checks.yml are read, never imported: the two files this fixture names.
+    tracked_tree.copy_closure(tree, ["bin/verdict", "hooks/_nowindow.py", "lint/workflow_steps.py"],
+                              data=["lint/layout.json", ".github/workflows/checks.yml"])
     if selector_text is not None:
         with open(os.path.join(tree, SELECTOR), "w", encoding="utf-8") as f:
             f.write(selector_text)
