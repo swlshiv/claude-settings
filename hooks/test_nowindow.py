@@ -815,13 +815,13 @@ class HangStopCall(unittest.TestCase):
         self.assertEqual(done.returncode, -signal.SIGTERM, "the caller was not ended by its signal: %r" % (done.stdout + done.stderr,))
 
     def test_loading_verdict_writes_no_bytecode_into_the_tree(self):
-        # An installer copies bin/ whole, so a cache folder the load leaves there lands with it. A copy of the tree, and a
-        # child with neither Python cache setting, so this process's own settings cannot hide the write.
+        # The install test copies bin/ whole, so a cache folder the load leaves there fails it. A copy of the tree, and a
+        # child with no Python cache setting of its own or its build's, so no setting can hide the write.
         tree = tempfile.mkdtemp(dir=_test_temp.run_folder())
         for rel in ("hooks/_nowindow.py", "hooks/git_bash.py", "hooks/shared_names.py", "bin/verdict"):
             os.makedirs(os.path.join(tree, os.path.dirname(rel)), exist_ok=True)
             shutil.copy(os.path.join(ROOT, rel), os.path.join(tree, rel))
-        child = ("import sys; sys.path.insert(0, %r); import _nowindow\n"
+        child = ("import sys; sys.pycache_prefix = None; sys.path.insert(0, %r); import _nowindow\n"
                  "before = sys.dont_write_bytecode\n"
                  "_nowindow.load_verdict()\n"
                  "print(before, sys.dont_write_bytecode)\n" % os.path.join(tree, "hooks"))
@@ -829,7 +829,7 @@ class HangStopCall(unittest.TestCase):
         done = subprocess.run([sys.executable, "-c", child], capture_output=True, text=True, env=env)
         self.assertEqual(done.returncode, 0, "the load failed: %r" % (done.stderr,))
         self.assertFalse(os.path.exists(os.path.join(tree, "bin", "__pycache__")), "load_verdict left bin/__pycache__ in the tree")
-        self.assertEqual(done.stdout.split(), ["False", "False"], "load_verdict did not restore sys.dont_write_bytecode")
+        self.assertEqual(done.stdout.split(), ["False", "False"], "load_verdict changed sys.dont_write_bytecode")
 
     def test_hang_seconds_default_reads_the_environment_and_falls_back_to_the_default(self):
         with mock.patch.dict(os.environ, {"VERDICT_HANG_SECONDS": "7"}):

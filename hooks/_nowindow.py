@@ -50,15 +50,16 @@ def load_verdict():
     import importlib.machinery
     import importlib.util
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "bin", "verdict")
-    loader = importlib.machinery.SourceFileLoader("verdict", path)
+
+    # no cache beside the script: the install test copies bin/ whole and reads a bin/__pycache__ as a file that did not
+    # land. The loader writes nothing itself, so no process-wide flag changes under a caller's other threads.
+    class NoCache(importlib.machinery.SourceFileLoader):
+        def set_data(self, path, data, *, _mode=0o666):
+            pass
+
+    loader = NoCache("verdict", path)
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader("verdict", loader))
-    # no cache beside the script: the installers copy bin/ whole, so a bin/__pycache__ would land with it
-    prior = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
-    try:
-        loader.exec_module(module)
-    finally:
-        sys.dont_write_bytecode = prior
+    loader.exec_module(module)
     return module
 
 
