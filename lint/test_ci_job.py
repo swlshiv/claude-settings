@@ -4773,8 +4773,7 @@ class RerunCache(CpuWaitRecord, unittest.TestCase):
                 self.fixture()
                 script, cfg = self.install(CHECKOUT, folder=os.path.join(self.sandbox, "tool"))
                 if rel == facts:  # the copy has no skills/ folder
-                    os.makedirs(os.path.dirname(os.path.join(cfg, rel)))
-                    write_lf(os.path.join(cfg, rel), "X = 1\n")
+                    self.plant(cfg, rel)
                 steps = (rerun_step("check-a"),)
                 _, _, first, out = self.lane_run(*steps, script=script)
                 self.assertEqual(first, ["check-a"], "the first run should run check-a, got %r\n%s" % (first, out))
@@ -4786,6 +4785,42 @@ class RerunCache(CpuWaitRecord, unittest.TestCase):
                 _, _, ran, out = self.lane_run(*steps, script=script)
                 self.assertIn("check-a", ran, "check-a printed PASS (cached) after %s changed in the copy that runs it: the key holds "
                               "ci-job's own bytes only\n%s" % (rel, out))
+
+    def plant(self, cfg, rel):
+        """A one-line file at cfg/rel, in a folder the copied install does not have."""
+        os.makedirs(os.path.dirname(os.path.join(cfg, rel)))
+        write_lf(os.path.join(cfg, rel), "X = 1\n")
+
+    def test_an_unreadable_lint_hand_never_reuses_a_pass_across_an_edit_to_a_hand_file(self):
+        facts = "skills/plain-english-map/scripts/lib/py-facts.py"  # in LINT_HAND, outside the hashed folders
+        with open(os.path.join(HERE, "..", "bin", "ste-changed"), encoding="utf-8") as f:
+            real = f.read()
+        self.assertEqual(real.count("LINT_HAND = ("), 1, "scope: the non-literal break below finds no one assignment")
+        states = (("missing", None), ("unparsable", real + "\ndef (:\n"),
+                  ("not a literal", real.replace("LINT_HAND = (", "LINT_HAND = () + (")),
+                  ("control: no LINT_HAND", "X = 1\n"))
+        for label, source in states:
+            with self.subTest(ste_changed=label):
+                self.fixture()
+                script, cfg = self.install(CHECKOUT, folder=os.path.join(self.sandbox, "tool"))
+                self.plant(cfg, facts)
+                changed = os.path.join(cfg, "bin", "ste-changed")
+                if source is None:
+                    os.remove(changed)
+                else:
+                    write_lf(changed, source)
+                steps = (rerun_step("check-a"),)
+                _, lines, first, out = self.lane_run(*steps, script=script)
+                self.assertEqual((first, state_of(lines, "check-a")), (["check-a"], "PASS"), out)
+                if label.startswith("control"):  # no hand list at all: the folders alone give a key
+                    _, lines, ran, out = self.lane_run(*steps, script=script)
+                    self.assertEqual((ran, state_of(lines, "check-a")), ([], "PASS (cached)"), out)
+                    continue
+                with open(os.path.join(cfg, facts), "a", encoding="utf-8", newline="\n") as f:
+                    f.write("# edit\n")
+                _, _, ran, out = self.lane_run(*steps, script=script)
+                self.assertEqual(ran, ["check-a"], "a saved pass was reused after py-facts.py changed while LINT_HAND was "
+                                 "unreadable (ste-changed %s)\n%s" % (label, out))
 
     def test_a_step_after_a_writing_step_keys_on_the_tree_it_sees_not_the_run_start_tree(self):
         self.fixture()
