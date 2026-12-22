@@ -168,10 +168,10 @@ import _nowindow  # noqa: E402  the one home of a no-window child start
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 from ui_suffixes import UI_SUFFIXES, SCREEN_SUFFIXES  # noqa: E402  the files ste_lint reads as front-end copy, and the screen files beyond them
 from shared_names import config_dir  # noqa: E402  the one home of the live config folder
-from guard_core import _force_utf8_streams  # noqa: E402  the one home of a UTF-8 stdout and stderr
 from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
 from guard_stream import FG_INTERPRETERS, SCRIPT_INTERPRETER, _script_operand  # noqa: E402  the one home of an interpreter's script
 from ci_wake import shell_segments  # noqa: E402  the one home of a command line's simple commands
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 # bin/shoot holds the same default; lint/test_compliance_probes.py pins the two equal.
 SHOOT_CONFIG = ".claude/shoot.json"
@@ -2039,7 +2039,7 @@ def main_lines(argv):
 
 def main(argv):
     # A Facts label may hold a character cp1252 cannot write; print would raise after the group line and name no item.
-    _force_utf8_streams()
+    utf8_streams.force_utf8_streams()
     if argv and argv[0] == "lines":
         return main_lines(argv[1:])
     # A root that is an option or no folder is refused: scorecard would write under the cwd.

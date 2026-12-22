@@ -1,5 +1,5 @@
-# Mutant rows for the page-writer-only rule (decision session-tiers, decision lease). The rule's call sits in hooks/guard.py's
-# ArtifactData branch, and its check (page_writer_hit) is in hooks/guard_pages.py. Each row breaks the call site, so the
+# Mutant rows for the page-writer-only rule (decision session-tiers, decision lease). The rule's call sits in `hit` of
+# hooks/guard_pages.py, beside its check (page_writer_hit). Each row breaks the call site, so the
 # named case goes red when the refusal is off, or when the holder's session is lost before the check.
 # Row shape: (label, old text, new text, target, required case name), read by hooks/mutate_shared.py folder_files.
 

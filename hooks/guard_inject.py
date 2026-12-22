@@ -3,11 +3,11 @@
 
 This family refuses nothing. guard_handoff.audit_flag_clear_after_allow calls `inject(payload)` once judge() has let a call
 through, and prints the input it leaves in guard_core.CALL_REWRITE. The words searched are picked from the brief
-(guard_merge.brief_search_words, the words of the refusal's ready command), so no transcript is read and no run of the
+(guard_merge.brief_search_words, the words a Workflow or lane refusal's ready command prints), so no transcript is read and no run of the
 session is needed. The search and the wait for another spawn's search end with the hook's own budget
 (guard_merge.ready_budget_left).
 
-Cost, only on an allowed Agent or Task spawn of a role that must name prior work, in a git repo, whose brief holds a word
+Cost, only on an allowed Agent or Task spawn of a role neither exempt nor blind, in a git repo, whose brief holds a word
 that names work. With no saved result for those words: one process (bin/item-search, which starts its own), one unnamed
 temporary file for its output, the session's one cache file, and one lock file, which it removes. With a saved result: no
 process and one file read. A search that overruns also reads the process table, to end its whole tree.
@@ -201,8 +201,8 @@ def _search(words, cwd, git, session):
 
 
 def inject(payload) -> None:
-    """Put the block after the spawn's prompt in guard_core.CALL_REWRITE, when `payload` is a spawn that must name prior
-    work. It searches words picked from the brief (brief_search_words), and a brief with none gets no block. The input
+    """Put the block after the spawn's prompt in guard_core.CALL_REWRITE, when `payload` is an Agent or Task spawn neither
+    exempt nor blind. It searches words picked from the brief (brief_search_words), and a brief with none gets no block. The input
     judge() filled there keeps its other fields. A prompt that already holds the block's first line gets no second one. A
     cwd in no git repo gets no search. A search that does not finish still adds a block that says so."""
     from guard_rule9 import SPAWN_TOOLS  # lazy: a later family

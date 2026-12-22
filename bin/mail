@@ -19,6 +19,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
 import local_time  # noqa: E402  hooks/local_time.py
 import mail  # noqa: E402  hooks/mail.py
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 TRIES = 6  # the first push and at most 5 retries, each only after a non-fast-forward
 WAIT_CEILING = 7000  # the most --max-seconds a wait may ask for, in seconds
@@ -93,10 +94,7 @@ def take(env, addrs, mid):
 
 def main(argv):
     # The tool reads and prints UTF-8 whatever the locale: a Windows pipe defaults to cp1252 and fails on "→".
-    # Own copy: guard_core's helper is private and covers stdout and stderr only; verdict is a standalone script.
-    for stream in (sys.stdin, sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):  # redirect_stdout in a test swaps in a StringIO, which has no reconfigure
-            stream.reconfigure(encoding="utf-8")
+    utf8_streams.force_utf8_streams(stdin=True)  # a test's redirect_stdout swaps in a StringIO; the helper skips it
     parser = argparse.ArgumentParser(prog="mail")
     sub = parser.add_subparsers(dest="command", required=True)
     one = sub.add_parser("send")
