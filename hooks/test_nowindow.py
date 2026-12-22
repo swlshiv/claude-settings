@@ -806,8 +806,8 @@ class HangStopCall(unittest.TestCase):
 
     def test_a_child_whose_lines_only_repeat_past_its_hang_stop_is_stopped_as_a_hang(self):
         child = "import time\nfor _ in range(40):\n    print('waiting', flush=True)\n    time.sleep(0.5)\nprint('END-MARK')"
-        code, out, stopped = self.h.run_until_hang([sys.executable, "-c", child], hang=2)
-        self.assertTrue(stopped, "a child that printed only one line for over 2 s was not stopped as a hang: %r" % out)
+        code, out, stopped = self.h.run_until_hang([sys.executable, "-c", child], hang=4)
+        self.assertTrue(stopped, "a child that printed only one line for over 4 s was not stopped as a hang: %r" % out)
         self.assertEqual(code, self.h.HANG_EXIT, "a hang stop ends the tree with exit %d, not %r" % (self.h.HANG_EXIT, code))
         self.assertNotIn("END-MARK", out, "the child ran to its end before the stop")
 

@@ -296,17 +296,17 @@ class HangShellOnEveryRunner(unittest.TestCase):
 
     def test_a_step_that_only_repeats_a_line_is_stopped_with_a_hang_line(self):
         # Named failure: a step that prints one line every 0.5 s is never silent, so it runs to its end. The wrapper stops it at
-        # 2 s with a HANG line that says the output only repeated. The step starts a Python loop, so bash and pwsh both run it.
+        # 4 s with a HANG line that says the output only repeated. The step starts a Python loop, so bash and pwsh both run it.
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
             loop = os.path.join(d, "loop.py")
             with open(loop, "w", encoding="utf-8") as f:
-                f.write("import time\nfor _ in range(40):\n    print('waiting', flush=True)\n    time.sleep(0.5)\nprint('END-MARK', flush=True)\n")
+                f.write("import time\nfor _ in range(60):\n    print('waiting', flush=True)\n    time.sleep(0.5)\nprint('END-MARK', flush=True)\n")
             script = os.path.join(d, "step.sh")
             call = "& " if os.name == "nt" else ""  # pwsh runs a quoted program path only behind `&`
             with open(script, "w", encoding="utf-8", newline="\n") as f:
                 f.write('%s"%s" "%s"\n' % (call, sys.executable.replace("\\", "/"), loop.replace("\\", "/")))
             env = {k: v for k, v in os.environ.items() if not k.startswith("VERDICT_")}
-            env["VERDICT_HANG_SECONDS"] = HANG_SECONDS
+            env["VERDICT_HANG_SECONDS"] = "4"  # repeats at most N / 2 apart, seen at wakes 1 s apart
             r = subprocess.run([sys.executable, os.path.join(ROOT, WRAPPER), script], capture_output=True, text=True, timeout=RUN_CAP, env=env)
         hang = [line for line in r.stdout.splitlines() if _nowindow.HANG_LINE.match(line)]
         self.assertEqual(len(hang), 1, "a step whose output only repeats was not stopped: " + r.stdout + r.stderr)

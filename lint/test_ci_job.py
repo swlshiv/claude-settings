@@ -2281,7 +2281,7 @@ class SuiteSteps(Job):
         self.assertEqual(self.diff(), ["hooks/bridge.py"], "the scope: the diff holds only the file the suite opens")
         stub = "import time\nfor _ in range(60):\n    print('hooks/test_wiring.py', flush=True)\n    time.sleep(0.5)\n"
         rc, lines, out = self.run_job(self.WIRING, args=self.LINT, script=self.stub_ci_job(stub),
-                                      env={"PYTHONDONTWRITEBYTECODE": "1", "VERDICT_HANG_SECONDS": self.SELECTOR_HANG_SECONDS})
+                                      env={"PYTHONDONTWRITEBYTECODE": "1", "VERDICT_HANG_SECONDS": "4"})
         self.assertEqual((rc, by_step(lines)), (2, {"Wiring suite": "unknown"}), "a stopped selector must read as unknown\n" + out)
         self.assertNotIn("printed nothing", out, "the reason says the selector printed nothing, but it repeated one line\n" + out)
         self.assertIn("repeated", out, "the reason does not say the selector only repeated lines\n" + out)
@@ -5612,7 +5612,7 @@ class ScopeLint(Job):
     def test_a_scope_script_stopped_for_repeating_one_line_is_not_called_silent(self):
         self.commit_base("for i in $(seq 60); do echo waiting; sleep 0.5; done\n")
         self.lane({"docs/notes/x.md": "a note\n"})
-        rc, lines, out = self.run_job(self.probe("code"), args=("--lint", "--base", "main"), env={"VERDICT_HANG_SECONDS": "2"})
+        rc, lines, out = self.run_job(self.probe("code"), args=("--lint", "--base", "main"), env={"VERDICT_HANG_SECONDS": "4"})
         self.assertTrue(self.ran("code"), "scope: a step gated on a flag from the stopped script did not run\n" + out)
         why = [line for line in out.splitlines() if line.startswith("UNKNOWN scope")]
         self.assertEqual(len(why), 1, "scope: the log does not say UNKNOWN scope when the script is stopped\n" + out)
