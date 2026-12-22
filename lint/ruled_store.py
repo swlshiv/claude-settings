@@ -384,7 +384,8 @@ def _fetch_store_ref(repo_dir):
     remote, _, branch = ref.partition("/")
     env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
     try:
-        done = _nowindow.run(["git", "-C", repo_dir, "fetch", remote, branch], capture_output=True, env=env, timeout=GIT_TIMEOUT)
+        done = _nowindow.run(["git", "-C", repo_dir, "fetch", remote, branch], capture_output=True, env=env,
+                              hang=_nowindow.hang_seconds_default())
     except (OSError, subprocess.SubprocessError, ValueError) as err:
         sys.stderr.write("ruled_store: git fetch %s %s did not run: %s\n" % (remote, branch, err))
         return False
