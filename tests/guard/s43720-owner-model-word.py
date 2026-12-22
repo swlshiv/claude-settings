@@ -457,7 +457,7 @@ add("owner-model-word: control, an Agent spawn on haiku is allowed when a local 
 
 # ---- THE NAMED MODEL IS A CEILING FOR THE ROLES HE NAMED. A judged hold
 # for haiku, sonnet or opus caps each spawn of a role he names at his model, and of every role when he names none. The hold
-# replaces that role's row as the ceiling. With no role named, the exempt rows stay (an Audit: Explore, a fix check, a
+# replaces that role's row as the ceiling. With no role named, the exempt rows stay (an Audit: Explore, a fix verifier, a
 # reviewer on a later pass, the refuter, Plan). A role he does name is followed, exempt or not. Each case's clock is fixed:
 # the hold is set at 17:05 UTC (11:05 CST), and the reason may print that time in either zone.
 OMW_WORD_AT = 3279900              # seconds after OV_T0, which is 17:05 UTC (11:05 CST)

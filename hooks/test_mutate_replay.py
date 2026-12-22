@@ -1438,7 +1438,8 @@ class BanchiSelftestTests(unittest.TestCase):
 # The child repositories' profiles: the REPLAY_PROFILES keys mailaudit, home, ios_adblock, joyous and degen. A row is
 # (key, part, sample product file, sample suite, pins). `part` is None for a repository with one profile; home and
 # ios_adblock name each part. The samples are hardcoded paths, since CI has no child clones. `pins` holds the literal
-# classify, argv, install and lockfile of the row, and link where the row installs.
+# classify, argv, install and lockfile of the row, link where the row installs, and, on the home rows, select (home
+# keeps its selector at tools/tests-for.mjs).
 CHILD_ROWS = [
     ("mailaudit", None, "src/view-rules.mjs", "test/view-rules.test.mjs", {
         "classify": "fail_line", "argv": ["node", "{suite}"],
@@ -1446,9 +1447,10 @@ CHILD_ROWS = [
         "lockfile": "package-lock.json", "link": "node_modules"}),
     ("home", "js", "web/model.js", "web/model.test.js", {
         "classify": "node_tap", "argv": ["node", "--test", "--test-reporter=tap", "{suite}"],
-        "install": None, "lockfile": None}),
+        "install": None, "lockfile": None, "select": ["node", "tools/tests-for.mjs", "{path}"]}),
     ("home", "py", "tools/switchbot-ble-gaps.py", "tools/test_switchbot_ble_gaps.py", {
-        "classify": "fail_line", "argv": ["python3", "{suite}"], "install": None, "lockfile": None}),
+        "classify": "fail_line", "argv": ["python3", "{suite}"], "install": None, "lockfile": None,
+        "select": ["node", "tools/tests-for.mjs", "{path}"]}),
     ("ios_adblock", "node", "chrome/slice.mjs", "chrome/test/slice.test.mjs", {
         "classify": "node_tap", "argv": ["node", "--test", "--test-reporter=tap", "{suite}"],
         "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
