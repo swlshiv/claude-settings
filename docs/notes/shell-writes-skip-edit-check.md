@@ -1,0 +1,1 @@
+- shell-writes-skip-edit-check: A role's edit limit is checked at the Edit call and at commit, not on a shell script's write: two agents wrote `hooks/mutate_shared.py` from a Python script, and only the builder's was refused, at commit (2026-12-22). Seen: 2026-12-22 x1
