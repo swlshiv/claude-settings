@@ -7,7 +7,11 @@ The contract the cases hold. The view carries exactly today's set, no more and n
   Kept items: every item whose status is not "closed", and every ruling (status "closed" with arbiter true), with or
     without a closed time and whether read or not.
   Every other closed item is dropped, read or not, replied to or not (owner, 13:05 CST Dec 13, 2026).
-  answers and receipts: only those whose doc id is a kept item id. groups, asks and meta.page: whole.
+  An item of any other status with a close answer (`act: "close"`) that is not stale is closed to the page, so it is
+    dropped too. A stale one (its `at` before the item's `added`) is an undone close, and the item is kept.
+  answers and receipts: only those whose doc id is a kept item id, or `park.<id>` of a parked line the page draws from a
+    record: a meta/page.parked entry with that id, where no item the page holds open has it. groups, asks and meta.page:
+    whole.
   meta: {"page": the meta/page doc, "lastSend": the stored `at` text of the latest Send}. A Send is an answer's `at` or an
     item's `lastAnswer.at`, over every doc in the store, closed and dropped ones included. The spec names no other form
     of lastSend than the stored text, so the cases pin that text.
@@ -89,9 +93,21 @@ def ruling(n, **changes):
     return found
 
 
-def answer(n, when=None):
+def answer(n, when=None, **changes):
     """The answer to item n, keyed by the item's doc id. Its `at` is the Send time."""
-    return {"item": key(n), "pick": "a", "note": "Synthetic answer %d" % n, "at": when or at(n)}
+    found = {"item": key(n), "pick": "a", "note": "Synthetic answer %d" % n, "at": when or at(n)}
+    found.update(changes)
+    return found
+
+
+def parked_entry(park_id):
+    """A meta/page.parked entry: a line the page draws under "Parked by you"."""
+    return {"id": park_id, "ref": "Synthetic line %s" % park_id, "note": "Synthetic note", "at": at(1)}
+
+
+def parked_answer(park_id):
+    """The record of a parked line's press, keyed `park.<id>`. No item has that doc id. Only the fields the cases need."""
+    return {"parked": True, "id": park_id, "act": "unpark", "at": at(50)}
 
 
 def receipt(n):
@@ -231,6 +247,22 @@ class Filter(Base):
         self.assertNotIn(key(7), view["receipts"], "the receipt of a dropped item is in the view")
         self.assertIn(key(8), view["receipts"], "the receipt of a kept item is not in the view")
 
+    def test_an_open_item_he_closed_with_an_answer_is_dropped_with_its_docs(self):
+        write_store(self.store, items={key(1): open_item(1), key(2): open_item(2)},
+                    answers={key(1): answer(1, when=at(20), act="close"), key(2): answer(2, when=at(20))},
+                    receipts={key(1): receipt(1), key(2): receipt(2)})
+        view = self.view_of()
+        self.assertIn(key(2), view["items"], "scope: an open item with a plain answer is not in the view")
+        self.assertNotIn(key(1), view["items"], "an item he closed with an answer is still in the view")
+        self.assertNotIn(key(1), view["answers"], "the close answer of a dropped item is in the view")
+        self.assertNotIn(key(1), view["receipts"], "the receipt of an item closed by an answer is in the view")
+
+    def test_a_stale_close_answer_leaves_the_item_in_the_view(self):
+        write_store(self.store, items={key(30): open_item(30)}, answers={key(30): answer(30, when=at(29), act="close")})
+        view = self.view_of()
+        self.assertIn(key(30), view["items"], "a close answer older than the item's `added` dropped the item")
+        self.assertIn(key(30), view["answers"], "the stale answer of a kept item is not in the view")
+
     def test_groups_asks_and_the_page_meta_are_copied_whole(self):
         groups = {"grp-0001": {"name": "Group 1", "items": [key(7), key(8)]}}
         asks = {"ask-0001": {"item": key(7), "question": "Which option?"}}  # names a dropped item: still copied whole
@@ -258,6 +290,44 @@ class LastSend(Base):
         view = self.view_of()
         self.assertNotIn(key(12), view["answers"], "scope: the answer of a dropped item is in the view, so the case tests nothing")
         self.assertEqual(view["meta"]["lastSend"], at(800), "lastSend leaves out the answer of a dropped item")
+        items[key(14)] = open_item(14)  # open, and closed by the latest answer
+        write_store(self.store, items=items, answers={key(14): answer(14, when=at(850), act="close")})
+        view = self.view_of()
+        self.assertNotIn(key(14), view["answers"], "the close answer that dropped its item is in the view")
+        self.assertEqual(view["meta"]["lastSend"], at(850), "lastSend leaves out the close answer that dropped its item")
+
+
+class Parked(Base):
+    def test_the_answer_and_receipt_of_a_parked_line_are_kept(self):
+        write_store(self.store, answers={"park.old-plan": parked_answer("old-plan")},
+                    receipts={"park.old-plan": receipt(50)},
+                    meta={"page": dict(META, parked=[parked_entry("old-plan")])})
+        view = self.view_of()
+        with self.subTest("answer"):
+            self.assertIn("park.old-plan", view["answers"], "the answer of a drawn parked line is not in the view")
+        with self.subTest("receipt"):
+            self.assertIn("park.old-plan", view["receipts"], "the receipt of a drawn parked line is not in the view")
+
+    def test_a_parked_line_whose_id_is_a_closed_items_keeps_its_record(self):
+        ids = {"closed": key(31), "closed by answer": key(32)}
+        answers = {key(32): answer(32, when=at(40), act="close")}
+        answers.update({"park." + park_id: parked_answer(park_id) for park_id in ids.values()})
+        write_store(self.store, items={key(31): closed_line(31), key(32): open_item(32)}, answers=answers,
+                    meta={"page": dict(META, parked=[parked_entry(park_id) for park_id in ids.values()])})
+        view = self.view_of()
+        for state, park_id in ids.items():
+            with self.subTest(state):
+                self.assertIn("park." + park_id, view["answers"],
+                              "the record of a parked line over an item that is %s is not in the view" % state)
+
+    def test_a_park_record_the_page_draws_no_line_for_is_dropped(self):
+        records = {"park." + park_id: parked_answer(park_id) for park_id in (key(33), "gone-line")}
+        write_store(self.store, items={key(33): open_item(33)}, answers=records,
+                    meta={"page": dict(META, parked=[parked_entry(key(33))])})
+        view = self.view_of()
+        self.assertNotIn("park." + key(33), view["answers"],
+                         "the record of a parked entry whose id is an open item's is in the view")
+        self.assertNotIn("park.gone-line", view["answers"], "a park record with no parked entry is in the view")
 
 
 class Canonical(Base):
