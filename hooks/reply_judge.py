@@ -190,6 +190,11 @@ COST_RANK = re.compile(r"\b(?:costs|spends|eats|burns|takes)\s+the\s+most\b"
                        r"|\b(?:biggest|largest|main|dominant|top)\s+" + COST_NOUN + r"\b"
                        r"|\bmost\s+expensive\b|\bcostliest\b"
                        r"|\b(?:bulk|most)\s+of\s+the\s+(?:cost|spend|tokens|money)s?\b", re.I)
+# An act said to wait on the owner (rule output-never-hand-off-doable-step): code finds the phrase, the model judges
+# whether the reply names what backs it. A hit only runs the judge.
+OWNER_WAIT = re.compile(r"\b(?:needs?|requires?)\s+(?:your|the\s+owner['’]s)\s+(?:own\s+|explicit\s+)?(?:typed\s+)?"
+                        r"(?:word|approval|grant|ok(?:ay)?|go-ahead|permission|sign-off)\b|\bonly\s+(?:you|the\s+owner)\s+can\b"
+                        r"|\b(?:outside|out\s+of)\s+(?:my|this\s+session['’]s)\s+(?:scope|permissions)\b", re.I)
 QUOTED_TEXT = re.compile(r'"[^"\n]*"|“[^”\n]*”')
 # A claim about main (rule verification-report-unknown-reads): code finds the phrase, the model judges whether the
 # reply cites a read of origin/main. A hit only runs the judge.
@@ -231,6 +236,11 @@ def has_main_claim(reply):
 def has_state_claim(reply):
     """True when the reply, outside quoted text, states tool, check or store state as fact by a known phrase."""
     return bool(STATE_CLAIM.search(QUOTED_TEXT.sub("", reply)))
+
+
+def has_owner_wait(reply):
+    """True when the reply, outside quoted text, says an act waits on the owner or is outside the session's reach."""
+    return bool(OWNER_WAIT.search(QUOTED_TEXT.sub("", reply)))
 
 
 JUDGED_RULES = ("output-start-with-point", "style-cut-narration",
@@ -287,6 +297,9 @@ INSTRUCTIONS_OLDER = (
     "Each item under Input Needed names its reason (decision, login, or an act the safety rules keep for the owner) "
     "and the check that showed the session cannot do it, such as no API key in env or keychain; "
     "flag an item that names neither. "
+    "Also flag a reply that says an act waits on the owner, or is outside its scope or permissions, and names no rule, tool, "
+    "check or result for it; say to read the rule or search the tools first. Never flag a question that asks the owner to "
+    "choose, or an act that cannot be undone, spends money or needs a login. "
     "style-table-gold-column: a table that compares options, tools or runs carries a column for the gold standard or target, "
     "what good looks like; flag a comparison table with no such column, and never flag a table that only lists facts. "
     "questions-go-to-owner: flag an Input Needed item whose pick can be undone, such as now or later, "
@@ -297,7 +310,7 @@ INSTRUCTIONS_OLDER = (
     + GRANT_FLAG_SLOT +
     "Never flag a pick that changes the owner's goal: what to build, a product's scope, or what the owner wants. "
     "Never flag work in another repo" + OTHER_REPO_GRANT_SLOT + ". "
-    "Never flag a pick another rule keeps for the owner's grant, such as a model switch or a stale decision. "
+    "Never flag a pick another rule keeps for the owner's grant, such as a spawn above the model cap or a stale decision. "
     "Also flag an Input Needed item that asks the owner to pick between visual options, a look or a layout, "
     "and only links to them, such as a link to a folder, a repo or a file; each option needs its own picture or design in the item. "
     "A reply that points to the page item that carries the designs is fine; never flag it. "
@@ -815,7 +828,7 @@ def main():
         older = not (stop_n - 1) % SAMPLE_EVERY or bool(
             TABLE_SEPARATOR.search(reply) or BLOCKED_ON.search(reply) or SEARCH_TOTAL.search(reply)
             or has_cost_rank(reply) or has_main_claim(reply) or has_state_claim(reply)
-            or has_input_needed(reply))
+            or has_input_needed(reply) or has_owner_wait(reply))
         import decision_watch
         # Cost of this call: one model call per Stop, whichever prompt it sends and never a second one; one
         # guard.log append for the call's own judge-call line (written by invoke_model), plus one per finding; no
