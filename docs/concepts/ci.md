@@ -1,6 +1,6 @@
 # Concept: ci
 
-Built from commit 8856cb103a61f1f85e8609bc5b38150ff2ed7463
+Built from commit d8a8214507a78272ffd4abf2763976d09c71e3fb
 
 CI covers the CI jobs themselves: which jobs exist and where they run, what scope they run in (draft skip, push skip, touched tests, once per batch), their time caps and hang stops, CI speed and runner cost, and the shared CI actions and templates. Merge gates, session CI waits and pin policy are on other pages. Each ruling or record that governs that work is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -68,9 +68,9 @@ CI covers the CI jobs themselves: which jobs exist and where they run, what scop
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 8bd8e13afd11f5d5641afacb4015bd586c41d593
+Built from store commit 52963434b8638eb2a5801116f7b8f42cc6ca2f16
 
-Built from records commit 8856cb103a61f1f85e8609bc5b38150ff2ed7463
+Built from records commit d8a8214507a78272ffd4abf2763976d09c71e3fb
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T11:57:48-06:00: `"note that while both can run in parallel is what immapproving im not saying to do these runs that often anywyas remember how i say tjese checks need to ofcur more effectively its aprt of our larger ci plans"` — store own-724-a-qmax-test-beside-checks, step tci-11-qmax-shards
@@ -121,7 +121,7 @@ Built from records commit 8856cb103a61f1f85e8609bc5b38150ff2ed7463
 - record, 2026-12-03: How CI works in a private (paid) repo, ruling text: `This record says how CI works in a private (paid) repo, under the owner's 2026-12-03 ruling, which replaces the Nov 16 and Nov 28 rulings on hosted CI.` — private-repos-no-ci, no step
 - record, no date: Tests prove outcomes, run where their subject lives, and never fail on runner speed, ruling text: `A test must not fail on runner speed.` — test-strategy-reset, no step
 - record, 2026-10-10: Every PR opens as a draft, and a draft runs the lint jobs and the touched tests, ruling text: `Owner, 2026-10-10 and 2026-10-13: every PR opens as a draft.` — draft-until-reviewed, no step
-- record, 2026-11-24: A ready pull request runs marked Windows tests in its guard and merge slices, ruling text: `Question: which Windows tests does a ready pull request run?` — windows-prs-run-marked-tests, no step
+- record, 2026-11-24: A ready pull request runs marked Windows tests in its guard and merge slices, ruling text: `Question: which Windows tests do a ready pull request and a merge queue run?` — windows-prs-run-marked-tests, no step
 - record, 2026-11-10: "Report." — mutation-ci-report-and-replay, no step
 - record, no date: "Known-defect replay." — mutation-ci-report-and-replay, no step
 - record, 2026-10-30: Every repo runs the same kinds of checks, ruling text: `Owner, 2026-10-30 15:03 CDT, waiting item 87: every owner repo runs the same kinds of checks, judged by the same outcomes.` — same-check-kinds, no step

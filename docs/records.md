@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 8856cb103a61f1f85e8609bc5b38150ff2ed7463
+Built from commit d8a8214507a78272ffd4abf2763976d09c71e3fb
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -409,7 +409,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `watching-costs-less` | Owner, 2026-10-21. | [`docs/decisions/watching-costs-less.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/watching-costs-less.md) |
 | `when-a-worktree-may-be-removed` | Four idle limits. | [`docs/decisions/when-a-worktree-may-be-removed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/when-a-worktree-may-be-removed.md) |
 | `where-else-judge-prints-places` | When a pull request lands a ruling, rule or guard, the merge tool asks the model once where else in the repo the same mistake class or principle applies. | [`docs/decisions/where-else-judge-prints-places.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/where-else-judge-prints-places.md) |
-| `windows-prs-run-marked-tests` | Question: which Windows tests does a ready pull request run? | [`docs/decisions/windows-prs-run-marked-tests.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/windows-prs-run-marked-tests.md) |
+| `windows-prs-run-marked-tests` | Question: which Windows tests do a ready pull request and a merge queue run? | [`docs/decisions/windows-prs-run-marked-tests.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/windows-prs-run-marked-tests.md) |
 | `windows-temp-sweep` | A session's temp folder goes after its transcript is idle 24 hours | [`docs/decisions/windows-temp-sweep.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/windows-temp-sweep.md) |
 | `workflow-args-shape-check` | The guard refuses a `Workflow` call whose `args` is a placeholder (rule `workflow-args-shape-check`). | [`docs/decisions/workflow-args-shape-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/workflow-args-shape-check.md) |
 | `worktree-setup-is-per-repo` | Each repo sets up the untracked state (node_modules, venv, caches) of a worktree itself. | [`docs/decisions/worktree-setup-is-per-repo.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/worktree-setup-is-per-repo.md) |
@@ -907,7 +907,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `windows-main-run-flakes` | Two main push runs went red on Windows only, and each blocked the next batch until a rerun went green. | [`docs/debts/windows-main-run-flakes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-main-run-flakes.md) |
 | `windows-merge-dead-pid-trees` | On Windows the merge tool can keep a dead run's merge checkout. | [`docs/debts/windows-merge-dead-pid-trees.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-merge-dead-pid-trees.md) |
 | `windows-sessions-plain-gh` | The gh shim stepped aside on Git Bash, so a Windows session spent the owner's login on every `gh` read. | [`docs/debts/windows-sessions-plain-gh.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-sessions-plain-gh.md) |
-| `windows-slice-marks-incomplete` | A ready pull request runs only the marked Windows tests in the guard and merge slices. | [`docs/debts/windows-slice-marks-incomplete.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-slice-marks-incomplete.md) |
+| `windows-slice-marks-incomplete` | On a ready pull request, the guard and merge slices run only the marked Windows tests. | [`docs/debts/windows-slice-marks-incomplete.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-slice-marks-incomplete.md) |
 | `workflow-variable-model-unjudged` | `spawn_inputs` in `hooks/guard.py` drops a Workflow `agent()` call whose `model` or `agentType` the scan cannot read, such as a variable or a constant that holds the model. | [`docs/debts/workflow-variable-model-unjudged.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/workflow-variable-model-unjudged.md) |
 | `worktree-bg-unwatched` | The stall watch hook gives a background Bash call from an isolated worktree agent the marker prefix only, because the harness refuses every wrapped call there (629 of 635 refused since Nov 27). | [`docs/debts/worktree-bg-unwatched.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/worktree-bg-unwatched.md) |
 | `wp-batch-reads-installed-copy` | `stale_pages.py` batch mode (no `--page`) compares each live page with the `page.html` installed at session start, not with claude-settings main. | [`docs/debts/wp-batch-reads-installed-copy.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/wp-batch-reads-installed-copy.md) |
