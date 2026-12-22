@@ -486,7 +486,7 @@ Other tools, in `judge` order:
                        role. An override lifts it. (brief-destructive-git)
   lane-effort-pin      deny. A `create_session` call that is a lane start (tagged `cs-build:lane`, or its prompt's
                        first non-blank line after the Grant line starts `Lane brief:`: `is_lane_create_session`) whose `effort` field is not
-                       exactly `high` (LANE_EFFORT), or whose prompt's first non-blank line does not
+                       exactly `medium` (LANE_EFFORT), or whose prompt's first non-blank line does not
                        start `Grant: ` (LANE_GRANT_MARKER) with the owner's words after it: a letter or digit, and no `<`
                        (shared_names.grant_line_holds_words). The prompt is
                        the whole brief, the Grant line first. A lane tag is

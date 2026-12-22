@@ -3425,7 +3425,7 @@ MUTATIONS = [
      "guard", "floor lane: an upper-case lane tag on haiku gets the lane remedy"),
     # ---- lane_start_hits, the one collection. This drops lane-effort-pin from it. No other mutant touches its line, and a
     # dropped rule must show in the one-rule case, the count of six, or both.
-    ("lane-effort-pin: the rule is left out of the lane-start collection, so a lane start with effort medium alone is allowed",
+    ("lane-effort-pin: the rule is left out of the lane-start collection, so a lane start with effort high alone is allowed",
      '    if lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      '    if False and lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      "guard", "lane-start-pass: a lane start that breaks all six lane-start rules"),
