@@ -426,6 +426,95 @@ def running(pid):
     return bool(state) and not state.startswith("Z")
 
 
+LANE_REPO = "octo/demo"
+LANE_BODY = "Build the widget pruning exporter so stale widgets leave the nightly ledger."
+
+
+def lane_prompt(body=LANE_BODY):
+    """A lane start's prompt as bin/lane-start builds it: Grant line, brief line, switch line, lease line, then `body`."""
+    import shared_names  # hooks/ is on sys.path
+    slug, topic = "zebra-slug", "quokka-topic"
+    return "\n".join(["Grant: none", shared_names.lane_brief_line(slug, topic), shared_names.lane_switch_line(slug),
+                      shared_names.lane_lease_line(shared_names.step_lease_name(slug), topic)] + ([body] if body else []))
+
+
+def lane_fields():
+    import guard_merge
+    import shared_names
+    return ((shared_names.CREATE_SESSION_TOOL, "prompt"), (guard_merge.BRIEF_TOOL, "message"))
+
+
+def lane_call(c, tool, text=None, repo=LANE_REPO):
+    """A PreToolUse payload for a lane start or a lane brief from this case's repo, whose origin is LANE_REPO."""
+    c.git("remote", "add", "origin", "https://github.com/%s.git" % LANE_REPO)
+    text = lane_prompt() if text is None else text
+    if tool == lane_fields()[0][0]:
+        tool_input = {"prompt": text, "source_url": "https://github.com/" + repo, "title": "lane"}
+    else:
+        tool_input = {"session_id": "session_1x", "message": text}
+    return hook_payload(tool, tool_input, c.transcript([]), c.repo)
+
+
+def refusal(payload):
+    """What spawn-searches-existing-builds says of `payload`, judged in this process: None when it lets the call through."""
+    import guard_brief
+    return guard_brief.spawn_search_check(payload["tool_name"], payload["tool_input"], payload["transcript_path"], SESSION,
+                                          cwd=payload["cwd"])
+
+
+@case
+def lane_start_and_lane_brief_get_the_block_and_need_no_line():
+    """L1. A lane start in this repo, and a lane brief, get the block on their own text field, searched on the brief's
+    body words and not on the lane boilerplate; neither is refused for a missing Prior work line."""
+    problems = []
+    for tool, field in lane_fields():
+        with Case() as c:
+            c.stub(RUN_OUT)
+            payload = lane_call(c, tool)
+            sent = c.inject(payload)
+            if sent is None:
+                problems.append("%s: the guard did not rewrite the call" % tool)
+                continue
+            problems += expect(sent[field].startswith(payload["tool_input"][field] + "\n\n" + MARK),
+                               "%s: %s does not hold the text then the block: %r" % (tool, field, sent[field][-200:]))
+            words = " ".join(c.starts()[0]) if c.starts() else ""
+            problems += expect("pruning" in words and "enterworktree" not in words and "lease" not in words,
+                               "%s: the words searched are not the body's: %r" % (tool, words))
+            problems += expect(refusal(payload) is None, "%s: still refused with no Prior work line" % tool)
+    return problems
+
+
+@case
+def lane_call_that_gets_no_block_keeps_the_refusal():
+    """L2. A lane start for another repo, and a lane brief whose body names no work, get no block, so each is still refused."""
+    start, brief = lane_fields()[0][0], lane_fields()[1][0]
+    problems = []
+    for tool, text, repo in ((start, None, "octo/other"), (brief, lane_prompt(""), LANE_REPO)):
+        with Case() as c:
+            c.stub(RUN_OUT)
+            payload = lane_call(c, tool, text, repo)
+            sent = c.inject(payload)
+            problems += expect(sent is None or MARK not in str(sent), "%s: a block was added" % tool)
+            problems += expect(refusal(payload) is not None, "%s: passed with no block and no Prior work line" % tool)
+    return problems
+
+
+@case
+def lane_brief_clock_marks_are_filled_with_the_block():
+    """L3. Only one hook rewrite reaches a call, so the guard fills a lane brief's clock marks itself and send_fill says
+    nothing about a lane brief."""
+    tool = lane_fields()[1][0]
+    with Case() as c:
+        c.stub(RUN_OUT)
+        payload = lane_call(c, tool, lane_prompt() + "\nSent @@NOW@@.")
+        sent = c.inject(payload)
+        done = subprocess.run([sys.executable, os.path.join(HERE, "send_fill.py")], input=json.dumps(payload),
+                              capture_output=True, text=True, env=c.child_env(), timeout=60)
+        return expect(sent is not None and "@@NOW" not in sent["message"] and MARK in sent["message"],
+                      "the guard's rewrite does not hold both the filled time and the block: %r" % (sent,)) \
+            + expect(done.stdout.strip() == "", "send_fill also rewrote the lane brief: %r" % done.stdout[:200])
+
+
 @case
 def prompt_kept_and_block_appended_after_a_blank_line():
     """I1. A builder spawn whose backing run names the search: the guard rewrites its prompt to keep the brief, then a
