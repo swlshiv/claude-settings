@@ -3285,6 +3285,54 @@
       "title": "Should the fourth review round be removed?",
       "why": "The grants-list session's lean: a new pull request already covers it."
     },
+    "session-sets-merge-queue": {
+      "added": "2026-12-22T15:28:17-06:00",
+      "context": "Goal: every repo gets its merge queue without you pressing anything.\nProblem (rule): may a session on your computer set each repo's merge queue with a required check, since the standing grant does not cover it?\nBased on (read): the standing grant for acts the cloud refuses names no merge queue, at .claude/CLAUDE.md:15.\nBased on (ruling): you said \"all repos are to get merge queues yes\" on Dec 22, may be stale: it does not say who sets them.\nDeparts from: main lets a session do only the granted acts \u2014 option a adds setting a merge queue with no ask.\nWaiting on: each repo's queue; the compliance session acts next.",
+      "home": "step child-merge-queue-required-check",
+      "id": "session-sets-merge-queue",
+      "kind": "decision",
+      "n": 1271,
+      "options": [
+        {
+          "gain": "Sessions set up each queue for you.",
+          "how": "A session on your computer sets each repo's merge queue with the all-jobs-passed check required.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "A session can change how a repo's main accepts changes."
+        },
+        {
+          "gain": "You stay the only one who changes that setting.",
+          "how": "You set each queue yourself.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "You press it yourself in each repo."
+        }
+      ],
+      "owner": "local_c98bb4e3-e17b-4125-b8f8-d27634d4fc6e",
+      "port": false,
+      "rank": 93,
+      "rankWhy": "Every repo's queue waits on it.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Session sets the queue",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "May a session on your computer switch on the merge queue in your repos itself?",
+      "why": "The compliance session's lean: it saves you a press in every repo."
+    },
     "shared-hook-time-budgets": {
       "added": "2026-12-22T14:10:47-06:00",
       "context": "Goal: a slow machine never cuts good work, and a stuck hook never holds you for minutes.\nProblem (rule): fourteen hook checks share a total time budget with no recorded basis, and your only-hangs ruling would remove it, which needs your word because some sums could then reach the app's 600 s cut.\nBased on (assumed): a reader's audit of main found the fourteen, among them the merge guard's 25 s, the review check's 70 s and nine git reads that could reach 845 s.\nBased on (ruling): decisions/time-limits-end-hangs-only (time unknown), may be stale: it asks when a run may stop on time and does not settle these fourteen shared totals.\nDeparts from: main leaves each budget an unrecorded number \u2014 option a records each sum as your number.\nWaiting on: nothing stopped; the hang helper lane acts next.",
