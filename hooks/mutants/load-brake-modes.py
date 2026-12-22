@@ -7,7 +7,7 @@ ROWS = [
     ("load-brake modes: a mode judges the normal limit, its factor is dropped, so turbo refuses a 4.5 per CPU heavy shell",
      '    return normal if factor is None else normal * factor',
      '    return normal',
-     "guard", "turbo, 4.5 per CPU, heavy pytest: allowed"),
+     "guard", "turbo, 4.5 per CPU, heavy lint: allowed"),
     ("load-brake modes: a mode with no factor row reads ok (no limit) instead of the normal row",
      '    return normal if factor is None else normal * factor',
      '    return None if factor is None else normal * factor',

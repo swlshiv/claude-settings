@@ -9,11 +9,13 @@
 # nothing is on stdout). The repo is --repo, else the checkout's own (git_reads.github_repo). Writes no file.
 import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
+import _nowindow  # noqa: E402
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import git_reads  # noqa: E402
 import guard  # noqa: E402  the lane-start rules, so the helper checks with what the guard applies
 from shared_names import (  # noqa: E402  the one home of the lane start's values
     CREATE_SESSION_TOOL, LANE_BRIEF_MARKER, LANE_EFFORT, LANE_GRANT_MARKER, LANE_MODEL, LANE_SOURCE_HOST,
-    lane_brief_line, lane_lease_line, lane_start_tags, lane_switch_line, lane_title, step_lease_name,
+    lane_brief_line, lane_lease_line, lane_lease_lead, lane_start_tags, lane_switch_line, lane_title, step_lease_name,
 )
 USAGE = "usage: lane-start <slug> <topic> <grant-line> <brief-file> [--repo owner/name] [--transcript <file>]"
 
@@ -31,16 +33,19 @@ def parse(argv):
     return (*rest, values.get("--repo"), values.get("--transcript")) if len(rest) == 4 else None
 
 
-def brief_body(text):
-    """The brief without a leading Grant or Lane brief line, which the start prints itself."""
+def brief_body(text, slug):
+    """The brief without a leading Grant or Lane brief line, which the start prints itself, and without a take line for the step's
+    lease, which the start prints once with its own topic."""
     lines = text.strip("\n").splitlines()
     for marker in (LANE_GRANT_MARKER, LANE_BRIEF_MARKER):
         if lines and lines[0].lstrip().startswith(marker):
             lines.pop(0)
-    return "\n".join(lines).strip("\n")
+    lead = lane_lease_lead(step_lease_name(slug))  # the brief template's own take line: the start's one take line replaces it
+    return "\n".join(line for line in lines if not line.startswith(lead)).strip("\n")
 
 
 def main(argv):
+    utf8_streams.force_utf8_streams()
     parsed = parse(argv)
     if not parsed:
         print(USAGE, file=sys.stderr)
@@ -48,7 +53,7 @@ def main(argv):
     slug, topic, grant, brief_file, repo, transcript = parsed
     try:
         with open(brief_file, encoding="utf-8") as handle:
-            body = brief_body(handle.read())
+            body = brief_body(handle.read(), slug)
     except OSError as err:
         print("lane-start: cannot read the brief file: %s\n%s" % (err, USAGE), file=sys.stderr)
         return 2
@@ -78,4 +83,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    # Not a hook: each git read, the guard's rules included, stops on a hang and not on a hook's silence window.
+    with git_reads.reads_bounded(hang=_nowindow.hang_seconds_default()):
+        sys.exit(main(sys.argv[1:]))

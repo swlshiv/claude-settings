@@ -52,9 +52,11 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import test_nowindow  # noqa: E402  silent_starts, the one silent-child stand-in (hooks/test_nowindow.py)
 import guard  # noqa: E402
 import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import sweep  # noqa: E402
+EXPIRED_DAYS = sweep.TOMBSTONE_TTL_DAYS + 1  # one day past the tombstone's life: the ages of the purge cases follow the one constant
 
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
 IDENT = ["-c", "user.email=janitor-cases@example.invalid", "-c", "user.name=janitor-cases"]
@@ -4736,7 +4738,7 @@ class PurgeTests(unittest.TestCase):
         run_vcs(self.repo, "update-ref", "refs/janitor/reaped/old-one", "HEAD")
         now = int(time.time() * 1000)
         self.write_log([{"repo": self.repo, "branch": "old-one",
-                          "commit": "deadbeef", "time_ms": now - 91 * 86400000}])
+                          "commit": "deadbeef", "time_ms": now - EXPIRED_DAYS * 86400000}])
         entries = sweep.read_restore_log(self.log_path)
         self.assertTrue(len(entries) > 0)
 
@@ -4746,12 +4748,12 @@ class PurgeTests(unittest.TestCase):
         still_there = run_vcs(self.repo, "rev-parse", "refs/janitor/reaped/old-one")
         self.assertEqual(still_there.returncode, 0, "preview must not have dropped the ref")
 
-    def test_confirm_drops_a_tombstone_past_90_days(self):
+    def test_confirm_drops_a_tombstone_past_the_ttl(self):
         run_vcs(self.repo, "update-ref", "refs/janitor/reaped/old-two", "HEAD")
         held = run_vcs(self.repo, "rev-parse", "refs/janitor/reaped/old-two").stdout.strip()
         now = int(time.time() * 1000)
         self.write_log([{"repo": self.repo, "branch": "old-two",
-                          "commit": held, "time_ms": now - 91 * 86400000}])
+                          "commit": held, "time_ms": now - EXPIRED_DAYS * 86400000}])
         decisions = sweep.purge_tombstones(self.log_path, confirm=True, now_ms=now)
         self.assertTrue(len(decisions) > 0)
         self.assertEqual(decisions[0]["action"], "purge")
@@ -4759,7 +4761,7 @@ class PurgeTests(unittest.TestCase):
         gone = run_vcs(self.repo, "rev-parse", "refs/janitor/reaped/old-two")
         self.assertNotEqual(gone.returncode, 0, "the tombstone ref must be gone after confirm")
 
-    def test_a_tombstone_under_90_days_is_kept(self):
+    def test_a_tombstone_under_the_ttl_is_kept(self):
         run_vcs(self.repo, "update-ref", "refs/janitor/reaped/young", "HEAD")
         now = int(time.time() * 1000)
         self.write_log([{"repo": self.repo, "branch": "young",
@@ -4770,9 +4772,19 @@ class PurgeTests(unittest.TestCase):
         still_there = run_vcs(self.repo, "rev-parse", "refs/janitor/reaped/young")
         self.assertEqual(still_there.returncode, 0)
 
+    def test_a_tombstone_a_quarter_old_is_kept(self):
+        # Catches: a tombstone purged at a quarter of a year: the life is a year (TOMBSTONE_TTL_DAYS), so 91 days old stays.
+        run_vcs(self.repo, "update-ref", "refs/janitor/reaped/quarter", "HEAD")
+        now = int(time.time() * 1000)
+        self.write_log([{"repo": self.repo, "branch": "quarter",
+                          "commit": "deadbeef", "time_ms": now - 91 * 86400000}])
+        decisions = sweep.purge_tombstones(self.log_path, confirm=True, now_ms=now)
+        self.assertEqual(decisions[0]["action"], "keep")
+        self.assertEqual(run_vcs(self.repo, "rev-parse", "refs/janitor/reaped/quarter").returncode, 0)
+
     def test_an_unreadable_log_entry_is_kept_not_purged(self):
         now = int(time.time() * 1000)
-        self.write_log([{"repo": self.repo, "time_ms": now - 200 * 86400000}])  # no branch field
+        self.write_log([{"repo": self.repo, "time_ms": now - EXPIRED_DAYS * 86400000}])  # no branch field
         decisions = sweep.purge_tombstones(self.log_path, confirm=True, now_ms=now)
         self.assertTrue(len(decisions) > 0)
         self.assertEqual(decisions[0]["action"], "keep")
@@ -4849,7 +4861,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         self.reap(repo, "lane-twice", old, log)
         young = self.younger_commit(repo, "younger reap of the same name")
         self.reap(repo, "lane-twice", young, log)
-        self.age_log(log, [91, 5], now)
+        self.age_log(log, [EXPIRED_DAYS, 5], now)
         self.assertEqual(self.ref(repo, "lane-twice"), young,
                          "fixture: the second reap of one name must overwrite the ref")
 
@@ -4873,7 +4885,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         made = run_vcs(repo, "update-ref", sweep.TOMBSTONE_REF_PREFIX + "Foo", commit)
         self.assertEqual(made.returncode, 0, "fixture: could not write the ref")
         with open(log, "w", encoding="utf-8") as handle:
-            for name, days in (("Foo", 91), ("foo", 5)):
+            for name, days in (("Foo", EXPIRED_DAYS), ("foo", 5)):
                 handle.write(json.dumps({"repo": repo, "branch": name, "commit": commit,
                                          "time_ms": now - days * self.DAY_MS}) + "\n")
 
@@ -4890,7 +4902,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         log = self.log_path("gone-ref")
         now = int(time.time() * 1000)
         self.reap(repo, "lane-gone", self.rev(repo, "HEAD"), log)
-        self.age_log(log, [91], now)
+        self.age_log(log, [EXPIRED_DAYS], now)
         gone = run_vcs(repo, "update-ref", "-d", sweep.TOMBSTONE_REF_PREFIX + "lane-gone")
         self.assertEqual(gone.returncode, 0, "fixture: deleting the ref by hand failed")
         self.assertIsNone(self.ref(repo, "lane-gone"))
@@ -4908,7 +4920,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         log = self.log_path("moved-ref")
         now = int(time.time() * 1000)
         self.reap(repo, "lane-moved", self.rev(repo, "HEAD"), log)
-        self.age_log(log, [91], now)
+        self.age_log(log, [EXPIRED_DAYS], now)
         other = self.younger_commit(repo, "a reap whose log line was lost")
         moved = run_vcs(repo, "update-ref", sweep.TOMBSTONE_REF_PREFIX + "lane-moved", other)
         self.assertEqual(moved.returncode, 0, "fixture: moving the ref failed")
@@ -4924,7 +4936,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         now = int(time.time() * 1000)
         commit = self.rev(repo, "HEAD")
         self.reap(repo, "lane-failed", commit, log)
-        self.age_log(log, [91], now)
+        self.age_log(log, [EXPIRED_DAYS], now)
         real = sys.modules["git_reads"]._git
         failed = subprocess.CompletedProcess([], 1, "", "simulated failure")
 
@@ -4950,15 +4962,15 @@ class PurgeRefOwnershipTests(unittest.TestCase):
                 handle.write(json.dumps(row) + "\n")
 
     def test_an_expired_entry_keeps_the_ref_while_an_unexpired_entry_names_its_commit(self):
-        """One branch reaped twice at one tip: two log rows name one commit. The 91-day row
-        expires, but the 5-day row still needs the ref, so the purge must keep it."""
+        """One branch reaped twice at one tip: two log rows name one commit. The expired row
+        is past the tombstone's life, but the 5-day row still needs the ref, so the purge must keep it."""
         repo = self.fresh_repo("same-commit")
         log = self.log_path("same-commit")
         now = int(time.time() * 1000)
         commit = self.rev(repo, "HEAD")
         self.reap(repo, "lane-same", commit, log)
         self.reap(repo, "lane-same", commit, log)
-        self.age_log(log, [91, 5], now)
+        self.age_log(log, [EXPIRED_DAYS, 5], now)
         self.assertEqual(self.ref(repo, "lane-same"), commit,
                          "fixture: two reaps at one tip must leave the ref on that commit")
 
@@ -4976,7 +4988,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         commit = self.rev(repo, "HEAD")
         self.reap(repo, "lane-same-gone", commit, log)
         self.reap(repo, "lane-same-gone", commit, log)
-        self.age_log(log, [91, 92], now)
+        self.age_log(log, [EXPIRED_DAYS, EXPIRED_DAYS + 1], now)
 
         decisions = sweep.purge_tombstones(log, confirm=True, now_ms=now)
 
@@ -4998,7 +5010,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
             with self.subTest(row=name):
                 log = self.log_path(name)
                 self.write_rows(log, [{"repo": repo, "branch": "lane-" + name,
-                                       "commit": commit, "time_ms": now - 91 * self.DAY_MS}])
+                                       "commit": commit, "time_ms": now - EXPIRED_DAYS * self.DAY_MS}])
                 decisions = sweep.purge_tombstones(log, confirm=True, now_ms=now)
                 self.assertIn("error", decisions[0],
                               "a git failure (exit 128) must be reported, not read as a gone ref")
@@ -5009,7 +5021,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         now = int(time.time() * 1000)
         commit = self.rev(repo, "HEAD")
         self.reap(repo, "lane-read", commit, log)
-        self.age_log(log, [91], now)
+        self.age_log(log, [EXPIRED_DAYS], now)
         real = sys.modules["git_reads"]._git
         failed = subprocess.CompletedProcess([], 128, "", "fatal: simulated")
 
@@ -5058,7 +5070,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
                 log = self.log_path("spell-" + label)
                 self.reap(repo, branch, commit, log)
                 self.reap(repo, branch, commit, log)
-                self.age_log(log, [91, 5], now)
+                self.age_log(log, [EXPIRED_DAYS, 5], now)
                 rows = sweep.read_restore_log(log)
                 rows[0]["repo"] = spelled
                 self.write_rows(log, rows)
@@ -5092,7 +5104,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         now = int(time.time() * 1000)
         commit = self.rev(repo, "HEAD")
         self.reap(repo, "lane-broken", commit, log)
-        self.age_log(log, [91], now)
+        self.age_log(log, [EXPIRED_DAYS], now)
         ref_file = os.path.join(repo, ".git", "refs", "janitor", "reaped", "lane-broken")
         self.assertTrue(os.path.isfile(ref_file), "fixture: the ref must be a loose file")
         write(ref_file, "not a sha\n")
@@ -5113,7 +5125,7 @@ class PurgeRefOwnershipTests(unittest.TestCase):
         self.reap(repo, "lane-race", old, log)
         young = self.younger_commit(repo, "a reap that lands after the read")
         self.reap(repo, "lane-race", young, log)
-        self.age_log(log, [91, 5], now)
+        self.age_log(log, [EXPIRED_DAYS, 5], now)
         self.assertEqual(self.ref(repo, "lane-race"), young,
                          "fixture: the second reap must hold the ref")
         real = sys.modules["git_reads"]._git
@@ -5447,7 +5459,7 @@ class AgentEndLogReadTests(unittest.TestCase):
     def scoped_log_path(self):
         """A run folder, and the payload log path that CLAUDE_CONFIG_DIR gives under it. The path is
         checked to sit inside the folder before any test probes it."""
-        folder = _test_temp.run_folder()
+        folder = tempfile.mkdtemp(dir=_test_temp.run_folder())
         self.addCleanup(shutil.rmtree, folder, True)
         env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": folder})
         env.start()
@@ -6163,10 +6175,11 @@ class AgentEndReapTests(unittest.TestCase):
                              "the token line's at is %r" % record.get("at"))
 
     def test_the_round_field_follows_the_brief_marker(self):
-        """The round field is the round a brief names, `fix-verifier` for a fix check, and None for a builder's
+        """The round field is the round a brief names, `fix-verifier` for a fix verifier, and None for a builder's
         try."""
         arms = (
             ("Round N of 3 (fix check) brief", "Round 2 of 3 (fix check)\nreview the fix", "fix-verifier"),
+            ("bold first-line round marker", "**Round 2 of 3 (fix check)**\nreview the fix", 2),
             ("Fix check brief", "Fix check\nreview the fix", "fix-verifier"),
             ("Try N of 3 brief", "Try 2 of 3\nbuild the fix", None),
             ("Round N of 3 brief", "Round 2 of 3\nreview the diff", 2),
@@ -6481,6 +6494,28 @@ class _AgentEndFixture(unittest.TestCase):
     def age_control(self, path):
         _age_admin_files(path, 31 * 60)
         require(sweep.worktree_idle_seconds(path) >= 31 * 60 - 60, "control tree %s is not 31 min idle" % path)
+
+    def cut_short_remove(self, subject, injected, matches):
+        """A stand-in for `_nowindow.run`, the one start a hook git read goes through. The first bounded
+        `git worktree remove` whose argv `matches` accepts deletes one tracked file of `subject` and raises
+        what that bound raises: ChildHung for a hang stop, TimeoutExpired for a total limit. Bounded is a
+        `hang` above 0, or with no `hang` a finite `timeout`. Every other call runs for real."""
+        nowindow = sweep.git_reads._nowindow
+        real_run = nowindow.run
+
+        def cut_short(argv, *args, **kwargs):
+            timeout, hang = kwargs.get("timeout"), kwargs.get("hang")
+            bounded = hang > 0 if hang is not None else timeout is not None
+            if (not injected and isinstance(argv, list) and argv[3:5] == ["worktree", "remove"]
+                    and bounded and matches(argv)):
+                injected.append(argv)
+                os.remove(os.path.join(subject, "f.txt"))
+                if hang is not None:
+                    raise nowindow.ChildHung(argv, hang)
+                raise subprocess.TimeoutExpired(argv, timeout)
+            return real_run(argv, *args, **kwargs)
+
+        return cut_short
 
     def lock(self, path, reason):
         require(run_vcs(self.primary, "worktree", "lock", path, "--reason", reason).returncode == 0,
@@ -8199,29 +8234,20 @@ class AgentEndDeadHostLockTests(_AgentEndFixture):
         the lock back after a failed remove, so the half-removed tree stays locked by the dead host. The
         next agent end writes the deleted file back only when `_restore_cut_short` reads the finish proof,
         and then removes the tree. The fault is simulated the way the cut-short removal case in this file
-        simulates it: the first worktree remove with a finite timeout deletes one tracked file and raises
-        TimeoutExpired. Git calls without a timeout run for real."""
+        simulates it: the first bounded worktree remove deletes one tracked file and is stopped
+        (`cut_short_remove`). Every other git call runs for real."""
         ending = self.add("cutdeadend")
         subject = self.finished_tree("cutdead", lock=self.dead_ticks_lock("cutdead"))
         self.write_stop_row("cutdead", subject)
         self.age_agent_transcript("cutdead", 31)
-        real_run = subprocess.run
         injected = []
-
-        def cut_short(argv, *args, **kwargs):
-            timeout = kwargs.get("timeout")
-            if (not injected and isinstance(argv, list) and argv[3:5] == ["worktree", "remove"]
-                    and timeout is not None and any(_norm_path(str(part)) == _norm_path(subject) for part in argv)):
-                injected.append(argv)
-                os.remove(os.path.join(subject, "f.txt"))
-                raise subprocess.TimeoutExpired(argv, timeout)
-            return real_run(argv, *args, **kwargs)
+        cut_short = self.cut_short_remove(subject, injected, lambda argv: any(_norm_path(str(part)) == _norm_path(subject) for part in argv))
 
         self.age_control(subject)
-        with mock.patch.object(subprocess, "run", new=cut_short):
+        with mock.patch.object(sweep.git_reads._nowindow, "run", new=cut_short):
             self.run_in_process("cutdeadend", ending, extra=self.payload_extra(self.running_elsewhere()))
         with self.subTest(precondition="the removal was cut short, and the tree is still locked by its dead host"):
-            self.assertTrue(injected, "the fault never landed: no finite-timeout worktree remove ran for the subject")
+            self.assertTrue(injected, "the fault never landed: no bounded worktree remove ran for the subject")
             self.assertTrue(os.path.isdir(subject), "the cut-short removal finished the tree; nothing is left to restore")
             self.assertTrue(guard.worktree_locked(self.primary, subject), "the relock after the cut-short remove did not take")
         self.age_control(subject)
@@ -8997,32 +9023,23 @@ class AgentEndRulingTests(_AgentEndFixture):
             self.assertEqual(self.lock_reason(subject), live, "the live lock was cleared or replaced")
 
     def test_a_worktree_remove_cut_short_by_its_timeout_is_not_left_half_removed(self):
-        """guard._git kills `git worktree remove` at its timeout and returns None, so a removal
+        """git_reads._git stops `git worktree remove` at its bound and returns None, so a removal
         cut short can leave a half-removed tree. A tree left behind must say it was cut short,
-        not only "remove failed". The fault is SIMULATED: the first worktree remove with a
-        finite timeout deletes one tracked file and raises TimeoutExpired. Git calls without a
-        timeout run for real, so a change that drops the timeout, or moves the removal into a
-        detached child, is not faulted. The fault targets ANOTHER finished agent's idle tree
+        not only "remove failed". The fault is SIMULATED: the first bounded worktree remove
+        deletes one tracked file and is stopped (`cut_short_remove`). Every other git call runs
+        for real, so a change that drops the bound, or moves the removal into a detached child,
+        is not faulted. The fault targets ANOTHER finished agent's idle tree
         (the own tree is always kept), matched by name."""
         ending = self.add("cutend")
         subject = self.control_tree("cutshort")
         name = os.path.basename(subject)
-        real_run = subprocess.run
         injected = []
-
-        def cut_short(argv, *args, **kwargs):
-            timeout = kwargs.get("timeout")
-            if (not injected and isinstance(argv, list) and argv[3:5] == ["worktree", "remove"]
-                    and timeout is not None and any(name in str(part) for part in argv)):
-                injected.append(argv)
-                os.remove(os.path.join(subject, "f.txt"))
-                raise subprocess.TimeoutExpired(argv, timeout)
-            return real_run(argv, *args, **kwargs)
+        cut_short = self.cut_short_remove(subject, injected, lambda argv: any(name in str(part) for part in argv))
 
         self.age_control(subject)
-        with mock.patch.object(subprocess, "run", new=cut_short):
+        with mock.patch.object(sweep.git_reads._nowindow, "run", new=cut_short):
             first = self.run_in_process("cutend", ending)
-        self.assertTrue(injected, "the fault never landed: no finite-timeout worktree remove ran for the subject")
+        self.assertTrue(injected, "the fault never landed: no bounded worktree remove ran for the subject")
         if os.path.exists(subject):
             with self.subTest(arm="tree left behind by the cut-short remove"):
                 row = self.row_for(first, subject) or {}
@@ -13794,6 +13811,9 @@ class _DraftRunner:
         self.calls.append(list(args))
         return types.SimpleNamespace(returncode=self.returncode, stdout=self.stdout, stderr="")
 
+    def hang_seconds_default(self):
+        return 600
+
 
 def draft_fixture(where, origin):
     """A repository with one commit and its origin set to `origin`. -> its root."""
@@ -13843,6 +13863,18 @@ class DraftIdlePassTests(unittest.TestCase):
         self.assertEqual(preview.calls, [], "a preview started the merge tool: %s" % preview.calls)
         self.assertIn("WOULD run merge --draft-idle in %s" % github, out.getvalue(),
                       "a preview did not print WOULD run for the github root: " + out.getvalue())
+
+
+class DraftIdleSilentTests(unittest.TestCase):
+    def test_a_silent_draft_idle_run_is_stopped_as_a_hang_and_reads_unknown(self):
+        folder = tempfile.mkdtemp(dir=_test_temp.run_folder())
+        self.addCleanup(shutil.rmtree, folder, True)
+        github = draft_fixture(os.path.join(folder, "silent"), "https://github.com/example/fixture.git")
+        out = io.StringIO()
+        with test_nowindow.silent_starts(sweep._nowindow, lambda argv: "--draft-idle" in argv) as ends, contextlib.redirect_stdout(out):
+            sweep.draft_idle_pass([{"root": github}], True)
+        test_nowindow.assert_stopped_as_hung(self, ends)
+        self.assertIn("unknown, exit 1", out.getvalue(), "a stopped run did not read as unknown: " + out.getvalue())
 
 
 # ----------------------------------------------------------- the dirty-tree archive

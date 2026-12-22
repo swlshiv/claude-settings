@@ -25,7 +25,7 @@ The rule is in `merge/idle_prs.py`. It judges one open PR that is not a draft.
 
 ## Callers
 
-- `merge --draft-idle` sweeps every open PR. The janitor's daily sweep runs it once for each repository whose origin is on github.com. It does not run at SessionEnd or past the sweep's deadline. A preview prints `WOULD run` and drafts nothing. The run has a 300-second timeout. A failed run prints its own unknown line and does not change the sweep's exit code.
+- `merge --draft-idle` sweeps every open PR. The janitor's daily sweep runs it once for each repository whose origin is on github.com. It does not run at SessionEnd or past the sweep's deadline. A preview prints `WOULD run` and drafts nothing. The run is stopped only on a hang (decision `hang-stop`). A failed run prints its own unknown line and does not change the sweep's exit code.
 - The pre-ready clash of `merge <n> --ready` drafts a counted clash that is an idle red PR, then reads that PR as a report line, not a fail. Every other read of that PR leaves the clash counted: keep, unknown, a cloud route that cannot draft, or an unread GitHub clock. The read-only `--fast-checks` run reads the clash and never drafts.
 
 ## Cost

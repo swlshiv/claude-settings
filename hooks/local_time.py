@@ -22,6 +22,9 @@ Sessions speak times in US Central, 24-hour clock (decision local-time-central).
 The pointer follows the time line on the same line. The inbox stamp and `line()` carry no pointer. The helper bin/now-central prints later times from this module's clock.
 Plain stdout is context for UserPromptSubmit. SubagentStart takes context only as JSON, so
 `--agent` prints `hookSpecificOutput` with `additionalContext` (Claude Code hooks reference).
+A prompt turn holds all its output until the run ends (`Printed`). When a judge call failed in this process, the output is
+instead one JSON object: the shared alert as `systemMessage`, and as `additionalContext` the judge line, then the held text (decision judge-fail-alert;
+decision_watch.emit_judge_alert). The object is the whole of stdout, so no line follows it.
 The US rule is coded here, not read from zoneinfo: Windows Python often has no tz database.
 Advisory, fail-open: any error prints one stderr line and exits 0.
 
@@ -68,8 +71,8 @@ Each UserPromptSubmit in a repo with a waiting page also prints the page-behind 
 per version of main's page.html (decision page-stale-publish; stale_pages.turn_line). A checkout with no extras file reads the
 default branch's file. Cost per prompt, git starts measured: a repo with no extras file and no origin/HEAD ref, origin/main ref
 or packed-refs takes a walk up to `.git` and a few file checks, with no git and no import of the page tool. A repo whose extras
-file names no page returns after that file read. Any other repo with nothing changed imports the page tool and takes a few stats, with no git. git runs, read-only, only when the session first
-checks or the settings clone's origin/main ref or FETCH_HEAD, the repo's origin/roadmap, origin/HEAD or origin/main ref, a
+file names no page returns after that file read. Any other repo with nothing changed imports the page tool and reads the extras file, imports the record branch reader and takes a few stats, with no git. git runs, read-only, only when the session first
+checks or the settings clone's origin/main ref or FETCH_HEAD, the repo's record branch ref on origin, origin/HEAD or origin/main, a
 packed-refs file, the local page stamp or the url in the repo's extras file changed since: 2 starts with an extras file that
 names a page (TURN_GIT_BOUND, the test's bound), 3 with no extras file and origin/HEAD set, 4 with no origin/HEAD, at most 2
 in a repo whose default branch names no page. <session_id>.pagecheck is then rewritten. <session_id>.pageshown, the mark, gets
@@ -577,6 +580,7 @@ def grant_override(raw, at):
     settings.json row has "timeout": 600 (limits row `local-time-hook-timeout`): the judge asks (up to 28 s) and then the
     mail check (up to 30 s: bounds 10, 10, 5, 5) run in one hook, and fit under it with room for process starts. 600 s is
     the owner's pick for now.
+    A judge call that times out or fails gives no grant. It adds the alert to the turn's output (`Printed.release`).
     Any failure is one stderr line, no override."""
     try:
         hook = json.loads(raw.decode("utf-8"))
@@ -612,22 +616,41 @@ MAIL_POINTER = "run `mail read` to list them all"
 
 
 class Printed:
-    """Wraps stdout and keeps the text written to it, so the mail list can count what the turn already printed."""
+    """Stands in for stdout and holds what the turn prints until main ends. The mail list counts the held text, and main
+    prints it as plain text, or inside one JSON object when a judge call failed (`release`)."""
 
     def __init__(self, out):
         self.out = out
         self.written = []
 
     def write(self, text):
-        count = self.out.write(text)
-        self.written.append(text)  # after the write: text that stdout refused was never printed
-        return count
+        self.written.append(text)
+        return len(text)
 
     def __getattr__(self, name):
         return getattr(self.out, name)
 
     def text(self):
         return "".join(self.written)
+
+    def release(self):
+        """Prints the held text to the real stdout once, after main has put it back. A judge call that failed this process
+        (decision_watch.JUDGE_FAILURES, read from sys.modules only: this hook never imports it) turns the whole of stdout into
+        one JSON object: the shared alert as `systemMessage`, and the judge line ahead of the held text as `additionalContext`.
+        Otherwise each chunk goes out in its own try, so a chunk stdout cannot encode becomes one stderr line and the rest still print."""
+        dw = sys.modules.get("decision_watch")
+        try:
+            if dw is not None and dw.judge_alert():
+                dw.emit_judge_alert({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                                                            "additionalContext": self.text().rstrip("\n")}})
+                return
+        except Exception as e:  # the alert is advisory: the plain text still goes out
+            print("local_time: judge alert: %s" % e, file=sys.stderr)
+        for chunk in self.written:
+            try:
+                self.out.write(chunk)
+            except Exception as e:
+                print("local_time: print: %s" % (" ".join(str(e).split())[:120] or type(e).__name__), file=sys.stderr)
 
 
 def mail_lines(raw, printed=""):
@@ -744,6 +767,7 @@ def agent_context(clock=clock):
 
 def main(argv):
     out = sys.stdout
+    seen = None  # the held stdout of a prompt turn; `--agent` and `--page-note` never hold any
     try:
         if "--page-note" in argv:
             page_note(sys.stdin.buffer.read())
@@ -777,6 +801,8 @@ def main(argv):
         print("local_time: %s" % e, file=sys.stderr)
     finally:
         sys.stdout = out
+        if seen is not None:
+            seen.release()
     return 0
 
 

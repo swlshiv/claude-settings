@@ -19,7 +19,7 @@ from datetime import datetime
 
 # No try/except: a guard copy without git_reads.py judges nothing, so it fails closed (guard.py).
 from git_reads import (  # noqa: F401
-    PROCESS_START_UNREADABLE, SESSION_LIVE_TOLERANCE_MS, _common_dir, _git, _inside_work_tree,
+    PROCESS_START_UNREADABLE, SESSION_LIVE_TOLERANCE_MS, _common_dir, _git, _inside_work_tree, rev_input,
     _path_identity, _process_start_ms, _process_start_ms_windows, _under_by_identity,
     branch_cherry_empty, branch_is_ancestor, branch_is_empty, branch_on_remote, branch_proof,
     clone_checkouts, clone_worktrees, dirty_paths_are_pushed_copies, git_common_dir, is_worktree, porcelain,
@@ -43,25 +43,10 @@ def is_cloud() -> bool:
 
 # ------------------------------------------------------------------ the stream encoding
 #
-# MEASURED 2026-09-09 in a Claude Code session on Windows: `sys.stderr.encoding` was `cp1252`, so
-# an em dash in a refusal was written as the single byte 0x97. Claude Code decodes the stream as
-# UTF-8, and 0x97 is not valid UTF-8, so it arrived as one replacement character.
-#
-# ONE replacement character per em dash is the whole measurement, and it names the direction. cp1252
-# bytes read as UTF-8 give exactly that. UTF-8 bytes read as cp1252 would have given three mojibake
-# characters instead. So the consumer was right and the writer was wrong.
-#
-# It is not cosmetic. A refusal exists to SAY what to do instead. A mangled dash is merely ugly, but
-# the same corruption on a path or a flag would destroy the remedy the message carries.
-#
-# It never raises. `reconfigure` landed in Python 3.7 and a stream can be something other than a
-# text wrapper, so a failure here leaves the old encoding rather than bricking the hook.
-def _force_utf8_streams() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8")
-        except Exception:
-            pass
+# The one home is hooks/utf8_streams.py. The guard keeps its old private name for it.
+# A refusal says what to do instead, so a stream that mangles a dash, path or flag destroys its remedy. Claude Code
+# decodes the stream as UTF-8, so the guard writes UTF-8 whatever the locale.
+from utf8_streams import force_utf8_streams as _force_utf8_streams  # noqa: E402,F401  re-exported: guard.py and tests read it
 
 
 SHELL_TOOLS = ("Bash", "PowerShell")
@@ -1436,6 +1421,33 @@ def _git_subcommand_index(tokens, index: int) -> int:
     return cursor
 
 
+def without_closers(args):
+    """`args` with a subshell's closing `)` cut off, as GLUED_OPEN cuts the opening one: a lone `)` word
+    is dropped and a `)` glued to a word's end is stripped. A `)` that closes a `(` opened earlier in
+    `args` stays (`$(printf origin)`, `a(b)`), so the `$( )` span that `_command_words` joins keeps its end.
+    One misread remains: a quoted ref name that really ends in `)` (`'feat)'`) loses it, because the
+    tokens no longer show the quotes. Git ref names may hold `)`, and no one names one so."""
+    out, depth = [], 0
+    for arg in args:
+        depth += arg.count("(")
+        trailing = len(arg) - len(arg.rstrip(")"))
+        closing = min(trailing, depth)   # closers of an open `(` stay; the rest close the subshell
+        depth -= closing
+        arg = arg[:len(arg) - (trailing - closing)]
+        if arg:
+            out.append(arg)
+    return out
+
+
+def subcommand_call(word: str, args):
+    """(subcommand, arguments) of one git call. A push's arguments end where its command does
+    (`without_closers`). Another verb keeps every word as written: `echo \\$(git reset --hard)` reaches
+    this reader with its `$` escape already dropped, and only the `)` left on `--hard)` keeps it from
+    reading as a reset."""
+    verb = word.lower()
+    return verb, without_closers(args) if verb == "push" else args
+
+
 def git_calls(segment: str):
     """Return (subcommand, arguments) for every `git` call in one segment."""
     text = REDIRECTION.sub(" ", segment)
@@ -1450,7 +1462,7 @@ def git_calls(segment: str):
         if basename(tokens[index]) in ("git", "git.exe"):
             cursor = _git_subcommand_index(tokens, index)
             if cursor < len(tokens):
-                calls.append((tokens[cursor].lower(), tokens[cursor + 1:]))
+                calls.append(subcommand_call(tokens[cursor], tokens[cursor + 1:]))
             index = cursor + 1
             continue
         index += 1
@@ -2554,7 +2566,7 @@ REFUTER_ROLE = "refuter"
 # get no write-time gate, and a record-writer writes the first three (owner, 08:54 CST Dec 17 2026, decision check-before-add
 # rulings 15:03 Dec 2 and 18:16 Dec 5). Its write tools refuse it a new capability file (owner, 19:25 CST Dec 19 2026,
 # decision spawn-searches-existing-builds).
-# Lowercase, since the guard matches the role without case. A fix check is a reviewer spawn. The one home of the list.
+# Lowercase, since the guard matches the role without case. A fix verifier is a reviewer spawn. The one home of the list.
 PRIOR_WORK_EXEMPT_ROLES = ("reviewer", "explore", REFUTER_ROLE, "design-reviewer", "claude-code-guide", "web-fetch", "record-writer")
 
 
@@ -3024,6 +3036,91 @@ def command_indexes(tokens):
         if at is not None and start + at not in found:
             found.append(start + at)
     return found
+
+# ------------------------------------------------------------------ reads that print the gh token
+# The one home of the two readers behind rule `gh-token-print` (hooks/guard_gh_token_print.py) and the owner's task-block
+# check of hooks/question_form.py (`_prints_environment`, `_gh_auth_hit`), which both call these two.
+
+
+# A redirect word: `2>&1`, `>f`, `&>f`, `<f`, or the bare operator (`>`, `2>>`) whose target is the next word.
+_ENV_REDIRECT_WORD = re.compile(r"^(?:\d*|&)(?:>>?|<)(?:&\d+|-|[^\s<>&]*)$")
+_ENV_REDIRECT_BARE = re.compile(r"^(?:\d*|&)(?:>>?|<)$")
+
+
+def _env_lists(tokens, printenv_names) -> bool:
+    """True when `tokens` hold an `env` that lists the environment: `env` with no command to run, whatever its path
+    (`/usr/bin/env`), flags (`env -0`), wrappers (`command env`), grouping (`(env)`) or redirects (`env 2>&1`). `env -S 'cmd'`
+    runs a command. With `printenv_names`, `env -u NAME` for one of those names drops the variable, so it lists none of it."""
+    for start in _command_starts(tokens):
+        words = list(tokens[start:])
+        if not words:
+            continue
+        words[0] = GLUED_OPEN.sub("", words[0])
+        words[-1] = words[-1].rstrip(")")
+        kept, skip = [], False
+        for word in words:
+            if skip:
+                skip = False
+            elif _ENV_REDIRECT_WORD.match(word):
+                skip = bool(_ENV_REDIRECT_BARE.match(word))
+            elif word:
+                kept.append(word)
+        index, chain = _walk_wrappers(tuple(kept))
+        if index is not None or not chain or chain[-1][0] != "env":
+            continue
+        flags = chain[-1][1]
+        if any(flag in ("-S", "--split-string") for flag, _value in flags):
+            continue
+        if printenv_names is not None and any(flag in ("-u", "--unset") and value.upper() in printenv_names
+                                              for flag, value in flags):
+            continue
+        return True
+    return False
+
+
+def prints_environment(tokens, printenv_names=None) -> str:
+    """The command in one segment's tokens that dumps the environment or traces commands, or "". Beside a GH_TOKEN set each
+    one can print the token: `set -x`, a bare `set`, `printenv`, an `env` with no command (`_env_lists`), a bare `export`,
+    `export -p`, a bare `declare -x` or `declare -p`, and PowerShell's `Get-ChildItem Env:`. `printenv_names` narrows
+    `printenv`, `declare -p NAME` and the `Env:` forms to a call that names one of those variables or none (`printenv HOME`
+    passes); with the default None every `printenv`, `declare -p NAME` and `Env:` argument counts. `declare -x NAME=value`
+    and `declare -x NAME` print nothing."""
+    if _env_lists(tokens, printenv_names):
+        return "env"
+    for i in command_indexes(tokens):
+        word, args = basename(tokens[i]), [a for a in tokens[i + 1:] if a != ")"]
+        if word == "printenv":
+            names = [a for a in args if not a.startswith("-")]
+            if printenv_names is None or not names or any(a.upper() in printenv_names for a in names):
+                return word
+            continue
+        if word == "set" and (not args or any(a == "xtrace" or (a.startswith("-") and "x" in a) for a in args)):
+            return "set -x" if args else "set"
+        if word == "export" and not args:
+            return "export"
+        if word in ("declare", "typeset") and any(a in ("-p", "-x") for a in args):
+            names = [a for a in args if not a.startswith("-")]
+            if not names:
+                return word + " " + args[0]
+            if "-p" in args and (printenv_names is None or any(a.split("=")[0].upper() in printenv_names for a in names)):
+                return word + " -p"
+            continue
+        if word == "export" and any(a in ("-p", "-x") for a in args):
+            return word + " " + args[0]
+        if word in ("gci", "dir", "ls", "get-childitem", "get-item", "gi"):
+            for arg in args:
+                lowered = arg.lower()
+                if lowered.startswith("env:") and (printenv_names is None or lowered == "env:" or "*" in lowered
+                                                   or lowered[4:].upper() in printenv_names):
+                    return word + " Env:"
+    return ""
+
+
+def gh_auth_shows_token(args) -> bool:
+    """True when the arguments of a `gh auth status` (the words after `gh auth`) ask it to print the token: `--show-token`,
+    or a short flag cluster that holds `t`."""
+    return any(a == "--show-token" or (a.startswith("-") and not a.startswith("--") and "t" in a[1:]) for a in args)
+
 
 # The installer swaps the next line for `INSTALL_ID = "<id>"` at copy time; guard.py compares the
 # ids across the modules it loads. In the repo it stays a comment, which counts as a match.

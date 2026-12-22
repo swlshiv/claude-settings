@@ -11,7 +11,7 @@ Every keep-or-reap boolean comes from hooks/git_reads.py's own primitives (`reso
 ancestor, cherry, remote-contains. Never
 re-derive one here; a second copy of that logic is the outcome to avoid. This module keeps only
 orchestration: which repositories, which branches, which order, the preview report, the
-tombstone, and the 90-day purge.
+tombstone, and the one-year purge.
 
 Preview is the default. The run fetches and prunes remote-tracking refs; no branch or worktree is
 deleted until `--confirm` is passed. The sweep pushes to a remote in one case: a full `--confirm` run with no deadline
@@ -38,8 +38,8 @@ Usage:
                                                          # than N minus the tail row (session-end-min-useful-sweep) from the
                                                          # start of the pass. Only a run with this
                                                          # flag has a budget
-    python3 janitor/sweep.py --purge                     # preview which tombstones are past 90 days
-    python3 janitor/sweep.py --purge --confirm           # actually drop tombstones past 90 days
+    python3 janitor/sweep.py --purge                     # preview which tombstones are past a year
+    python3 janitor/sweep.py --purge --confirm           # actually drop tombstones past a year
 
 With no ROOT and no `--discover`, the sweep reads `janitor.roots` from this repository's own
 settings.json. Absent, it discovers under every one of `~/Developer`, `~/Clones`, `~/src`,
@@ -96,7 +96,8 @@ except ImportError:  # guard.py imports this file for its sim-boot refusal; a mi
 OPTOUT_FILENAME = os.path.join(".claude", "janitor.json")
 DEFAULT_PROTECTED_PREFIXES = ("backup/",)
 TOMBSTONE_REF_PREFIX = "refs/janitor/reaped/"
-TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000  # git's own reflog-retention number
+TOMBSTONE_TTL_DAYS = 365  # time-pinned-ok: the owner's ruled restore window for a reaped branch (decision the-janitor-is-one-machine-wide-sweep); no outside system sets it
+TOMBSTONE_TTL_MS = TOMBSTONE_TTL_DAYS * 24 * 60 * 60 * 1000
 
 
 # ------------------------------------------------------------------ discovery
@@ -3161,7 +3162,7 @@ def _admin_dir(path: str):
 
 
 def _restore_cut_short(where: str, entry: dict):
-    """`git_reads._git` stops `git worktree remove` at 10 s, which
+    """`git_reads._git` stops `git worktree remove` (at 10 s in the SessionEnd run, else on a hang), which
     can leave a tree half deleted. `remove_worktree` writes REMOVAL_MARKER before each remove. When
     the marker is there and every dirty line is a deleted tracked file, this writes the missing
     files back from the index (`checkout-index` without -f never overwrites a file that exists), so
@@ -3349,7 +3350,7 @@ _SECRET_SHAPES = {}  # the lazy import of the one home of the token shapes, skil
 
 
 def _git_long(path: str, args, env=None):
-    """One git run in PATH, for the reads and writes that outlast `git_reads._git`'s 10 s. A prompt
+    """One git run in PATH, for the reads and writes that outlast the bound of a `git_reads._git` read. A prompt
     never opens. No bound of ours: the caller's hook or Bash timeout stops a hang. None when git did not run."""
     try:
         return _nowindow.run(
@@ -3779,10 +3780,10 @@ def purge_tombstones(restore_log_path: str, confirm: bool, now_ms=None):
         age_ms = now_ms - when
         if age_ms < TOMBSTONE_TTL_MS:
             decisions.append({"repo": repo, "branch": branch, "action": "keep",
-                               "reason": "not yet 90 days (%d days old)" % (age_ms // 86400000)})
+                               "reason": "not yet %d days (%d days old)" % (TOMBSTONE_TTL_DAYS, age_ms // 86400000)})
             continue
         decision = {"repo": repo, "branch": branch, "action": "purge",
-                     "reason": "past 90 days (%d days old)" % (age_ms // 86400000)}
+                     "reason": "past %d days (%d days old)" % (TOMBSTONE_TTL_DAYS, age_ms // 86400000)}
         decisions.append(decision)
         if confirm:
             # The ref is keyed by branch name, so a later reap of the same name overwrites it.
@@ -4768,7 +4769,7 @@ def main(argv=None) -> int:
                               "scheduled job and a person's run, with or without --confirm, judge "
                               "every tree" % DEADLINE_TAIL_ROW)
     parser.add_argument("--purge", action="store_true",
-                         help="purge tombstones past 90 days instead of sweeping")
+                         help="purge tombstones past a year instead of sweeping")
     parser.add_argument("--restore-log", metavar="PATH",
                          help="override the restore log path (default: under the config dir)")
     parser.add_argument("--root", metavar="PATH",
@@ -4856,7 +4857,6 @@ def main(argv=None) -> int:
         undo()
 
 
-DRAFT_IDLE_SECONDS = 300  # the bound on one repository's `merge --draft-idle` run: a list read, then a runs read and a head read for each open pull request
 
 def github_origin(root):
     """True when the origin of the checkout at `root` is on github.com. Any other origin, and a read that fails, is False: the idle red pass runs only where `gh` can answer."""
@@ -4868,8 +4868,8 @@ def draft_idle_pass(results, confirm):
     """The idle red pull request step (the rule is in merge/idle_prs.py): once for each swept repository with a GitHub origin, runs the merge tool's own `merge --draft-idle`
     (found beside this file, never the repository's copy: the sweep runs no code a repository supplies), which returns each non-draft pull request whose head is red
     and idle 2 hours to draft, with one comment. A preview (no CONFIRM) only says it would run it, and drafts nothing. A run that fails prints its own unknown line and
-    never changes the sweep's exit code. Cost: one git read of the origin for each repository; each GitHub repository starts one merge process (timeout
-    DRAFT_IDLE_SECONDS) that makes one list read and, for each open pull request, the runs and head reads. No file is written here, and no process is kept."""
+    never changes the sweep's exit code. Cost: one git read of the origin for each repository; each GitHub repository starts one merge process (stopped only on a
+    hang) that makes one list read and, for each open pull request, the runs and head reads. No file is written here, and no process is kept."""
     tool = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "merge", "merge.py")  # realpath: the install links this file and lands no merge/
     todo = [r["root"] for r in results if not r.get("refused") and github_origin(r["root"])]
     if not todo or not os.path.isfile(tool):
@@ -4882,9 +4882,10 @@ def draft_idle_pass(results, confirm):
             continue
         try:
             done = _nowindow.run([sys.executable, tool, "-C", root, "--draft-idle"], capture_output=True, text=True,
-                                 encoding="utf-8", errors="replace", timeout=DRAFT_IDLE_SECONDS)
+                                 encoding="utf-8", errors="replace",
+                                 **({} if _nowindow is subprocess else {"hang": _nowindow.hang_seconds_default()}))
             lines, code = (done.stdout + done.stderr).splitlines(), done.returncode
-        except Exception as e:  # a timeout or a tool that cannot start: unknown, never a clear
+        except Exception as e:  # a hang or a tool that cannot start: unknown, never a clear
             lines, code = ["unknown (%s)" % type(e).__name__], 1
         print("  %s%s" % (root, "" if code == 0 else ": unknown, exit %d" % code))
         for line in lines:
@@ -4958,4 +4959,7 @@ def _sweep_roots(args, roots, restore_log_path, mode):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Not a hook: a read stops on a hang. The SessionEnd run, under that event's cap, keeps the total-time cap.
+    bound = {} if "--session-end" in sys.argv[1:] else {"hang": _nowindow.hang_seconds_default()}
+    with git_reads.reads_bounded(**bound):
+        sys.exit(main())

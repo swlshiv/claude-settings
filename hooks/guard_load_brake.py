@@ -7,11 +7,13 @@ Other files reach these names through `guard`. The rule index stays in guard.py'
 """
 # INSTALL_ID = "uninstalled"
 
+import importlib
 import os
 import collections
 import json
 import re
 import shlex
+import stat
 import sys
 import tempfile
 import time
@@ -21,7 +23,7 @@ from guard_checkout import AGENT_ID
 from guard_core import SHELL_TOOLS, WRITE_TOOLS, is_cloud, split_segments, strip_heredoc_bodies
 from guard_handoff import AUDIT_SPAWN_PASSED
 from guard_rule9 import SESSION_TOOL, SPAWN_TOOLS
-from guard_stream import CHECK_COMMANDS, cpu_heavy_hits, lint_start_hit
+from guard_stream import CHECK_COMMANDS, cpu_heavy_hits, lint_start_hit, queue_required_hits
 from override import BRAKE_MODES, WAIT_RULE, brake_mode_path
 from shared_names import LANE_TAG
 
@@ -37,8 +39,9 @@ from shared_names import LANE_TAG
 # agent's shell or file write also reads load (RUNNING_AGENT_TOOLS, below). A cloud session (CLAUDE_CODE_REMOTE
 # "true") brakes a start call at a full disk (read once from "/") or at memory over its Full point, and skips busy and every
 # running-agent call (decision machine-load-brake, "Cloud sessions").
-# SESSION_TOOL stays in the list, but no PreToolUse hook sees a start_session call (see SESSION_TOOL), so the brake does not
-# read the load for it. The audit after the call does not read load either.
+# SESSION_TOOL stays in the list, but no PreToolUse hook sees a start_session call (see SESSION_TOOL). The session-board
+# mod calls load_hit with it from its own tool.call handler, for start_session and start_lane (mods/session-board/hooks/
+# lib.mjs START_LOAD_PY). The audit after the call does not read load.
 START_TOOLS = SPAWN_TOOLS + ("Workflow", SESSION_TOOL)
 MEMORY_BUSY_ROW, MEMORY_FULL_ROW = "memory-busy", "memory-full"   # the rows of hooks/limits.json that hold the two memory points (owner, 16:41 CST Dec 10 2026)
 LOAD_BUSY_DISK_SHARE, LOAD_BUSY_DISK_GB = 10.0, 15.0   # busy: free under the smaller of the two
@@ -78,7 +81,9 @@ LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is f
 # THE CPU READ (owner B1 a, 18:02 CST Dec 3 2026, scoped to darwin at 18:03 CST; the numbers 4 and 8, owner 23:48 CST Dec 9 2026;
 # decision machine-load-brake). The one home of the CPU limits and of what each caller does when the CPU is over them. Busy is the row
 # `load-per-cpu-<platform>` of hooks/limits.json and Full is the row `load-per-cpu-full-<platform>`; a platform with no row judges no
-# CPU. The reading is the 5-minute load average per CPU (the 1-minute value is a burst, not a load). Over is at or above the limit. A
+# CPU. The reading is the 5-minute load average per CPU on darwin (the 1-minute value is a burst, not a load) and the busy share of CPU
+# time, 0 to 1, on win32; the row check in hooks/limits.py enforces the win32 unit, and `_cpu_row` still returns None for a win32
+# value above 1 as a backstop. Over is at or above the limit. A
 # caller names itself, and the table holds its word for an over CPU: the callers act on that word and keep no copy of the limits.
 # The table lists the exceptions only. A caller it does not list gets CPU_DEFAULT_ACTION, so a new caller that starts heavy work
 # waits for the load to fall, never runs unbraked.
@@ -101,6 +106,78 @@ def read_load_per_cpu():
         return os.getloadavg()[1] / (os.cpu_count() or 1)
     except (AttributeError, OSError):
         return None
+
+
+# THE WINDOWS CPU READ (decision machine-load-brake, "How it reads"). Windows has no load average, so its CPU reading is the busy share
+# of CPU time over a short window: two GetSystemTimes samples CPU_WINDOW_S apart, through ctypes in this process (no child process, no
+# file). Only wait_for_cpu takes it, and only where the platform has a CPU row; the per-call brake never samples or sleeps.
+CPU_WINDOW_S = 1.0   # time-pinned-ok: only how long one busy-share sample spans; it bounds and refuses nothing
+
+
+def _system_times():
+    """Cumulative (idle, kernel, user) CPU time since boot, from kernel32 GetSystemTimes. Kernel time includes idle time. Raises
+    OSError when the call fails; only Windows has the call."""
+    import ctypes
+    from ctypes import wintypes
+
+    class FileTime(ctypes.Structure):
+        _fields_ = [("low", wintypes.DWORD), ("high", wintypes.DWORD)]
+
+    idle, kernel, user = FileTime(), FileTime(), FileTime()
+    if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+        raise OSError("GetSystemTimes failed")
+    return tuple((t.high << 32) | t.low for t in (idle, kernel, user))
+
+
+def read_busy_fraction(window_s, sample=None, sleep=time.sleep, platform=None):
+    """The share of CPU time busy over a `window_s`-second window on Windows: (kernel + user - idle) / (kernel + user) between two
+    samples (`sample`, _system_times when none is passed) with one `sleep` of the window between them. None off Windows, on a
+    failed read, and when no CPU time passed in the window."""
+    if (platform or sys.platform) != "win32":
+        return None
+    try:
+        sample = sample or _system_times
+        idle_0, kernel_0, user_0 = sample()
+        sleep(window_s)
+        idle_1, kernel_1, user_1 = sample()
+        total = (kernel_1 - kernel_0) + (user_1 - user_0)
+        if total <= 0:
+            return None
+        return min(1.0, max(0.0, (total - (idle_1 - idle_0)) / total))
+    except Exception:
+        return None
+
+
+def _is_windows(platform):
+    return (platform or sys.platform) == "win32"
+
+
+def _cpu_reader(platform):
+    """wait_for_cpu's default reader for `platform`: the busy share over CPU_WINDOW_S on Windows, the 5-minute load per CPU elsewhere.
+    The Windows read sleeps a window, so it reads only where a CPU row exists: with none the brake judges no CPU and the wait costs
+    nothing. read_busy_fraction is looked up at call time."""
+    if not _is_windows(platform):
+        return read_load_per_cpu
+
+    def read():
+        return None if _cpu_row(CPU_LIMIT_BASE, platform) is None else read_busy_fraction(CPU_WINDOW_S, platform=platform)
+    return read
+
+
+def _cpu_text(per_cpu, platform):
+    """What a CPU reading says in a waiting line: the busy share on Windows, the 5-minute load per CPU elsewhere."""
+    if _is_windows(platform):
+        return "%.0f%% of CPU time busy over %.0f s" % (100 * per_cpu, CPU_WINDOW_S)
+    return "5-minute load %.2f per CPU" % per_cpu
+
+
+def _cpu_row(base, platform):
+    """The value of the CPU row `base` for `platform`, or None. A win32 row above 1 is refused: its reading is a busy share
+    (0 to 1), so a number such as a load per CPU's 4.0 would never be reached and the brake would never hold."""
+    value = limits.platform_limit(base, platform or sys.platform)
+    if (platform or sys.platform) == "win32" and isinstance(value, (int, float)) and not isinstance(value, bool) and value > 1:
+        return None
+    return value
 
 
 # THE BRAKE MODE (owner rulings own-1089-modes-third-less-quarter-more and own-1091-battery-by-hand, 16:08 CST Dec 10 2026; decision
@@ -142,10 +219,10 @@ def mode_note(mode):
 
 
 def _mode_limit(base, platform, mode):
-    """The platform's `base` CPU limit times the factor of `mode`, or None when the platform has no `base` row. A normal mode, and a
-    mode with no factor row, give the base limit itself."""
+    """The platform's `base` CPU limit times the factor of `mode`, or None when the platform has no `base` row (_cpu_row: a win32 row
+    above 1 is none too). A normal mode, and a mode with no factor row, give the base limit itself."""
     where = platform or sys.platform
-    normal = limits.platform_limit(base, where)
+    normal = _cpu_row(base, where)
     if normal is None:
         return None
     mode = brake_mode() if mode is None else mode
@@ -155,14 +232,15 @@ def _mode_limit(base, platform, mode):
 
 
 def cpu_limit(platform=None, mode=None):
-    """The load per CPU at which the CPU is over, for `platform` (this machine's sys.platform when none is given) and `mode`
-    (the brake mode in force when none is given: brake_mode), or None when that platform has no row."""
+    """The reading at which the CPU is over, for `platform` (this machine's sys.platform when none is given) and `mode` (the brake
+    mode in force when none is given: brake_mode): a load per CPU on darwin, a busy share 0 to 1 on win32. None when that platform
+    has no row, or a win32 row above 1."""
     return _mode_limit(CPU_LIMIT_BASE, platform, mode)
 
 
 def cpu_full_limit(platform=None, mode=None):
-    """The load per CPU at which a running agent's or a lane's shell and file writes stop, for `platform` (this machine's
-    when none is given) and `mode` (as cpu_limit), or None when that platform has no Full row."""
+    """The reading at which a running agent's or a lane's shell and file writes stop, for `platform` (this machine's when none is
+    given) and `mode` (as cpu_limit): the same unit as cpu_limit. None when that platform has no Full row, or a win32 row above 1."""
     return _mode_limit(CPU_FULL_LIMIT_BASE, platform, mode)
 
 
@@ -202,9 +280,8 @@ def judge_cpu(per_cpu, caller, platform=None) -> dict:
 class CpuWaitTimeout(Exception):
     """wait_for_cpu ran past its `limit_s` with the CPU still over. `per_cpu` is the last reading."""
 
-    def __init__(self, per_cpu, mode=MODE_NORMAL):
-        super().__init__("the CPU is over the load brake's limit (5-minute load %.2f per CPU%s). %s"
-                         % (per_cpu, mode_note(mode), CPU_PUSH_OFFER))
+    def __init__(self, per_cpu, mode=MODE_NORMAL, platform=None):
+        super().__init__("the CPU is over the load brake's limit (%s%s). %s" % (_cpu_text(per_cpu, platform), mode_note(mode), CPU_PUSH_OFFER))
         self.per_cpu = per_cpu
 
 
@@ -248,10 +325,14 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
     limit, an unread load, a platform with no row, a read that fails). Otherwise says one line, reads again every `poll` seconds, says one more line every
     CPU_SAY_EVERY_S, and returns when the CPU is under. Each line it says also lands in guard.log as a `wait` row (_wait_row) and
     ends with the owner's override line. After each reading that is over it asks `lift` (the owner's `override load-brake`,
-    _owner_lift when none is passed), and returns when it says yes. It has no time cap unless the caller passes `limit_s`; past it, raises
-    CpuWaitTimeout. `say`, `sleep`, `read`, `platform` and `lift` are the stand-ins a test or the compile queue's env stand-ins pass; `read` left out reads
-    the machine's load (read_load_per_cpu)."""
-    read = read or read_load_per_cpu
+    _owner_lift when none is passed), and returns when it says yes. It has no time cap unless the caller passes `limit_s`; counted from the call, past it, raises
+    CpuWaitTimeout with the last reading, no later than `limit_s` plus one poll (a read that would end past that is not started). `say`, `sleep`, `read`, `platform` and `lift` are the stand-ins a test or the compile queue's env stand-ins pass; `read` left out reads
+    the machine's CPU (_cpu_reader: the 5-minute load per CPU, or on Windows the busy share over CPU_WINDOW_S). The wait takes no lock
+    and writes only its guard.log rows."""
+    start = time.monotonic()  # the limit counts from the call, so a first read's window counts against it
+    # What one read costs in seconds: the Windows window when the default reader sleeps it, else nothing.
+    read_s = CPU_WINDOW_S if read is None and _is_windows(platform) else 0.0
+    read = read or _cpu_reader(platform)
     lift = lift or _owner_lift
     judged = {"mode": MODE_NORMAL}   # the mode the latest poll judged under: each poll reads the mode file once, in judge_cpu
 
@@ -272,22 +353,24 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
     per_cpu = over()
     if per_cpu is None or lift():
         return
-    start = last_said = time.monotonic()
-    tell("waiting: the CPU is over the load brake's limit (5-minute load %.2f per CPU%s), %s waits for it to fall"
-         % (per_cpu, mode_note(judged["mode"]), caller))
+    last_said = time.monotonic()
+    tell("waiting: the CPU is over the load brake's limit (%s%s), %s waits for it to fall"
+         % (_cpu_text(per_cpu, platform), mode_note(judged["mode"]), caller))
     while True:
         now = time.monotonic()
         if limit_s is not None and now - start >= limit_s:
-            raise CpuWaitTimeout(per_cpu, judged["mode"])
+            raise CpuWaitTimeout(per_cpu, judged["mode"], platform)
         sleep(poll if limit_s is None else max(0.0, min(poll, start + limit_s - now)))
+        if limit_s is not None and time.monotonic() + read_s > start + limit_s + poll:
+            raise CpuWaitTimeout(per_cpu, judged["mode"], platform)  # a read that would end past the limit and one poll is not started
         per_cpu = over()
         if per_cpu is None or lift():
             return
         now = time.monotonic()
         if now - last_said >= CPU_SAY_EVERY_S:
             last_said = now
-            tell("still waiting: the CPU is over the load brake's limit (5-minute load %.2f per CPU%s), %.0f s so far"
-                 % (per_cpu, mode_note(judged["mode"]), now - start))
+            tell("still waiting: the CPU is over the load brake's limit (%s%s), %.0f s so far"
+                 % (_cpu_text(per_cpu, platform), mode_note(judged["mode"]), now - start))
 
 
 def override_offer():
@@ -351,6 +434,23 @@ def _read_memory():
     return None
 
 
+# macOS's own pressure level (kern.memorystatus_vm_pressure_level): 1 normal, 2 warning, 4 critical. Only critical is Full; warning
+# is not judged (decision machine-load-brake).
+MACOS_PRESSURE_CRITICAL = 4
+
+
+def _read_memory_critical():
+    """True when a Mac reports critical memory pressure, False at a lower level, None off a Mac or when unread."""
+    if sys.platform != "darwin" or is_cloud():
+        return None
+    import ctypes
+    level, size = ctypes.c_int(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_int))
+    if ctypes.CDLL(None).sysctlbyname(b"kern.memorystatus_vm_pressure_level", ctypes.byref(level),
+                                      ctypes.byref(size), None, 0) != 0:
+        return None
+    return level.value >= MACOS_PRESSURE_CRITICAL
+
+
 def _read_disk(path=None):
     """(GB free, GB total) of the drive that holds `path`, the home folder when none is given, 2**30 bytes to the GB.
     The lane lint calls it bare and so reads the home drive in every session."""
@@ -412,7 +512,7 @@ def disk_floor(drives=DISK_DRIVES, sweep=None) -> DiskFloor:
 
 
 def read_load() -> dict:
-    """The readings: memory_pct (percent in use, clamped to 0-100), disk_free_gb
+    """The readings: memory_pct (percent in use, clamped to 0-100), memory_critical (_read_memory_critical), disk_free_gb
     and disk_total_gb (GB, not clamped), load_per_cpu (the 5-minute load average per CPU, not clamped), cpu_limit (the
     Busy limit it is judged by), cpu_full_limit (the Full limit) and brake_mode (the mode both limits were set under, one
     open of the mode file). No child process. A reading that fails or cannot be read is None, and one failure hides no other. The
@@ -431,6 +531,10 @@ def read_load() -> dict:
             out[key] = None if value is None else min(100.0, max(0.0, float(value)))
         except Exception:
             out[key] = None
+    try:
+        out["memory_critical"] = _read_memory_critical()
+    except Exception:
+        out["memory_critical"] = None
     try:
         # A cloud start reads "/": df "available" (f_bavail, the free that shutil reports) is what it can use.
         out["disk_free_gb"], out["disk_total_gb"] = read_drive("home", start=True)
@@ -603,7 +707,7 @@ def cpu_full(reading) -> list:
 
 def load_full(reading, disk_only=False) -> list:
     """The readings over the full point, as text, or []. An unread or malformed reading counts as normal. `disk_only`
-    leaves memory out."""
+    leaves memory out, the Mac's critical pressure too."""
     if not isinstance(reading, dict):
         return []
     memory = _load_value(reading, "memory_pct")
@@ -613,6 +717,7 @@ def load_full(reading, disk_only=False) -> list:
     full_point = None if disk_only else memory_point(MEMORY_FULL_ROW)   # the memory row is read only when memory is judged
     return [t for t in (not disk_only and memory is not None and full_point is not None and memory > full_point
                         and "memory %.1f%% in use" % memory,
+                        not disk_only and reading.get("memory_critical") is True and "memory pressure critical",
                         disk_full and "disk %.1f GB free of %.0f GB" % (disk, disk_total)) if t]
 
 
@@ -634,14 +739,57 @@ LOAD_CPU_CI_JOB_REASON = ("the CPU is busy (%s) and this command is heavy (%s). 
                           "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
 
 
+# THE REQUIRED COMPILE QUEUE (decision machine-load-brake, "The compile queue is required, and its wait has no cap"). Where the queue
+# is on, a build or test shell is refused at any load, and no load is read for it.
+LOAD_QUEUE_REQUIRED_REASON = ("this command builds or runs tests (%s), and on this machine such a run goes through the compile queue. Run it as "
+                              "`compile-queue run -- <command>`, which waits for its turn with no time limit and then runs it; start it in the "
+                              "background (run_in_background), as a foreground call ends at the tool's own limit. A simulator test runs "
+                              "through `sim-test`. (decision machine-load-brake, the compile queue is required)")
+
+
+def queue_required_here() -> bool:
+    """True when the compile queue is on for this host (compile_queue.queue_on_here, no process) and its launcher is in this checkout."""
+    # Loaded by name, and only for a build or test shell, as background_work_running loads stall_watch: queue_on_here reads
+    # sys.platform and starts nothing, so this call reaches none of compile_queue's macOS arms, which the darwin-arm scan of
+    # test_guard reads from import statements.
+    compile_queue = importlib.import_module("compile_queue")
+    launcher = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "compile-queue")
+    if not compile_queue.queue_on_here():
+        return False
+    try:  # os.stat, not os.path.isfile: Windows answers isfile without it
+        return stat.S_ISREG(os.stat(launcher).st_mode)
+    except OSError:
+        return False
+
+
+def _shell_segments(tool, tool_input):
+    """The segments of a local shell call, else [] (a cloud host is Linux: no CPU row and no queue)."""
+    if tool not in SHELL_TOOLS or not isinstance(tool_input, dict) or is_cloud():
+        return []
+    return split_segments(strip_heredoc_bodies(tool_input.get("command") or ""))
+
+
+def queue_required_hit(tool: str, tool_input) -> tuple:
+    """(rule reason, matched) when this shell call runs a build or a test where the compile queue is required, else ("", ""). A cloud
+    session, CI, a missing launcher and a host with no queue require none. It reads no load. Never raises."""
+    try:
+        required = queue_required_hits(_shell_segments(tool, tool_input))
+        if required and queue_required_here():
+            return LOAD_QUEUE_REQUIRED_REASON % required[0], required[0]
+    except Exception:
+        pass
+    return "", ""
+
+
 def cpu_shell_hit(tool: str, tool_input) -> tuple:
     """(rule reason, matched) when this shell call runs a heavy command while the CPU is at or over the Busy limit, else ("", "").
-    A platform with no CPU row, an unread load and a call that cannot be read are never refused. Never raises."""
-    if tool not in SHELL_TOOLS or not isinstance(tool_input, dict) or is_cloud():   # a cloud host is Linux: no CPU row
-        return "", ""
+    A build or a test the queue requires is left to queue_required_hit, which guard.py asks after the other shell rules, so a
+    narrower refusal wins. A platform with no CPU row, an unread load and a call that cannot be read are never refused.
+    Never raises."""
     try:
-        hits = cpu_heavy_hits(split_segments(strip_heredoc_bodies(tool_input.get("command") or "")))
-        if not hits:
+        segments = _shell_segments(tool, tool_input)
+        hits = cpu_heavy_hits(segments)
+        if not hits or queue_required_hit(tool, tool_input)[0]:
             return "", ""
         heavy = next((hit for hit in hits if hit not in CHECK_COMMANDS), hits[0])   # name a local suite part first
         ci_only = all(hit in CHECK_COMMANDS for hit in hits)

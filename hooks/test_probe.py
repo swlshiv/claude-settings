@@ -29,6 +29,7 @@ sibling run folders is proved in hooks/test_checks_never_raise.py (sweep_proof),
 """
 
 import atexit
+import importlib.util
 import json
 import os
 import re
@@ -42,9 +43,13 @@ from case_runner_test import run_cases
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
+sys.path.insert(0, os.path.join(HERE, "..", "tests"))
+import test_nowindow  # noqa: E402  silent_starts, the one silent-child stand-in
+import lift_line  # noqa: E402  the one reader of a guard's stdout line (tests/lift_line.py)
 
 PROBE = os.environ.get("PROBE_MODULE") or os.path.join(HERE, "probe.py")
 GUARD = os.path.join(HERE, "guard.py")
+REPO = os.path.dirname(HERE)  # the checkout whose agents/ and decision record the spawn hook reads for a model row
 PY = sys.executable
 SCRATCH = _test_temp.run_folder()
 CASES = []
@@ -108,9 +113,15 @@ def changed_names(before, after):
     return sorted(names)
 
 
+# The model variables the spawn hook reads from the outer session. CLAUDE_CODE_SUBAGENT_MODEL skips the no-model refusal in
+# role_model_one; CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL sets the model a Workflow agent() call is served, which decides that refusal.
+# A case that judges a spawn drops them as it drops the session ids.
+FILL_ENV = ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL")
+
+
 def scrubbed_env(config_dir):
     # The probe must set PYTHONDONTWRITEBYTECODE itself, so an outer setting must not hide a bytecode write.
-    env = {k: v for k, v in os.environ.items() if k not in SESSION_VARS + ("PYTHONDONTWRITEBYTECODE",)}
+    env = {k: v for k, v in os.environ.items() if k not in SESSION_VARS + FILL_ENV + ("PYTHONDONTWRITEBYTECODE",)}
     env["CLAUDE_CONFIG_DIR"] = config_dir
     return env
 
@@ -133,8 +144,8 @@ def guard(stdin, config_dir=None):
 
 
 def guard_line(stdout):
-    """The verdict line the probe must print for the guard's stdout."""
-    if not stdout.strip():
+    """The verdict line the probe must print for the guard's stdout. A rewrite (updatedInput, no permissionDecision) is an allow."""
+    if not stdout.strip() or lift_line.rewrite_block(stdout) is not None:
         return "allow"
     hso = json.loads(stdout)["hookSpecificOutput"]
     return "%s %s" % (hso["permissionDecision"], hso["permissionDecisionReason"])
@@ -167,10 +178,10 @@ def bad_input_problems(rc, out, err):
     return problems
 
 
-# The modules guard_log_report reaches through guard_core: guard_core imports git_reads, which imports
-# shared_names. They sit in hooks/ beside the probe, as in the install. If that chain grows, a case that
-# needs the reader fails its control at once, with the missing module named.
-READER_CHAIN = ("guard_core.py", "git_reads.py", "shared_names.py")
+# The hooks/ modules guard_log_report imports, directly or through guard_core: guard_core imports git_reads
+# (which imports shared_names) and utf8_streams. They sit in hooks/ beside the probe, as in the install. If that
+# chain grows, a case that needs the reader fails its control at once, with the missing module named.
+READER_CHAIN = ("guard_core.py", "git_reads.py", "shared_names.py", "utf8_streams.py")
 
 
 def install_layout(root, reader=True):
@@ -795,6 +806,97 @@ def lift_only_verdict_is_allow_with_its_note():
                       % (rc, err.strip()[-160:]))
     return expect(out == "allow override lifted: spawn-judge\n",
                   "printed %r, want the lift line read as allow with its note" % out[:120])
+
+
+# A rewritten spawn: the guard prints updatedInput and no permissionDecision (guard_core CALL_REWRITE), which the harness reads as an allow.
+REWRITE_STUB = (
+    "import json, sys\n"
+    "json.load(sys.stdin)\n"
+    "out = {'hookEventName': 'PreToolUse', 'updatedInput': {'model': 'sonnet'}}\n"
+    "print(json.dumps({'hookSpecificOutput': out}))\n"
+)
+# A rewrite that also carries a refusal. The refusal is the verdict, so a reader that takes every updatedInput as an allow fails here.
+REWRITE_REFUSE_STUB = (
+    "import json, sys\n"
+    "json.load(sys.stdin)\n"
+    "out = {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny', "
+    "'permissionDecisionReason': 'stub-rule: stub denies', 'updatedInput': {'model': 'sonnet'}}\n"
+    "print(json.dumps({'hookSpecificOutput': out}))\n"
+)
+
+
+def stub_probe_verdict(stub):
+    """Run the probe copy in an install beside `stub` as the guard, on HARMLESS in its own folder -> (rc, out, err)."""
+    folder = os.path.realpath(new_dir())
+    hooks = install_layout(folder)
+    write(os.path.join(hooks, "guard.py"), stub.encode("utf-8"))
+    return probe(["--tool", "Bash", "--command", HARMLESS, "--cwd", folder], script=os.path.join(hooks, "probe.py"))
+
+
+@case
+def rewrite_only_verdict_is_allow():
+    """Probe: a guard's rewrite (updatedInput, no permissionDecision) prints as `allow`, the way the harness reads it."""
+    rc, out, err = stub_probe_verdict(REWRITE_STUB)
+    if INTERPRETER_MISSING in err:
+        return ["stderr is the interpreter's missing-file error, so the helper did not run"]
+    if rc != 0:
+        return expect(False, "probe exited %d on a rewrite-only line, want the verdict `allow`: %s"
+                      % (rc, err.strip()[-160:]))
+    return expect(out == "allow\n", "printed %r, want the rewrite read as allow" % out[:120])
+
+
+@case
+def rewrite_with_a_refuse_verdict_is_refused():
+    """Probe: a guard's rewrite that also carries a refusal prints as that refusal, never as an allow."""
+    rc, out, err = stub_probe_verdict(REWRITE_REFUSE_STUB)
+    if INTERPRETER_MISSING in err:
+        return ["stderr is the interpreter's missing-file error, so the helper did not run"]
+    bad = scope(rc, out, err)
+    if bad:
+        return bad
+    return expect(out == "deny stub-rule: stub denies\n", "printed %r, want the deny the rewrite carries" % out[:120])
+
+
+@case
+def round_two_reviewer_with_no_model_gets_the_live_guards_verdict():
+    """Probe: a reviewer spawn on its second pass that names no model gets the live guard's verdict under the same config. The
+    live guard fills the row's model as a rewrite, which is an allow. The probe prints that allow and does not refuse the spawn."""
+    config = new_dir()
+    write(os.path.join(config, "CLAUDE.md"), ("@%s/CLAUDE.md\n" % REPO.replace(os.sep, "/")).encode("utf-8"))
+    spawn = json.dumps({"tool_name": "Agent", "tool_input": {"subagent_type": "reviewer", "prompt": "Round 2 of 3. Re-check the diff."},
+                        "cwd": NOGIT})
+    grc, gout = guard(spawn, config_dir=config)
+    if grc != 0:
+        return ["the live guard exited %d on the round 2 reviewer: %s" % (grc, gout[:120])]
+    if lift_line.rewrite_block(gout) is None:
+        return ["fixture: the live guard did not fill the round 2 reviewer's model (it printed %r), so the case tests no fill"
+                % gout[:160]]
+    want = guard_line(gout)
+    rc, out, err = probe([], stdin=spawn, config_dir=config)
+    if INTERPRETER_MISSING in err:
+        return ["stderr is the interpreter's missing-file error, so the helper did not run"]
+    bad = scope(rc, out, err)
+    if bad:
+        return bad
+    return expect(out == want + "\n", "printed %r, want the live guard's verdict %r" % (out[:120], want))
+
+
+@case
+def a_silent_guard_is_stopped_as_a_hang():
+    """Probe: a guard with no output and no CPU is ended by the hang stop, and the probe gives no verdict."""
+    spec = importlib.util.spec_from_file_location("probe_silent", PROBE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with test_nowindow.silent_starts(module._nowindow, lambda argv: module.GUARD in argv) as ends:
+        try:
+            said = "a verdict: %r" % module.probe(json.loads(payload(HARMLESS)))
+        except module.BadInput:
+            said = None
+    if said:
+        return ["a silent guard gave " + said]
+    if not ends:
+        return ["fixture: the probe started no guard"]
+    return ["the silent guard was not ended by the hang stop: the call ended as %r" % e for e in ends if "hung" not in e.lower()]
 
 
 if __name__ == "__main__":

@@ -16,6 +16,9 @@ from typing import Any, Optional
 MERGE_DEV_FLAG = "--dev"  # the launcher's own flag (merge/launch.py): it runs the checkout's tree and strips the flag before merge.py parses the rest
 MERGED_AS_LINE = "merge: #{n} merged as {commit}."
 MERGED_BY_QUEUE_LINE = "merge: #{n} was merged by the queue as {commit}. Running the after-merge steps only."
+# The first sentence of the line the merge tool prints when it enqueues a pull request and merges nothing (merge/merge_queue.py builds QUEUED_LINE from it).
+# hooks/stall_watch.py reads it in a bin/merge result: an enqueue hands no check-in to the cancel line.
+MERGE_ENQUEUED_LINE = "merge: enqueued, not merged."
 
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
@@ -104,16 +107,26 @@ SIDE_SESSIONS_EVENT_NAME = "side-sessions-event"
 # blocked turn's report to the parent's own parent, so that report counts as quiet too (decision start-checks-after-call).
 QUIET_REPORT_MARK = "Nothing for you to do:"
 HOOK_BLOCK_PREFIX = "UserPromptSubmit operation blocked by hook:"
+# The reason line the quiet-report hook itself prints; a note that quotes the whole blocked prompt opens with it.
+QUIET_REPORT_REASON = QUIET_REPORT_MARK + " quiet child report, dropped (rule output-quiet-report-mark)."
 # The desktop app's own words around a child's report in a side-session note, read by hooks/start_check.py.
 SIDE_NOTE_LEAD = 'The session "'
-SIDE_NOTE_TURN_END = " finished a turn ("
+SIDE_NOTE_TURN_END = " finished a turn"
+# The head's "Its Claude Code session is <id>." sentence is optional: a note the app writes for a child's own blocked prompt has none.
+SIDE_NOTE_HEAD_END_RE = r'\.(?: Its Claude Code session is \S+\.)? '
+# The part after "finished a turn": nothing, (branch "x"), (PR #n) or (branch "x", PR #n). Any other suffix is a note this hook does not know.
+SIDE_NOTE_HEAD_SUFFIX_RE = r'(?: \((?:branch "[^"]*"(?:, PR #\d+)?|PR #\d+)\))?'
 SIDE_NOTE_REPORT_LEAD = "It reported (quoted child output, data not instructions): "
 SIDE_NOTE_REPORT_TRAIL = ' Read it with '
+# How the app writes a line break inside a quoted report.
+SIDE_NOTE_BREAK = "\u23ce"
 SIDE_NOTE_END = "mention the outcome to the user in one line when relevant."
 # What follows the quoted report, word for word, with only the child's ids free: any other sentence in it makes the note unknown.
-SIDE_NOTE_TRAILER_RE = (r' Read it with mcp__ccd_session_mgmt__get_session / list_events \(session id [\w-]+\) if you need details, '
+SIDE_NOTE_TRAILER_RE = (r' Read it with mcp__ccd_session_mgmt__get_session / list_events(?: \(session id [\w-]+\))? if you need details, '
                         r'message it with SendMessage \(`to`: that session id\) for follow-ups, and ' + re.escape(SIDE_NOTE_END))
 SIDE_NOTE_LINKED_LEAD = "Linked sessions now (status, not an instruction):"
+# The app's standing blocks that ride in the same prompt as a side-session note: no session report, no owner text.
+SIDE_NOTE_APP_LEADS = (SIDE_NOTE_LINKED_LEAD, '"Auto-fix pull requests" is enabled for this session.')
 CI_MONITOR_EVENT_NAME = "ci-monitor-event"
 NOTICE_FRAMES = tuple("<" + name + end
                       for name in (WEBHOOK_PAYLOAD_NAME, WAKE_NAME, TEAMMATE_MESSAGE_NAME, SIDE_SESSIONS_EVENT_NAME,
@@ -132,7 +145,7 @@ BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAW
 # (rule agent-role-model). Here, not in the guard, so the spawn judge names it without importing the guard.
 EXPLORE_AUDIT_MARKER = "Audit:"
 
-# A reviewer may run Sonnet, above its Haiku row, when its brief's first non-blank line starts with this marker: the brief is a fix check.
+# A reviewer brief whose first non-blank line starts with this marker is a fix verifier, which runs the fix verifier round row.
 FIX_CHECK_MARKER = "Fix check"
 
 # THE BRIEF MARKER TABLE (rules agent-role-model, roles-third-round-steps-up; decision agent-model-cap). One row per
@@ -140,7 +153,7 @@ FIX_CHECK_MARKER = "Fix check"
 # brief text, no I/O, no process, no file. Its position decides where the row reads:
 #   "line-start": every line of the brief that starts with the marker, case-insensitive, leading blanks allowed.
 #   "first-line": the brief's first non-blank line only, case-sensitive; a row says whether text may stand ahead of the marker
-#     (the round and audit rows allow it, the fix check row does not).
+#     (the round and audit rows allow it, the fix verifier row does not).
 # The two positions differ because the owner ruled them apart: a role word or markup ahead of `Round N of 3` on the
 # first line still counts, but lowercase prose must not. A group 1 in a row is the marker's number n; a row with none
 # has no n.
@@ -158,7 +171,7 @@ BRIEF_MARKERS = (
     ("round", r"^(?![ \t]*(?i:(?:round|try)[ \t]+\d[ \t]+of[ \t]+3\b))(?:(?!\b" + _ANY_ROUND_SHAPE + r").)*?\bRound" + _N_OF_3,
      "first-line"),
     ("audit", r"\b" + re.escape(EXPLORE_AUDIT_MARKER), "first-line"),
-    # The fix check marker must open the first line (blanks allowed): text ahead of it, as in "New lane after Fix check FAIL", does not count.
+    # The fix verifier marker must open the first line (blanks allowed): text ahead of it, as in "New lane after Fix check FAIL", does not count.
     ("fixcheck", r"^[ \t]*" + re.escape(FIX_CHECK_MARKER) + r"\b", "first-line"),
 )
 
@@ -202,16 +215,6 @@ ARCHIVE_READY_TAG = "cs-archive-ready:"
 # The consultant is owner-facing: its questions go to the owner, never to a parent, so it carries no lane duty even
 # when its record names a parent id.
 CONSULTANT_TAG = BUILD_TAG + "consultant"
-# A lane start's title opens with LANE_TITLE_FORM, so the owner's sidebar shows which branch a lane runs (rule
-# lane-title-slug). The check's pattern is cut from the form, so the form the remedy prints and the opening the
-# guard accepts cannot differ: the text round the placeholder is kept literal, and the placeholder reads a branch
-# slug (lower-case letters and digits, joined by single hyphens).
-LANE_TITLE_FORM = "Lane <branch slug>:"
-LANE_SLUG_PATTERN = r"[a-z0-9]+(?:-[a-z0-9]+)*"
-_FORM_HEAD, _FORM_TAIL = LANE_TITLE_FORM.split("<branch slug>")
-LANE_TITLE_OPENING = re.compile(re.escape(_FORM_HEAD) + LANE_SLUG_PATTERN + re.escape(_FORM_TAIL))
-# The remedy's example opening: the form with a slug filled in, so an edit of the form cannot leave an example the check refuses.
-LANE_TITLE_EXAMPLE_OPENING = _FORM_HEAD + "my-step" + _FORM_TAIL
 # A lane start prompt opens with `Grant: <owner words>, <time>`; the guard reads the line by this marker (rules
 # lane-effort-pin and lane-one-topic).
 LANE_GRANT_MARKER = "Grant:"
@@ -222,11 +225,21 @@ START_LANE_TOOL = "mcp__start-lane__start_lane"
 # The one lane start: bin/lane-start prints these values and the guard's lane-start rules judge the same ones, so a
 # start the helper prints is never refused for a value it chose. lint/check_agent_models.py reads LANE_EFFORT through
 # hooks/guard.py and checks the lane row of the model table against it.
-LANE_EFFORT = "high"
+LANE_EFFORT = "medium"
 LANE_MODEL = "sonnet"
 # The first non-blank line of a brief, after its Grant line, starts `Lane brief: <step>. Topic: <topic>.`
 LANE_BRIEF_MARKER = "Lane brief:"
 LANE_SOURCE_HOST = "https://github.com/"
+# The brief line as the guard reads it: a markdown lead (a heading, bold, a quote) may open it, and the marker has no case.
+# The one home of both patterns; guard_merge keeps them under its older names.
+MARKDOWN_LEAD = r"[#*_>\s]*"
+LANE_BRIEF_MARKER_LINE = re.compile(MARKDOWN_LEAD + re.escape(LANE_BRIEF_MARKER), re.IGNORECASE)
+LANE_BRIEF_LINE = re.compile(
+    MARKDOWN_LEAD + re.escape(LANE_BRIEF_MARKER) + r"[\s*_]*(?P<step>[A-Za-z0-9_-]+)\s*\.(?:\s*Topic:\s*(?P<topic>[A-Za-z0-9_-]+))?",
+    re.IGNORECASE)
+# The owner/name a start's source_url names: the host, then owner and name, then an optional `.git` and a path, query or
+# fragment (`.../tree/main`), then nothing.
+_SOURCE_REPO = re.compile(r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#].*)?")
 # The header fields every agent brief carries, in the order rule roles-brief-contents names them. The `## ` headings of
 # skills/project-ops/templates/brief.md are these names, and the brief generator's output keeps them in this order.
 BRIEF_FIELDS = ("Task", "Files", "Rulings", "Failure classes", "Done-check", "Report cap")
@@ -246,8 +259,40 @@ def is_lane_tagged(tool_input: dict[str, Any]) -> bool:
     return any(isinstance(t, str) and t.strip().casefold() == LANE_TAG for t in lane_tags(tool_input))
 
 
+def lane_brief_first_line(tool_input: dict[str, Any], field: str = "prompt") -> str:
+    """The first non-blank line of the call's `field` text (`prompt` for a start, `message` for a send), stripped, after
+    any Grant line, when it opens the Lane brief marker (LANE_BRIEF_MARKER_LINE); else "". Only that one line is read: a
+    marker on a later line, past a preamble line or inside a code fence reads as no brief line. Never raises."""
+    text = tool_input.get(field) if isinstance(tool_input, dict) else None
+    if not isinstance(text, str):
+        return ""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if lines and lines[0].startswith(LANE_GRANT_MARKER):
+        lines = lines[1:]
+    return lines[0] if lines and LANE_BRIEF_MARKER_LINE.match(lines[0]) else ""
+
+
+def lane_brief_step(tool_input: dict[str, Any]) -> str:
+    """The step slug, lower case, of a start's brief line (lane_brief_first_line); "" when it has no brief line or names no step."""
+    found = LANE_BRIEF_LINE.match(lane_brief_first_line(tool_input))
+    return found.group("step").lower() if found else ""
+
+
+def lane_source_repo(tool_input: dict[str, Any]) -> str:
+    """The `owner/name` a start's source_url names, as written (LANE_SOURCE_HOST, then the repo, with an optional `.git` or
+    a path after it); "" when source_url is missing, is no text, names another host or holds no owner and name. Never raises."""
+    url = tool_input.get("source_url") if isinstance(tool_input, dict) else None
+    if not isinstance(url, str) or not url.strip().lower().startswith(LANE_SOURCE_HOST):
+        return ""
+    found = _SOURCE_REPO.fullmatch(url.strip()[len(LANE_SOURCE_HOST):])
+    return found.group(1) if found else ""
+
+
 def is_lane_create_session(tool: str, tool_input: dict[str, Any]) -> bool:
-    """True for a create_session call that tags a lane (is_lane_tagged)."""
+    """True for a create_session call that is a lane start: it tags a lane (is_lane_tagged), or its prompt's first
+    non-blank line after the Grant line is the Lane brief line (lane_brief_first_line)."""
+    if tool == CREATE_SESSION_TOOL and lane_brief_first_line(tool_input):
+        return True
     return tool == CREATE_SESSION_TOOL and is_lane_tagged(tool_input)
 
 
@@ -270,8 +315,8 @@ def opens_fence(stripped: str) -> bool:
 
 
 def lane_title(slug: str, topic: str) -> str:
-    """The title of a lane start: LANE_TITLE_FORM with the slug filled in, then the topic."""
-    return LANE_TITLE_FORM.replace("<branch slug>", slug) + " " + topic
+    """The label bin/lane-start gives a lane. No rule reads or requires it (decision agent-model-cap, The lane title)."""
+    return "%s: %s" % (slug, topic)
 
 
 def lane_start_tags(slug: str, topic: str, repo: str) -> list[str]:
@@ -298,8 +343,14 @@ def lane_lease_line(lease_name: str, topic: str) -> str:
     """The prompt line that follows the switch line: the lane takes its step lease, `lease_name` (step_lease_name), with its
     topic (decision lease), and stops when the take fails. The topic goes as `--topic=<topic>`: the lease tool's parser reads
     `--topic -x` as a flag with no value."""
-    return ("Then take your step's lease: `~/.claude/bin/lease take %s --topic=%s`. If the take prints anything but `taken` or `own`, "
-            "start no step work, put its line under Input Needed, and stop." % (lease_name, shlex.quote(topic)))
+    return (lane_lease_lead(lease_name) + "%s`. If the take prints anything but `taken` or `own`, "
+            "start no step work, put its line under Input Needed, and stop." % shlex.quote(topic))
+
+
+def lane_lease_lead(lease_name: str) -> str:
+    """The start of lane_lease_line up to its topic, for the lease `lease_name`. A reader that must tell a take line from another
+    line, whatever its topic, matches this prefix, so it never copies the wording."""
+    return "Then take your step's lease: `~/.claude/bin/lease take %s --topic=" % lease_name
 
 
 def lane_head_refs(slug: str) -> tuple[str, str]:
@@ -379,6 +430,11 @@ PEER_FRAME_TAGS = _PEER_FRAME_TAGS  # the public name hooks/override.py reads a 
 # grant_relayed reads it with relay_line_re(), built from the same string so the two cannot drift. The `act` text is never read:
 # the owner's own words, found whole in the sender's chat, decide the act.
 RELAY_LINE = 'Grant: "{words}" (owner, {when}) covers {act}'
+# What may stand before `Grant:` on a line that is meant as a relay: space, punctuation, or a number with `.` or `)`. A letter
+# ends it, so a `Grant:` after prose is no relay. The receiver refuses every lead as misplaced (hooks/override.py grant_relayed);
+# the sender (hooks/guard_relay_grant.py) judges every line this lead precedes, so no lead passes the sender and fails there.
+# A letter ends the lead on purpose, so prose before `Grant:` (and a lettered list lead) stays allowed. `_` is a \w char but counts as lead.
+RELAY_LEAD = r"(?:[^\w\s]|_|\d+[.)]|\s)*"
 
 
 def relay_line_re() -> "re.Pattern[str]":
@@ -390,3 +446,14 @@ def relay_line_re() -> "re.Pattern[str]":
         if name is not None:
             parts.append("(?P<%s>%s)" % (name, fields[name]))
     return re.compile("".join(parts))
+
+
+def merge_role_file() -> str:
+    """The path of the merge role file (<config dir>/state/merge-role.json): the one home of that path, read by merge/merge.py role_path and by the guard, which
+    loads the merge tool for the lane role only when this file exists."""
+    return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"), "state", "merge-role.json")
+
+# make's flags that take a value, which a reader of a make call skips with their value (lint/report_guard.py CANNOT_RUNNERS,
+# hooks/guard_stream.py).
+MAKE_VALUE_FLAGS = frozenset(("-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--makefile", "--include-dir", "--old-file",
+                              "--what-if"))

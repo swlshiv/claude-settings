@@ -76,8 +76,8 @@ FAILED = []
 # Kind lines.
 EDIT_RULE = (
     "Rule: speak-rewrite-superseded-in-place (superseded text is rewritten in place; no story, no old quote, "
-    "and no superseded ruling kept beside the new one). A record may state a current fact with its history in "
-    "one clause; that is not a breach. Rule: rulings-declare-kind (refuse only an edit whose new text deletes a "
+    "and no superseded ruling kept beside the new one). "
+    "Rule: rulings-declare-kind (refuse only an edit whose new text deletes a "
     "`Plan:` or `Home:` line, or adds a second ruling section to a record; the fix is to move that ruling to its "
     "own record. A record has one `Kind:` line, and the lint counts it, so never refuse an edit for a `Kind:` "
     "line; you see only the changed text). Block only on a clear breach; when "
@@ -86,8 +86,8 @@ EDIT_RULE = (
 )
 WRITE_RULE = (
     "Rule: speak-rewrite-superseded-in-place (superseded text is rewritten in place; no story, no old quote, "
-    "and no superseded ruling kept beside the new one). A record may state a current fact with its history in "
-    "one clause; that is not a breach. Rule: rulings-declare-kind (refuse a decision record that has no "
+    "and no superseded ruling kept beside the new one). "
+    "Rule: rulings-declare-kind (refuse a decision record that has no "
     "`Kind: build` with `Plan: <path>#<slug> (<platform>)` lines, or `Kind: process` with a `Home:` line). "
     "Block only on a clear breach; when unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or "
     "{\"ok\": false, \"reason\": \"<rule id and the fix, one line>\"}."
@@ -213,6 +213,18 @@ def case_b_md_write_calls_model_once_with_rule_and_change():
         check(name + ": verbatim Write rule text", WRITE_RULE in prompt)
         check(name + ": content and path in the prompt", BODY in prompt and path in prompt)
         check(name + ": allow is empty stdout, exit 0", code == 0 and out == "", (code, out))
+
+
+def case_b_the_prompt_allows_no_history():
+    # The owner ruled the history-in-one-clause allowance stale: no wording of the prompt may carry it.
+    for payload in (edit("decisions/a.md"), write("decisions/a.md")):
+        if not need_module():
+            return
+        _, _, stub = run(payload)
+        name = "b: %s history allowance absent" % payload["tool_name"]
+        prompt = stub.prompts[0] if stub.prompts else ""
+        check(name + ": the prompt holds the superseded-text rule", "speak-rewrite-superseded-in-place" in prompt)
+        check(name, "history in one clause" not in prompt)
 
 
 def case_b_model_call_shape_and_timeout():
@@ -755,6 +767,7 @@ def main():
     for case in (case_a_other_paths_make_no_model_call, case_a_prose_named_in_a_ts_body_is_not_judged,
                  case_b_md_edit_calls_model_once_with_rule_and_change,
                  case_b_md_write_calls_model_once_with_rule_and_change,
+                 case_b_the_prompt_allows_no_history,
                  case_b_model_call_shape_and_timeout, case_c_decisions_folder_is_judged,
                  case_d_model_block_denies_with_the_reason, case_d_model_error_fails_open,
                  case_d_bad_input_allows, case_e_a_skipped_input_loads_no_repo_module,

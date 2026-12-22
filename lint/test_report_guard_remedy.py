@@ -45,6 +45,9 @@ import test_report_guard as trg  # noqa: E402  the transcript records, the guard
 import test_call_judge as tcj  # noqa: E402  the repo fixtures, the waiting-page url and the ruling (one home)
 import test_report_guard_stalled as trs  # noqa: E402  the triage wake's build run and own record (one home)
 import test_report_guard_sheet_check as sc  # noqa: E402  the Sheet check's search records and its placeholder sheet path (one home)
+import guard_search_claim as GSC  # noqa: E402  the consult remedy the question box refusal carries (one home)
+import _transcript as TR  # noqa: E402  read_transcript, the reader that gives consult_gap its records (one home)
+import question_form as QF  # noqa: E402  CONSULT_EXEMPT_REASONS, the owner-only reasons a pick may declare (one home)
 
 CITE = "guard-remedy-not-to-owner"
 RECORD = os.path.join(HERE, "..", "docs", "decisions", CITE + ".md")
@@ -54,7 +57,7 @@ FIXTURES = ("missing_report", "correction_tail", "done_format", "models", "unsta
             "lane", "pick_known_writer", "rewrite_stamp", "triage_hold", "unvetted_unreadable",
             "unvetted_cited", "rewrite_model", "rewrite_unstarted", "rewrite_answered", "rewrite_recovered",
             "recovered_no_source", "past_ruling_order", "refusal_two_tools", "page_form",
-            "plain_time", "plain_contradiction", "plain_cite", "hassio_path", "search_claim")
+            "plain_time", "plain_contradiction", "plain_cite", "hassio_path", "search_claim", "consult_pick")
 FACT_SENTENCES = ("Pick guard: the page writer is session session_writer1 (decision guard-remedy-not-to-owner).",
                   "Names of the checks sit in the record. Keys are one option set per question.",
                   "The check reads the transcript, and a Done line holds one kind.")
@@ -314,6 +317,10 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
                                           *sc.grep_call(sc.OTHER_FILES[0], "tu_g1"),
                                           *sc.grep_call(sc.OTHER_FILES[1], "tu_g2"),
                                           trg.assistant_text(sc.LINE)], "search-claim", clean),
+            # Consult: a two-option pick in a repo with no waiting page, with no refuter run and no consultant send. That
+            # repo has no page, so the Pick guard passes the reply and the consult rule is the judge.
+            "consult_pick": lambda: case([trg.human("decide"), trg.assistant_text(self.PAGE_FORM_REPLY)], "consult",
+                                         tcj.make_repo("remedy-no-page", page=None)),
             # Lane: the lane's own get_session record, then a question with no send to the parent or the writer.
             "lane": lambda: case([*trg.QuestionReachesPageTests.lane_record(self), trg.human("decide"),
                                   trg.assistant_text(trg.RELAY)], "lane", bare, env=lane_env),
@@ -548,6 +555,55 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
         self.assertIn("send", RG.SESSION_IMPERATIVES, "1a scope: 'send' is no longer an imperative word")
         problem = RG.session_wording(reason)
         self.assertEqual(problem, "", "1a the three-tool refusal reason reads as an order to the session: %r" % problem)
+
+    def consult_gap_of_run(self, brief, questions):
+        """consult_gap over one finished refuter run, agent CB_RUN, whose brief is `brief`: the questions no run backs."""
+        records = tcj.cb_refuter_run("remedy-facts-run", tcj.CB_RUN, tcj.CB_REPORT, brief)
+        return GSC.consult_gap(TR.read_transcript(trg.write_transcript(records, tempfile.mkdtemp(dir=trg.RUN_FOLDER))),
+                               questions)
+
+    def test_consult_pick_refusal_states_the_facts_a_session_needs(self):
+        # Catches: the consult Stop refusal dropping a fact the rule reads, or stating one it does not read. The words are
+        # checked, and each fact is also run through consult_gap, so the pin fails when the text and the rule part ways.
+        reason, _ = self.refusal_for("consult_pick")
+        self.assertIn("consult-before-ask", reason, "scope: the refusal is not the consult refusal: %r" % reason)
+        for words in ("Refuter:", "agent id", "option label"):
+            with self.subTest(fact="the refusal states a fact the rule reads", words=words):
+                self.assertIn(words, reason, "the refusal does not state the fact: no %r in %r" % (words, reason))
+        for exempt in QF.CONSULT_EXEMPT_REASONS:
+            with self.subTest(fact="an owner-only reason exempts the question", reason=exempt):
+                self.assertIn("Owner-only: %s" % exempt, reason,
+                              "the refusal does not name the exemption Owner-only: %s: %r" % (exempt, reason))
+        with self.subTest(fact="the lean is no fact the rule reads, so the refusal does not name it"):
+            self.assertNotRegex(reason.lower(), r"\blean\b", "the refusal names the lean: %r" % reason)
+        with self.subTest(fact="the refusal words no run as word for word"):
+            self.assertNotIn("word for word", reason.lower(), "the refusal names word for word: %r" % reason)
+        cited = "Fold or hook? Based on (assumed): refuter run (Refuter: %s) read the pick" % tcj.CB_RUN
+        with self.subTest(fact="a run counts when the question cites its agent id"):
+            self.assertEqual(self.consult_gap_of_run(tcj.CB_POINTER, [(cited, ["fold the guard", "add a second hook"])]), [],
+                             "consult_gap leaves a question unbacked that cites its finished run")
+        with self.subTest(fact="a run counts when its brief holds every option label"):
+            self.assertEqual(self.consult_gap_of_run(tcj.CB_FULL_BRIEF, [("Ship it or hold it?", ["Ship it", "Hold it"])]), [],
+                             "consult_gap leaves unbacked a question whose option labels its run's brief holds")
+        with self.subTest(fact="a run whose brief holds only some option labels does not count"):
+            self.assertEqual(self.consult_gap_of_run(tcj.CB_FULL_BRIEF, [("Ship it or roll back?", ["Ship it", "Roll back"])]),
+                             ["Ship it or roll back?"], "consult_gap backs a question with an option label its brief lacks")
+        for exempt in QF.CONSULT_EXEMPT_REASONS:
+            with self.subTest(fact="an owner-only reason exempts the question in the rule", reason=exempt):
+                self.assertEqual(self.consult_gap_of_run(tcj.CB_POINTER, [("Ship it or hold it? Owner-only: %s" % exempt,
+                                                                             ["Ship it", "Hold it"])]), [],
+                                 "consult_gap does not exempt a question that declares Owner-only: %s" % exempt)
+
+    def test_question_box_refusal_still_carries_its_remedy(self):
+        # Control: the question box refusal (hooks/guard_search_claim.py consult_refusal) keeps its remedy. Only the Stop
+        # refusal moves to facts only (decision guard-remedy-not-to-owner, scope: Stop refusals only).
+        path = trg.write_transcript([trg.human("decide"), trg.assistant_text(self.PICK)],
+                                    tempfile.mkdtemp(dir=trg.RUN_FOLDER))
+        why = GSC.consult_refusal([("Fold or hook?", ["fold the guard", "add a second hook"])], path, "")
+        self.assertTrue(why, "scope: the box with two options and no consult was not refused")
+        remedy = getattr(GSC, "CONSULT_REMEDY", "")
+        self.assertTrue(remedy, "the box refusal holds no CONSULT_REMEDY constant to carry")
+        self.assertIn(remedy, why, "the box refusal lost its remedy: %r" % why)
 
     def test_3_record_has_a_step_heading_and_step_line_for_each_owner_line_check(self):
         # The names come from report_guard.py's own source, the one place each owner_line call is written.

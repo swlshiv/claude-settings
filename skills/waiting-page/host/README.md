@@ -1,4 +1,4 @@
-# Waiting-page Worker, slice 1
+# Waiting-page Worker: send, undo and read routes
 
 A Cloudflare Worker that takes an answer from the owner's phone and writes it as one mail file on the `mail` branch of
 the mailbox repo. Design: decision `page-moves-off-claude-artifacts` (slice 1).
@@ -10,10 +10,24 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - `message.mjs`: builds the message text. Held byte for byte to `hooks/mail.py` `build_message` by `message.test.mjs`.
 - `core.mjs`: `route(request, env, deps)`. `POST /send` checks the device key, then writes the file. `GET /` serves a
   bare send form. Web globals only, so plain node runs it in `core.test.mjs`. Its default export is the Worker entry.
+- `POST /undo` (undo rules below).
+- `GET /state?addr=` and `GET /status?addr=` (read rules below).
 - `wrangler.toml`: name, entry, compatibility date and the non-secret vars.
 
 ## Send rules
 
+- The `kind` field is `answer` (the default), `ask` or `read`. Any other value gets 400 before any call to GitHub. The message's
+  `re` is the request's `re`. Asks are one of the writes that go to the mailbox (decision
+  `page-moves-off-claude-artifacts`, "Store"); slice 2 is granted by ruling `own-1097-a` (17:22 CST Dec 11, 2026).
+- A comment and a park are sent as kind `answer` (ruling `own-1143-a-answers-comments-slice-two`). The Worker does not
+  read the `body` of an `answer` or `ask`, so a comment keeps its `commentOnly` mark, which stops it reading as a pick. A comment must never read
+  as a grant; the mail mode of `page_grant.py`, not built yet, has to hold that.
+- `mail take` writes each body into the store. What each must hold is in decision `page-moves-off-claude-artifacts`,
+  "Capture".
+- A read mark is kind `read` (decision `page-moves-off-claude-artifacts`, "Mark read"). Its `body` is the JSON text of
+  `{coll, id, dismissed, at}`: `coll` is `items` or `asks`, `id` is one file name (the id rule below), `dismissed` is an
+  ISO time with a zone, or `null` to mark unread, and `at` is such a time. Anything else gets 400 before any call to
+  GitHub.
 - The id is one file name: `[A-Za-z0-9._-]` only, no `/`, and not `.` or `..`. Anything else gets 400.
 - The `body` field is at most 64 KB (65536 bytes of UTF-8). A larger one gets 413 before any call to GitHub.
 - The id is the retry key. When GitHub answers 422 (the file exists), the Worker reads the file back from the `mail`
@@ -23,19 +37,47 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
   gone through: send the same id again to find out.
 - The bare form keeps one id per answer until a 200, so a retry of a failed send reuses its id.
 
+## Undo rules
+
+`POST /undo` takes `Authorization: Bearer <key>` and JSON `{addr, id}`. It deletes the open file `mail/<addr>/<id>.md` on the `mail` branch. A success gets 200 `{id}`.
+
+- The device key, then the address and id, are checked before any call to GitHub. Cite: core.mjs `undo`; core.test.mjs "POST /undo with no key gets 401 and makes no upstream call" and "POST /undo of an id that climbs out of the address gets 400 and makes no upstream call".
+- Any device key may undo any page mail, not only its own label's. Cite: core.test.mjs "POST /undo with one device's key deletes a mail the page wrote under another label".
+- There is no server-side time window. No test covers this.
+- The proof that the page wrote a mail is its first line, `from page/<label>`. Any other mail gets 403 and stays. Cite: core.mjs `FROM_PAGE`; core.test.mjs "POST /undo of a mail a session wrote gets 403, and the file stays".
+- The DELETE carries the sha of the read before it. Cite: core.mjs `deleteOpenMail`; core.test.mjs "POST /undo reads the open file on branch mail, then deletes that path with the read's sha and the App token".
+- A mail already taken (in `done/<addr>/`) gets 409 naming the id. Cite: core.mjs `deleteOpenMail`; core.test.mjs "POST /undo of a mail already taken gets 409 that names the id, and deletes nothing" and "POST /undo of a mail taken between the read and a DELETE answered 409 gets 409, with no second DELETE".
+- A mail in neither `mail/` nor `done/` gets 404 "no open mail". Cite: core.mjs `deleteOpenMail`; core.test.mjs "POST /undo of a mail in neither mail/ nor done/ gets 404 that names the id" (it checks the status and the id, not the words "no open mail"). A failed `done/` read gets 502 and no DELETE. Cite: core.test.mjs "POST /undo whose done/ read is answered 500 gets 502 and deletes nothing". No test covers a `done/` read that throws.
+- A 409 on the DELETE with the mail still open reads it again and deletes once more. A second 409 gets 503. Cite: core.mjs `deleteOpenMail`; core.test.mjs "a 409 on the DELETE with the mail still open is retried once, and the retry gives 200" and "a second 409 on the DELETE gets 503, with no third DELETE". A 404 on the DELETE takes the same path. Cite: core.test.mjs "POST /undo of a mail taken between the read and a DELETE answered 404 gets 409, with no second DELETE", which covers only the re-read that finds the mail in `done/`. No test covers a 404 on the DELETE with the mail still open.
+- A DELETE that was lost in flight, or answered 502 or 504, gets 502 naming the id and saying the undo may have gone through. The same undo again gets 404 when it did. Cite: core.mjs `undo`; core.test.mjs "a DELETE that is answered 502 gets 502 that names the id and says the undo may have gone through".
+- A failed file read gets 502 and no DELETE. Cite: core.mjs `deleteOpenMail`; core.test.mjs "POST /undo whose file read is answered 500 gets 502 and deletes nothing".
+
+## Read rules
+
+- Both routes check the device key, then the address (as `/send` does), before any read. Cite: core.mjs `readRoute`; core.test.mjs "GET /state with no key makes no upstream call or read" and "GET /state for an address outside ALLOWED_ADDRS makes no upstream call or read".
+- `GET /status` replies the bytes of the repo's `waiting/status.json`. `GET /state` replies
+  `{"v":1,"view":<waiting/view.json bytes>,"mail":[{id,text,author}]}`. The view is spliced in as it stands, never parsed. Cite: core.mjs `readStoreFile` (returns the text, no parse) and `readRoute`; core.test.mjs "GET /status with a good key gets 200 with the status file's bytes verbatim" and "GET /state splices a view of CRLF and tabs byte for byte". No test covers a view that is not JSON.
+- `mail` holds every `.md` file directly under `mail/<addr>/` on the `mail` branch (never `done/`), from one GraphQL call. Cite: core.mjs `readMail` (the `.md` filter, the `errors` check and the `isTruncated` check); core.test.mjs "GET /state's mail holds only files directly under the address folder, never done/" and "GET /state returns all ten open mail files, with no cap on their count". `author` is the author of the last commit that touched that folder, since GraphQL gives a file no commit of its own (core.mjs `readMail`; core.test.mjs "GET /state's reply parses as v 1, the view as its JSON value, and mail entries of id, text and author"). No cap on the list. A GitHub limit or a failed or partial read gets 502 naming `view` or `mail`, never a short list (core.test.mjs "GET /state answers 502 that names the mail when GitHub answers <code>, with no partial list"). No test covers a truncated blob or an `errors` array in the GraphQL reply.
+- Both replies carry a quoted ETag and `Cache-Control: no-store`. `If-None-Match` on it gets 304 with no body. The
+  `/status` ETag hashes the status bytes. The `/state` ETag hashes the view bytes and the mail tree's object id. Cite: core.mjs `bytesReply` and `readRoute`; core.test.mjs "GET /state with If-None-Match equal to its ETag gets 304 with an empty body" and "GET /state's ETag changes when the mail tree changes, with the view unchanged".
+- `readView` and `readStatus` in `deps` default to a fetch of the raw file on `raw.githubusercontent.com` (core.mjs `readStoreFile`, and the defaults in `route`). The fetch sends no token, so the store repo must be public for it to read (not tested). The CDN lag after a push is unmeasured.
+
 ## Environment names
 
 | Name | Kind | Holds |
 | --- | --- | --- |
 | `MAILBOX_REPO` | var | `owner/repo` of the mailbox |
 | `ALLOWED_ADDRS` | var | comma-joined page addresses a send may target |
+| `STORE_REPOS` | var (a guess, owner sets it; wrangler.toml line 10) | comma-joined `addr=owner/repo@branch`: the repo and branch holding `waiting/view.json` and `waiting/status.json` |
 | `APP_ID`, `INSTALLATION_ID` | var, set by the owner | the GitHub App and its install on the mailbox repo |
 | `APP_PRIVATE_KEY` | secret | the App's PKCS#8 PEM key (`BEGIN PRIVATE KEY`) |
 | `DEVICE_KEY_HASHES` | secret | comma-joined `label:sha256hex`; the phone sends the key as `Authorization: Bearer <key>` |
 
 A PKCS#1 key (`BEGIN RSA PRIVATE KEY`) is refused with a 500. Convert it first:
-`openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>`.
+`openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>`. Cite: core.test.mjs "a PKCS#1 key gets 500 that names the openssl pkcs8 conversion".
+
+The names in the table are the ones core.mjs reads (`env.<NAME>`). `DEVICE_KEY_HASHES` and `APP_PRIVATE_KEY` are set with `wrangler secret put` (wrangler.toml line 5).
 
 ## Test
 
-    node --test skills/waiting-page/host/message.test.mjs skills/waiting-page/host/core.test.mjs
+    compile-queue run -- node --test skills/waiting-page/host/message.test.mjs skills/waiting-page/host/core.test.mjs

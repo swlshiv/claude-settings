@@ -1162,6 +1162,59 @@ class BoxProblemTests(PickFixture, unittest.TestCase):
         refusal = trg.RG.box_problem(records, hook)
         self.assertEqual(refusal, "", "the page writer's box after its items write to the page in the turn was refused: %s" % refusal)
 
+    SELF_ID = "session_01LeaseSelf1"  # a cloud id as the app names it (session_<digit>...), so the lease row's send id is this id
+    SELF_ENV = "cse_01LeaseSelf1"  # the remote id override.remote_session_id() reads as SELF_ID
+    git = LeaseWriterTests.git  # a real git call that fails the case as scope (one home)
+    lease_root = LeaseWriterTests.lease_root  # a real repo whose triage tracking ref holds a lease record (one home)
+
+    def lease_box(self, name, lease, hat="triage", tags=()):
+        """The refusal for the box of a cloud session whose own record carries `tags` and a parent id, with its items write
+        in the turn, judged from a repo whose `hat` lease ref holds `lease` (None: no ref). The tag is the only other way to
+        be the page writer, so a case with no tag proves the lease alone."""
+        root = self.lease_root(name, None)
+        if lease is not None:
+            sha = self.git("commit-tree", lease_fixture.EMPTY_TREE, "-m", lease, where=root)
+            self.git("update-ref", lease_fixture.lease_ref(hat), sha, where=root)
+        os.environ[REMOTE_ENV] = self.SELF_ENV
+        before = trs.own_record(self.SELF_ID, list(tags), parent=PARENT_ID)
+        records, hook = self.box_hook(root, self.items_write(), before=before)
+        return root, trg.RG.box_problem(records, hook)
+
+    def test_bx_red_the_triage_lease_holder_with_no_tag_is_the_page_writer(self):
+        # Catches: a lane record with a parent id and no cs-build:triage tag, whose session holds lease/triage, judged as a
+        # lane: its items write is refused for no send to the parent. The lease is the page writer (tag OR lease), so the
+        # items write in the turn counts, as the tagged triage session's does.
+        root, refusal = self.lease_box("lease_self", lease_fixture.lease_text("triage", self.SELF_ID))
+        self.assert_row(root, self.SELF_ID)
+        self.assertEqual(refusal, "", "a lane record with no triage tag, whose session holds lease/triage, was refused after its items write: %s" % refusal)
+
+    assert_row = LeaseWriterTests.assert_row  # scope: the lease reads as one live row (one home)
+
+    def test_bx_green_no_tag_and_no_lease_held_by_this_session_stays_a_lane(self):
+        # Catches: the lease read passing a lane that is not the page writer. Each state keeps the lane refusal: no lease,
+        # a lease/triage held by another session, a lease on another hat held by this session, a released lease, and a
+        # checkout whose refs cannot be read (page_repo's .git is empty). Green on the old code too.
+        other = lease_fixture.lease_text("triage", "session_other9")
+        for label, make in (
+                ("no lease", lambda: self.lease_box("lease_none", None)[1]),
+                ("a lease held by another session", lambda: self.lease_box("lease_other", other)[1]),
+                ("this session's lease on another hat", lambda: self.lease_box(
+                    "lease_hat", lease_fixture.lease_text("coordinator", self.SELF_ID), hat="coordinator")[1]),
+                ("a released lease", lambda: self.lease_box("lease_released", lease_fixture.released_text("triage"))[1]),
+                ("refs that cannot be read", lambda: self.box_refusal(
+                    self.page_repo("lease_unreadable"), self.items_write(),
+                    before=trs.own_record(self.SELF_ID, [], parent=PARENT_ID)))):
+            with self.subTest(state=label):
+                os.environ[REMOTE_ENV] = self.SELF_ENV
+                refusal = make()
+                self.assertNotEqual(refusal, "", "a lane with no triage tag passed its box with %s" % label)
+
+    def test_bx_green_the_tag_still_makes_the_page_writer_when_no_lease_is_held(self):
+        # Catches: the lease read replacing the tag read: a tagged triage record whose repo holds no lease row must still
+        # pass its items write. Green on the old code too.
+        root, refusal = self.lease_box("lease_tag_only", None, tags=["cs-build:triage"])
+        self.assertEqual(refusal, "", "a tagged triage session with no lease row was refused after its items write: %s" % refusal)
+
     def test_bx_green_box_in_a_repo_with_no_page_passes(self):
         # Catches: a box refused in a repo with no waiting page, where the box is the route.
         root = self.page_repo("box_bare", page=False)

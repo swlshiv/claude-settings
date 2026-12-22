@@ -1298,7 +1298,7 @@ MUTATIONS = [
      '    if False:', "guard", "in two loops over one agentType"),
     ("role-model: the rank test is dropped, so a spawn above its role's row passes",
      '        if named > ROLE_MODEL_RANK.index(row):',
-     '        if False:', "guard", 'role-model: test-author on sonnet is denied'),
+     '        if False:', "guard", 'role-model: record-writer on sonnet is denied'),
     ("role-model: Explore loses its audit exemption, so an audit Explore on sonnet is denied",
      'if role == EXPLORE_ROLE and named < top and ("audit"',
      'if False and ("audit"', "guard", 'role-model: Explore on sonnet with Audit: on line 1 is allowed'),
@@ -1309,46 +1309,47 @@ MUTATIONS = [
     ("role-model: a reviewer's Round N of 3 line selects no round row, so a round 2 reviewer on sonnet is denied",
      'for kind, n in brief_markers(prompt) if kind.lower() == "round"]',
      'for kind, n in brief_markers("") if kind.lower() == "round"]', "guard",
-     'role-model: reviewer on sonnet with a Round 2 of 3 line three is allowed'),
-    ("role-model: the round 1 row is fixed to the fallback's round 1 sonnet, so a reviewer on sonnet with Round 1 of 3 walks past",
+     "owner-model-word: a round 2 reviewer on sonnet is allowed under the owner's haiku hold that names no role"),
+    ("role-model: the fallback names sonnet for round 1, so a round 1 reviewer on haiku with no decision record is stepped up",
      'ROLE_REVIEWER_FREE_ROUNDS = ("2", "3")',
      'ROLE_REVIEWER_FREE_ROUNDS = ("1", "2", "3")', "guard",
-     'role-model: reviewer on sonnet with a Round 1 of 3 line is denied'),
-    ("role-model: the fix verifier row is read off an empty brief, so a fix check reviewer on sonnet is denied",
+     "owner-model-word: no decision record, a round 1 reviewer on haiku is allowed"),
+    ("role-model: the fix verifier row is read off an empty brief, so a fix verifier reviewer on sonnet is held to the owner's haiku hold",
      '    if ("fixcheck", None) in marker_hits(prompt):\n        words.append(',
      '    if ("fixcheck", None) in marker_hits(""):\n        words.append(', "guard",
-     'role-model: fix check: reviewer on sonnet with the marker on line one is allowed'),
-    ("role-model: the reviewer lift drops its role test, so a test-author on sonnet with a marker walks past",
+     "owner-model-word: control, a reviewer with the fix verifier marker on sonnet is allowed under the owner's haiku hold that names no role"),
+    ("role-model: the reviewer lift drops its role test, so an Explore on sonnet with a fix verifier marker walks past",
      '        if role == "reviewer" and any(role_model_rank(word) >= named',
      '        if any(role_model_rank(word) >= named', "guard",
-     'role-model: fix check: test-author on sonnet with the marker is denied and names no fix check marker'),
+     "role-model: fix verifier marker: Explore on sonnet with the marker is denied, only the audit marker lifts an Explore"),
     ("role-model: the reviewer lift drops its rank test, so a reviewer on a model the table does not rank walks past with the marker",
      'any(role_model_rank(word) >= named\n',
      'any(True or role_model_rank(word) >= named\n', "guard",
-     'role-model: fix check: reviewer on claude-mystery-9 with the marker on line one is denied under agent-role-model, the lift does not reach an unranked model'),
-    ("role-model: the step-up reads no round rows, so a record whose round 2 row names haiku still refuses a round 2 reviewer on haiku",
+     'role-model: fix verifier: reviewer on claude-mystery-9 with the marker on line one is denied under agent-role-model, the lift does not reach an unranked model'),
+    ("role-model: the step-up reads no round rows, so a round 1 reviewer on haiku under the owner's haiku hold walks past the record's round 1 row",
      '        rounds = role_round_table(pointer_checkout())\n    named = ',
      '        rounds = None\n    named = ', "guard",
-     'role-model: round row: a record whose reviewer round 2 row names haiku lets a round 2 reviewer run haiku'),
-    ("role-model: the lift in role_model_one reads no round rows, so a record whose round 3 row names haiku still lets a round 3 reviewer on sonnet run",
-     '    rounds = role_round_table(pointer)\n', '    rounds = None\n', "guard",
-     'role-model: round row: a record whose reviewer round 3 row names haiku denies a round 3 reviewer on sonnet'),
-    ("role-model: the free rounds ignore the one round 1 row, so round 1 drops out of the lifted rounds and the test-author note",
+     "a round 1 reviewer on haiku is denied under the owner's haiku hold"),
+    ("role-model: the lift in role_model_one reads no round rows, so a reviewer on sonnet with a Round 1 of 3 line is held to the owner's haiku hold",
+     '    rounds = role_round_table(pointer)\n',
+     '    rounds = None\n', "guard",
+     "a reviewer on sonnet with a Round 1 of 3 line is allowed under the owner's haiku hold that names no role"),
+    ("role-model: the free rounds ignore the round 1 row, so it drops out of the free rounds and the test-author note",
      '(word := role_round_model(rounds, role, n))',
      '(word := role_round_model(None if n == "1" else rounds, role, n))', "guard",
-     'role-model: round 1 free: reviewer on sonnet on Round 3 of 3, with a sonnet round 1 row, is denied with the test-author note'),
-    ("role-model: the fix check row loses its line-start anchor, so a reviewer on sonnet with Round 1 of 3 first on line one walks past",
+     "unranked model with a round 1 brief, and an opus round 1 row, is denied with the test-author note"),
+    ("role-model: the fix verifier row loses its line-start anchor, so a reviewer with no model and prose ahead of the marker on line one is denied",
      r'("fixcheck", r"^[ \t]*" + re.escape(FIX_CHECK_MARKER)',
      r'("fixcheck", r"\b" + re.escape(FIX_CHECK_MARKER)', "guard",
-     'role-model: fix check: reviewer on sonnet with Round 1 of 3 first on line one and the marker after it is denied'),
-    ("role-model: the fix check row drops the tab from its line-start class, so a reviewer on sonnet with a leading tab walks past",
+     "floor step-up: reviewer with prose ahead of the fix verifier on line one, with no model, is allowed"),
+    ("role-model: the fix verifier row drops the tab from its line-start class, so a reviewer with no model and a leading tab walks past",
      r'("fixcheck", r"^[ \t]*" + re.escape(FIX_CHECK_MARKER)',
      r'("fixcheck", r"^[ ]*" + re.escape(FIX_CHECK_MARKER)', "guard",
-     'role-model: fix check: reviewer on sonnet with the marker after a leading tab on line one is allowed'),
-    ("role-model: the fix check row loses its trailing word boundary, so a reviewer on sonnet with Fix checkpoint on line one walks past",
+     "floor step-up: reviewer with a tab ahead of the fix verifier on line one, with no model, is denied"),
+    ("role-model: the fix verifier row loses its trailing word boundary, so a reviewer with no model and Fix checkpoint on line one is denied",
      r're.escape(FIX_CHECK_MARKER) + r"\b", "first-line"),',
      r're.escape(FIX_CHECK_MARKER), "first-line"),', "guard",
-     'role-model: fix check: reviewer on sonnet with Fix checkpoint on line one is denied'),
+     "floor step-up: reviewer with Fix checkpoint on line one, with no model, is allowed"),
     ("role-model: Opus is no longer left to the ceiling, so a builder on opus is denied here",
      'named == top or row is None:',
      'row is None:', "guard",
@@ -1373,7 +1374,7 @@ MUTATIONS = [
     ("role-model: the step-up always takes the fill's sentence, so a call the hook cannot fill is told it is filled",
      '    if hook_fill_model(pointer, role_model_table(pointer), role, prompt) == want:',
      '    if True:', "guard",
-     "role-model: no decision record still refuses a round 2 reviewer on haiku at the step-up"),
+     "floor step-up: no decision record, a round 2 reviewer with no model is denied, and its remedy says the spawn hook does not fill it"),
     ("step-up: a Workflow agent() step-up names no model to spawn with",
      '        return " Spawn it with model %s." % want',
      '        return ""', "guard",
@@ -1388,11 +1389,11 @@ MUTATIONS = [
      "role-model: a builder whose row is opus with no grant is spawned on sonnet, denied below its row, and names the role's model"),
     ("step-up: the line-start rows read the first line only, so a round line after the first line walks past",
      '            found = list(rx.finditer(brief))',
-     '            found = list(rx.finditer(first))', "guard", 'floor step-up: round line after a lone quote on line two is denied'),
-    ("step-up: the first-line round row is dropped, so a Round 3 of 3 behind a role word on line one asks",
+     '            found = list(rx.finditer(first))', "guard", 'floor step-up: round line after a lone quote on line two, with no model, is denied'),
+    ("step-up: the first-line round row is dropped, so a Round 3 of 3 behind a role word on line one is allowed",
      '            hit = rx.search(first)\n            found = [hit] if hit else []',
      '            hit = rx.search(first) if kind != "round" else None\n            found = [hit] if hit else []', "guard",
-     'first-line marker: reviewer on haiku with Round 3 of 3 after a role word on line one is denied, round 3 names Sonnet'),
+     'first-line marker: reviewer with no model, Round 3 of 3 after a role word on line one, is denied, round 3 names Sonnet'),
     ("step-up: round 3 must name its row's model exactly, so an opus reviewer is refused",
      'ROLE_ROUND_EXACT = ("2",)',
      'ROLE_ROUND_EXACT = ("2", "3")', "guard", 'floor step-up: reviewer Round 3 of 3 on opus is denied (the grant is per spawn, not standing)'),
@@ -1414,6 +1415,10 @@ MUTATIONS = [
      'if unseen & {"model", "agentType"}:',
      'if prompt is None or unseen & {"model", "agentType"}:', "guard",
      'role-model: Workflow builder on opus with a variable brief holding a Round 3 marker is denied'),
+    ("ceiling: the literal-brief remedy is offered to every role but a builder again, so an Explore on opus with a variable brief is told a marker lifts it",
+     'and role_key(opus_role) not in ("builder", role_key(EXPLORE_ROLE))',
+     'and role_key(opus_role) != "builder"', "guard",
+     'role-model: Workflow Explore on opus with a variable brief is denied and names no literal-brief remedy'),
     ("ceiling: the Workflow scan skips a call with a spread in its options, so a spread-first builder on opus passes",
      'if unseen & {"model", "agentType"}:',
      'if unseen & {"model", "agentType", "..."}:', "guard",
@@ -3175,7 +3180,7 @@ MUTATIONS = [
     ("owner-model-word: the role hold reads an unjudged Opus file as a ceiling, so a sonnet role spawn is refused",
      'if (not hold.get("judged") or not hold_covers_role(hold, role)',
      'if (not hold_covers_role(hold, role)',
-     "guard", "owner-model-word: a model-less Opus file (a keyword-era file) refuses a test-author on sonnet under agent-role-model, as on main"),
+     "guard", "owner-model-word: a model-less Opus file (a keyword-era file) refuses a record-writer on sonnet under agent-role-model, as on main"),
     # THE IN SERVICE LIFT (decision in-service; hooks/override.py take()). take() reads the in service grant before the
     # one-act override, and returns SERVICE for a lift. The anchor is that return, the line the in service build writes
     # in take(). A mutant that never returns it leaves every granted refusal standing, so the lift cases must go red.
@@ -3246,7 +3251,7 @@ MUTATIONS = [
     ("call judge: the question judge runs on Sonnet",
      'row="question reviewer", log_as=log_as)',
      'row="agent spawn judge", log_as=log_as)',
-     "calljudge", 'question: one model call, claude-opus-5-5'),
+     "calljudge", 'question: one model call, opus'),
     # THE SPAWN FILTER (hooks/call_judge.py names_page and spawn_judged, and the two guards in main that call them).
     # One mutant per clause: the three skips of names_page (claude-code-guide, resume, non-string), its 60-word floor
     # and the Explore exemption from it, its page guard (the words and the export script's name), the Explore-only,
@@ -3418,65 +3423,12 @@ MUTATIONS = [
      'isinstance(t, str) and t.strip().casefold() == LANE_TAG for t in lane_tags(tool_input))',
      'isinstance(t, str) and t.strip() == LANE_TAG for t in lane_tags(tool_input))',
      "guard", "floor lane: an upper-case lane tag on haiku gets the lane remedy"),
-    # ---- lane-title-slug. A lane create_session's title opens with `Lane <branch slug>:`. guard.py lane_title_hit reads the
-    # opening with shared_names.py LANE_TITLE_OPENING, cut from LANE_TITLE_FORM with LANE_SLUG_PATTERN for the placeholder.
-    # Each mutant breaks one clause: the verdict, the refusal, the lane tag condition, the empty or missing title, the colon,
-    # the slug, the Lane word, the anchor, the leading blanks, the slug's case, or the example opening. The printed form's
-    # one mutant changes its colon in the refusal; the opening is cut from the same form, so a changed form changes it too.
-    ("lane-title-slug: the hit always allows, so a lane start with a free title is allowed",
-     '    if LANE_TITLE_OPENING.match(text):\n        return ""\n    return text[:80] or "(none)"',
-     '    return ""',
-     "guard", "lane-title-slug: a lane start with a free title is denied"),
-    ("lane-title-slug: the refusal never fires, so a lane start with a free title is allowed",
-     '    if lane_title:\n        hits.append(("lane-title-slug", LANE_TITLE_REASON, lane_title))',
-     '    if False and lane_title:\n        hits.append(("lane-title-slug", LANE_TITLE_REASON, lane_title))',
-     "guard", "lane-title-slug: a lane start with a free title is denied"),
-    ("lane-title-slug: an empty title reads as no hit, so a lane start with an empty title is allowed",
-     '    return text[:80] or "(none)"',
-     '    return text[:80]',
-     "guard", "lane-title-slug: a lane start with an empty title is denied"),
-    ("lane-title-slug: a title that is not text reads as opening right, so a lane start with no title is allowed",
-     '    text = title.strip() if isinstance(title, str) else ""',
-     '    text = title.strip() if isinstance(title, str) else "Lane x: do the task"',
-     "guard", "lane-title-slug: a lane start with no title is denied"),
-    ("lane-title-slug: the opening needs no colon, so a title with no colon after the slug is allowed",
-     'LANE_TITLE_OPENING = re.compile(re.escape(_FORM_HEAD) + LANE_SLUG_PATTERN + re.escape(_FORM_TAIL))',
-     'LANE_TITLE_OPENING = re.compile(re.escape(_FORM_HEAD) + LANE_SLUG_PATTERN + re.escape(_FORM_TAIL) + "?")',
-     "guard", "lane-title-slug: a title with no colon after the slug is denied"),
-    ("lane-title-slug: the slug may be empty, so a title with Lane, a space and no slug is allowed",
-     'LANE_SLUG_PATTERN = r"[a-z0-9]+(?:-[a-z0-9]+)*"',
-     'LANE_SLUG_PATTERN = r"[a-z0-9]*(?:-[a-z0-9]+)*"',
-     "guard", "lane-title-slug: a title with Lane, a space and no slug is denied"),
-    ("lane-title-slug: the opening needs no Lane word, so a title that opens with the slug alone is allowed",
-     'LANE_TITLE_OPENING = re.compile(re.escape(_FORM_HEAD) + LANE_SLUG_PATTERN + re.escape(_FORM_TAIL))',
-     'LANE_TITLE_OPENING = re.compile("(?:" + re.escape(_FORM_HEAD) + ")?" + LANE_SLUG_PATTERN + re.escape(_FORM_TAIL))',
-     "guard", "lane-title-slug: a title with the slug and no Lane word is denied"),
-    ("lane-title-slug: the opening is searched, not matched, so a title that names the slug after its words is allowed",
-     '    if LANE_TITLE_OPENING.match(text):',
-     '    if LANE_TITLE_OPENING.search(text):',
-     "guard", "lane-title-slug: a title that names the slug after its words is denied"),
-    ("lane-title-slug: the leading blanks are not stripped, so a title that opens after leading blanks is denied",
-     '    text = title.strip() if isinstance(title, str) else ""',
-     '    text = title if isinstance(title, str) else ""',
-     "guard", "lane-title-slug: a lane start whose title opens after leading blanks is allowed"),
-    ("lane-title-slug: the slug may hold capitals, so a session number as the slug is allowed",
-     'LANE_SLUG_PATTERN = r"[a-z0-9]+(?:-[a-z0-9]+)*"',
-     'LANE_SLUG_PATTERN = r"[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*"',
-     "guard", "lane-title-slug: a title with a session number as its slug is denied"),
-    ("lane-title-slug: the refusal prints the form with its colon changed, so it does not carry the printed form verbatim",
-     '    % (LANE_TITLE_FORM, LANE_TITLE_EXAMPLE_OPENING)',
-     '    % (LANE_TITLE_FORM.replace(":", ";"), LANE_TITLE_EXAMPLE_OPENING)',
-     "guard", "lane-title-slug: the refusal carries the printed form verbatim"),
-    ("lane-title-slug: the example opening holds a session number, so the refusal shows Lane N as its example",
-     'LANE_TITLE_EXAMPLE_OPENING = _FORM_HEAD + "my-step" + _FORM_TAIL',
-     'LANE_TITLE_EXAMPLE_OPENING = _FORM_HEAD + "N20" + _FORM_TAIL',
-     "guard", "lane-title-slug: a lane start with a free title is denied"),
     # ---- lane_start_hits, the one collection. This drops lane-effort-pin from it. No other mutant touches its line, and a
-    # dropped rule must show in the one-rule case, the count of seven, or both.
-    ("lane-effort-pin: the rule is left out of the lane-start collection, so a lane start with effort medium alone is allowed",
+    # dropped rule must show in the one-rule case, the count of six, or both.
+    ("lane-effort-pin: the rule is left out of the lane-start collection, so a lane start with effort high alone is allowed",
      '    if lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      '    if False and lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
-     "guard", "lane-start-pass: a lane start that breaks all seven lane-start rules"),
+     "guard", "lane-start-pass: a lane start that breaks all six lane-start rules"),
     # RULE roadmap-one-writer. A push to the record branch needs the role's proof: the hat lease the session holds (ruling 992a,
     # _own_role_proved, read by record_writer_hit), or a lane's own tags with no set_session_tags call after them (_own_proved_tags).
     ("roadmap-one-writer: the record writer's proof is always true, so any push to the record branch is allowed",
@@ -3533,7 +3485,7 @@ MUTATIONS = [
     ("roadmap-one-writer: a glued ) is kept, so a subshell's push reads roadmap)",
      '        word = arg.rstrip(")&")',
      '        word = arg.rstrip("&")', "guard",
-     "a lane's push to roadmap in a subshell after a cd into the roadmap checkout is refused"),
+     "a lane marks its own lane PR ready inside a subshell is allowed"),
     ("roadmap-one-writer: a glued & is kept, so a background push reads roadmap&",
      '        word = arg.rstrip(")&")',
      '        word = arg.rstrip(")")', "guard",
@@ -3541,11 +3493,11 @@ MUTATIONS = [
     ("roadmap-one-writer: the push's words are not cut at the end of the command",
      '            yield _command_words(args), where, overrides',
      '            yield args, where, overrides', "guard",
-     "a lane's HEAD:roadmap push in a subshell after a cd, piped to tail, is refused"),
+     "main, a trailing background & denies force-push"),
     ("roadmap-one-writer: the word a glued ) or & ends keeps its mark",
      '            if word:\n                words.append(word)\n            break',
      '            if word:\n                words.append(arg)\n            break', "guard",
-     "a lane's push to roadmap in a subshell under bash -c after a cd is refused"),
+     "a lane marks its own lane PR ready inside a subshell is allowed"),
     ("roadmap-one-writer: the record branch is never read, so every checkout's record is roadmap",
      '        return layout.record_branch(root)',
      '        return DEFAULT_RECORD_BRANCH', "guard",
@@ -4248,6 +4200,10 @@ MUTATIONS = [
      'def lint_start_hit_of(tool: str, tool_input) -> str:',
      'def lint_start_hit_of(tool: str, tool_input) -> str:\n    return ""',
      "guard", 'bin/ci-job --lint, background, 3.1 GB free of 926 GB: full, refused'),
+    ('load-brake: a critical Mac pressure level reads as not critical',
+     '    return level.value >= MACOS_PRESSURE_CRITICAL',
+     '    return False',
+     "guard", 'Agent on darwin, memory 40%, pressure critical: full, refused, names the pressure'),
     # The drops-lines-trailer push refusal (decision silent-undo-check-design), read by octopus_push_hit in hooks/guard_merge.py.
     # Each row kills on the case that names its piece, so the case name is the proof of the cause.
     ('drops-lines-trailer: the push range is read without excluding the remote\'s refs, so a misplaced commit the remote holds is refused',
@@ -4324,6 +4280,7 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_kill.py": ["kill", "git-env"],
     "hooks/guard_env.py": ["env", "git-env"],
     "hooks/guard_frozen.py": ["frozen"],
+    "hooks/guard_gh_token_print.py": ["gh-token-print"],
     "hooks/guard_pointer.py": ["pointer"],
     "hooks/guard_rm_var.py": ["rm-var"],
     "hooks/guard_shared_tree.py": ["shared-tree"],
@@ -4391,8 +4348,8 @@ GUARD_MODULE_FAMILIES = {
     # role_list_drift and the role-effort and review-policy readers. Its one mutant, the record branch read in record_branch_of,
     # meets the merge section, whose fork case names roadmap-fork. The role-model section's role-list cases meet role_list_drift.
     "hooks/guard_review_policy.py": ["role-model", "merge"],
-    # hooks/guard_lane_start.py holds the lane-start combiner moved out of guard.py: lane_start_hits and refuse_lane_start. Six
-    # mutants anchor there (lane-floor, lane-effort-pin, two lane-repo-tag, lane-start-settings, lane-title-slug). The rule9
+    # hooks/guard_lane_start.py holds the lane-start combiner moved out of guard.py: lane_start_hits and refuse_lane_start. Five
+    # mutants anchor there (lane-floor, lane-effort-pin, two lane-repo-tag, lane-start-settings). The rule9
     # family's sections hold each one's required case.
     "hooks/guard_lane_start.py": ["rule9"],
     # hooks/guard_load_brake.py holds the load-brake family moved out of guard.py. Its mutants meet the load-brake section.
@@ -4414,6 +4371,7 @@ GUARD_MODULE_FAMILIES = {
     # meet the port-question section. The page-stale section holds the cases of page_stale_hit, and page-item-design holds
     # the cases of mockup_home_hit and page_design_hit. No mutant is anchored in those rules yet.
     "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design"],
+    "hooks/guard_waiting_raw.py": ["waiting-raw-commit"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
     # hooks/guard_send_verdict.py holds the verdict-claim rule: a send that forecasts a check's verdict needs its run this turn
@@ -4513,7 +4471,7 @@ if not passed:
 # banchi's per-file selector (scripts/tests-for.py), named by both parts. A commit that lacks the script has no
 # copy in its checkout, so a replay reads the clone's HEAD copy (`_select_suites`, hooks/mutate_shared.py).
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
-HOME_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
+HOME_SELECT = ["node", "tools/tests-for.mjs", "{path}"]
 IOS_ADBLOCK_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
 REPLAY_PROFILES = {
     # claude_settings: the CI report (`--changed`) reads this repository by it. A suite is a `test_*.py` file anywhere;
@@ -5357,7 +5315,7 @@ def _profile_of(item: str, root: str, cache: dict):
     return cache[item]
 
 
-SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the scope lists that name every file; the suites that read it see each added file
+SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the scope lists that name every file; the suites that read it see each added file but an added docs/*.md
 # The suites that read every path, whatever the diff picks: a queue run adds them to the list. ci-scope.sh reads this literal by ast
 # (its wrapper unions it into the padded list), so it stays one plain tuple of strings. lint/test_ci_scope.py WholeTreeCensus keeps it
 # equal to the suites that list the repository's own files, so a suite that reads a folder no import reaches is named here.
@@ -5369,7 +5327,8 @@ WHOLE_TREE_SUITES = (
     "hooks/test_mutate_shared.py", "hooks/test_nowindow.py", "hooks/test_precompact_handoff.py",
     "hooks/test_refresh_whole.py", "hooks/test_session_start.py", "hooks/test_stall_watch_stop.py",
     "hooks/test_start_check.py", "hooks/test_wrappers.py", "lint/test_check_agent_models.py",
-    "lint/test_check_comment_narration.py", "lint/test_check_glossary.py", "lint/test_check_hook_stubs.py",
+    "lint/test_check_comment_narration.py", "lint/test_check_git_arg_lists.py", "lint/test_check_glossary.py",
+    "lint/test_check_hook_stubs.py",
     "lint/test_check_landed_dirs.py", "lint/test_check_mod_versions.py", "lint/test_check_mutant_anchors.py",
     "lint/test_check_project_ops_roles.py",
     "lint/test_check_python_floor.py", "lint/test_check_record_slugs.py", "lint/test_check_red_run.py",
@@ -5718,7 +5677,8 @@ def lint_suites_main(argv) -> int:
     """`--lint-suites BASE`: print the suites that test any file of `git diff BASE...HEAD`, a line each, sorted. It is the
     one selector `bin/ci-job --lint` asks for the CI steps with a suite it runs. Unlike `--tests-for`, a listed file also gets
     the suites its scan finds, and a suite also gets a `.py` file that a module it loads imports (`chain`). A file the diff
-    adds (status A) also picks each suite that reads the scope script (`scope_readers`). Exit 2 with one
+    adds (status A) also picks each suite that reads the scope script (`scope_readers`), except an added `.md` under `docs/`,
+    which is new and so is none of the five records the script names. Exit 2 with one
     `ERROR` line when the diff or the file list cannot be read. Cost: one `git diff`, then, when the diff holds a file, one
     `git ls-files` and one parse of each tracked `test_*.py` and of each module they reach, once for the whole diff."""
     import argparse
@@ -5742,8 +5702,10 @@ def lint_suites_main(argv) -> int:
             return 2
     cache = {}  # one profile of each tracked file for both selectors
     names = suites_for_paths(changed, tracked, union=True, chain=True, cache=cache)
-    if added:
+    if any(not (path.startswith("docs/") and path.endswith(".md")) for path in added):
         # An added file changes the scope lists the script holds, so each suite that reads the script is picked (scope_readers).
+        # An added `.md` under docs/ is new, so it is none of the five records that ci-scope.sh's case arm names as unmapped, and that
+        # script's own `*.py|docs/*.md` arm reads it as mapped: it picks no scope reader.
         names |= scope_readers(tracked, os.curdir, cache)
     # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite.
     on_disk = set(tracked)
@@ -5886,6 +5848,10 @@ GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "mer
                     os.path.join("merge", "merge_audit_prs.py"),
                     os.path.join("merge", "merge_lost_work.py"),
                     os.path.join("merge", "merge_queue.py"),
+                    os.path.join("merge", "merge_ready_pass.py"),
+                    os.path.join("merge", "merge_review_log.py"),
+                    os.path.join("merge", "merge_review_read.py"),
+                    os.path.join("merge", "merge_host.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),
@@ -6109,19 +6075,38 @@ def verdict_digest(sources):
     return digest.hexdigest()
 
 
+USAGE = """usage: python hooks/mutate_guard.py
+           the whole mutation campaign, which takes no argument (CI runs it)
+       python hooks/mutate_guard.py --report | --replay | --changed | --known-defects | --tests-for | --lint-suites ...
+The docstring at the top of this file describes the modes; --lint-suites BASE lists the suites a change since BASE reaches."""
+
+
+def mode_of(args):
+    """The entry point of the mode that `args` names, else None."""
+    for flag, run in (("--report", report_main), ("--replay", replay_main), ("--changed", changed_main),
+                      ("--known-defects", known_defects_main), ("--tests-for", tests_for_main),
+                      ("--lint-suites", lint_suites_main)):
+        if flag in args:
+            return run
+    return None
+
+
+def cli(args) -> int:
+    """The command line. An argument that names no mode prints the usage and starts nothing: the campaign is long and
+    takes none, so a word such as --help must not start it."""
+    if args and mode_of(args) is None:
+        if "-h" in args or "--help" in args:
+            print(USAGE)
+            return 0
+        print("ERROR unknown argument: %s\n%s" % (" ".join(args), USAGE))
+        return 2
+    return main()
+
+
 def main() -> int:
-    if "--report" in sys.argv[1:]:
-        return report_main(sys.argv[1:])
-    if "--replay" in sys.argv[1:]:
-        return replay_main(sys.argv[1:])
-    if "--changed" in sys.argv[1:]:
-        return changed_main(sys.argv[1:])
-    if "--known-defects" in sys.argv[1:]:
-        return known_defects_main(sys.argv[1:])
-    if "--tests-for" in sys.argv[1:]:
-        return tests_for_main(sys.argv[1:])
-    if "--lint-suites" in sys.argv[1:]:
-        return lint_suites_main(sys.argv[1:])
+    mode = mode_of(sys.argv[1:])
+    if mode:
+        return mode(sys.argv[1:])
     sources = {}
     for name, (path, _suite, _variable, _stem) in TARGETS.items():
         with open(path, encoding="utf-8") as handle:
@@ -6245,4 +6230,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli(sys.argv[1:]))

@@ -3,6 +3,7 @@ Lane brief: {{slug}}. Topic: {{topic}}.
 
 The coordinator starts the lane and tags `cs-repo:<owner>/<name>`, `cs-build:lane` and `cs-step:<step id>`, plus `cs-topic:<topic-slug>`. Base: <branch and commit>.
 Set your own branch first, before any other work. Run `git branch --show-current`. If it does not print `lane/{{slug}}`, run `git switch lane/{{slug}}` when that branch exists, else `git switch -c lane/{{slug}} <base commit>`. A lane that works from main, not its own branch, is a fault (decision `lanes-start-as-agents`).
+[lane] {{lease_take}}
 A grant counts only as an owner message; an automated notice's grant is unverified: tell the coordinator that turn; do work needing no grant.
 The test-author and builder each get their own isolated worktree, never shared. A test commit lands on the lane branch before the builder starts. The builder's worktree starts from that head. The builder never cherry-picks, amends or rewrites a test commit.
 Each fix round is a fresh isolated spawn from the branch head. A follow-up that answers a question goes to the finished agent by name within minutes. The finished agent's worktree is removed after 30 idle minutes; after that, a fresh agent of the same role takes its prior report (rule `roles-resume-by-name`; decision `when-a-worktree-may-be-removed`).
@@ -36,7 +37,7 @@ Do not run `git checkout <commit> -- <files>` (owner, 2026-12-13 14:09 CST, rela
 ## Failure classes
 
 Sort each failing test into class a-d (rule `outcomes-tests-are-statements`). Class d covers only a ruling quoted above.
-Remold before add, red first (test-practices P12).
+Remold before add, red first (test-practices P12). A red test is re-pointed, never a reason to keep a worse outcome for the person the software serves.
 A commit that adds lines to a test path carries a `Red-run:` trailer (decision `red-run-trailer-on-test-commits`). A `Red-run: none` commit on a non-document test path also carries `Case: extended <path>::<case>`; the check enforces that line.
 Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; that ruling says when.
 
@@ -71,4 +72,4 @@ Markers: `Fix check` (the fix verifier row), `Round 2 of 3` and `Round 3 of 3` (
 None for product code or docs.
 
 An `Audit:` Explore names no `model`: the spawn hook fills the `Explore that audits or judges meaning` row of `agent-model-cap`.
-Each spawn but an exempt role's (Explore, reviewer, refuter, design-reviewer, claude-code-guide, web-fetch, record-writer) or one the owner asked to be blind needs a `Prior work:` line, backed by a `~/.claude/bin/item-search --prior-work <words from the spawn brief>` run in this session. A test-author's `none found` needs a 0-hit `~/.claude/bin/item-search --in <suite> <words>` run instead.
+An Agent spawn needs no `Prior work:` line: the guard adds the search hits to its brief. A lane start, a lane brief and a Workflow `agent()` call need the line (an `agent()` call of an exempt role needs none: Explore, reviewer, refuter, design-reviewer, claude-code-guide, web-fetch, record-writer; nor does a blind `agent()` call), backed by a `~/.claude/bin/item-search --prior-work <words from the spawn brief>` run in this session. A test-author's `none found` needs a 0-hit `~/.claude/bin/item-search --in <suite> <words>` run instead.

@@ -350,7 +350,7 @@ def reviewed_ledger(h, live, verdicts, subsumed=None, notes=None, cfgrel=None):
         cut = False
         if code and _m.git(root, "merge-base", base, sha)[0] == 1:
             import git_reads  # hooks/git_reads.py, on sys.path from the top of merge/merge.py
-            if git_reads.is_shallow(root) is False:
+            if git_reads.is_shallow(root, hang=_m._nowindow.hang_seconds_default()) is False:
                 code, names = _m.git(root, "ls-tree", "-r", "--name-only", sha)
             else:
                 cut = True

@@ -187,6 +187,17 @@ add("audit-high paths: test-author Write of another session's scratchpad under t
     "deny", rule=TA, tool="Write",
     file_path=os.path.join(SCRATCH_BASE, "paths-proj", OTHER_SESSION, "scratchpad", "notes", "out.txt"),
     session=SCRATCH_SID, env=SCRATCH_BASE_ENV, **A)
+# The app's `s\<number>\scratchpad` layout holds no session id: the session's own scratchpad is the folder the
+# payload's `scratchpad_dir` names, and another number's is another session's.
+S_OWN = os.path.join(SCRATCH_BASE, "s", "545567751018", "scratchpad", "notes", "out.txt")
+S_OTHER = os.path.join(SCRATCH_BASE, "s", "338025074277", "scratchpad", "notes", "out.txt")
+S_OWN_DIR = os.path.join(SCRATCH_BASE, "s", "545567751018", "scratchpad")
+for _tool in ("Edit", "Write"):
+    add("audit-high paths: test-author %s of its own s-number scratchpad, named by the payload, is allowed" % _tool,
+        "allow", tool=_tool, file_path=S_OWN, session=SCRATCH_SID, scratchpad_dir=S_OWN_DIR,
+        env=SCRATCH_BASE_ENV, **A)
+    add("audit-high paths: test-author %s of another s-number scratchpad is refused" % _tool, "deny", rule=TA,
+        tool=_tool, file_path=S_OTHER, session=SCRATCH_SID, scratchpad_dir=S_OWN_DIR, env=SCRATCH_BASE_ENV, **A)
 # Windows folder names are case-insensitive: `Scratchpad` and `SCRATCHPAD` are the same folder as
 # `scratchpad`, so another session's folder spelled either way is refused there. On Linux and macOS
 # they are different folders, judged as no scratchpad, so allowed.

@@ -1,0 +1,1 @@
+- janitor-sweep-win-wrong-cause: the Windows `Janitor sweep mutation test` job (1 of 2) read 170 of 171 mutants killed with 1 wrong cause in merge-queue group run 50898993839 (pull request 5222's group); nobody checked whether it is a real gap or a flake (hooks/mutate_guard.py janitor rows). Seen: 2026-12-22 x1

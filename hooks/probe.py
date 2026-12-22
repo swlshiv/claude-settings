@@ -29,7 +29,8 @@ With `--command` or `--command-file`, the tool must be one of the guard's shell 
 
 The guard runs as a subprocess, with the payload on its stdin. CLAUDE_CONFIG_DIR is a fresh temp
 dir, so guard.log and the other config writes land there. The probe deletes that dir before it
-exits. The temp dir moves the guard's config reads too. So frozen-path, override state and the
+exits. The probe copies the outer config's CLAUDE.md into it, the guard's pointer to the checkout, so the spawn model fill reads that
+checkout as live. The rest of the temp dir moves the guard's config reads too. So frozen-path, override state and the
 guard's other config reads are not judged as live. When the call's folder is inside the real
 config dir, the probe writes one stderr line that starts `probe: note:` and says so.
 
@@ -59,7 +60,6 @@ try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
 except ImportError:  # the probe never dies for a missing helper, as in a copy of the probe beside a stub guard
     _nowindow = subprocess
-TIMEOUT_SECONDS = 120
 # The payload fields that tie a call to a session or an agent. The verdict is for a main-session call.
 SESSION_FIELDS = ("agent_id", "agent_type", "session_id")
 # The outer session's ids. guard_shared_tree.session_id_of reads the first when the payload has no
@@ -148,14 +148,19 @@ def read_payload(args):
 
 
 def verdict_line(guard_stdout):
-    """`allow` for no output, `allow <note>` for a lift line, else `<decision> <reason>`. A lift line holds
-    an additionalContext and no permissionDecision (guard_core refuse()): the act is not refused."""
+    """`allow` for no output, `allow <note>` for a lift line, `allow` for a rewrite, else `<decision> <reason>`. A lift line holds
+    an additionalContext and no permissionDecision (guard_core refuse()): the act is not refused. A rewrite holds an updatedInput
+    and no permissionDecision (guard_core CALL_REWRITE, a spawn the hook filled): the harness runs the spawn, so it is an allow.
+    Not tests/lift_line.py rewrite_block: an installed probe has no tests/ folder beside it."""
     if not guard_stdout.strip():
         return "allow"
     try:
         out = json.loads(guard_stdout)["hookSpecificOutput"]
-        if "permissionDecision" not in out and isinstance(out["additionalContext"], str):
-            return " ".join(("allow %s" % out["additionalContext"]).split())
+        if "permissionDecision" not in out:
+            if isinstance(out.get("additionalContext"), str):
+                return " ".join(("allow %s" % out["additionalContext"]).split())
+            if isinstance(out.get("updatedInput"), dict):
+                return "allow"
         decision, reason = out["permissionDecision"], out["permissionDecisionReason"]
     except (ValueError, KeyError, TypeError):
         raise BadInput("the guard printed output this probe does not read: %r" % guard_stdout[:200])
@@ -196,6 +201,20 @@ def remove_dir(path):
         print("probe: could not remove its temp dir %s" % path, file=sys.stderr)
 
 
+def copy_pointer(config_dir):
+    """Copy the outer config dir's CLAUDE.md, the file whose `@<checkout>/CLAUDE.md` line is the guard's pointer to the checkout
+    (hooks/guard_pointer.py pointer_checkout), into `config_dir`. The live guard fills a spawn's model from the pointer
+    checkout's agents and decision record; with no pointer it fills none, and a spawn that names no model reads as refused. A file
+    the probe cannot read leaves the temp dir with no pointer, as the live guard reads it."""
+    shared_names = hooks_module("shared_names")
+    if shared_names is None:
+        return
+    try:
+        shutil.copyfile(os.path.join(shared_names.config_dir(), "CLAUDE.md"), os.path.join(config_dir, "CLAUDE.md"))
+    except OSError:
+        pass
+
+
 def probe(payload):
     cwd = payload.get("cwd")
     if isinstance(cwd, str) and cwd:
@@ -216,12 +235,13 @@ def probe(payload):
         # and override.py reads CLAUDE_CODE_REMOTE_SESSION_ID for the Opus spawn step. Drop each.
         for name in SESSION_ENV:
             env.pop(name, None)
+        copy_pointer(config_dir)
         try:
             result = _nowindow.run([sys.executable, GUARD], input=json.dumps(payload), capture_output=True,
                                    text=True, encoding="utf-8", env=env, cwd=run_cwd,
-                                   timeout=TIMEOUT_SECONDS)
-        except subprocess.TimeoutExpired:
-            raise BadInput("the guard did not answer in %d seconds" % TIMEOUT_SECONDS)
+                                   **({} if _nowindow is subprocess else {"hang": _nowindow.hang_seconds_default()}))
+        except subprocess.TimeoutExpired as exc:
+            raise BadInput("the guard did not answer: %s" % exc)
         if result.returncode != 0:
             raise BadInput("the guard exited %d: %s" % (result.returncode, result.stderr.strip()[-200:]))
         crashed = crash_reason(config_dir)

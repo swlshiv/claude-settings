@@ -7,6 +7,7 @@ Question: where does a Stop refusal's remedy live when the owner sees the refusa
 - Each refusal from `lint/report_guard.py` (the Stop hook that checks each reply) opens with one owner line, except a notes fix (R14; not built; step `notes-fix-no-owner-line`): one plain sentence that names the check and cites this record, `guard-remedy-not-to-owner`.
 - The steps live under that check's heading in `## Steps per check`.
 - No verdict changes. Only the text moves.
+- Each Stop refusal is logged. Each check that refuses appends one guard.log line, decision `block`, with its fixed rule id and the session (`log_blocks`, `lint/report_guard.py`). `check_id` there gives the id: the `rule x` the check's name cites, else the name without the word guard (`report-shape`, `page-path`); Based-on is `based-on` and the model line is `agent-model-cap`. The lines are there, so claimed false alarms can be counted against refusals (`guard_log_report.py --outcomes`). `block` is no `deny` and no `ask`, so a bare `override` never binds to it. The past-ruling refusal and the triage hold keep their own `deny` line and add no `block` line. Ruling: owner, 23:28 CST Dec 21, 2026: "and then yeah just get more report logging/guarding".
 - Scope: Stop refusals only. Hook-guard verdicts are in decision `guards-never-ask`. `hooks/question_form.py` keeps its own text, `DEPARTS_REASON` included. A Stop refusal shows only the miss that `departs_hit` names.
 - R14, the owner's ruling on notes fixes (2026-11-10 16:22 CST, "fixed my notes question: yes"): a Stop refusal about a session's own notes (feedback log, handoff) is fixed with no line to the owner, since the reply did not change. guard.log still records it. Not built yet. Step `notes-fix-no-owner-line` builds it. Its builder first confirms that a Stop can end with no text.
 
@@ -16,7 +17,7 @@ Incident: owner ask `ask-mw6pwif5wv`, 2026-11-07 12:09 CST. A past-ruling model 
 
 Build: done in `lint/report_guard.py`. `owner_line()` is the one home of the owner line and the cite. The suite `lint/test_report_guard_remedy.py` checks each block path it has a fixture for. Its docstring lists the rest. Each refusal text holds facts only: which check, what is wrong, which Done line, which model.
 
-Cost: none at run time. No process starts, no file is written and no timer runs. Unmeasured: how often a session reads this record before it acts on a refusal.
+Cost: at most one appended guard.log line per refusing check, on a refusing Stop only; none on an allow. No process starts, no other file is written and no timer runs (`lint/test_report_guard_log.py`). The cost lines of the single checks, here and in their own records, leave this line out. Unmeasured: how often a session reads this record before it acts on a refusal.
 
 ## Steps per check
 
@@ -32,6 +33,12 @@ Text: `BLOCK_REASON`.
 - Prose may sit above the report. Keep the reply above it as it stands. Do not write it again.
 - No correction tail here, because the report is missing.
 
+What owes no report:
+
+- A call that a hook or a permission refused, which never ran (`_refused_call_ids`). A call that ran and failed still counts.
+- `git merge --ff-only origin/main` or `origin/master` with no other flag than a quiet one. The default branch is not read.
+- A landing that an accepted report of the same turn already followed. A refused report is not accepted, and neither is a report-shaped text that a tool call follows (`_ended_turn`). The other checks of the landed turn still run.
+
 ### Report-shape guard: Done kind (landed turns)
 
 Text: inline, in the landed-turn checks.
@@ -44,6 +51,7 @@ Text: inline, in the landed-turn checks.
 Text: `MODELS_REASON`, with two detail forms in its brackets.
 
 - A Done item that agents built or reviewed names each one's role and model, like "(builder sonnet, reviewer sonnet)".
+- A round or an agent id may stand between the role and its model, and the model may be a full `claude-` id. After a comma, a model that a role follows belongs to that role.
 - For "no model named for <role>": name that role's model in the Done item.
 - For "'<role> <model>' matches no <role> spawn, which ran <models>": name a model that the spawn ran on.
 
@@ -125,6 +133,17 @@ Text: `ANSWERED_REASON`, rule `answered-needs-source` (a claim of "answered" nee
 - A mention of the word, not a claim, can go in an inline code span.
 - Lines inside a code fence, and lines that end in a question mark, are not checked.
 
+### Test-churn guard (any reply)
+
+Text: `TEST_CHURN_REASON` (read lint/report_guard.py:1398), rule `outcomes-tests-are-statements` with `outcomes-judge-by-outcome` (a red test is re-pointed, never a reason to keep a worse outcome for the person served).
+
+- On each listed line, change the outcome and re-point the tests, red then green. Or give the real reason to keep it: an owner ruling, with its time.
+- One sentence trips it when, in this order, it holds a keep act (kept, left, unchanged, "did not change"), a causal word (because, so, to avoid, to keep) and test churn ("test churn", "turn tests red", "tests would fail", "so the suite stays green"). A pick line whose `Gain:` says no test churn, or says tests stay green, trips it alone (test lint/test_report_guard.py::TestChurnGuardTests.test_test_churn_red_incident_wording_blocks) (read lint/report_guard.py:1404).
+- Skipped: a negated rule ("never a reason"), inline code spans, fenced code, links, the guard's own printed name, and a sentence that holds re-point, ruling, mutant, red run, "red then green", "as intended", test-author, flag or refuse. The exemption reads the sentence, never the whole line (test lint/test_report_guard.py::TestChurnGuardTests.test_test_churn_green_honest_text_passes) (read lint/report_guard.py:1390).
+- Not read, by design: a keep act, a cause and churn spread over different sentences, since reading across sentences would refuse honest text (lane spawner's ruling, 2026-12-21; the owner has not ruled on it). "Kept the PR small so the suite stays green." is refused, because no pattern tells it from the incident's own wording (test lint/test_report_guard.py::TestChurnGuardTests.test_test_churn_red_near_wordings_block).
+- Read: the session's reply and pick at Stop (read lint/report_guard.py:5726). Not read: spawn briefs (read hooks/guard_brief.py, which never calls the check) and a builder's own report (report_guard runs at Stop only, read settings.json:143, not at SubagentStop); the reviewer line in `agents/reviewer.md` covers the builder report.
+- Cost: one regex pass over the reply the Stop hook already holds; no file, process, log, timer or model call. It fails open (read lint/report_guard.py:5725).
+
 ### Notification-markup guard (any reply)
 
 Text: `NOTIFICATION_REASON`, rule `no-self-written-notification` (a reply holds no notification markup as an opening tag).
@@ -144,10 +163,10 @@ Text: two inline facts in `recovered_problem`. The two line forms below live her
 
 ### Consult guard (any reply with a pick)
 
-Text: `CONSULT_FACT` and `CONSULT_REMEDY` in `hooks/guard_search_claim.py`, in the owner line. Rule `consult-before-ask` (a question with options reaches the owner after a refuter run or a send to the consultant read it; decision `plan-refuter`).
+Text: `CONSULT_FACT` and `CONSULT_STOP_FACTS` in `hooks/guard_search_claim.py`, in the owner line. The question box refusal keeps `CONSULT_REMEDY`. Rule `consult-before-ask` (a question with options reaches the owner after a refuter run or a send to the consultant read it; decision `plan-refuter`).
 
-- Spawn a refuter, or send to the consultant, with the question, its options and your lean, word for word. Read the report, cite the refuter's agent id on a `Refuter: <agent id>` line inside the Based on or Problem line, then ask again.
-- A question that only the owner can answer says so with `Owner-only: meaning` or `Owner-only: test`. A grant is no reason.
+- A run counts when the question cites its agent id on a `Refuter: <agent id>` line, or when the run's brief holds every option label of the question.
+- A question that declares `Owner-only: meaning` or `Owner-only: test` is exempt. A grant is no reason.
 
 ### Departs-from guard (any reply with a pick)
 

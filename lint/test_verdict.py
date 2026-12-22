@@ -539,8 +539,8 @@ class T(unittest.TestCase):
             self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
 
     def test_hang_stop_child_printing_a_byte_each_window_is_not_stopped(self):
-        """Control. A child that prints a byte every 0.5 s for 4 s is never silent for N = 2 s, so it is not stopped."""
-        code = "import time\nfor _ in range(8):\n    print('.', flush=True)\n    time.sleep(0.5)\nprint('END-MARK')"
+        """Control. A child that prints a new letter every 0.5 s for 4 s is never silent for N = 2 s, so it is not stopped."""
+        code = "import time\nfor i in range(8):\n    print(chr(ord('g') + i), flush=True)\n    time.sleep(0.5)\nprint('END-MARK')"
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
             log = os.path.join(d, "v.log")
             r = run(code, log, {"VERDICT_HANG_SECONDS": "2"}, timeout=60)
@@ -567,6 +567,143 @@ class T(unittest.TestCase):
             with open(log, encoding="utf-8") as h: full = h.read()
             self.assertIn("END-MARK", full, "the idle child was stopped with the env var unset")
             self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:  # the repeat rule is off too: a repeating loop runs to its end
+            log = os.path.join(d, "v.log")
+            r = run("import time\nfor _ in range(10):\n    print('retry failed', flush=True)\n    time.sleep(0.3)\nprint('END-MARK')", log, timeout=60)
+            self.assertFalse(any(l.startswith("HANG ") for l in r.stdout.splitlines()), r.stdout)
+            with open(log, encoding="utf-8") as h: full = h.read()
+            self.assertIn("END-MARK", full, "the repeating loop was stopped with the env var unset")
+            self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
+
+    def repeat_run(self, body, n=2):
+        """Runs verdict at N = `n` s over `body` (with `time` imported), which then prints END-MARK. -> (the run, its HANG lines, the log's text)."""
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            log = os.path.join(d, "v.log")
+            r = self.run_bounded("import time\n" + body + "print('END-MARK', flush=True)\n", log, {"VERDICT_HANG_SECONDS": str(n)})
+            with open(log, encoding="utf-8") as h: full = h.read()
+        return r, [l for l in r.stdout.splitlines() if l.startswith("HANG ")], full
+
+    def assert_repeat_stop(self, body, n=4):
+        """N is 4 here, not 2: a stretch holds only while its repeats are at most N / 2 apart, and verdict sees them at wakes 1 s apart."""
+        r, hang, full = self.repeat_run(body, n)
+        self.assertEqual(len(hang), 1, "output that only repeats was not stopped: " + r.stdout)
+        self.assertNotIn("\nEND-MARK", full, "the repeating loop ran to its end before the stop")
+        return r, hang[0]
+
+    def assert_runs_to_end(self, body, why, n=4):
+        """A control. N is 4: at N = 2 a gap of one wake already ends a stretch, so no repeat rule could fire. Each body runs
+        about 10 s or more, past the stop a wrong rule would make at about 7 s."""
+        r, hang, full = self.repeat_run(body, n)
+        self.assertEqual(hang, [], why)
+        self.assertIn("\nEND-MARK", full, why)
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_hang_stop_one_repeated_line_with_changing_numbers_is_stopped(self):
+        """A line that differs only in its date, clock time, hex run and number is no new output, so the loop is stopped,
+        whether the child burns CPU or sleeps between prints. The HANG line is the one bin/ci-job reads and says the output only repeated."""
+        line = "    print('2026-12-%02d 01:%02d:%02d retry %d at 0x%x sha %08x failed' % (i + 1, i, i * 3, i * 7, i * 4096, 0xdeadbe00 + i * 27), flush=True)\n"
+        waits = {"busy": "    end = time.time() + 0.5\n    while time.time() < end: pass\n", "asleep": "    time.sleep(0.5)\n"}
+        for state, wait in waits.items():
+            with self.subTest(child=state):
+                r, hang = self.assert_repeat_stop("for i in range(40):\n" + line + wait)
+                self.assertEqual(r.returncode, _nowindow.HANG_EXIT, r.stdout)
+                self.assertRegex(hang, _nowindow.HANG_LINE, "the HANG line is not the one bin/ci-job reads")
+                self.assertIn("repeat", hang.split(" log=")[0].lower(), "the HANG line does not say the output only repeated: " + hang)
+
+    def test_hang_stop_two_line_cycle_is_stopped(self):
+        """Two lines in turn are both seen after one round, so the cycle is no new output."""
+        self.assert_repeat_stop("for i in range(40):\n    print('connecting' if i % 2 == 0 else 'refused', flush=True)\n    time.sleep(0.5)\n")
+
+    def test_hang_stop_heartbeat_and_quiet_stretch_lines_do_not_count_as_new(self):
+        """verdict's own heartbeat and quiet-stretch lines are ignored, so ones that read differently each time do not restart a repeat span."""
+        self.assert_repeat_stop(
+            "for i in range(40):\n"
+            "    word = 'zq' + chr(ord('g') + i // 10) + chr(ord('g') + i % 10)\n"  # new on every round, with no digit or hex letter to normalize away
+            "    print('retry failed', flush=True)\n"
+            "    print('verdict: still running, 1s, log=/nowhere/%s.log' % word, flush=True)\n"
+            "    print('verdict: quiet stretch: seconds_quiet=61 cpu_seconds=0.0 new_processes=0 bytes_read=%s' % word, flush=True)\n"
+            "    time.sleep(0.5)\n")
+
+    def test_hang_stop_only_heartbeat_and_quiet_stretch_lines_are_not_repeats(self):
+        """Control. A child that prints only those two lines, over and over, is not stopped by the repeat rule."""
+        self.assert_runs_to_end(
+            "for i in range(30):\n"
+            "    print('verdict: still running, %ds, log=/nowhere/v.log' % i, flush=True)\n"
+            "    print('verdict: quiet stretch: seconds_quiet=61 cpu_seconds=0.0 new_processes=0 bytes_read=unknown', flush=True)\n"
+            "    time.sleep(0.4)\n", "verdict's own lines were counted as repeats")
+
+    def test_hang_stop_distinct_lines_are_not_stopped(self):
+        """Control. Every line is new, for longer than N."""
+        self.assert_runs_to_end(
+            "for word in ('alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliett', 'kilo', 'lima', 'mike', 'november', 'oscar', 'papa', 'quebec', 'romeo', 'sierra', 'tango', 'uniform', 'victor', 'whiskey', 'xray'):\n"
+            "    print('step ' + word, flush=True)\n"
+            "    time.sleep(0.5)\n", "distinct lines were stopped")
+
+    def test_hang_stop_brief_repeat_then_busy_silence_is_not_stopped(self):
+        """Control. A line repeats twice at once, then the child is silent and busy past N: no repeat arrives over a span of N."""
+        self.assert_runs_to_end(
+            "for _ in range(3): print('working', flush=True)\n"
+            "end = time.time() + 10\n"
+            "while time.time() < end: pass\n", "a repeat span was counted through silence after the last repeated line")
+
+    def test_hang_stop_silence_then_one_repeated_line_is_not_stopped(self):
+        """Control. The span starts at the first repeated line, not at the last new one: busy silence past N, then one repeated line."""
+        self.assert_runs_to_end(
+            "def busy():\n"
+            "    end = time.time() + 7\n"
+            "    while time.time() < end: pass\n"
+            "print('working', flush=True)\n"
+            "busy()\n"
+            "print('working', flush=True)\n"
+            "busy()\n", "the silence before the first repeated line was counted in the repeat span")
+
+    def test_hang_stop_new_lines_among_repeats_are_not_stopped(self):
+        """Control. A new line every 0.6 s, well under N, restarts the span, though half the lines repeat."""
+        self.assert_runs_to_end(
+            "for word in ('alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliett', 'kilo', 'lima', 'mike', 'november', 'oscar', 'papa', 'quebec', 'romeo', 'sierra', 'tango', 'uniform', 'victor', 'whiskey', 'xray'):\n"
+            "    print('step ' + word, flush=True)\n"
+            "    time.sleep(0.3)\n"
+            "    print('polling', flush=True)\n"
+            "    time.sleep(0.3)\n", "repeats were stopped though new lines kept arriving")
+
+    def test_hang_stop_growing_dot_row_is_not_a_repeat(self):
+        """Control. An unfinished line that grows by one dot every 0.5 s (a unittest dot row) is never a repeat."""
+        self.assert_runs_to_end("for _ in range(24):\n    print('.', end='', flush=True)\n    time.sleep(0.5)\nprint()\n", "a growing dot row was stopped")
+
+    def test_hang_stop_a_gap_over_half_of_n_starts_the_repeat_stretch_over(self):
+        """A stretch holds only while completed repeat lines keep arriving. N is 4 s and each gap is 7 s, far over N / 2, while the
+        child burns CPU, so neither silence, an unfinished dot row nor ignored lines are counted as repetition."""
+        busy = "def busy(s):\n    end = time.time() + s\n    while time.time() < end: pass\n"
+        gaps = {"silence": "busy(7)\n",
+                "dot row": "for _ in range(14):\n    print('.', end='', flush=True)\n    busy(0.5)\nprint()\n",
+                "ignored lines": "for _ in range(14):\n    print('verdict: still running, 1s, log=/nowhere/v.log', flush=True)\n    busy(0.5)\n"}
+        for name, gap in gaps.items():
+            with self.subTest(gap=name):
+                self.assert_runs_to_end(busy + "for _ in range(3): print('working', flush=True)\nbusy(1.5)\nprint('working', flush=True)\n" + gap
+                                        + "print('working', flush=True)\nbusy(2)\n", "the gap was counted as part of the repeat stretch", n=4)
+
+    def test_hang_stop_blank_lines_are_not_repeats(self):
+        """A blank line is ignored like a heartbeat: blank lines that keep arriving past N are no repetition."""
+        self.assert_runs_to_end("for _ in range(24):\n    print(flush=True)\n    time.sleep(0.5)\n", "blank lines were counted as repeats")
+
+    def test_hang_stop_repeats_with_gaps_under_half_of_n_are_stopped(self):
+        """Control for the gap cases: repeats 1 s apart at N = 6 s are one stretch."""
+        self.assert_repeat_stop("for _ in range(22):\n    print('working', flush=True)\n    time.sleep(1)\n", n=6)
+
+    def test_hang_stop_completed_progress_rows_are_not_repeats(self):
+        """A large pytest run prints rows of only dots and the letters F E s x X R, alike for a long time while healthy. Such a row
+        is never a repeat, with or without a trailing percent, which changes as the run goes."""
+        rows = {"dots": "'.' * 60", "letters": "'..F..E.s..x' * 5", "percent": "'.' * 60 + ' [%3d%%]' % (i * 4)",
+                "letters and one percent": "'sxFE..' * 8 + ' [ 45%]'",
+                "xpass": "'..X..X' * 8", "rerun": "'R.R..R' * 8 + ' [%3d%%]' % (i * 4)"}
+        for name, row in rows.items():
+            with self.subTest(row=name):
+                self.assert_runs_to_end("for i in range(24):\n    print(%s, flush=True)\n    time.sleep(0.5)\n" % row,
+                                        "completed pytest progress rows were stopped as repeats")
+
+    def test_hang_stop_a_repeated_sentence_ending_in_a_percent_is_stopped(self):
+        """Control for the progress rows: a percent at the end does not make an ordinary line a progress row."""
+        self.assert_repeat_stop("for i in range(40):\n    print('waiting for the server [ 45%]', flush=True)\n    time.sleep(0.5)\n")
 
     @unittest.skipIf(os.name == "nt", HANG_SKIP)
     def test_hang_stop_waits_for_cpu_to_go_still_too(self):
@@ -588,11 +725,11 @@ class T(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", HANG_SKIP)
     def test_hang_stop_printing_child_makes_no_process_table_read(self):
-        """Control. While the child prints a byte every 0.1 s, verdict starts no ps: a process-table read happens only on
+        """Control. While the child prints a new line every 0.1 s, verdict starts no ps: a process-table read happens only on
         a silent wake (decision hang-stop). The child's own ps start first proves the counting shim is on the child's PATH.
         The disk watch runs in the same wait, with both drives clear: it reads them at least once, so the watch is on. Its reads per
         tick are not bounded here: that bound needs a synthetic clock (a gap in the disk-stop cases)."""
-        code = PS_SCOPE + "import time\nfor _ in range(30):\n    print('.', flush=True)\n    time.sleep(0.1)\nprint('END-MARK')"
+        code = PS_SCOPE + "import time\nfor i in range(30):\n    print(chr(ord('g') + i // 10) + chr(ord('g') + i % 10), flush=True)\n    time.sleep(0.1)\nprint('END-MARK')"
         log = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "reads.txt")
         with watch_on():  # a CI runner sets CI, which turns the disk watch off: the case needs it on
             starts, r = self.count_ps_starts(code, 2, launcher=DISK_LAUNCH, extra=stand_in_env(log=log))
@@ -2191,7 +2328,7 @@ def fifty_lines_with(*lines):
 class ReadyPassLine(unittest.TestCase):
     """On a PASS, verdict prints its PASS line, then each line of the wrapped output that is a ready-pass line of the merge tool, word for
     word, and nothing else of the log. The merge guard reads that line from the transcript (hooks/guard_merge.py _ready_pass_shas)."""
-    READY = merge.READY_PASS_FMT.format(checks="lint, guard", sha="1234abcde")  # the line merge/merge.py prints on a pass
+    READY = merge.READY_PASS_FMT.format(checks="lint, guard", sha="1234abcde")  # the line merge/merge_ready_pass.py prints on a pass
     SKIPPED = merge.READY_PASS_SKIPPED_FMT.format(checks="lint, guard", sha="1234abcde", skipped=1)  # the pass beside one skipped step
     BRACKET = merge.READY_PASS_FMT.format(checks="lint, Workflow supply-chain audit (zizmor)", sha="1234abcde")  # a check name with a bracket
 
@@ -2270,7 +2407,7 @@ class ReadyPassLine(unittest.TestCase):
         self.assertEqual(lines[1:], [self.LONG], "a kept line well inside a chunk does not print whole: %r" % (lines[1:],))
 
     def test_a_fail_keeps_the_ready_pass_line_of_a_run_that_exits_1(self):
-        """A passing `merge N --ready` run can print its ready-pass line and then exit 1. In merge/merge.py, `draft_step` on the default
+        """A passing `merge N --ready` run can print its ready-pass line and then exit 1. In merge/merge_ready_pass.py, `draft_step` on the default
         branch runs the ready checks (`run_ready_checks` prints the pass line), then raises Stop(READY_CLAIM_STOP_FMT) when the head holds
         a Record-claim commit. That stop's remedy says to mark the pull request ready by hand and run --confirm. `main`'s `except Stop`
         returns 1 for every Stop. hooks/guard_merge.py `_ready_pass_shas` reads the pass line from a bare run's result text and never reads
@@ -2380,6 +2517,28 @@ class NoChecksReadyLines(unittest.TestCase):
 
     def test_no_checks_run_keeps_no_line_the_guard_does_not_read(self):  # control: the draft line names no head, and verdict keeps it as before
         self.assertEqual(self.kept([self.DRAFT]), [], "verdict keeps a draft line that the merge guard does not read")
+
+
+class EnqueueLine(unittest.TestCase):
+    """A bin/merge run that enqueues its pull request prints the merge tool's enqueue line (merge/merge.py QUEUED_LINE, which opens with
+    MERGE_ENQUEUED_LINE, the one home in hooks/shared_names.py). verdict keeps that line after its PASS line, word for word. The Stop check
+    reads it in the transcript to know the merge only enqueued the pull request (hooks/stall_watch.py scan_ci_wait). Without it, a
+    `verdict bin/merge N --confirm` result is a bare PASS line, and the Stop check takes the call for a merge."""
+    LINE = merge.QUEUED_LINE  # the one line the merge tool prints after `merge: #N enqueued at <sha>.`
+
+    def test_enqueue_line_is_kept_after_the_pass_line(self):
+        r = run(fifty_lines_with(self.LINE))
+        lines = r.stdout.splitlines()
+        self.assertEqual(r.returncode, 0)
+        self.assertTrue(lines and lines[0].startswith("PASS "), "the run did not print its PASS line first: %r" % r.stdout)
+        self.assertEqual(lines[1:], [self.LINE], "verdict drops the merge tool's enqueue line, which the Stop check reads to know a merge "
+                         "only enqueued its pull request (hooks/stall_watch.py scan_ci_wait): %r" % r.stdout)
+
+    def test_a_line_that_quotes_the_enqueue_line_mid_line_is_not_kept(self):  # control: the line is kept at a line start only
+        r = run(fifty_lines_with("note: " + self.LINE))
+        lines = r.stdout.splitlines()
+        self.assertTrue(lines and lines[0].startswith("PASS "), "the run did not print its PASS line first: %r" % r.stdout)
+        self.assertEqual(lines[1:], [], "verdict keeps a line that only quotes the enqueue line mid-line: %r" % r.stdout)
 
 
 # A run whose own summary names a failing test: unittest's `FAILED (...)` after `Ran N tests`, pytest's `N failed` summary, node's `# fail N` and `ℹ fail N`.
@@ -3588,6 +3747,79 @@ class DiskStopTest(unittest.TestCase):
         self.assertLessEqual(len(beats), 2, "%d heartbeats in %d s with a 2 s beat: the disk tick prints one each time" % (len(beats), CHILD_S))
         self.assertEqual(heartbeats(r.stdout), [], "a heartbeat reached stdout: " + r.stdout)
 
+
+class CountingReader:
+    """The log handle of a Repeats, counting the bytes each read returns."""
+    def __init__(self, handle): self.handle, self.got = handle, 0
+    def seek(self, at): return self.handle.seek(at)
+    def read(self, n):
+        data = self.handle.read(n)
+        self.got += len(data)
+        return data
+
+class RepeatScanWake(unittest.TestCase):
+    """One wake of the repeat rule on a prepared log that grew by several chunks since the last wake, with a synthetic clock
+    (decision hang-stop). A wake that reads the whole backlog can outlast N / 2 in a fast loop, so no stretch ever holds."""
+    LINE = b"working on it\n"  # 14 bytes, which no chunk size of 2**n divides: a window that starts anywhere in it starts mid-line
+
+    def setUp(self):
+        self.v = load_verdict_module()
+        d = tempfile.TemporaryDirectory(dir=RUN_FOLDER)
+        self.addCleanup(d.cleanup)
+        path = os.path.join(d.name, "v.log")
+        self.log = open(path, "ab", buffering=0)
+        self.addCleanup(self.log.close)
+        self.repeats = self.v.Repeats(0)
+        self.reader = self.repeats.reader = CountingReader(open(path, "rb", buffering=0))
+        self.addCleanup(self.reader.handle.close)
+        self.now, self.serial = 0, 0
+
+    def flood(self):
+        """Over two chunks of one repeating line."""
+        return self.LINE * (2 * self.v.CHUNK // len(self.LINE) + 1)
+
+    def distinct(self):
+        """Over two chunks of lines that never repeat, told apart by letters."""
+        rows, size = [], 0
+        while size <= 2 * self.v.CHUNK:
+            self.serial += 1
+            rows.append(str(self.serial).translate(str.maketrans("0123456789", "ghijklmnop")).encode() + b" " + b"-" * 80 + b"\n")
+            size += len(rows[-1])
+        return b"".join(rows)
+
+    def wake(self, data, n=4):
+        """Append `data`, then one wake a second after the last. -> the repeat span in seconds."""
+        self.log.write(data)
+        self.now += 1
+        before = self.reader.got
+        span = self.repeats.span(self.log, os.fstat(self.log.fileno()).st_size, self.now, self.now - 1, n)
+        self.read_now = self.reader.got - before
+        return span
+
+    def test_a_wake_reads_at_most_one_chunk_of_a_backlog(self):
+        for data in (self.flood(), self.distinct(), self.flood() * 2):
+            self.wake(data)
+            self.assertGreater(self.read_now, 0, "scope: the wake read nothing through the counted handle")
+            self.assertLessEqual(self.read_now, self.v.CHUNK, "one wake read %d bytes of a %d byte backlog, over one chunk" % (self.read_now, len(data)))
+
+    def test_a_repeating_flood_reaches_a_span_of_n(self):
+        """Each wake ends mid-line, at a new place each time, and each window starts mid-line. Neither cut piece, nor a half line
+        held over a skip and joined to a later one, is a new line, or the flood would never be stopped."""
+        spans, cut = [], 0
+        for k in range(1, 9):
+            spans.append(self.wake(self.LINE[cut:] + self.flood() + self.LINE[:k]))
+            cut = k
+        self.assertGreaterEqual(spans[-1], 4, "a flood of one line never reached N = 4 s: spans %r" % spans)
+
+    def test_a_flood_of_distinct_lines_has_no_span(self):
+        spans = [self.wake(self.distinct()) for _ in range(8)]
+        self.assertEqual(spans, [0] * 8, "distinct lines were read as repeating")
+
+    def test_skipped_backlog_is_not_judged(self):
+        """The newest lines repeat and older unread ones are new: the wake judges the newest only, so the span runs on."""
+        spans = [self.wake(self.flood()) for _ in range(3)]
+        spans += [self.wake(self.distinct() + self.flood()) for _ in range(5)]
+        self.assertGreaterEqual(spans[-1], 4, "new lines in the skipped backlog restarted the span: spans %r" % spans)
 
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder

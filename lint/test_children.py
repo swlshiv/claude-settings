@@ -24,6 +24,8 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
+import test_nowindow  # noqa: E402  silent_starts, the one silent-child stand-in (hooks/test_nowindow.py)
 import _test_temp  # noqa: E402  the temp-file standard for lint/ suites (decision test-temp-standard)
 
 CHILDREN = os.path.join(HERE, "children.py")
@@ -509,6 +511,16 @@ class Control(unittest.TestCase):
             self.assertTrue(all(LINE.fullmatch(row) for row in rows), text)
             names = [row.split()[0] for row in rows]
             self.assertEqual(names, sorted(names), text)
+
+
+class SilentGh(unittest.TestCase):
+    def test_a_silent_gh_read_is_stopped_as_a_hang_and_raises_the_read_error(self):
+        spec = importlib.util.spec_from_file_location("children", CHILDREN)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with test_nowindow.silent_starts(module._nowindow) as ends, self.assertRaises(RuntimeError):
+            module.gh_fetch("repos/fixture/fixture")
+        test_nowindow.assert_stopped_as_hung(self, ends)
 
 
 if __name__ == "__main__":

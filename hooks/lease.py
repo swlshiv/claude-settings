@@ -22,7 +22,7 @@ take    one force-with-lease push that names the sha it expects (empty when the 
         other topic rewrites it as a standing lease and is `taken`; the new record has the topic given, else the one recorded.
         A take of a hat (`coordinator`, `triage`, `consultant`, `batch-runner`) that ends `taken` or `own` also prints the paths of the hat's
         role text (the operating model's bullet for it) and its brief template, so the session that took the hat reads them. It reads no file and starts no process.
-        A take of `coordinator` then prints one delegate-first line (`DELEGATE_FIRST`).
+        A take of `coordinator` or `triage` then prints one delegate-first line (`DELEGATE_FIRST`).
 give back  the holder's release. `not-holder` for anyone else, `free` when no live lease is there.
 lift    the owner's release. It reads only the ref's sha, never the commit message, so a corrupt record can still be lifted.
 show    prints the state and the holder.
@@ -74,6 +74,7 @@ HATS = (BATCH_HAT, *STANDING_HATS)  # the hats that name a session role: a take 
 TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "project-ops", "templates")  # the one home of role text and briefs
 ROLE_TEXT_FILE = "operating-model.md"
 DELEGATE_FIRST = "Delegate first: send independent reads and checks to agents, and a read-only sweep to Explore."
+DELEGATE_HATS = ("coordinator", "triage")  # the hats whose take prints DELEGATE_FIRST
 LOCAL_ENV = "CLAUDE_CODE_SESSION_ID"
 HOST_ID_ENV = "CLAUDE_CODE_HOST_SESSION_ID"  # the desktop host's name for the session: `local_<uuid>`, the id a send_message takes
 READ_REF_PREFIX = "refs/lease-read/"  # the dry-run fetch names a ref it never writes; the old-git fallback writes and deletes one
@@ -710,7 +711,7 @@ def main(argv=None):
         print("lease %s: %s by %s" % (args.name, got.status, got.holder))
         for line in _role_lines(args.name):
             print(line)
-        if args.name == "coordinator":
+        if args.name in DELEGATE_HATS:
             print(DELEGATE_FIRST)
         return 0
     except Unknown as err:

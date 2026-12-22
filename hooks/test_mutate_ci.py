@@ -1812,6 +1812,16 @@ class TestsForTests(unittest.TestCase):
             "lint/test_report_guard_stamped.py", "lint/test_rule_audit.py"],
                          "guard_rm_var's walk suites are the rm-var family line of %s, plus each suite that reads it" % runner)
 
+    def test_the_gh_token_print_guard_prints_its_family_line(self):
+        # hooks/guard_gh_token_print.py has a GUARD_MODULE_FAMILIES row, so --tests-for prints its family line.
+        target = "hooks/guard_gh_token_print.py"
+        self.assertEqual(mutate_guard.GUARD_MODULE_FAMILIES.get(target), ["gh-token-print"],
+                         "%s has no row naming its family" % target)
+        code, out, err = run_cli(["--tests-for", target])
+        self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
+        self.assertIn("hooks/test_guard.py::gh-token-print", out.splitlines(),
+                      "%s has a row, so its gh-token-print family line is printed" % target)
+
     def test_a_module_only_a_guard_section_file_loads_prints_the_whole_runner(self):
         """hooks/reread_check.py is loaded by a tests/guard section file alone. The runner that runs that section file is
         printed in its place, and the section file is not. The module has no GUARD_MODULE_FAMILIES row, so no family line."""
@@ -2254,6 +2264,33 @@ class AddedFileSuites(unittest.TestCase):
         commit(repo, "head")
         self.assertNotIn(self.UNRELATED, self.diff_picks(repo, base),
                          "--lint-suites picks %s for the added %s, though it reads no scope list" % (self.UNRELATED, self.NEW))
+
+    DOC = "docs/notes/x.md"
+    README = "README.md"
+
+    def test_lint_suites_picks_no_scope_reader_for_an_added_md_under_docs(self):
+        # Named failure: an added docs note picks the suite that reads the scope script, though ci-scope.sh reads a docs/*.md path as mapped.
+        repo, base = self.base_repo()
+        put(repo, {self.DOC: "a note\n"})
+        commit(repo, "head")
+        self.assertNotIn(self.READER, self.diff_picks(repo, base),
+                         "--lint-suites picks %s for the added %s, a .md under docs/ that %s maps" % (self.READER, self.DOC, self.SCRIPT))
+
+    def test_lint_suites_still_picks_the_reader_for_an_added_readme_outside_docs(self):  # the control
+        repo, base = self.base_repo()
+        put(repo, {self.README: "readme\n"})
+        commit(repo, "head")
+        self.assertIn(self.READER, self.diff_picks(repo, base),
+                      "--lint-suites does not pick %s for the added %s, which is not under docs/" % (self.READER, self.README))
+
+    def test_the_scope_script_reads_an_added_md_under_docs_as_mapped(self):
+        # The selector's docs test copies the script's `docs/*.md` arm. Named failure: the script reads the path as unmapped (suites=all),
+        # so the selector skips readers for a path the script runs everything for. Control: an unmapped path reads as `all`.
+        import test_ci_scope
+        got = test_ci_scope.run([self.DOC], event="merge_group", base="auto")
+        self.assertNotEqual(got.get("suites"), "all", "%s reads the added %s as unmapped: suites=all" % (self.SCRIPT, self.DOC))
+        control = test_ci_scope.run(["zz-unmapped/blob.bin"], event="merge_group", base="auto")
+        self.assertEqual(control.get("suites"), "all", "control: an unmapped path must read as suites=all, got %r" % control.get("suites"))
 
 
 # GUARD_MODULE_FAMILIES (hooks/mutate_guard.py) gives a guard module its family suites, hooks/test_guard.py::<family>,
@@ -3314,6 +3351,34 @@ class MutateSinceTests(unittest.TestCase):
         code, ran = probe_run(fixture["repo"], MUTATE_ONLY=PROBE_LABEL)
         self.assertEqual(len(ran), 1, "MUTATE_ONLY ran %d rows, not the one row it names" % len(ran))
         self.assertEqual(ran, [PROBE_LABEL], "MUTATE_ONLY ran a row other than the one it names")
+
+
+class UsageTests(unittest.TestCase):
+    """A command-line word that names no mode starts no campaign."""
+
+    def run_cli(self, *args):
+        self.assertTrue(hasattr(mutate_guard, "cli"), "mutate_guard has no cli: a word it does not know starts the whole campaign")
+        out = io.StringIO()
+        with mock.patch.object(mutate_shared, "run_mutants", side_effect=AssertionError("a campaign started")), contextlib.redirect_stdout(out):
+            return mutate_guard.cli(list(args)), out.getvalue()
+
+    def test_help_prints_the_usage_and_runs_nothing(self):
+        for word in ("-h", "--help"):
+            code, out = self.run_cli(word)
+            self.assertEqual(code, 0, "%s did not exit 0: %s" % (word, out))
+            self.assertIn("usage: python hooks/mutate_guard.py", out)
+
+    def test_an_unknown_word_is_refused_and_runs_nothing(self):
+        code, out = self.run_cli("--bogus")
+        self.assertEqual(code, 2)
+        self.assertIn("unknown argument: --bogus", out)
+
+    def test_the_script_itself_answers_help_without_a_campaign(self):
+        self.assertTrue(hasattr(mutate_guard, "cli"), "mutate_guard has no cli: a word it does not know starts the whole campaign")
+        code, out, err = run_child(["--help"], HERE)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("usage: python hooks/mutate_guard.py", out)
+        self.assertNotIn("mutations,", out, "a campaign started")
 
 
 if __name__ == "__main__":

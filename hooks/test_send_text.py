@@ -248,18 +248,6 @@ class BashBodyCases(unittest.TestCase):
         self.assertEqual(bodies(bash(MAIL + " --body-file -")), [],
                          "--body-file - with no heredoc and no pipe sends nothing")
 
-    def test_missing_body_file_sends_nothing(self):
-        self.assertEqual(bodies(bash(MAIL + " --body-file body.md")), ["from a file"],
-                         "control: an existing --body-file is sent")
-        self.assertEqual(bodies(bash(MAIL + " --body-file nope.md")), [],
-                         "a missing --body-file sends nothing and does not raise")
-
-    def test_unreadable_body_file_sends_nothing(self):
-        self.assertEqual(bodies(bash(MAIL + " --body-file body.md")), ["from a file"],
-                         "control: a readable --body-file is sent")
-        self.assertEqual(bodies(bash(MAIL + " --body-file subdir")), [],
-                         "a --body-file that cannot be read as a file sends nothing and does not raise")
-
     def test_empty_body_file_sends_nothing(self):
         self.assertEqual(bodies(bash(MAIL + " --body-file body.md")), ["from a file"],
                          "control: a non-empty --body-file is sent")

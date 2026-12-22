@@ -2,7 +2,7 @@
 FAMILY = "review-log"
 #
 # The review log a PR comment carries (decision pr-review-record). A comment whose first line is exactly the marker
-# is a record, and merge/merge.py parse_review reads it. A body that parse_review refuses is a log the merge tool
+# is a record, and merge/merge_review_log.py parse_review reads it. A body that parse_review refuses is a log the merge tool
 # cannot use, so the merge stops on it. Three paths post a comment: the add and the update of the GitHub comment
 # tools, and a Bash `gh pr comment` or `gh api ... -f body=`, whose body the guard reads from the command line.
 # Two rules judge each path, for a body whose first line is the marker:
@@ -47,7 +47,7 @@ RVW_FULL_ROWS = ("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, 
 
 
 def rvw_body(head=RVW_HEAD, fix=None, rows=(RVW_ROUND,), kind="normal", guard="no", net="positive", n=12):
-    """A record in the form merge/merge.py's review_body prints: the marker, the PR, Head, Kind, Guard or check, the
+    """A record in the form merge/merge_review_log.py's review_body prints: the marker, the PR, Head, Kind, Guard or check, the
     rows (round lines, or any text a case names), an optional Fix check line, Net value, and the CI line."""
     lines = [RVW_MARK, "PR: #%d" % n, "Head: %s" % head, "Kind: %s" % kind, "Guard or check: %s" % guard, *rows]
     if fix:
@@ -89,7 +89,7 @@ def _rvw_git(where, *args, when=None):
 
 
 def _rvw_merge_module():
-    """merge/merge.py, loaded from its file: the one home of the record's form (parse_review and review_body)."""
+    """merge/merge.py, loaded from its file: it rebinds parse_review and review_body from merge/merge_review_log.py, the record's form."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("review_log_under_test", os.path.join(REPO, "merge", "merge.py"))
     module = importlib.util.module_from_spec(spec)

@@ -469,7 +469,7 @@ def counting_suite(text, log, wait_ms=1000):
     return text.replace(JS_HEAD, JS_HEAD + head, 1)
 
 
-def band_pr(name, number, suites):
+def band_pr(name, number, suites, source=JS_BAND_SRC):
     """A repository whose one merged pull request, `number`, adds the band function to src/band.mjs and the
     suites, {path: text}. Built once per `name`. Returns (repo, sha)."""
     key = "band-" + name
@@ -477,7 +477,7 @@ def band_pr(name, number, suites):
         repo = new_repo(name)
         put(repo, {"README.md": "base\n", "src/band.mjs": JS_PASS_SRC})
         commit(repo, "Base")
-        files = {"src/band.mjs": JS_BAND_SRC}
+        files = {"src/band.mjs": source}
         files.update(suites)
         CACHE[key] = (repo, pull_request(repo, number, "Band grades", files))
     return CACHE[key]
@@ -1438,7 +1438,8 @@ class BanchiSelftestTests(unittest.TestCase):
 # The child repositories' profiles: the REPLAY_PROFILES keys mailaudit, home, ios_adblock, joyous and degen. A row is
 # (key, part, sample product file, sample suite, pins). `part` is None for a repository with one profile; home and
 # ios_adblock name each part. The samples are hardcoded paths, since CI has no child clones. `pins` holds the literal
-# classify, argv, install and lockfile of the row, and link where the row installs.
+# classify, argv, install and lockfile of the row, link where the row installs, and, on the home rows, select (home
+# keeps its selector at tools/tests-for.mjs).
 CHILD_ROWS = [
     ("mailaudit", None, "src/view-rules.mjs", "test/view-rules.test.mjs", {
         "classify": "fail_line", "argv": ["node", "{suite}"],
@@ -1446,9 +1447,10 @@ CHILD_ROWS = [
         "lockfile": "package-lock.json", "link": "node_modules"}),
     ("home", "js", "web/model.js", "web/model.test.js", {
         "classify": "node_tap", "argv": ["node", "--test", "--test-reporter=tap", "{suite}"],
-        "install": None, "lockfile": None}),
+        "install": None, "lockfile": None, "select": ["node", "tools/tests-for.mjs", "{path}"]}),
     ("home", "py", "tools/switchbot-ble-gaps.py", "tools/test_switchbot_ble_gaps.py", {
-        "classify": "fail_line", "argv": ["python3", "{suite}"], "install": None, "lockfile": None}),
+        "classify": "fail_line", "argv": ["python3", "{suite}"], "install": None, "lockfile": None,
+        "select": ["node", "tools/tests-for.mjs", "{path}"]}),
     ("ios_adblock", "node", "chrome/slice.mjs", "chrome/test/slice.test.mjs", {
         "classify": "node_tap", "argv": ["node", "--test", "--test-reporter=tap", "{suite}"],
         "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
@@ -1972,6 +1974,22 @@ class ProgressTests(unittest.TestCase):
         self.assertGreater(row["made"], 0)
         self.assertEqual(len(progress), row["made"],
                          "want one progress line per finished mutant for PR 41, before its row")
+
+    def test_no_two_progress_lines_read_alike_once_numbers_are_replaced(self):
+        """The hang stop ignores numbers when it asks whether a line is new (bin/verdict VARIES), so a long report whose lines
+        differ only by digits reads as repeating. Two like functions give two like mutants, which differ only by line number."""
+        twin = "\nexport function %s(score) {\n  if (score >= 90) {\n    return 'A';\n  }\n  return 'B';\n}\n"
+        repo, sha = band_pr("twins", 42, {"test/band.test.mjs": JS_BAND_TEST}, JS_BAND_SRC + twin % "low" + twin % "high")
+        lines = []
+        row = api("replay_pr")(repo, sha, JS_PROFILE, limit=50, seed=0, suite_timeout=60, jobs=1, progress=lines.append)
+        self.assertEqual(len(lines), row["made"], "want one progress line per mutant: %r" % lines)
+        labels = [re.sub(r"\d+", "#", label) for label, _ in expected_mutants(repo, sha, "src/band.mjs", lines=changed(repo, sha, "src/band.mjs"))]
+        self.assertLess(len(set(labels)), len(labels), "scope: the fixture has no two mutants with like labels")
+        import _nowindow  # the loader of bin/verdict
+        varies = _nowindow.load_verdict().VARIES
+        alike = [varies.sub(b"#", line.encode()) for line in lines]
+        self.assertEqual(sorted({line.decode() for line in alike if alike.count(line) > 1}), [],
+                         "these progress lines read alike once numbers are replaced")
 
 
 class CostTests(unittest.TestCase):

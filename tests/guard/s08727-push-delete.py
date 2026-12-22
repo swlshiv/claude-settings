@@ -1130,6 +1130,9 @@ push_case("main, an unquoted shell variable as the remote denies force-push", "$
 push_case("main, a backtick as the remote denies force-push", "`printf origin` main", "refuse-main", rule=PUSH_MAIN_RULE)
 push_case("main, a command substitution as the remote denies force-push", "$(printf origin) main", "refuse-main",
           rule=PUSH_MAIN_RULE)
+# A `&` glued to the last word sends the push to the background and is no part of the branch name (guard_merge._command_words). The pid
+# is captured on the same line, so detached-launch lets the push through and the main rule judges it.
+push_case("main, a trailing background & denies force-push", "origin main& echo $!", "refuse-main", rule=PUSH_MAIN_RULE)
 sh("main, a bare push with a shell variable as the remote denies force-push under push.default current",
    VCS + ' -c push.default=current push "$REMOTE"', "deny", PUSH_MAIN_RULE, cwd=PUSHMAIN)
 

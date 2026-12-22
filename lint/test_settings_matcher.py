@@ -547,6 +547,11 @@ EXPLORE_CLAUSE = ("and the call's model field is neither sonnet nor opus (haiku,
                   "the brief's first non-blank line, since the spawn hook then fills the model; the fix is the "
                   "`Audit:` marker on the brief's first non-blank line and no model field, since the spawn hook "
                   "fills the model and effort (rule agent-model-cap, audit Explore row).")
+# The Agent judge's audit clause, re-pointed (owner, Dec 13 2026: an audit Explore runs sonnet only). A session names no model
+# now: the spawn hook fills the model of an audit Explore with no model field, so the clause pins the marked case that the
+# judge lets through.
+AUDIT_CLAUSE = ("One case passes: no model field and the `Audit:` marker on the brief's first non-blank line, since the "
+                "spawn hook then fills the model;")
 
 
 def explore_clause_pinned(text):
@@ -586,11 +591,11 @@ class ProseJudgeRow(unittest.TestCase):
     def agent_prompt(self):
         return " ".join(call_judge_judges()["Agent"][0].split())
 
-    def test_explore_rule_passes_sonnet_and_opus(self):
-        # The floor is Sonnet; the owner's "use opus" must pass (agent-model-cap, audit Explore row).
+    def test_audit_explore_clause_pins_the_marked_no_model_case(self):
+        # The marked audit case is the one the judge passes; its wording stays pinned.
         # A word pin ("opus" appears) also holds for a reversed clause, so the pin is the whole clause.
-        self.assertIn(EXPLORE_CLAUSE, self.agent_prompt(),
-                      "the Agent judge's Explore clause is not the pinned text: opus or sonnet may block")
+        self.assertIn(AUDIT_CLAUSE, self.agent_prompt(),
+                      "the Agent judge's audit Explore clause is not the pinned text: the audit Explore clause changed")
 
     def test_explore_rule_still_blocks_haiku_or_unset(self):
         self.assertTrue(explore_clause_pinned(self.agent_prompt()),
@@ -616,7 +621,9 @@ class ProseJudgeRow(unittest.TestCase):
 
 # A prompt or agent hook names its model. The evaluator rejects the bare alias "haiku" (stderr
 # unrecognized_model, query_source hook_prompt), so each judge would fail and let calls through.
-# A full id starts with "claude-".
+# A call_judge.py row names a family, never a version, so it follows the newest model (decision agent-model-cap). A prompt
+# or agent hook in settings.json names a full id (starts "claude-"): its evaluator rejects an alias (haiku-prompt-hooks).
+FAMILIES = ("haiku", "sonnet", "opus")
 JUDGE_TYPES = ("prompt", "agent")
 
 
@@ -637,29 +644,31 @@ def judge_hooks():
 
 
 class JudgeModelIds(unittest.TestCase):
-    def test_every_judge_names_a_full_model_id(self):
+    def test_every_judge_names_a_model_family(self):
         # Each call_judge.py judge names its row's key, and the row's model is the judge's model. Any prompt or agent
-        # hook that comes back to settings.json is held to the same rule.
-        found, bad = 0, []
+        # hook that comes back to settings.json is held to the full-id rule.
+        found, bad, short = 0, [], []
         for tool, judge in call_judge_judges().items():
             found += 1
             model = judge_model(judge[1])
-            if not (isinstance(model, str) and model.startswith("claude-")):
+            if model not in FAMILIES:
                 bad.append("call_judge.py %s row=%r model=%r" % (tool, judge[1], model))
         for label, hook in judge_hooks():
             model = hook.get("model")
             if not (isinstance(model, str) and model.startswith("claude-")):
-                bad.append("%s (%s) model=%r" % (label, hook["type"], model))
+                short.append("%s (%s) model=%r" % (label, hook["type"], model))
         if not found:
             self.fail("call_judge.py holds no judge, so the scan proves nothing")
         if bad:
-            self.fail("model is not a full id (must start claude-): " + "; ".join(bad))
+            self.fail("row model is not a family name %s: " % (FAMILIES,) + "; ".join(bad))
+        if short:
+            self.fail("hook model is not a full id (must start claude-): " + "; ".join(short))
 
     def test_the_agent_judge_runs_sonnet(self):
         key = call_judge_judges()["Agent"][1]
         model = judge_model(key)
         self.assertIsNotNone(model, "the Agent judge's row %r is not in the model record" % key)
-        self.assertTrue(model.startswith("claude-sonnet-"), "the Agent spawn judge runs %r, want Sonnet" % model)
+        self.assertEqual(model, "sonnet", "the Agent spawn judge runs %r, want sonnet" % model)
 
 
 # decision-watch runs as the mod (an enabled plugin), not as a Stop row. The reply judge and the
@@ -718,14 +727,13 @@ class ModsAutoUpdate(unittest.TestCase):
 
 
 # The question reviewer: ONE agent hook on PreToolUse AskUserQuestion, model
-# pinned to an Opus id, the rubric in the hook prompt. It replaces the prompt judge and
+# pinned to opus, the rubric in the hook prompt. It replaces the prompt judge and
 # hooks/question_outcome.py. A failed or timed-out model call lets the question through. Code reads the
 # form lines and the marks on each option (hooks/question_form.py), so the prompt text is the only home of
 # the items code cannot decide, and these cases pin that text.
 # An agent hook takes only these keys (probed on Claude Code 2.1.296 on Windows). The prompt
 # hooks beside it carry `continueOnBlock`, which is not one of them.
 COMMAND_HOOK_KEYS = {"type", "command", "if", "timeout", "statusMessage", "once", "async"}
-OPUS_PREFIX = "claude-opus-"
 # Each rubric item the prompt must name, with the patterns that must all match the prompt. The prompt is
 # whitespace-folded and matched without case. Code reads that the Goal, Problem and Based on lines are there
 # (question_form.chat_hit); the prompt judges how they read, and never names a line.
@@ -814,12 +822,11 @@ class QuestionReviewer(unittest.TestCase):
                if h.get("type") in JUDGE_TYPES]
         self.assertEqual(bad, [], "a prompt or agent hook runs on ArtifactData: %s" % bad)
 
-    def test_the_reviewer_runs_an_opus_id(self):
+    def test_the_reviewer_runs_opus(self):
         key = call_judge_judges()["AskUserQuestion"][1]
         model = judge_model(key)
         self.assertIsNotNone(model, "the question reviewer's row %r is not in the model record" % key)
-        self.assertTrue(model.startswith(OPUS_PREFIX),
-                        "the question reviewer model is %r, want a full id starting %s" % (model, OPUS_PREFIX))
+        self.assertEqual(model, "opus", "the question reviewer model is %r, want opus" % model)
 
     def test_call_judge_hook_uses_only_command_hook_keys(self):
         # The models and prompts live in call_judge.py. A model or prompt key on the row would be dead text.

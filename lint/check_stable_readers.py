@@ -32,7 +32,6 @@ KEYS = {  # the data each reader reads, named in a finding
     "base_stamp": "kinds", "page_is_generated": "the records page", "pinned_required": "merge.requiredChecks", "cite_form": "cite.form", "ignore_clashes": "merge.ignoreChecks and the workflow names",  # glossary-ok: the reader's name in merge/merge.py
 }
 CHANGED = "data_changed"  # the probe's own key: the data files the pull request changes against the base, not a reader
-PROBE_SECONDS, CATALOG_SECONDS = 300, 120  # unmeasured: the longest read is one worktree add and one generator run
 
 
 def jsonable(value):
@@ -100,7 +99,7 @@ def run_probe(code_tree, data, base_ref):
     if base_ref:
         cmd += ["--base-ref", base_ref]
     try:
-        r = _nowindow.run(cmd, capture_output=True, text=True, cwd=data, timeout=PROBE_SECONDS)
+        r = _nowindow.run(cmd, capture_output=True, text=True, cwd=data, hang=_nowindow.hang_seconds_default())
         return json.loads(r.stdout), None
     except (OSError, ValueError, subprocess.TimeoutExpired) as e:
         detail = getattr(e, "stderr", None) or ""
@@ -147,7 +146,7 @@ def catalog_finding(stable_tree, head_tree):
     """The stable copy's records generator in check mode on the head tree. -> a finding, or None."""
     cmd = [sys.executable, "-I", os.path.join(stable_tree, "lint", "hook_catalog.py"), "--records-only", "--check", "--root", head_tree]
     try:
-        r = _nowindow.run(cmd, capture_output=True, text=True, cwd=head_tree, timeout=CATALOG_SECONDS)
+        r = _nowindow.run(cmd, capture_output=True, text=True, cwd=head_tree, hang=_nowindow.hang_seconds_default())
     except (OSError, subprocess.TimeoutExpired) as e:
         return f"hook_catalog (the records page): the stable generator could not run (unknown): {type(e).__name__}: {e}"
     if r.returncode:

@@ -627,12 +627,10 @@ class ConfirmBatchHint(tm.CloudSession):
         reason = expected_reason(self, self.host, [7, 8, 9, 10])
         self.assertIn(reason, line, "the lane's hint does not carry the verdict's reason %r: %s" % (reason, line))
         self.assertEqual(self.hint_names(line), {7, 8, 9, 10}, "the lane's hint does not name the ready pull requests that could fold: " + line)
-        self.assertNotIn("--build", line, "a lane got the build command, which only the batch runner runs: " + line)
-        self.assertNotIn("combine_train", line, "a lane got the combine tool's path: " + line)
+        self.assertIn("--own <your PR numbers>", line, "a lane's hint does not show the --own build command, the one command a session may run (owner, 2026-12-21 14:58 CST, 'build'): " + line)
+        self.assertNotRegex(line, r"--name <name>(?! --own)", "a lane got the batch runner's build line, which holds no --own list: " + line)
         self.assertNotRegex(line, r"(?i)hand (them|it|these)", "a lane's hint hands its pull requests to a target nobody fills: " + line)
-        self.assertIn("This hint shows the build command to a batch runner session only", line, "the lane's hint does not say it shows the build command to a batch runner session only: " + line)
-        self.assertIn("batch its own PRs by hand", line, "the lane's hint does not say a session may batch its own PRs by hand: " + line)
-        self.assertIn("does not build that yet", line, "the lane's hint does not say the tool does not build the by-hand batch yet: " + line)
+        self.assertIn("batch only the PRs this session opened", line, "the lane's hint does not say what --own batches: " + line)
         self.assertIn("session-tiers", line, "the lane's hint does not cite decision session-tiers: " + line)
 
     def test_member_clashing_with_n_named(self):
@@ -939,7 +937,7 @@ class TakeOut(tm.Env):
             self.assertEqual(merge.read_merge_record(self.co), {"role": "lane", "step": "other"}, "scope: the lane role does not read as the lane's record")
             rc, text = self.take_out()
         self.assertEqual(self.host.dequeued, [], "a lane took out a pull request its step does not carry: " + text)
-        self.assertIn("this session may merge only the pull request its own step carries", text, "the refusal does not name the step check: " + text)
+        self.assertIn("this session may act only on the pull request its own step carries", text, "the refusal does not name the step check: " + text)
         self.assertIn(merge.ROLE_CITE, text, "the refusal does not cite the session-tiers decision: " + text)
         self.assertEqual(rc, 1, text)
 

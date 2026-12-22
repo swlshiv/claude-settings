@@ -470,7 +470,7 @@ MUTATIONS = [
      '        except OSError:\n'
      '            mtime_ms = now_ms\n'
      '        age_ms = now_ms - mtime_ms',
-     "test_confirm_drops_a_tombstone_past_90_days"),
+     "test_confirm_drops_a_tombstone_past_the_ttl"),
     ("tombstone: a failed tombstone write no longer stops the branch delete",
      "sweep",
      '    if tomb is None or tomb.returncode != 0:\n'
@@ -1726,6 +1726,14 @@ def build_scaffold(scaffold: str, sources: dict, mutated_target: str, mutated_te
     # below replaces the guard family and git_reads.py with the target's text (mutated or real).
     mutate_shared.guard_tree(hooks_dir)
     shutil.copy(os.path.join(HERE, "temp_sweep.py"), janitor_dir)  # sweep.py imports it; never mutated
+    # What the suite reads outside the folders above, none of it mutated: the silent-child stand-in test_sweep.py
+    # imports (guard_tree leaves test_ files out), bin/verdict (without it _nowindow.run has no hang stop),
+    # merge/merge.py (draft_idle_pass starts no child when it is absent), and export_page.py with the two modules
+    # it imports (sweep.py loads its secret shapes; without them every dirty tree is kept).
+    for rel in ("hooks/test_nowindow.py", "bin/verdict", "merge/merge.py", "skills/waiting-page/export_page.py",
+                "skills/waiting-page/splice.py", "skills/waiting-page/page_check.py"):
+        os.makedirs(os.path.join(scaffold, os.path.dirname(rel)), exist_ok=True)
+        shutil.copy(os.path.join(REPO_ROOT, rel), os.path.join(scaffold, rel))
 
     sweep_text = mutated_text if mutated_target == "sweep" else sources["sweep"]
     session_end_text = (

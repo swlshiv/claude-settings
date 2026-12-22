@@ -22,7 +22,9 @@ path is given: a narrowed run never holds zero checks.
 
 Standard library only. The checks are read from the dispatch in hooks/guard.py: each call that
 `judge_shell` and `judge` make, and each hook-module function that those callees call through an
-attribute (`question_form.page_item_hit`, for one). A call that resolves to no hook function fails
+attribute (`question_form.page_item_hit`, for one). The dispatch also runs a function of each family module by
+name, through `run_family_hits` (`hit` and `shell_hit`, for one): each entry name is read from those calls in
+guard.py, and every family module's function of that name is a check. A call that resolves to no hook function fails
 the run. The tools are the names that `judge` and the functions it reaches compare a tool against.
 
 Each check gets COUNT seeded random command strings per env shape (one stream per check and shape, seed
@@ -102,7 +104,7 @@ TOOL_VARIABLES = ("tool", "tool_name")   # the names judge's branches compare a 
 UNLISTED_TOOL = "mcp__fuzz__unlisted_tool"   # a name no branch lists: the default shape
 REQUIRED_CHECKS = ("judge_shell", "git_env_command_hit", "kill_hit", "rm_var_hits", "opus_spawn_hit",
                    "page_item_hit", "is_worktree", "data_tool_judge", "role_write_hit", "shared_tree_match",
-                   "trust_card_hit")
+                   "trust_card_hit", "hit", "shell_hit")
 REQUIRED_TOOLS = ("Agent", "Task", "Workflow", "Bash", "PowerShell", "Edit", "Write", "ArtifactData",
                   "Artifact", "ArtifactComments", "mcp__github__merge_pull_request",
                   "mcp__claude-code-remote__confirm_repository_trust")
@@ -361,6 +363,16 @@ def value_for(fn, name, param, rng, text, env, state):
         return rng.choice((False, (None, text), (text, text)))
     if fn.__name__ == "too_big_estimate" and name == "result":   # the (before, after) pair judge_handoff_write passes it
         return rng.choice(((None, text), (text, text)))
+    if name == "call":   # the FamilyCall run_family_hits passes; a shell entry runs for shell tools only
+        shell_only = fn.__name__ in ("shell_hit", "last_shell_hit")
+        tool = env.tool if not shell_only or env.tool in SHELL_TOOLS else rng.choice(SHELL_TOOLS)
+        payload = dict(state("payload"), tool_name=tool)
+        raw = text if shell_only else None
+        stripped = guard.strip_heredoc_bodies(text) if shell_only else None
+        return guard_core.FamilyCall(payload, tool, payload["tool_input"], env.cwd, env.session, env.role, env.transcript,
+                                     raw, stripped, guard_core.norm(stripped) if shell_only else None)
+    if name == "foreign":   # the folder test _git_move_hit calls, as session_home_git_hit passes it two paths
+        return rng.choice((lambda path, base: False, lambda path, base: True))
     if name == "granted":   # a callable or None: role_model_one calls it, so a string here is a TypeError, not a verdict
         return rng.choice((None, lambda model, role: False, lambda model, role: True))
     if name in CALLABLES:
@@ -812,18 +824,40 @@ def _edges(module, node, attributes_only=False):
     return found, missing
 
 
+def family_entry_names():
+    """The entry names the dispatcher runs: the second argument of each run_family_hits call in guard.py."""
+    names = []
+    for node in ast.walk(_tree(GUARD)):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "run_family_hits":
+            arg = node.args[1] if len(node.args) > 1 else None
+            if not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)):
+                raise AssertionError("guard.py:%d: run_family_hits takes no literal entry name" % node.lineno)
+            names.append(arg.value)
+    if not names:
+        raise AssertionError("guard.py holds no run_family_hits call: the family dispatch reading is broken")
+    return tuple(dict.fromkeys(names))
+
+
+def family_entries():
+    """The (module, name) key of each function run_family_hits runs: every entry name, on each family module that defines it."""
+    return [(m, a) for m in guard._FAMILY_MODULES for a in family_entry_names() if _function_node(m, a) is not None]
+
+
 def dispatch():
     """(direct, reads, missing, outside), read from hooks/guard.py.
 
     direct: the (module, name) keys the fuzz runs directly. They are judge_shell, each call judge and judge_shell
-    make, and each hook-module function those callees call through an attribute. judge itself is the end-to-end check.
-    reads: every hook function judge and judge_shell reach, read only, for the tool names.
+    make, each family function run_family_hits runs, and each hook-module function those callees call through an
+    attribute. judge itself is the end-to-end check.
+    reads: every hook function judge, judge_shell and the family functions reach, read only, for the tool names.
     missing: each call in direct or in the reads that resolves to nothing hook-side.
     outside: the direct keys OUTSIDE declares, with the reason.
     """
     judge_key, shell_key = (GUARD, "judge"), (GUARD, "judge_shell")
     direct, missing = {shell_key: _function_node(*shell_key)}, []
-    for key in (judge_key, shell_key):
+    entries = [judge_key, shell_key, *family_entries()]
+    direct.update({key: _function_node(*key) for key in entries[2:]})
+    for key in entries:
         found, gone = _edges(key[0], _function_node(*key))
         missing.extend(gone)
         for callee in found:
@@ -837,7 +871,7 @@ def dispatch():
     outside = {key: OUTSIDE[key] for key in OUTSIDE if key in direct}
     for key in outside:
         del direct[key]
-    reads, queue = set(), [judge_key, shell_key]
+    reads, queue = set(), list(entries)
     while queue:
         key = queue.pop()
         if key not in reads:

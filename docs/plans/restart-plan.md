@@ -163,8 +163,7 @@ for the guard test file split.
   coordinator for this". Box answer before 10:58 CST: "Add consultant role". A sixth session role, the
   consultant. The owner starts it on demand in claude-settings; no coordinator starts it. It talks with
   the owner, runs read-only audits, keeps one plan file rewritten in place, and sends each ruling to
-  triage. A finding about another repo goes to that repo's triage. It builds, merges and decides
-  nothing; an arbiter decides, a consultant helps the owner decide. It ends when its plan lands. The
+  triage. A finding about another repo goes to that repo's triage. It builds what the owner asks of it and merges its own pull requests. Its rulings count with the owner's authority, but they are not owner rulings: each is marked `consultant, <ISO date> <time> CST: <plain statement>`, never `owner`. It ends when its plan lands. The
   name "advisor" is not used, since the built-in advisor (`advisorModel`) has it. Home: decision
   session-tiers and GLOSSARY.md.
 
@@ -950,7 +949,7 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
   with bypass": the ruleset may also let the repository admin role skip the checks on pull requests only. The
   grant names rulesets, so it lands in the repo's standing grants beside the Oct 30 grant (draft
   PR #2606). The merge tool reads rulesets, ruled c, owner 19:49 CST Nov 11: "c is prob best".
-  Today merge/merge.py protection_names reads main's old branch protection and stops every merge when it
+  Today merge/merge_host.py protection_names reads main's old branch protection and stops every merge when it
   is gone. Step merge-reads-ruleset makes it read main's ruleset first and the old protection second;
   skills/project-ops/scripts/protect.py, which sets classic protection today, will set the ruleset. It lands before the sweep removes any old
   protection. Once every repo has a ruleset, the old-protection read is deleted. Option c carried the label

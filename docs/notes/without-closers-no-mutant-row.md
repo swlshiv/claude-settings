@@ -1,0 +1,1 @@
+- without-closers-no-mutant-row: `guard_core.without_closers` has no mutant row in hooks/mutate_guard.py; only hooks/test_push_closing_paren.py proves it, and a guard-level case must go red when it is disabled for a push in `( )`. Seen: 2026-12-22 x1

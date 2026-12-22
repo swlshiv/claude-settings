@@ -5893,12 +5893,19 @@ def _git_call_scope(calls, head, tail):
     return calls[0][1]
 
 
+def _check_bounded(name, kwargs):
+    """The git call is bounded: a hang stop above 0, or with no `hang` a total `timeout` (_nowindow.run drops `timeout` when `hang`
+    is given). The detail names those two values only: the kwargs hold the environment, which holds tokens."""
+    timeout, hang = kwargs.get("timeout"), kwargs.get("hang")
+    check(name, hang > 0 if hang is not None else timeout is not None, "timeout=%r hang=%r" % (timeout, hang))
+
+
 def case_git_read_makes_one_git_call_with_a_timeout():
-    # Control, green on the old code: the read is one git call, and the call has a timeout.
+    # Control, green on the old code: the read is one git call, and the call is bounded.
     calls, _ = _recorded_git_read(lambda git_reads: git_reads._git("repo-folder", "rev-parse", "--show-toplevel"))
     kwargs = _git_call_scope(calls, GIT_CALL_HEAD + ["rev-parse"], ["--show-toplevel"])
     if kwargs is not None:
-        check("git read control: the git call has a timeout", kwargs.get("timeout") is not None, str(kwargs))
+        _check_bounded("git read control: the git call has a timeout", kwargs)
 
 
 def case_git_read_ends_the_whole_tree_on_timeout():
@@ -5911,11 +5918,11 @@ def case_git_read_ends_the_whole_tree_on_timeout():
 
 
 def case_fetch_remote_makes_one_fetch_with_a_timeout():
-    # Control, green on the old code: the fetch is one git fetch of origin with a timeout, and a clean exit reads True.
+    # Control, green on the old code: the fetch is one bounded git fetch of origin, and a clean exit reads True.
     calls, result = _recorded_git_read(lambda git_reads: git_reads.fetch_remote("repo-folder", "origin"))
     kwargs = _git_call_scope(calls, GIT_CALL_HEAD + ["fetch"], ["origin"])
     if kwargs is not None:
-        check("fetch control: the git fetch has a timeout", kwargs.get("timeout") is not None, str(kwargs))
+        _check_bounded("fetch control: the git fetch has a timeout", kwargs)
     check("fetch control: a clean fetch reads True", result is True, repr(result))
 
 
@@ -6045,6 +6052,29 @@ def case_reply_form_hit_reads_bulleted_form_lines():
         section = "\n".join(["Two questions:"] + first + ["1a) fold", "1b) add", first_key + " keep", second_key + " drop"])
         check("reply questions: %s starts a second question" % first_key, len(QF.reply_questions(section)) == 2,
               QF.reply_questions(section))
+
+
+def case_refuter_cite_counts_on_an_option_line():
+    # The cite counts on any line of the question (decision `plan-refuter`), not only a labelled one.
+    import question_form as QF
+    text = "Two ways:\nProblem (rule): a pick is open.\nBased on (read): hooks/guard.py:120\na) Keep it - Refuter: agent-a1\nb) Drop it"
+    got = QF.refuter_cites(text)
+    check("refuter cite: a cite on an option line is read", got == {"agent-a1"}, got)
+
+
+def case_refuter_cite_counts_on_problem_and_based_lines():
+    import question_form as QF
+    for label in ("Problem (rule)", "Based on (read)"):
+        text = "Two ways:\n%s: a pick is open. Refuter: agent-b2\na) Keep it\nb) Drop it" % label
+        got = QF.refuter_cites(text)
+        check("refuter cite: a cite on a %s line is read" % label, got == {"agent-b2"}, got)
+
+
+def case_refuter_cite_none_when_absent():
+    import question_form as QF
+    text = "Two ways:\nProblem (rule): a pick is open.\nBased on (read): hooks/guard.py:120\na) Keep it\nb) Drop it"
+    got = QF.refuter_cites(text)
+    check("refuter cite: no cite anywhere reads none", got == set(), got)
 
 
 def case_based_source_hit_names_and_reads_sources():
@@ -6366,7 +6396,10 @@ def main():
                  case_parked_list_null_passes_on_meta_page,
                  case_offers_options_reads_keys_not_list_items,
                  case_reply_form_hit_reads_bulleted_form_lines,
-                 case_based_source_hit_names_and_reads_sources):
+                 case_based_source_hit_names_and_reads_sources,
+                 case_refuter_cite_counts_on_an_option_line,
+                 case_refuter_cite_counts_on_problem_and_based_lines,
+                 case_refuter_cite_none_when_absent):
         if names and case.__name__ not in names:
             continue
         ran += 1

@@ -103,8 +103,10 @@ GitHub, so the publisher reads them just before the build and passes one file:
 - `sessions`: `list_sessions`, every page, each row copied as it comes with only these fields.
   `status_bucket` is the bucket list_sessions returns (`SESSION_STATUS_BUCKET_WORKING`, `_BLOCKED`, `_REVIEW_READY`, `_COMPLETED`, `_FAILED`);
   it is optional, and a row without it reads as not completed. The upkeep list reads the rows for steps
-  in progress and for lanes to archive. A live file with no `sessions` list still renders
-  Live work.
+  in progress and for lanes to archive. The build also reads the live `step-<slug>` leases on origin (`read_step_leases`): each
+  marks its step live in `liveSteps` and `sessionSteps`, never in `liveRows`. A failed lease read adds nothing and `leaseWhy`
+  says why. Cost: the processes `lease.tips` starts and one `git remote get-url`, unmeasured, once per build run whose live file reads and
+  holds a `sessions` list; any other live file starts none. A live file with no `sessions` list still renders Live work.
 - `items`: `ArtifactData list items` of the repo's page, every page, each row copied with only
   `n`, `status`, `home`, `lane` and `owner`. `lane` is where the item's answer went: the lane's slug, a tier name
   such as `batch-runner`, or `null` for none. Copy it when the item has one; leave the key out when the
@@ -353,12 +355,7 @@ After each build the roadmap build script prints the upkeep list for the triage 
   would be read as idle prints one `hold (kept: <reason>; lane <session id>)` line, never a lane line, and is not counted among the lanes to archive.
   An absent key keeps nothing. A `keepSessions` that is not a list of rows with a text `id` makes the whole list unknown, never an empty keep list.
   A live lane row whose `unarchived_epoch` is an int below 0 also makes the whole list unknown. A row of a kept session (keepSessions) is the exception: the owner holds it and the check skips it.
-  After a landed merge onto the default branch, `merge --confirm` reads `roadmap/live/live.json` on origin's roadmap branch and prints this
-  report when its `readAt` is later than the merge commit's time. Otherwise it prints one line saying the pass is owed because the file is stale
-  or unread, then one `check this lane (...)` line for each lane behind the merged steps (the step record's `lane`, else the session link at the
-  foot of the pull request body). A check line is not a lane to archive: the lane's session state, open pull requests and keep list decide that.
-  A lane still working prints no check line, whatever its keep list. A merged step still recorded doing does not count as working. A live file or `keepSessions` that cannot be read prints one unknown line for each lane not still working: the owner may keep it. `keepSessions` is read from the file at any age. With no roadmap branch on origin it prints nothing,
-  and a merge onto another base prints nothing. The merge's exit code is unchanged.
+  No merge prints this report: the automatic list is parked (decision `session-tiers`). The report runs by hand, with `merge --idle-lanes --live FILE`.
 
   An idle lane not to archive now reads `hold (<reason>; lane <session id>)`. The reason is one of three, or `kept:` (above).
   `no cs-step tag`: the archive guard refuses such a lane. A step id that is off the record branch with no
@@ -414,4 +411,4 @@ No watcher, no timer, no log.
 
 ## Tests
 
-`python3 skills/roadmap/test_build.py` and `python3 skills/roadmap/test_derived_status.py` in the claude-settings checkout.
+`compile-queue run -- python3 skills/roadmap/test_build.py` and `compile-queue run -- python3 skills/roadmap/test_derived_status.py` in the claude-settings checkout.

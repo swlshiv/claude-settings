@@ -30,7 +30,7 @@ Owner, 2026-10-15 12:00 CDT. The owner's words:
   - A fix verifier PASS ends review after any round, a failed round 1, 2, 3 or 4 too. A negative net value still does not land.
   - The net-value test runs after a failed round 3, for every change. It tells which part may land.
   - Every round and the net-value test read the whole diff against main. Only a fix check reads the delta, `git diff <reviewed head>..<head>`. Why: a whole-diff round 2 caught 2 of 14 blocking defects in new places (PR 3584, CI skip for untouched steps; PR 3525, the Facts-line check). Consultant pick a, 2026-11-18 11:32 CST.
-  - The merge tool is the code home of these rules (`review_state` in `merge/merge.py`). Decision `pr-review-record` holds the form, the done rules and the owner's round 4 grant, and its changed-head route is set out in The review a changed head owes.
+  - The merge tool is the code home of these rules (`review_state` in `merge/merge_review_read.py`). Decision `pr-review-record` holds the form, the done rules and the owner's round 4 grant, and its changed-head route is set out in The review a changed head owes.
   - The owner's relayed words, 19:45 CST Nov 17 (`land their findings`), sit in roadmap step `repeated-findings-count`, which counts findings a later round repeats.
   - That step counted 1 of 22 findings named in round 2 or 3 as a strict repeat, at 20:36 CST Nov 17. It is a floor, not a rate.
   - Its follow-up, an id per finding, is the Findings rule in `agents/reviewer.md`.

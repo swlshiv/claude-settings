@@ -14,7 +14,7 @@
 
 The goal had no home until this record. The answer is a pointer, not a copy: text that restates a rule names the rule's id, and a check or a judge reads the live rule. Only the agent-file deletion (see Agents) is built, and only in this PR. The rest is not built yet. The record cites filed with this record are text only.
 
-Premise checked: decision `agent-model-cap` gives haiku to the test-author, the record-writer and the round-1 reviewer, and sonnet to the builder. So the owner's expectation of mostly Haiku work holds for test and record work. Each `.py` edit is a builder's, and runs the model of the builder row.
+Premise checked: decision `agent-model-cap` gives haiku to the record-writer, and sonnet to the test-author, the reviewer and the builder. So the owner's expectation of mostly Haiku work holds for record work only. Each `.py` edit is a builder's, and runs the model of the builder row.
 
 ## The question
 
@@ -65,7 +65,7 @@ PR #4702 has merged (`build/plain-writing-nudge`, merge 623472e4ae). It put one 
 
 The ruling that every check reads the five habits cannot hold for code checks. Code checks hold their own constants: `lint/ste_lint.py` RULES, `hooks/question_form.py`, `lint/report_guard.py` and `lint/check_glossary.py`. This is the session's pick, not the owner's. The owner may reverse it:
 
-- Model judges read the anchor sentence at run time, through `rule_audit.rule_text()` and the `anchor_sentences` reader in `lint/stale_cites.py`.
+- Model judges read the anchor sentence at run time, through `rule_audit.rule_text()` and the `anchor_sentences` reader in `lint/rule_audit.py`.
 - Code checks keep their constants and cite the anchor.
 - A missing anchor fails CI (`check_prompt_rule_ids`) before a judge ships.
 

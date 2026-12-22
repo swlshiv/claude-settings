@@ -2,7 +2,7 @@
 """Reads ~/.claude/guard.log: one tab-separated line per guard verdict, written by
 hooks/guard_core.py record(). Nobody read it, so a rule that never fires, or fires too often, went unseen.
 Prints per-rule deny/ask/noted counts (a `fixed` rewrite line, written by the removed STE guard, counts as noted; an `override`
-line, a refusal an owner override lifted, adds an override column), denies per day,
+line, a refusal an owner override lifted, adds an override column; a `block` line, a Stop refusal, adds a block column), denies per day,
 other verdicts verbatim, bad-line count.
 --days all reads the whole log. --all-rules lists every rule id the guard and the other guards can emit
 (rule_audit.emitted_rule_ids, the one home), 0 counts included, with the date of each rule's
@@ -20,10 +20,10 @@ count of old lines that could fall in it under some zone, for the batch pace rea
 --rule narrows --between to one rule id (the pace read uses load-brake).
 In a cloud session (CLAUDE_CODE_REMOTE=true) that read prints `n/a (cloud)` and no count.
 The brake guards the owner's own machine.
---outcomes prints one row per rule: its refusals (deny and ask lines), the false-alarm and right claims
+--outcomes prints one row per rule: its refusals (deny, ask and block lines), the false-alarm and right claims
 sessions wrote with bin/guard-outcome (`outcome` lines), and the false-alarm share of the refusals. A
 claim is a session's word, never checked, and the report says so. It reads the --between window, else the
-last --days days. An `outcome` line never counts in the refuse, ask or noted counts."""
+last --days days. An `outcome` line never counts in the refuse, ask, block or noted counts."""
 import argparse
 import os
 import re
@@ -35,6 +35,7 @@ from datetime import datetime, timedelta, timezone
 # repo and under ~/.claude, so the hop holds in both places (lint/report_guard.py does the same).
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
 from guard_core import LOG_CUT_MARK, SESSION_LOG_PLACEHOLDER, is_cloud  # noqa: E402
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 COUNTED = ("deny", "ask", "noted")
 OVERRIDE = "override"  # a refusal an owner override lifted: counted, and a key only when present
@@ -44,7 +45,8 @@ UNKNOWN = "unknown session"
 BRAKE_RULE = "load-brake"
 OUTCOME = "outcome"  # the decision bin/guard-outcome writes; the claim is the first word of `matched`
 CLAIM_FALSE, CLAIM_RIGHT = "false-alarm", "right"
-REFUSALS = ("deny", "ask")
+BLOCK = "block"  # a refusal lint/report_guard.py printed at Stop: counted, and a key only when present
+REFUSALS = ("deny", "ask", BLOCK)
 BY_SESSION_ROWS = 200
 Row = namedtuple("Row", "line when tool decision rule matched session agent at", defaults=("", None))
 MAX_ZONE_HOURS = 14  # the widest UTC offset in use is +14:00, the narrowest -12:00
@@ -144,7 +146,7 @@ def summarize(lines, days, now, session=None):
             continue
         if decision == "fixed":
             decision = "noted"  # an old STE guard rewrite line: counted as a note, its STE codes are its rule
-        if decision not in COUNTED + (OVERRIDE,):
+        if decision not in COUNTED + (OVERRIDE, BLOCK):
             out["other"].append(row.line)
             continue
         row = out["by_rule"].setdefault(rule, dict.fromkeys(COUNTED, 0))
@@ -176,8 +178,8 @@ def all_rules(s, ids):
 def render(s, by_session=False, ids=None):
     by_rule = s["by_rule"] if ids is None else all_rules(s, ids)
     rows = sorted(by_rule.items(), key=lambda kv: (-kv[1]["deny"], kv[0]))
-    # The override column shows only once some pass lifted a refusal, so a log with no lifted act keeps the old columns.
-    cols = COUNTED + ((OVERRIDE,) if any(OVERRIDE in c for _, c in rows) else ())
+    # The block and override columns show only once some line has that decision, so a log with none keeps the old columns.
+    cols = COUNTED + tuple(extra for extra in (BLOCK, OVERRIDE) if any(extra in c for _, c in rows))
     rule_cols = cols + ((FIRST,) if ids is not None else ())
 
     def table(lead, items, cols=cols):
@@ -252,8 +254,7 @@ def main(argv):
     ap.add_argument("--outcomes", action="store_true",
                     help="print per rule the refusals, the claimed false alarms and right claims, and the false-alarm share")
     args = ap.parse_args(argv)
-    if hasattr(sys.stdout, "reconfigure"):  # absent when stdout is redirected to StringIO
-        sys.stdout.reconfigure(errors="replace")
+    utf8_streams.force_utf8_streams(errors="replace")  # a redirect to StringIO has no reconfigure; the helper skips it
     if args.between and any(t.tzinfo is None for t in args.between):
         ap.error("--between takes times with a UTC offset, such as 2026-11-01T16:55:00-06:00")
     if args.between and args.rule == BRAKE_RULE and is_cloud():

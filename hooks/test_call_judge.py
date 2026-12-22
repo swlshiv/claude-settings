@@ -19,16 +19,17 @@ temp folder.
 Interface the hook must match:
 - File: hooks/call_judge.py, run as a script, one PreToolUse payload on stdin. Exit 0 on every path.
 - Agent: the model judges an audit Explore spawn on haiku or no model (spawn_judged), and a brief that names the
-  page (names_page), on model claude-sonnet-5-5, no --effort, rule id `spawn-judge`. A page
+  page (names_page), on model sonnet, no --effort, rule id `spawn-judge`. A page
   brief's call holds main's page-item clause (PAGE_ITEM_CLAUSE), which refuses a brief that orders a lane to write an
   item. Every other spawn passes with no call. AskUserQuestion: model
-  claude-opus-5-5, no --effort, rule id `question-judge`. The prompts are the settings.json prompts,
+  opus, no --effort, rule id `question-judge`. The prompts are the settings.json prompts,
   with the call's tool_input JSON where $ARGUMENTS stood.
 - A model answer {"ok": false, "reason": R} refuses through guard_core.refuse(): a PreToolUse deny
   that holds R and the override line, and one guard.log deny line. An override lifts it: one stdout line
   that names the lifted rule (tests/lift_line.py names_lift), and no deny.
-- Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus.
-  Every other refusal is liftable.
+- Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus. Every other refusal is
+  liftable: an Explore whose brief's first non-blank line carries the Audit: marker on opus is refused, and his override or
+  his words that hold opus for it lift that refusal (decision agent-model-cap, the owner's model word).
 - The Explore remedy: the spawn prompt's fix clause and the Agent fallback reason name the audit marker,
   EXPLORE_AUDIT_MARKER in hooks/guard.py, read at test time and never copied here.
 - Any model error, or malformed input, fails open: no deny, exit 0, one stderr line.
@@ -39,7 +40,7 @@ Interface the hook must match:
   batch entry) on collection `items` that is not closed and carries `options` or `context` on a decision, or
   `context`, `steps` or `options` on a task (kind task, coordinator follow-up after the same ruling), or any write
   that carries `steps` (steps are task-only, so no kind is read as a task), or a str_replace on field `context` or
-  `options`, judged on its new text, gets one model call, claude-opus-5-5, rule `question-judge`, after
+  `options`, judged on its new text, gets one model call, opus, rule `question-judge`, after
   question_form.item_hit passes it. A task's prompt carries the whole-unit replace rule. A str_replace is judged on
   its new_str only, under a fragment preamble. A batch makes one call for all its qualifying writes. An item_hit hit, a read, another collection or url, a delete, a
   str_replace on another field, and an update with none of these fields make no call and no refusal from call_judge
@@ -117,7 +118,7 @@ FUTURE, PAST = "2099-01-01T00:00:00+00:00", "2000-01-01T00:00:00+00:00"
 TIMED = ("timed", FUTURE)  # a blanket timed override: `override 15m`
 ONCE = ("once", FUTURE)  # a blanket one-act override: a bare `override` with no refusal in the log for it to bind
 MARK = "BRIEFMARK-7d2e"
-AGENT_MODEL, QUESTION_MODEL = "claude-sonnet-5-5", "claude-opus-5-5"
+AGENT_MODEL, QUESTION_MODEL = "sonnet", "opus"
 # The page of a fixture repo. lint/layout.py reads it from .claude/layout-extras.json, key
 # "waiting-page", in the git root of the payload's cwd. The one home of this fixture: hooks/test_question_form.py
 # reuses PAGE_URL and PAGE_REPO. Its items sit in collection `items`.
@@ -421,7 +422,16 @@ def write_pass(cfg, session, grant):
     override._write_override(session, path, kind, datetime.fromisoformat(until), *rule)
 
 
-def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None, hook=None):
+def write_held_model(cfg, session, model, role=None):
+    """A held model his typed words name (decision agent-model-cap, The owner's model word): the file override._write_opus
+    writes, in the Opus folder. Its typed time is FUTURE, so the hold is live for every run; no log line is written."""
+    folder = os.path.join(cfg, "state", "override", "opus")
+    os.makedirs(folder, exist_ok=True)
+    override._write_opus(session, os.path.join(folder, session + ".json"), datetime.fromisoformat(FUTURE), (1, "h"), role,
+                         "use %s for the audit" % model, model, log=False)
+
+
+def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None, hook=None, held=None):
     RUNS[0] += 1
     base = os.path.join(ROOT, "run-%03d" % RUNS[0])
     cfg = os.path.join(base, "config")
@@ -431,6 +441,8 @@ def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None, hook=None):
         f.write(STUB_SITE)
     if pass_ is not None:  # (session id, override file body): what the owner's prompt would write
         write_pass(cfg, *pass_)
+    if held is not None:  # (session id, model, role): a held model his typed words name, as write_held_model writes it
+        write_held_model(cfg, *held)
     env = {k: v for k, v in os.environ.items() if not k.startswith("CJ_")}
     env.update({"CLAUDE_CONFIG_DIR": cfg, "PYTHONPATH": STUB_DIR, "CJ_LOADED_DIR": base,
                 "CJ_RECORD": os.path.join(base, "calls.jsonl"), "CJ_ANSWER": answer,
@@ -639,7 +651,7 @@ def case_agent_refusal():
     deny = [line.split("\t") for line in r.log.split("\n") if "\tdeny\tspawn-judge\t" in line]
     check("agent: the spawn-judge deny line's matched field opens with the envelope's durations (ruling 86e)",
           len(deny) == 1 and len(deny[0]) >= 5 and deny[0][4].startswith(cost_probe.LINE_DURATIONS), detail(r))
-    check("agent: one model call, claude-sonnet-5-5, no effort", len(r.calls) == 1
+    check("agent: one model call, sonnet, no effort", len(r.calls) == 1
           and model_of(r.calls[0]["argv"]) == AGENT_MODEL and "--effort" not in r.calls[0]["argv"], detail(r))
     prompt = r.calls[0]["prompt"] if r.calls else ""
     check("agent: the prompt is the spawn prompt with the call's JSON",
@@ -808,10 +820,33 @@ def case_explore_row_is_vetoed():
               r.reason()[-160:])
         check("explore: an audit Explore on %s gets one model call, the one the veto then refuses" % label,
               len(r.calls) == 1, detail(r))
-    # Not vetoed: the model's deny of an order on an Explore spawn on sonnet or opus, and on a builder with no model field.
-    # A spawn on any of these with no order makes no call, so the model's deny of an order is the only thing to lift.
+    # An Explore whose brief's first non-blank line carries the Audit: marker is Sonnet only, so its Opus spawn is refused
+    # (decision agent-model-cap, owner typed 22:29 CST Dec 13, 2026: "just keep it to sonnet, i can always raise it just by
+    # asking anyways rihgt"). His override, or his typed words that hold opus for it, lift that refusal: it is no veto.
+    audit = "Audit: " + PAGE_ORDER
+    r = run_hook(spawn_input("Explore", model="opus", brief=audit), answer=FLAG)
+    d = r.deny() or {}
+    check("explore: an Audit: Explore on opus with no words of his and no override stays denied",
+          r.code == 0 and d.get("permissionDecision") == "deny" and "\toverride\t" not in r.log, detail(r))
+    check("explore: that refusal does not carry the no-override line, since his words or an override lift it",
+          bool(constant) and constant.strip() not in r.reason(), r.reason()[-160:])
+    check("explore: an Audit: Explore on opus with no words of his gets one model call, the one the judge then refuses",
+          len(r.calls) == 1, detail(r))
+    r = run_hook(spawn_input("Explore", model="opus", brief=audit), answer=FLAG, pass_=(SID_A, TIMED))
+    check("explore: an Audit: Explore on opus under his timed override is lifted, with no deny",
+          r.code == 0 and lift_line.names_lift(r.out.strip(), "spawn-judge") and lifted_log(r, "spawn-judge"), detail(r))
+    # A held model lifts no judge refusal: the page-order refusal of an Audit: Explore on opus stays, and the spawn judge names it.
+    r = run_hook(spawn_input("Explore", model="opus", brief=audit), answer=FLAG, held=(SID_A, "opus", "explore"))
+    d = r.deny() or {}
+    check("explore: an Audit: Explore on opus that his words hold on opus for Explore stays denied by the page-order refusal",
+          r.code == 0 and d.get("permissionDecision") == "deny" and r.reason().startswith("spawn-judge")
+          and "\toverride\t" not in r.log, detail(r))
+    # Not vetoed: the model's deny of an order on an Explore spawn on sonnet or opus (with no Audit: marker), an Audit:
+    # Explore on sonnet, and a builder with no model field. A spawn on any of these with no order makes no call, so the
+    # model's deny of an order is the only thing to lift.
     for label, inp in (("an Explore spawn on sonnet", spawn_input("Explore", model="sonnet", brief=PAGE_ORDER)),
                        ("an Explore spawn on opus", spawn_input("Explore", model="opus", brief=PAGE_ORDER)),
+                       ("an Audit: Explore spawn on sonnet", spawn_input("Explore", model="sonnet", brief=audit)),
                        ("a builder spawn with no model field", spawn_input("builder", model=None, brief=PAGE_ORDER))):
         r = run_hook(inp, answer=FLAG, pass_=(SID_A, TIMED))
         check("explore: %s is not vetoed, a timed override lifts it" % label,
@@ -869,7 +904,7 @@ def case_question():
           and d.get("permissionDecision") == "deny" and "name the files" in r.reason(), detail(r))
     check("question: the deny names rule question-judge and logs one deny line",
           "question-judge" in r.reason() and r.log.count("\tdeny\tquestion-judge\t") == 1, detail(r))
-    check("question: one model call, claude-opus-5-5, no effort", len(r.calls) == 1
+    check("question: one model call, opus, no effort", len(r.calls) == 1
           and model_of(r.calls[0]["argv"]) == QUESTION_MODEL and "--effort" not in r.calls[0]["argv"], detail(r))
     prompt = r.calls[0]["prompt"] if r.calls else ""
     check("question: the prompt is the question prompt with the call's JSON",
@@ -1384,7 +1419,7 @@ def case_page_reject_and_accept():
           and d.get("permissionDecision") == "deny" and "plain effect" in r.reason(), detail(r))
     check("page: the deny names rule question-judge and logs one deny line",
           r.reason().startswith("question-judge: ") and r.log.count("\tdeny\tquestion-judge\t") == 1, detail(r))
-    check("page: one model call, claude-opus-5-5, no effort", len(r.calls) == 1
+    check("page: one model call, opus, no effort", len(r.calls) == 1
           and model_of(r.calls[0]["argv"]) == QUESTION_MODEL and "--effort" not in r.calls[0]["argv"], detail(r))
     prompt = r.calls[0]["prompt"] if r.calls else ""
     check("page: the model sees the item the write carries", PAGE_MARK in prompt, prompt[:160])
@@ -1401,7 +1436,7 @@ def case_page_reject_and_accept():
           dbr.code == 0 and (dbr.deny() or {}).get("permissionDecision") == "deny"
           and dbr.reason().startswith("question-judge: "), detail(dbr))
     dbr_prompt = dbr.calls[0]["prompt"] if dbr.calls else ""
-    check("page db_write: one model call, claude-opus-5-5, whose prompt holds the item",
+    check("page db_write: one model call, opus, whose prompt holds the item",
           len(dbr.calls) == 1 and model_of(dbr.calls[0]["argv"]) == QUESTION_MODEL and PAGE_MARK in dbr_prompt, detail(dbr))
     dbok = run_hook(db_write_input([{"op": "set", "path": "items/p1", "data": item}]), answer=ALLOW)
     check("page db_write: the same call the judge accepts is not denied, after one model call",
@@ -1477,7 +1512,7 @@ def case_page_batch_one_call():
                "data": with_frozen_fields({"kind": "decision", "context": second["context"], "options": second["options"]})}]
     r = run_hook(page_batch_input(writes), answer=ALLOW)
     prompt = r.calls[0]["prompt"] if r.calls else ""
-    check("page batch: two qualifying item writes make exactly one model call, claude-opus-5-5",
+    check("page batch: two qualifying item writes make exactly one model call, opus",
           r.code == 0 and r.out == "" and len(r.calls) == 1 and model_of(r.calls[0]["argv"]) == QUESTION_MODEL,
           detail(r))
     check("page batch: the one prompt carries both writes", PAGE_MARK in prompt and PAGE_MARK_B in prompt,
@@ -1525,7 +1560,7 @@ def case_page_str_replace_judged():
         check("page str_replace: a %s edit the judge rejects is denied, rule question-judge, one call" % field,
               r.code == 0 and d.get("permissionDecision") == "deny" and r.reason().startswith("question-judge: ")
               and r.log.count("\tdeny\tquestion-judge\t") == 1 and len(r.calls) == 1, detail(r))
-        check("page str_replace: a %s edit is one model call, claude-opus-5-5, no effort" % field,
+        check("page str_replace: a %s edit is one model call, opus, no effort" % field,
               len(r.calls) == 1 and model_of(r.calls[0]["argv"]) == QUESTION_MODEL
               and "--effort" not in r.calls[0]["argv"], detail(r))
     flagged = run_hook(page_input("str_replace", None, field="context", old_str=PAGE_OLD, new_str=fragment),
@@ -1573,7 +1608,7 @@ def case_page_task_item_judged():
     check("task item: item 99's step is denied by the judge, rule question-judge, one model call", r.code == 0
           and d.get("permissionDecision") == "deny" and r.reason().startswith("question-judge: ")
           and r.log.count("\tdeny\tquestion-judge\t") == 1 and len(r.calls) == 1, detail(r))
-    check("task item: the one call is claude-opus-5-5, no effort", len(r.calls) == 1
+    check("task item: the one call is opus, no effort", len(r.calls) == 1
           and model_of(r.calls[0]["argv"]) == QUESTION_MODEL and "--effort" not in r.calls[0]["argv"], detail(r))
     prompt = r.calls[0]["prompt"] if r.calls else ""
     check("task item: the prompt holds item 99's step text", ITEM_99_STEP in prompt, prompt[:200])
@@ -1594,7 +1629,7 @@ def case_page_task_item_judged():
               {"op": "set", "collection": PAGE_ITEMS, "doc_id": "p1", "data": good_page_item()}]
     batch = run_hook(page_batch_input(writes), answer=ALLOW)
     prompt = batch.calls[0]["prompt"] if batch.calls else ""
-    check("task batch: a task item and a decision make exactly one model call, claude-opus-5-5",
+    check("task batch: a task item and a decision make exactly one model call, opus",
           batch.code == 0 and batch.out == "" and len(batch.calls) == 1
           and model_of(batch.calls[0]["argv"]) == QUESTION_MODEL, detail(batch))
     check("task batch: the one prompt carries the task's step and the decision",
@@ -1607,7 +1642,7 @@ def case_page_task_exempt_from_decision_items():
     # sentences that name a task are read, and together they must exempt the Goal, the Problem and the recommended
     # option, carry a negation or an only-rule, and state what a task is judged on.
     r = run_hook(page_input("set", good_task_item()), answer=ALLOW)
-    check("task exempt: a lone good task write makes one model call, claude-opus-5-5, no effort",
+    check("task exempt: a lone good task write makes one model call, opus, no effort",
           r.code == 0 and len(r.calls) == 1 and model_of(r.calls[0]["argv"]) == QUESTION_MODEL
           and "--effort" not in r.calls[0]["argv"], detail(r))
     prompt = r.calls[0]["prompt"] if r.calls else ""
@@ -1865,7 +1900,7 @@ def case_reask_batch_one_call_rule_once():
               {"op": "update", "collection": PAGE_ITEMS, "doc_id": "p2", "data": reask_item(PAGE_MARK_B, SHOW_CHEAPER_NOTE)}]
     r = run_hook(page_batch_input(writes), answer=ALLOW)
     prompt = r.calls[0]["prompt"] if r.calls else ""
-    check("re-ask batch: two re-asks make one model call, claude-opus-5-5, and no deny",
+    check("re-ask batch: two re-asks make one model call, opus, and no deny",
           len(r.calls) == 1 and model_of(r.calls[0]["argv"]) == QUESTION_MODEL and r.code == 0 and r.out == ""
           and "\tdeny\t" not in r.log, detail(r))
     check("re-ask batch: the one prompt carries both writes", PAGE_MARK in prompt and PAGE_MARK_B in prompt,

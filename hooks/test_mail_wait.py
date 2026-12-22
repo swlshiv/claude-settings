@@ -224,6 +224,8 @@ def slow_git_runner(calls, subcommands=None):
 
 
 class WaitCase(MailCase):
+    roomy_bounds = False  # the waiter must not use the turn-start bounds; a roomy patch would hide that it does
+
     def fixture(self):
         """A store whose mail ref exists, so the baseline fetches, with one open message for another address, and
         the session's machine. Its env holds cse_b, so its address is ADDR."""
@@ -237,6 +239,8 @@ class WaitCase(MailCase):
 
 
 class WaitControls(WaitCase):
+    roomy_bounds = True  # a turn start: it checks what is listed, not how long it may take
+
     def test_control_seeded_open_mail_is_listed_at_turn_start(self):
         store, machine = self.fixture()
         store.seed(ADDR, "0a1b2c3d4e01", "request", SENDER, "Body marker: control\n")

@@ -10,7 +10,7 @@ owner, 2026-12-13 14:52 CST: asks why the merge steps still run by hand. The aim
 
 After a review, the batch runner still does three things by hand:
 
-1. It marks the draft PR ready. `Host.ready` (merge/merge.py) sends nothing and returns False, so the PR stays a draft.
+1. It marks the draft PR ready. `Host.ready` (merge/merge_host.py) sends nothing and returns False, so the PR stays a draft.
 2. It waits for the ready run, then runs `merge N --confirm`. The CI wake (hooks/ci_wake.py, `triggers`) watches a ready run only after a `gh pr ready` call. It watches the merge's own run only after `merge N --confirm` (`watch_merge`).
 3. It posts the review log as a PR comment. `merge N --review-record` prints the log and posts nothing.
 
@@ -31,7 +31,7 @@ After a review, the batch runner still does three things by hand:
 ## Decisions
 
 - `scan_ci_wait` (hooks/stall_watch.py) opens no fallback check-in for a ready mark the merge tool makes. Item 1 covers that run. A `gh pr ready` that a session runs itself still opens one.
-- `draft_step` (merge/merge.py) reads no review log. So a ready mark the tool makes checks no review. This plan adds no guard. Debt `pr-ready-unguarded` (nothing guards a ready mark) holds the gap. The build adds this line to it.
+- `draft_step` (merge/merge_ready_pass.py) reads no review log. So a ready mark the tool makes checks no review. This plan adds no guard. Debt `pr-ready-unguarded` (nothing guards a ready mark) holds the gap. The build adds this line to it.
 - Debt `lane-ready-mark-mcp-cloud` is rewritten, not retired. Its local route is fixed. Its cloud route stays.
 
 ## Records to rewrite with the build

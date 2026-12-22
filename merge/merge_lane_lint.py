@@ -123,25 +123,26 @@ SAVED_PASS_KEEP = 3  # the most saved results kept after a save: the new one and
 SAVED_PART_STALE_SECONDS = 3600  # a .part file this old is the leftover of a killed save; a younger one may be a live save's
 TOOL_ROOT = _m.os.path.dirname(_m.os.path.dirname(_m.os.path.abspath(__file__)))  # the tool's own tree: this file, like merge/merge.py, sits two levels under it
 
-TOOL_TREE_FOLDERS = ("lint", "actions", "hooks", "bin", "merge")  # the folders of the tool's tree that the checks job reads or runs; each is hashed whole, and tool_files adds the files LINT_FILES names outside them
+TOOL_TREE_FOLDERS = ("lint", "actions", "hooks", "bin", "merge")  # the folders of the tool's tree that the checks job reads or runs; each is hashed whole, and tool_files adds the files LINT_HAND names outside them
 TOOL_TREE_SKIP_DIRS = frozenset({"__pycache__", ".git"})  # bytecode and git state are not source: a run writes them with no edit
 TOOL_KEY_ENV = ("TREE_CITES",)  # env the checks job reads that changes its verdict: actions/ste-lint/run.sh runs tree mode on TREE_CITES=true
 
 def tool_lint_files():
-    """The files the CI lint step runs, as tree-relative paths: bin/ste-changed's LINT_HAND and the import walk from its LINT_ENTRIES, built by
-    pin_files (hooks/pin_files.py, the one home of both), from the tool's own tree. bin/ste-changed is read as source, since the script runs its own
-    start-up on import. A file that cannot be read or parsed, or a LINT_ENTRIES or LINT_HAND that is not a tuple of strings, raises OSError
-    (tool_key then reads None, and no result is read or saved)."""
+    """The files bin/ste-changed names in LINT_HAND, as tree-relative paths, read from the tool's own tree by pin_files.hand_files (hooks/pin_files.py),
+    which reads the script as source, since it runs its own start-up on import. No import is followed: tool_files hashes lint/ and hooks/ whole, so
+    every module the linter imports is in the key already. A source that parses and assigns no LINT_HAND gives an empty list, and the key then holds
+    the folders alone. A file that cannot be read or parsed, or a LINT_HAND that is assigned anything but a module-level literal tuple of strings,
+    raises OSError (tool_key then reads None, and no result is read or saved)."""
     path = _m.os.path.join(TOOL_ROOT, "bin", "ste-changed")
     try:
-        return list(_m.pin_files.from_source(path, TOOL_ROOT))
+        return list(_m.pin_files.hand_files(path))
     except (SyntaxError, ValueError) as e:
-        raise OSError(f"LINT_FILES of {path} cannot be built: {e}")
+        raise OSError(f"LINT_HAND of {path} cannot be read: {e}")
 
 def tool_files():
     """Every file the checks job runs from the tool's tree, as sorted paths: each file under the lint/, actions/, hooks/, bin/ and merge/ folders (whole
     folders, not a list of the files the job names today, so a file the job starts to read later is in the key with no edit here; bytecode and .git are
-    left out), and each file bin/ste-changed's LINT_FILES names outside those folders (the skills/ file that stale_cites loads by path). A folder or file
+    left out), and each file bin/ste-changed's LINT_HAND names outside those folders (the skills/ file that stale_cites loads by path). A folder or file
     missing from the tree adds nothing: a copy of the tool may hold fewer of them."""
     found = []
     for folder in TOOL_TREE_FOLDERS:
@@ -377,7 +378,7 @@ def mutate_run_check(wt):
         if c == _m._nowindow.HANG_EXIT:
             # A shard the hang stop ended judged no mutant: it proves nothing either way. It still fails the lint, but as a hang, never as a failed mutant.
             tail = out.splitlines()[-TOUCHED_TAIL_LINES:]  # the cause of a hang is the last lines printed
-            return (f"mutation test run {wall} s, hung", ["\n".join([f"the mutation test run hung: no new output and no CPU for {_m._nowindow.HANG_SECONDS_DEFAULT} s, so the hang stop ended it "
+            return (f"mutation test run {wall} s, hung", ["\n".join([f"the mutation test run hung: no new output and no CPU, or only repeated lines, for {_m._nowindow.HANG_SECONDS_DEFAULT} s, so the hang stop ended it "
                     f"(exit {c}) after {wall} s. The stop is no mutant verdict: the run was cut off" + ("; last stdout lines:" if tail else "; it printed no stdout"), *tail])])
         failures = []
         if counts is None:
@@ -535,7 +536,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
     A hand-in of a pull request that is not an integration PR is refused while its body names an open replaced pull request (open_named); no override lifts it.
     On a batch integration PR, a PASS (after its lint comment) reopens each closed lane the block has dropped when the tool closed it, and posts a pointer after the reopen (reopen_dropped);
     the PASS closes no lane and posts no pointer on one, because the merge of the integration PR closes each open lane its freeze block names, as replaced, after posting a pointer comment on it (close_members_after_merge).
-    A job that passes is saved (saved_pass_write) under the clone's git dir, keyed by the head sha, the commit ci-job reads (the head), the merged tree, the base name and tip, the job name, a hash of the PR body and a hash of the tool's folders, the files LINT_FILES names outside them, and the env they read (tool_files, tool_env), taken once before the job. A rerun at
+    A job that passes is saved (saved_pass_write) under the clone's git dir, keyed by the head sha, the commit ci-job reads (the head), the merged tree, the base name and tip, the job name, a hash of the PR body and a hash of the tool's folders, the files LINT_HAND names outside them, and the env they read (tool_files, tool_env), taken once before the job. A rerun at
     the same key skips the job and prints "PASS (cached)"; it still posts the lane-lint comment. A fail, a timeout, an unknown and a lifted unknown are never saved,
     and a corrupt, empty or unreadable file is a miss. The mutation test run (mutate_run_check) does not go through this path and is not saved.
     Before any tree is made, refuse_full_disk refuses a drive under the guard's full disk floor, in a cloud session and a local one. Then the lint waits while the CPU is over the brake's limit and reads the disk floor again (guard_load_brake.wait_for_cpu, caller `lint`; owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"), with no time cap."""

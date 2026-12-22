@@ -15,7 +15,7 @@ answer with a note and a `done` that is not `true`, or a follow-up: any text sen
   group when no member is open.
 - The return covers: an open item whose saved answer asked something back, and whose reply is newer than
   that answer.
-- Neither covers: a pick or Mark done sent with no text, a park answer, a close, a closed item, an arbiter ruling or
+- Neither covers: a pick or Mark done sent with no text (until he replies to it from the strip), a park answer, a close, a closed item, an arbiter ruling or
   an item with `waits`. These stay in Answered. A filed item with a newer reply stays in Answered, unless its answer is
   marked `commentOnly` (a comment with no pick; owner, 2026-12-11 20:31 and 20:34 CST) or `followup`. A filed "None of these" with a note
   still does. An answer saved before the mark existed stays in Answered once filed (note `old-comment-reads-none`).
@@ -132,7 +132,8 @@ Layer 2, the page. `skills/waiting-page/page.html`:
 - A superseded answer is no saved answer. The card leaves the group and sorts into the open list in its place
   (Blocking, Upcoming or Whenever), marked "New reply". Its thread still shows that answer as a "You" row. A kept
   pick shows its band and his messages oldest first instead, with no options.
-- A pick sent with no text never returns on the page, and layer 1 never names one, nor a follow-up.
+- A pick sent with no text never returns on the page, until he replies to it from the "New replies" strip. That reply marks the answer
+  `followup`, keeps its pick and `at`, and the item waits on triage (design `strip-reply`). Layer 1 never names such a pick, nor a follow-up.
 - On load, an item that could supersede (open, reply newer than its answer, answer asks back) waits for its
   receipts before it sorts. Every other saved answer sorts at once. A filing receipt that arrives
   keeps the item in Answered, unless the answer is marked `commentOnly` or `followup`. Without one, the item stays in the open
