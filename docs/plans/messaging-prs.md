@@ -288,7 +288,7 @@ Swept to 2026-12-06, plus #4949 (added 2026-12-17). Other merges to main from 20
 | #4420 | 2026-12-06 | Watch the push run of a merge commit and wake on a new break | ci-wake |
 | #4408 | 2026-12-06 | Records: the page writer is whoever holds the triage lease | page-wake |
 | #4399 | 2026-12-06 | In service: the owner turns a stale guard or hook off by name | sendmessage-guard |
-| #4382 | 2026-12-06 | Session rows: coordinator and triage to sonnet high, consultant to opus medium | relay |
+| #4382 | 2026-12-06 | Session rows: coordinator and triage to sonnet high, consultant to opus medium <!-- model-row-ok: history of what a past PR changed --> | relay |
 | #4365 | 2026-12-05 | Docs: notes and cite fixes from the PR 4326 review | notes |
 | #4345 | 2026-12-05 | File the review notes from the Prior work check and the scoped override | notes |
 | #4328 | 2026-12-05 | Prompt rule-id check reads agent files and brief templates (tests) | roster-ids |
