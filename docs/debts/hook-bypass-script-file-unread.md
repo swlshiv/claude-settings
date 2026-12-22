@@ -4,7 +4,7 @@
 
 **Where.** `hooks/guard_merge.py`, `hook_bypass_hit` and `_hook_events`, called from `hooks/guard.py` with `texts` (built at line 1560). The one script-file reader is `hooks/guard_frozen.py`, `_script_file_hit`, which reads only python and node files, and only for the builder-test check. Read on origin/main b9a5b708503. A direct call of `hook_bypass_hit(["bash plant.sh"])` returns no hit. The inline and `bash -c` forms of the same commit return a hit.
 
-**Decision.** `commit-hook-bypass-refused` (the hook-bypass rule). Its known limits do not name a script run by name.
+**Decision.** `commit-hook-bypass-refused` (the hook-bypass rule). Its known limits name a shell script run by name.
 
 **Retire.** Closed when `hooks/test_guard_hook_bypass.py` holds a case where `bash <script>`, whose script holds a `git -c core.hooksPath=... commit`, is refused, and the case passes.
 

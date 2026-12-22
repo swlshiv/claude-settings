@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intercom pane, message first</title>
+<style>
+/* Two layers. The harness (toolbar, frames, captions) is the --h-* set and is not part of the screen.
+   The screen is drawn inside each frame from Box, Text and Button stand-ins (see the script). Its colours are
+   stand-ins for the host's ThemeKey names (--tk-*): a build passes the key name, never a hex. */
+:root {
+  --h-bg: #eef0f3; --h-ink: #161b22; --h-muted: #565f6b; --h-line: #cfd5dd; --h-btn: #ffffff; --h-on: #161b22; --h-on-ink: #ffffff;
+  --ground: #f4f5f7; --surface: #ffffff; --edge: #d8dce2;
+  --tk-text: #1f2328; --tk-subtle: #57606a; --tk-promptBorder: #c3cad3; --tk-inverseText: #ffffff;
+  --tk-success: #1a7f4b; --tk-warning: #8f5f00; --tk-error: #c4242b; --tk-suggestion: #3654c9;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --radius: 8px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --h-bg: #0c0f13; --h-ink: #e8ecf1; --h-muted: #a3adba; --h-line: #2c3440; --h-btn: #191e26; --h-on: #e8ecf1; --h-on-ink: #11151b;
+  --ground: #141619; --surface: #1c1f24; --edge: #30353d;
+  --tk-text: #e6e8eb; --tk-subtle: #9aa4b0; --tk-promptBorder: #444c57; --tk-inverseText: #11151b;
+  --tk-success: #4cc38a; --tk-warning: #e3b341; --tk-error: #ff7b72; --tk-suggestion: #94a8ff;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --h-bg: #0c0f13; --h-ink: #e8ecf1; --h-muted: #a3adba; --h-line: #2c3440; --h-btn: #191e26; --h-on: #e8ecf1; --h-on-ink: #11151b;
+  --ground: #141619; --surface: #1c1f24; --edge: #30353d;
+  --tk-text: #e6e8eb; --tk-subtle: #9aa4b0; --tk-promptBorder: #444c57; --tk-inverseText: #11151b;
+  --tk-success: #4cc38a; --tk-warning: #e3b341; --tk-error: #ff7b72; --tk-suggestion: #94a8ff;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.sample { background: #5b21b6; color: #fff; font-weight: 700; text-align: center; padding: 8px 16px; }
+.tool { display: grid; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--h-line); }
+.tool h1 { margin: 0; font-size: 17px; }
+.tool .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tool .row > span { color: var(--h-muted); font-size: 13px; min-width: 60px; }
+.tool button { min-height: 32px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--h-line); background: var(--h-btn); color: var(--h-ink); font: inherit; font-size: 13.5px; cursor: pointer; }
+.tool button[aria-pressed="true"] { background: var(--h-on); color: var(--h-on-ink); border-color: var(--h-on); }
+.tool button.hide { border-style: dashed; color: var(--h-muted); }
+.tool p { margin: 0; font-size: 13.5px; color: var(--h-muted); max-width: 90ch; }
+.tool code { overflow-wrap: anywhere; }
+.tool details pre { margin: 6px 0 0; padding: 8px 12px; border: 1px dashed var(--h-muted); border-radius: 8px; font: 12.5px/1.45 ui-monospace, Menlo, monospace; white-space: pre; overflow-x: auto; max-width: 100%; }
+.stage { display: flex; flex-wrap: wrap; gap: 24px; padding: 16px; justify-content: center; align-items: flex-start; }
+.fr { display: grid; gap: 6px; max-width: 100%; }
+.fr > b { font-size: 13px; color: var(--h-muted); font-weight: 600; }
+.fr iframe { border: 1px solid var(--h-line); border-radius: 8px; display: block; max-width: 100%; background: var(--h-btn); }
+@media (pointer: coarse) { .tool button { min-height: 44px; } }
+
+/* ---- The screen: only inside a frame (?frame) ---- */
+html.frame body { background: var(--ground); color: var(--tk-text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.dock { background: var(--surface); border-left: 1px solid var(--edge); }
+.engine { display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--edge); color: var(--tk-subtle); font-size: 13px; }
+.body { padding: var(--space-3); }
+.phone .body { padding: var(--space-4); }
+.bx { display: flex; min-width: 0; }
+.tx { min-width: 0; overflow-wrap: anywhere; }
+.tx.b { font-weight: 650; }
+.tx.cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tx.cmd { font-weight: 650; white-space: nowrap; }
+.bt { font: inherit; color: var(--tk-text); background: transparent; border: 1px solid var(--tk-promptBorder); border-radius: 6px; padding: 2px 10px; min-height: 28px; min-width: 28px; display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px; cursor: pointer; white-space: nowrap; }
+.phone .bt { min-height: 44px; min-width: 44px; padding: 4px 14px; }
+.bt.primary { background: var(--tk-suggestion); border-color: var(--tk-suggestion); color: var(--tk-inverseText); }
+.bt.primary .tx { color: inherit !important; }
+.bt.plain { border-color: transparent; padding-left: 0; }
+.bt:focus-visible { outline: 2px solid var(--tk-suggestion); outline-offset: 2px; }
+.sec { border-top: 1px solid var(--edge); padding-top: var(--space-3); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (forced-colors: active) { .bt.primary { outline: 2px solid Highlight; } }
+/* Harness inside the frame: Today/New labels and the element outline. Not part of the screen. */
+.lab [data-lab] { outline: 1.5px dashed var(--tk-suggestion); outline-offset: 3px; position: relative; }
+.lab [data-lab]::before { content: attr(data-lab); position: absolute; right: 0; top: -9px; font: 600 10.5px/1 system-ui, sans-serif; background: var(--surface); color: var(--tk-suggestion); padding: 0 4px; }
+.els [data-el] { outline: 1px dotted color-mix(in srgb, var(--tk-subtle) 60%, transparent); }
+</style>
+</head>
+<body>
+<div class="sample" id="sampleBanner" data-harness>Sample. No session, id, time or message on this page is real.</div>
+<header class="tool" id="tool" data-harness>
+  <h1 id="title">/intercom pane, Message first: one message at a time, read like the prompt it becomes</h1>
+  <div class="row"><span>State</span>
+    <button data-s="empty">No messages yet</button>
+    <button data-s="draftNow">Draft, due now</button>
+    <button data-s="draftFilter">Draft with a filter</button>
+    <button data-s="draftWind">Draft, wind down at 7am</button>
+    <button data-s="draftAlone">Draft, no other session</button>
+    <button data-s="saved">Just saved, not due yet</button>
+    <button data-s="mixed">Due, mixed states, late</button>
+    <button data-s="many">Three messages</button>
+    <button data-s="unknown">Store read failed</button>
+    <button data-s="cloud">Cloud session</button>
+  </div>
+  <div class="row" id="optRow"><span>Row state</span>
+    <button data-r="glyph">Glyph, word in the key</button>
+    <button data-r="word">Word on each row</button>
+    <button class="hide" data-hide="word" data-name="Word on each row">Hide Word on each row</button>
+  </div>
+  <div class="row"><span>Size</span>
+    <button data-w="all">All</button><button data-w="wide">Dock wide 520</button><button data-w="narrow">Dock narrow 340</button><button data-w="phone">Phone 390</button>
+  </div>
+  <div class="row"><span>Theme</span>
+    <button data-t="all">Both</button><button data-t="light">Light</button><button data-t="dark">Dark</button>
+    <button id="labBtn">Labels on</button><button id="elBtn">Element outlines off</button>
+  </div>
+  <details><summary>Today: the text /intercom prints for this state, with the four display fixes from note intercom-groups-nits (sample)</summary><pre id="today"></pre></details>
+  <p id="links">Deep links: <code>#s=empty|draftNow|draftFilter|draftWind|draftAlone|saved|mixed|many|unknown|cloud &amp;r=glyph|word &amp;v=&lt;item index&gt; &amp;c=&lt;repo,repo&gt; &amp;w=all|wide|narrow|phone &amp;t=all|light|dark &amp;lab=off &amp;el=on &amp;hide=word</code>. The element being chosen is <code>#pick-intercom</code>. Drawn from <code>mods/session-board/hooks/lib.mjs</code> (<code>intercomPreview</code>, <code>intercomList</code>, <code>intercomState</code>, <code>intercomLine</code>, <code>sessionRow</code>, <code>groupRows</code>, <code>filterRows</code>, <code>matchCounts</code>) and <code>hooks/register.mjs</code> (<code>intercomCommand</code>, <code>openBrakePane</code>) at bc2aaf4572d. The three widths are stand-ins: no device list names a dock width. Notes: intercom-pane-notes.md.</p>
+</header>
+<main class="stage" id="pick-intercom" data-harness></main>
+
+<script>
+// One page, two jobs. Without ?frame it is the harness: it lays out one iframe per size and theme. With ?frame it draws
+// one pane, from stand-ins named after the platform's elements, so the builder can read the tree off the page.
+const FRAME = new URLSearchParams(location.search).has('frame')
+const hash = () => Object.fromEntries(new URLSearchParams(location.hash.slice(1)))
+
+// ---- Data. Names and wording from lib.mjs and the README samples; every figure is a sample.
+const SESS = {
+  ffff: { id: 'ffff', repo: 'repo-b', branch: 'feat/x', state: 'waiting', act: 'active 5m ago', m: 5 },
+  bbbb: { id: 'bbbb', repo: 'repo-b', branch: 'main', state: 'working', act: 'active 10m ago', m: 10 },
+  eeee: { id: 'eeee', repo: 'repo-c', branch: 'main', state: 'waiting', act: 'active 5m ago', m: 5 },
+  cccc: { id: 'cccc', repo: 'repo-d', branch: 'main', state: 'working', act: 'active unknown', m: 1e9 },
+  a3f1: { id: 'a3f1', repo: 'repo-e', branch: 'intercom-pane-groups-and-states', state: 'working', act: 'active now', m: 0 },
+  '7c20': { id: '7c20', repo: 'repo-e', branch: 'docs/notes', state: 'waiting', act: 'active 2h ago', m: 120 },
+}
+const FOUR = ['ffff', 'bbbb', 'eeee', 'cccc']
+const LATER_FILTERED = 'Sessions that open later do not get it.'
+const CHECK_ROW = 'Each open session checks every 30 s.'
+const FROM = 'repo-a'
+// intercomState's five words. Each has one ThemeKey and one glyph shape, so colour is never the only sign.
+const ST = {
+  'refused': { key: 'error', glyph: '\u00D7' },
+  'not reached': { key: 'warning', glyph: '\u25CB' },
+  'may be queued': { key: 'warning', glyph: '\u25D0' },
+  'queued': { key: 'suggestion', glyph: '\u25CF' },
+  'not due yet': { key: 'subtle', glyph: '\u25CC' },
+}
+const ORDER = Object.keys(ST)
+
+const MSG_WIFI_LATE = { from: FROM, saved: '01:52', due: '02:00', late: true, text: 'wifi cuts off soon', filter: '',
+  rows: [['ffff', 'queued'], ['bbbb', 'may be queued'], ['eeee', 'refused'], ['cccc', 'not reached'], ['a3f1', 'queued'], ['7c20', 'queued']], closed: ['9999'] }
+const STATES = {
+  empty: { now: '06:58', draft: null, msgs: [] },
+  draftNow: { now: '06:58', draft: { due: 'now', clock: '06:58', text: 'wifi cuts off soon. Push your work.', to: FOUR }, msgs: [] },
+  draftFilter: { now: '06:58', draft: { due: '07:28 today', clock: '07:28', text: 'review PR 5170 before you stop', to: ['ffff'],
+    typed: 'in 30m to repo:repo-b,repo:repo-d,active:1h,skip:bbbb',
+    rows: ['Repo: repo-b or repo-d', 'Active within: 1h', 'Skip: bbbb (repo-b)'], counts: ['3 open sessions do not match.', '1 of them has no activity time.'], later: LATER_FILTERED }, msgs: [] },
+  draftWind: { now: '22:40', draft: { due: '07:00 tomorrow', clock: '07:00', action: 'wind down', text: 'wifi is off from 07:30 to 09:00. Land your work first.', to: FOUR,
+    later: 'Sessions open at the due time will get it too.' }, msgs: [] },
+  draftAlone: { now: '06:58', draft: { due: '09:00 today', clock: '09:00', text: 'back at 9, keep going', to: [], later: 'Sessions open at the due time will get it.' }, msgs: [] },
+  saved: { now: '06:59', draft: null, msgs: [{ from: FROM, saved: '06:58', due: '07:00', text: 'wifi cuts off soon. Push your work.', filter: '',
+    rows: FOUR.map(id => [id, 'not due yet']), closed: [], later: 'Sessions open at 07:00 get it.' }] },
+  mixed: { now: '02:06', draft: null, msgs: [MSG_WIFI_LATE] },
+  many: { now: '02:06', draft: null, msgs: [
+    { from: FROM, saved: '02:05', due: '02:31', text: 'Lunch is at noon', filter: 'repo:repo-b,waiting', filterRows: ['Repo: repo-b', 'State: waiting'], rows: [['ffff', 'not due yet']], closed: [], later: LATER_FILTERED },
+    { from: FROM, saved: '02:01', due: '02:31', text: 'Standup moves to 10', filter: '', rows: FOUR.map(id => [id, 'not due yet']), closed: [], later: 'Sessions open at 02:31 get it.' },
+    MSG_WIFI_LATE] },
+  unknown: { now: '06:58', fail: 'The store did not answer in time.' },
+  cloud: { now: '06:58', cloud: true },
+}
+
+// ---- Element stand-ins. Each takes the props the platform's Box, Text and Button take (types/claude-code.d.ts) and
+// nothing else: no absolute position, no free drawing, no Input, no Svg. Colours are ThemeKey names.
+const SPACE = { 0: '0', xs: 'var(--space-1)', sm: 'var(--space-2)', md: 'var(--space-3)', lg: 'var(--space-4)' }
+const tk = k => `var(--tk-${k})`
+function Box(p = {}, ...kids) {
+  const d = document.createElement('div'); d.className = 'bx' + (p.cls ? ' ' + p.cls : ''); const s = d.style
+  s.flexDirection = p.flexDirection || 'row'
+  if (p.gap) s.gap = SPACE[p.gap]
+  if (p.width != null) { s.width = p.width; s.flexShrink = '1' }
+  if (p.flexGrow) { s.flexGrow = p.flexGrow; s.flexBasis = '0' }
+  if (p.backgroundColor) s.background = tk(p.backgroundColor)
+  if (p.alignItems) s.alignItems = p.alignItems
+  if (p.justifyContent) s.justifyContent = p.justifyContent
+  if (p.flexWrap) s.flexWrap = 'wrap'
+  if (p.padding) s.padding = SPACE[p.padding]
+  if (p.paddingLeft) s.paddingLeft = SPACE[p.paddingLeft]
+  if (p.borderStyle) { s.border = `1px solid ${tk(p.borderColor || 'promptBorder')}`; s.borderRadius = 'var(--radius)' }
+  if (p.id) d.id = p.id
+  if (p.lab) d.dataset.lab = p.lab
+  d.dataset.el = 'Box'
+  d.append(...kids.flat().filter(Boolean)); return d
+}
+function Text(p = {}, str) {
+  const s = document.createElement('span'); s.className = 'tx' + (p.bold ? ' b' : '') + (p.cut ? ' cut' : '') + (p.cmd ? ' cmd' : '')
+  if (p.color) s.style.color = tk(p.color); else if (p.dimColor) s.style.color = tk('subtle')
+  if (p.small) s.style.fontSize = '12.5px'
+  if (p.width) { s.style.width = p.width; s.style.flexShrink = '0' }
+  if (p.hidden) s.setAttribute('aria-hidden', 'true')
+  s.dataset.el = 'Text'; s.textContent = str; return s
+}
+// A Button here only changes the view. It never writes a draft, a message or an ack: a press carries no origin.
+function Button(p = {}, ...kids) {
+  const b = document.createElement('button'); b.type = 'button'
+  b.className = 'bt' + (p.variant === 'primary' ? ' primary' : '') + (p.plain ? ' plain' : '')
+  b.dataset.key = p.key; b.dataset.el = 'Button'
+  if (p.label) b.setAttribute('aria-label', p.label)
+  if (p.pressed != null) b.setAttribute('aria-pressed', String(p.pressed))
+  if (p.expanded != null) b.setAttribute('aria-expanded', String(p.expanded))
+  if (p.id) b.id = p.id
+  b.append(...kids.flat().filter(Boolean).map(k => typeof k === 'string' ? document.createTextNode(k) : k)); return b
+}
+
+// ---- Shared helpers: groupRows' order (repos by name, most recent activity first).
+function byRepo(ids) {
+  const m = new Map()
+  for (const id of ids) { const s = SESS[id]; m.set(s.repo, [...(m.get(s.repo) || []), s]) }
+  return [...m.keys()].sort().map(r => [r, m.get(r).sort((a, b) => a.m - b.m || (a.id < b.id ? -1 : 1))])
+}
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+const promptLine = d => `Message from ${FROM} sent ${d.clock}: ${d.text}`
+
+// ---- Direction: Message first. The pane shows one item, the draft or one message, as the prompt each session reads.
+// The host's Text takes no title or label, so a glyph row carries no state word for a screen reader (notes, Open).
+function glyph(st) { return Text({ color: ST[st].key, width: '1.1em' }, ST[st].glyph) }
+function sessionRowBox(s, st, opt) {
+  // One row: the state (glyph, or word), the short id, the activity, then the branch, which takes what room is left.
+  const lead = st == null ? null : opt === 'word' ? Text({ color: ST[st].key, width: '8.6em' }, st) : glyph(st)
+  return Box({ gap: 'sm', alignItems: 'baseline' },
+    lead,
+    Text({ bold: true, width: '2.6em' }, s.id),
+    st == null ? Text({ dimColor: true, width: '4.4em' }, s.state) : null,
+    Text({ dimColor: true, width: '7.6em' }, s.act),
+    Box({ flexGrow: 1 }, Text({ dimColor: true, cut: true }, s.branch)))
+}
+function keyRow(rows) {
+  // The key: each state that shows, with its glyph and count. It is the one place each state word shows (ux-label-once).
+  const n = {}; for (const [, st] of rows) n[st] = (n[st] || 0) + 1
+  return Box({ gap: 'md', flexWrap: true, id: 'state-key', lab: 'New: state key' }, ORDER.filter(k => n[k]).map(k =>
+    Box({ gap: 'xs', alignItems: 'baseline' }, Text({ color: ST[k].key, hidden: true }, ST[k].glyph), Text({ color: k === 'not due yet' ? undefined : ST[k].key, bold: k !== 'not due yet' }, `${n[k]} ${k}`))))
+}
+function groups(ids, stOf, opt, collapsed) {
+  const g = byRepo(ids), many = g.length > 1
+  return Box({ flexDirection: 'column', gap: 'sm', id: 'groups', lab: 'New: repo groups' }, g.map(([repo, list]) => {
+    const shut = many && collapsed.includes(repo)
+    // The header is a Button only when there are two or more repos: with one, a collapse hides the whole list (ux-control-earns-place).
+    const head = many
+      ? Button({ key: 'repo-' + repo, plain: true, expanded: !shut, label: `${shut ? 'Show' : 'Hide'} the ${repo} sessions` },
+          Text({ hidden: true, dimColor: true }, shut ? '\u25B8' : '\u25BE'), Text({ bold: true }, `${repo} (${list.length})`),
+          shut && stOf ? Box({ gap: 'xs' }, list.map(s => glyph(stOf(s.id)))) : null)
+      : Text({ bold: true }, `${repo} (${list.length})`)
+    return Box({ flexDirection: 'column', gap: 'xs' }, head,
+      shut ? null : Box({ flexDirection: 'column', gap: 'xs', paddingLeft: 'md' }, list.map(s => sessionRowBox(s, stOf ? stOf(s.id) : null, opt))))
+  }))
+}
+function closedGroup(ids) {
+  if (!ids.length) return null
+  // note intercom-groups-nits: a Closed (n) header, not "no longer open" at repo-header indent.
+  return Box({ flexDirection: 'column', gap: 'xs', id: 'closed', lab: 'New: Closed header' }, Text({ bold: true, dimColor: true }, `Closed (${ids.length})`),
+    Box({ flexDirection: 'column', paddingLeft: 'md' }, ids.map(id => Text({ dimColor: true }, id))))
+}
+function fact(label, ...vals) {
+  return Box({ gap: 'sm', alignItems: 'baseline' }, Text({ dimColor: true, width: '4.2em' }, label), Box({ flexDirection: 'column', flexGrow: 1 }, vals.flat().filter(Boolean)))
+}
+function typeLines() {
+  // The exact lines to type. Text, never a Button: a press cannot prove a person typed it (UiPressArgument has no origin).
+  return Box({ flexDirection: 'column', gap: 'sm', borderStyle: 'round', borderColor: 'suggestion', padding: 'md', id: 'type-line', lab: 'New: line to type' },
+    Box({ flexDirection: 'column' }, Text({ dimColor: true }, 'To send it, type:'), Text({ cmd: true, color: 'suggestion' }, '/intercom confirm')),
+    Box({ flexDirection: 'column' }, Text({ dimColor: true }, 'To drop it, type:'), Text({ cmd: true }, '/intercom cancel')))
+}
+function quote(caption, line, wind) {
+  return Box({ flexDirection: 'column', gap: 'xs', borderStyle: 'round', padding: 'md', id: 'quote', lab: 'New: the prompt' },
+    Text({ dimColor: true, small: true }, caption), Text({}, line),
+    wind ? Text({ dimColor: true }, 'Then the /safe-stop text, so each session runs a safe stop.') : null)
+}
+
+function draftCard(st, opt, collapsed) {
+  const d = st.draft, filtered = !!(d.rows && d.rows.length)
+  const head = filtered ? `${plural(d.to.length, 'session matches', 'sessions match')}` : d.to.length ? `To ${plural(d.to.length, 'session', 'sessions')} open now` : null
+  return Box({ flexDirection: 'column', gap: 'md' },
+    Box({ flexDirection: 'column' }, Text({ bold: true }, 'Draft'), Text({ dimColor: true }, 'Nothing goes out until you confirm.')),
+    quote(d.due === 'now' ? 'Each session gets this prompt. The time is when it takes it:' : 'Each session gets this prompt at the due time:', promptLine(d), d.action === 'wind down'),
+    Box({ flexDirection: 'column', gap: 'xs', id: 'facts', lab: 'Today: preview rows' },
+      fact('Due', Text({ bold: d.due !== 'now' }, d.due + '.')),
+      filtered ? fact('Filter', d.rows.map(r => Text({}, r))) : null),
+    Box({ flexDirection: 'column', gap: 'sm', cls: 'sec' },
+      head ? Text({ bold: true }, head + ':') : Text({ color: 'warning', bold: true }, 'No other session is open now.'),
+      d.to.length ? groups(d.to, null, opt, collapsed) : null,
+      d.counts ? Box({ flexDirection: 'column' }, d.counts.map(c => Text({ dimColor: true }, c))) : null,
+      d.later ? Text({}, d.later) : null),
+    typeLines())
+}
+
+function msgCard(m, opt, collapsed) {
+  const ids = m.rows.map(r => r[0]), stOf = id => m.rows.find(r => r[0] === id)[1]
+  return Box({ flexDirection: 'column', gap: 'md' },
+    Box({ flexDirection: 'column', id: 'sent-by', lab: 'New: from and saved' }, Text({ bold: true }, `From ${m.from}`), Text({ dimColor: true }, `Saved ${m.saved}.`)),
+    quote('Says:', m.text, m.action === 'wind down'),
+    Box({ flexDirection: 'column', gap: 'xs', id: 'facts', lab: 'Today: Due row' },
+      fact('Due', m.late ? Box({ gap: 'xs', flexWrap: true, alignItems: 'baseline' }, Text({ bold: true }, m.due + ','), Text({ color: 'warning', bold: true }, 'late.'), Text({ dimColor: true }, 'One session took it more than one beat after.')) : Text({ bold: true }, m.due + '.')),
+      // The stored token read back through filterRows, as the draft shows it; never the raw token.
+      m.filter ? fact('Filter', m.filterRows.map(r => Text({}, r))) : null),
+    Box({ flexDirection: 'column', gap: 'sm', cls: 'sec' },
+      Text({ bold: true }, `Sessions (${ids.length + m.closed.length})`),
+      opt === 'word' ? null : keyRow(m.rows),
+      groups(ids, stOf, opt, collapsed),
+      closedGroup(m.closed),
+      m.later ? Text({}, m.later) : null))
+}
+
+function picker(items, v) {
+  // One Button per item, only when there are two or more. A press changes the view only.
+  if (items.length < 2) return null
+  // Each message Button leads with the glyph of its worst state, so a refusal shows before its view opens.
+  const worst = m => ORDER.find(k => m.rows.some(r => r[1] === k))
+  return Box({ gap: 'xs', flexWrap: true, id: 'picker', lab: 'New: item picker' }, items.map((it, i) => Button({ key: 'view-' + i, variant: i === v ? 'primary' : undefined, pressed: i === v },
+    it.kind === 'draft' ? null : Text({ color: i === v ? undefined : ST[worst(it.m)].key }, ST[worst(it.m)].glyph),
+    it.kind === 'draft' ? 'Draft' : `${it.m.due}${it.m.late ? ', late' : ''}: ${it.m.text.length > 12 ? it.m.text.slice(0, 11) + '\u2026' : it.m.text}`)))
+}
+
+function emptyBlock() {
+  return Box({ flexDirection: 'column', gap: 'sm', id: 'empty', lab: 'Today: empty list' },
+    Text({ bold: true }, 'No messages yet.'),
+    Box({ flexDirection: 'column' }, Text({ dimColor: true }, 'To write one, type:'), Text({ cmd: true, color: 'suggestion' }, '/intercom <text>')),
+    Box({ flexDirection: 'column', gap: 'xs', cls: 'sec' },
+      Text({ dimColor: true }, 'Before the text you may add, in this order:'),
+      fact('When', Text({}, 'at 7am, at 19:30 or in 30m')),
+      fact('Who', Text({}, 'to <filter>, words joined by commas:'), Text({ dimColor: true }, 'working, waiting, repo:<name>, active:<N>m, active:<N>h, skip:<4 hex digits>')),
+      fact('Then', Text({}, 'wind down, to add a safe stop'))))
+}
+
+function paneBody(st, opt, h) {
+  const foot = Box({ flexDirection: 'column', cls: 'sec', id: 'local', lab: 'Today: local only' }, Text({ dimColor: true }, 'It reaches local sessions only.'), st.cloud || st.fail ? null : Text({ dimColor: true }, CHECK_ROW))
+  if (st.cloud) return Box({ flexDirection: 'column', gap: 'lg' },
+    Box({ flexDirection: 'column', gap: 'xs', id: 'cloud', lab: 'Today: cloud refusal' }, Text({ bold: true, color: 'warning' }, 'This is a cloud session.'), Text({}, 'A confirm here saves nothing, and it reaches no local session.'), Text({ dimColor: true }, 'Type /intercom in a session on your computer.')),
+    foot)
+  if (st.fail) return Box({ flexDirection: 'column', gap: 'lg' },
+    Box({ flexDirection: 'column', gap: 'sm', id: 'unknown', lab: 'New: read failed' },
+      Text({ bold: true, color: 'error' }, 'Could not read the messages.'), Text({ dimColor: true }, st.fail + ' This is not an empty list.'),
+      Box({}, Button({ key: 'read-again' }, 'Read again'))),
+    foot)
+  const items = [...(st.draft ? [{ kind: 'draft' }] : []), ...st.msgs.map(m => ({ kind: 'msg', m }))]
+  if (!items.length) return Box({ flexDirection: 'column', gap: 'lg' }, emptyBlock(), foot)
+  const v = Math.min(items.length - 1, Math.max(0, Number(h.v) || 0)), it = items[v], collapsed = (h.c || '').split(',').filter(Boolean)
+  return Box({ flexDirection: 'column', gap: 'lg' }, picker(items, v), it.kind === 'draft' ? draftCard(st, opt, collapsed) : msgCard(it.m, opt, collapsed), foot)
+}
+
+function drawFrame() {
+  const h = hash(), st = STATES[h.s] || STATES.mixed, w = h.w || 'wide', opt = h.r || 'glyph'
+  document.documentElement.classList.add('frame')
+  document.documentElement.dataset.theme = h.t === 'dark' ? 'dark' : 'light'
+  document.documentElement.classList.toggle('lab', h.lab !== 'off')
+  document.documentElement.classList.toggle('els', h.el === 'on')
+  document.body.className = w === 'phone' ? 'phone' : ''
+  document.body.replaceChildren(Box({ flexDirection: 'column', cls: 'dock' },
+    Box({ cls: 'engine' }, Text({}, 'Intercom'), Text({ hidden: true }, '\u00D7')),
+    Box({ flexDirection: 'column', cls: 'body' }, paneBody(st, opt, h))))
+  const post = () => parent.postMessage({ paneFrame: h.id, height: document.documentElement.scrollHeight }, '*')
+  post(); setTimeout(post, 50)
+}
+
+// ---- Today: the text reply, as lib.mjs prints it, with the four fixes from note intercom-groups-nits.
+function todayText(key) {
+  const st = STATES[key]
+  const row = (ind, s, ms) => `${ind}${s.id} ${ms === undefined ? s.state + ' ' : ms.padEnd(15)}${s.act} ${s.branch}`.slice(0, 60)
+  const grp = (ids, ind, stOf) => byRepo(ids).flatMap(([r, l]) => [`${ind}${r} (${l.length})`, ...l.map(s => row(ind + '  ', s, stOf && stOf(s.id)))])
+  if (st.cloud) return 'Nothing was saved.\nThis is a cloud session. It reaches no local session.'
+  if (st.fail) return 'The command failed.\nError: The store did not answer in time.'
+  const head = ['Intercom reaches local sessions only.', CHECK_ROW, 'Queued means the session took the prompt.', 'A closed or sleeping session checks again when it wakes.']
+  if (st.draft) {
+    const d = st.draft, f = !!d.rows
+    const out = ['Intercom draft. Nothing goes out until you confirm.', 'It reaches local sessions only.', '']
+    if (f) out.push(...d.rows, '')
+    if (d.to.length) out.push(f ? `${plural(d.to.length, 'session matches', 'sessions match')}:` : `To ${plural(d.to.length, 'session', 'sessions')} open now:`, ...grp(d.to, '  '))
+    else out.push('No other session is open now.')
+    if (d.counts) out.push('', ...d.counts)
+    if (d.later) out.push('', d.later)
+    out.push('', `Due ${d.due}.`)
+    if (d.action) out.push('Each session then runs a safe stop.')
+    out.push('', `Message from ${FROM}, sent at the due time:`, '  ' + d.text, '', 'To send it, type:', '/intercom confirm', '', 'To drop it, type:', '/intercom cancel')
+    return out.join('\n')
+  }
+  if (key === 'saved') {
+    // Fix 4: a blank row splits the saved reply's facts.
+    return ['Intercom saved.', '', '4 sessions are open now.', 'Sessions open at the due time also get it.', 'Due 07:00 today.', '', CHECK_ROW, 'It reaches local sessions only.', '', 'To see each session, type:', '/intercom',
+      '', '(then /intercom lists it:)', '', ...head, '', `From ${FROM}`, '  Due 07:00.', `  Says: ${st.msgs[0].text}`, '  Sessions:', ...grp(FOUR, '    ', () => 'not due yet'), '  Sessions open at 07:00 get it.'].join('\n')
+  }
+  if (!st.msgs.length) return [...head, '', 'No messages yet. To write one, type:', '/intercom <text>', '',
+    '(a bad filter word is refused with, fix 1:)', 'Nothing was saved.', 'Filter word not understood: skp:bbbb', '', 'Use these, joined by commas:', 'working', 'waiting', 'repo:<name>', 'active:<N>m or active:<N>h', 'skip:<4 hex digits>'].join('\n')
+  const out = [...head]
+  for (const m of st.msgs) {
+    const stOf = id => m.rows.find(r => r[0] === id)[1]
+    out.push('', `From ${m.from}`, `  Due ${m.due}${m.late ? ', late' : ''}.`, `  Says: ${m.text}`, '  Sessions:', ...grp(m.rows.map(r => r[0]), '    ', stOf))
+    // Fix 2: a Closed (n) header in place of "9999 no longer open" at repo-header indent.
+    if (m.closed.length) out.push(`    Closed (${m.closed.length})`, ...m.closed.map(id => `      ${id}`))
+    if (m.later) out.push('  ' + m.later)
+  }
+  return out.join('\n')
+}
+
+// ---- Harness
+const SIZES = { wide: 520, narrow: 340, phone: 390 }
+const SIZE_NAMES = { wide: 'Desktop dock, wide 520 px', narrow: 'Desktop dock, narrow 340 px', phone: 'Phone 390 px' }
+function drawHarness() {
+  const h = hash(), st = h.s || 'mixed', w = h.w || 'all', t = h.t || 'all', r = h.r || 'glyph', hide = (h.hide || '').split(',').filter(Boolean)
+  const lab = h.lab !== 'off', el = h.el === 'on'
+  document.getElementById('today').textContent = todayText(STATES[st] ? st : 'mixed')
+  const set = (attr, v) => document.querySelectorAll(`[data-${attr}]`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset[attr] === v)))
+  set('s', st); set('w', w); set('t', t); set('r', r)
+  document.querySelectorAll('[data-hide]').forEach(b => {
+    const gone = hide.includes(b.dataset.hide)
+    b.textContent = (gone ? 'Show ' : 'Hide ') + b.dataset.name
+    document.querySelectorAll(`[data-r="${b.dataset.hide}"]`).forEach(x => { x.hidden = gone })
+  })
+  document.getElementById('labBtn').textContent = lab ? 'Labels on' : 'Labels off'
+  document.getElementById('elBtn').textContent = el ? 'Element outlines on' : 'Element outlines off'
+  const eff = hide.includes(r) ? 'glyph' : r
+  const stage = document.querySelector('.stage'); stage.replaceChildren()
+  const widths = w === 'all' ? ['wide', 'narrow', 'phone'] : [w], themes = t === 'all' ? ['light', 'dark'] : [t]
+  let n = 0
+  for (const th of themes) for (const sz of widths) {
+    const id = 'f' + (n++)
+    const q = new URLSearchParams({ s: st, w: sz, t: th, r: eff, lab: lab ? 'on' : 'off', el: el ? 'on' : 'off', v: h.v || '0', c: h.c || '', id })
+    const fr = document.createElement('div'); fr.className = 'fr'
+    const cap = document.createElement('b'); cap.textContent = `${SIZE_NAMES[sz]}, ${th}`
+    const f = document.createElement('iframe'); f.title = `${SIZE_NAMES[sz]}, ${th}`; f.width = SIZES[sz]; f.height = 600; f.dataset.id = id
+    f.src = location.pathname.split('/').pop() + '?frame=1#' + q.toString()
+    fr.append(cap, f); stage.append(fr)
+  }
+}
+function setHash(k, v) { const h = hash(); if (v == null) delete h[k]; else h[k] = v; location.hash = new URLSearchParams(h).toString() }
+if (FRAME) {
+  drawFrame(); addEventListener('hashchange', drawFrame)
+  // The view presses work in the mockup too: they change only this frame's view, as they would in the pane.
+  document.addEventListener('click', ev => {
+    const b = ev.target.closest('.bt'); if (!b) return
+    const h = hash(), k = b.dataset.key || ''
+    if (k.startsWith('view-')) { h.v = k.slice(5); h.c = '' }
+    else if (k.startsWith('repo-')) { const r = k.slice(5), c = new Set((h.c || '').split(',').filter(Boolean)); c.has(r) ? c.delete(r) : c.add(r); h.c = [...c].join(',') }
+    else return
+    location.hash = new URLSearchParams(h).toString()
+  })
+} else {
+  addEventListener('message', ev => { const d = ev.data; if (d && d.paneFrame) { const f = document.querySelector(`iframe[data-id="${d.paneFrame}"]`); if (f) f.height = d.height + 2 } })
+  document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { setHash('v', null); setHash('c', null); setHash('s', b.dataset.s) })
+  document.querySelectorAll('[data-w]').forEach(b => b.onclick = () => setHash('w', b.dataset.w))
+  document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => setHash('t', b.dataset.t))
+  document.querySelectorAll('[data-r]').forEach(b => b.onclick = () => setHash('r', b.dataset.r))
+  document.querySelectorAll('[data-hide]').forEach(b => b.onclick = () => {
+    const hide = new Set((hash().hide || '').split(',').filter(Boolean)); hide.has(b.dataset.hide) ? hide.delete(b.dataset.hide) : hide.add(b.dataset.hide)
+    setHash('hide', hide.size ? [...hide].join(',') : null)
+  })
+  document.getElementById('labBtn').onclick = () => setHash('lab', hash().lab === 'off' ? null : 'off')
+  document.getElementById('elBtn').onclick = () => setHash('el', hash().el === 'on' ? null : 'on')
+  drawHarness(); addEventListener('hashchange', drawHarness)
+}
+</script>
+</body>
+</html>

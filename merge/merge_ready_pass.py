@@ -573,9 +573,9 @@ def ready_checks_while_waiting(root, checks, n, info, base, default, host=None, 
         tmp, wt = _m.open_worktree(root, info, base) if default else open_merge_worktree(root, info, base)
         rebuilt = None  # None: no page was read here (another base, or a claim), so the draft run's rows are asked for only on the default base below
         if default and not _m.head_claim(wt):
-            rebuilt, ran, lines_dropped = _m.rebuild_pages(wt, base)
+            rebuilt, ran = _m.rebuild_pages(wt, base)
             if rebuilt:
-                _m.commit_claim(wt, None, pages=rebuilt, ran=ran, base_ref=f"origin/{base}", dropped=lines_dropped, env=_m.merge_dates(wt, info["head"]))  # the lane's head dates the commit: a poll on one head, main and page builds one sha
+                _m.commit_claim(wt, None, pages=rebuilt, ran=ran, env=_m.merge_dates(wt, info["head"]))  # the lane's head dates the commit: a poll on one head, main and page builds one sha
         covered = draft_ready_covered(host, info, checks) if host is not None and default and rebuilt is not None and not rebuilt else {}  # as draft_step: a row may read a rebuilt page, which the run did not see
         run_ready_checks(wt, n, base, checks, remedy=READY_WAITING_REMEDY, body=info.get("body"), part="checks", named=info["head"], covered=covered)  # `part` keeps the pass line unsaid; with no `pre` it changes nothing else
         _m.say(READY_WAITING_PASS_FMT.format(sha=info["head"][:9]))  # the lane's own head: the scratch page commit is never pushed
@@ -587,7 +587,7 @@ def ready_checks_while_waiting(root, checks, n, info, base, default, host=None, 
     return []
 
 def draft_step(root, cfg, n, host, info, merge_main=False):
-    """`merge <pr> --confirm` on a draft: rebuild the generated pages on the head (the records page, the catalog, the concept pages: rebuild_pages), push the one commit, and
+    """`merge <pr> --confirm` on a draft: rebuild the generated pages on the head (the records page, the catalog: rebuild_pages), push the one commit, and
     stop. A run that pushed no page commit also marks the pull request ready. After a push the mark waits for the next run. So the branch is final at ready, and the ready confirm pushes nothing (decision records-index-at-merge).
     merge_main (only `merge <pr> --ready` passes it): the step merges main into no head. A head that lacks the tip but merges cleanly with it keeps its head and the green draft run stands; the page is rebuilt on that head, a stale page is one more commit, the ready checks run once on it, and one plain push sends any page commit. A conflict stops, as holds_base reads it.
     On the default base, a conflict (holds_base) or a Record-claim head stops the step. On another base the step pushes nothing, never reads the claim, and marks the pull request ready once any readyChecks pass on the dry merge of the head into the base; a conflict stops it there only when readyChecks are declared (open_merge_worktree). A failed check or push leaves the pull request a draft. The step moves the head only by its own page commit.
@@ -671,8 +671,8 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
                         _m.say(f"merge: {stands}. The green draft run stands. The head is kept: {base} is not merged into {info['branch']}.")
                     else:
                         _m.say(f"merge: {stands}. The green run stands.")
-                rebuilt, ran, dropped = _m.rebuild_pages(wt, base)  # the changed generated pages, one commit; the call site rebuild_records had (decision records-index-at-merge)
-                sha = _m.commit_claim(wt, None, pages=rebuilt, ran=ran, base_ref=f"origin/{base}", dropped=dropped) if rebuilt else None
+                rebuilt, ran = _m.rebuild_pages(wt, base)  # the changed generated pages, one commit; the call site rebuild_records had (decision records-index-at-merge)
+                sha = _m.commit_claim(wt, None, pages=rebuilt, ran=ran) if rebuilt else None
 
                 def send():  # the one push of the step: HEAD holds the tool's own commit only (the page), in a worktree cut from the head
                     nonlocal sent

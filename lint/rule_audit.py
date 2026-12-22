@@ -330,6 +330,26 @@ def label_pieces(arg, concat=False):
     return None
 
 
+def case_labels(tree):
+    """[(first line, literal pieces, last line of the label argument)] of each guard case label that a registrar
+    (CASE_REGISTRARS, LB_ADD) or a label wrapper call registers with a literal string or a template as its first argument.
+    A slot is dropped. Any other argument gives nothing."""
+    wrappers = _label_wrappers(tree)
+    out = []
+    for n in ast.walk(tree):
+        if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.args
+                and (n.func.id in CASE_REGISTRARS or n.func.id == LB_ADD or n.func.id in wrappers)):
+            continue
+        arg = n.args[0]
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            out.append((n.lineno, [arg.value], arg.end_lineno))
+            continue
+        pieces = label_pieces(arg, True)
+        if pieces is not None:
+            out.append((n.lineno, [p for p in pieces if p is not None], arg.end_lineno))
+    return out
+
+
 def _label_template(arg):
     """(leading literal, anchored regex) for the text a registrar's label argument renders to, or None. Each slot is `.*`."""
     pieces = label_pieces(arg)

@@ -1,0 +1,1 @@
+- review-probe-model-call: A round-2 reviewer of PR 5152 removed the model stand-in in a probe. So up to 6 real `claude -p` calls may have run on the owner's login. Unchecked. Seen: 2026-12-21 x1
