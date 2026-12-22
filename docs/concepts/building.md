@@ -1,6 +1,6 @@
 # Concept: building
 
-Built from commit a2c4c3b09aca06304c59e44398d0086da0cb256a
+Built from commit b6ea95c64a39ebbedbdac95cf4c717673d2a0a95
 
 Building covers four principles: one home per capability, a port keeps behaviour, recovery independent of state, and uniform over variants. A record or ruling is a member below if it states, scopes or excepts one of the four, if its Home line names one, or if its stated reason is to merge duplicates into one home. Each ruling or record is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -9,6 +9,7 @@ Building covers four principles: one home per capability, a port keeps behaviour
 - record: shared-savings-mandate
 - record: shared-savings-every-surface
 - record: check-before-add
+- record: one-utf8-stream-function
 - record: test-practices
 - record: port-keeps-behaviour
 - record: recovery-independent-of-state
@@ -41,7 +42,7 @@ Building covers four principles: one home per capability, a port keeps behaviour
 <!-- concept-rulings:begin -->
 Built from store commit 73391567d478f65248756495bc21b68320275dd3
 
-Built from records commit a2c4c3b09aca06304c59e44398d0086da0cb256a
+Built from records commit b6ea95c64a39ebbedbdac95cf4c717673d2a0a95
 
 - owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds — newer ruling: own-spawn-check-exempt-list
 - owner, 2026-11-14T20:17:00-06:00: `"I want max efficiency with no waste and remaining accurate at the fastest outcome possible that’s it."` — store own-goal-max-efficiency-accurate-fast
@@ -56,6 +57,7 @@ Built from records commit a2c4c3b09aca06304c59e44398d0086da0cb256a
 - record, no date: Shared savings: the owner's mandate in his words, ruling text: `The owner approved recording this mandate.` — shared-savings-mandate, no step
 - record, no date: Every check surface uses the same three savings reads, ruling text: `Lane's design, kept by the owner (item 1131): Every check surface calls the same three reads at its own moment: prior work by depth, a ruling with a home record…` — shared-savings-every-surface, no step
 - record, no date: Prior work: find what exists and remold it, ruling text: `The owner's words, 18:16 and 18:17 CST, Dec 5, 2026, on notes and feedback:…` — check-before-add, no step
+- record, 2026-12-21: One shared function switches every tool's output to UTF-8, ruling text: `The owner wants one shared function for the UTF-8 switch of a tool's output streams, across all tools.` — one-utf8-stream-function, no step
 - record, 2026-11-07: Tests earn their keep by catching a real defect first, ruling text: `A test must catch a real defect before the person meets it; a test that misses it, or fails with no defect, costs time and trust and catches nothing.` — test-practices, no step
 - record, 2026-10-27: A port keeps the existing app's behaviour, ruling text: `Owner, 2026-10-27 15:32 CDT: when a session ports or redesigns an existing app, the working app already answers most questions.` — port-keeps-behaviour, no step
 - record, no date: "Rule 1b, pointer-head." — recovery-independent-of-state, no step

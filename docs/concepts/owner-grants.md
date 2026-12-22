@@ -1,6 +1,6 @@
 # Concept: owner-grants
 
-Built from commit a2c4c3b09aca06304c59e44398d0086da0cb256a
+Built from commit b6ea95c64a39ebbedbdac95cf4c717673d2a0a95
 
 Owner grants covers the permissions the owner gives, the owner's typed overrides, and auto mode. A ruling or record belongs here when its subject is a permission the owner gives (standing, one-act or relayed; its scope, holder, head binding or expiry), a typed override (word, length, reach), or an auto-mode allow entry or prompt. Role powers go to roles, guard refusals to guards, and merge flow to merging. Each member below is a ruling by its id in the ruled store or a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -89,7 +89,7 @@ Owner grants covers the permissions the owner gives, the owner's typed overrides
 <!-- concept-rulings:begin -->
 Built from store commit 73391567d478f65248756495bc21b68320275dd3
 
-Built from records commit a2c4c3b09aca06304c59e44398d0086da0cb256a
+Built from records commit b6ea95c64a39ebbedbdac95cf4c717673d2a0a95
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
@@ -162,7 +162,7 @@ Built from records commit a2c4c3b09aca06304c59e44398d0086da0cb256a
 - record, 2026-11-05: A relayed grant counts only when the receiver reads it from the page, ruling text: `Owner ask ask-mw3lqb8bwx, 2026-11-05 07:49 CST, verbatim:…` — relayed-grant-read-from-page, no step
 - record, 2026-11-03: An owner grant typed in one session reaches the session it names, ruling text: `` Owner, Cockpit item 152 (grant-plan-signoff), saved 2026-11-03 18:21 CST: pick a, sign off the plan `docs/plans/grant-reaches-lanes.md` as written. `` — grant-reaches-lanes, no step
 - record, no date: An Opus grant expires within 24 hours, ruling text: `` An Opus agent is enabled for one repository, on the owner's grant in chat (`roles-opus-override-guarded`). `` — opus-grant-expires, no step
-- record, 2026-11-15: main branch protection, ruling text: `` `main` of swlshiv/claude-settings requires no status check. `` — main-branch-protection, no step
+- record, 2026-12-21: main branch protection, ruling text: `` Owner, 2026-12-21 19:57 CST: the 2026-11-15 19:08 CST removal of the one status check (ruling `own-all-jobs-passed-removed`) does not apply to swlshiv/claude-se… `` — main-branch-protection, no step
 - record, 2026-11-02: "Child repos." — session-tiers, no step
 - record, 2026-11-10: "Session roles" — session-tiers, no step
 - record, 2026-11-10: "Plain names" — session-tiers, no step

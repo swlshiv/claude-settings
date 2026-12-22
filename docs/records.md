@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit a2c4c3b09aca06304c59e44398d0086da0cb256a
+Built from commit b6ea95c64a39ebbedbdac95cf4c717673d2a0a95
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -270,7 +270,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `local-time-central` | Owner, 2026-10-12: a session tells the owner times in US Central (America/Chicago), DST-aware, 24-hour clock. | [`docs/decisions/local-time-central.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/local-time-central.md) |
 | `lucidity-design` | Owner words, 2026-12-06 CST, verbatim: | [`docs/decisions/lucidity-design.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/lucidity-design.md) |
 | `mac-runner-try` | Owner, 13:18 CST Nov 25 2026, typed in the consultant's chat. | [`docs/decisions/mac-runner-try.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/mac-runner-try.md) |
-| `main-branch-protection` | `main` of swlshiv/claude-settings requires no status check. | [`docs/decisions/main-branch-protection.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/main-branch-protection.md) |
+| `main-branch-protection` | Owner, 2026-12-21 19:57 CST: the 2026-11-15 19:08 CST removal of the one status check (ruling `own-all-jobs-passed-removed`) does not apply to swlshiv/claude-settings. | [`docs/decisions/main-branch-protection.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/main-branch-protection.md) |
 | `map-facts-are-checked` | Owner, 2026-10-30 16:09 CDT. | [`docs/decisions/map-facts-are-checked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/map-facts-are-checked.md) |
 | `map-lists-record-named` | Owner, Cockpit item 268 (`banchi-map-binary-hints`), choice a, 2026-11-06 13:08 CST: "Yes: list every file a decision or debt names." Not picked: "banchi only: map its 8 files", and "Accept the loss". | [`docs/decisions/map-lists-record-named.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/map-lists-record-named.md) |
 | `map-skill-lives-here` | Owner, 2026-10-16: `skills/plain-english-map/` in claude-settings is the one home of the skill. | [`docs/decisions/map-skill-lives-here.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/map-skill-lives-here.md) |
@@ -299,6 +299,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `octopus-push-refused` | Rule `octopus-push` in `hooks/guard.py` refuses a `git push` whose new commits hold a merge with more than two parents. | [`docs/decisions/octopus-push-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/octopus-push-refused.md) |
 | `one-layout-every-repo` | Every repo keeps each kind of file in the same place. | [`docs/decisions/one-layout-every-repo.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/one-layout-every-repo.md) |
 | `one-shared-record-stamp` | One shared parser in claude-settings numbers every repo's records, in two shapes: the number in frontmatter, or in frontmatter and the filename. | [`docs/decisions/one-shared-record-stamp.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/one-shared-record-stamp.md) |
+| `one-utf8-stream-function` | The owner wants one shared function for the UTF-8 switch of a tool's output streams, across all tools. | [`docs/decisions/one-utf8-stream-function.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/one-utf8-stream-function.md) |
 | `open-work-to-roadmap` | Owner, 18:04 CST Dec 5, 2026, relayed by the Sim Manager session. | [`docs/decisions/open-work-to-roadmap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/open-work-to-roadmap.md) |
 | `opt-in-ci-templates-composite` | Eight templates any repo can adopt live in one home and one shape: a composite action under `actions/<name>/`, or a plain file where the template is no CI step. | [`docs/decisions/opt-in-ci-templates-composite.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/opt-in-ci-templates-composite.md) |
 | `option-keys-are-letters` | The waiting page shows an option by its position, as a letter: the first option is A, the second B (`skills/waiting-page/page.html`, symbol `letterOf`). | [`docs/decisions/option-keys-are-letters.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/option-keys-are-letters.md) |

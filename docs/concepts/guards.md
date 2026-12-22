@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit a2c4c3b09aca06304c59e44398d0086da0cb256a
+Built from commit b6ea95c64a39ebbedbdac95cf4c717673d2a0a95
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -148,7 +148,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 <!-- concept-rulings:begin -->
 Built from store commit 73391567d478f65248756495bc21b68320275dd3
 
-Built from records commit a2c4c3b09aca06304c59e44398d0086da0cb256a
+Built from records commit b6ea95c64a39ebbedbdac95cf4c717673d2a0a95
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -225,8 +225,9 @@ Built from records commit a2c4c3b09aca06304c59e44398d0086da0cb256a
 - record, 2026-10-17: The stream and delete guards read the command a wrapper runs, ruling text: `The guards judge the command a wrapper runs, not the raw text.` — guard-reads-wrapped-commands, no step
 - record, 2026-10-12: "One flat module per rule family; guard.py stays the entry point." — guard-split-by-family, no step
 - record, 2026-11-25: "Family moves should be mechanizable, not one-time." — guard-split-by-family, no step
-- record, 2026-11-25: "Owner refused a size budget and a growth check." — guard-split-by-family, no step
+- record, 2026-11-25: "Owner refused a size budget." — guard-split-by-family, no step
 - record, 2026-11-25: "Owner approved merging four overlapping rule pairs." — guard-split-by-family, no step
+- record, 2026-12-21: "A check enforces the family rule." — guard-split-by-family, no step
 - record, no date: "The act." — lanes-start-in-tool-worktrees, no step
 - record, 2026-11-08: "An agent's call." — lanes-start-in-tool-worktrees, no step
 - record, no date: "Passes." — lanes-start-in-tool-worktrees, no step
