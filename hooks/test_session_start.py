@@ -1026,6 +1026,79 @@ class LeaseOriginMixin:
         vcs(self.origin, "update-ref", "-d", "refs/heads/lease/" + hat)
 
 
+held_line = lease_fixture.held_line
+
+
+class SessionStartHeldHatTests(LeaseOriginMixin, SessionStartAgentWorktreeNoticeTests):
+    """After a resume, a session that holds a hat lease reads one line that says to take it again (role overhaul, lane A).
+    A session that holds none reads none. A compaction also runs `swlshiv_precompaction.py --reorient`, which owns the line
+    there (test_precompact_handoff.py), so this hook prints none on compact and the holder reads it once."""
+    test_no_notice_at_fifty_and_one_notice_at_fifty_one = None  # the parent class runs it
+
+    def setUp(self):
+        super().setUp()
+        self.make_origin()
+        patch = mock.patch.dict(os.environ)
+        patch.start()
+        self.addCleanup(patch.stop)
+        for name in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID"):
+            os.environ.pop(name, None)
+
+    def held_lines(self, lines):
+        return [line.strip() for line in lines if "you hold `" in line]
+
+    def test_a_resumed_holder_reads_one_take_line_per_hat_it_holds_and_a_compacted_one_none_here(self):
+        for hat in LEASE_HAT_ORDER:
+            others = {other: lease_text(other, ROSTER_COORD_ID, other) for other in LEASE_HAT_ORDER if other != hat}
+            self.put_leases(dict(others, **{hat: lease_text(hat, SESSION, hat)}))
+            with self.subTest(hat=hat, source="resume"):
+                self.assertEqual(self.held_lines(self.run_hook(source="resume")), [held_line(hat)],
+                                 "the resume of the %s holder" % hat)
+            with self.subTest(hat=hat, source="compact"):
+                self.assertEqual(self.held_lines(self.run_hook(source="compact")), [],
+                                 "a compaction's line is --reorient's, so a second one printed here")
+
+    def test_a_resumed_cloud_holder_reads_the_line_by_its_session_id(self):
+        self.put_leases({"triage": lease_text("triage", "session_01HeldCloudAa0001", "triage")})
+        lines = self.run_hook(source="resume", remote_session_id="cse_01HeldCloudAa0001")
+        self.assertEqual(self.held_lines(lines), [held_line("triage")], "the resume of the cloud holder")
+
+    def test_only_a_live_holder_reads_the_line_and_only_after_a_resume(self):
+        self.put_leases({"coordinator": lease_text("coordinator", SESSION, "coordinator")})
+        self.assertEqual(self.held_lines(self.run_hook(source="resume")), [held_line("coordinator")],
+                         "control: the holder's resume")
+        with self.subTest("a plain start of the holder"):
+            self.assertEqual(self.held_lines(self.run_hook(source="startup")), [])
+        for cause, text in (("another session holds it", lease_text("coordinator", ROSTER_COORD_ID, "coordinator")),
+                            ("the lease was given back", released_text("coordinator"))):
+            self.put_lease("coordinator", text)
+            with self.subTest(cause=cause):
+                self.assertEqual(self.held_lines(self.run_hook(source="resume")), [], cause)
+        self.drop_lease("coordinator")
+        with self.subTest("no lease ref"):
+            self.assertEqual(self.held_lines(self.run_hook(source="resume")), [])
+
+    def test_the_take_line_adds_no_python_start_to_a_resumed_start(self):
+        self.put_leases({"coordinator": lease_text("coordinator", SESSION, "coordinator")})
+        folder = os.path.join(self.root, "shim-python")
+        log = os.path.join(self.root, "python-starts.log")
+        self.put(os.path.join(folder, "python3"), "#!/bin/sh\necho x >> '%s'\nexec '%s' \"$@\"\n" % (log, sys.executable))
+        os.chmod(os.path.join(folder, "python3"), 0o755)
+
+        def starts(source):
+            open(log, "w").close()
+            lines = self.run_hook(source=source, path_dir=folder)
+            with open(log, encoding="utf-8") as handle:
+                return lines, len(handle.read().splitlines())
+
+        self.run_hook()  # the first start may do one-time work
+        _, plain = starts("startup")
+        self.assertGreater(plain, 0, "control: the shim counted no python start")
+        lines, count = starts("resume")
+        self.assertEqual(self.held_lines(lines), [held_line("coordinator")], "scope: the counted start prints the line")
+        self.assertLessEqual(count, plain, "a resume of a holder starts more python than a plain start")
+
+
 class SessionStartRosterTests(LeaseOriginMixin, SessionStartAgentWorktreeNoticeTests):
     """The roster block prints each hat that holds a live lease on origin, with its role, the repo tag, its id, and the source.
     Status is from the lease records, not live, and the block names list_sessions for the live status. A hat with no live
