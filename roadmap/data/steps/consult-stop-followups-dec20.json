@@ -1,12 +1,12 @@
 {
  "id": "consult-stop-followups-dec20",
  "title": "Two small follow-ups after the consult Stop refusal fix (PR 5201)",
- "status": "todo",
+ "status": "done",
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-20T20:14:52-06:00",
+ "updatedAt": "2026-12-21T21:34:34-06:00",
  "why": "PR 5201 merged as e4e0eaa00 (GitHub REST, 19:28 CST Dec 20): the consult Stop refusal states facts only. Two follow-ups remain, both the lane guard-case-practices's: (1) a pre-existing cite-line mismatch: the cite may sit on any line, while the records say 'Based on or Problem line'; (2) note consult-no-page-exempts-items: a fix in lint/report_guard.py. The after-merge prose judge listed 3 unbacked lines (two in docs/debts/layout-writer-key-stale.md, one at docs/decisions/plan-refuter.md:55) and 11 not judged.",
- "note": "Owner lane: guard-case-practices. Gaps are the lane's report, not checked by triage. Also from lane judged-by-main-plan, 20:14 CST Dec 20: PR 5188 (merge 731b73d5c) and PR 5205 (merge 0a93a15d6) merged (GitHub REST); unfixed limits sit in debt wait-closed-takes-all-checkins and note review-brief-first-line-model; step check-judged-by-main-copy stays done.",
+ "note": "Owner lane: guard-case-practices. Gaps are the lane's report, not checked by triage. Also from lane judged-by-main-plan, 20:14 CST Dec 20: PR 5188 (merge 731b73d5c) and PR 5205 (merge 0a93a15d6) merged (GitHub REST); unfixed limits sit in debt wait-closed-takes-all-checkins and note review-brief-first-line-model; step check-judged-by-main-copy stays done. Done 21:34 CST Dec 21: PR 5273 merged (dae3fbf23ea); lane guard-case-practices reports nothing else open.",
  "source": "lane messages to triage, 19:31 and 20:14 CST Dec 20"
 }
