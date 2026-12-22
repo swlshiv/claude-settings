@@ -1521,7 +1521,7 @@ def placeholder_problem(text):
 NAMED_ROLES = {"builder", "reviewer", "test-author", "record-writer"}
 SPAWN_TOOLS = {"Agent", "Task"}
 # A model names the roles just before it: "builder sonnet", "builder: sonnet", "builder (sonnet)",
-# and "builder and reviewer sonnet" all count. A "fix check" or "fix verifier" is a reviewer's name too.
+# and "builder and reviewer sonnet" all count. A fix verifier (also written "fix check") is a reviewer too.
 _ROLE = r"(?:builder|reviewer|test-author|record-writer|fix[\s-]+check|fix[\s-]+verifier)"
 ROLE_MODEL_RE = re.compile(
     r"\b(" + _ROLE + r"(?:\s*(?:,|/|&|\band\b)\s*" + _ROLE + r")*)\s*[:(]?\s*(" + "|".join(MODEL_FAMILIES) + r")\b",
@@ -1530,7 +1530,7 @@ ROLE_RE = re.compile(_ROLE, re.I)
 
 
 def _named_role(word):
-    """The spawn role a Done word names: a fix check or fix verifier is a reviewer."""
+    """The spawn role a Done word names: a fix verifier, also written "fix check", is a reviewer."""
     word = word.lower()
     return "reviewer" if word.startswith("fix") else word
 # A test hook: REPORT_GUARD_AGENTS_DIR points agent_pin at a fixture folder. Read once at import; unset or empty keeps the
