@@ -1,48 +1,48 @@
 {
- "added": "2026-12-21T21:44:54-06:00",
- "context": "Goal: you can answer a New replies row without losing what you typed.\nProblem (rule): should a row with a typed, unsent reply stay after Close, given it changes your ruling that a row leaves at Close?\nBased on (read): choice 7 of the reply strip design notes, on the design branch and not on main, at docs/design/strip-reply-notes.md:69.\nDeparts from: main's New replies strip, where Close always removes the row \u2014 option a keeps a row with unsent words on screen.\nWaiting on: nothing stopped; the waiting-page lane builds the rest meanwhile.",
- "home": "step strip-unsent-reply-row",
- "id": "strip-unsent-reply-row",
- "kind": "decision",
- "n": 1249,
- "options": [
-  {
-   "key": "a",
-   "id": "yes",
-   "label": "Yes",
-   "how": "A row with a typed, unsent reply stays after Close, marked Not sent.",
-   "gain": "A typed reply is never lost from sight.",
-   "lose": "Close does not remove that row until you send or clear the words."
-  },
-  {
-   "key": "b",
-   "id": "no",
-   "label": "No",
-   "how": "Close removes the row, and the words are kept as a draft.",
-   "gain": "Close always removes the row.",
-   "lose": "The typed words leave view."
-  }
- ],
- "owner": "local_4aa1613c-99b4-4895-be05-19d6f2909b6f",
- "port": false,
- "rank": 95,
- "rankWhy": "One part of a lane waits on it.",
- "recommended": "a",
- "repo": "swlshiv/claude-settings",
- "short": "Unsent reply row",
- "shown": [
-  {
-   "key": "a",
-   "id": "yes",
-   "label": "Yes"
-  },
-  {
-   "key": "b",
-   "id": "no",
-   "label": "No"
-  }
- ],
- "status": "open",
- "title": "Should a row with an unsent reply stay after Close?",
- "why": "The lane's lean: a typed reply stays in sight."
+  "added": "2026-12-21T21:44:54-06:00",
+  "context": "Goal: you can answer a New replies row without losing what you typed.\nProblem (rule): should a row with a typed, unsent reply stay after Close, given it changes your ruling that a row leaves at Close?\nBased on (read): choice 7 of the reply strip design notes, on the design branch and not on main, at docs/design/strip-reply-notes.md:69.\nDeparts from: main's New replies strip, where Close always removes the row \u2014 option a shows a row with unsent words after Close.\nWaiting on: nothing stopped; the waiting-page lane builds the rest meanwhile.",
+  "home": "step strip-unsent-reply-row",
+  "id": "strip-unsent-reply-row",
+  "kind": "decision",
+  "n": 1249,
+  "options": [
+    {
+      "gain": "A typed reply is never lost from sight.",
+      "how": "A row with a typed, unsent reply stays after Close, marked Not sent.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "Close does not remove that row until you send or clear the words."
+    },
+    {
+      "gain": "Close always removes the row.",
+      "how": "Close removes the row, and the words are kept as a draft.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "The typed words leave view."
+    }
+  ],
+  "owner": "local_4aa1613c-99b4-4895-be05-19d6f2909b6f",
+  "port": false,
+  "rank": 95,
+  "rankWhy": "One part of a lane waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Unsent reply row",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should a row with an unsent reply stay after Close?",
+  "why": "The lane's lean: a typed reply stays in sight."
 }
