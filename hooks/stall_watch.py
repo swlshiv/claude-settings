@@ -1588,7 +1588,8 @@ class OpenedPRs:
     first. heads is [(kind, key, sha)]: kind 'pr' with a PR number, or kind 'branch' with a branch name, or kind 'guess'
     with the ready call that an untied push was taken to be on (head_of alone reads it, since it ties nothing). checked is
     {folder: the branch the transcript shows checked out there}. folders is {folder: repo} for each folder where a
-    PR-create call with no -R ran: its PR is in that folder's own repo. drafts is the numbers of the PRs that are
+    PR-create call with no -R ran: its PR is in that folder's own repo. origins is {PR number: the folder its create
+    call ran in}, -R and MCP included: it says nothing of the folder's repo. drafts is the numbers of the PRs that are
     still drafts, and readied the numbers that a ready call marked ready (ci_wake starts no watch for a push to one).
     branches is {PR number: head branch} for a PR this session did not open, where merge --ready's output or a push showed it.
     ready_refs is {what a ready call named (a number, a branch or ''): the branch it can only be on, or None}, oldest first.
@@ -1596,6 +1597,7 @@ class OpenedPRs:
 
     def __init__(self):
         self.opened, self.heads, self.checked, self.folders, self.drafts = {}, [], {}, {}, set()
+        self.origins = {}
         self.left_heads = []  # the old sha of each pushed range: a head its branch has left
         self.readied, self.branches, self.ready_refs = set(), {}, {}
         # made is {(PR number, repo key): repo}, every PR opened: opened keeps one repo per number for the ties, made
@@ -1656,10 +1658,11 @@ class OpenedPRs:
         self.readied.discard(number)
         self.ready_refs = {ref: named for ref, named in self.ready_refs.items() if PR_NUMBER.match(ref) and ref != number}
 
-    def opens(self, number, branch, repo, draft):
+    def opens(self, number, branch, repo, draft, folder):
         """Take in a PR this session opened. A draft gives the ('anchor', PR, repo, False) its CI wait opens on, else None."""
         self.opened.pop(number, None)
         self.opened[number] = (branch, repo)
+        self.origins[number] = folder
         self.made[(number, repo_key(repo))] = repo
         (self.drafts.add if draft else self.drafts.discard)(number)
         self.readied.discard(number)
@@ -1820,14 +1823,14 @@ class OpenedPRs:
                 made = "%s/%s" % found[-1].group(2, 3)
                 if repo_key(data[1]) is None:  # with -R the call's folder says nothing of the repo
                     self.folders[cwd] = made
-                return self.opens(found[-1].group(4), data[0] or self.checked.get(cwd), made, data[2])
+                return self.opens(found[-1].group(4), data[0] or self.checked.get(cwd), made, data[2], cwd)
         elif kind == "create_mcp":  # the result is the PR object: its number and head.ref
             try:
                 body = json.loads(text)
                 ref = (body.get("head") or {}).get("ref")
                 if body.get("number"):
                     return self.opens(str(body["number"]), data[0] or (ref if isinstance(ref, str) else None), data[1],
-                                      data[2])
+                                      data[2], cwd)
             except Exception:
                 pass
 
@@ -2411,7 +2414,9 @@ def scan_ci_wait(transcript, cloud=True):
             where = repo or prs.folders.get(folder)
             if not repo_key(where) and folder != w[4]:
                 return None  # the branch is of an unknown repo: a same-named branch of another repo is not this one
-            number = branch and prs.newest(lambda n, b, r: b == branch and same_repo(where, r))
+            # with no repo shown for the folder, only a PR opened from this same folder can be the one on its branch
+            number = branch and prs.newest(lambda n, b, r: b == branch and same_repo(where, r)
+                                           and (repo_key(where) or prs.origins.get(n) == folder))
             if not number:
                 return None
             repo = repo or prs.opened[number][1]
