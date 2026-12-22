@@ -65,9 +65,11 @@ Refuses a range that leaves a tracked Markdown line naming a name the range remo
             as `stale-cites: report, path:line: STALE009 ...` and never changes the exit code (decision
             source-prose-lint-ships-dark). A line marked `<!-- ste-disable-line STALE009 -->` is left out.
             In a design notes file (`docs/design/*.md`) it is a finding, not a report: an added sentence that says a
-            case or test asserts something must cite a `*.test.mjs` path and a backticked UPPER_SNAKE constant or a
-            quoted test title, or a Python test file by folder path and name (`dir/test_x.py` `Name`), or the line
-            prints as `path:line: STALE009 ...` and the check fails. "No test asserts ..." is no claim.
+            case or test asserts something must cite a backticked UPPER_SNAKE constant of a `*.test.mjs` file
+            (`file.test.mjs` `NAME`, (file.test.mjs NAME), `NAME` in `file.test.mjs` or (`NAME`, file.test.mjs)), a
+            quoted test title after that path, or a Python test file by folder path and name (`dir/test_x.py` `Name`),
+            or the line prints as `path:line: STALE009 ...` and the check fails. A negated or conditional sentence
+            ("No test asserts ...", "does not assert", "If a test asserts ...") is no claim.
   STALE010  (decision record-cites-live-code; range mode only, a finding) a line the range ADDS to governed Markdown
             that cites a Python name in a STALE002 form (`file.py` `name`, (file.py name)) or as a test node id, when
             the .py file is absent at head or does not bind the name there (`names_in`; a node id is judged one
@@ -79,11 +81,13 @@ Refuses a range that leaves a tracked Markdown line naming a name the range remo
             silent. Fenced lines count as prose, as for STALE002. It judges each line the range adds, a moved or
             reworded line too, never a line it left, and not in --tree mode. It leaves a cite of a path the range
             removed or renamed to STALE001 and a name the range unbound to STALE002, so a line never gets two codes
-            for one cite. A `file.test.mjs` `UPPER_SNAKE` cite is judged too: the file must declare the name (const, let, var,
-            function or class), and a quoted test title after a .test.mjs path must match a test title (a `${...}`
-            part is a wildcard). Any other .mjs name, and a cite of a .cjs, .js, .ts or .sh file, gives one unknown line
-            and no finding, as does a constant cite on a line STALE010 does not judge. A cited .py that does not parse at head is one unknown line, no finding. A line
-            marked `<!-- ste-disable-line STALE010 -->` is left out.
+            for one cite. An UPPER_SNAKE cite of a `*.test.mjs` file is judged too, in each form STALE009 lists: the
+            file must be at head and hold the name as a whole word anywhere in its text, which is not parsed. A bare
+            file name passes when any tracked file of that name holds the word. A quoted test title is not judged.
+            Each line is read alone, so a cite wrapped over two lines is not judged. Any other .mjs name, and a cite of
+            a .cjs, .js, .ts or .sh file, gives one unknown line and no finding, as does a constant cite STALE010 does
+            not judge. A cited .py that does not parse at head is one unknown line, no finding. A line marked
+            `<!-- ste-disable-line STALE010 -->` is left out.
 A line left in place, for a name the range did not remove, never fires. A moved or reworded line is an added line,
 which STALE010 judges. Left out: docs/records.md,
 each file `.ste-lint-exclude` (and the EXCLUDE env of the ste-lint action) names, and a line marked
@@ -136,12 +140,12 @@ when a row id is gone it also lists the tree once and reads each tracked .md onc
 A touched .py adds one `git cat-file --batch` and, through the report below, one `ls-tree`, so it starts 5. A removed
 or renamed path adds `ls-tree` and that `cat-file --batch`, so 5 at most. Each tracked .md is read once, and only
 when a removed or renamed path, or a name that a touched .py no longer defines, gives the findings something to
-look for. STALE010 reads the added lines the one diff already carries, and for each .py file (or `.test.mjs` file, for an UPPER_SNAKE or
-quoted-title cite) an added line cites, one blob at head through the one `cat-file` the run opens, once per range, plus
-head's root tree for the top-folder test. That `cat-file` is one start, and it opens only when an added line cites
-such a file by a path with a folder part, or an added line of docs/design/ says "assert" (the case-claim read of
-the notes); no Markdown
-blob is read. A range that adds a folder .py cite and removes nothing starts 4 (rev-parse, merge-base, diff, that
+look for. STALE010 reads the added lines the one diff already carries, and for each .py file (or `.test.mjs` file, for an
+UPPER_SNAKE cite) an added line cites, one blob at head through the one `cat-file` the run opens, once per range, plus
+head's root tree for the top-folder test. A bare `.test.mjs` file name adds one `ls-tree` of head (none when the run
+already listed the tree) and reads each tracked file of that name. That `cat-file` is one start, and it opens only when
+an added line cites such a file, or an added line of docs/design/ says "assert" (the case-claim read of the notes); no
+Markdown blob is read. A range that adds a folder .py cite and removes nothing starts 4 (rev-parse, merge-base, diff, that
 `cat-file`), one more than the same range with no such cite (NameCiteTests pins the 4); a range that already opens the
 `cat-file` for another read adds no start for it. One more start, a `git log`, runs when an added cite's top folder is
 absent at head. It runs once per range.
@@ -186,7 +190,7 @@ import route_match  # noqa: E402  the one home of the route rows file's path (ho
 from rule_audit import CODE_SPAN, RULE_FILES, Unknown, anchor_sentences  # noqa: E402
 
 RECORDS_PAGE = "docs/records.md"
-CODE_NAME_CITE = "STALE010"  # a dead Python name cite on an added line (`dead_name_cites`)
+CODE_NAME_CITE = "STALE010"  # a dead name cite on an added line (`dead_name_cites`)
 RUN = r"[\w./@+~-]+"  # a run of path characters; a cite is one whole run, so a `-` or `.` before a path is no boundary
 NOT_BEFORE = r"(?<![\w/.@+~-])"
 RUN_RE = re.compile(RUN)
@@ -1483,79 +1487,38 @@ def head_names(rng, path):
     return rng.bound_names[path]
 
 
-# A JavaScript name reader in Python, beside the repo's JS fact reader (skills/plain-english-map/scripts/lib/fact-readers.mjs,
-# run by Node). The ste-lint action runs Python only, with no Node (see the VALUE_CITE_RE note above), so the names a
-# .test.mjs cite points at are read here, through `mask_js`, the repo's one scanner
-# that skips comments, strings, regex literals and template literals (lint/find_time_pinned.py). Its quotes stay, so a
-# test title is read back from the source at the quote's offset.
-JS_TEST_CALL = r"(?:test|it|describe)(?:\.\w+)*\s*\(\s*"
-# A function that hands its first parameter to a test call as the title: `const T = (name, fn) => test(name, ...)` or
-# `function T(name, fn) { return test(name, ...) }`. Group 1 or 3 is its name.
-JS_TITLE_WRAPPER = re.compile(
-    r"(?<![\w$.])(?:(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s+)?\(?\s*([\w$]+)[^()=]*\)?\s*=>\s*(?:\{\s*)?"
-    r"|function\s+([\w$]+)\s*\(\s*([\w$]+)[^()]*\)\s*\{\s*)(?:return\s+)?(?:await\s+)?%s(?:\2|\4)\s*[,)]" % JS_TEST_CALL)
-
-
-def js_titles(src, masked):
-    """A compiled full-match regex for each title of a `test(`, `it(` or `describe(` call in `src`, or of a call of a
-    function the file declares to wrap one (JS_TITLE_WRAPPER). `masked` is `mask_js(src)`. Each `${...}` part of a
-    template title is a wildcard. A backslash before a punctuation character is dropped, as JavaScript drops it."""
-    out = []
-    wrappers = "".join("|" + re.escape(m.group(1) or m.group(3)) for m in JS_TITLE_WRAPPER.finditer(masked))
-    calls = re.compile(r"(?<![\w$.])(?:(?:test|it|describe)(?:\.\w+)*%s)\s*\(\s*(?=['\"`])" % wrappers)
-    for call in calls.finditer(masked):
-        start = call.end()
-        quote, k, parts = masked[start], start + 1, [""]
-        while k < len(masked) and masked[k] != quote:
-            if masked[k:k + 2] == "${" and quote == "`":
-                depth, k = 1, k + 2
-                while k < len(masked) and depth:
-                    depth += (masked[k] == "{") - (masked[k] == "}")
-                    k += 1
-                parts += [None, ""]
-            elif src[k] == "\\" and not src[k + 1:k + 2].isalnum():
-                parts[-1] += src[k + 1:k + 2]
-                k += 2
-            else:
-                parts[-1] += src[k]
-                k += 1
-        out.append(re.compile("".join(".+" if p is None else re.escape(p) for p in parts) + r"\Z", re.S))
-    return out
-
-
-def js_binds(masked, name):
-    """True when masked JavaScript declares `name` with const, let, var, function or class."""
-    return bool(re.search(r"(?<![\w$.])(?:const|let|var|function\s*\*?|class)\s+%s(?![\w$])" % re.escape(name), masked))
-
-
-def head_js(rng, path):
-    """(masked code, title regexes) of the .mjs file `path` at head, NO_FILE when it is absent. Read once through the one
-    `cat-file`."""
-    if path not in rng.bound_names:
-        blob = rng.batch.get("%s:%s" % (rng.head, path))
-        if blob is None:
-            rng.bound_names[path] = NO_FILE
-        else:
-            from find_time_pinned import mask_js  # lazy: a run that cites no .mjs never loads it
-            src = blob.decode("utf-8", "replace")
-            masked = mask_js(src)
-            rng.bound_names[path] = (masked, js_titles(src, masked))
-    return rng.bound_names[path]
-
-
-MJS_PAIR_RES = pair_res("mjs")
+MJS_PAIR_RES = pair_res(r"test\.mjs")  # "`file.test.mjs` `NAME`" and "(file.test.mjs NAME)"
+# "`NAME` in `file.test.mjs`" and "(`NAME`, file.test.mjs)": the name comes first.
+MJS_NAME_FIRST_RES = (
+    re.compile(r"`([A-Z][A-Z0-9_]*)`\s+in\s+`?(%s\.test\.mjs)(?!\w)" % RUN),
+    re.compile(r"\(`([A-Z][A-Z0-9_]*)`,\s*`?(%s\.test\.mjs)`?\)" % RUN),
+)
 # A test title cited after a test file: `file.test.mjs` "title" (a comma, colon or paren may sit between).
 MJS_TITLE_RE = re.compile(NOT_BEFORE + r"`?(%s\.test\.mjs)`?[\s,:(]*[\"\u201c]([^\"\u201d]+)[\"\u201d]" % RUN)
 UPPER_SNAKE = re.compile(r"[A-Z][A-Z0-9_]*\Z")
 
 
 def mjs_cites(text):
-    """[(path, kind, name)] of each test-file cite in a line: kind "name" for an UPPER_SNAKE constant after a .test.mjs
-    path (`file.test.mjs` `NAME` or (file.test.mjs NAME)), kind "title" for a quoted test title after one."""
-    cites = [(m.start(), m.group(1), "name", m.group(2)) for pair in MJS_PAIR_RES for m in pair.finditer(text)
-             if m.group(1).endswith(".test.mjs") and UPPER_SNAKE.match(m.group(2))]  # a lowercase name may be bound by a pattern or an import
-    cites += [(m.start(), m.group(1), "title", m.group(2).strip()) for m in MJS_TITLE_RE.finditer(text)]
-    return [c[1:] for c in sorted(cites)]
+    """[(path, name)] of each UPPER_SNAKE constant a line or a sentence cites in a `*.test.mjs` file, in order. A
+    lowercase name is no cite."""
+    cites = [(m.start(), m.group(1), m.group(2)) for pair in MJS_PAIR_RES for m in pair.finditer(text)
+             if UPPER_SNAKE.match(m.group(2))]
+    cites += [(m.start(), m.group(2), m.group(1)) for pair in MJS_NAME_FIRST_RES for m in pair.finditer(text)]
+    return [(path, name) for _, path, name in sorted(cites)]
+
+
+def head_texts(rng, path):
+    """The text of each file a `.test.mjs` cite names at head: the file at `path`, or, for a bare file name, each
+    tracked file of that name. [] when there is none. Read once."""
+    if path not in rng.bound_names:
+        paths = [path]
+        if "/" not in path:
+            if rng.tree is None:
+                rng.tree = tracked_entries(rng.head)
+            paths = [p for p in file_paths(rng.tree) if posixpath.basename(p) == path]
+        blobs = [rng.batch.get("%s:%s" % (rng.head, p)) for p in paths]
+        rng.bound_names[path] = [b.decode("utf-8", "replace") for b in blobs if b is not None]
+    return rng.bound_names[path]
 
 
 def python_cites(text):
@@ -1584,46 +1547,47 @@ def history_tops(rng):
 
 def dead_name_cites(rng):
     """STALE010, a finding: {(path, line, code): [messages]} for each cite of a Python name, or of a `*.test.mjs`
-    constant or test title (`mjs_cites`), on a line the range adds to governed Markdown, whose file is absent at head or
-    does not bind the name there. A cite of a file the range removed
+    constant (`mjs_cites`), on a line the range adds to governed Markdown. A Python cite is dead when its file is absent
+    at head or does not bind the name there. A constant cite is dead when its file is absent at head or does not hold
+    the name as a whole word: the file is not parsed. A bare `.test.mjs` file name passes when any tracked file of
+    that name holds the word. A cite of a file the range removed
     or renamed is STALE001's, and a name the range unbound is STALE002's. A cite into a top folder that is absent at head
     and never tracked in its history is no cite; one into a folder the history tracked is checked, since the folder
     moved. Fenced lines count as prose, as for STALE002. The blobs and the root tree come from the one `cat-file`,
-    and only for a line that cites a .py or .mjs file."""
+    and only for a line that cites a .py or .test.mjs file."""
     found, excludes = {}, exclude_patterns(".")
     gone = set(rng.removed) | set(rng.renamed)
     for md in sorted(rng.added_lines):
         if not governed(md, excludes):
             continue
         for number, line in rng.added_lines[md]:
-            if (".py" not in line and ".mjs" not in line) or ("ste-disable-line" in line and CODE_NAME_CITE in disabled(line)):
+            if (".py" not in line and ".test.mjs" not in line) or (
+                    "ste-disable-line" in line and CODE_NAME_CITE in disabled(line)):
                 continue
-            cites = [(path, "name", name) for path, name in python_cites(line)] if ".py" in line else []
-            cites += mjs_cites(line) if ".mjs" in line else []
-            for path, kind, name in cites:
-                if not FILE_CITE.match(path):
-                    continue  # no folder part: no path cite, the STALE003 test
-                if rng.tops is None:
-                    rng.tops = rng.batch.root_folders(rng.head)
-                if not in_tracked_top(path, rng.tops) and not in_tracked_top(path, history_tops(rng)):
-                    continue  # a cite into a folder no commit tracked, as STALE003 reads an untracked one
+            cites = python_cites(line) if ".py" in line else []
+            cites += mjs_cites(line) if ".test.mjs" in line else []
+            for path, name in cites:
+                if "/" in path or path.endswith(".py"):
+                    if not FILE_CITE.match(path):
+                        continue  # no folder part: no path cite, the STALE003 test
+                    if rng.tops is None:
+                        rng.tops = rng.batch.root_folders(rng.head)
+                    if not in_tracked_top(path, rng.tops) and not in_tracked_top(path, history_tops(rng)):
+                        continue  # a cite into a folder no commit tracked, as STALE003 reads an untracked one
                 if path in gone:
                     continue
                 if path.endswith(".py"):
                     names = head_names(rng, path)
                     if names is None or name in names or name in rng.removed_names.get(path, ()):
                         continue
-                    what = "%s %s" % (path, name)
+                    why = "a file absent at head" if names is NO_FILE else "a file with no such name at head"
                 else:
-                    names = head_js(rng, path)
-                    if kind == "name":
-                        rng.judged_mjs.add((md, line, path, name))
-                    if names is not NO_FILE and (js_binds(names[0], name) if kind == "name"
-                                                 else any(t.match(name) for t in names[1])):
+                    rng.judged_mjs.add((md, line, path, name))
+                    texts = head_texts(rng, path)
+                    if any(re.search(r"(?<![\w$])%s(?![\w$])" % name, text) for text in texts):
                         continue
-                    what = "%s %s" % (path, name if kind == "name" else '"%s"' % name)
-                message = "cites %s, %s" % (what, "a file absent at head" if names is NO_FILE
-                                             else "a file with no such %s at head" % ("name" if kind == "name" else "test title"))
+                    why = "a file that does not hold that word at head" if texts else "a file absent at head"
+                message = "cites %s %s, %s" % (path, name, why)
                 if message not in found.setdefault((md, number, CODE_NAME_CITE), []):
                     found[(md, number, CODE_NAME_CITE)].append(message)
     return found
@@ -1671,16 +1635,18 @@ class CodeClaimReader(RouteClaimReader):
 
 
 DESIGN_FOLDER = "docs/design/"
-# A sentence that says a case or a test asserts something. The verb may follow never, only, always, also, just or does not.
-# "No test asserts" and "neither page case asserts" say that none does, so they are no claim (NO_CASE, read before it).
-NO_CASE = re.compile(r"\b(?:no|neither)\s+(?:(?!(?:the|a|an|this|that|its)\b)[\w-]+\s+){0,2}$", re.I)
-CASE_CLAIM = re.compile(r"\b(?:cases?|tests?)\s+(?:(?:never|only|always|also|just)\s+)*(?:(?:do|does)\s+not\s+)?asserts?\b", re.I)
+# A sentence that says a case or a test asserts something. "does not assert" and "never asserts" do not match.
+CASE_CLAIM = re.compile(r"\b(?:cases?|tests?)\s+(?:(?:only|always|also|just)\s+)*asserts?\b", re.I)
+# Read on the text before a claim. "No test asserts", "none of the tests assert" and "if a test asserts" state nothing
+# about a case. Only a few words, and no punctuation, may sit between, so "If it is open, the cases assert" is a claim.
+NO_CASE = re.compile(r"\b(?:no|neither|none|if|unless|whether|when)\s+(?:of\s+)?(?:(?:the|a|an|this|that|these|those|its)\s+)?"
+                     r"(?:(?!(?:the|a|an|this|that|its)\b)[\w-]+\s+){0,2}$", re.I)
 
 
 class CaseClaimReader(RouteClaimReader):
     """STALE009 on a design notes file (docs/design/*.md), a finding: a sentence of an added line that says a case or a
-    test asserts something and cites no test case. A cite is a `*.test.mjs` path and, after it, a backticked UPPER_SNAKE
-    constant (`path` `NAME` or (path NAME)) or a quoted test title, or a Python name cite (`python_cites`) of a test
+    test asserts something and cites no test case. A cite is an UPPER_SNAKE constant of a `*.test.mjs` file
+    (`mjs_cites`), a quoted test title after its path (not judged), or a Python name cite (`python_cites`) of a test
     file named by a folder path. A dead cite is no missing cite: STALE010 judges it.
     Not in READERS, because those report and this one fails the check. Paragraphs, sentences and the mark come from
     RouteClaimReader."""
@@ -1703,9 +1669,8 @@ class CaseClaimReader(RouteClaimReader):
         return any(not NO_CASE.search(outside[:m.start()]) for m in CASE_CLAIM.finditer(outside))
 
     def judge(self, rng, sentence, rows_at_head, where=None):
-        for path, kind, name in mjs_cites(sentence):
-            if path.endswith(".test.mjs") and (kind == "title" or UPPER_SNAKE.match(name)):
-                return None  # a cite, live or dead: STALE010 judges a dead one
+        if mjs_cites(sentence) or MJS_TITLE_RE.search(sentence):
+            return None  # a cite, live or dead: STALE010 judges a dead constant cite
         for path, _ in python_cites(sentence):
             base = posixpath.basename(path)
             if FILE_CITE.match(path) and (base.startswith("test_") or base.endswith("_test.py")):
