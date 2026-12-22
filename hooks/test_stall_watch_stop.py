@@ -7358,7 +7358,8 @@ def CI253_state_read_names_the_repo_of_the_asked_pr_not_the_stops_folder():
     CI203 reads. A fix may pass the folder or name the repo, so the stand-in answers either.
     Two ready calls in one command: the wait is on the last one, so it reads that call's own folder or repo, after a `cd` of
     its own (repo C, not repo B), or after a first call that named another repo by a PR URL or -R (the record's folder, repo
-    A, not that repo). A -R call after a cd reads the repo -R names, not the folder's. A `(` in quotes or in a comment is no
+    A, not that repo). A -R call after a cd reads the repo -R names, not the folder's. A ready call that names its PR by URL reads the
+    URL's repo. A `(` in quotes or in a comment is no
     subshell: the read stays in the folder of the cd. Control: a real subshell's cd is not read"""
     folder_b, folder_c = new_dir(), new_dir()
     recs, _ = cron_set(RET_A)
@@ -7407,6 +7408,8 @@ def CI253_state_read_names_the_repo_of_the_asked_pr_not_the_stops_folder():
     url = "https://github.com/%s/pull/%s" % (REPO_C_NAME, CI_OTHER_PR)
     problems += arm("a PR URL ready, then a numbered ready", "gh pr ready %s && gh pr ready %s" % (url, CI_PR),
                     REPO_A_NAME, REPO_C_NAME)
+    problems += arm("a PR URL ready", "gh pr ready https://github.com/%s/pull/%s" % (REPO_C_NAME, CI_PR),
+                    REPO_C_NAME, REPO_A_NAME)
     problems += arm("a -R ready, then a numbered ready",
                     "gh pr ready -R %s %s && gh pr ready %s" % (REPO_C_NAME, CI_OTHER_PR, CI_PR), REPO_A_NAME, REPO_C_NAME)
     problems += arm("a -R ready after a cd", "cd %s && gh pr ready -R %s %s" % (folder_b, REPO_C_NAME, CI_PR),
