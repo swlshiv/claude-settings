@@ -34,7 +34,7 @@ READY_FIELD_LINES = (rb"merge: \S+ is merged into \S+ at [0-9a-f]{7,40}, here on
 # merge.py (an 8000-line module, on every run), so each form is written here and lint/test_verdict.py (ReadyPassLine, NoChecksReadyLines) builds each line from merge.py's own templates and checks it is kept.
 # READY_FIELD_LINES: the merged-here and claim-stop lines open with a field, so a fixed prefix cannot name them; they match a pattern (merge.py READY_LINE_FIELDS holds the field shapes).
 READY_PASS_KEPT = READY_LITERAL_KEPT + ("merge: ",)  # every kept form's fixed prefix; "merge: " is the whole fixed prefix of the two field lines, so it keeps nothing by itself (READY_LINE reads READY_LITERAL_KEPT and READY_FIELD_LINES)
-# The merge tool's enqueue line (merge/merge.py QUEUED_LINE) is kept too, though it is no ready-run line: the Stop check reads it in the transcript to know a
+# The merge tool's enqueue line (it opens with MERGE_ENQUEUED_LINE, hooks/shared_names.py) is kept too, though it is no ready-run line: the Stop check reads it in the transcript to know a
 # `verdict bin/merge N --confirm` call only enqueued its pull request (hooks/stall_watch.py scan_ci_wait). It stays out of READY_PASS_KEPT, which names the forms the merge guard reads.
 ENQUEUE_KEPT = (MERGE_ENQUEUED_LINE,)
 READY_LINE = re.compile(rb"^(?:" + b"|".join([re.escape(k.encode()) for k in READY_LITERAL_KEPT + ENQUEUE_KEPT] + list(READY_FIELD_LINES)) + rb")[^\n]*", re.M)
