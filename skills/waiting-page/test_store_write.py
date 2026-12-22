@@ -791,6 +791,28 @@ class UndoCapture(MailSide):
         self.take_back("undo-second", undo("item-0003", T2, first), "answers/item-0003")
         self.assertEqual(self.doc("answers/item-0003"), first)
         self.assertEqual(self.doc("receipts/item-0003"), {"filed": WHEN}, "a restored answer lost its receipt")
+        day = "2026-12-%02dT00:00:00.000Z"
+        # the writer replied to the follow-up sent after `used`, so `used` is not the kept pick and must not come back
+        for name, first_day, mark in (("after-a-plain-pick", 4, {}), ("after-a-follow-up", 6, {"followup": True})):
+            used = answer(3, day % first_day, choice="a", **mark)
+            asked = answer(3, day % (first_day + 1), choice="b", followup=True)
+            self.give("ans-used-" + name, used, "item-0003")
+            self.give("ans-asked-" + name, asked, "item-0003")
+            self.reply("item-0003", asked)
+            with self.subTest(name):
+                self.take_back("undo-" + name, undo("item-0003", asked["at"], used), "answers/item-0003")
+                self.assertIsNone(self.doc("answers/item-0003"), "an Undo stored the pick before the replied follow-up")
+        # a kept follow-up got its reply: the Undo of what the owner sends over it puts it back, as the page does
+        kept = answer(3, day % 10, choice="a", followup=True)
+        self.give("ans-kept", kept, "item-0003")
+        self.reply("item-0003", kept)
+        # copy-of: hooks/test_feedback_inbox.py: the close record page.html answerBody writes; only its keys match, and no non-test file holds them for Python
+        closing = dict(kept, at=day % 12, act="close")
+        for name, over in (("changed-pick", answer(3, day % 11, choice="b")), ("that-answers-it", closing)):
+            self.give("ans-over-" + name, over, "item-0003")
+            with self.subTest(name):
+                self.take_back("undo-" + name, undo("item-0003", over["at"], kept), "answers/item-0003")
+                self.assertEqual(self.doc("answers/item-0003"), kept, "an Undo lost the kept follow-up")
 
     def test_undo_of_an_added_message_goes_by_the_message_time(self):
         first = answer(3, T1, choice="a", followup=True)
