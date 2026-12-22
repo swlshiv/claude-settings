@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 49cb836ba63b24e66e170911beac544659817e5f
+Built from commit fb2e248e1648eb0256810916fa57a52a904baffc
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -258,7 +258,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `ios-mac-install-first` | Owner, 2026-11-08 17:09 CST (Degen page item 157, pick b), confirmed 2026-11-09 03:35 CST (item 164, pick a): a Degen build reaches the phone by a box-served install first. | [`docs/decisions/ios-mac-install-first.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/ios-mac-install-first.md) |
 | `ios-ship-is-one-shared-tool` | Owner, 2026-10-25: one tool, `bin/ios-ship`, builds and ships the owner's iOS apps from the Mac. | [`docs/decisions/ios-ship-is-one-shared-tool.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/ios-ship-is-one-shared-tool.md) |
 | `item-field-rendered` | A field on a waiting item is for the owner to read. | [`docs/decisions/item-field-rendered.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/item-field-rendered.md) |
-| `keep-going-check-one-concept` | The keep-going check is one concept: a Stop check that reads a session's report and acts when the report leaves queued work unstarted. | [`docs/decisions/keep-going-check-one-concept.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/keep-going-check-one-concept.md) |
+| `keep-going-check-one-concept` | There is one keep-going check: the reply judge, `hooks/reply_judge.py`, under its rule `parallelism-keep-going`. | [`docs/decisions/keep-going-check-one-concept.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/keep-going-check-one-concept.md) |
 | `lane-brief-from-step` | Owner, 2026-11-13 13:37 CST (step brief-from-step, the roadmap step that builds the brief tool). | [`docs/decisions/lane-brief-from-step.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/lane-brief-from-step.md) |
 | `lane-by-slug` | Owner, 2026-10-13 14:13 CDT, relayed by the oversight session: the guard refuses a session number that names a lane, such as `N20` or `(N16)`. | [`docs/decisions/lane-by-slug.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/lane-by-slug.md) |
 | `lanes-run-no-full-ci-job` | Owner, 2026-10-27 (waiting page item 27, option a): a lane runs only the suites its change touches. | [`docs/decisions/lanes-run-no-full-ci-job.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/lanes-run-no-full-ci-job.md) |
