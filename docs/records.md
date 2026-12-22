@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 8767f1b0354c49743bb0c13e32b3cff3001d0bd5
+Built from commit 7bc5642a95f22ed9f41878e4507aa263c39cf13f
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -200,6 +200,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `claude-md-shrink` | Owner, 2026-10-16 23:53 CDT and 2026-10-17 00:40 CDT: | [`docs/decisions/claude-md-shrink.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/claude-md-shrink.md) |
 | `commit-hook-bypass-refused` | The guard refuses a `git commit`, `git merge` or `git push` that skips git hooks (rule `hook-bypass`). | [`docs/decisions/commit-hook-bypass-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/commit-hook-bypass-refused.md) |
 | `commit-refuses-conflict-markers` | Rule `conflict-markers` in `hooks/guard.py` refuses a commit or a push that would carry git conflict markers. | [`docs/decisions/commit-refuses-conflict-markers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/commit-refuses-conflict-markers.md) |
+| `compliance-scope` | Not built. | [`docs/decisions/compliance-scope.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/compliance-scope.md) |
 | `config-lands-after-its-reader` | A pull request may change the merge config alone when the merge tool on the stable branch already reads each value and key it adds. | [`docs/decisions/config-lands-after-its-reader.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/config-lands-after-its-reader.md) |
 | `config-watch-fast-exit` | Owner, 2026-10-20. | [`docs/decisions/config-watch-fast-exit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/config-watch-fast-exit.md) |
 | `copied-lists-fail` | Dec 12, 2026, 14:12 CST: the owner bans a retyped list. | [`docs/decisions/copied-lists-fail.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/copied-lists-fail.md) |
@@ -352,7 +353,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `rm-on-a-variable-needs-a-guard` | Bypass-mode sessions must not wait on the owner for Claude Code's critical-path `rm` prompt (owner ruling 2026-10-11). | [`docs/decisions/rm-on-a-variable-needs-a-guard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/rm-on-a-variable-needs-a-guard.md) |
 | `rulings-declare-kind` | A decision record that a pull request adds or changes must say what kind each ruling is: a build task, or a process change. | [`docs/decisions/rulings-declare-kind.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/rulings-declare-kind.md) |
 | `rulings-land-once-per-sitting` | Owner, 2026-11-02 10:41 CST, ruling fb-1041-2 ("Stop rule churn and drift in the other repos"): | [`docs/decisions/rulings-land-once-per-sitting.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/rulings-land-once-per-sitting.md) |
-| `runner-state-on-record` | The batch runner's working state (merge queue order, folds and their members, gos, holds with their end events, archive pass) lives in one file, `plans/runner-state.json` on branch `roadmap`. | [`docs/decisions/runner-state-on-record.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/runner-state-on-record.md) |
+| `runner-state-on-record` | The batch runner's working state (merge queue order, folds and their members, gos, holds with their end events, archive pass) lives in one file, `plans/runner-state.json` on the record branch, `roadmap` by default. | [`docs/decisions/runner-state-on-record.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/runner-state-on-record.md) |
 | `safe-stop-queues-one-prompt` | `/safe-stop` is a command of the session-board mod (`session-board-mod-limits`, session-board keeps small records). | [`docs/decisions/safe-stop-queues-one-prompt.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/safe-stop-queues-one-prompt.md) |
 | `same-check-kinds` | Owner, 2026-10-30 15:03 CDT, waiting item 87: every owner repo runs the same kinds of checks, judged by the same outcomes. | [`docs/decisions/same-check-kinds.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/same-check-kinds.md) |
 | `scratchpad-commit-msg-owner` | The guard refuses a `git commit` from an agent's call when a `-F` or `--file` message file (not `-`) resolves, by real path, into any session's scratchpad. | [`docs/decisions/scratchpad-commit-msg-owner.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/scratchpad-commit-msg-owner.md) |

@@ -1,6 +1,6 @@
 # Concept: child-repos
 
-Built from commit 8767f1b0354c49743bb0c13e32b3cff3001d0bd5
+Built from commit 7bc5642a95f22ed9f41878e4507aa263c39cf13f
 
 Child repos covers what child repos inherit from claude-settings and how they sync. Each member says what a child repo's tree or CI must hold, or how a child departs from or catches up to claude-settings. A ruling that only names a child is not a member. Each ruling or record that governs this is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -8,6 +8,7 @@ Child repos covers what child repos inherit from claude-settings and how they sy
 
 - record: child-cites-not-copies
 - record: compliance-defined
+- record: compliance-scope
 - record: child-list
 - record: session-tiers
 - record: one-layout-every-repo
@@ -44,7 +45,7 @@ Child repos covers what child repos inherit from claude-settings and how they sy
 <!-- concept-rulings:begin -->
 Built from store commit 78cb2d9a4c3764672e2f56022a8bb9d1092cb640
 
-Built from records commit 8767f1b0354c49743bb0c13e32b3cff3001d0bd5
+Built from records commit 7bc5642a95f22ed9f41878e4507aa263c39cf13f
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T19:23:00-06:00: `"ok ill do that press. and then this means things land faster yea? have the child repos batch runner implement it for them too then too"` — store own-web-merge-3564-child-repos, step merge-on-lint-pass-child-repos
@@ -64,6 +65,7 @@ Built from records commit 8767f1b0354c49743bb0c13e32b3cff3001d0bd5
 - plans/owner-rulings-2026-11-12.md@roadmap, bullet 1, 2026-11-12T09:42:00-06:00, store text: Q1, 09:42 CST: option a. All repos, the child repos too, switch to per-lane merge together; each child repo — store ow-01-r42-part-2-the-mer
 - record, 2026-11-02: A child repo names a claude-settings record and never copies it, ruling text: `Owner, 2026-11-02 10:41 CST, ruling fb-1041-2 ("Stop rule churn and drift in the other repos"):` — child-cites-not-copies, no step
 - record, 2026-10-31: A claude-settings rule wins over a child repo's text, ruling text: `Owner, 2026-10-31 15:04 CDT, waiting-page item 104: a claude-settings rule wins over a child repo's text on the same question, unless that text names the rule a…` — compliance-defined, no step
+- record, 2026-12-21: The compliance check covers everything claude-settings makes or does, ruling text: `Not built.` — compliance-scope, no step
 - record, no date: The child list is one file, read only through its reader, and holds names only, ruling text: `` Owner ruling, 14:27 CST, Nov 25, 2026, typed "yes" in the consultant's chat to this statement, relayed by the coordinator: `private repo names and ids may appea… `` — child-list, no step
 - record, 2026-11-02: "Child repos." — session-tiers, no step
 - record, 2026-11-10: "Session roles" — session-tiers, no step
