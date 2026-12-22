@@ -336,8 +336,9 @@ def quiet_note_reason(prompt) -> str:
         if "\n" in report and not own_prompt:
             return ""
         # That prompt may itself hold a note, whose quotes the app makes single. Any other further report lead is a second report.
+        after = next((line.strip() for line in report.split("\n")[1:] if line.strip()), "")
         nested = quoted.split(names.SIDE_NOTE_REPORT_LEAD)[1:]
-        if nested and not (own_prompt and all(part.startswith("'") for part in nested)):
+        if nested and not (own_prompt and after.startswith("Original prompt:") and all(part.startswith("'") for part in nested)):
             return ""
         reports += 1
     return QUIET_REPORT_REASON if reports else ""
