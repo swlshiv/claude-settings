@@ -1323,7 +1323,7 @@ while True:
             running_agent_hit,
             LOAD_SESSION_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             lane_session_hit,  # glossary-ok: the pinned name of an existing function
-            cpu_shell_hit,
+            cpu_shell_hit, queue_required_hit,
             load_full,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AUDIT_CLEANUP_SHELL_BAD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AUDIT_CLEANUP_SWEEP_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -2619,6 +2619,10 @@ def judge(payload) -> None:
                     refuse(tool, "deny", "scratchpad-owner", SCRATCHPAD_FOLDER_REASON, folder)
                 scratchpad_owner_write(payload, tool, tool_input, cwd, record=False)   # an overwrite, `rm` or `mv` of another agent's file is a refusal too: judged before the run refusal
                 refuse(tool, "deny", "scratchpad-owner", SCRATCHPAD_OWNER_REASON, owned)
+            # Last of the shell denies: a build or test run that no narrower rule refused goes through the compile queue.
+            queue_reason, queue_matched = queue_required_hit(tool, tool_input)
+            if queue_reason:
+                refuse(tool, "deny", "load-brake", queue_reason, queue_matched)
             scratchpad_owner_write(payload, tool, tool_input, cwd)   # the call passed: refuse an overwrite, else record the writer
         return
     if tool == SIM_MCP:

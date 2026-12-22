@@ -1,1 +1,1 @@
-- build-rulings-read-subfolder: `skills/roadmap/build.py` does not walk up from a subfolder, its rulings read ignores `--record-branch`, and it keeps three `KEPT` entries in `lint/test_ruled_store.py` (`Ref.jsons`, `Tree.jsons`, `added_at`). See decision `copied-lists-fail` (copied lists fail the check). Seen: 2026-12-20 x1
+- build-rulings-read-subfolder: `skills/roadmap/build.py` does not walk up from a subfolder, and its rulings read ignores `--record-branch`. Seen: 2026-12-20 x1

@@ -1913,7 +1913,6 @@ INCIDENTS = (  # two readers found out of line once; each replay test checks tha
     ("82506320ffea0b7ec577949ad2196eb7352037b2", "hooks/feedback_guard.py"),  # the feedback guard's roadmap_candidates
 )
 KEPT = {
-    ("skills/roadmap/build.py", "load"): "reads the steps folder with the topic and meta folders through its source's jsons; a later caller item moves it",
     ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
     ("skills/project-ops/scripts/scaffold.py", "plan"): "lists the folders a new record branch gets; it makes folders and reads none; stays",
 }
@@ -3666,6 +3665,13 @@ class StepNamesGoneTests(unittest.TestCase):
         guard = importlib.import_module("guard_merge")
         self.assertFalse(hasattr(guard, "_STEP_FILE"),
                          "hooks/guard_merge.py still holds _STEP_FILE, a second spelling of the step file pattern")
+
+    def test_build_holds_no_blob_batch_parser(self):
+        # The one parser of a `cat-file --batch` answer is the home's; build.py starts no batch read of its own.
+        with open(os.path.join(REPO, "skills", "roadmap", "build.py"), encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        lines = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Constant) and node.value == "--batch"]
+        self.assertEqual(lines, [], "skills/roadmap/build.py starts a cat-file --batch of its own, at these lines")
 
     def test_build_holds_no_data_constant(self):
         spec = importlib.util.spec_from_file_location("roadmap_build_under_test", os.path.join(REPO, "skills", "roadmap", "build.py"))

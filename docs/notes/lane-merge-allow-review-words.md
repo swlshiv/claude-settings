@@ -1,0 +1,1 @@
+- lane-merge-allow-review-words: Seen: 2026-12-22 x1. Open: the "Lane Own Merge" allow rule in `settings.json` says a pull request still needs its review record. The merge tool checks for one only in `standing_refusal`, which runs in a cloud session. Only the owner changes the allow rule.

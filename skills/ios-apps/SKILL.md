@@ -13,8 +13,8 @@ ios-adblock). Not q_max, banchi or joyous, which ship none.
 | Area | Gold standard | Checked by |
 | --- | --- | --- |
 | Account IDs (team, phone, API key) | Once, in `~/.config/ios-ship/account.json` on the Mac. Never as `DEVELOPMENT_TEAM` in a project file, Makefile or workflow: `ios-ship` passes the team itself. A repo's `tools/ios-ship.json` may override a value (decision ios-ship-is-one-shared-tool, one shared ship tool), and the probe grades that `partial`. | `account ids` |
-| Phone install and TestFlight | `make phone` first. `make testflight` when `make phone` fails. Both call `ios-ship` directly, with no script of the repo's own (decision ios-mac-install-first, how a build reaches the phone). | `ship path` |
-| Same commands everywhere | `make phone`, `make testflight` and `make native-check` in every repo, and each does the same job. | `make targets` |
+| Phone install and TestFlight | `make phone` first. `make testflight` when `make phone` fails. Both call `ios-ship` directly, with no script of the repo's own, and `ios-ship` queues its own compile (decision ios-mac-install-first, how a build reaches the phone). | `ship path` |
+| Same commands everywhere | `make phone`, `make testflight` and `make native-check` in every repo, and each does the same job. Run the last as `compile-queue run -- make native-check`. | `make targets` |
 | Where app logic lives | A Swift package in the repo (`<App>Kit`). Its tests run in seconds with no simulator. A tiny app may skip it. | `kit package` |
 | Project file | A short `project.yml`, made into the `.xcodeproj` by XcodeGen. Never commit the `.xcodeproj`. | `project file` |
 | Swift language mode | 6.0 in the project, and `swift-tools-version` 6 or later in each package, with no language mode 5. | `swift 6` |
@@ -173,13 +173,13 @@ It writes `project.yml`, the Makefile above and the `TallyKit` package with one 
 It also writes one UI test, `tokens/tokens.json` with its generator and the generated `Tokens.swift`,
 the CI workflow and the `tools/ios-ship.json` entry. Then:
 
-1. Run `make native-check` on the Mac.
+1. Run `compile-queue run -- make native-check` on the Mac.
 2. Add a 1024 px icon to `native/Tally/Assets.xcassets/AppIcon.appiconset`. App Store Connect
    refuses an app with no icon.
 3. Register the bundle ID on the Apple team, then run `make phone`.
 
 `tests/test_new_app.py` proves the tree the starter writes. No test here compiles it: the first
-`make native-check` on the Mac does.
+`compile-queue run -- make native-check` on the Mac does.
 
 ## What this page does not cover
 
