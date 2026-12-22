@@ -2282,11 +2282,14 @@ def runs_gh(runs, clock, calls, ends_at=None, routes=None):
     return fake_gh
 
 
-def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399", ends_at=None, background=False, probe=None):
+def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399", ends_at=None, background=False, probe=None, events=None):
     """Run watch_merge(number) in process on the fake clock and the fake gh. states: the PR as each REST read of it finds
     it (the last state repeats). runs: the fixture runs, read as runs_gh reads them. rules: the base's rules, read at
     repos/O/R/rules/branches/main. budget: seconds from the clock's start to the deadline. background: the hook was
     backgrounded, so the queue wait runs to the deadline. The folder is a checkout with its workflows. probe: see FakeTime.
+    events: the PR's issue events, repos/O/R/issues/N/events: [(event, seconds from the clock's start)], oldest first. A
+    read shows those whose time the clock has reached (a negative time is before the watch began). "refused": the read
+    fails with a 502. None: the fake knows no events read, so it fails too.
     -> (module, the line watch_merge returned or None, clock, gh calls [(time, args)], deadline)."""
     mod = ci_wake_module()
     clock, calls = FakeTime(probe), []
@@ -2300,6 +2303,12 @@ def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399", e
         if args[1].endswith("/pulls/" + number):
             reads = sum(1 for _, a in calls if len(a) > 1 and a[0] == "api" and a[1].endswith("/pulls/" + number))
             return 0, json.dumps(GH.rest_pr(states[min(reads, len(states)) - 1])) + "\n", ""
+        if events is not None and args[1].split("?")[0].endswith("/issues/%s/events" % number):
+            if events == "refused":
+                return 1, "", "HTTP 502: Bad Gateway"
+            shown = [{"id": i + 1, "event": name, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T0 + at))}
+                     for i, (name, at) in enumerate(events) if at <= clock.now - T0]
+            return 0, json.dumps([shown] if "--slurp" in args else shown) + "\n", ""
         return None
 
     fake_gh = runs_gh(runs, clock, calls, ends_at, routes=pr_and_rules)
@@ -4298,9 +4307,37 @@ def case_queued_pr_still_queued_at_the_deadline_wakes_still_queued():
           "wrote=%r" % (wrote,))
 
 
+# The PR's issue events that the merge queue writes. A merge writes the removed one too.
+ADDED, REMOVED = "added_to_merge_queue", "removed_from_merge_queue"
+
+
+def says_dropped(line):
+    """True when a wake line says a PR left the merge queue unmerged: dropped or ejected, and names the merge queue."""
+    return bool(line) and "merge queue" in line.lower() and re.search(r"drop|eject", line, re.I) is not None
+
+
+def check_dropped(label, line):
+    check("%s: the wake says PR 4399 was dropped or ejected from the merge queue" % label,
+          says_dropped(line) and "4399" in line, "line=%r" % (line,))
+
+
+def check_no_drop(label, line):
+    check("%s: no line says the PR was dropped or ejected" % label, not says_dropped(line), "line=%r" % (line,))
+
+
+def queued_watch(runs, events, states=None, background=False):
+    """watch_merge of the queued PR on a base with a merge queue, on fakes, with its issue events.
+    -> (line, seconds spent)."""
+    lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
+    _, line, clock, _, _ = watch_merge_on_fakes(states or [pr(4399)], runs, MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir,
+                                               background=background, events=events)
+    return line, clock.now - T0
+
+
 def case_queued_pr_with_no_group_run_gives_up_before_the_deadline():
     """PR open on a base with a merge_queue rule, and no merge_group run for it: the watch lists the runs, then returns no
-    line before the deadline. The window's length is the builder's choice; this asserts only that it ends early."""
+    line before the deadline. The window's length is the builder's choice; this asserts only that it ends early.
+    When the PR's events show it removed from the queue (a merge conflict makes no run), it wakes as dropped."""
     lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
     _, line, clock, calls, deadline = watch_merge_on_fakes([pr(4399)], [], MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir)
     lists = [a for _, a in calls if a[:2] == ["run", "list"]]
@@ -4309,6 +4346,12 @@ def case_queued_pr_with_no_group_run_gives_up_before_the_deadline():
     check("queued PR, no group run: returns no line", line is None, "line=%r" % (line,))
     check("queued PR, no group run: gives up before the deadline", clock.now < deadline,
           "now=%r deadline=%r" % (clock.now, deadline))
+    line, _ = queued_watch([], [(ADDED, -5), (REMOVED, 20)])
+    check_dropped("queued PR, no group run, removed from the queue", line)
+    line, _ = queued_watch([], [(ADDED, -5)])
+    check_no_drop("queued PR, no group run, still queued by its events", line)
+    line, _ = queued_watch([], "refused")
+    check("queued PR, no group run, events read refused: returns no line, as before", line is None, "line=%r" % (line,))
 
 
 def queued_confirm_on_fakes(background):
@@ -4324,12 +4367,20 @@ def queued_confirm_on_fakes(background):
 def case_background_queued_confirm_waits_past_the_queue_window_for_the_merge():
     """A backgrounded confirm on a base with a merge queue waits to its deadline, not the 120 s queue window. The group run
     shows at 150 s, after the window, and the PR merges at 300 s: the watch wakes `merged as` with the merge commit's sha,
-    at 300 s."""
+    at 300 s. With no group run, a removal from the queue after the watch began wakes as dropped; one from before it, with
+    nothing since, does not (a re-queue may not show yet). A PR that reads merged wakes `merged as` though removed."""
     _, line, clock, calls, deadline = queued_confirm_on_fakes(background=True)
     check("queued PR, backgrounded confirm, group run shows at 150 s: the wake is merged as the merge commit",
           line is not None and line.startswith("PR 4399 merged as " + MERGE_SHA[:9]), "line=%r" % (line,))
     check("queued PR, backgrounded confirm: the wake comes at the merge's read, 300 s after the start",
           clock.now - T0 == 300, "ended at %r s" % (clock.now - T0))
+    line, _ = queued_watch([], [(ADDED, -60), (REMOVED, 150)], background=True)
+    check_dropped("queued PR, backgrounded confirm, no group run, removed after the watch began", line)
+    line, _ = queued_watch([], [(ADDED, -600), (REMOVED, -300)], background=True)
+    check_no_drop("queued PR, backgrounded confirm, removed only before the watch began", line)
+    line, _ = queued_watch([], [(ADDED, -60), (REMOVED, 30)], states=[pr(4399), pr(4399), MERGED_PR], background=True)
+    check("queued PR, removed from the queue by its own merge: the wake is merged as the merge commit",
+          line is not None and line.startswith("PR 4399 merged as " + MERGE_SHA[:9]), "line=%r" % (line,))
 
 
 def case_foreground_queued_confirm_gives_up_at_the_queue_window():
@@ -4410,7 +4461,8 @@ def case_queued_pr_watch_judges_the_newest_group_run_only():
     """A PR re-queued after an ejection: its older merge_group run is completed red, and its newer run is still going.
     `run list` lists newest first, and the newer run is listed first here. The watch judges the newest run only, so it
     wakes on nothing before the deadline and wakes `still queued` there: the older run's red line and its failed job
-    never appear."""
+    never appear. A newest run cancelled with the PR open and removed from the queue wakes as dropped at the poll that
+    shows the removal. A removal followed by a new add, or a refused events read, stays `still queued`."""
     newer = group_run(1602, 4399, None, [], status="in_progress")
     older = group_run(1601, 4399, "failure", [job("queue-unit", "failure")])
     lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
@@ -4420,12 +4472,24 @@ def case_queued_pr_watch_judges_the_newest_group_run_only():
           line is not None and "still queued" in line, "line=%r" % (line,))
     check("queued PR, older red and newer running group run: the older run's failed job is never named",
           "queue-unit" not in (line or ""), "line=%r" % (line,))
+    cancelled = group_run(1602, 4399, "cancelled", [])
+    line, spent = queued_watch([cancelled, older], [(ADDED, -5), (REMOVED, 90)])
+    check_dropped("queued PR, newest group run cancelled, removed from the queue", line)
+    check("queued PR, newest group run cancelled, removed at 90 s: the wake comes at that poll, not at the deadline",
+          90 <= spent <= 120, "ended at %r s" % (spent,))
+    for label, events in (("removed, then added again", [(ADDED, -5), (REMOVED, 20), (ADDED, 25)]),
+                          ("events read refused", "refused")):
+        line, _ = queued_watch([newer], events)
+        check_no_drop("queued PR, running group run, %s" % label, line)
+        check("queued PR, running group run, %s: the wake is still queued" % label,
+              line is not None and "still queued" in line, "line=%r" % (line,))
 
 
 def case_queued_pr_group_run_red_before_the_deadline_wakes_red_not_still_queued():
     """A PR queued, its group run going at the watch's last read before the deadline (elapsed 3270 s) and completed red at
     3290 s, before the deadline. The read at the deadline (3300 s) sees the completed red run: the wake is red with its
-    failed job, and never `still queued`. The watch must read the run before it gives up."""
+    failed job, and never `still queued`. The watch must read the run before it gives up. A red group run whose PR was
+    also removed from the queue (the usual ejection) keeps its red line."""
     group = group_run(1701, 4399, "failure", [job("queue-unit", "failure")])
     lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
     _, line, clock, calls, deadline = watch_merge_on_fakes(
@@ -4436,6 +4500,9 @@ def case_queued_pr_group_run_red_before_the_deadline_wakes_red_not_still_queued(
           "queue-unit" in (line or ""), "line=%r" % (line,))
     check("queued PR, group run red 10 s before the deadline: the wake is not still queued",
           "still queued" not in (line or ""), "line=%r" % (line,))
+    line, _ = queued_watch([group], [(ADDED, -5), (REMOVED, 0)])
+    check("queued PR, red group run and removed from the queue: the wake is still the red line, with the failed job",
+          line is not None and line.startswith("CI red") and "queue-unit" in line, "line=%r" % (line,))
 
 
 def case_failed_rules_read_stays_silent_for_an_open_pr_and_a_merged_pr_keeps_today_s_watch():
