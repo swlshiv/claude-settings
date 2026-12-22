@@ -5,15 +5,16 @@ waiting-page, decision page-moves-off-claude-artifacts, slice 2).
     build_view(store_dir) -> bytes
 
 `store_dir` is the waiting copy: one folder per collection, each doc a `<doc id>.json`. The view holds
-  items      every item that is not closed, every arbiter ruling, and every closed line not yet read;
-  answers, receipts   only those whose doc id is a kept item's;
+  items      every item the page holds open, and every arbiter ruling. A closed item, or one that a close answer which
+             is not stale closed, is dropped unless it is a ruling;
+  answers, receipts   only those whose doc id is a kept item's, or the `park.<id>` of a meta/page.parked line the page
+             lists;
   asks, groups        whole;
   meta       {"page": the meta/page doc, "lastSend": the stored `at` text of the latest Send over the whole store}.
 A Send is an answer's `at` or an item's `lastAnswer.at`, closed and dropped items included.
-"Ruling" and "read" are the page's own definitions: this file runs the page's `isRuling` and `isRead` lines from page.html
-in node, so the view and the page cannot disagree. "Closed line" (a closed item, no ruling, with a readable `closed` time)
-is defined here: the page draws no closed item. The text is export_page.canonical: sorted
-keys, two-space indent, a final newline, no build time.
+"Open", "ruling" and "parked line" are the page's own definitions: this file runs those lines of page.html in node, so
+the view and the page cannot disagree. The text is export_page.canonical: sorted keys, two-space indent, a final
+newline, no build time.
 
 Cost: one node start per build, one read of each doc file. No git, no network, no timer.
 """
@@ -30,24 +31,29 @@ import page_check  # noqa: E402  the one home that runs node; it puts hooks/ on 
 
 PAGE_FILE = os.path.join(HERE, "page.html")
 VERSION = 1
-PAGE_NAMES = ("isRuling", "readAt", "isRead")  # the page's one-line consts the filter needs
+# The page's one-line consts the filter runs, each as the start of its line: the page has a second `byId` of another shape.
+PAGE_STARTS = ("const ts = (", "const isRuling = (", "const byId = (", "const staleAnswer = (", "const closedByAnswer = (",
+               "const settleItems = (", "const ACTS = [", "const parkList = (")
 
-# Runs in node: argv[1] is page.html, stdin is {"items": {...}, "answers": {...}}. It evaluates the page's own const lines
-# named in `names`, then prints {"keep": [kept item doc ids], "lastSend": the latest Send's stored text or null}.
+# Runs in node: argv[1] is page.html, stdin is {"items": {...}, "answers": {...}, "page": meta/page or null}. It evaluates
+# the page's lines that start as argv[2] names, over a `state` and a `feed` filled as the page fills them, then prints
+# {"keep": [kept item doc ids], "parks": [`park.<id>` doc ids], "lastSend": the latest Send's stored text or null}.
 NODE_SCRIPT = r"""
 const fs = require("fs"), vm = require("vm");
-const names = JSON.parse(process.argv[2]);
-const html = fs.readFileSync(process.argv[1], "utf8");
-const lines = names.map((name) => {
-  const found = html.match(new RegExp("^const " + name + " = .*$", "gm"));
-  if (!found || found.length !== 1) { process.stderr.write("the page has no one line `const " + name + " = ...`\n"); process.exit(3); }
+const starts = JSON.parse(process.argv[2]);
+const html = fs.readFileSync(process.argv[1], "utf8").split("\n");
+const lines = starts.map((start) => {
+  const found = html.filter((line) => line.startsWith(start));
+  if (found.length !== 1) { process.stderr.write("the page has no one line that starts `" + start + "`\n"); process.exit(3); }
   return found[0];
 });
-const page = vm.createContext({});
-vm.runInContext(lines.join("\n") + "\nthis.isRuling = isRuling; this.isRead = isRead;", page);
 const store = JSON.parse(fs.readFileSync(0, "utf8"));
-const isClosedLine = (it) => it.status === "closed" && !page.isRuling(it) && !isNaN(Date.parse(typeof it.closed === "string" ? it.closed : ""));
-const kept = (it) => !(it && it.status === "closed") || page.isRuling(it) || (isClosedLine(it) && !page.isRead(it));
+const all = Object.entries(store.items).filter(([, it]) => it).map(([id, it]) => ({ ...it, id }));
+const page = vm.createContext({ state: { items: [], answers: store.answers, meta: store.page }, feed: { all } });
+const found = vm.runInContext(lines.join("\n") + `
+settleItems();
+({ keep: [...state.items, ...feed.all.filter(isRuling)].map((i) => i.id),
+   parks: parkList().filter((p) => typeof p.id === "string").map((p) => parkKey(p.id)) });`, page);
 let best = null, bestTime = -Infinity;
 const send = (text) => {
   const time = typeof text === "string" ? Date.parse(text) : NaN;
@@ -55,7 +61,7 @@ const send = (text) => {
 };
 for (const a of Object.values(store.answers)) send(a && a.at);
 for (const it of Object.values(store.items)) send(it && it.lastAnswer && it.lastAnswer.at);
-process.stdout.write(JSON.stringify({ keep: Object.keys(store.items).filter((id) => kept(store.items[id])), lastSend: best }));
+process.stdout.write(JSON.stringify({ keep: found.keep, parks: found.parks, lastSend: best }));
 """
 
 
@@ -76,16 +82,18 @@ def read_collections(store_dir):
 
 
 def run_filter(docs):
-    """(kept item doc ids, the latest Send's stored text or None) from the page's own definitions, run in node."""
+    """(kept item doc ids, parked record doc ids, the latest Send's stored text or None) from the page's own
+    definitions, run in node."""
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
     node = shutil.which("node")
     if node is None:
         raise ViewError(page_check.NODE_MISSING)
     try:
         with tempfile.TemporaryFile() as payload, tempfile.TemporaryFile() as errors:
-            payload.write(json.dumps({"items": docs["items"], "answers": docs["answers"]}).encode("utf-8"))
+            payload.write(json.dumps({"items": docs["items"], "answers": docs["answers"],
+                                      "page": docs["meta"].get("page")}).encode("utf-8"))
             payload.seek(0)
-            code, out, hung = _nowindow.run_until_hang([node, "-e", NODE_SCRIPT, PAGE_FILE, json.dumps(PAGE_NAMES)],
+            code, out, hung = _nowindow.run_until_hang([node, "-e", NODE_SCRIPT, PAGE_FILE, json.dumps(PAGE_STARTS)],
                                                        stdin=payload, stderr=errors)
             errors.seek(0)
             said = errors.read().decode("utf-8", errors="replace").strip().splitlines()
@@ -96,20 +104,20 @@ def run_filter(docs):
     if code != 0:
         raise ViewError("the view filter failed: %s" % (said or ["exit %d" % code])[-1])
     found = json.loads(out)
-    return found["keep"], found["lastSend"]
+    return found["keep"], found["parks"], found["lastSend"]
 
 
 def build_view(store_dir):
     """The bytes of `waiting/view.json` for the copy `store_dir`. Raises ViewError when it cannot be built."""
     docs = read_collections(store_dir)
-    keep, last_send = run_filter(docs)
-    kept = set(keep)
+    keep, parks, last_send = run_filter(docs)
+    records = set(keep) | set(parks)  # the doc ids an answer or a receipt may have in the view
     view = dict(  # every collection, whole unless narrowed here
         docs,
         v=VERSION,
         items={doc_id: docs["items"][doc_id] for doc_id in keep},
-        answers={doc_id: data for doc_id, data in docs["answers"].items() if doc_id in kept},
-        receipts={doc_id: data for doc_id, data in docs["receipts"].items() if doc_id in kept},
+        answers={doc_id: data for doc_id, data in docs["answers"].items() if doc_id in records},
+        receipts={doc_id: data for doc_id, data in docs["receipts"].items() if doc_id in records},
         meta={"page": docs["meta"].get("page"), "lastSend": last_send},
     )
     return export_page.canonical(view).encode("utf-8")
