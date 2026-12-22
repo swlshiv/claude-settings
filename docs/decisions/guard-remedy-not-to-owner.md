@@ -50,7 +50,8 @@ Text: inline, in the landed-turn checks.
 
 Text: `MODELS_REASON`, with two detail forms in its brackets.
 
-- A Done item that agents built or reviewed names each one's role and model, like "(builder sonnet, reviewer sonnet)". A round or an agent id may stand between the role and its model, and the model may be a full `claude-` id. After a comma, a model that a role follows belongs to that role.
+- A Done item that agents built or reviewed names each one's role and model, like "(builder sonnet, reviewer sonnet)".
+- A round or an agent id may stand between the role and its model, and the model may be a full `claude-` id. After a comma, a model that a role follows belongs to that role.
 - For "no model named for <role>": name that role's model in the Done item.
 - For "'<role> <model>' matches no <role> spawn, which ran <models>": name a model that the spawn ran on.
 
