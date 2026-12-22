@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 1ccdf359a47f7ab12e54a1870f6a12a8f9aa84ac
+Built from commit 5a8b996974cef2eb2e6e05b6e1ef4b81d4cb8b01
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -894,6 +894,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `unlock-delete-no-check` | After retry-net-method-safe, a 5xx on the lock-release DELETE stops the unlock with a network stop, and the lock stays until it expires. | [`docs/debts/unlock-delete-no-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/unlock-delete-no-check.md) |
 | `unnamed-ready-refuses-pushes` | After a ready call on a PR with no visible branch, the Stop hook blocks again on every unrelated push. | [`docs/debts/unnamed-ready-refuses-pushes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/unnamed-ready-refuses-pushes.md) |
 | `unreadable-pid-verdict-inline` | Seven janitor sites each decide that a pid this user cannot read is no holder. | [`docs/debts/unreadable-pid-verdict-inline.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/unreadable-pid-verdict-inline.md) |
+| `unstarted-conflict-unmeasured` | `lint/report_guard.py` passes an Unstarted wait that says "measured conflict in <file>" when the file name parses. | [`docs/debts/unstarted-conflict-unmeasured.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/unstarted-conflict-unmeasured.md) |
 | `unstarted-guard-held` | No check refuses a coordinator report whose `Unstarted:` line omits a step that is ready and not started (rule `reports-name-unstarted-items`). | [`docs/debts/unstarted-guard-held.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/unstarted-guard-held.md) |
 | `upgrade-strips-name-port` | The version 1 to 2 upgrade removes `:N` after a name whose extension is in `codeExtensions`. | [`docs/debts/upgrade-strips-name-port.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/upgrade-strips-name-port.md) |
 | `verdict-line-only-counts` | `parse_review` in `merge/merge_review_log.py` ends a review record at its first `---` line and reads nothing below it. | [`docs/debts/verdict-line-only-counts.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/verdict-line-only-counts.md) |
