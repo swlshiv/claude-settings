@@ -304,7 +304,8 @@ Under a merge_queue rule on the base (Host.queue_rule, read under every merge.re
 An enqueue holds the merge lock for one span (confirm): the queue-entry read (Host.queue_entries), the `git merge-tree` of the head with each entry's head and the read of the guard test section numbers the head and each entry add (queue_clash) and the enqueue call; the fetch of the branch heads runs before the take. The record claim, its push, prove and every wait for a pushed head run unlocked: GitHub's queue orders the merges. A live lock is waited for at most ENQUEUE_LOCK_WAIT_SECONDS before the span (take_merge_lock, patient). confirm refuses on a conflict, naming the entry and files, on a section number that the head and an entry ahead both add, naming the number, both files, the entry and the next free number (SECTION_CLASH_CITE), and on a failed read: the queue, a head the clone lacks, a merge-tree with no answer or a section read (READ_CITE). A PUT merge (no queue rule) takes the merge lock and stops at once on a live one. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
 """
 import collections  # noqa: F401  read only by merge/merge_ready_pass.py, as _m.collections
-import argparse, concurrent.futures,contextlib,datetime, fnmatch, functools, importlib.util,io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, uuid
+import argparse, concurrent.futures,contextlib,datetime, fnmatch, functools, importlib.util,io, json, math, os, pathlib, re, shlex, shutil, posixpath, subprocess, sys, tempfile, threading, time, uuid
+import signal, socket  # noqa: F401  the lock family reads both through its view of this copy (merge/merge_lock.py)
 import calendar, email.utils, urllib.parse  # noqa: F401 (only merge_host.py reads them, as _m.<name>)
 import ast, hashlib, inspect  # noqa: F401  read only by merge/merge_lane_lint.py, as _m.ast, _m.hashlib and _m.inspect: every name that file reads is read from here
 import heapq  # noqa: F401  read only by merge/merge_main_run.py, as _m.heapq
@@ -5529,7 +5530,7 @@ LOCK_MAX_HOLD = _lk.LOCK_MAX_HOLD
 lock_ref = _lk.lock_ref
 old_lock_ref = _lk.old_lock_ref
 refuse_old_lock = _lk.refuse_old_lock
-boot_stamp = _lk.boot_stamp
+boot_stamp = _lk.boot_stamp  # glossary-ok: the machine's boot stamp, a name moved unchanged, not a Verified line
 same_boot = _lk.same_boot
 lock_message = _lk.lock_message
 expiry_of = _lk.expiry_of
