@@ -384,16 +384,18 @@ def _asked_leases(where):
     return _standing(LEASE_ROLE_WORDS, records)
 
 
-def held_hat_lines(where, session_id):
+def held_hat_lines(where, session_id, ask=False):
     """The line a resumed or compacted session reads for each hat it holds, so it takes the hat again and reads its role
     text (lease take prints it). The holder is lease.holder_id's, from the env, else the hook payload's `session_id`. [] when
-    it holds none, has no id, or the leases cannot be read. It asks origin (_asked_leases)."""
+    it holds none, has no id, or the leases cannot be read. With `ask` it asks origin (_asked_leases), for a compaction, where
+    no fetch ran. Without, it reads the tracking refs (one local git read): session_start.sh asks so only after its own
+    refresh of them succeeded."""
     import lease
     holder = lease.holder_id(os.environ, session_id)
     if not holder or not isinstance(where, str) or not os.path.isdir(where):
         return []
     return ["you hold `%s`; run `~/.claude/bin/lease take %s` now" % (hat, hat)
-            for hat, _role, record in _asked_leases(where) or () if record.fields.get("holder", "") == holder]
+            for hat, _role, record in (_asked_leases if ask else _live_leases)(where) or () if record.fields.get("holder", "") == holder]
 
 
 def lease_rows_read(where):
@@ -583,7 +585,7 @@ def roster_session_lines(where, printed="", share=1):
 if __name__ == "__main__":
     # `own_session.py roster-lines <checkout> [<share> [<resumed session id>]]`: the SessionStart roster block. With a share,
     # stdin holds the text already printed (hook_text.fit printed=, share=). With a session id, which the hook passes on a
-    # resume, the held-hat lines print first and whole, and the roster is cut to the room they leave. Silent on any failure.
+    # resume whose refresh succeeded, the held-hat lines print first and whole, and the roster is cut to the room they leave. Silent on any failure.
     if len(sys.argv) in (3, 4, 5) and sys.argv[1] == "roster-lines":
         try:
             seen = sys.stdin.buffer.read().decode("utf-8", "replace") if len(sys.argv) > 3 else ""

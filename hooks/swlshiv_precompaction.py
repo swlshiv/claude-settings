@@ -1639,7 +1639,8 @@ def run_reorient(payload):
         if payload.get("source") == "compact":  # a resume's line is session_start.sh's; clear and fork change the session id
             try:
                 import own_session
-                for line in own_session.held_hat_lines(payload.get("cwd") or os.getcwd(), payload.get("session_id", "")):
+                sys.stdout.flush()   # the read below waits on origin: the lines above must be out first
+                for line in own_session.held_hat_lines(payload.get("cwd") or os.getcwd(), payload.get("session_id", ""), ask=True):
                     print(line)
             except Exception as e:
                 sys.stderr.write("swlshiv_precompaction: held hat error: %s\n" % e)

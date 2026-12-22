@@ -37,8 +37,8 @@ CLAUDE_CODE_SESSION_ID). A caller with no id cannot take or give back.
 Exit codes: 0 done (take: taken or own; give: given or free; lift: lifted or free; show), 1 refused (held, other-topic, not-holder),
 2 UNKNOWN (a read or push that failed or ran past its time) or a bad argument. A read that fails is UNKNOWN, never free.
 Cost: holds() and read() start git for `ls-remote`, one `fetch` of the ref (once more when that fetch fails) and one `log` on a sha not
-seen before in this process; tips() starts the same, one `ls-remote`, one `fetch` and one `log` for all the leases under its prefix together, and so
-does records() for the names it is given, over every lease.
+seen before in this process; tips() starts the same, one `ls-remote`, one `fetch` and one `log` for all the leases under its prefix together.
+records() starts one `ls-remote`, then a `fetch` and a `log` for each name it is given that the remote holds.
 A sha seen before costs the `ls-remote` alone. A commit never changes, so the sha-to-record cache is safe. The
 ref's own sha is never cached. The fetch is a dry run (`--dry-run --porcelain`): it brings the objects and prints the tip it got, and writes no ref,
 no remote-tracking ref and no FETCH_HEAD, so two reads never share a ref lock. The `log` reads the records at those shas, so a record
@@ -267,13 +267,11 @@ def tips(repo, remote, prefix, budget_s=READ_BUDGET_S):
 
 
 def records(repo, remote, names, budget_s=READ_BUDGET_S):
-    """{lease name: Record} of those of `names` whose ref the remote holds, released ones too: one `ls-remote` of every lease, and when any
-    record is new to this process one `fetch` and one `log`, inside one budget. It judges no record. Raises Unknown when the read fails."""
+    """{lease name: Record} of those of `names` whose ref the remote holds, released ones too. It judges no record and fetches no other
+    lease. Cost: one `ls-remote`, then record_of for each of those names, inside one budget. Raises Unknown when a read fails."""
     deadline = time.monotonic() + budget_s
-    seen = {name: sha for name, sha in listed(repo, remote, "", budget_s).items() if name in names}
-    if not seen:
-        return {}
-    return {name: _parse(*got) for name, got in _records_at(repo, remote, "*", seen, deadline).items()}
+    seen = listed(repo, remote, "", budget_s)
+    return {name: record_of(repo, remote, name, seen[name], deadline - time.monotonic()) for name in names if name in seen}
 
 
 def record_of(repo, remote, name, sha, budget_s=READ_BUDGET_S):

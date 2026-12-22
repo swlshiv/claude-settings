@@ -373,22 +373,24 @@ fi
 # refs/remotes/origin/lease/<hat> refs that bounded_fetch fetched; no row prints one line that says so. Status is the
 # record's, not live: a hook cannot call list_sessions (see tier_line). The roster rows are cut to a share of the stdout
 # cap (hooks/own_session.py roster-lines).
-# Cost: once per SessionStart event, one python start and one local git read (for-each-ref of the hat refs) plus the origin url
-# read; no network for the roster beyond the fetch that ran before it (the hat refs ride the existing ls-remote and fetch), no file written, no process kept.
-# A resume also asks origin for the held-hat lines (lease.records: one ls-remote, one fetch, one log).
+# Cost: once per SessionStart event, one python start and one local git read (for-each-ref of the hat refs; a resume reads them
+# once more, for the held-hat lines) plus the origin url
+# read; no network of its own beyond the fetch that ran before it (the hat refs ride the existing ls-remote and fetch), no file written, no process kept.
 # The hat lease refs the roster reads arrive with bounded_fetch's one ls-remote and fetch, so that refresh runs here, before the
 # roster. Its memo makes the later calls (the grants step and the freshness checks) cost nothing more. Not in $( ): the memo
 # and fetch_target would be lost with the subshell.
+ro_fresh=""
 if (cd "$toplevel" 2>/dev/null && git remote 2>/dev/null | grep -qx origin); then
-  bounded_fetch "$toplevel" "$top_store"
+  bounded_fetch "$toplevel" "$top_store" && ro_fresh=1
 fi
 if command -v python3 >/dev/null 2>&1; then
   ro_script="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/own_session.py"
   if [ -f "$ro_script" ]; then
-    # A resume also passes the session id, so the same start prints the "you hold" lines. A compaction's lines are
-    # swlshiv_precompaction.py --reorient's, so this hook passes none then.
+    # A resume also passes the session id, so the same start prints the "you hold" lines, only when the refresh above
+    # succeeded: stale refs can name a hat since given back. A compaction's lines are swlshiv_precompaction.py
+    # --reorient's, so this hook passes none then.
     set -- roster-lines "$toplevel" $((ss_parts + 1))
-    [ "$source" = "resume" ] && set -- "$@" "$session_id"
+    [ "$source" = "resume" ] && [ -n "$ro_fresh" ] && set -- "$@" "$session_id"
     ro_lines=$(printf '%s' "$ss_seen" | python3 "$ro_script" "$@" 2>/dev/null)
     [ -n "$ro_lines" ] && printf '%s\n' "$ro_lines"
     ss_parts=$((ss_parts - 1))
