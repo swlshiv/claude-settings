@@ -1,0 +1,1 @@
+- report-guard-second-ask: a report can be asked for again after a Stop hook adds context with no tool call, while decision guard-remedy-not-to-owner says only a tool call reopens it; a refused report fixed by a short correction also stays unaccepted and is asked again. Seen: 2026-12-22 x1
