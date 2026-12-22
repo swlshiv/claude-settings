@@ -1,0 +1,11 @@
+{
+ "title": "A named read-only follow-up is started before the session stops",
+ "status": "todo",
+ "phase": "now",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T14:59:59-06:00",
+ "why": "Mistake, Dec 22 2026: lane ready-stage-in-ci stopped after naming two unprofiled slow CI jobs and started no work on them, though rule parallelism-keep-going says to; the owner had to ask why it stopped.",
+ "note": "Only the Stop check roles-findings-are-debts-or-notes flagged it. Nothing checks that a named, read-only follow-up was started. No lane yet.",
+ "source": "message from lane ready-stage (local_dbfc785b), 14:51 CST Dec 22 (relayed)"
+}

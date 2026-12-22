@@ -1,0 +1,10 @@
+{
+ "id": "own-fresh-judge-splits-failed-round",
+ "at": "2026-12-22T14:55:00-06:00",
+ "title": "A fresh judge and a refuter decide what may merge after a failed round 3",
+ "ruling": "Owner, 14:55 CST Dec 22, in the grants-list chat (relayed): \"approved\", answering page card 1257 as its option \"A fresh judge plus a refuter, and a part they disagree on does not merge. Gain: nobody grades their own work. Lose: two more agent runs.\" The grants-list session writes it into decision hold-unsafe-after-round-3 on a draft pull request.",
+ "quote": "approved",
+ "source": "Message from session local_4a1b912b, 14:55 CST Dec 22.",
+ "status": "open",
+ "supersedes_none": "adds who judges; no earlier ruling names a judge"
+}
