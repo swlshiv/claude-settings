@@ -4045,5 +4045,40 @@ class SectionDirTests(unittest.TestCase):
         self.assertIsNone(rule_audit.section_dir(root), "section_dir named a folder for a root with no runner")
 
 
+class CaseLabelsTests(unittest.TestCase):
+    """case_labels(tree): (first line, literal pieces, last line of the label argument) of each guard case label that a registrar or a label wrapper call registers.
+    The glossary check reads the pieces for a "not" name. A slot (a name, a call) is no literal and is dropped."""
+
+    def labels(self, src):
+        fn = getattr(rule_audit, "case_labels", None)
+        self.assertIsNotNone(fn, "scope: rule_audit.case_labels is not built")
+        return sorted(fn(ast.parse(src)))
+
+    def test_a_literal_label_of_each_registrar_is_read(self):
+        src = 'add("one", f)\nsh("two", f)\ncheck("three", f)\nlb_add("four", f)\n'
+        self.assertEqual(self.labels(src), [(1, ["one"], 1), (2, ["two"], 2), (3, ["three"], 3), (4, ["four"], 4)])
+        # The last line is that of the label argument, not of the call
+        src = ('add(\n    "one "\n    "two",\n    f)\n'
+               'add("a " +\n    "b",\n    f)\n'
+               'add(f"c {x} "\n    f"d",\n    f)\n')
+        self.assertEqual(self.labels(src), [(1, ["one two"], 3), (5, ["a b"], 6), (8, ["c ", " d"], 9)])
+
+    def test_an_f_string_a_percent_template_and_a_concat_drop_their_slots(self):
+        src = 'add(f"a {x} b", f)\nadd("c %s d" % x, f)\nadd("e " + name, f)\n'
+        self.assertEqual(self.labels(src), [(1, ["a ", " b"], 1), (2, ["c ", " d"], 2), (3, ["e "], 3)])
+
+    def test_a_label_that_is_no_literal_or_template_gives_nothing(self):
+        src = 'add(name, f)\nadd(make(), f)\nadd()\nother("a literal", f)\nx = ["a literal"]\n'
+        self.assertEqual(self.labels(src), [])
+
+    def test_a_call_of_a_label_wrapper_is_read_and_the_wrapper_def_is_not(self):
+        src = 'def tgt(name):\n    add(name, f)\n\n\ntgt("a wrapped case")\ntgt(f"b {x}")\n'
+        self.assertEqual(self.labels(src), [(5, ["a wrapped case"], 5), (6, ["b "], 6)])
+
+    def test_a_registrar_call_inside_a_def_or_loop_is_read(self):
+        src = 'def build():\n    for x in y:\n        add("deep case", f)\n'
+        self.assertEqual(self.labels(src), [(3, ["deep case"], 3)])
+
+
 if __name__ == "__main__":
     unittest.main()

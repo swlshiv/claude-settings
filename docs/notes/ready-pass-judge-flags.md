@@ -1,0 +1,1 @@
+- ready-pass-judge-flags: The after-merge judge of PR 5204 marked docs/debts/mcp-merge-no-repo-tag.md:3 and :9 stale. Its reason: `repo_proof_hit` proves a lane or lease, not a repo tag. It marked docs/debts/code-check-cold-install-fails.md:5 unbacked. It did not judge 49 lines, past the call cap. The judge's reading is unchecked. Seen: 2026-12-21 x1
