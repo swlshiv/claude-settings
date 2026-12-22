@@ -11,7 +11,6 @@ import collections
 import difflib
 import os
 import re
-import subprocess
 import sys
 from itertools import combinations
 
@@ -274,14 +273,19 @@ def step_with(step):
 GATING_KEYS = ("continue-on-error", "if")
 
 
+def add_hooks_path():
+    """Put hooks/ on sys.path, for a lazy import of one of its modules."""
+    hooks = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks")
+    if hooks not in sys.path:
+        sys.path.insert(0, hooks)
+
+
 def disables(key, value):
     """True when a `key:` value makes its step or job unable to fail a pull request: `continue-on-error: true`, or an
     `if:` that is always false. The value loses its inline comment first. hooks/guard.py's WORKFLOW_DISABLE_STEP is the
     one home of the disabling forms, so it decides; the import is lazy because guard.py is large and bin/ci-job loads
     this file."""
-    hooks = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks")
-    if hooks not in sys.path:
-        sys.path.insert(0, hooks)
+    add_hooks_path()
     import guard
     return guard.workflow_step_disables(f"{key}: {drop_comment(value).strip()}")
 
@@ -653,9 +657,11 @@ def touched_step_flags(old, new, flags, event):
 def main_touched(argv):
     """`BASE EVENT FLAGS ON`: print touched_step_flags of WORKFLOW_PATH from BASE to HEAD of the repository in the current folder.
     A failed git read raises, so the exit is not 0."""
+    add_hooks_path()
+    import _nowindow
     base, event, names, on = argv
     flags = {name: "true" if name in on.split() else "false" for name in names.split()}
-    old, new = (subprocess.run(["git", "show", "%s:%s" % (rev, WORKFLOW_PATH)], capture_output=True, check=True).stdout.decode("utf-8")
+    old, new = (_nowindow.run(["git", "show", "%s:%s" % (rev, WORKFLOW_PATH)], capture_output=True, check=True).stdout.decode("utf-8")
                 for rev in (base, "HEAD"))
     print(" ".join(sorted(touched_step_flags(old, new, flags, event))))
     return 0
