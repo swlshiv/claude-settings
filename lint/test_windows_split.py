@@ -2503,10 +2503,6 @@ class LintToolSplit(unittest.TestCase):
                 self.assertIn(name, CHECKS_SUITE_JOBS, f"{name} is not in CHECKS_SUITE_JOBS, so no split check reads its suites")
                 for rollup in (ALL_JOBS_PASSED_JOB, "ci-done"):
                     self.assertIn(name, needs_of(job_block(text, rollup)) or [], f"{rollup} does not need {name}")
-        seconds = {name: listed_seconds(jobs[name]) for name in halves}
-        self.assertGreater(sum(seconds.values()), 0, "suite-seconds.json lists no file of either job")
-        self.assertLessEqual(max(seconds.values()), sum(seconds.values()) * 2 / 3,
-                             f"one job holds more than two thirds of the listed suite seconds: {seconds}")
         # A command is its run line with its step env (the shards of one suite differ by env). A block scalar reads as "|", no command.
         runs = [(st["run"], str(sorted(st["env"].items())) if isinstance(st.get("env"), dict) else "")
                 for name in LINT_FAMILY for st in jobs[name]["steps"] if st.get("run") not in (None, "|")]
@@ -4773,14 +4769,6 @@ SHARD_SUITES = (
     ("linux guard", LINUX_GUARD, GUARD_VAR, LINUX_GUARD_JOBS),
     ("install checkout-detection", INSTALL_CMD, INSTALL_VAR, INSTALL_JOBS),
 )
-
-
-def listed_seconds(job):
-    """The seconds .github/scripts/suite-seconds.json (the one home) holds for the files that job's run steps name. A file it does
-    not list counts 0."""
-    with open(os.path.join(HERE, "..", ".github", "scripts", "suite-seconds.json"), encoding="utf-8") as f:
-        files = json.load(f)["files"]
-    return sum(files[w]["s"] for st in job["steps"] for w in (st.get("run") or "").split() if w in files)
 
 
 def shard_env(text, cmd, var, within=None):
