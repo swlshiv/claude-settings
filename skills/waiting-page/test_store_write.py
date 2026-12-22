@@ -520,8 +520,10 @@ class Capture(MailSide):
         self.assertKept(self.mail("read-answer", "read", mark))
 
     def test_capture_rerun_after_a_take_that_failed_commits_once(self):
-        body = answer(3, done=True)
-        mid = self.mail("ans-rerun", "answer", body, re="item-0003")
+        # A parked line has no item, so no lastAnswer: only the mail id in the history says this mail was written.
+        # copy-of: hooks/test_feedback_inbox.py: the parked record page.html answerBody writes; only its keys match, and no non-test file holds them for Python
+        body = {"parked": True, "id": "line-1", "act": "unpark", "ref": "step", "note": "", "at": WHEN}
+        mid = self.mail("ans-rerun", "answer", body, re="park.line-1")
         hook = os.path.join(self.mailbox.path, "hooks", "pre-receive")
         with open(hook, "w", encoding="utf-8", newline="\n") as handle:
             handle.write("#!/bin/sh\necho denied >&2\nexit 1\n")
@@ -534,13 +536,13 @@ class Capture(MailSide):
         self.assertIn(mid, self.git(self.bare, "log", "-1", "--format=%B", new), "the commit does not name the mail id")
         self.assertNotEqual(first.returncode, 0, "a take the mail ref refused exited 0")
         self.assertOpen(mid)
-        batch = self.close_batch(item(3), body)  # the session closes the item before the rerun
-        self.assertWrote(self.store(batch["writes"], tip=new), parent=new)
+        # the session closes the parked line's answer before the rerun
+        self.assertWrote(self.store([write("delete", "answers/park.line-1")], tip=new), parent=new)
         closed = self.tip()
         os.remove(hook)
         self.assertTaken(self.take(mid), mid)
         self.assertEqual(self.tip(), closed, "the rerun committed again")
-        self.assertIsNone(self.doc("answers/item-0003"), "the rerun brought back the closed item's answer")
+        self.assertIsNone(self.doc("answers/park.line-1"), "the rerun brought back the closed answer")
 
     def test_capture_takes_an_older_answer_and_keeps_the_newer(self):
         half = "2026-12-01T00:00:00.500Z"  # as strings, WHEN sorts after this later time
@@ -557,7 +559,8 @@ class Capture(MailSide):
                 self.assertEqual(self.doc("answers/item-0003"), kept)
 
     def test_capture_does_not_bring_back_an_answer_after_its_item_closed(self):
-        given = answer(3, "2026-12-01T00:00:00.500Z", done=True)
+        half = "2026-12-01T00:00:00.500Z"
+        given = answer(3, half, done=True)
         batch = self.close_batch(item(3), given)
         batch["writes"] = [write_ for write_ in batch["writes"] if write_["collection"] != "answers"]
         self.assertWrote(self.store(batch["writes"]))
@@ -567,6 +570,16 @@ class Capture(MailSide):
                 self.assertTaken(self.take(self.mail("ans-" + name, "answer", body, re="item-0003")), "ans-" + name)
                 self.assertIsNone(self.doc("answers/item-0003"), "an answer came back after its item closed")
                 self.assertEqual(self.changed(closed), [])
+        # allowed: an open item that holds a lastAnswer still takes what the owner sends after it
+        self.assertWrote(self.store([write("update", "items/item-0002", {"lastAnswer": answer(2, half, done=True)})],
+                                    tip=closed), parent=closed)
+        for name, body in (("reply-follow-up", answer(2, half, done=True, followup=True,
+                                                      messages=[{"text": "and this?", "at": "2026-12-01T00:00:09.000Z"}])),
+                           ("later", answer(2, "2026-12-01T00:00:10.000Z", done=True))):
+            with self.subTest(name):
+                since = self.tip()
+                self.assertCaptured(self.mail("ans-" + name, "answer", body, re="item-0002"), "answers/item-0002", since)
+                self.assertEqual(self.doc("answers/item-0002"), body)
 
     def test_capture_without_a_store_branch_refuses_and_inform_is_taken(self):
         rows = (("answer", answer(3, done=True), "item-0003"),
