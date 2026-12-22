@@ -6,7 +6,8 @@
 GLOSSARY.md holds one table under `## Terms`: term, meaning, home, not. The check fails when a
 row's home is not an existing file or a rule marker, when a file the change adds has a path
 segment that a row lists under "not", and when a line the change adds holds a "not" name in an
-identifier, a rule anchor, a record slug or a hook message. It never reads prose. A name that a row
+identifier, a rule anchor, a record slug or a hook message, and when a line it adds holds one in a guard case
+name or a comment of a code file. It never reads docstrings or Markdown. A name that a row
 keeps passes: the row's meaning holds the backticked name, then ` stays`, as the review log row does
 for its slug.
 
@@ -17,6 +18,7 @@ module path.
 """
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -290,9 +292,8 @@ class CodeNameTests(Fixture):
     def test_not_name_inside_a_longer_identifier_word_passes(self):
         self.green("hooks/x.py", "def bundled_up():\n    pass\n")
 
-    def test_comment_and_docstring_prose_pass(self):
-        self.green("hooks/x.py", '"""The handover is prose."""\n# the bundle of lanes\nx = 1  # a handover\n')
-        self.green("actions/x.mjs", "// a handover\n/* the bundle\n   of lanes */\nconst a = 1;\n")
+    def test_docstring_prose_passes(self):
+        self.green("hooks/x.py", '"""The handover is prose."""\nx = 1\n')
 
     def test_platform_names_pass_and_compounds_fail(self):
         self.green("hooks/x.py", 'subagent_type = "subagent_type"\nSubagentStop = 1\n')
@@ -578,8 +579,7 @@ class CodeNameTests(Fixture):
         code, out = self.run_check(ci=True)
         self.assertEqual(code, 1, out)
 
-    def test_batch_comments_are_prose(self):
-        self.green("bin/x.cmd", "rem the handover note\nREM a bundle\n  :: the handover\n@rem bundle\n")
+    def test_a_batch_rem_is_a_comment_only_as_a_whole_word(self):
         self.red("bin/y.bat", "rem fine\nset bundle=1\n", "bin/y.bat:2")
         self.red("bin/z.cmd", "remote_bundle=1\n", "bin/z.cmd:1")  # `rem` at a line start is a comment only as a whole word
 
@@ -874,6 +874,191 @@ class KeptNameTests(Fixture):
         self.assertEqual(code, 1, out)
         self.assertIn("merge/merge_probe.py:1", out)
         self.assertIn("merge/merge_probe.py:2", out)
+
+
+class CommentNameTests(Fixture):
+    """A "not" name in a guard case name or in a comment of a code file fails, on an added line only. Docstrings and
+    Markdown stay prose. A name the glossary keeps (`--fix-check`, `Fix check`, `(fix check)`), a platform name and a
+    `(this sense)` name pass. Strings are never comments, whatever opener they hold."""
+    EXTRA = ("| fix verifier | The reviewer that verifies one fix. Its flag `--fix-check` stays. `Fix check` stays. "
+             "`(fix check)` stays. | `rule:one-rule` | `fix check` |\n"
+             "| refuse | What a guard does. | `rule:one-rule` | `deny` |\n"
+             "| helper | A worker that runs one task. | `rule:one-rule` | `worker (this sense)` |\n")
+    LABEL_FILE = "tests/guard/s9001-x.py"
+    red = CodeNameTests.red  # the one home of the red and green helpers
+    green = CodeNameTests.green
+
+    def setUp(self):
+        super().setUp()
+        self.put("GLOSSARY.md", HEAD + ROWS + self.EXTRA)
+
+    def only_lines(self, rel, text, lines, kind="comment"):
+        """The change fails with `kind` findings on exactly `lines` of `rel`."""
+        code, out = self.change(rel, text)
+        self.assertEqual(code, 1, out)
+        got = [int(n) for n in re.findall(re.escape(rel) + r":(\d+): " + kind + " uses", out)]
+        self.assertEqual(got, list(lines), out)
+
+    # A comment, per language
+
+    def test_a_not_name_in_a_python_comment_fails(self):
+        self.red("lib/x.py", "# the handover note\nx = 1\n",
+                 "lib/x.py:1: comment uses 'handover'; the glossary name is 'handoff'")
+        self.red("lib/y.py", "x = 1  # a handover\n", "lib/y.py:1: comment uses 'handover'")
+
+    def test_a_not_name_in_a_javascript_comment_fails(self):
+        self.red("actions/x.mjs", "// a handover\nconst a = 1;\n", "actions/x.mjs:1: comment uses 'handover'")
+        self.only_lines("actions/y.js", "/* the note\n   of a handover */\nconst a = 1;\n", [2])
+        self.red("actions/z.js", "const a = 1; // a handover\n", "actions/z.js:1: comment uses")
+
+    def test_a_not_name_in_a_shell_comment_fails(self):
+        self.red("bin/x.sh", "# a handover\nx=1\n", "bin/x.sh:1: comment uses 'handover'")
+
+    def test_a_not_name_in_a_powershell_comment_fails(self):
+        self.red("bin/x.ps1", "# a handover\n$x = 1\n", "bin/x.ps1:1: comment uses 'handover'")
+        self.only_lines("bin/y.ps1", "<# the note\nof a handover #>\n$x = 1\n", [2])
+
+    def test_a_not_name_in_a_yaml_comment_fails(self):
+        self.red("actions/x.yml", "# a handover\nkey: v\n", "actions/x.yml:1: comment uses 'handover'")
+
+    def test_a_not_name_in_a_batch_comment_fails(self):
+        self.red("bin/x.cmd", "rem a handover\nset x=1\n", "bin/x.cmd:1: comment uses 'handover'")
+        self.red("bin/y.cmd", ":: a handover\nset x=1\n", "bin/y.cmd:1: comment uses 'handover'")
+
+    # Prose that is not read
+
+    def test_a_python_docstring_and_markdown_stay_prose(self):
+        self.green("lib/x.py", '"""The handover is prose.\n# a handover\n"""\nx = 1\n')
+        self.green("docs/n.md", "A handover note.\n<!-- a handover -->\n")
+
+    # Names that pass
+
+    def test_kept_platform_and_this_sense_names_pass_in_a_comment(self):
+        self.green("lib/x.py", "# pass --fix-check to it\n# Fix check lifts a round\n# the (fix check) form\n"
+                                 "# deny the act\n# a worker thread\nx = 1\n")
+        self.green("actions/x.mjs", "// pass --fix-check to it\n// Fix check lifts a round\n// deny the act\nconst a = 1;\n")
+        # A comment may cite a file path or a record slug that exists
+        self.put("actions/handover/test_handover.mjs", "const a = 1;\n")
+        for kind in ("decisions", "debts", "notes"):
+            self.put("docs/%s/handover-%s.md" % (kind, kind), "x\n")
+        self.commit()  # on the base, so their own paths are not part of a later change
+        self.green("lib/x.py", "# cases: actions/handover/test_handover.mjs\n"
+                               "# run (`actions/handover/test_handover.mjs`).\n"
+                               "# see handover-decisions, `handover-debts` and handover-notes.\nx = 1\n")
+        self.green("actions/y.mjs", "// see actions/handover/test_handover.mjs (handover-notes)\nconst a = 1;\n")
+        # A made-up path or slug is prose, and so is the name beside a real cite
+        self.only_lines("lib/z.py", "# see actions/handover/nothing.mjs\n# see handover-nothing\n"
+                                    "# a handover: actions/handover/test_handover.mjs\nx = 1\n", [1, 2, 3])
+
+    def test_other_spellings_of_a_kept_name_stay_flagged_in_a_comment(self):
+        self.red("lib/x.py", "# run the fix check here\nx = 1\n", "lib/x.py:1: comment uses 'fix check'")
+        self.red("lib/y.py", "# the --fix-check-line flag\nx = 1\n", "lib/y.py:1: comment uses 'fix check'")
+        self.red("lib/z.py", "# a FixCheck object\nx = 1\n", "lib/z.py:1: comment uses 'fix check'")
+
+    def test_glossary_ok_skips_a_comment(self):
+        self.green("lib/x.py", "# a handover glossary-ok: the platform spells it so\nx = 1\n")
+
+    def test_a_comment_on_an_unchanged_line_passes(self):
+        self.put("lib/x.py", "# an old handover\nx = 1\n")
+        self.base_repo()
+        self.put("lib/x.py", "# an old handover\nx = 1\ny = 2\n")
+        self.commit()
+        code, out = self.run_check()
+        self.assertEqual(code, 0, "an unchanged comment was read\n" + out)
+        self.put("lib/x.py", "# an old handover\nx = 1\ny = 2\n# a new handover\n")
+        self.commit()
+        code, out = self.run_check()
+        self.assertEqual(code, 1, "scope: an added comment must fail\n" + out)
+        self.assertIn("lib/x.py:4: comment uses", out)
+        self.assertNotIn("lib/x.py:1:", out)
+
+    def test_an_uncommitted_added_comment_fails_the_whole_run(self):
+        self.put("lib/x.py", "x = 1\n")
+        self.base_repo()
+        self.put("lib/x.py", "x = 1\n# a handover\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("lib/x.py:2: comment uses 'handover'", out)
+
+    def test_a_whole_file_run_reads_every_line(self):
+        self.put("lib/x.py", "# an old handover\nx = 1\n")
+        self.put("tests/guard/s9002-y.py", 'add("an old handover case", f)\n')
+        code, out = self.run_check("lib/x.py", "tests/guard/s9002-y.py")
+        self.assertEqual(code, 1, out)
+        self.assertIn("lib/x.py:1: comment uses 'handover'", out)
+        self.assertIn("tests/guard/s9002-y.py:1: case name uses 'handover'", out)
+
+    # Scanner traps (rule building-scanner-respects-strings): a string is no comment, a comment is found after it
+
+    def test_python_hash_in_a_string_or_docstring_is_no_comment(self):
+        self.green("lib/x.py", 'a = "# a handover"\nb = "x # a handover"\nx = 1\n')
+        self.green("lib/y.py", 'T = """\n# fix check\n# fix check\n"""\nx = 1\n')
+        self.only_lines("lib/z.py", 'a = "# a handover"\n# a handover\n', [2])
+
+    def test_python_lone_quote_in_a_comment_opens_no_string(self):
+        self.only_lines("lib/x.py", "# don't use fix check\nx = 1\n# a fix check\n", [1, 3])
+
+    def test_javascript_openers_in_a_string_or_template_are_no_comment(self):
+        self.green("actions/x.mjs", 'const u = "see // a handover";\nconst v = "/* a handover */";\nconst w = 1;\n')
+        self.green("actions/y.mjs", "const t = `a\n// fix check\n/* fix check */\n`;\nconst f = 1;\n")
+        self.only_lines("actions/z.mjs", 'const u = "// a handover";\n// a handover\n', [2])
+
+    def test_javascript_lone_quote_in_a_comment_or_jsx_text_opens_no_string(self):
+        self.only_lines("actions/x.mjs", "// don't use fix check\n// a fix check\n", [1, 2])
+        self.only_lines("actions/y.jsx", "const p = <p>Don't</p>;\n// fix check\n", [2])
+
+    def test_shell_hash_in_a_string_or_heredoc_is_no_comment(self):
+        self.green("bin/x.sh", 'echo "# a handover"\nx=1\n')
+        self.green("bin/y.sh", "cat <<EOF\n# a handover\nEOF\nx=1\n")
+        self.only_lines("bin/z.sh", 'echo "# a handover"\n# a handover\n', [2])
+
+    def test_shell_lone_quote_opens_no_string(self):
+        self.only_lines("bin/x.sh", "echo don't\n# a handover\n", [2])
+        self.only_lines("bin/y.sh", "# don't a handover\n# a handover\n", [1, 2])
+
+    # A guard case name
+
+    def test_a_not_name_in_a_guard_case_label_fails(self):
+        rel = self.LABEL_FILE
+        self.red(rel, 'add("the handover case", f)\n', rel + ":1: case name uses 'handover'; the glossary name is 'handoff'")
+        self.red("tests/guard/s9003-y.py", 'add(f"the handover case {x}", f)\n', "tests/guard/s9003-y.py:1: case name uses")
+        self.red("tests/guard/s9004-z.py", 'add("the handover case %s" % x, f)\n', "tests/guard/s9004-z.py:1: case name uses")
+        self.red("tests/guard/s9005-w.py", 'sh("a", f)\ncheck("the handover case", f)\nlb_add("a handover case", f)\n',
+                 "tests/guard/s9005-w.py:2: case name uses", "tests/guard/s9005-w.py:3: case name uses")
+        # A label wrapped over several lines: an added continuation line alone is read, a line past the label is not
+        for n, before, after in (
+                (6, 'add(\n    "a "\n    "case",\n    1)\n', 'add(\n    "a "\n    "handover case",\n    1)\n'),
+                (7, 'add("a " +\n    "case",\n    1)\n', 'add("a " +\n    "handover case",\n    1)\n'),
+                (8, 'add(f"a {x} "\n    f"case",\n    1)\n', 'add(f"a {x} "\n    f"handover case",\n    1)\n')):
+            wrapped = "tests/guard/s900%d-v.py" % n
+            code, out = self.change(wrapped, before)
+            self.assertEqual(code, 0, "scope: the base label is clean\n" + out)
+            code, out = self.change(wrapped, after)
+            self.assertEqual(code, 1, "the added continuation line of %s was not read\n%s" % (wrapped, out))
+            self.assertIn(wrapped + ":1: case name uses 'handover'", out)
+        past = "tests/guard/s9009-u.py"
+        code, out = self.change(past, 'add(\n    "a handover case",\n    1)\n')
+        self.assertEqual(code, 1, "scope: the old label holds the name\n" + out)
+        code, out = self.change(past, 'add(\n    "a handover case",\n    2)\n')
+        self.assertEqual(code, 0, "an added line past the label was counted as the label\n" + out)
+
+    def test_a_not_name_in_a_wrapped_case_label_fails(self):
+        rel = self.LABEL_FILE
+        self.only_lines(rel, 'def tgt(name):\n    add(name, f)\n\n\ntgt("the handover case")\n', [5], "case name")
+
+    def test_a_kept_name_a_non_literal_and_other_files_pass_in_a_case_label(self):
+        self.green(self.LABEL_FILE, 'add("Fix check lifts a round", f)\nadd(name, f)\nadd("a fine case", f)\n')
+        self.green("lint/x.py", 'add("the handover case", f)\n')
+        self.green("tests/other/s1.py", 'add("the handover case", f)\n')
+
+    def test_a_case_label_on_an_unchanged_line_or_with_glossary_ok_passes(self):
+        self.put(self.LABEL_FILE, 'add("an old handover case", f)\n')
+        self.base_repo()
+        self.put(self.LABEL_FILE, 'add("an old handover case", f)\nadd("a fine case", f)\n'
+                                  'add("a handover case", f)  # glossary-ok: the platform spells it so\n')
+        self.commit()
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
 
 
 class MovedLineTests(Fixture):

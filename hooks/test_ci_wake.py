@@ -3930,6 +3930,8 @@ BG_PUSHES = [
     "git push origin hook-wave-2",
     "git push -u origin hook-wave-2",
     "git push origin HEAD:hook-wave-2",
+    "( export GH_TOKEN=x; git push origin hook-wave-2 )",   # a subshell's closing `)` is no refspec
+    "( export GH_TOKEN=x; git push origin hook-wave-2)",    # glued, it is no part of the branch name
 ]
 BG_OLD_READS = 10     # the PR's reads (its first by branch, then by number) show its old head at reads 1 to 10, the tip from 11
 BG_DEADLINE = "200"   # seconds: above the longest pause (BACKOFF_CAP), so no pause is cut short by the deadline
