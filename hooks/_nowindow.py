@@ -52,7 +52,13 @@ def load_verdict():
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "bin", "verdict")
     loader = importlib.machinery.SourceFileLoader("verdict", path)
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader("verdict", loader))
-    loader.exec_module(module)
+    # no cache beside the script: the installers copy bin/ whole, so a bin/__pycache__ would land with it
+    prior = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = prior
     return module
 
 
