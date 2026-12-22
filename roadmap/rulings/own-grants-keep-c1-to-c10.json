@@ -1,0 +1,12 @@
+{
+ "id": "own-grants-keep-c1-to-c10",
+ "at": "2026-12-21T21:21:00-06:00",
+ "title": "Items C1 to C10 of the live grants list are all kept",
+ "ruling": "Owner, received 21:21 CST Dec 21 (relayed), on card 1243 (keep items C1 to C10 of the grants-list session's live list): 'keep all 10'. The ten items are in that session's list; triage has not read them.",
+ "quote": "keep all 10",
+ "source": "Grants-list session message to triage, about 21:21 CST Dec 21, quoting the owner's typed words in its chat.",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "grants-list-rulings-dec21"
+}
