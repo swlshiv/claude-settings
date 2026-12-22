@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Check how well a repository picks the tests of a change (skill ci-hygiene). Standard library only.
+
+    python3 skills/ci-hygiene/pick_check.py --root <repo> [--profile NAME | --profile-file JSON] [--count 20]
+
+It reads the newest `--count` changes of origin's default branch and runs the profile's `select` once per
+changed file that is not `.md`. The profile is a replay profile of hooks/mutate_guard.py. It writes no file.
+Exit 0: a complete report. Exit 1: a select failed or a listed test is missing. Exit 2: the report could not
+be read. A non-zero exit is unknown, never a pass.
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True  # the check writes no file
+# The skill folder is a link into the checkout, so the hooks sit beside its real path.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "hooks"))
+import _nowindow  # noqa: E402
+import mutate_guard  # noqa: E402  the home of REPLAY_PROFILES and WHOLE_TREE_SUITES
+import mutate_shared  # noqa: E402
+
+BATCH_MERGE = re.compile(r"^Merge pull request #\d+ from [^/\s]+/batch-")
+OWN_PROFILE = "claude_settings"  # the one profile whose repository has a WHOLE_TREE_SUITES list
+
+
+class Unread(Exception):
+    """The report could not be read."""
+
+
+def profile_of(args):
+    """(name or None for a file, parts) of the profile this run reads."""
+    name = args.profile
+    if not name and not args.profile_file:
+        url = mutate_shared._git(args.root, "remote", "get-url", "origin").strip().rstrip("/")
+        last = re.split(r"[/:\\]", url)[-1]
+        name = (last[:-4] if last.endswith(".git") else last).replace("-", "_")
+        if name not in mutate_guard.REPLAY_PROFILES:
+            raise Unread("no profile named %s (pass --profile or --profile-file)" % name)
+        args.profile = name
+    profile = mutate_guard.load_profile(args)
+    parts = list(profile["parts"].values()) if "parts" in profile else [profile]
+    if not parts or not all(isinstance(part, dict) and part.get("tests") and part.get("select") for part in parts):
+        raise Unread("the profile needs `tests` and `select` in each part")
+    return name, parts
+
+
+def changes(root, count):
+    """The changed paths of each of the newest `count` judged changes of origin's default branch."""
+    log = mutate_shared._git(root, "log", "--first-parent", "--format=%H%x1f%P%x1f%s", "refs/remotes/origin/HEAD", "--")
+    shallow = mutate_shared._git(root, "rev-parse", "--is-shallow-repository").strip() == "true"
+    found = []
+    for line in log.split("\n"):
+        if len(found) == count:
+            break
+        if not line:
+            continue
+        sha, parents, subject = line.split("\x1f", 2)
+        if BATCH_MERGE.match(subject):
+            continue
+        if shallow and not parents:
+            raise Unread("the git history is shallow: fetch more of it")
+        names = mutate_shared._git(root, "log", "-1", "--diff-merges=first-parent", "--name-only", "--no-renames",
+                                   "--format=", "-z", sha)
+        paths = [name.lstrip("\n") for name in names.split("\0") if name.strip("\n")]
+        if any(not path.endswith(".md") for path in paths):
+            found.append([path for path in paths if not path.endswith(".md")])
+    if not found:
+        raise Unread("no change to judge on origin's default branch")
+    return found
+
+
+def select(root, command, path):
+    """(the lines `command` prints for `path`, None), or (None, why it failed)."""
+    argv = [part.replace("{path}", path) for part in command]
+    try:
+        code, output, hung = _nowindow.run_until_hang(argv, cwd=root, stdin=subprocess.DEVNULL)
+    except OSError as error:
+        return None, "did not run (%s): %s" % (error, " ".join(argv))
+    if hung or code != 0:
+        return None, "%s: %s" % ("hung" if hung else "exited %d" % code, " ".join(argv))
+    return [line.strip() for line in output.splitlines() if line.strip()], None
+
+
+def report(args):
+    """(report lines, exit code)."""
+    name, parts = profile_of(args)
+    history = changes(args.root, args.count)
+    tracked = mutate_shared._git(args.root, "ls-files", "-z").split("\0")
+    every = {path for path in tracked if any(re.search(part["tests"], path) for part in parts)}
+    if not every:
+        raise Unread("no tracked file matches the profile's `tests`")
+    picks, failed, missing = {}, [], set()  # picks: path -> its tests, or None when the path runs every test
+    for path in sorted({path for change in history for path in change}):
+        answers = {}  # parts that share one select command share its one run
+        chosen, covered, broken = set(), False, False
+        for part in parts:
+            command = tuple(part["select"])
+            if command not in answers:
+                answers[command] = select(args.root, command, path)
+                if answers[command][1]:
+                    failed.append("select-failed: %s %s" % (path, answers[command][1]))
+            lines, why = answers[command]
+            if why:
+                broken = True
+                continue
+            for line in lines:
+                suite = mutate_shared.split_suite(line)[0]
+                if not re.search(part["tests"], suite):
+                    continue
+                if os.path.isfile(os.path.join(args.root, suite)):
+                    chosen.add(suite)
+                    covered = True
+                else:
+                    missing.add("missing-test: %s: %s" % (path, line))
+        if any(re.search(part["tests"], path) for part in parts):
+            chosen.add(path)
+            covered = True
+        picks[path] = chosen & every if covered and not broken else None
+    out = ["changes: %d" % len(history)]
+    if not failed:  # a failed select leaves the score unknown
+        skips = sum(1 for change in history
+                    if all(picks[path] is not None for path in change)
+                    and len(set().union(*(picks[path] for path in change))) < len(every))
+        out.append("skip-any: %d of %d" % (skips, len(history)))
+    failed_paths = {line.split(" ")[1] for line in failed}
+    out += ["no-rule: %s" % path for path, chosen in picks.items() if chosen is None and path not in failed_paths]
+    out += ["shared: %s %d/%d" % (path, len(chosen), len(every)) for path, chosen in picks.items()
+            if chosen is not None and 2 * len(chosen) > len(every)]
+    if name == OWN_PROFILE:
+        out += ["whole-tree: %s" % suite for suite in mutate_guard.WHOLE_TREE_SUITES]
+    else:
+        out.append("whole-tree: none known for this profile")
+    out += failed + sorted(missing)
+    if failed:
+        out.append("ERROR %d select run(s) failed, so there is no skip-any score" % len(failed))
+    return out, 1 if failed or missing else 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="pick_check.py")
+    parser.add_argument("--root", required=True, help="the repository to check")
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument("--profile", choices=sorted(mutate_guard.REPLAY_PROFILES))
+    which.add_argument("--profile-file", metavar="JSON")
+    parser.add_argument("--count", type=int, default=20, help="how many changes to judge")
+    args = parser.parse_args(argv)
+    if args.count < 1:
+        parser.error("--count must be 1 or more")
+    args.root = os.path.abspath(args.root)
+    try:
+        lines, code = report(args)
+    except (Unread, OSError, ValueError, re.error) as error:  # a failed git read is a ValueError
+        print("ERROR %s" % error)
+        return 2
+    print("\n".join(lines))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
