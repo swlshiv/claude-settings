@@ -61,6 +61,7 @@ on=" "
 whole_read=0
 selector_changed=0
 unmapped=0
+data_changed=0
 # --no-renames lists the old path of a rename too, so a move out of a mapped path counts.
 if [ -n "${SCOPE_FILES:-}" ]; then
   files=$SCOPE_FILES
@@ -301,14 +302,16 @@ if [ -n "$files" ]; then
       hooks/mutate_guard.py|hooks/mutate_shared.py|hooks/_nowindow.py|hooks/cut_list.py|hooks/git_bash.py|hooks/tree_export.py|lint/rule_audit.py|testing/tracked_tree.py) selector_changed=1 ;;
     esac
     # The selector maps a .py path to the suites that test it. It also picks a suite that names a changed file's basename in a path it opens,
-    # copies or runs, or that matches it by a glob read. It can miss a data file that product code reads and no suite names, so a code run that
-    # changes any other path runs every suite, but for a .md record under docs/: a suite that lists a folder is in WHOLE_TREE_SUITES, and a doc
-    # step also runs on its doc flag. The first arm's records run every suite too: a suite reads each under a name it builds at run time, or
-    # product code reads it with no proof that each reader is picked.
+    # copies or runs, or that matches it by a glob read, and a data file picks the suites of the modules that name it. A .md record under
+    # docs/ is mapped: a suite that lists a folder is in WHOLE_TREE_SUITES, and a doc step also runs on its doc flag. README.md and the
+    # first arm's records run every suite: a suite reads each under a name it builds at run time, or product code reads it with no proof
+    # that each reader is picked. Every other path is the selector's to prove (--report-unmapped): a code run that holds one it cannot
+    # prove runs every suite.
     case "$f" in
       docs/decisions/agent-model-cap.md|docs/decisions/session-tiers.md|docs/decisions/standing-merge-grant.md|docs/decisions/auto-mode-owner-acts.md|docs/debts/windows-merge-dead-pid-trees.md) unmapped=1 ;; # glossary-ok: the records' file names
       *.py|docs/*.md) ;;
-      *) unmapped=1 ;;
+      README.md) unmapped=1 ;;
+      *) data_changed=1 ;;
     esac
   done <<< "$files"
   # SCOPE_FILES (the header) skips the guard-inputs pass below, which reads every changed path of the range, and keeps the landed-dir read.
@@ -385,7 +388,7 @@ checks_guard_rule
 # (checks.yml: the term names the step's own suite). A push or a merge queue run with a proven base picks, and so does a draft pull request
 # (DRAFT=true, whose diff is BASE_SHA...HEAD): the selector (hooks/mutate_guard.py --lint-suites, found by this script's own path) lists the
 # suites that test the changed paths, and the list adds WHOLE_TREE_SUITES, the suites that list the repo's own files (tree and folder
-# readers). Every other case is `all`: a code run whose diff holds a path the selector cannot map (the last case above), a ready pull request, a schedule, a dispatch, SCOPE_FILES mode
+# readers). Every other case is `all`: a code run whose diff holds a path the selector cannot map (the case above, or its exit 4), a ready pull request, a schedule, a dispatch, SCOPE_FILES mode
 # (bin/ci-job makes no picks of its own for this), a run with no readable range, a run whose every flag is on (a path the table does not name, a change to
 # this script or the workflow), a change to the selector or its imports, and a selector that exits non-zero or is ended by the hang stop
 # (decision hang-stop; no time limit). The wrapper's own python reads WHOLE_TREE_SUITES by `ast`, so it runs no code of the selector.
@@ -397,6 +400,10 @@ if [ -z "${SCOPE_FILES:-}" ] && [ -n "$range" ] && [ -n "$files" ] && [ "$select
   all_on=1
   for n in $ALL; do case "$on" in *" $n "*) ;; *) all_on=0 ;; esac; done
   if [ "$all_on" = 0 ]; then
+    # A code run with a path only the selector can judge passes it --report-unmapped: it exits 4 for a path it cannot prove, and then the
+    # run keeps `suites=all` and adds no flag. A run without the code flag passes no report flag, so it narrows as its picks say.
+    report=""
+    [ "$data_changed" = 1 ] && case "$on" in *" code "*) report=1 ;; esac
     # The wrapper prints two lines: the flags the picks add, then the padded list. It exits 3 when the selector fails (an unreadable
     # selector, a non-zero exit, a hang): then `added=all` turns every flag on, with no suite list printed. On a docs-only diff the deriver
     # does not run, so a selector failure adds no flag and `suites` stays `all` (decision push-skip-on-proven-tree). It runs the selector and the deriver under the hang stop
@@ -410,9 +417,10 @@ if [ -z "${SCOPE_FILES:-}" ] && [ -n "$range" ] && [ -n "$files" ] && [ "$select
     # script for any added file (hooks/mutate_guard.py lint_suites_main), so such a diff would get flags for suites it did not touch.
     deriver="$root/lint/workflow_steps.py"
     grep -qv '^docs/' <<< "$files" || deriver=""
-    if picked=$(python3 -I -c '
+    rc=0
+    picked=$(python3 -I -c '
 import ast, os, subprocess, sys
-hooks, base, deriver, workflow, event, names, on = sys.argv[1:]
+hooks, base, deriver, workflow, event, names, on, report = sys.argv[1:]
 selector = os.path.join(hooks, "mutate_guard.py")
 try:
     sys.dont_write_bytecode = True
@@ -424,10 +432,12 @@ try:
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "WHOLE_TREE_SUITES" for t in node.targets):
             whole = list(ast.literal_eval(node.value))
-    code, picks, stopped = _nowindow.run_until_hang([sys.executable, selector, "--lint-suites", base],
+    code, picks, stopped = _nowindow.run_until_hang([sys.executable, selector, "--lint-suites", base] + (["--report-unmapped"] if report else []),
                                                     _nowindow.hang_seconds_default(), stdin=subprocess.DEVNULL)
 except Exception:
     sys.exit(3)
+if report and code == 4 and not stopped:
+    sys.exit(4)
 if stopped or code != 0:
     sys.exit(3)
 added = ""
@@ -444,12 +454,13 @@ if deriver and picks.split():
 sys.stdout.reconfigure(newline=chr(10))
 print(added)
 print(" " + " ".join(sorted(set(picks.split()) | set(whole))) + " ")
-' "$root/hooks" "$BASE_SHA" "$deriver" "$root/.github/workflows/checks.yml" "${EVENT:-}" "$ALL windows_guard" "$on" 2>/dev/null); then
-      added=${picked%%$'\n'*}
-      suites=${picked#*$'\n'}
-    else
-      added=all
-    fi
+' "$root/hooks" "$BASE_SHA" "$deriver" "$root/.github/workflows/checks.yml" "${EVENT:-}" "$ALL windows_guard" "$on" "$report" 2>/dev/null) || rc=$?
+    case "$rc" in
+      0) added=${picked%%$'\n'*}
+         suites=${picked#*$'\n'} ;;
+      4) added="" ;;
+      *) added=all ;;
+    esac
     [ -n "$deriver" ] || added=""
     if [ "$added" = all ]; then
       echo "CI scope: the picks or their flags cannot be read, so every flag is on"

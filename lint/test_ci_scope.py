@@ -2862,20 +2862,48 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"])
         self.assertNotEqual(self.suites_of(got), "all", "control: a hooks module outside the selector's imports is not `all`")
 
+    # Reader stubs: hooks/data_reader.py names limits.json and layout.json in strings, so the selector can prove each mapped. The suites
+    # sit beside the modules, and name no data file themselves.
+    READERS = {"hooks/data_reader.py": 'NAMES = ("limits.json", "layout.json")\n', "hooks/test_data_reader.py": "def test_it():\n    pass\n",
+               "hooks/test_limits.py": "def test_it():\n    pass\n"}
+    RECORDS = ("docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md", "docs/decisions/standing-merge-grant.md",
+               "docs/decisions/auto-mode-owner-acts.md", "docs/debts/windows-merge-dead-pid-trees.md")
+
+    def code_run(self, data, event, mode, stubs):
+        """A run whose diff is the code change hooks/limits.py plus the data path, beside the base `stubs` (path -> text)."""
+        existing = ["hooks/limits.py", data, *stubs]
+        return run(["hooks/limits.py", data], event=event, base="auto", existing=existing, base_texts=dict(stubs), **mode)
+
     def test_a_data_or_doc_change_beside_a_code_change_gives_all(self):
-        # Named failure: a code run whose diff also changes a data file or doc that product code may read and no suite names (a JSON
-        # data file, or a .md under agents/ or skills/) narrows to the picks of the .py change, so a product read of that file goes
-        # untested. Each data path is a modification of a file the base holds, paired with a .py change the selector maps. Green control:
-        # the .py change alone narrows the run. A draft pull request is a code run too: its pick is the queue's, and it gives `all` for
-        # the same paths. The README and the five records of ci-scope.sh's unmapped arm are paths no suite reads by name.
-        records = ("docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md", "docs/decisions/standing-merge-grant.md",
-                   "docs/decisions/auto-mode-owner-acts.md", "docs/debts/windows-merge-dead-pid-trees.md")
-        paths = ("lint/layout.json", "hooks/limits.json", "agents/builder.md", "skills/project-ops/templates/brief.md", "README.md", *records)
+        # Named failure: a code run whose diff also changes a path that product code may read and the selector cannot prove (a data file no
+        # module names, or a .md under agents/ or skills/) narrows to the picks of the .py change, so a product read of it goes untested.
+        # A data file that a .py module names in a string, and no .sh, .mjs, .ps1, .yml, .yaml or bin/ file names, is mapped: the run is
+        # the union of the .py change's picks and the reader's suites, not `all` (owner, 15:08 CST Dec 21, 2026: "granted"; "why can we only read python?").
+        # A draft pull request is a code run too, with the same rows. The README and the five records of ci-scope.sh's unmapped arm stay
+        # `all`, whatever names them.
         for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
-            for data in paths:
-                with self.subTest(event=event, data=data):
-                    got = run(["hooks/limits.py", data], event=event, base="auto", existing=["hooks/limits.py", data], **mode)
-                    self.assertEqual(self.suites_of(got), "all", f"a changed path that product code may read and no suite names makes a code run run every suite on {event}: {self.suites_of(got)!r}")
+            for data in ("lint/layout.json", "hooks/limits.json"):
+                with self.subTest(event=event, mapped=data):
+                    picks = self.suites_of(self.code_run(data, event, mode, self.READERS))
+                    self.assertNotEqual(picks, "all", f"{data} is named by hooks/data_reader.py and by no other file, so the run is not `all` on {event}")
+                    for want in ("hooks/test_limits.py", "hooks/test_data_reader.py"):
+                        self.assertIn(f" {want} ", picks, f"the run is the union of the .py change's picks and the reader's suites: {want} missing from {picks!r}")
+            for data in ("agents/builder.md", "skills/project-ops/templates/brief.md"):
+                with self.subTest(event=event, unnamed=data):
+                    self.assertEqual(self.suites_of(self.code_run(data, event, mode, self.READERS)), "all",
+                                     f"{data} is named by no module, so a code run gives `all` on {event}")
+            for data in ("README.md", *self.RECORDS):
+                with self.subTest(event=event, unmapped=data):
+                    stubs = {**self.READERS, "hooks/data_reader.py": f'NAMES = ("{os.path.basename(data)}",)\n'}
+                    self.assertEqual(self.suites_of(self.code_run(data, event, mode, stubs)), "all",
+                                     f"{data} stays unmapped though a module names it: the run gives `all` on {event}")
+            for namer in ("install.sh", "scripts/read.mjs", "scripts/read.ps1", ".github/workflows/x.yml", ".github/workflows/x.yaml", "bin/tool"):
+                with self.subTest(event=event, namer=namer):
+                    got = self.code_run("hooks/limits.json", event, mode, {**self.READERS, namer: "cat limits.json\n"})
+                    self.assertEqual(self.suites_of(got), "all", f"{namer} names limits.json and no selector reads it: the run gives `all` on {event}")
+            with self.subTest(event=event, built="limits.json"):
+                got = self.code_run("hooks/limits.json", event, mode, {**self.READERS, "hooks/data_reader.py": 'NAME = "limits" + ".json"\n'})
+                self.assertEqual(self.suites_of(got), "all", f"a name built at run time is no literal, so the path stays unmapped on {event}")
             got = run(["hooks/limits.py"], event=event, base="auto", existing=["hooks/limits.py"], **mode)
             self.assertNotEqual(self.suites_of(got), "all", f"control on {event}: a .py change alone narrows the run, so the `all` above is the data path's doing")
 
