@@ -488,13 +488,15 @@ class HandOffTests(unittest.TestCase):
 
     def test_hd_red_the_refusal_ends_with_the_output_rule(self):
         # Catches: a hand-off refusal tagged with the waiting-page rule, task-names-check, rather than the output rule
-        # it is a breach of. The refusal's own text is the span before the report's trailing rule label.
+        # it is a breach of. The refusal's own text is the span before the report's closing tag.
         self.write_rows(ROWS)
         for landed in (False, True):
             with self.subTest(landed=landed):
                 out = self.stop(in_block(CHECK_ONLY), landed=landed)
                 self.assert_refused(out, "a check-only Why yours line (landed %s)" % landed)
-                segment = out["reason"].split(" (rule reports-order-of-labels)")[0]
+                self.assertEqual(trg.closing_tag_ids(out["reason"]), ["hand-off"],
+                                 "the closing tag does not name the hand-off check")
+                segment = out["reason"].split(" (check ids: ")[0]
                 self.assertTrue(segment.endswith(TAIL_RULE),
                                 "the hand-off refusal does not end with %s: %r" % (TAIL_RULE, segment[-120:]))
                 self.assertNotIn("task-names-check", out["reason"], "the refusal still carries the waiting-page rule")
