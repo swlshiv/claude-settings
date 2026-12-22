@@ -1,0 +1,17 @@
+{
+ "id": "own-sim-cap-removed-load-brake-only",
+ "at": "2026-12-21T19:35:00-06:00",
+ "title": "The code cap on booted simulators is removed; only the load brake limits them",
+ "ruling": "Owner, 19:35 CST Dec 21, typed in the Coordinator's chat answering lane sim-boot-cap's clash question (relayed by the Coordinator; triage did not read the chat): 'p. Option a: remove the code cap, load brake only.' then 'thats correct'. No hard-coded simulator limit: ruling sims-load-brake-only (Nov 12) stands, and his Dec 9 and Dec 10 'two at a time' words are overtaken. Option a here is the lane's lettering; on page card 1227 the same choice is option b.",
+ "quote": "p. Option a: remove the code cap, load brake only.",
+ "source": "Coordinator message to triage, 19:36 CST Dec 21, quoting his typed words.",
+ "relayed": true,
+ "status": "open",
+ "supersedes": [
+  {
+   "kind": "ruling",
+   "ref": "own-two-sims-at-a-time-dec-10"
+  }
+ ],
+ "step": "sim-boot-cap-outlives-ruling"
+}

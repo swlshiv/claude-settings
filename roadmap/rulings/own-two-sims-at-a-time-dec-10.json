@@ -5,7 +5,8 @@
  "ruling": "Owner, 17:01 CST Dec 10, typed in session d25cf4d7 after asking at 17:00 'Are we still only allowing one iphone duo?': 'can you please yourself first review if the iphone duo sim is working properly / well? afterwards, lift it to allow 2 sims at any given time'. Read by triage in that session's feedback inbox. Whether two is also a ceiling that narrows ruling sims-load-brake-only (Nov 12, no hard-coded limit) is asked on page card 1227 and not ruled.",
  "quote": "lift it to allow 2 sims at any given time",
  "source": "~/.claude/handoffs/d25cf4d7-4760-4061-939f-e6b199d28b47.inbox.md, 2026-12-10 17:01 CST; raised by lane sim-boot-cap through the Coordinator, Dec 21.",
- "status": "open",
+ "status": "superseded",
  "supersedes_none": "whether it narrows sims-load-brake-only is the open question on card 1227",
- "step": "sim-boot-cap-outlives-ruling"
+ "step": "sim-boot-cap-outlives-ruling",
+ "supersededBy": "own-sim-cap-removed-load-brake-only"
 }
