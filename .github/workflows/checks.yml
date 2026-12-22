@@ -1428,6 +1428,10 @@ jobs:
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_limits.py ')) }}
         run: python3 hooks/test_limits.py
 
+      - name: Command-line chunk cut suite
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_cmdline_chunks.py ')) }}
+        run: python3 hooks/test_cmdline_chunks.py
+
       - name: Answered-claim fixture suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_answered_claims.py ')) }}
         run: python3 hooks/test_answered_claims.py
