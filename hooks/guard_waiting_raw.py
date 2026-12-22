@@ -42,7 +42,7 @@ from guard_merge import _add_shape, _commit_shape, git_call_of
 #   a glob read only up to its first glob character, so `git add w*` names nothing it reads;
 #   `git commit` with no `-a` and a pathspec such as `.`, since git commits the working tree of the pathspec, store included
 #   (note commit-pathspec-reaches-store: judged rare in normal work);
-#   `git add` or `git commit` on a store path inside a `bash -c` script, which is not parsed for git lines (its shell writes are read).
+#   `git add` or `git commit` on a store path inside a `bash -c` script that is itself inside another `bash -c` script.
 # Cost: one path match per Write, Edit or Bash call (a substring test first, a stat walk only for a path that holds the word),
 # and one `git status` only for a `git commit -a` that names no store path. A failed status passes. No log, timer or process.
 STORE = "waiting"

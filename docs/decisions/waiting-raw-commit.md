@@ -41,7 +41,7 @@ The refusal names no path. Its remedy names the store writer, `export_page.py`, 
 - A path outside `waiting/`.
 - A checkout with no `waiting/` folder in its tree.
 - A run of the store writer. Its writes happen inside its own process, which this check does not read.
-- A quoted string or comment that holds a git line, such as `echo "git add waiting/x"`. A `bash -c` script is a named limit below.
+- A quoted string or comment that holds a git line, such as `echo "git add waiting/x"`. A `bash -c` script is read; a `bash -c` inside another is a named limit below.
 - A call that an owner override lifts. An owner override lifts the refusal.
 
 ## The lane's picks, open to the owner
@@ -56,7 +56,7 @@ These two picks are the lane's, not the owner's.
 - Passes unguarded: `git add .` or `git add -A` that reaches the store without naming it.
 - Passes unguarded: a git call whose glob reaches the store without naming it. The rule reads a glob only up to its first glob character, so `git add w*` names nothing it reads.
 - Passes unguarded: `git commit` with no `-a` and a pathspec that reaches the store without naming it, such as `.`. Git commits the working-tree state of the pathspec, so a store change in the tree goes in. Recorded as note `commit-pathspec-reaches-store`, not a debt: judged rare in normal work.
-- Passes unguarded: a `bash -c` script that runs `git add` or `git commit` on a store path. Shell writes inside a `bash -c` script are read.
+- Passes unguarded: `git add` or `git commit` on a store path inside a `bash -c` script that is itself inside another `bash -c` script. In one `bash -c` script both are refused.
 - Passes unguarded: a magic pathspec (`:(...)`), which the check does not read.
 - Passes unguarded: a `git checkout` or `git restore` of a path in the store, run as `git -C <store>` from another folder, when the store is clean. A probe allowed `git -C ../s <checkout or restore> waiting/view.json`. `cd <store> && ...` and the bare form inside the store are refused.
 - A failed `git status` passes. The sibling record `agent-tree-scratch` refuses on a failed read. Decision `guard-hooks-fail-closed` covers a guard that crashes or times out. It does not name a failed read.
