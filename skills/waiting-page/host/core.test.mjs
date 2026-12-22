@@ -153,9 +153,9 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
     }
     if (method === "DELETE" && u.includes("/contents/")) {
       let next = delQueue.length ? delQueue.shift() : null;
-      if (next === "taken") {
+      if (next === "taken" || next === "taken, 404") {
         take(u);
-        next = 409;
+        next = next === "taken" ? 409 : 404;
       }
       if (next === "throw") {
         store.delete(u);
@@ -1186,12 +1186,38 @@ test("POST /undo of a mail already taken gets 409 that names the id, and deletes
   assert.deepEqual(held(w), files, "taken: files on the branch");
 });
 
-test("POST /undo of a mail taken between the read and the DELETE gets 409, with no second DELETE", async () => {
-  const w = world({ files: OPEN, dels: ["taken"] });
+for (const [answer, del] of [["409", "taken"], ["404", "taken, 404"]]) {
+  test(`POST /undo of a mail taken between the read and a DELETE answered ${answer} gets 409, with no second DELETE`, async () => {
+    const w = world({ files: OPEN, dels: [del] });
+    const res = await run(w, undo());
+    assert.equal(res.status, 409, `taken mid-undo, ${answer}: status`);
+    assert.equal(deletes(w).length, 1, `taken mid-undo, ${answer}: DELETE count`);
+    assert.deepEqual(held(w), { [DONE_PATH]: takenText(GOOD_TEXT) }, `taken mid-undo, ${answer}: files on the branch`);
+  });
+}
+
+test("a DELETE answered 403 gets 502 that says the undo is not done, with no second DELETE", async () => {
+  const w = world({ files: OPEN, dels: [403] });
   const res = await run(w, undo());
-  assert.equal(res.status, 409, "taken mid-undo: status");
-  assert.equal(deletes(w).length, 1, "taken mid-undo: DELETE count");
-  assert.deepEqual(held(w), { [DONE_PATH]: takenText(GOOD_TEXT) }, "taken mid-undo: files on the branch");
+  assert.equal(res.status, 502, "DELETE 403: status");
+  assert.match(await res.text(), /refused \(403\); undo ans-1 not done/, "DELETE 403: text");
+  assert.equal(deletes(w).length, 1, "DELETE 403: DELETE count");
+  assert.deepEqual(held(w), OPEN, "DELETE 403: files on the branch");
+});
+
+test("POST /undo of a mail in neither mail/ nor done/ gets 404 that names the id", async () => {
+  const w = world();
+  const res = await run(w, undo());
+  assert.equal(res.status, 404, "no such mail: status");
+  assert.ok((await res.text()).includes("ans-1"), "no such mail: text does not name the id");
+  assert.equal(deletes(w).length, 0, "no such mail: DELETE count");
+});
+
+test("POST /undo with one device's key deletes a mail the page wrote under another label", async () => {
+  const w = world({ files: { [MESSAGE_PATH]: GOOD_TEXT.replaceAll("page/phone", "page/laptop") } });
+  const res = await run(w, undo({ key: KEY }));
+  assert.equal(res.status, 200, "another label's mail: status");
+  assert.deepEqual(held(w), {}, "another label's mail: files left on the branch");
 });
 
 /* A session's mail, as hooks/mail.py writes it, and two that only look like the page's. */
@@ -1237,12 +1263,20 @@ for (const [what, reply] of [["throws after the delete may have committed", "thr
   });
 }
 
-for (const [what, get] of [["throws", "throw"], ["is answered 500", 500]]) {
-  test(`POST /undo whose file read ${what} gets 502 and deletes nothing`, async () => {
-    const w = world({ files: OPEN, gets: [get] });
+/* [which read and how it fails, gets]. The done/ read is asked only after a 404 from the mail/ read. */
+const FAILED_READS = [
+  ["file read throws", ["throw"]],
+  ["file read is answered 500", [500]],
+  ["done/ read is answered 500", [404, 500]],
+];
+for (const [what, gets] of FAILED_READS) {
+  test(`POST /undo whose ${what} gets 502 and deletes nothing`, async () => {
+    const w = world({ files: OPEN, gets });
     const res = await run(w, undo());
-    assert.equal(res.status, 502, `read ${what}: status`);
-    assert.equal(deletes(w).length, 0, `read ${what}: DELETE count`);
+    const readCount = w.calls.filter((c) => c.method === "GET" && c.url.includes("/contents/")).length;
+    assert.equal(readCount, gets.length, `${what}: read count`);
+    assert.equal(res.status, 502, `${what}: status`);
+    assert.equal(deletes(w).length, 0, `${what}: DELETE count`);
   });
 }
 
