@@ -153,7 +153,7 @@ const START = {
   sent: { f: { repos: ['repo-b', 'repo-c'], states: ['waiting'], windows: [], skips: [big[2].id] }, view: 'sent', dueNow: true },
   unattended: { away: true },
 }
-let D // this frame's draft and view: { f, view, open, note, to, changed, away }
+let D // this frame's draft and view: { f, view, open, to, changed, away }
 
 // ---- Element stand-ins. Each takes the props the platform's Box, Text and Button take and nothing else. Colours are ThemeKey names.
 const SPACE = { xs: 'var(--space-1)', sm: 'var(--space-2)', md: 'var(--space-3)', lg: 'var(--space-4)' }

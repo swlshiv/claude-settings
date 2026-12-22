@@ -34,7 +34,7 @@ Departs from: decision `session-messages`, section "One route", for `/intercom` 
 
 ## The rule
 
-The person drafts and cancels with the typed command, and confirms with the typed command or the pane's two presses. Plugins, peers, schedules, continuations and coordinators may not send. A typed write checks the origin with `isUserOrigin`, the same one `/brake` uses. A press carries no origin, so no origin check runs for it. A typed confirm and each write press need an attended session (`CLAUDE_CODE_SESSION_ATTENDED` is "1") and are refused in a cloud session. A press from a tree that is no longer current writes nothing.
+The person drafts with the typed command, confirms with the typed command or the pane's two presses, and cancels with the typed command or the pane's Drop draft. Plugins, peers, schedules, continuations and coordinators may not send. A typed write checks the origin with `isUserOrigin`, the same one `/brake` uses. A press carries no origin, so no origin check runs for it. A typed confirm and each write press need an attended session (`CLAUDE_CODE_SESSION_ATTENDED` is "1") and are refused in a cloud session. A press from a tree that is no longer current writes nothing.
 
 - Draft: `/intercom [at <time>] [to <filter>] [wind down] <text>` writes the person's draft, the key `intercom-draft:<senderId>`. The time comes first, then the filter. It sends nothing. The preview lists the sessions open now, or the sessions a filter matches, then the exact text, the due time, and the line `/intercom confirm`.
 - Time forms: `at 7am`, `at 7:30pm` or `at 19:30` is the next such time on the computer's clock. `in 30m` or `in 2h` is that long from now. With no time, the message is due now. Only the leading words are read. A time word in the middle of the text is text.
@@ -87,7 +87,7 @@ The build for them (lane branch `intercom-groups`, mod 0.1.26):
 
 ## The pane
 
-The pane picks who gets the draft and sends it (the ruling of 2026-12-22 15:16 CST). Send writes nothing and shows the list. "Yes, send to N" saves the message. With a filter it sends to the list shown, and asks again if a listed session closed. With no filter it asks again if a session opened or closed. A draft due now is due at the moment of Yes. Its designs are `docs/design/intercom-pane-notes.md`, Message first, and `docs/design/intercom-pane-controls-notes.md`. `mods/session-board/README.md`, "The /intercom pane", says what it draws.
+The pane picks who gets the draft and sends it (the ruling of 2026-12-22 15:16 CST). Send writes nothing and shows the list. "Yes, send to N" saves the message. With a filter it sends to the list shown, and asks again if a listed session closed. With no filter it asks again if a session opened or closed. A draft due now is due at the moment of Yes. A pick writes the stored draft's filter. Drop draft deletes the draft, and Put it back writes it again. Its designs are `docs/design/intercom-pane-notes.md`, Message first, and `docs/design/intercom-pane-controls-notes.md`. `mods/session-board/README.md`, "The /intercom pane", says what it draws.
 
 ## What it cannot promise
 
@@ -119,7 +119,7 @@ These picks come from the coordinator's design. The owner did not word them:
 
 - Eligibility: the list frozen at confirm, or a mod loaded by the due time, as in "The rule".
 - Time forms `at <time>` and `in <length>`, as above.
-- Confirm is the typed line `/intercom confirm`.
+- The typed confirm is the line `/intercom confirm`.
 - A past-due message sends at the next beat, with no mark in the prompt. No drop time is set (decision `outsider-fixed-numbers`).
 - A session at or over the wind-down line, or with a stop mark, waits.
 - Output rows are 60 characters or fewer, one fact per row, in blank-line groups. Each command stands alone on its line.

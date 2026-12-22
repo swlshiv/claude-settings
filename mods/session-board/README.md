@@ -458,6 +458,6 @@ Unmeasured, and for the owner to check live after the merge:
 2. The real host accepts the tree without skipping it (the test host does not check props).
 3. The six state marks and the check mark draw one cell wide in the terminal.
 4. The pane redraws after a press, a command and a beat.
+5. The installed Claude Code honours `asUser`. A host that ignores it keeps the "sent a message" frame. The 2.1.353 types have the field.
 6. A session row's branch wraps under its fixed cells on a narrow pane.
 7. Inside a press, `$.process.hookEnv()` shows the session as attended. If it does not, every write press is refused.
-5. The installed Claude Code honours `asUser`. A host that ignores it keeps the "sent a message" frame. The 2.1.353 types have the field.

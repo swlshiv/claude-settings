@@ -697,8 +697,11 @@ async function intercomPress($, work) {
   intercomBusy = true
   try {
     const { cloud, attended } = await attendance($)
-    if (cloud || attended !== '1') intercomConfirm = null
-    else await work()
+    if (cloud || attended !== '1') {
+      intercomConfirm = null
+      // With a draft the redrawn card gives the reason. After a drop there is no card to give it.
+      if (intercomDropped) intercomSaid = { rows: ['Nothing was written. This press needs an attended local session.'], color: 'warning' }
+    } else await work()
   } catch (err) { intercomSaid = { rows: ['Not done: ' + clean(err && err.message, 100)], color: 'error' } } finally { intercomBusy = false }
   redrawIntercom($)
 }
@@ -868,7 +871,7 @@ async function intercomPaneTree($, Box, Text, Button) {
         : [all.length ? bold(`${to.length} of ${all.length} open sessions get it.`) : text('No other session is open now.', { bold: true, color: 'warning' }),
           laterRow(to) ? dim(laterRow(to)) : null,
           target.noAct ? dim(`${target.noAct} left out: no activity time.`) : null,
-          matchCounts(0, 0, target.missing).map(dim)]
+          ...matchCounts(0, 0, target.missing).map(dim)]
     const mayWrite = attended === '1'
     const send = column({ gap: 'sm', ...round },
       column({}, count),
@@ -921,12 +924,14 @@ async function intercomPaneTree($, Box, Text, Button) {
   const confirmCard = c => {
     const n = c.ids.length
     const f = draft.filter ? parseFilter(draft.filter) : null
+    const repoRows = byRepo(c.to).map(([repo, list]) => text(`${clean(repo, 40)} (${list.length})`))
+    const pickRows = f && f.ok ? filterRows({ ...f, repos: [] }, target.all).map(r => text(r)) : []
     return column({ gap: 'md' },
       column({}, bold(`Send to ${n} session${n === 1 ? '' : 's'}?`), c.changed ? text(c.changed, { color: 'warning' }) : null),
       promptOf(),
       column({}, dueRow(), laterRow(c.to) ? dim(laterRow(c.to)) : null),
-      column({}, byRepo(c.to).map(([repo, list]) => text(`${clean(repo, 40)} (${list.length})`))),
-      f && f.ok ? column({}, filterRows({ ...f, repos: [] }, target.all).map(r => text(r))) : null,
+      repoRows.length ? column({}, repoRows) : null,
+      pickRows.length ? column({}, pickRows) : null,
       box({ gap: 'sm', flexWrap: 'wrap', ...round },
         Button({ key: 'back', label: 'Go back', onPress: () => { if (intercomConfirm === c) intercomConfirm = null; redraw() } }),
         Button({ key: 'yes', label: `Yes, send to ${n}`, variant: 'primary', onPress: () => yesPress($, c) })))
