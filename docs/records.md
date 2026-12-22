@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 0cf70eed0c3122c8762cd4835dbf57299b416c9c
+Built from commit 2b6659f88ba140ee94adf7d55f602a435f366802
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -248,7 +248,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `guards-never-ask` | Question: what does a hook guard do with an act it would have asked the owner about? | [`docs/decisions/guards-never-ask.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/guards-never-ask.md) |
 | `haiku-prompt-hooks` | **Prompt hooks judge rules that no script can parse.** Each refuses the call when it finds a breach (owner ruling 2026-10-07). | [`docs/decisions/haiku-prompt-hooks.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/haiku-prompt-hooks.md) |
 | `hang-stop` | Owner ruling R2, 2026-11-23 10:49 CST, typed in the consultant's chat, as the consultant recorded it: "no arbitrary time limits, only hangs". | [`docs/decisions/hang-stop.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/hang-stop.md) |
-| `hold-unsafe-after-round-3` | Owner, 2026-12-12 16:00 CST, "approved", relayed by the Coordinator. | [`docs/decisions/hold-unsafe-after-round-3.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/hold-unsafe-after-round-3.md) |
+| `hold-unsafe-after-round-3` | owner, 2026-12-22 14:55 CST: "approved" to option c, a fresh judge plus a refuter for the net-value test, where a part they disagree on does not land. | [`docs/decisions/hold-unsafe-after-round-3.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/hold-unsafe-after-round-3.md) |
 | `hook-if-filters` | Owner, 2026-10-21. | [`docs/decisions/hook-if-filters.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/hook-if-filters.md) |
 | `hook-inputs-carry-token-counts` | c151 is the plan item "compaction timing reads message tokens, not total context". | [`docs/decisions/hook-inputs-carry-token-counts.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/hook-inputs-carry-token-counts.md) |
 | `hooks-share-the-transcript-reader` | The Stop hooks read the transcript through one module, `lint/_transcript.py`. | [`docs/decisions/hooks-share-the-transcript-reader.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/hooks-share-the-transcript-reader.md) |

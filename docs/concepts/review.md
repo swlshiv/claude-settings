@@ -1,6 +1,6 @@
 # Concept: review
 
-Built from commit 0cf70eed0c3122c8762cd4835dbf57299b416c9c
+Built from commit 2b6659f88ba140ee94adf7d55f602a435f366802
 
 Review covers review rounds, fix verifiers, refuters, and review records. A ruling or record belongs here when its subject is how a change is reviewed: the round count and order, fix verifiers, the net-value hold, and owner grants of extra rounds. It also covers the review record's form, its carry across a merge and its posting, refuter and challenger agents, the models that review, and the classes of change that skip review. Each ruling or record that governs these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -82,7 +82,7 @@ Review covers review rounds, fix verifiers, refuters, and review records. A ruli
 <!-- concept-rulings:begin -->
 Built from store commit 4e34496a2fb7755f8d781d58a7baed0df2fef7f4
 
-Built from records commit 0cf70eed0c3122c8762cd4835dbf57299b416c9c
+Built from records commit 2b6659f88ba140ee94adf7d55f602a435f366802
 
 - owner, 2026-11-16T15:37:00-06:00: `"ya you shouldn't have mentioned osnnet there  -- A is correct."` — store own-review-any-model, step review-gate-any-reviewer-model
 - owner, 2026-11-16T00:04:00-06:00: `"B"` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet
@@ -147,7 +147,7 @@ Built from records commit 0cf70eed0c3122c8762cd4835dbf57299b416c9c
 - owner, 2026-11-06T12:43:00-06:00: `"a, b, d"` — store reviewer-brief-blind-279, step reviewer-brief-blind
 - waiting/answers/pick-3020-unposted-fail-fix.json (2026-11-15T17:34:32Z, choice a), read by triage (answers record); owner typed on the page., 2026-11-15T11:34:32-06:00, store text: Owner, page item 866 (pick-3020-unposted-fail-fix), option a, "The posted fix-check PASS stands (recommended by the lane)", saved on the page at 11:34 CST Nov 15 (2026-11-15T17:34:32Z), no note. ACT COVERED: PR 3020 (step merge-mail-refreshes-sessions) is handed in on the PASS fix check at head 9f8d1ead. The earlier FAIL is named in the PR and its note and was never posted as a record. The owner did not take option b (the coordinator's recommendation: one fresh full review at head 9f8d1ead). Covers that act only: no other PR, no other unposted result (rule outcomes-grant-covers-named-act). Decision pr-review-record holds the record form. Item owner: lane cloud-hooks-stale-copy (session_013NEJKzpBdiBYXja9cj5CoP) via the coordinator. — store own-3020-fix-pass-stands-a, step merge-mail-refreshes-sessions
 - record, 2026-11-01: A pull request carries its review record on the PR, ruling text: `Owner, 2026-11-01 04:26 CST, waiting-page item 113 a.` — pr-review-record, no step
-- record, 2026-12-12: A passing round or fix check ends the review, and after a failed round 3 what works lands and the rest goes in a new pull request, ruling text: `Owner, 2026-12-12 16:00 CST, "approved", relayed by the Coordinator.` — hold-unsafe-after-round-3, no step
+- record, 2026-12-22: A passing round or fix check ends the review, and after a failed round 3 what works lands and the rest goes in a new pull request, ruling text: `owner, 2026-12-22 14:55 CST: "approved" to option c, a fresh judge plus a refuter for the net-value test, where a part they disagree on does not land.` — hold-unsafe-after-round-3, no step
 - record, 2026-11-06: A plan gets a refuter, ruling text: `Owner, 2026-11-06 12:43 CST, waiting-page item 279, pick d.` — plan-refuter, no step
 - record, 2026-11-06: Records in the plans home need a refuter line, ruling text: `Ruling: coordinator, 2026-11-06 12:37 CST, pick a.` — plan-needs-refuter, no step
 - record, 2026-12-11: Docs-only pull requests skip the full review, ruling text: `A pull request that changes only prose or docs, and touches no rule, guard, check or product code, gets no full review.` — docs-only-prs-skip-review, no step

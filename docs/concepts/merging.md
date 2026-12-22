@@ -1,6 +1,6 @@
 # Concept: merging
 
-Built from commit 0cf70eed0c3122c8762cd4835dbf57299b416c9c
+Built from commit 2b6659f88ba140ee94adf7d55f602a435f366802
 
 Merging covers how a pull request reaches main: who may merge, the merge tool's gates and mechanics, ready and draft, holds, red main, and branch cleanup. This page is split: its sibling, batches, covers how lanes are batched and combined when the situation calls for a batch. Review-record content, guard command shapes, role powers, and CI jobs and installs are covered on other pages. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -112,7 +112,7 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 <!-- concept-rulings:begin -->
 Built from store commit 4e34496a2fb7755f8d781d58a7baed0df2fef7f4
 
-Built from records commit 0cf70eed0c3122c8762cd4835dbf57299b416c9c
+Built from records commit 2b6659f88ba140ee94adf7d55f602a435f366802
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
@@ -195,7 +195,7 @@ Built from records commit 0cf70eed0c3122c8762cd4835dbf57299b416c9c
 - record, 2026-11-23: A bare merge in a merge-tool repo is denied, ruling text: `` Orchestrator call (lane bare-gh-merge-ask), changed by the owner's sort of 2026-11-23 11:07 CST (decision `guards-never-ask`). `` — bare-merge-asks, no step
 - record, no date: A merge config change that needs new tool code lands in two pull requests, ruling text: `A pull request may change the merge config alone when the merge tool on the stable branch already reads each value and key it adds.` — config-lands-after-its-reader, no step
 - record, 2026-10-10: Every PR opens as a draft, and a draft runs the lint jobs and the touched tests, ruling text: `Owner, 2026-10-10 and 2026-10-13: every PR opens as a draft.` — draft-until-reviewed, no step
-- record, 2026-12-12: A passing round or fix check ends the review, and after a failed round 3 what works lands and the rest goes in a new pull request, ruling text: `Owner, 2026-12-12 16:00 CST, "approved", relayed by the Coordinator.` — hold-unsafe-after-round-3, no step
+- record, 2026-12-22: A passing round or fix check ends the review, and after a failed round 3 what works lands and the rest goes in a new pull request, ruling text: `owner, 2026-12-22 14:55 CST: "approved" to option c, a fresh judge plus a refuter for the net-value test, where a part they disagree on does not land.` — hold-unsafe-after-round-3, no step
 - record, 2026-11-23: A non-draft PR that is red and idle for 2 hours returns to draft, ruling text: `Owner ruling R6, typed 2026-11-23 10:54 CST.` — idle-red-pr-returns-to-draft, no step
 - record, 2026-12-21: main branch protection, ruling text: `` Owner, 2026-12-21 19:57 CST: the 2026-11-15 19:08 CST removal of the one status check (ruling `own-all-jobs-passed-removed`) does not apply to swlshiv/claude-se… `` — main-branch-protection, no step
 - record, 2026-11-03: A cloud merge confirm acts only from a checkout that proves the session, ruling text: `Orchestrator call (lane merge-repo-dir-flag); the owner may rule otherwise.` — merge-confirm-repo, no step

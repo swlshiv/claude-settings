@@ -1,6 +1,6 @@
 # Concept: guard-overrides
 
-Built from commit 0cf70eed0c3122c8762cd4835dbf57299b416c9c
+Built from commit 2b6659f88ba140ee94adf7d55f602a435f366802
 
 Guard overrides covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. This page is split: its sibling, guards, covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -45,7 +45,7 @@ Guard overrides covers the overrides that lift a refusal or an ask, the false al
 <!-- concept-rulings:begin -->
 Built from store commit 4e34496a2fb7755f8d781d58a7baed0df2fef7f4
 
-Built from records commit 0cf70eed0c3122c8762cd4835dbf57299b416c9c
+Built from records commit 2b6659f88ba140ee94adf7d55f602a435f366802
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-15T11:52:54-06:00: `"a"` — store own-879-a-record-print-override, step merge-role-raw-paths
@@ -73,7 +73,7 @@ Built from records commit 0cf70eed0c3122c8762cd4835dbf57299b416c9c
 - record, 2026-11-07: A Stop refusal's steps live in this record, not in chat, ruling text: `Question: where does a Stop refusal's remedy live when the owner sees the refusal in chat?` — guard-remedy-not-to-owner, no step
 - record, 2026-11-01: A guard that cries wolf is spent, ruling text: `` Rule `verification-trust-guard-after-red`: a guard is proven only after it goes red on the defect it guards. `` — guard-that-cries-wolf-is-spent, no step
 - record, 2026-11-23: Hook guards never ask, ruling text: `Question: what does a hook guard do with an act it would have asked the owner about?` — guards-never-ask, no step
-- record, 2026-12-12: A passing round or fix check ends the review, and after a failed round 3 what works lands and the rest goes in a new pull request, ruling text: `Owner, 2026-12-12 16:00 CST, "approved", relayed by the Coordinator.` — hold-unsafe-after-round-3, no step
+- record, 2026-12-22: A passing round or fix check ends the review, and after a failed round 3 what works lands and the rest goes in a new pull request, ruling text: `owner, 2026-12-22 14:55 CST: "approved" to option c, a fresh judge plus a refuter for the net-value test, where a part they disagree on does not land.` — hold-unsafe-after-round-3, no step
 - record, 2026-10-18: An owner override lets a refused or asked act through, ruling text: `` The owner starts a prompt with the word `override`, or puts it alone on a line of a prose prompt. `` — owner-override, no step
 - record, 2026-11-23: A plain push is refused for main, an agent branch or an every-branch push that would update main or send an agent branch, and allowed for a stray branch, ruling text: `No plain push asks.` — plain-push-asks, no step
 - record, 2026-10-30: One question form, one guard, for the chat box and the waiting page, ruling text: `` Owner steer, 2026-10-30 12:50 CDT: a question to the owner has one form and one guard, for the chat question box (`AskUserQuestion`) and for a waiting-page item… `` — question-form, no step
