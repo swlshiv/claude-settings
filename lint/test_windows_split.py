@@ -27,6 +27,7 @@ Run with:  python3 lint/test_windows_split.py -v
 """
 import itertools
 import json
+import math
 import os
 import re
 import shlex
@@ -78,7 +79,7 @@ LINT_FAMILY = read_lint_family(MERGE_CONFIG)
 # The shard count of each split suite: the one home of the counts. A family is its base job and `<base>-2` to `<base>-<n>`, one job
 # per shard, each full step carrying its shard value (`<VAR>: <i>/<n>`, i = 1..n). Adding a shard means bumping its count here and
 # adding the job: ShardFamilies fails until checks.yml holds both.
-SHARD_COUNTS = {"checks-windows-merge": 10, "checks-windows-guard": 5, "checks-guard": 4, "checks-install-checkout": 3, "shell-macos": 2,
+SHARD_COUNTS = {"checks-windows-merge": 10, "checks-windows-guard": 6, "checks-guard": 4, "checks-install-checkout": 3, "shell-macos": 2,
                 "checks-merge-git": 2}
 
 # The 28 jobs of checks.yml that held timeout-minutes 75. The 75-minute job cap is removed from each (decision ci-job-caps).
@@ -106,6 +107,11 @@ INSTALL_JOBS = family("checks-install-checkout")
 # all-jobs-passed, so the Linux family's needs and ci-done checks read INSTALL_JOBS alone.
 SHELL_MACOS_JOBS = family("shell-macos")
 INSTALL_FAMILIES = (INSTALL_JOBS, SHELL_MACOS_JOBS)
+# A merge queue run of the Windows guard suite runs the fifth of the cases that shard 1 of 5 held (GUARD_SHARD 1/5), split over two
+# jobs (owner, 14:55 CST Dec 21, 2026): 1/10 in the base job and 6/10 in the queue shard, which together are the cases of 1/5. The
+# queue shard starts on a merge_group, a schedule and a dispatch (queue_shard_ok); the other shards stay daily only.
+QUEUE_SHARDS = (WINDOWS_GUARD_JOBS[-1],)
+GUARD_SHARD_VALUES = dict(zip(WINDOWS_GUARD_JOBS, ("1/10", "2/5", "3/5", "4/5", "5/5", "6/10")))
 
 # The run commands of the old single `checks-windows` job. Edit here only on purpose.
 # copy-of: .github/workflows/checks.yml: WindowsSplit.test_each_suite_runs_exactly_once fails when a name leaves the workflow
@@ -386,7 +392,7 @@ MUTATE_JOBS = [MUTATE_JOB] + [MUTATE_JOB + "-" + letter for letter in "bcdefgh"]
 MUTATE_PUSH_OFF_JOBS = (*MUTATE_JOBS, "mutation-report")
 PUSH_OFF_JOBS = MACOS_JOBS + WINDOWS_PUSH_OFF_JOBS + MUTATE_PUSH_OFF_JOBS
 # The shards, whose job-level if is daily only (SHARD_JOB_IF, shard_daily_ok).
-PUSH_OFF_SHARDS = WINDOWS_GUARD_JOBS[1:] + WINDOWS_MERGE_JOBS[1:]
+PUSH_OFF_SHARDS = WINDOWS_GUARD_JOBS[1:-1] + WINDOWS_MERGE_JOBS[1:]
 # R61 part 3: the 03:17 nightly's skip job, and the one scope output it reads (the skip job's output).
 NIGHTLY_SKIP_JOB = "nightly-skip"
 PUSH_SKIP_JOB = "push-skip"
@@ -645,6 +651,7 @@ SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windo
 # pull_request like the base job's full step. Each value is the tuple of the run commands of those steps.
 FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_queue.py")}
 SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' }}"
+QUEUE_SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' }}"
 
 
 def shard_base(name):
@@ -692,9 +699,19 @@ def key(st):
     return run
 
 
+def values_partition(values):
+    """True when the shard values ("i/n": every n-th case from the i-th) together take each case exactly once."""
+    pairs = [re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", str(v)) for v in values]
+    if not pairs or not all(m and int(m.group(1)) <= int(m.group(2)) for m in pairs):
+        return False
+    pairs = [(int(m.group(1)), int(m.group(2))) for m in pairs]
+    cycle = math.lcm(*(n for _, n in pairs))
+    return sorted(c for i, n in pairs for c in range(i - 1, cycle, n)) == list(range(cycle))
+
+
 def shard_problems(cmd, homes):
     """A suite in several jobs is one shard family: its base job and `<base>-2`..`<base>-<n>`, each full step with
-    SHARD_VAR=<i>/<n>, the values 1/n to n/n once each. [] when the homes are such a family."""
+    SHARD_VAR=<i>/<n>, whose values together take every case exactly once (values_partition). [] when the homes are such a family."""
     names = [n for n, _ in homes]
     bases = {shard_base(n) or n for n in names}
     base = next(iter(bases))
@@ -704,12 +721,11 @@ def shard_problems(cmd, homes):
     want_names = {base} | {f"{base}-{i}" for i in range(2, n + 1)}
     got = sorted((st.get("env") or {}).get(SHARD_VAR[base], "") if isinstance(st.get("env"), dict) else ""
                  for _, st in homes)
-    want = sorted(f"{i}/{n}" for i in range(1, n + 1))
     problems = []
     if set(names) != want_names or len(names) != n:
         problems.append(f"{cmd!r} shard jobs are {names}, want {sorted(want_names)}")
-    if got != want:
-        problems.append(f"{cmd!r} {SHARD_VAR[base]} values are {got}, want {want}: a case would run twice or never")
+    if not values_partition(got):
+        problems.append(f"{cmd!r} {SHARD_VAR[base]} values are {got}, want each case in exactly one: a case would run twice or never")
     return problems
 
 
@@ -1310,6 +1326,8 @@ def job_check_problems(name, job, flag=None):
     expr = job["if"]
     rest = job_if_without_records(delta_off(name, short_run_off(expr)))  # the short-run clause, then the delta clauses come off first
     if shard_base(name):
+        if name in QUEUE_SHARDS:
+            return problems + ([] if queue_shard_ok(name, rest) else [f"{name}: queue shard job if is {expr}, want {QUEUE_SHARD_JOB_IF}"])
         return problems + ([] if shard_daily_ok(name, rest) else [f"{name}: shard job if is {expr}, want {SHARD_JOB_IF}"])
     if name in LINT_JOBS:  # they run on every PR: no scope condition, and a job-level if only when it is the draft guard
         return problems + ([] if rest is None or draft_guard_only(rest) else [f"{name}: job-level if: {expr}"])
@@ -2202,6 +2220,13 @@ class WindowsSplit(unittest.TestCase):
         self.assertEqual(place(good), [])
         self.assertEqual(guard_problems(good), [])
         self.assertEqual(job_check_problems("checks-windows-guard-2", {"needs": "scope", "if": SHARD_JOB_IF, "steps": []}), [])
+        halved = doc(job("checks-windows-guard", "1/4", base=True, slice_=True), job("checks-windows-guard-2", "2/2"),
+                     job("checks-windows-guard-3", "3/4"))
+        self.assertEqual(place(halved), [], "a shard split in two halves takes each case once")
+        for name in QUEUE_SHARDS:
+            for expr, ok in ((QUEUE_SHARD_JOB_IF, True), (SHARD_JOB_IF, False), (DRAFT_GUARD, False)):
+                with self.subTest(queue_shard=name, expr=expr):
+                    self.assertEqual(queue_shard_ok(name, expr), ok)
         bad = {
             "a shard dropped": doc(base, job("checks-windows-guard-2", "2/3")),
             "a shard doubled": doc(base, job("checks-windows-guard-2", "2/3"), job("checks-windows-guard-3", "2/3")),
@@ -2234,7 +2259,7 @@ class WindowsSplit(unittest.TestCase):
     # diff that touches a guard input. Named failure: a shard step runs on every pull request, and the gate saves nothing.
     def test_each_guard_shard_step_reads_windows_guard(self):
         jobs = windows_jobs(self.text)
-        for name in (GUARD_JOB, GUARD_JOB + "-2", GUARD_JOB + "-3"):
+        for name in WINDOWS_GUARD_JOBS:
             with self.subTest(job=name):
                 job = jobs.get(name)
                 self.assertIsNotNone(job, f"no windows-latest job named {name}")
@@ -2447,6 +2472,31 @@ class StepConservation(unittest.TestCase):
         for label, (text, want) in cases.items():
             with self.subTest(defect=label):
                 self.assertEqual(macos_conservation_problems(text), want, label)
+
+
+class LintToolSplit(unittest.TestCase):
+    """The "CI and lint tool suites" job was the long pole of a draft and a merge queue run (owner, 14:55 CST Dec 21, 2026), so
+    its steps run in two lint-family jobs, checks-3 and checks-5."""
+
+    def test_the_ci_and_lint_tool_suites_run_in_two_lint_family_jobs(self):
+        from all_jobs_passed_rules import needs_of  # imported here: all_jobs_passed_rules imports this module
+        with open(CHECKS, encoding="utf-8") as f:
+            text = f.read()
+        jobs = all_jobs(text)
+        halves = ("checks-3", "checks-5")
+        self.assertEqual([name for name in halves if name not in jobs], [], "a half of the split is not a job of checks.yml")
+        for name in halves:
+            with self.subTest(job=name):
+                self.assertIn(name, LINT_FAMILY, f"{name} is not in merge.lintJobs, so bin/ci-job runs no step of it")
+                self.assertIn(name, CHECKS_SUITE_JOBS, f"{name} is not in CHECKS_SUITE_JOBS, so no split check reads its suites")
+                for rollup in (ALL_JOBS_PASSED_JOB, "ci-done"):
+                    self.assertIn(name, needs_of(job_block(text, rollup)) or [], f"{rollup} does not need {name}")
+        seconds = {name: listed_seconds(jobs[name]) for name in halves}
+        self.assertGreater(sum(seconds.values()), 0, "suite-seconds.json lists no file of either job")
+        self.assertLessEqual(max(seconds.values()), sum(seconds.values()) * 2 / 3,
+                             f"one job holds more than two thirds of the listed suite seconds: {seconds}")
+        runs = [st["run"] for name in LINT_FAMILY for st in jobs[name]["steps"] if st.get("run") and not st.get("uses")]
+        self.assertEqual(sorted(r for r in set(runs) if runs.count(r) > 1), [], "a command runs in two lint-family steps")
 
 
 class SplitJobs(unittest.TestCase):
@@ -2821,6 +2871,22 @@ def shard_daily_ok(name, expr):
     return shard_base(name) is not None and shard_push_off(expr)
 
 
+def queue_shard_ok(name, expr):
+    """True when job `name` is a queue shard (QUEUE_SHARDS) and its job-level if is true on a merge_group, a schedule and a dispatch,
+    and false on a push and on a draft or ready pull_request, for every scope flag and skip value."""
+    e = unwrap(expr)
+    if name not in QUEUE_SHARDS or not e:
+        return False
+    try:
+        return all(eval_if(e, event, flag, draft=draft, nightly_skip=skip) == want
+                   for skip in SKIP_VALUES for flag in ("true", "false")
+                   for event, draft, want in (("push", False, False), ("pull_request", False, False), ("pull_request", True, False),
+                                              ("merge_group", False, True), ("schedule", False, True),
+                                              ("workflow_dispatch", False, True)))
+    except Exception:
+        return False
+
+
 def push_off_job_if(name, expr):
     """True when job `name`'s job-level if is its push-off form: the push guard alone for a job that is not a shard, or the daily-only
     if for a shard (shard_daily_ok). A shard never takes the push guard alone: a ready pull_request would start it."""
@@ -2828,6 +2894,8 @@ def push_off_job_if(name, expr):
         return False
     if name in PUSH_OFF_SHARDS:
         return shard_daily_ok(name, expr)
+    if name in QUEUE_SHARDS:
+        return queue_shard_ok(name, expr)
     return push_off_only(expr)
 
 
@@ -3197,7 +3265,7 @@ class PushOffDaily(unittest.TestCase):
         # pull request or a merge_group, or a job that the ready run or the merge queue needs does not.
         for event in ("pull_request", "merge_group"):
             for name in WINDOWS_PUSH_OFF_JOBS + MUTATE_PUSH_OFF_JOBS:
-                want = name not in PUSH_OFF_SHARDS
+                want = name not in PUSH_OFF_SHARDS and not (event == "pull_request" and name in QUEUE_SHARDS)
                 with self.subTest(job=name, event=event):
                     self.assertEqual(runs_on_event(self.jobs.get(name, {}).get("if"), event), want,
                                      f"{name} runs on a {event}: {not want}, want {want}")
@@ -3488,7 +3556,7 @@ class ReadyPullShards(unittest.TestCase):
         values = flags_in(*[jobs[n]["if"] for n in windows])
         values["records_only_skip"] = "false"
         started = sorted(n for n in windows if jobs[n]["if"] is None or eval_with(jobs[n]["if"], "pull_request", values))
-        self.assertEqual(started, sorted(set(windows) - set(PUSH_OFF_SHARDS)),
+        self.assertEqual(started, sorted(set(windows) - set(PUSH_OFF_SHARDS) - set(QUEUE_SHARDS)),
                          f"a ready pull_request starts {len(started)} Windows jobs, want the seven that are not shards")
 
 
@@ -4695,6 +4763,14 @@ SHARD_SUITES = (
 )
 
 
+def listed_seconds(job):
+    """The seconds .github/scripts/suite-seconds.json (the one home) holds for the files that job's run steps name. A file it does
+    not list counts 0."""
+    with open(os.path.join(HERE, "..", ".github", "scripts", "suite-seconds.json"), encoding="utf-8") as f:
+        files = json.load(f)["files"]
+    return sum(files[w]["s"] for st in job["steps"] for w in (st.get("run") or "").split() if w in files)
+
+
 def shard_env(text, cmd, var, within=None):
     """{job: value} of each job with a step that runs `cmd`, bare or through bin/verdict, and sets `var` in its env. A job with no such
     step is absent. A different command behind bin/verdict is no match. With `within`, only the named jobs count."""
@@ -4710,6 +4786,11 @@ def shard_env(text, cmd, var, within=None):
 def expected_values(family):
     """{job: "i/n"} for the family in shard order: the value each shard job must carry."""
     return {job: f"{i}/{len(family)}" for i, job in enumerate(family, 1)}
+
+
+def shard_values(family):
+    """expected_values, but the Windows guard family, whose queue fifth is halved, reads GUARD_SHARD_VALUES."""
+    return dict(GUARD_SHARD_VALUES) if family == WINDOWS_GUARD_JOBS else expected_values(family)
 
 
 class ShardFamilies(unittest.TestCase):
@@ -4738,7 +4819,7 @@ class ShardFamilies(unittest.TestCase):
                         self.assertEqual(step_if(steps[0]), step_if(merge[0]), f"{name}: the step for {cmd} has an if other than its merge step's")
 
     def test_windows_guard_runs_in_the_counted_shard_jobs(self):
-        self.assertEqual(shard_env(self.text, GUARD_CMD, GUARD_VAR), expected_values(WINDOWS_GUARD_JOBS))
+        self.assertEqual(shard_env(self.text, GUARD_CMD, GUARD_VAR), shard_values(WINDOWS_GUARD_JOBS))
 
     def test_linux_guard_runs_in_the_counted_shard_jobs(self):
         self.assertEqual(shard_env(self.text, LINUX_GUARD, GUARD_VAR), expected_values(LINUX_GUARD_JOBS))
@@ -4763,10 +4844,10 @@ class ShardFamilies(unittest.TestCase):
             with self.subTest(suite=label):
                 families = INSTALL_FAMILIES if cmd == INSTALL_CMD else (family,)
                 got = shard_env(self.text, cmd, var)
-                want = {job: value for fam in families for job, value in expected_values(fam).items()}
+                want = {job: value for fam in families for job, value in shard_values(fam).items()}
                 self.assertEqual(len(got), len(want), f"{label}: {len(got)} jobs run it, want {len(want)}: {sorted(got)}")
-                self.assertEqual({v.split("/")[1] for v in got.values()}, {str(len(fam)) for fam in families},
-                                 f"{label}: a shard total differs from the job count of its family: {got}")
+                self.assertEqual({v.split("/")[1] for v in got.values()}, {v.split("/")[1] for v in want.values()},
+                                 f"{label}: a shard total differs from the pinned totals: {got}")
                 self.assertEqual(got, want, f"{label}: shard values {got}, want {want}")
 
     def test_the_macos_shell_jobs_are_on_ci_done_and_off_all_jobs_passed(self):
