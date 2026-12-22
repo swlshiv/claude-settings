@@ -1,6 +1,6 @@
 # Concept: building
 
-Built from commit 752db07c6eed9430ee60ebf6963c5818cf54f485
+Built from commit 3d0a38e6cff541b7deed2507b8a32bcc32caf43d
 
 Building covers four principles: one home per capability, a port keeps behaviour, recovery independent of state, and uniform over variants. A record or ruling is a member below if it states, scopes or excepts one of the four, if its Home line names one, or if its stated reason is to merge duplicates into one home. Each ruling or record is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -40,9 +40,9 @@ Building covers four principles: one home per capability, a port keeps behaviour
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa22f6d19374b714e7cb7f67a8dd176986096a1e
+Built from store commit de62ab987665cf784071ee1e64be98e93c0a85fd
 
-Built from records commit 752db07c6eed9430ee60ebf6963c5818cf54f485
+Built from records commit 3d0a38e6cff541b7deed2507b8a32bcc32caf43d
 
 - owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds — newer ruling: own-spawn-check-exempt-list
 - owner, 2026-11-14T20:17:00-06:00: `"I want max efficiency with no waste and remaining accurate at the fastest outcome possible that’s it."` — store own-goal-max-efficiency-accurate-fast

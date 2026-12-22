@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 752db07c6eed9430ee60ebf6963c5818cf54f485
+Built from commit 3d0a38e6cff541b7deed2507b8a32bcc32caf43d
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -710,6 +710,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `mutate-guard-split` | `checks-mutate-guard` runs every guard mutant in one job, 4 at a time. | [`docs/debts/mutate-guard-split.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mutate-guard-split.md) |
 | `mutate-targets-guard-core` | The mutation test has no row for the directory walk in `hooks/guard_core.py` (`dir_before_segment`). | [`docs/debts/mutate-targets-guard-core.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mutate-targets-guard-core.md) |
 | `mutate-verdict-save-at-cap` | Each mutation shard job saves its verdicts in a save step that runs under `always()`. | [`docs/debts/mutate-verdict-save-at-cap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mutate-verdict-save-at-cap.md) |
+| `named-follow-up-never-filed` | On Dec 18 a q_max session in compassdc told the owner "Splitting them into pages is a later follow-up" (Foundry large files). | [`docs/debts/named-follow-up-never-filed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/named-follow-up-never-filed.md) |
 | `naming-cut-first-mark` | `_naming_cut` names the first cut mark in the session's run list. | [`docs/debts/naming-cut-first-mark.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/naming-cut-first-mark.md) |
 | `no-rm-xcode-library` | Between 02:19 and 02:27 CST on 2026-11-29, a builder probing the DerivedData reap ran a real `xcodebuild -list` on a scratch project. | [`docs/debts/no-rm-xcode-library.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/no-rm-xcode-library.md) |
 | `not-slugs-owner-compounds` | `NOT_SLUGS` lists four owner compounds: `owner-typed`, `owner-approved`, `owner-ruled` and `owner-picked`. | [`docs/debts/not-slugs-owner-compounds.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/not-slugs-owner-compounds.md) |
