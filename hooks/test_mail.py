@@ -574,8 +574,21 @@ def cli_in_process(machine, *args):
     return code, out.getvalue(), err.getvalue()
 
 
+# The turn start's four bounds (hooks/mail.py) as a case outside TurnBound sees them. A case that checks what a turn
+# lists must not fail on a slow runner, so each is far above any healthy git run and only stops a hang.
+ROOMY_BOUND = 120
+TURN_BOUND_NAMES = ("REMOTE_BOUND", "FETCH_BOUND", "GREP_BOUND", "LOG_BOUND")
+
+
 class MailCase(unittest.TestCase):
+    roomy_bounds = True  # False in the class that measures the bounds
+
     def setUp(self):
+        if self.roomy_bounds:
+            for name in TURN_BOUND_NAMES:
+                patch = mock.patch.object(MAIL_MODULE, name, ROOMY_BOUND)
+                patch.start()
+                self.addCleanup(patch.stop)
         # A short name keeps git's paths under the Windows path limit. The test id is in each failure
         # message, so the folder needs only a unique name. makedirs refuses a clash.
         digest = hashlib.sha256(self.id().encode("utf-8")).hexdigest()[:10]
@@ -1128,6 +1141,8 @@ TURN_ROWS = (REMOTE_ROW, FETCH_ROW, GREP_ROW, LOG_ROW)
 
 
 class TurnBound(MailCase):
+    roomy_bounds = False
+
     def bound_row(self, row_id):
         """The value of row `row_id` in hooks/limits.json, read through hooks/limits.py. A missing row fails the case by
         name before limit() runs, so it never raises KeyError."""
