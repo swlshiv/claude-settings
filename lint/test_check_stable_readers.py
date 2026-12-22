@@ -19,6 +19,8 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
+import test_nowindow  # noqa: E402  silent_starts, the one silent-child stand-in (hooks/test_nowindow.py)
 from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one step parser
 
 SCRIPT = os.path.join(HERE, "check_stable_readers.py")
@@ -471,6 +473,23 @@ class IgnoredRunNames(unittest.TestCase):
         rc, out = run_step(stable, head)
         self.assertEqual(rc, 0, out)
         self.assertNotIn("ignore_clashes", out, out)
+
+
+class SilentReaders(unittest.TestCase):
+    def test_a_silent_probe_and_a_silent_generator_are_stopped_as_hangs_and_read_as_unknown(self):
+        spec = importlib.util.spec_from_file_location("check_stable_readers", os.path.join(HERE, "check_stable_readers.py"))
+        checker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(checker)
+        folder = tempfile.mkdtemp(dir=_test_temp.run_folder())
+        self.addCleanup(shutil.rmtree, folder, True)
+        with test_nowindow.silent_starts(checker._nowindow) as ends:
+            results, why = checker.run_probe(folder, folder, None)
+            finding = checker.catalog_finding(folder, folder)
+        self.assertEqual(len(ends), 2, "scope: the probe and the generator did not both start: %r" % ends)
+        test_nowindow.assert_stopped_as_hung(self, ends)
+        self.assertIsNone(results, "a stopped probe gave results")
+        self.assertTrue(why, "a stopped probe gave no reason")
+        self.assertIn("could not run (unknown)", finding, "a stopped generator did not read as unknown")
 
 
 if __name__ == "__main__":

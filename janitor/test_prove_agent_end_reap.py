@@ -7,9 +7,14 @@ The cases read the script's syntax tree and run no proof. Fixture sources prove 
 """
 import ast
 import os
+import subprocess
+import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
+import test_nowindow  # noqa: E402  silent_starts, the one silent-child stand-in (hooks/test_nowindow.py)
 SCRIPT = os.path.join(HERE, "prove_agent_end_reap.py")
 HOME = "find_git_bash"  # the one home's function, hooks/git_bash.py
 HOME_MODULE = "git_bash"
@@ -116,6 +121,15 @@ class Checker(unittest.TestCase):
 
     def test_a_lookup_under_a_new_name_with_the_windows_path_is_refused(self):
         self.assertTrue(holds_own_bash_path(ast.parse(self.OWN_PATH_COPY)))
+
+
+class SilentSetupGit(unittest.TestCase):
+    def test_a_silent_setup_git_is_stopped_as_a_hang(self):
+        import prove_agent_end_reap
+        with test_nowindow.silent_starts(prove_agent_end_reap._nowindow) as ends:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                prove_agent_end_reap.vcs(os.path.dirname(os.path.abspath(__file__)), "status")
+        test_nowindow.assert_stopped_as_hung(self, ends)
 
 
 if __name__ == "__main__":

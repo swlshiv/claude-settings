@@ -207,8 +207,11 @@ def exited(proc):  # True when the child has exited, reaped or not: a peek that 
 def zombie_row(proc, sample):  # True when the sample's own row for the child has state Z (finished, not yet reaped); the state column only, so a command that contains Z does not count. False with no sample or no row for the pid
     row = sample[0].get(str(proc.pid)) if sample else None
     return bool(row) and row[2].startswith("Z")
+def output_stat(f):  # (bytes, last write time) of the child's output: one open file, or a tuple of them (_nowindow.run's hang=)
+    stats = [os.fstat(x.fileno()) for x in (f if isinstance(f, tuple) else (f,))]
+    return sum(s.st_size for s in stats), max(s.st_mtime for s in stats)
 def hang_check(proc, f, w, n, now):  # one wake with the child still running: the sample of a hang to stop on, else None. No read of the process table while output grows
-    size = os.fstat(f.fileno()).st_size
+    size = output_stat(f)[0]
     if size != w["seen"]: w["seen"], w["quiet"], w["base"] = size, None, None; return None
     if w["quiet"] is not None and now - w["quiet"] < n: return None
     sample = hang_sample(proc)  # the first silent wake takes the baseline; a later one, at least N after silence began, compares to it
@@ -280,12 +283,12 @@ class Quiet:
     It stops nothing (hang_check does). Cost: one size read per wake; no process table read until no output has come for QUIET_TICK s, then one read per
     QUIET_TICK s of the stretch and one at the end of a recorded one. CPU, new processes and bytes read are counted between the first read and the last,
     so work before the first, or that starts and ends between two, is not seen. A figure that cannot be read prints `unknown`: bytes read outside Linux."""
-    def __init__(self, proc, f, now): self.proc, self.f, self.seen_at = proc, f, now; self.reset(os.fstat(f.fileno()).st_size, now)
+    def __init__(self, proc, f, now): self.proc, self.f, self.seen_at = proc, f, now; self.reset(output_stat(f)[0], now)
     def reset(self, size, now): self.size, self.since, self.due, self.first, self.last, self.pids = size, now, now + QUIET_TICK - 1, None, None, set()
     def look(self, now):  # one wake with the child still running
-        stat, seen_at, self.seen_at = os.fstat(self.f.fileno()), self.seen_at, now
-        if stat.st_size != self.size:  # the new stretch starts at the file's last write, which lies between the last wake and this one
-            self.record(now); self.reset(stat.st_size, min(now, max(seen_at, now - (time.time() - stat.st_mtime))))
+        (size, written), seen_at, self.seen_at = output_stat(self.f), self.seen_at, now
+        if size != self.size:  # the new stretch starts at the file's last write, which lies between the last wake and this one
+            self.record(now); self.reset(size, min(now, max(seen_at, now - (time.time() - written))))
         if now >= self.due: self.due = now + QUIET_TICK - 1; self.sample()
     def sample(self):
         got = hang_sample(self.proc)

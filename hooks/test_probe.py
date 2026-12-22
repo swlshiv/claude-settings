@@ -29,6 +29,7 @@ sibling run folders is proved in hooks/test_checks_never_raise.py (sweep_proof),
 """
 
 import atexit
+import importlib.util
 import json
 import os
 import re
@@ -43,6 +44,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "tests"))
+import test_nowindow  # noqa: E402  silent_starts, the one silent-child stand-in
 import lift_line  # noqa: E402  the one reader of a guard's stdout line (tests/lift_line.py)
 
 PROBE = os.environ.get("PROBE_MODULE") or os.path.join(HERE, "probe.py")
@@ -877,6 +879,24 @@ def round_two_reviewer_with_no_model_gets_the_live_guards_verdict():
     if bad:
         return bad
     return expect(out == want + "\n", "printed %r, want the live guard's verdict %r" % (out[:120], want))
+
+
+@case
+def a_silent_guard_is_stopped_as_a_hang():
+    """Probe: a guard with no output and no CPU is ended by the hang stop, and the probe gives no verdict."""
+    spec = importlib.util.spec_from_file_location("probe_silent", PROBE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with test_nowindow.silent_starts(module._nowindow, lambda argv: module.GUARD in argv) as ends:
+        try:
+            said = "a verdict: %r" % module.probe(json.loads(payload(HARMLESS)))
+        except module.BadInput:
+            said = None
+    if said:
+        return ["a silent guard gave " + said]
+    if not ends:
+        return ["fixture: the probe started no guard"]
+    return ["the silent guard was not ended by the hang stop: the call ended as %r" % e for e in ends if "hung" not in e.lower()]
 
 
 if __name__ == "__main__":

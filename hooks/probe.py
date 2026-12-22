@@ -60,7 +60,6 @@ try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
 except ImportError:  # the probe never dies for a missing helper, as in a copy of the probe beside a stub guard
     _nowindow = subprocess
-TIMEOUT_SECONDS = 120
 # The payload fields that tie a call to a session or an agent. The verdict is for a main-session call.
 SESSION_FIELDS = ("agent_id", "agent_type", "session_id")
 # The outer session's ids. guard_shared_tree.session_id_of reads the first when the payload has no
@@ -240,9 +239,9 @@ def probe(payload):
         try:
             result = _nowindow.run([sys.executable, GUARD], input=json.dumps(payload), capture_output=True,
                                    text=True, encoding="utf-8", env=env, cwd=run_cwd,
-                                   timeout=TIMEOUT_SECONDS)
-        except subprocess.TimeoutExpired:
-            raise BadInput("the guard did not answer in %d seconds" % TIMEOUT_SECONDS)
+                                   **({} if _nowindow is subprocess else {"hang": _nowindow.hang_seconds_default()}))
+        except subprocess.TimeoutExpired as exc:
+            raise BadInput("the guard did not answer: %s" % exc)
         if result.returncode != 0:
             raise BadInput("the guard exited %d: %s" % (result.returncode, result.stderr.strip()[-200:]))
         crashed = crash_reason(config_dir)
