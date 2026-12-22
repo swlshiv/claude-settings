@@ -29,7 +29,7 @@ purpose, since reading them from their family file would check that file against
   (n) merge.py loads the ready pass family, merge/merge_ready_pass.py, as `_rp`; that file defines each of its 58 names; merge.py rebinds
       exactly those 58 from `_rp` and binds none of them any other way.
   (o) merge.py loads the review log parser family as `_rl`, rebinds exactly its 18 names from it, and binds none of them any other way.
-  (p) merge.py loads the review log reader family, merge/merge_review_read.py, as `_rr`, rebinds exactly its 36 names from it, and binds none
+  (p) merge.py loads the review log reader family, merge/merge_review_read.py, as `_rr`, rebinds exactly its 34 names from it, and binds none
       of them any other way.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
@@ -572,18 +572,18 @@ class ReviewLogFamilyMoveSet(unittest.TestCase):
 
 REVIEW_READ_FAMILY = "merge/merge_review_read.py"  # the ninth family: the review log readers (decision merge-split-by-family)
 REVIEW_READ_HANDLE = "_rr"
-REVIEW_READ_MOVE_SET = (  # the 36 names the review log reader cut moves out of merge.py: lint comment, review state, carry, lint verdict
+REVIEW_READ_MOVE_SET = (  # the 34 names the review log reader cut moves out of merge.py: lint comment, review state, carry, lint verdict
     "lint_body", "lint_state", "hand_off_pass", "lint_heads", "lint_passed", "LINT_NOT_READY",
-    "review_round_model", "review_policy", "review_state", "round_three_refusal", "older_start_record", "pr_had_head",
+    "review_round_model", "review_policy", "review_state", "older_start_record", "pr_had_head",
     "restart_remedies", "ruling_cite_unproven", "REVIEW_SURVIVAL_UNKNOWN", "live_review_state", "own_records",
-    "REVIEW_MERGE_WALK", "merge_state", "edits_outside_conflict", "clean_merges_after", "REPLACES_LINE", "replaces_source",
+    "REVIEW_MERGE_WALK", "merge_state", "clean_merges_after", "REPLACES_LINE", "replaces_source",
     "tree_of", "same_tree", "CARRY_BY_TREE", "CARRY_BY_MERGE", "fetch_main_once", "carries_by_tree", "carry_source",
     "lint_carried", "lint_carrying_head", "source_lint_passed", "lint_check", "lint_verdict", "lint_proves_head",
 )
 
 
 class ReviewReadFamilyMoveSet(unittest.TestCase):
-    # The 36 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
+    # The 34 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
     def test_merge_py_loads_the_review_read_family_as_rr(self):
         bound = family_handles(parse(MERGE_PY)).get(REVIEW_READ_HANDLE)
         self.assertEqual(bound, REVIEW_READ_FAMILY,
@@ -591,9 +591,9 @@ class ReviewReadFamilyMoveSet(unittest.TestCase):
                          % (REVIEW_READ_FAMILY, REVIEW_READ_HANDLE))
 
     def test_merge_py_rebinds_exactly_the_moved_names_from_rr(self):
-        self.assertEqual(len(REVIEW_READ_MOVE_SET), 36, "the pinned move set holds %d names, not the 36 the cut moves" % len(REVIEW_READ_MOVE_SET))
+        self.assertEqual(len(REVIEW_READ_MOVE_SET), 34, "the pinned move set holds %d names, not the 34 the cut moves" % len(REVIEW_READ_MOVE_SET))
         self.assertEqual(sorted(rebound(parse(MERGE_PY), REVIEW_READ_HANDLE)), sorted(REVIEW_READ_MOVE_SET),
-                         "merge.py does not rebind exactly the 36 review log reader names from %s" % REVIEW_READ_HANDLE)
+                         "merge.py does not rebind exactly the 34 review log reader names from %s" % REVIEW_READ_HANDLE)
 
     def test_merge_py_binds_each_moved_name_only_from_rr(self):
         # Named failure: merge.py binds a moved name itself as well as from _rr, so the name has two binds and a patch reaches only one.
