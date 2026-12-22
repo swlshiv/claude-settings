@@ -118,7 +118,7 @@ jobs:
 
   # Decides which jobs and suites a run needs (.github/scripts/ci-scope.sh). Every other job
   # needs it. An error in the script turns every flag on, never off. A job behind a scope flag always runs; its steps skip when the flag is off.
-  # A draft PR runs this job too, with pr_full false (the fast-PR form, DRAFT below): every heavy job skips, and the lint family (`checks`, `checks-2`, `checks-3`, `checks-4`) runs the
+  # A draft PR runs this job too, with pr_full false (the fast-PR form, DRAFT below): every heavy job skips, and the lint family (`checks`, `checks-2`, `checks-3`, `checks-4`, `checks-5`) runs the
   # ready checks (merge.readyChecks), which `merge --ready` reads from this run instead of running them again on the Mac (decision lanes-run-no-full-ci-job).
   # While the base has a merge queue, that draft run is the one run before the queue: all-jobs-passed, queue-deferred and ci-done run on it (draft_unqueued).
   # The ready run there (queued_ready) starts no lint job when the draft run of this head passed (draft_proven), and all-jobs-passed passes those skips. Unproven, the lint jobs run and decide.
@@ -686,7 +686,7 @@ jobs:
     name: "Linux: Stop-hook and record tool suites"
     runs-on: ubuntu-latest
     # The Refusal settle through Verdict runner suites of the old `checks` job, split off for wall time (the old job took 38.2 min at the median). merge.lintJobs
-    # (.github/stamp.json) names checks to checks-4 as the lint family, so `ci-job checks --lint` plans the lint steps of all four.
+    # (.github/stamp.json) names checks to checks-5 as the lint family, so `ci-job checks --lint` plans the lint steps of all five.
     needs: [scope]
     # A comment-only delta does not start it: every step here carries the records-only guard, or is setup for one that does. The if is the run guard and the records-only skip alone.
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
@@ -954,10 +954,6 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_notes_union_merge.py ')) }}
         run: python3 lint/test_notes_union_merge.py
 
-      - name: Job runner fixture suite (bin/ci-job)
-        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_ci_job.py ')) }}
-        run: python3 lint/test_ci_job.py
-
       - name: Rule mechanization audit
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_rules == 'true') }}
         run: python3 lint/rule_audit.py
@@ -1213,6 +1209,38 @@ jobs:
         with:
           job: checks-4
 
+  # The bin/ci-job fixture suite, a lint-family job of its own (merge.lintJobs): split off checks-3 for wall time.
+  checks-5:
+    name: "Linux: job runner suite"
+    runs-on: ubuntu-latest
+    needs: [scope]
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      # depth 0, as in checks-3, where this suite ran (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Job runner fixture suite (bin/ci-job)
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_ci_job.py ')) }}
+        run: python3 lint/test_ci_job.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-5
+
   # The Debt retire check, cut out of `checks` so that job needs only scope. It waits for every Linux guard shard to read their results and trees
   # (DEBT_RETIRE_SHARD_PROVEN below). Its job-level if is checks' own, word for word: the job runs on any shard result, and a shard that failed or skipped
   # leaves the proof empty, so the check runs the guard suite itself. A comment-only run still starts it. lint/test_windows_split.py DebtRetireJob pins the needs and the if.
@@ -1311,7 +1339,7 @@ jobs:
           job: checks-debt-retire
 
   # The `checks` job split by test family, for wall time: it took 35.1 min over 161 serial steps in run 43234925158 (batch 103),
-  # and no one suite dominated. The lint steps stay in the lint family, `checks` to `checks-4` (merge.lintJobs in .github/stamp.json;
+  # and no one suite dominated. The lint steps stay in the lint family, `checks` to `checks-5` (merge.lintJobs in .github/stamp.json;
   # merge.py's lane lint runs `bin/ci-job checks --lint`, which plans the family). This job holds the hooks/ suites. checks-rest holds the other suites.
   # lint/test_windows_split.py proves each old step still runs in exactly one of the three, with its `if:`, `shell:` and env.
   checks-hooks:
@@ -3765,8 +3793,8 @@ jobs:
 
   # The guard fixture suite on Windows, split off checks-windows by cut F. A schedule and a dispatch run the full suite in shards; a ready
   # pull_request runs only the Windows-marked cases, one slice step here (owner, 21:19 CST Nov 24 2026, over R62's full shards on a ready PR):
-  # shard 1 here, the rest in checks-windows-guard-<i> (the shard switch in hooks/test_guard.py; lint/test_windows_split.py proves each
-  # case runs once). A ready pull_request runs every step of these two base jobs (the draft test keeps a draft out of them: scope runs on a draft now, and its pr_full false skips these jobs),
+  # shard 1 of 10 here, the rest in checks-windows-guard-<i> (the shard switch in hooks/test_guard.py; lint/test_windows_split.py proves each
+  # case runs once). Shards 2 to 5 are fifths. This job and checks-windows-guard-6 (6 of 10) halve the first fifth, and both run in the merge queue. A ready pull_request runs every step of the two base jobs, this one and checks-windows-merge (the draft test keeps a draft out of them: scope runs on a draft now, and its pr_full false skips these jobs),
   # and a merge or rest suite step only with its job's own scope flag set (checks_windows_merge, checks_windows_rest, checks_windows_rest_2). The records-only skip (records_only_skip, from .github/scripts/ci-scope.sh) is a change to
   # docs/records.md or a comment-only .py or .sh file alone after a fully green head, on a pull request or a push. Every job but
   # scope, nightly-skip, push-skip and all-jobs-passed starts nothing then, except the checks job on a comment-only delta, which its lints read (it ends its
@@ -3775,14 +3803,14 @@ jobs:
   # request or a push. A step-level `if` still starts a runner, so the skip sits on the job. R62 ("each suite runs once per batch, on
   # the batch PR"; "Part 3 keeps the full shards once per batch") put the full suites on a ready pull_request until the Nov 24 cut above; own-830-c, widened by
   # owner item 857 pick b (19:48 CST Nov 15), narrows that: the green head's run already proved what a records-only change moves.
-  # A schedule and a dispatch run them whole. The five guard shards also read windows_guard (ci-scope.sh, .github/guard-inputs.txt): a pull
+  # A schedule and a dispatch run them whole. The six guard shard jobs also read windows_guard (ci-scope.sh, .github/guard-inputs.txt): a pull
   # request whose diff touches no file the guard suite reads runs no guard shard, since the suite cannot change its verdict on such a diff.
   checks-windows-guard:
-    name: "Windows: guard fixture suite (1 of 5)"
+    name: "Windows: guard fixture suite (1 of 10)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Full guard suite in 5 shards, on a schedule and a dispatch only since the Nov 24 cut (the figures below are push runs, measured under the 3-shard split). A 2-shard split ran 19:31 and past 20:00 (cancelled) under the old
+    # Full guard suite in 6 shard jobs. Shards 2 to 5 run on a schedule and a dispatch only since the Nov 24 cut (the figures below are push runs, measured under the 3-shard split). A 2-shard split ran 19:31 and past 20:00 (cancelled) under the old
     # 20 min cap (runs 42406480975, 42408558620), so each of 5 shards takes a fifth of the cases. Under that cap, 11 main push
     # runs from 42700538152 to 43038567637 (Nov 9 to Nov 11) cut a shard at 20.05 to 20.08 min with no red test; green shards took
     # 15.27 to 19.98 min.
@@ -3804,10 +3832,10 @@ jobs:
         with:
           python-version: "3.15"
 
-      - name: Guard fixture suite (shard 1 of 5)
+      - name: Guard fixture suite (shard 1 of 10)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && needs.scope.outputs.windows_guard == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         env:
-          GUARD_SHARD: 1/5
+          GUARD_SHARD: 1/10
         run: python hooks/test_guard.py
 
       - name: Guard fixture suite (Windows slice)
@@ -3970,6 +3998,44 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-guard-5
+
+  checks-windows-guard-6:
+    name: "Windows: guard fixture suite (6 of 10)"
+    runs-on: windows-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # The other half of the cases of shard 1 of 5: its suite step runs on a merge_group, a schedule and a dispatch, so the merge queue keeps that fifth.
+    # The job-level `if` is the base guard job's, so a ready pull_request that starts Windows jobs starts it too, and only the suite step skips.
+    permissions:
+      contents: read
+      pull-requests: write
+    defaults:
+      run:
+        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          python-version: "3.15"
+
+      - name: Guard fixture suite (shard 6 of 10)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && needs.scope.outputs.windows_guard == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          GUARD_SHARD: 6/10
+        run: python hooks/test_guard.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-windows-guard-6
 
   # The merge suites on Windows. The full git-half suite runs in shards, shard 1 here and the rest in checks-windows-merge-<i> (the shard
   # switch in merge/test_merge.py). A ready pull_request runs a step only when checks_windows_merge is set, and runs the Windows slice here in place of the full shard 1; the scheduled and dispatched runs run every shard (a push or a pull_request skips shards 2 to 10).
@@ -4981,6 +5047,7 @@ jobs:
       - checks-2
       - checks-3
       - checks-4
+      - checks-5
       - checks-hooks
       - checks-hooks-2
       - checks-rest
@@ -5012,6 +5079,7 @@ jobs:
       - checks-mutate-guard-h
       - mutation-report
       - checks-windows-guard
+      - checks-windows-guard-6
       - checks-windows-merge
       - checks-windows-rest
       - checks-windows-rest-2
@@ -5032,7 +5100,7 @@ jobs:
           # The fast-PR form: every suite job (the lint family and the debt retire job keep running) skips on a pull request whose base has a merge queue (scope's pr_full is false), and the
           # queue's merge_group run runs them, with the flags of its own diff. check.sh passes a named skip only when pr_full is exactly "false". The map also opts in to its records-only and draft_proven reads
           # (draft_proven: a queued base's ready run, where the lint family and the debt retire job skip too).
-          scope-skips: '{"checks-hooks":["pr_full"],"checks-hooks-2":["pr_full"],"checks-rest":["pr_full"],"checks-rest-2":["pr_full"],"checks-merge-install":["pr_full"],"checks-install-checkout":["pr_full"],"checks-install-checkout-2":["pr_full"],"checks-install-checkout-3":["pr_full"],"checks-merge-git":["pr_full"],"checks-merge-git-2":["pr_full"],"checks-guard":["pr_full"],"checks-guard-2":["pr_full"],"checks-guard-3":["pr_full"],"checks-guard-4":["pr_full"],"checks-guard-progress":["pr_full"],"checks-fixtureless":["pr_full"],"checks-shoot":["pr_full"],"checks-waiting-page":["pr_full"],"pointer-windows":["pr_full"],"checks-windows":["pr_full"],"checks-mutate-guard":["pr_full"],"checks-mutate-guard-b":["pr_full"],"checks-mutate-guard-c":["pr_full"],"checks-mutate-guard-d":["pr_full"],"checks-mutate-guard-e":["pr_full"],"checks-mutate-guard-f":["pr_full"],"checks-mutate-guard-g":["pr_full"],"checks-mutate-guard-h":["pr_full"],"mutation-report":["pr_full"],"checks-windows-guard":["pr_full"],"checks-windows-merge":["pr_full"],"checks-windows-rest":["pr_full"],"checks-windows-rest-2":["pr_full"],"checks-windows-rest-3":["pr_full"],"checks-windows-rest-4":["pr_full"],"checks-windows-rest-5":["pr_full"],"checks-windows-sweep":["pr_full"],"checks-windows-sweep-2":["pr_full"]}'
+          scope-skips: '{"checks-hooks":["pr_full"],"checks-hooks-2":["pr_full"],"checks-rest":["pr_full"],"checks-rest-2":["pr_full"],"checks-merge-install":["pr_full"],"checks-install-checkout":["pr_full"],"checks-install-checkout-2":["pr_full"],"checks-install-checkout-3":["pr_full"],"checks-merge-git":["pr_full"],"checks-merge-git-2":["pr_full"],"checks-guard":["pr_full"],"checks-guard-2":["pr_full"],"checks-guard-3":["pr_full"],"checks-guard-4":["pr_full"],"checks-guard-progress":["pr_full"],"checks-fixtureless":["pr_full"],"checks-shoot":["pr_full"],"checks-waiting-page":["pr_full"],"pointer-windows":["pr_full"],"checks-windows":["pr_full"],"checks-mutate-guard":["pr_full"],"checks-mutate-guard-b":["pr_full"],"checks-mutate-guard-c":["pr_full"],"checks-mutate-guard-d":["pr_full"],"checks-mutate-guard-e":["pr_full"],"checks-mutate-guard-f":["pr_full"],"checks-mutate-guard-g":["pr_full"],"checks-mutate-guard-h":["pr_full"],"mutation-report":["pr_full"],"checks-windows-guard":["pr_full"],"checks-windows-guard-6":["pr_full"],"checks-windows-merge":["pr_full"],"checks-windows-rest":["pr_full"],"checks-windows-rest-2":["pr_full"],"checks-windows-rest-3":["pr_full"],"checks-windows-rest-4":["pr_full"],"checks-windows-rest-5":["pr_full"],"checks-windows-sweep":["pr_full"],"checks-windows-sweep-2":["pr_full"]}'
 
   # Marks a pull request run that started the fast form (scope's pr_full is false): the merge tool reads this job's check row as
   # "this head had no full run" (merge/merge.py QUEUE_DEFERRED_JOB). A docs-only scope also skips suite jobs, but with pr_full true, so it never runs this job.
@@ -5074,6 +5142,7 @@ jobs:
       - checks-2
       - checks-3
       - checks-4
+      - checks-5
       - checks-hooks
       - checks-hooks-2
       - checks-rest
@@ -5114,6 +5183,7 @@ jobs:
       - checks-windows-guard-3
       - checks-windows-guard-4
       - checks-windows-guard-5
+      - checks-windows-guard-6
       - checks-windows-merge
       - checks-windows-merge-2
       - checks-windows-merge-3
