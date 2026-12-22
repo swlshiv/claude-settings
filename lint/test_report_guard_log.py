@@ -159,7 +159,7 @@ class PastRulingNotLoggedTwice(trg.SameTurnWriter, unittest.TestCase):
     model_calls = trg.PastRulingRelay.model_calls
     stop = trg.PastRulingRelay.stop
 
-    def test_past_ruling_keeps_its_one_deny_line_beside_another_checks_block_line(self):
+    def test_past_ruling_keeps_its_one_refuse_line_beside_another_checks_block_line(self):
         config = tempfile.mkdtemp(dir=trg.RUN_FOLDER)
         out, _ = self.stop(self.decided, trg.RELAY + "\n" + TAG_REPLY, answer=trg.REFUSE_APPS, config=config,
                            session=SID)
@@ -172,17 +172,20 @@ class PastRulingNotLoggedTwice(trg.SameTurnWriter, unittest.TestCase):
         self.assertIn(NOTIFICATION, blocked, "the other check of the same refusal wrote no block line")
 
 
-    def test_an_unvetted_refusal_writes_one_block_line_and_no_deny_line(self):
+    def test_an_unvetted_refusal_writes_one_block_line_and_no_refuse_line(self):
         # It shares rule past-ruling with the logged refusal, but writes no line of its own.
         config = tempfile.mkdtemp(dir=trg.RUN_FOLDER)
         out, _ = self.stop(self.decided, trg.RELAY, model_fail=True, to_writer=True, config=config, session=SID)
         self.assertIn("Unvetted guard", out.get("reason", ""), "scope: the refusal is not the Unvetted one: %r" % out)
-        refusals = [row[2:4] for row in log_rows(config) if row[2] in (DECISION, "deny")]
-        self.assertEqual(refusals, [[DECISION, "past-ruling"]], "the Unvetted refusal is not one block line")
+        # The same reply trips the page-writer refusal too (check "Pick guard"), which logs its own line.
+        self.assertIn("Pick guard", out["reason"], "scope: the page-writer refusal is not there: %r" % out)
+        refusals = sorted(row[2:4] for row in log_rows(config) if row[2] in (DECISION, "deny"))
+        self.assertEqual(refusals, [[DECISION, "past-ruling"], [DECISION, "pick"]],
+                         "the two refusing checks did not write one block line each")
 
 
 class TriageHoldNotLoggedTwice(trs.StalledFixture, unittest.TestCase):
-    def test_triage_hold_keeps_its_one_deny_line_beside_another_checks_block_line(self):
+    def test_triage_hold_keeps_its_one_refuse_line_beside_another_checks_block_line(self):
         out = self.run_stop([*self.stalled_wake(), trg.assistant_text(TAG_REPLY)])
         for name in ("Triage hold", "Notification-markup guard"):
             self.assertIn(name, (out or {}).get("reason", ""), "scope: the refusal does not name %r" % name)
