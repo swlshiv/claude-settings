@@ -624,7 +624,7 @@ class T(unittest.TestCase):
     def test_hang_stop_only_heartbeat_and_quiet_stretch_lines_are_not_repeats(self):
         """Control. A child that prints only those two lines, over and over, is not stopped by the repeat rule."""
         self.assert_runs_to_end(
-            "for i in range(10):\n"
+            "for i in range(18):\n"
             "    print('verdict: still running, %ds, log=/nowhere/v.log' % i, flush=True)\n"
             "    print('verdict: quiet stretch: seconds_quiet=61 cpu_seconds=0.0 new_processes=0 bytes_read=unknown', flush=True)\n"
             "    time.sleep(0.4)\n", "verdict's own lines were counted as repeats")
@@ -632,7 +632,7 @@ class T(unittest.TestCase):
     def test_hang_stop_distinct_lines_are_not_stopped(self):
         """Control. Every line is new, for longer than N."""
         self.assert_runs_to_end(
-            "for word in ('alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel'):\n"
+            "for word in ('alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliett', 'kilo', 'lima', 'mike', 'november', 'oscar', 'papa'):\n"
             "    print('step ' + word, flush=True)\n"
             "    time.sleep(0.5)\n", "distinct lines were stopped")
 
@@ -657,7 +657,7 @@ class T(unittest.TestCase):
     def test_hang_stop_new_lines_among_repeats_are_not_stopped(self):
         """Control. A new line every 0.6 s, well under N, restarts the span, though half the lines repeat."""
         self.assert_runs_to_end(
-            "for word in ('alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel'):\n"
+            "for word in ('alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliett', 'kilo', 'lima', 'mike', 'november', 'oscar', 'papa'):\n"
             "    print('step ' + word, flush=True)\n"
             "    time.sleep(0.3)\n"
             "    print('polling', flush=True)\n"
@@ -665,7 +665,21 @@ class T(unittest.TestCase):
 
     def test_hang_stop_growing_dot_row_is_not_a_repeat(self):
         """Control. An unfinished line that grows by one dot every 0.5 s (a unittest dot row) is never a repeat."""
-        self.assert_runs_to_end("for _ in range(10):\n    print('.', end='', flush=True)\n    time.sleep(0.5)\nprint()\n", "a growing dot row was stopped")
+        self.assert_runs_to_end("for _ in range(16):\n    print('.', end='', flush=True)\n    time.sleep(0.5)\nprint()\n", "a growing dot row was stopped")
+
+    def test_hang_stop_completed_progress_rows_are_not_repeats(self):
+        """A large pytest run prints rows of only dots and the letters F E s x, alike for a long time while healthy. Such a row
+        is never a repeat, with or without a trailing percent, which changes as the run goes."""
+        rows = {"dots": "'.' * 60", "letters": "'..F..E.s..x' * 5", "percent": "'.' * 60 + ' [%3d%%]' % (i * 6)",
+                "letters and one percent": "'sxFE..' * 8 + ' [ 45%]'"}
+        for name, row in rows.items():
+            with self.subTest(row=name):
+                self.assert_runs_to_end("for i in range(16):\n    print(%s, flush=True)\n    time.sleep(0.5)\n" % row,
+                                        "completed pytest progress rows were stopped as repeats")
+
+    def test_hang_stop_a_repeated_sentence_ending_in_a_percent_is_stopped(self):
+        """Control for the progress rows: a percent at the end does not make an ordinary line a progress row."""
+        self.assert_repeat_stop("for i in range(16):\n    print('waiting for the server [ 45%]', flush=True)\n    time.sleep(0.5)\n")
 
     @unittest.skipIf(os.name == "nt", HANG_SKIP)
     def test_hang_stop_waits_for_cpu_to_go_still_too(self):

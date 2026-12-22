@@ -283,7 +283,7 @@ class HangShellWiring(unittest.TestCase):
 
 class HangShellOnEveryRunner(unittest.TestCase):
     """bin/hang-shell with no shell name runs a script on the runner this runs on: bash -e on POSIX, pwsh on Windows (decision
-    hang-stop). It has no skip on Windows: it is the one behaviour case the Windows leg of the draft run can run."""
+    hang-stop). It has no skip on Windows: these are the behaviour cases the Windows leg of the draft run can run."""
 
     def test_a_script_runs_under_the_runner_shell_with_its_output_and_exit_code(self):
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
@@ -293,6 +293,26 @@ class HangShellOnEveryRunner(unittest.TestCase):
             r = subprocess.run([sys.executable, os.path.join(ROOT, WRAPPER), script], capture_output=True, text=True, timeout=RUN_CAP)
         self.assertIn("hang-shell-out", r.stdout, "the step's output did not come through the wrapper: rc=%s err=%s" % (r.returncode, r.stderr))
         self.assertEqual(r.returncode, 3, "the step's exit code did not come through the wrapper: stdout=%s err=%s" % (r.stdout, r.stderr))
+
+    def test_a_step_that_only_repeats_a_line_is_stopped_with_a_hang_line(self):
+        # Named failure: a step that prints one line every 0.5 s is never silent, so it runs to its end. The wrapper stops it at
+        # 2 s with a HANG line that says the output only repeated. The step starts a Python loop, so bash and pwsh both run it.
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            loop = os.path.join(d, "loop.py")
+            with open(loop, "w", encoding="utf-8") as f:
+                f.write("import time\nfor _ in range(40):\n    print('waiting', flush=True)\n    time.sleep(0.5)\nprint('END-MARK', flush=True)\n")
+            script = os.path.join(d, "step.sh")
+            call = "& " if os.name == "nt" else ""  # pwsh runs a quoted program path only behind `&`
+            with open(script, "w", encoding="utf-8", newline="\n") as f:
+                f.write('%s"%s" "%s"\n' % (call, sys.executable.replace("\\", "/"), loop.replace("\\", "/")))
+            env = {k: v for k, v in os.environ.items() if not k.startswith("VERDICT_")}
+            env["VERDICT_HANG_SECONDS"] = HANG_SECONDS
+            r = subprocess.run([sys.executable, os.path.join(ROOT, WRAPPER), script], capture_output=True, text=True, timeout=RUN_CAP, env=env)
+        hang = [line for line in r.stdout.splitlines() if _nowindow.HANG_LINE.match(line)]
+        self.assertEqual(len(hang), 1, "a step whose output only repeats was not stopped: " + r.stdout + r.stderr)
+        self.assertIn("repeat", hang[0].split(" log=")[0], "the HANG line does not say the output only repeated: " + hang[0])
+        self.assertEqual(r.returncode, _nowindow.HANG_EXIT, r.stdout)
+        self.assertNotIn("\nEND-MARK", r.stdout, "the step ran to its end before the stop")
 
 
 class HangShellBehaviour(unittest.TestCase):
