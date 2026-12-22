@@ -1,0 +1,12 @@
+{
+ "id": "own-port-best-practices-to-child-repos",
+ "at": "2026-12-21T23:16:00-06:00",
+ "title": "claude-settings ports its best practices into child repos as forcefully as possible",
+ "ruling": "Owner, 23:16 CST Dec 21, typed in the judge-alert lane's chat (relayed): 'send this gap to \"Skill compliance enforcement across child repos\" please as a broad concept of claude-settings should be porting all its best practices as forcefully as possible into child repos'.",
+ "quote": "send this gap to \"Skill compliance enforcement across child repos\" please as a broad concept of claude-settings should be porting all its best practices as forcefully as possible into child repos",
+ "source": "Judge-alert lane message to triage, 23:18 CST Dec 21, quoting the owner's typed words in its chat (relayed; triage did not read the chat).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "child-hook-relative-path-check"
+}

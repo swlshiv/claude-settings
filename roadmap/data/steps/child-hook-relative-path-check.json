@@ -1,0 +1,11 @@
+{
+ "id": "child-hook-relative-path-check",
+ "title": "Compliance check goes red when a child repo starts a hook by a relative path",
+ "status": "todo",
+ "repo": "shivinate7/claude-settings",
+ "blockedBy": [],
+ "why": "No check goes red when a child repo's .claude/settings.json starts a hook by a relative path (seen in banchi; the lane's report).",
+ "source": "Judge-alert lane message to triage, 23:18 CST Dec 21, quoting the owner's typed words in its chat (relayed; triage did not read the chat).",
+ "note": "Sent by that lane to the compliance session (local_c98bb4e3).",
+ "updatedAt": "2026-12-21T23:19:07-06:00"
+}
