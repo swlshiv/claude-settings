@@ -607,9 +607,22 @@ class OnlyAdded(unittest.TestCase):
     def test_changed_copy_is_judged(self):
         # Each row is one change to a copy: the base files, the head files, the paths the head deletes, and the refusal line
         # that must print (None when the row passes). A deleted copy-of marker edits the list or constant under it, so that copy
-        # is judged though the range adds no line to it; a marker deleted with its copy judges nothing.
+        # is judged though the range adds no line to it; a marker deleted with its copy judges nothing. A list the range removes
+        # from one file and adds to a new one, its own line or the line above edited, moved and is no new copy; one removed
+        # list excuses one added list only. A refusing row prints exactly one refusal, at a path that starts with `want`.
         marked = {HOME: py_list("UV_FLAGS", TWELVE), "hooks/copy_flags.py": MARK + py_list("UV_FLAGS", TWELVE)}
+        old, new = "hooks/old_flags.py", "hooks/new_flags.py"
+        held = {HOME: py_list("UV_FLAGS", TWELVE), old: call_block(TWELVE)}  # HOME, untouched, is the home of the moved list
+        edited = call_block(TWELVE).replace("subprocess.run(", "_m.subprocess.run(")
+        below = dict_block("UV_FLAGS", TWELVE)  # the list's own lines stay; only the line above the opener changes
         rows = [
+            ("moved list, its line edited", held, {old: "VALUE = 1\n", new: edited}, (), None),
+            ("moved list, the line above edited", {HOME: py_list("UV_FLAGS", TWELVE), old: "y = VALUE\n" + below},
+             {old: "VALUE = 1\n", new: "y = _m.VALUE\n" + below}, (), None),
+            ("one removed list, two added", held, {old: "VALUE = 1\n", "hooks/move_a.py": edited, "hooks/move_b.py": edited}, (),
+             ("hooks/move_a.py:", "hooks/move_b.py:")),
+            ("list kept in the old file the range edits", held, {old: call_block(TWELVE) + "VALUE = 1\n", new: edited}, (),
+             new + ":1: copied-lists:"),
             ("list grows", {HOME: py_list("UV_FLAGS", TWELVE), "hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)},
              {"hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE + ["cpl-flag-13"])}, (), "hooks/copy_flags.py:1: copied-lists:"),
             ("marker deleted above a list", marked, {"hooks/copy_flags.py": py_list("UV_FLAGS", TWELVE)}, (),
@@ -630,7 +643,8 @@ class OnlyAdded(unittest.TestCase):
                     self.assertEqual(refusals, [], out)
                 else:
                     self.assertEqual(rc, 1, out)
-                    self.assertTrue(any(row.startswith(want) for row in refusals), out)
+                    self.assertEqual(len(refusals), 1, out)
+                    self.assertTrue(refusals[0].startswith(want), out)
 
     def test_all_lists_every_copy_and_ends_with_the_total(self):
         # The home holds 20 strings and the copy 12, so only the copy is held by the other list: a symmetric pair would
