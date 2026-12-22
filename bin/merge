@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Shim for the merge tool. Finds the claude-settings checkout and starts merge/launch.py there.
 # No merge logic lives here. README: "The `merge` command".
-# utf8-home: a standalone shim that imports no repo code (the checkout it finds may predate hooks/utf8_streams.py); neither it nor merge/ switches its streams (decision `one-utf8-stream-function`, Limits).
+# utf8-home: a standalone shim that imports no repo code (the checkout it finds may predate hooks/utf8_streams.py); merge/merge.py, which it starts, switches its own streams through utf8_streams (decision `one-utf8-stream-function`).
 import os, re, shutil, signal, stat, subprocess, sys, tempfile, threading
 OK = r"(https://github\.com/|git@github\.com:)swlshiv/claude-settings(\.git)?/?"
 def rmtree_retry(path):  # standalone shim: can't import merge/launch.py's copy of this

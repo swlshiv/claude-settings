@@ -1860,8 +1860,9 @@ class ClaudeMdFlag(Env):
         sh(self.co, "git", "pull", "-q", "--ff-only")
         head_takes_base(self)
         self.pr_writes({"output-styles/日本.md": "a\n"})  # not in cp1252, unlike café
+        pipe = PipeOut()
         try:
-            rc, out = self.run_merge("7", "--confirm", stdout=PipeOut())
+            rc, out = self.run_merge("7", "--confirm", stdout=pipe)
         except UnicodeEncodeError as e:
             self.fail(f"the run died with a traceback after the merge landed: {e}")
         self.assertEqual(rc, 0, out)
@@ -1869,6 +1870,7 @@ class ClaudeMdFlag(Env):
         flags = self.flags(out)
         self.assertEqual(len(flags), 1, out)  # one line, in any escaped form: only that it names the file
         self.assertTrue("output-styles/" in flags[0] and ".md" in flags[0], out)
+        self.assertIn("日本".encode("utf-8"), pipe.buffer.getvalue(), "the name reaches the pipe as real UTF-8, not a backslash escape (decision one-utf8-stream-function)")
         self.assertEqual(sh(self.co, "git", "rev-parse", "main"), sh(self.co, "git", "rev-parse", "origin/main"), out)  # ff_main ran
         self.assertTrue(os.path.exists(os.path.join(self.co, "after.txt")), out)  # afterMerge ran
         self.assertNotIn("refs/heads/feat", self.refs(), out)  # cut_branch ran

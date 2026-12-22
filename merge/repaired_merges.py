@@ -24,6 +24,7 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 FIX = re.compile(r"\b(fix|fixes|fixed|fixing|repair|repairs|repaired|hotfix|broke|broken|revert|reverts)\b", re.I)
 MERGE_SUBJECT = re.compile(r"^Merge pull request #(\d+) from [^/\s]+/(\S+)")
@@ -109,4 +110,5 @@ def main():
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams(errors="replace")
     sys.exit(main())
