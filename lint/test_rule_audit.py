@@ -1246,7 +1246,6 @@ REFUSAL_UNCITED_EXEMPT = {
     "session-home": "refusal-matches-rule",
     "shared-tree": "refusal-matches-rule",
     "silent-write": "refusal-matches-rule",
-    "simulator-boot-cap": "refusal-matches-rule",
     "simulator-boot-twin": "refusal-matches-rule",
     "task-names-check": "refusal-matches-rule",
     "test-author-scope": "refusal-matches-rule",
