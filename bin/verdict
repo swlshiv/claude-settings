@@ -9,7 +9,7 @@
 # N is the larger of two counts: the sum of the runner summaries in the run (`skipped=N`, `N skipped`, node's `# skipped N` and `ℹ skipped N`), and the lines that start `SKIP `, `SKIPPED` or `SKIP:`. A summary line `SKIP: N check` is not one of them, so it never counts on top of its cases. XCTest `Executed N tests, with M tests skipped` lines nest (class, bundle, All tests), so their max is one term of the sum. Colour codes (SGR) are ignored. A count of 10 or more digits reads as 10**9. A count of 0 is PASS. Why: a test that always skips must not read as a pass.
 # Exit 0 is also FAIL (`cut`) for a pytest argv (`pytest`, `py.test`, `python -m pytest`, also through `env`, `uv run`, `uvx` and `bash -c`) with `-q` or a line-start session header, and no line-start summary: the run stopped early. A `-qq` run (no summary line) is complete when a line of progress chars ends `[100%]` (any padding, colour codes ignored), or, with `--co`, when it prints a `<file>: <count>` line. A `bash -c` script is read by its own scanner: a newline, `;`, `&`, `|` or `do`/`then`/`else`/`{`/`!` starts a command, a `#` starts a comment only at a word start, and heredoc text is no command.
 # A run with no $VERDICT_LOG deletes verdict-*.log files older than 1 day from the temp folder: regular files whose first line is our own header only; errors skipped.
-# $VERDICT_HANG_SECONDS=N (off when unset): a child with no new output byte and no CPU advance in any process under it for N s is stopped (where reaped children's CPU cannot be read, as on macOS, a process not seen at the first silent wake also counts as work, since a step that works through short children shows only as new pids): print its process tree and the log tail, end the tree (TERM, then KILL), print one `HANG ...` line, exit 124. The same stop ends a child whose completed lines keep arriving with none new for N s, from the first repeated line to the latest, whatever its CPU (class Repeats). It reads the process table (hooks/_nowindow.py) only on a silent wake or once a repeat span reaches N, never while new lines arrive (decision hang-stop).
+# $VERDICT_HANG_SECONDS=N (off when unset): a child with no new output byte and no CPU advance in any process under it for N s is stopped (where reaped children's CPU cannot be read, as on macOS, a process not seen at the first silent wake also counts as work, since a step that works through short children shows only as new pids): print its process tree and the log tail, end the tree (TERM, then KILL), print one `HANG ...` line, exit 124. The same stop ends a child whose completed lines keep arriving with none new for N s, from the first repeated line to the latest with no gap over N / 2 between two of them, whatever its CPU (class Repeats). It reads the process table (hooks/_nowindow.py) only on a silent wake or once a repeat span reaches N, never while new lines arrive (decision hang-stop).
 # While the child runs, verdict reads the home and temp drives every second (hooks/_nowindow.py DiskWatch; row disk-watch-seconds). A drive under the stop floor whose free space fell kills the tree at once (no TERM, no grace), prints one `DISK ...` line, exit 28; with $VERDICT_FULL_LOG=1 the log follows it. Off in CI and inside a wrapper that can stop. A recovery act (merge, git, `ci-job --lint` or `--plan`, the janitor sweep) is never stopped (decision machine-load-brake).
 # A PASS, SKIP or FAIL also prints, after its line, each output line that opens a ready-run line the merge guard reads (READY_LITERAL_KEPT prefixes and READY_FIELD_LINES patterns) or the merge tool's enqueue line (ENQUEUE_KEPT), word for word, and no other log line: the merge guard reads the merge tool's ready-pass line, or in a repo with no ready checks its head-naming lines, from the transcript (hooks/guard_merge.py _ready_pass_shas), and a run that prints it can still exit 1. A FAIL with $VERDICT_FULL_LOG=1 prints the whole log, which holds those lines. A HANG prints as before.
 # Killed by signal N: exit 128+N. Ctrl-C: exit 130. Windows: bin/verdict.cmd.
@@ -188,13 +188,13 @@ def beat_seconds():  # the beat interval from $VERDICT_HEARTBEAT, in seconds: 12
     return n if n >= 1 else 120
 BEAT_WORDS, QUIET_WORDS = "verdict: still running, ", "verdict: quiet stretch: "  # verdict's own lines: the repeat rule reads them as no line at all
 VARIES = re.compile(SGR + rb"|0x[0-9a-fA-F]+|\b[0-9a-fA-F]{7,}\b|\d+")  # what differs between two printings of one line: colour, hex run, number
-PROGRESS_ROW = re.compile(rb"^[.FEsx]+(?: *\[ *\d+%\])?\r?\n", re.M)  # a finished pytest progress row, alike for long in a healthy run: the repeat rule reads it as no line
+PROGRESS_ROW = re.compile(rb"^[.FEsxXR]+(?: *\[ *\d+%\])?\r?\n", re.M)  # a finished pytest progress row, alike for long in a healthy run: the repeat rule reads it as no line
 class Repeats:
     """Tells output that keeps arriving with no new completed line. Memory is bounded on any log: it is read in CHUNK pieces, an unfinished
     line is held up to KEPT_CARRY bytes (a longer one counts as new), and at most 2 x KEPT_CARRY line hashes are kept, in two generations.
     A forgotten line reads as new, so no bound can cause a stop."""
     ignored = (BEAT_WORDS.encode(), QUIET_WORDS.encode())
-    def __init__(self, at): self.at, self.carry, self.long, self.new, self.old, self.since, self.reader = at, b"", False, set(), set(), None, None
+    def __init__(self, at): self.at, self.carry, self.long, self.new, self.old, self.since, self.latest, self.reader = at, b"", False, set(), set(), None, None, None
     def read(self, f, size):  # never through f's own position: where `f` is a temp file, the child writes through the same open file
         if not isinstance(f.name, str): return os.pread(f.fileno(), size, self.at)  # a POSIX temp file has no name
         if self.reader is None:
@@ -217,21 +217,23 @@ class Repeats:
             if self.long and end: done, self.long, found = done[done.index(b"\n") + 1:], False, True
             if self.long or len(self.carry) > KEPT_CARRY: self.carry, self.long = b"", True
             for line in set(VARIES.sub(b"#", PROGRESS_ROW.sub(b"", re.sub(SGR, b"", done))).split(b"\n")[:-1]):
-                if line.startswith(self.ignored): continue
+                if line.startswith(self.ignored) or not line.rstrip(b"\r"): continue  # a blank line is no line either
                 key = hash(line.rstrip(b"\r"))
                 if key in self.new or key in self.old: found = bool(found); continue
                 found = True
                 if len(self.new) >= KEPT_CARRY: self.old, self.new = self.new, set()
                 self.new.add(key)
         return found
-    def span(self, f, size, now, woke):
+    def span(self, f, size, now, woke, n):
         """Seconds from the first repeated line since the last new one to `woke`, the wake before this one, so never longer than the real
-        span. 0 while lines are new or none has completed. A log that cannot be read turns the rule off, never the stop on silence."""
+        span. A gap over n / 2 between the wakes that read two repeats starts it over. 0 while lines are new or none has completed. A log that
+        cannot be read turns the rule off, never the stop on silence."""
         try: found = None if self.at < 0 else self.scan(f, size)
         except OSError: self.at, found = -1, None
         if found is None: return 0
         if found: self.since = None; return 0
-        if self.since is None: self.since = now
+        if self.since is None or now - self.latest > n / 2: self.since = now
+        self.latest = now
         return 0 if woke is None else woke - self.since
 def hang_sample(proc):  #(the child's process-table rows, {pid: CPU seconds} for the child and every process under it), or None when the table gave no answer, the child is gone, or (Windows) the job's CPU cannot be read. None is no sample, never a stop
     table = _nowindow.proc_table()
@@ -259,7 +261,7 @@ def hang_check(proc, f, w, n, now):  # one wake with the child still running: th
     if size != w["seen"]:
         if "repeats" not in w: w["repeats"] = Repeats(w["seen"])
         w["seen"], w["quiet"], w["base"] = size, None, None
-        if w["repeats"].span(f, size, now, woke) < n: return None
+        if w["repeats"].span(f, size, now, woke, n) < n: return None
         sample = hang_sample(proc)
         if sample is None or exited(proc) or zombie_row(proc, sample): return None
         return (*sample, _nowindow.REPEAT_WORDS)
