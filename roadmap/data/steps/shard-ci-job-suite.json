@@ -1,0 +1,11 @@
+{
+ "id": "shard-ci-job-suite",
+ "title": "Split lint/test_ci_job.py into shards",
+ "status": "todo",
+ "repo": "shivinate7/claude-settings",
+ "blockedBy": [],
+ "why": "The suite is about 12 minutes alone (lane's figure, not re-measured). It follows PR 5275, the queue split.",
+ "source": "Lane ready-stage-in-ci message to triage, 22:33 CST Dec 21.",
+ "note": "Carry one nit with it: the two-thirds balance assert in LintToolSplit (PR 5275) can turn unrelated PRs red.",
+ "updatedAt": "2026-12-21T22:33:17-06:00"
+}
