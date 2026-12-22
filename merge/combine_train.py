@@ -79,6 +79,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import merge  # noqa: E402  the git wrapper (merge.merge_tree) and the one ci-job run (merge.ci_job_run); merge.CI_JOB is its tool path
 import own_session  # noqa: E402  the one reader of a body's session line (hooks/own_session.py), which --own judges by
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import _nowindow  # noqa: E402  the one home of a child start with no console window (hooks/_nowindow.py); merge.py puts hooks/ on sys.path
 
 BASE = "origin/main"
@@ -916,4 +917,5 @@ def build(args, heads, members, own=None):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams(errors="replace")
     sys.exit(main(sys.argv[1:]))

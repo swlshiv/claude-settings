@@ -60,6 +60,18 @@ class Rules(unittest.TestCase):
     def test_non_bin_file_needs_no_call(self):
         self.assertEqual(hits("print('x')\n", kind="py"), [])
 
+    def test_a_merge_file_with_a_main_guard_needs_the_call(self):
+        self.assertEqual(len(hits("print(1)\nif __name__ == '__main__':\n    main()\n", kind="py", rel="merge/tool.py")), 1)
+        self.assertEqual(hits("import utf8_streams\nif __name__ == '__main__':\n    utf8_streams.%s()\n" % CALL, kind="py", rel="merge/tool.py"), [])
+
+    def test_a_merge_file_without_a_main_guard_needs_no_call(self):
+        self.assertEqual(hits("print(1)\ns = '__main__'\n", kind="py", rel="merge/lib.py"), [])
+        self.assertEqual(hits("def f():\n    if __name__ == '__main__':\n        pass\n", kind="py", rel="merge/lib.py"), [])
+
+    def test_merge_is_in_scope(self):
+        self.assertEqual(chk.product_kind("merge/merge.py", b""), "py")
+        self.assertIsNone(chk.product_kind("merge/test_merge.py", b""))
+
     def test_unparsable_file_is_unknown(self):
         self.assertIsNotNone(chk.scan("bin/x", "bin", b"def (:\n")[1])
 
