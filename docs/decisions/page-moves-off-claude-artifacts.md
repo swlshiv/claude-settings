@@ -154,8 +154,8 @@ Order: the gaps first, then this view, then the switch to the git mailbox. The o
 
 ### Until the switch
 
-- The view shows git mail only. App `send_message` and `SendMessage` traffic is not in the mailbox (unchecked here).
-- The view covers git mail only, unless he asks for a source for the rest.
+- Until the switch, the view shows git mail only. App `send_message` and `SendMessage` traffic is not in the mailbox (unchecked here).
+- Unless he asks for a source for the rest, the view stays git-only.
 
 ### Gap status
 
