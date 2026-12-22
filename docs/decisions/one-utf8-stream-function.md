@@ -4,12 +4,12 @@
 
 The owner wants one shared function for the UTF-8 switch of a tool's output streams, across all tools. The brief of lane `utf8-one-home` relays this on 2026-12-21. The owner's own earlier words are in no record or transcript this lane could search (unchecked beyond the repo, `bin/item-search --prior-work` and `~/.claude/projects` for claude-settings).
 
-- The one home is `force_utf8_streams(errors=None, stdin=False)` in `hooks/utf8_streams.py`. It switches stdout and stderr, and stdin when asked, to UTF-8. It never raises. `errors="replace"` is for a tool that prints text it did not write, such as a child's output or a file. `None` keeps the stream's own mode, which the guard and the hooks want.
+- The one home is `force_utf8_streams(errors=None, stdin=False)` in `hooks/utf8_streams.py`. It switches stdout and stderr, and stdin when asked, to UTF-8. It never raises. `errors="replace"` is for a tool that prints text it did not write, such as a child's output or a file. `None` keeps the stream's own error mode, which the guard and the hooks want.
 - `hooks/guard_core.py` re-exports it as `_force_utf8_streams`, its old private name.
-- No file under `bin/`, `hooks/` or `lint/` calls `reconfigure(encoding=...)` or `reconfigure(errors=...)` itself.
+- No file under `bin/`, `hooks/` or `lint/` calls `reconfigure(encoding=...)`, `reconfigure(errors=...)` or `reconfigure(**...)` itself.
 - Every Python entry point under `bin/` calls the function. A standalone shim that imports no repo code (`bin/merge`) carries `# utf8-home: <reason>` instead.
 
-Why the gap happened: the function began as a private name inside the guard, written for refusal text (2026-09-09). The tools came later and each fixed its own crash on the spot: `bin/mail` wrote, in a comment, "own copy: guard_core's function is private". No rule or check said "reuse it", and `bin/red-run` never met the crash until a q_max session ran node's check marks through a cp1252 pipe.
+Why the gap happened: the function began as a private name inside the guard, written for refusal text (2026-09-09). The tools came later and each fixed its own crash on the spot: `bin/mail` wrote, in a comment, "guard_core's helper is private and covers stdout and stderr only". No rule or check said "reuse it", and `bin/red-run` never met the crash until a q_max session ran node's check marks through a cp1252 pipe.
 
 Protected by `lint/check_one_utf8_home.py` (run by `lint/test_one_utf8_home.py` and the CI step "One-home UTF-8 check"), `hooks/test_utf8_streams.py`, and the cp1252 case in `lint/test_red_run.py`.
 

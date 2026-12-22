@@ -36,6 +36,18 @@ class Helper(unittest.TestCase):
         self.assertEqual((out.encoding, err.encoding), ("utf-8", "utf-8"))
         self.assertEqual(out.errors, "strict")
 
+    def test_no_errors_argument_keeps_each_streams_own_mode(self):
+        for mode in ("backslashreplace", "surrogateescape"):
+            out, err, old = Stream(), Stream(), (sys.stdout, sys.stderr)
+            out.reconfigure(errors=mode)
+            err.reconfigure(errors=mode)
+            sys.stdout, sys.stderr = out, err
+            try:
+                utf8_streams.force_utf8_streams()
+            finally:
+                sys.stdout, sys.stderr = old
+            self.assertEqual((out.errors, err.errors), (mode, mode))
+
     def test_errors_argument_is_applied(self):
         out, old = Stream(), sys.stdout
         sys.stdout = out

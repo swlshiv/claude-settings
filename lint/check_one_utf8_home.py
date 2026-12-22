@@ -11,7 +11,7 @@ Incident: bin/red-run crashed on Windows' cp1252 pipe because five bin tools eac
 
 Scope: git-tracked product Python under bin, hooks and lint (.py, and extensionless bin files with a python shebang).
 Test files (test_*, *_test.py) are not product.
-Rule 1: no call `<stream>.reconfigure(...)` that passes `encoding=` or `errors=`. The helper's own file is the one
+Rule 1: no call `<stream>.reconfigure(...)` that passes `encoding=`, `errors=` or a `**` splat. The helper's own file is the one
 exception. Its name comes from the helper module, never from a copy here.
 Rule 2: every bin entry point calls the helper, so a tool that prints a child's or a file's text cannot forget it.
 Exception to rule 2: a comment line `# utf8-home: <reason>` in the file. A standalone shim that imports no repo code
@@ -19,9 +19,11 @@ needs it. A marker with no reason excuses nothing. Rule 1 has no exception.
 Ceilings, not scanned: a reconfigure through a variable's alias, and a stream wrapped by `io.TextIOWrapper`.
 """
 import ast
+import io
 import os
 import re
 import sys
+import tokenize
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
@@ -33,7 +35,7 @@ HELPER_FN = utf8_streams.force_utf8_streams.__name__
 HELPER_FILE = "hooks/" + os.path.basename(utf8_streams.__file__).replace(".pyc", ".py")
 DIRS = ("bin", "hooks", "lint")
 SHEBANG = re.compile(rb"^#!.*python")
-MARKER = re.compile(r"^\s*#\s*utf8-home:[ \t]*\S", re.M)
+MARKER = re.compile(r"^#\s*utf8-home:[ \t]*\S")
 
 
 def is_test(rel):
@@ -53,6 +55,12 @@ def product_kind(rel, head):
     return None
 
 
+def has_marker(data):
+    """True when a comment that starts its line holds the marker. Text inside a string is not a comment."""
+    tokens = tokenize.tokenize(io.BytesIO(data).readline)
+    return any(t.type == tokenize.COMMENT and not t.line[:t.start[1]].strip() and MARKER.match(t.string) for t in tokens)
+
+
 def scan(rel, kind, data):
     """Offence lines for one file, or (None, why) when it cannot be parsed."""
     try:
@@ -67,9 +75,9 @@ def scan(rel, kind, data):
         name = fn.attr if isinstance(fn, ast.Attribute) else fn.id if isinstance(fn, ast.Name) else None
         if name == HELPER_FN:
             calls_helper = True
-        if name == "reconfigure" and any(k.arg in ("encoding", "errors") for k in node.keywords):
+        if name == "reconfigure" and any(k.arg in ("encoding", "errors", None) for k in node.keywords):
             hits.append("%s:%d: own reconfigure(encoding/errors); call %s from %s" % (rel, node.lineno, HELPER_FN, HELPER_FILE))
-    if kind == "bin" and not calls_helper and not MARKER.search(data.decode("utf-8")):
+    if kind == "bin" and not calls_helper and not has_marker(data):
         hits.append("%s: entry point never calls %s from %s" % (rel, HELPER_FN, HELPER_FILE))
     return hits, None
 

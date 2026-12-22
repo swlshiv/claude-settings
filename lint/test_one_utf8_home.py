@@ -48,6 +48,14 @@ class Rules(unittest.TestCase):
         self.assertEqual(len(hits("# utf8-home:\nprint('x')\n")), 1)
         self.assertEqual(len(hits("# utf8-home: shim\nsys.stdout.reconfigure(encoding='x')\n")), 1)
 
+    def test_splat_reconfigure_fails_so_a_pasted_helper_fails(self):
+        with open(os.path.join(chk.ROOT, chk.HELPER_FILE), encoding="utf-8") as f:
+            pasted = f.read() + "\n%s()\n" % CALL
+        self.assertEqual(len(hits(pasted)), 1)
+
+    def test_a_marker_inside_a_string_excuses_nothing(self):
+        self.assertEqual(len(hits('"""\n# utf8-home: not a comment\n"""\nprint(1)\n')), 1)
+
     def test_non_bin_file_needs_no_call(self):
         self.assertEqual(hits("print('x')\n", kind="py"), [])
 

@@ -13,11 +13,9 @@ import sys
 
 
 def force_utf8_streams(errors=None, stdin=False) -> None:
-    kwargs = {"encoding": "utf-8"}
-    if errors is not None:
-        kwargs["errors"] = errors
     for stream in ((sys.stdin,) if stdin else ()) + (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(**kwargs)
+            # reconfigure(encoding=...) alone resets errors to "strict", so the stream's own mode is passed back.
+            stream.reconfigure(encoding="utf-8", errors=stream.errors if errors is None else errors)
         except Exception:
             pass
