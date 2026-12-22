@@ -1,11 +1,11 @@
 {
  "title": "Two record lines are stale after the session-role variable and lease line moves",
- "status": "todo",
+ "status": "done",
  "phase": "now",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-22T15:04:29-06:00",
- "why": "Lane ready-stage, 15:04 CST Dec 22, checked by triage on origin/main: both lines are older than PR 5378, which edited them.",
- "note": "docs/decisions/session-tiers.md:239 still says a resume or compact start with CS_SESSION_ROLE unset does a utime on the role file (no start writes it since PR 4643). docs/notes/cloud-allow-literal-hat-names.md:1 cites hooks/lease.py:63-64; the two constants are now lines 71-72.",
+ "updatedAt": "2026-12-22T16:07:21-06:00",
+ "why": "Lane ready-stage, 15:04 CST Dec 22, checked by triage on origin/main: both lines are older than PR 5378, which edited them. Earlier note: docs/decisions/session-tiers.md:239 still says a resume or compact start with CS_SESSION_ROLE unset does a utime on the role file (no start writes it since PR 4643). docs/notes/cloud-allow-literal-hat-names.md:1 cites hooks/lease.py:63-64; the two constants are now lines 71-72.",
+ "note": "Done: PR 5392 merged (0ff64f20e); both stale lines are fixed on main.",
  "source": "message from lane ready-stage (local_dbfc785b), relayed"
 }
