@@ -1,8 +1,8 @@
 """The guard's review-log family: a review log posted as a PR comment must be one the merge tool reads.
 
 guard.py is the only entry point, and it runs these checks in its fixed order. Other files reach these names
-through `guard`. The form of the log has one home, merge/merge.py (`parse_review`, `REVIEW_MARKER`, `REVIEW_SHA`),
-read through guard_merge.merge_module. This module copies none of it.
+through `guard`. The form of the log has one home in the merge tool: `parse_review` in merge/merge_review_log.py, and
+`REVIEW_MARKER` and `REVIEW_SHA` in merge/merge.py, all read through guard_merge.merge_module. This module copies none of it.
 
 Two rules judge three paths that post a comment: the GitHub add and update comment tools, a Bash `gh pr comment`
 (its `--body` or `-b` word), and a Bash `gh api` call (a `body=` field). Each judges only a body whose first line

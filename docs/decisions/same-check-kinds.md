@@ -6,7 +6,8 @@ Owner, 2026-10-30 15:03 CDT, waiting item 87: every owner repo runs the same kin
 
 - Each kind of check looks at the same outcome in every repo.
 - The number of checks scales with the repo's size. A bigger repo may run more checks, as long as each one looks at a shared outcome.
-- Branch protection in every repo except swlshiv/claude-settings requires no status check (owner, 2026-11-15 19:08 CST, ruling `own-all-jobs-passed-removed`: "all jobs passed has been removed as a status requirement"). The `all-jobs-passed` rollup, from the shared action `actions/all-jobs-passed`, still runs. The repo's own checks run inside that rollup.
+- Branch protection on swlshiv/claude-settings main requires the `all-jobs-passed` status check. Owner, 2026-12-21 19:57 CST: keep GitHub's requirement. This record does not read that setting live.
+- Branch protection on swlshiv/banchi and swlshiv/mailaudit also requires the `all-jobs-passed` status check. Live, read by REST `repos/<repo>/branches/main/protection` on 2026-12-21 20:53 CST: `required_status_checks` names `all-jobs-passed` on both, `strict` false. Their `rules/branches/main` lists no ruleset. Other repos: unmeasured. The `all-jobs-passed` rollup, from the shared action `actions/all-jobs-passed`, still runs. The repo's own checks run inside that rollup.
 - Degen and ios-adblock already call the shared action in their CI.
 
 Cites:

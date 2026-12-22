@@ -1,0 +1,1 @@
+- glossary-comment-in-string: PR 5246 (glossary prose check), finding F2 (nit): a `#` line inside a multi-line shell, PowerShell, TOML or YAML string reads as a comment, so a Not name there is flagged. Seen: 2026-12-21 x1
