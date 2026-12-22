@@ -178,6 +178,7 @@ Kind: build
 Plan: docs/decisions/pr-ledger.md#the-ruling (all)
 Plan: docs/decisions/pr-ledger.md#how-it-works (all)
 Home: merge/merge_pr_ledger.py
+Home: merge/merge.py
 Home: merge/merge_audit_prs.py
 Home: lint/report_guard.py
 Home: skills/roadmap/build.py
