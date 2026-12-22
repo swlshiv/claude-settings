@@ -1,0 +1,11 @@
+{
+ "title": "Every role works from the same current instructions (four role overhaul lanes)",
+ "status": "todo",
+ "phase": "now",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T15:16:43-06:00",
+ "why": "Role review side session (local_3bb83f1b), 15:16 CST Dec 22. Its plan is docs/plans/role-overhaul.md in draft PR 5396; a refuter read it (id a60e469ff0f1b1005).",
+ "note": "Waits on the owner's go, page card 1270 (also asked in that session's chat at 15:12 CST).",
+ "source": "message from the role review session, relayed"
+}
