@@ -5,8 +5,8 @@
  "phase": "later",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-22T01:26:13-06:00",
+ "updatedAt": "2026-12-22T04:28:04-06:00",
  "why": "Review of pull request 5330 left two nits.",
- "note": "(1) hooks/test_checks_never_raise.py, value_for's call branch: only shell_hit and last_shell_hit get command text, so the direct fuzz rows for pr_body_hit, dispatch_hit, mail_header_hit, rerun_shell_hit and cancel_shell_hit get None and test nothing; shell_hit still reaches them. (2) hooks/guard_pages.py lines 106-107 still say guard.py calls page_writer_hit; the call is in guard_pages.hit. Not checked by triage. No lane.",
+ "note": "(1) hooks/test_checks_never_raise.py, value_for's call branch: only shell_hit and last_shell_hit get command text, so the direct fuzz rows for pr_body_hit, dispatch_hit, mail_header_hit, rerun_shell_hit and cancel_shell_hit get None and test nothing; shell_hit still reaches them. (2) hooks/guard_pages.py lines 106-107 still say guard.py calls page_writer_hit; the call is in guard_pages.hit. Not checked by triage. No lane. (3) 04:27 CST Dec 22: the merge prose judge flagged 10 unbacked lines on 5330 (0 stale), among them docs/decisions/guard-split-by-family.md lines 28 and 39, claims about the new guard.py check with no cite: cite lint/rule_audit.py and hooks/guard_pages.py, or cut them.",
  "source": "Shrink-rules side session message to triage, 01:26 CST Dec 22."
 }
