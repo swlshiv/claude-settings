@@ -1905,17 +1905,41 @@ PW_PR = "Prior work: #3285 (open) | branch lane-step-dup"
 PW_BUILD = "Round 1 of 3. Start the fix."
 # A refused none names the two searches a builder runs: the every-state pull-request listing, and one branch or main search.
 PW_SEARCHES = ("--state all", ("git branch", "git for-each-ref", "git ls-remote", "git log --grep", "git grep"))
-add("prior-work: a builder spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+def pw_workflow(spawn):
+    """The Workflow script whose one agent() call is `spawn`, a role_input dict. JSON's string form is a literal the
+    guard's script scan reads, escapes decoded."""
+    opts = ["prompt: %s" % json.dumps(spawn["prompt"], ensure_ascii=False)]
+    for key, name in (("subagent_type", "agentType"), ("model", "model")):
+        if spawn.get(key):
+            opts.append("%s: %s" % (name, json.dumps(spawn[key])))
+    return "await agent({%s})" % ", ".join(opts)
+
+
+def pw_add(name, expected, rule=None, **case):
+    """add(), with an Agent case sent as a Workflow agent() call. An Agent or Task call needs no Prior work line (owner,
+    15:02 CST Dec 21, 2026: own words first, then retire the line-and-run refusal), so the line, none and run rules
+    are judged where they still refuse: on a Workflow agent() call here, and on lanes in section 42910."""
+    if case.get("tool") == "Agent":
+        case["tool"] = "Workflow"
+        if case.get("raw") is not None:
+            case["raw"] = pw_raw_workflow(pw_workflow(json.loads(case["raw"])["tool_input"]))
+        else:
+            spawn = {key: case.pop(key) for key in ("prompt", "subagent_type", "model") if key in case}
+            case["script"] = pw_workflow(spawn)
+    add(name, expected, rule, **case)
+
+
+pw_add("prior-work: a builder spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD))
 # The refusal prints the exact command, its words read from the brief (the words, not a placeholder).
-add("prior-work: a builder refusal prints the ready --prior-work command with the brief's own words", "deny", PW_RULE,
+pw_add("prior-work: a builder refusal prints the ready --prior-work command with the brief's own words", "deny", PW_RULE,
     carries="Ready command: `bin/item-search --prior-work start fix`",
     config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD))
-add("prior-work: a test-author spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+pw_add("prior-work: a test-author spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", **role_input("test-author", "sonnet", "Write the failing cases."))
-add("prior-work: a builder spawn whose Prior work line is empty is refused", "deny", PW_RULE, carries=PW_LINE,
+pw_add("prior-work: a builder spawn whose Prior work line is empty is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_LINE))
-add("prior-work: a builder spawn whose Prior work line names a pull request is allowed", "allow",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_PR))
 # The transcripts the prior-work cases read. Each is one session's records: a request, a git status and a Read with an
 # offset, then the searches that case makes. A none is judged on the searches in these records, never on the text alone.
@@ -2216,7 +2240,7 @@ def write_pw_transcripts():
 
 lazy_fixture([pw_path(name) for name in PW_LINES] + [pw_path("unreadable")], write_pw_transcripts)
 
-add("prior-work: a builder spawn whose Prior work line says none found is refused with no search in its transcript", "deny", PW_RULE,
+pw_add("prior-work: a builder spawn whose Prior work line says none found is refused with no search in its transcript", "deny", PW_RULE,
     carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE))
 def pw_raw_spawn(role, model, prompt, tool="Agent"):
@@ -2230,33 +2254,33 @@ def pw_raw_workflow(script):
     return json.dumps({"tool_name": "Workflow", "tool_input": {"script": script}})
 
 
-add("prior-work: a reviewer spawn with no Prior work line is allowed", "allow",
+pw_add("prior-work: a reviewer spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("reviewer", "sonnet", "Round 2 of 3. Review the diff."))
-add("prior-work: an Explore spawn with no Prior work line is allowed", "allow",
+pw_add("prior-work: an Explore spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("Explore", "haiku", "Find where X is defined."))
 # A designer makes something, so its spawn names its prior work as a builder's does. A record-writer writes notes, debts and
 # decisions, which get no write-time gate (owner, 08:54 CST Dec 17 2026), so it passes with no line, as the readers below do.
 # Sent raw: decide() adds a default Prior work line to a build spawn sent any other way, which would hide the exemption.
-add("prior-work: a record-writer spawn with no Prior work line is allowed", "allow",
+pw_add("prior-work: a record-writer spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("record-writer", "haiku", "Record the decision."))
-add("prior-work: a designer spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+pw_add("prior-work: a designer spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", **role_input("designer", "opus", "Draw the mockup."))
-add("prior-work: a designer spawn whose none found for its words is allowed when a --prior-work run, the pull-request listing and a branch search ran",
+pw_add("prior-work: a designer spawn whose none found for its words is allowed when a --prior-work run, the pull-request listing and a branch search ran",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
     **role_input("designer", "opus", "Draw the mockup.\n" + PW_NONE_FOR))
-add("prior-work: a refuter spawn with no Prior work line is allowed", "allow",
+pw_add("prior-work: a refuter spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn(REFUTER, "opus", "Refute the plan."))
-add("prior-work: a design-reviewer spawn with no Prior work line is allowed", "allow",
+pw_add("prior-work: a design-reviewer spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("design-reviewer", "sonnet", "Review the mockup."))
 # Only an exempt role's spawn is exempt (rule spawn-searches-existing-builds). A Plan spawn and a spawn with no subagent_type are
 # judged, since neither is a reader. A `plugin:` prefix does not hide a reader's role, and a `plugin:` builder is still judged.
-add("prior-work: a Plan spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+pw_add("prior-work: a Plan spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("Plan", "opus", "Plan the change."))
-add("prior-work: an Agent spawn with no subagent_type and no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+pw_add("prior-work: a spawn with no agentType and no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn(None, "sonnet", "Do the task."))
-add("prior-work: a plugin-prefixed reviewer spawn with no Prior work line is allowed", "allow",
+pw_add("prior-work: a plugin-prefixed reviewer spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("plugin:reviewer", "sonnet", "Round 2 of 3. Review the diff."))
-add("prior-work: a plugin-prefixed builder spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+pw_add("prior-work: a plugin-prefixed builder spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("plugin:builder", "sonnet", PW_BUILD))
 # A blind spawn skips the prior-work check (rule spawn-searches-existing-builds, the blind tag): a designer whose first non-blank
 # line is `Designer kind: blind`, and any other agent whose first non-blank line is `Blind: <reason>`. The designer brief is
@@ -2277,27 +2301,27 @@ def blind_template_brief():
                       fixed["Deliver"].strip(), ""])
 
 
-add("prior-work: a designer spawn whose brief follows the blind-brief template is allowed with no Prior work line", "allow",
+pw_add("prior-work: a designer spawn whose brief follows the blind-brief template is allowed with no Prior work line", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("designer", "opus", blind_template_brief()))
-add("prior-work: a builder spawn whose first line is a Blind tag is allowed with no Prior work line", "allow",
+pw_add("prior-work: a builder spawn whose first line is a Blind tag is allowed with no Prior work line", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("builder", "sonnet", "Blind: owner asked a blind build\n" + PW_BUILD))
 # The tag counts only on the first non-blank line: a `Blind:` line after the brief's first line exempts nothing.
-add("prior-work: a builder spawn with Blind: on a later line and no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+pw_add("prior-work: a builder spawn with Blind: on a later line and no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("builder", "sonnet", PW_BUILD + "\nBlind: owner asked a blind build"))
 # A quote or a heading mark in front of the tag is no tag: a first line `> Blind: x` or `# Blind: x` gets no exemption.
-add("prior-work: a builder spawn whose first line is a quoted Blind: tag and has no Prior work line is refused", "deny", PW_RULE,
+pw_add("prior-work: a builder spawn whose first line is a quoted Blind: tag and has no Prior work line is refused", "deny", PW_RULE,
     carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("builder", "sonnet", "> Blind: x\n" + PW_BUILD))
-add("prior-work: a builder spawn whose first line is a heading Blind: tag and has no Prior work line is refused", "deny", PW_RULE,
+pw_add("prior-work: a builder spawn whose first line is a heading Blind: tag and has no Prior work line is refused", "deny", PW_RULE,
     carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("builder", "sonnet", "# Blind: x\n" + PW_BUILD))
 # `Designer kind: blind` exempts a designer only. A builder, a test-author or a Plan spawn that opens with it is judged like
 # any maker (decision spawn-searches-existing-builds, the blind tag).
-add("prior-work: a builder spawn whose first line is Designer kind: blind and has no Prior work line is refused", "deny", PW_RULE,
+pw_add("prior-work: a builder spawn whose first line is Designer kind: blind and has no Prior work line is refused", "deny", PW_RULE,
     carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
     raw=pw_raw_spawn("builder", "sonnet", "Designer kind: blind\n" + PW_BUILD))
-add("prior-work: a test-author spawn whose first line is Designer kind: blind and has no Prior work line is refused", "deny", PW_RULE,
+pw_add("prior-work: a test-author spawn whose first line is Designer kind: blind and has no Prior work line is refused", "deny", PW_RULE,
     carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
     raw=pw_raw_spawn("test-author", "sonnet", "Designer kind: blind\nWrite the failing cases."))
-add("prior-work: a Plan spawn whose first line is Designer kind: blind and has no Prior work line is refused", "deny", PW_RULE,
+pw_add("prior-work: a Plan spawn whose first line is Designer kind: blind and has no Prior work line is refused", "deny", PW_RULE,
     carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
     raw=pw_raw_spawn("Plan", "opus", "Designer kind: blind\nPlan the change."))
 # A `Blind:` tag needs a reason, and a reason the Prior work reader reads as empty names nothing (guard_merge
@@ -2308,7 +2332,7 @@ BLIND_EMPTY_FORMS = ("n/a", "tbd", "n/a.", "tbd.", "_n/a_", "`n/a`", "n/a (new a
 # so a blind tag that says only that is refused. The control, a real reason, is the allowed case above (`Blind: owner asked...`).
 BLIND_NONE_FORMS = ("none", "none found")
 for form in BLIND_EMPTY_FORMS + BLIND_NONE_FORMS:
-    add("prior-work: a builder spawn whose Blind: line says %s and has no Prior work line is refused" % form, "deny", PW_RULE,
+    pw_add("prior-work: a builder spawn whose Blind: line says %s and has no Prior work line is refused" % form, "deny", PW_RULE,
         carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
         raw=pw_raw_spawn("builder", "sonnet", "Blind: %s\n%s" % (form, PW_BUILD)))
 # A blind tag the guard cannot read does not skip a build spawn's check: the blind reader is missing from this guard copy, so
@@ -2333,21 +2357,24 @@ lazy_fixture([BLIND_GONE_GUARD], build_blind_gone)
 add("prior-work: a builder spawn whose blind tag cannot be read is refused, not skipped, with no Prior work line", "deny", PW_RULE,
     carries=("cannot read whether its brief is tagged blind",), config=ROLE_REAL_CFG, tool="Agent", guard=BLIND_GONE_GUARD,
     raw=pw_raw_spawn("builder", "sonnet", "Blind: owner asked a blind build\n" + PW_BUILD))
-add("prior-work: a reviewer spawn on the copy whose blind reader is missing is allowed with no Prior work line", "allow",
+pw_add("prior-work: a reviewer spawn on the copy whose blind reader is missing is allowed with no Prior work line", "allow",
     config=ROLE_REAL_CFG, tool="Agent", guard=BLIND_GONE_GUARD, raw=pw_raw_spawn("reviewer", "sonnet", "Round 2 of 3. Review the diff."))
-# A blind tag reads the same on a Task spawn and on a Workflow agent() call as on an Agent spawn: a real reason exempts, and a
-# bare `-` names nothing. The payloads are raw, so decide() adds no default Prior work line that would pass the spawn anyway.
-add("prior-work: a Task builder spawn whose first line is a Blind tag with a reason is allowed with no Prior work line", "allow",
-    config=ROLE_REAL_CFG, tool="Task", raw=pw_raw_spawn("builder", "sonnet", "Blind: owner asked a blind build\n" + PW_BUILD, tool="Task"))
-add("prior-work: a Task builder spawn whose Blind: line says - and has no Prior work line is refused", "deny", PW_RULE,
-    carries=PW_LINE, config=ROLE_REAL_CFG, tool="Task", raw=pw_raw_spawn("builder", "sonnet", "Blind: -\n" + PW_BUILD, tool="Task"))
+# An Agent or Task call needs no line and no run (owner, 15:02 CST Dec 21, 2026: own words first, then retire). Sent raw, so
+# decide() adds no default line. A Workflow agent() call with the same brief is still refused, below and in section 42910.
+for tool in ("Agent", "Task"):
+    add("prior-work: a %s builder spawn with no Prior work line and no run is allowed" % tool, "allow",
+        config=ROLE_REAL_CFG, tool=tool, raw=pw_raw_spawn("builder", "sonnet", PW_BUILD, tool=tool))
+    add("prior-work: a %s builder spawn whose none found rests on no search is allowed" % tool, "allow",
+        config=ROLE_REAL_CFG, tool=tool, raw=pw_raw_spawn("builder", "sonnet", PW_BUILD + "\n" + PW_NONE, tool=tool))
+# A blind tag on a Workflow agent() call: a real reason exempts, and a bare `-` names nothing. The payloads are raw, so
+# decide() adds no default Prior work line that would pass the spawn anyway.
 PW_WF_BLIND = 'await agent({agentType: "builder", model: "sonnet", prompt: `Blind: owner asked a blind build\nRound 1 of 3. Start the fix.`})'
 PW_WF_BLANK = 'await agent({agentType: "builder", model: "sonnet", prompt: `Blind: -\nRound 1 of 3. Start the fix.`})'
-add("prior-work: a Workflow builder agent() call whose first line is a Blind tag with a reason is allowed with no Prior work line",
+pw_add("prior-work: a Workflow builder agent() call whose first line is a Blind tag with a reason is allowed with no Prior work line",
     "allow", config=ROLE_REAL_CFG, tool="Workflow", raw=pw_raw_workflow(PW_WF_BLIND))
-add("prior-work: a Workflow builder agent() call whose Blind: line says - and has no Prior work line is refused", "deny", PW_RULE,
+pw_add("prior-work: a Workflow builder agent() call whose Blind: line says - and has no Prior work line is refused", "deny", PW_RULE,
     carries=PW_LINE, config=ROLE_REAL_CFG, tool="Workflow", raw=pw_raw_workflow(PW_WF_BLANK))
-# A Workflow agent() call that builds is judged as an Agent spawn is. The prompt's Prior work line sits on its own line inside a
+# A Workflow agent() call that builds still needs a Prior work line, which an Agent call does not. The prompt's Prior work line sits on its own line inside a
 # template literal, so the line is read at a line start. A reviewer call is a reader's and passes with no line.
 PW_WF_BUILDER = 'await agent({agentType: "builder", model: "sonnet", prompt: "Build the widget."})'
 PW_WF_BUILDER_LINE = 'await agent({agentType: "builder", model: "sonnet", prompt: `Build the widget.\n' + PW_PR + '`})'
@@ -2364,16 +2391,16 @@ workflow_refuse("prior-work: a Workflow script whose reviewer spawn comes first,
 # A line inside a ``` fence is a quoted example and names no prior work. A fenced example beside a real line outside the
 # fence is allowed, since the real line counts.
 PW_FENCED = "```\n" + PW_PR + "\n```"
-add("prior-work: a builder spawn whose only Prior work line sits inside a fence is refused", "deny", PW_RULE, carries=PW_LINE,
+pw_add("prior-work: a builder spawn whose only Prior work line sits inside a fence is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_FENCED))
-add("prior-work: a builder spawn with a fenced example and an unsearched none outside the fence is refused", "deny", PW_RULE,
+pw_add("prior-work: a builder spawn with a fenced example and an unsearched none outside the fence is refused", "deny", PW_RULE,
     carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_FENCED + "\n" + PW_NONE))
 # The marker with its colon outside the bold, and the marker as a numbered list item: each names the prior work it searched.
-add("prior-work: a builder spawn whose Prior work line has its colon outside the bold is refused with no search in its transcript",
+pw_add("prior-work: a builder spawn whose Prior work line has its colon outside the bold is refused with no search in its transcript",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n**Prior work**: none found"))
-add("prior-work: a builder spawn whose Prior work line is a numbered list item is refused with no search in its transcript",
+pw_add("prior-work: a builder spawn whose Prior work line is a numbered list item is refused with no search in its transcript",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n1. Prior work: none found"))
 # An unfilled angle-bracket placeholder names no prior work: the brief template's own line, and a line of only brackets.
@@ -2382,210 +2409,210 @@ PW_TEMPLATE = "Prior work: <#N|branch|none found>"
 PW_BRACKETS_ONLY = "Prior work: <...>"
 PW_REUSED = "Prior work: #3560 <reused>"
 PW_BARE_NONE = "Prior work: none found"
-add("prior-work: a builder spawn whose Prior work line is the brief template's placeholder is refused", "deny", PW_RULE,
+pw_add("prior-work: a builder spawn whose Prior work line is the brief template's placeholder is refused", "deny", PW_RULE,
     carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_TEMPLATE))
-add("prior-work: a builder spawn whose Prior work line holds only angle brackets is refused", "deny", PW_RULE,
+pw_add("prior-work: a builder spawn whose Prior work line holds only angle brackets is refused", "deny", PW_RULE,
     carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_BRACKETS_ONLY))
-add("prior-work: a builder spawn whose Prior work line is the bare words none found is refused with no search in its transcript",
+pw_add("prior-work: a builder spawn whose Prior work line is the bare words none found is refused with no search in its transcript",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_BARE_NONE))
-add("prior-work: a builder spawn whose Prior work line names a number beside a bracket is allowed", "allow",
+pw_add("prior-work: a builder spawn whose Prior work line names a number beside a bracket is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_REUSED))
 
 
 # A line that names nothing: `n/a`, a dash or `tbd`, or a placeholder beside one of them. Each is refused, with or without a
 # search in the transcript, since no search can back a line that names nothing.
-add("prior-work: a builder spawn whose Prior work line is n/a is refused", "deny", PW_RULE, carries=PW_LINE,
+pw_add("prior-work: a builder spawn whose Prior work line is n/a is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD + "\nPrior work: n/a"))
-add("prior-work: a builder spawn whose Prior work line is a dash is refused", "deny", PW_RULE, carries=PW_LINE,
+pw_add("prior-work: a builder spawn whose Prior work line is a dash is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD + "\nPrior work: -"))
-add("prior-work: a builder spawn whose Prior work line is tbd is refused", "deny", PW_RULE, carries=PW_LINE,
+pw_add("prior-work: a builder spawn whose Prior work line is tbd is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD + "\nPrior work: tbd"))
-add("prior-work: a builder spawn whose Prior work line is a placeholder beside n/a is refused", "deny", PW_RULE,
+pw_add("prior-work: a builder spawn whose Prior work line is a placeholder beside n/a is refused", "deny", PW_RULE,
     carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
     **role_input("builder", "sonnet", PW_BUILD + "\nPrior work: <#N|branch> | n/a"))
 # A line that names a path is not resolved, and it passes only after a --prior-work run in the session (decision
 # shared-savings-every-surface, Read A): with a readable transcript that holds no run, it is refused.
-add("prior-work: a builder spawn whose Prior work line names a path is refused with no --prior-work run in its transcript", "deny",
+pw_add("prior-work: a builder spawn whose Prior work line names a path is refused with no --prior-work run in its transcript", "deny",
     PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\nPrior work: docs/decisions/spawn-searches-existing-builds.md"))
 # A parenthesised qualifier after n/a, or after a bare none, names nothing. The same qualifier after a pull-request number names
 # that pull request, so it passes: the control below holds the parser to the words before the parenthesis.
-add("prior-work: a builder spawn whose Prior work line is n/a with a parenthesised qualifier is refused", "deny", PW_RULE,
+pw_add("prior-work: a builder spawn whose Prior work line is n/a with a parenthesised qualifier is refused", "deny", PW_RULE,
     carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NA_QUALIFIED))
-add("prior-work: a builder spawn whose Prior work line is a bare none with a parenthesised qualifier is refused with no search in its transcript",
+pw_add("prior-work: a builder spawn whose Prior work line is a bare none with a parenthesised qualifier is refused with no search in its transcript",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_BARE_QUALIFIED))
-add("prior-work: a builder spawn whose Prior work line names a pull request with a parenthesised state is allowed", "allow",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request with a parenthesised state is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NAMED_PAREN))
 
 # A none names the two searches a builder runs. Without both, the none is refused and the refusal names them.
-add("prior-work: a builder spawn whose none found for its words is refused with no search in its transcript", "deny", PW_RULE,
+pw_add("prior-work: a builder spawn whose none found for its words is refused with no search in its transcript", "deny", PW_RULE,
     carries=PW_SEARCHES, lacks=("n/a", "tbd"), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is refused when only the pull-request listing ran", "deny",
+pw_add("prior-work: a builder spawn whose none found for its words is refused when only the pull-request listing ran", "deny",
     PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pr-only"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is refused when only a branch search ran", "deny", PW_RULE,
+pw_add("prior-work: a builder spawn whose none found for its words is refused when only a branch search ran", "deny", PW_RULE,
     carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("branch-only"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is refused when the pull-request listing is not every state",
+pw_add("prior-work: a builder spawn whose none found for its words is refused when the pull-request listing is not every state",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pr-open"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is refused when the pull-request listing holds other words",
+pw_add("prior-work: a builder spawn whose none found for its words is refused when the pull-request listing holds other words",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pr-other-words"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is refused when only an item-search ran", "deny", PW_RULE,
+pw_add("prior-work: a builder spawn whose none found for its words is refused when only an item-search ran", "deny", PW_RULE,
     carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("zero-item"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is allowed when a --prior-work run, the pull-request listing and a branch search ran",
+pw_add("prior-work: a builder spawn whose none found for its words is allowed when a --prior-work run, the pull-request listing and a branch search ran",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is allowed when an agent of its session ran both searches and a --prior-work run",
+pw_add("prior-work: a builder spawn whose none found for its words is allowed when an agent of its session ran both searches and a --prior-work run",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("agent"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is allowed for the cloud form, a GitHub MCP pull-request search, a branch search and a --prior-work run",
+pw_add("prior-work: a builder spawn whose none found for its words is allowed for the cloud form, a GitHub MCP pull-request search, a branch search and a --prior-work run",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("mcp-run"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is allowed for the session connector form, a plugin GitHub MCP pull-request search, a branch search and a --prior-work run",
+pw_add("prior-work: a builder spawn whose none found for its words is allowed for the session connector form, a plugin GitHub MCP pull-request search, a branch search and a --prior-work run",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("mcp-plugin-run"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is refused when the pull-request search is not a GitHub MCP tool",
+pw_add("prior-work: a builder spawn whose none found for its words is refused when the pull-request search is not a GitHub MCP tool",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("mcp-prefix"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is refused when the GitHub MCP call reads one pull request",
+pw_add("prior-work: a builder spawn whose none found for its words is refused when the GitHub MCP call reads one pull request",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("mcp-get"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is refused when the session connector's call is not a pull-request search",
+pw_add("prior-work: a builder spawn whose none found for its words is refused when the session connector's call is not a pull-request search",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("mcp-plugin-me"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is allowed when its transcript cannot be read", "allow",
+pw_add("prior-work: a builder spawn whose none found for its words is allowed when its transcript cannot be read", "allow",
     config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unreadable"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
 # The words of a none end at a parenthesis or an em dash. A qualifier after them is no word that the searches must hold. A none
 # for one word backs nothing, with or without the qualifier: a run must share two roots with the brief, and a none needs a root
 # of each term, so a none for `prune` alone is never backed.
-add("prior-work: a builder spawn whose none found for prune, with a parenthesised qualifier, is allowed when an every-state listing, a branch search and a --prior-work run of two roots ran",
+pw_add("prior-work: a builder spawn whose none found for prune, with a parenthesised qualifier, is allowed when an every-state listing, a branch search and a --prior-work run of two roots ran",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch-two"),
     **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_PAREN))
-add("prior-work: a builder spawn whose none found for prune, with an em dash before its qualifier, is allowed when an every-state listing, a branch search and a --prior-work run of two roots ran",
+pw_add("prior-work: a builder spawn whose none found for prune, with an em dash before its qualifier, is allowed when an every-state listing, a branch search and a --prior-work run of two roots ran",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch-two"),
     **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_DASH))
 # A none's words run on past a parenthesised qualifier when a comma follows it. Each term needs its own search: a search of
 # `prune` alone does not back the second term, `merge queue`.
-add("prior-work: a builder spawn whose none found for prune, with a second term after its parenthesised qualifier, is refused when only the first term was searched",
+pw_add("prior-work: a builder spawn whose none found for prune, with a second term after its parenthesised qualifier, is refused when only the first term was searched",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_TWO))
-add("prior-work: a builder spawn whose none found for prune, with a second term after its parenthesised qualifier, is allowed when both terms were searched and a --prior-work run ran",
+pw_add("prior-work: a builder spawn whose none found for prune, with a second term after its parenthesised qualifier, is allowed when both terms were searched and a --prior-work run ran",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-mq-all-branch-both-run"),
     **role_input("builder", "sonnet", PW_BUILD_MQ + "\n" + PW_NONE_PRUNE_TWO))
-add("prior-work: a builder spawn whose none found for prune, with a parenthesised qualifier, is refused with no search in its transcript",
+pw_add("prior-work: a builder spawn whose none found for prune, with a parenthesised qualifier, is refused with no search in its transcript",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_PAREN))
 # Two pull-request listings, open and closed as separate calls, are every state together. A none for one word backs on a run
 # of two roots of the brief, so the listings and the run allow it.
-add("prior-work: a builder spawn whose none found for prune is allowed when the open and closed pull-request listings, a branch search and a --prior-work run of two roots ran",
+pw_add("prior-work: a builder spawn whose none found for prune is allowed when the open and closed pull-request listings, a branch search and a --prior-work run of two roots ran",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-open-closed-two"),
     **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE))
-add("prior-work: a builder spawn whose none found for prune is refused when only the open pull-request listing and a branch search ran",
+pw_add("prior-work: a builder spawn whose none found for prune is refused when only the open pull-request listing and a branch search ran",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-open-branch"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE))
-add("prior-work: a builder spawn whose none found for prune is refused when the open and closed pull-request listings hold other words",
+pw_add("prior-work: a builder spawn whose none found for prune is refused when the open and closed pull-request listings hold other words",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-open-closed-other"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE))
 
 # The forms of the Prior work line that the none cases above re-point, each with a backed none: the parser reads each form.
-add("prior-work: a builder spawn whose Prior work line has its colon outside the bold is allowed when a search and a --prior-work run back its none",
+pw_add("prior-work: a builder spawn whose Prior work line has its colon outside the bold is allowed when a search and a --prior-work run back its none",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
     **role_input("builder", "sonnet", PW_BUILD + "\n**Prior work**: none found for prior work"))
-add("prior-work: a builder spawn whose Prior work line is a numbered list item is allowed when a search and a --prior-work run back its none",
+pw_add("prior-work: a builder spawn whose Prior work line is a numbered list item is allowed when a search and a --prior-work run back its none",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
     **role_input("builder", "sonnet", PW_BUILD + "\n1. Prior work: none found for prior work"))
-add("prior-work: a builder spawn with a fenced example and a backed none outside the fence is allowed", "allow",
+pw_add("prior-work: a builder spawn with a fenced example and a backed none outside the fence is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_FENCED + "\n" + PW_NONE_FOR))
 
 # A test-author's none means no covering case, so it is backed by an item-search of the suite with 0 hits, and by nothing else.
-add("prior-work: a test-author spawn whose none found for its words is allowed when an item-search of the suite holds 0 hits",
+pw_add("prior-work: a test-author spawn whose none found for its words is allowed when an item-search of the suite holds 0 hits",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-zero"),
     **role_input("test-author", "sonnet", "Write the failing cases.\n" + PW_NONE_FOR))
-add("prior-work: a test-author spawn whose none found for its words is refused with only a pull-request listing and a branch search",
+pw_add("prior-work: a test-author spawn whose none found for its words is refused with only a pull-request listing and a branch search",
     "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both"),
     **role_input("test-author", "sonnet", "Write the failing cases.\n" + PW_NONE_FOR))
-add("prior-work: a test-author spawn whose none found for its words is refused when the item-search holds hits", "deny", PW_RULE,
+pw_add("prior-work: a test-author spawn whose none found for its words is refused when the item-search holds hits", "deny", PW_RULE,
     carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-hits"),
     **role_input("test-author", "sonnet", "Write the failing cases.\n" + PW_NONE_FOR))
-add("prior-work: a test-author spawn whose none found for its words is refused when the item-search holds 0 hits for other words",
+pw_add("prior-work: a test-author spawn whose none found for its words is refused when the item-search holds 0 hits for other words",
     "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-other"),
     **role_input("test-author", "sonnet", "Write the failing cases.\n" + PW_NONE_FOR))
-add("prior-work: a test-author spawn whose none found for its words is refused when the item-search reads the default stores, not the suite",
+pw_add("prior-work: a test-author spawn whose none found for its words is refused when the item-search reads the default stores, not the suite",
     "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-stores"),
     **role_input("test-author", "sonnet", "Write the failing cases.\n" + PW_NONE_FOR))
 # A redirect (`2>&1`) and a pipe into `tail` keep the tool's last line, so each backs a none as the plain call does. A pipe into a
 # filter that may drop that line, or into `head`, does not: the printed text is then not the tool's last line.
-add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search 2>&1 holds 0 hits",
+pw_add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search 2>&1 holds 0 hits",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-stderr"),
     **role_input("test-author", "sonnet", "Write the failing cases.\n" + PW_FOO_NONE))
-add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search pipes into tail -2",
+pw_add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search pipes into tail -2",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-tail"),
     **role_input("test-author", "sonnet", "Write the failing cases.\n" + PW_FOO_NONE))
-add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search 2>&1 pipes into tail -3",
+pw_add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search 2>&1 pipes into tail -3",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-stderr-tail"),
     **role_input("test-author", "sonnet", "Write the failing cases.\n" + PW_FOO_NONE))
-add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into grep -v",
+pw_add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into grep -v",
     "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-grep"),
     **role_input("test-author", "sonnet", "Write the failing cases.\n" + PW_FOO_NONE))
-add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into head -1",
+pw_add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into head -1",
     "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-head"),
     **role_input("test-author", "sonnet", "Write the failing cases.\n" + PW_FOO_NONE))
 # A quoted `'>'` is a search word, so the none for foo that it and foo search is backed. Its unquoted form is covered in
 # lint/test_item_search.py: its target is no word, and a redirected stdout leaves no printed line here to pair with.
-add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search quotes > and searches foo",
+pw_add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search quotes > and searches foo",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-quoted-gt"),
     **role_input("test-author", "sonnet", "Write the failing cases.\n" + PW_FOO_NONE))
-add("prior-work: a test-author spawn whose none found for 3 is allowed when the item-search quotes >=3 as one word",
+pw_add("prior-work: a test-author spawn whose none found for 3 is allowed when the item-search quotes >=3 as one word",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-quoted-gte"),
     **role_input("test-author", "sonnet", "Write the failing cases.\nPrior work: none found for 3"))
-add("prior-work: a test-author spawn whose none found for 2>&1 is allowed when the item-search quotes 2>&1 as one word",
+pw_add("prior-work: a test-author spawn whose none found for 2>&1 is allowed when the item-search quotes 2>&1 as one word",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-quoted-stderr"),
     **role_input("test-author", "sonnet", "Write the failing cases.\nPrior work: none found for 2>&1"))
-add("prior-work: a test-author spawn whose none found for tests is refused when the item-search's only word is a quoted > and tests is its path",
+pw_add("prior-work: a test-author spawn whose none found for tests is refused when the item-search's only word is a quoted > and tests is its path",
     "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-widen-gt"),
     **role_input("test-author", "sonnet", "Write the failing cases.\nPrior work: none found for tests"))
 # Pins of the tail rule: each count or form is refused, the printed line notwithstanding. Green on the old code too.
-add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail -0",
+pw_add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail -0",
     "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-tail-0"),
     **role_input("test-author", "sonnet", "Write the failing cases.\n" + PW_FOO_NONE))
-add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail -c5",
+pw_add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail -c5",
     "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-tail-c5"),
     **role_input("test-author", "sonnet", "Write the failing cases.\n" + PW_FOO_NONE))
-add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail +2",
+pw_add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail +2",
     "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-tail-plus2"),
     **role_input("test-author", "sonnet", "Write the failing cases.\n" + PW_FOO_NONE))
-add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail -f",
+pw_add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail -f",
     "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-tail-f"),
     **role_input("test-author", "sonnet", "Write the failing cases.\n" + PW_FOO_NONE))
 # The --prior-work run piped into a filter (the rows above are the no-`--prior-work` tail rule, unchanged). A filter that keeps the
 # run's sources line and last line backs the Prior work line; a filter that cuts either refuses it, and the refusal names the pipe.
-add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run piped into head -20 keeps both lines",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run piped into head -20 keeps both lines",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-kept-head"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
-add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run piped into PowerShell's Select-Object keeps both CRLF lines",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run piped into PowerShell's Select-Object keeps both CRLF lines",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-kept-select"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
-add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run piped into tail -2 keeps both lines",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run piped into tail -2 keeps both lines",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-kept-tail-2"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
-add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into head -12 cut its last line, and the refusal names that pipe",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into head -12 cut its last line, and the refusal names that pipe",
     "deny", PW_RULE, carries=("head -12",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-cut-head"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
-add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into cut and head -14 cut its last line, and the refusal names that pipe",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into cut and head -14 cut its last line, and the refusal names that pipe",
     "deny", PW_RULE, carries=("head -14",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-cut-head-cut"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
-add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into PowerShell's Select-Object cut its last line, and the refusal names that pipe",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into PowerShell's Select-Object cut its last line, and the refusal names that pipe",
     "deny", PW_RULE, carries=("Select-Object -First 20",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-cut-select"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
-add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into tail -1 lost its sources line, and the refusal names that pipe",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into tail -1 lost its sources line, and the refusal names that pipe",
     "deny", PW_RULE, carries=("tail -1",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-cut-tail-1"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
 
@@ -2593,43 +2620,43 @@ add("prior-work: a builder spawn whose Prior work line names a pull request is r
 # session, with words that share a root with the brief and with every source run. A named line needs the run as well. A line
 # that names a branch in flight passes with the run. A none with both searches and no run is refused.
 # A named line with a one-keyword grep, a run of other words, or a run with a source unknown that the line does not name, is refused.
-add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its transcript holds only a one-keyword grep",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its transcript holds only a one-keyword grep",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("grep-prune"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
-add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run used words the brief does not share",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run used words the brief does not share",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-other"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
 # The unbacked-named and unbacked-none refusals print the ready command too, and it skips the command's own words.
 READY_CMD = "Ready command: `bin/item-search --prior-work "
-add("prior-work: an unbacked named line's refusal prints the ready --prior-work command", "deny", PW_RULE, carries=READY_CMD,
+pw_add("prior-work: an unbacked named line's refusal prints the ready --prior-work command", "deny", PW_RULE, carries=READY_CMD,
     config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-other"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
-add("prior-work: an unbacked none's refusal prints the ready --prior-work command", "deny", PW_RULE, carries=READY_CMD,
+pw_add("prior-work: an unbacked none's refusal prints the ready --prior-work command", "deny", PW_RULE, carries=READY_CMD,
     config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: the ready command leaves out the command's own words", "deny", PW_RULE, carries=READY_CMD + "start fix run first then edit`",
+pw_add("prior-work: the ready command leaves out the command's own words", "deny", PW_RULE, carries=READY_CMD + "start fix run first then edit`",
     config=ROLE_REAL_CFG, tool="Agent",
     **role_input("builder", "sonnet", PW_BUILD + "\nRun ~/.claude/bin/item-search --prior-work first, then edit."))
-add("prior-work: a builder spawn whose Prior work line names a branch is refused when its --prior-work run left a source unknown and the line names no pull request",
+pw_add("prior-work: a builder spawn whose Prior work line names a branch is refused when its --prior-work run left a source unknown and the line names no pull request",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-gap-two"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\nPrior work: branch lane-step-dup"))
-add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run left a source unknown and the line names that pull request",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run left a source unknown and the line names that pull request",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-gap-two"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\nPrior work: #3285 (open)"))
-add("prior-work: a builder spawn whose Prior work line names a pull request and a branch in flight is allowed after a --prior-work run that printed every source",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request and a branch in flight is allowed after a --prior-work run that printed every source",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-two-roots"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
 # A none passes only with the run: both searches alone, or the run alone, is not enough for a builder's none.
-add("prior-work: a builder spawn whose none found for prune is refused when the pull-request listing and a branch search ran with no --prior-work run",
+pw_add("prior-work: a builder spawn whose none found for prune is refused when the pull-request listing and a branch search ran with no --prior-work run",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_NONE_PRUNE))
-add("prior-work: a builder spawn whose none found for prune, stale is allowed when a --prior-work run of both roots printed every source, with no pull-request listing or branch search",
+pw_add("prior-work: a builder spawn whose none found for prune, stale is allowed when a --prior-work run of both roots printed every source, with no pull-request listing or branch search",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-two-roots"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_NONE_PRUNE_STALE))
-add("prior-work: a builder spawn whose none found for prune is refused when its --prior-work run used other words, though both searches ran",
+pw_add("prior-work: a builder spawn whose none found for prune is refused when its --prior-work run used other words, though both searches ran",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch-other"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_NONE_PRUNE))
-add("prior-work: a builder spawn whose none found for its words is refused when the pull-request listing and a branch search ran with no --prior-work run",
+pw_add("prior-work: a builder spawn whose none found for its words is refused when the pull-request listing and a branch search ran with no --prior-work run",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
 
@@ -2638,34 +2665,34 @@ add("prior-work: a builder spawn whose none found for its words is refused when 
 # none. A named or none line needs the run to share two non-stop words with the brief, or every word of a one-word brief. A
 # stop word backs nothing. A run older than the session start, or run by another session, backs nothing. A CRLF run passes.
 # A store the run could not read is named by its path.
-add("prior-work: a builder spawn whose none found for prune, merge queue is refused when its --prior-work run shares a word with the first term only",
+pw_add("prior-work: a builder spawn whose none found for prune, merge queue is refused when its --prior-work run shares a word with the first term only",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-two-roots"),
     **role_input("builder", "sonnet", PW_BUILD_MQ + "\n" + PW_NONE_PRUNE_TWO))
-add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run shares one word with the brief",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run shares one word with the brief",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
-add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run shares two words with the brief",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run shares two words with the brief",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-two-roots"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
-add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run's only word is a stop word",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run's only word is a stop word",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-stop-word"),
     **role_input("builder", "sonnet", "Round 1 of 3. Prune and feed the stale queue.\n" + PW_PR))
-add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run is older than the session start",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run is older than the session start",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-stale-start"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
-add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run was run by another session",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run was run by another session",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", session="session_A", transcript=pw_path("run-other-session"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
-add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when the brief has one word and the run has it",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when the brief has one word and the run has it",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
     **role_input("builder", "sonnet", "Prune.\n" + PW_PR))
-add("prior-work: a builder spawn whose none found for prune is refused when its --prior-work run shares one word with the brief",
+pw_add("prior-work: a builder spawn whose none found for prune is refused when its --prior-work run shares one word with the brief",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_NONE_PRUNE))
-add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run ends its lines in CRLF",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run ends its lines in CRLF",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-crlf"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
-add("prior-work: a builder spawn whose Prior work line names an unreadable store by its path is allowed when the run printed it unknown",
+pw_add("prior-work: a builder spawn whose Prior work line names an unreadable store by its path is allowed when the run printed it unknown",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-unknown-notes"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\nPrior work: docs/notes"))
 
@@ -2673,23 +2700,23 @@ add("prior-work: a builder spawn whose Prior work line names an unreadable store
 # ---- closest matches (decision spawn-searches-existing-builds): a none over a run that printed a closest step names its closest id,
 # and a none over a run that showed only part of its hits is refused. A none over a run with no closest step needs no id (the
 # none-allowed cases above).
-add("prior-work: a builder spawn whose none found for prune is refused without the closest id when its --prior-work run printed a closest step",
+pw_add("prior-work: a builder spawn whose none found for prune is refused without the closest id when its --prior-work run printed a closest step",
     "deny", PW_RULE, carries=("closest",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
     **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE))
-add("prior-work: a builder spawn whose none found for prune names the closest id and says why it is unrelated is allowed",
+pw_add("prior-work: a builder spawn whose none found for prune names the closest id and says why it is unrelated is allowed",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
     **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_CLOSEST))
-add("prior-work: a builder spawn whose none found for prune names the closest id, with a parenthesis inside its why, is allowed",
+pw_add("prior-work: a builder spawn whose none found for prune names the closest id, with a parenthesis inside its why, is allowed",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
     **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_CLOSEST_NESTED))
 # An id that holds the closest id as a part (`alpha-beta-step`) or as a prefix (`beta-step-2`) names another step, so the none is refused.
-add("prior-work: a builder spawn whose none found for prune names alpha-beta-step, not the closest beta-step, is refused",
+pw_add("prior-work: a builder spawn whose none found for prune names alpha-beta-step, not the closest beta-step, is refused",
     "deny", PW_RULE, carries=("closest",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
     **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_CLOSEST_ALPHA))
-add("prior-work: a builder spawn whose none found for prune names beta-step-2, not the closest beta-step, is refused",
+pw_add("prior-work: a builder spawn whose none found for prune names beta-step-2, not the closest beta-step, is refused",
     "deny", PW_RULE, carries=("closest",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
     **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_CLOSEST_PREFIX))
-add("prior-work: a builder spawn whose none found for prune is refused when its --prior-work run showed only part of its hits",
+pw_add("prior-work: a builder spawn whose none found for prune is refused when its --prior-work run showed only part of its hits",
     "deny", PW_RULE, carries=(("showing", "not shown"),), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-more"),
     **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE))
 
@@ -2699,49 +2726,48 @@ add("prior-work: a builder spawn whose none found for prune is refused when its 
 # be opened backs nothing, and the spawn is allowed with a note that the transcript was unknown.
 # A one-word none backs on a run that holds its word, when the brief has one root. Over a run that printed a hit, the none must name
 # that hit and say why it is unrelated: a bare none is refused over the run-full hit, docs/decisions/feed.md.
-add("prior-work: a builder spawn whose bare none found for prune is refused when its brief has one root and its --prior-work run printed a hit",
+pw_add("prior-work: a builder spawn whose bare none found for prune is refused when its brief has one root and its --prior-work run printed a hit",
     "deny", PW_RULE, carries=("docs/decisions/feed.md",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
     **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))
 PW_NONE_PRUNE_HIT = ("Prior work: none found for prune (hit: docs/decisions/feed.md, "
                      "unrelated because it is the feed prune, not this lane)")
-add("prior-work: a builder spawn whose none found for prune names the printed hit and says why it is unrelated is allowed when its brief has one root",
+pw_add("prior-work: a builder spawn whose none found for prune names the printed hit and says why it is unrelated is allowed when its brief has one root",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
     **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE_HIT))
 # A pipe into `tail -2` keeps the count line but cuts the hit line, so the run's first hit is not in its output: a bare none is refused,
 # and the refusal gives the remedy, the run with no pipe.
-add("prior-work: a builder spawn whose bare none found for prune is refused when its --prior-work run piped into tail -2 cut the hit line",
+pw_add("prior-work: a builder spawn whose bare none found for prune is refused when its --prior-work run piped into tail -2 cut the hit line",
     "deny", PW_RULE, carries=("does not show its first hit",), config=ROLE_REAL_CFG, tool="Agent",
     transcript=pw_path("pipe-bare-none-tail-2"), **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))
-add("prior-work: a builder spawn whose none found for prune is refused when its brief has one root and its --prior-work run lacks prune",
+pw_add("prior-work: a builder spawn whose none found for prune is refused when its brief has one root and its --prior-work run lacks prune",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-other"),
     **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))
 # Two terms of three roots each: a run of one root of each term shares a root with each, not two with each, so it backs nothing.
-add("prior-work: a builder spawn whose none found for two three-root terms is refused when its --prior-work run shares one root with each term",
+pw_add("prior-work: a builder spawn whose none found for two three-root terms is refused when its --prior-work run shares one root with each term",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-merge-run"),
     **role_input("builder", "sonnet", PW_BUILD_MQ + "\n" + PW_NONE_THREE))
 # Stop words and one root of the brief: the brief needs two roots, and `and` and `the` are no root, so the run backs nothing.
-add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run holds stop words and one root the brief shares",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run holds stop words and one root the brief shares",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("stop-root-run"),
     **role_input("builder", "sonnet", PW_BUILD_STOP + "\n" + PW_PR))
 # A transcript that exists and cannot be opened: the spawn is allowed, and the note (on stderr: an allow prints no reason on
 # stdout) says the check failed open, unknown and not refused.
-add("prior-work: a builder spawn whose Prior work line names a pull request is allowed, with an unknown note, when its transcript cannot be opened",
+pw_add("prior-work: a builder spawn whose Prior work line names a pull request is allowed, with an unknown note, when its transcript cannot be opened",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unreadable-file"), stderr_carries=("unknown, not refused",),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
-add("prior-work: a builder spawn whose none found for prune, stale is allowed, with an unknown note, when its transcript cannot be opened",
+pw_add("prior-work: a builder spawn whose none found for prune, stale is allowed, with an unknown note, when its transcript cannot be opened",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unreadable-file"), stderr_carries=("unknown, not refused",),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_NONE_PRUNE_STALE))
 
 
-# ---- cost (rule outcomes-mechanize-rules): a backed builder spawn reads the session transcript once, to find the --prior-work
-# run, and starts one search process when its cwd is in a git repo (the stand-in search tool, reached through
-# CLAUDE_PRIOR_HITS_TOOL). The probe is guard_probe in section 43860, the one home of the open and start counts. The control proves
-# the probe sees a transcript read on a none, so the pin below is not vacuous. The pin reads one open on the run-two-roots
-# transcript. It runs in a fresh git repo: with no repo the guard starts no search, so a pin there would prove nothing about the
-# search. The run is one of two roots of the brief, so it backs the line under the depth rule.
-PW_CONTROL_LABEL = "prior-work: the probe sees the transcript open on a builder spawn whose none is searched"
-PW_PIN_LABEL = ("prior-work: a builder spawn whose Prior work line names a PR, after a --prior-work run, in a git repo, opens its "
-                "transcript once and starts one search process")
+# ---- cost (rule outcomes-mechanize-rules): an Agent builder spawn reads no transcript, since it needs no line, and starts one
+# search process when its cwd is in a git repo (the stand-in search tool, reached through CLAUDE_PRIOR_HITS_TOOL). The probe
+# is guard_probe in section 43860, the one home of the open and start counts. The control proves the probe sees a transcript
+# read on a Workflow call's none, so the pin's zero is not vacuous. The pin runs in a fresh git repo: with no repo the guard
+# starts no search, so a pin there would prove nothing about the search.
+PW_CONTROL_LABEL = "prior-work: the probe sees the transcript open on a Workflow builder call whose none is searched"
+PW_PIN_LABEL = ("prior-work: an Agent builder spawn in a git repo opens its transcript no times and starts one search "
+                "process")
 PW_PROBE_LABEL = "prior-work: the probe counts one child start for one child process"
 PW_STUB_OUT = "sources searched: 9/9\nnone (total: 0)\nsources searched: 9/9\n0 hits in docs/decisions for prune stale\n"
 PW_STUB = ("import sys\n"
@@ -2770,35 +2796,34 @@ def pw_search_repo():
 
 
 def pw_control_check():
-    verdict, reason, opened, _ = pw_probe(PW_BUILD + "\n" + PW_NONE_FOR, pw_path("both"))
+    script = pw_workflow(role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
+    verdict, reason, opened, _ = guard_probe("Workflow", {"script": script}, pw_path("both"), config=ROLE_REAL_CFG)
     if verdict == "error":
         return False, "the guard run failed under the probe: %s" % reason
     if opened == 0:
-        return False, ("a builder spawn whose none is searched opened its transcript 0 times, so the probe sees no transcript "
-                       "read on the spawn side")
+        return False, ("a Workflow builder call whose none is searched opened its transcript 0 times, so the probe sees no "
+                       "transcript read on the spawn side")
     return True, "a builder spawn whose none is searched opened its transcript %d time(s)" % opened
 
 
 def pw_pin_check():
-    """Cost pin: the backed spawn, in a git repo, is allowed, opens its transcript once, runs the stand-in search once and
+    """Cost pin: the Agent spawn, in a git repo, is allowed, opens its transcript no times, runs the stand-in search once and
     starts no other child process. The stand-in is the one start the search makes."""
     repo, tool, runs = pw_search_repo()
-    verdict, reason, opened, started = pw_probe(PW_BUILD_PRUNE + "\n" + PW_PR, pw_path("run-two-roots"), cwd=repo,
+    verdict, reason, opened, started = pw_probe(PW_BUILD_PRUNE, pw_path("run-two-roots"), cwd=repo,
                                                env_extra={"CLAUDE_PRIOR_HITS_TOOL": tool})
     if verdict == "error":
         return False, "the guard run failed under the probe: %s" % reason
     if verdict != "allow":
-        return False, "a builder spawn whose Prior work line names a PR, after a full run, was not allowed: %s" % reason[:100]
-    if opened != 1:
-        return False, ("a builder spawn whose Prior work line names a PR, after a full run, opened its transcript %d time(s), "
-                       "not 1" % opened)
+        return False, "an Agent builder spawn with no Prior work line was not allowed: %s" % reason[:100]
+    if opened != 0:
+        return False, "an Agent builder spawn opened its transcript %d time(s), not 0" % opened
     searches = _probe_lines(runs)
     if searches != 1:
-        return False, "a backed builder spawn in a git repo ran the search %d time(s), not 1" % searches
+        return False, "an Agent builder spawn in a git repo ran the search %d time(s), not 1" % searches
     if started != 1:
-        return False, "a backed builder spawn in a git repo started %d child process(es), not 1 (the search)" % started
-    return True, ("a builder spawn whose Prior work line names a PR, after a full run, in a git repo, opens its transcript once "
-                  "and starts one search process")
+        return False, "an Agent builder spawn in a git repo started %d child process(es), not 1 (the search)" % started
+    return True, "an Agent builder spawn in a git repo opens its transcript no times and starts one search process"
 
 
 def pw_probe_check():

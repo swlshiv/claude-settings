@@ -98,9 +98,9 @@ WRITER_SCOPE_REASON = (
     "file in your report. The orchestrator assigns it to a builder."
 )
 # A record-writer's spawn carries no prior-work line (decision spawn-searches-existing-builds), so it creates no new capability
-# file: a builder writes it, and a builder's spawn names what it searched. Edits to a file that exists stay allowed.
+# file: a builder writes it, and a builder's spawn gets the prior-work hits. Edits to a file that exists stay allowed.
 WRITER_NEW_CAPABILITY_REASON = (
-    "A record-writer creates no new skill, agent file, output style, rule, concept page or instruction file. Report it. The orchestrator assigns the new file to a builder, whose spawn names the prior work it searched."
+    "A record-writer creates no new skill, agent file, output style, rule, concept page or instruction file. Report it. The orchestrator assigns the new file to a builder, whose spawn gets the prior-work hits."
 )
 CAPABILITY_FILE_NAMES = frozenset(("CLAUDE.md", "AGENTS.md", "SKILL.md"))  # in any folder, in this case only: a record slug is lower case
 DESIGNER_SCOPE_REASON = (

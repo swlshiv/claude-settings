@@ -192,15 +192,16 @@ def ca_refused_clears_nothing_check():
 
 
 def ca_later_refusal_check():
-    """An Audit: spawn that a later rule refuses (a builder spawn with no Prior work line) clears nothing: the spawn did
+    """An Audit: spawn that a later rule refuses (a builder brief that orders a tree discard) clears nothing: the spawn did
     not run, so the flag stays and the next call is refused. Refusal on the intact copy, with no pointer checkout."""
     folder = ca_copy("intact", drop_layout=False)
     cfg = ca_config("later-refusal", None)   # its own config folder: the intact control leaves its flag paused
     flag, why = ca_owed(folder, cfg)
     if why:
         return False, why
-    spawn = _decision(ca_call(folder, cfg, "Agent", CA_BUILDER_AUDIT))
-    why = ov_want(spawn[0], spawn[1], "deny", "spawn-searches-existing-builds")
+    ordered = dict(CA_BUILDER_AUDIT, prompt=CA_BUILDER_AUDIT["prompt"] + "\nThen run `git reset --hard`.")
+    spawn = _decision(ca_call(folder, cfg, "Agent", ordered))
+    why = ov_want(spawn[0], spawn[1], "deny", "brief-destructive-git")
     if why:
         return False, "the builder Audit: spawn was not refused by its later rule: %s" % why
     if not os.path.isfile(flag):
