@@ -1277,7 +1277,8 @@ class DoneNamesModelsTests(unittest.TestCase):
     AGENT_ID = "a%016x" % 0x51a7e0000
     NAMED_FORMS = ("(builder, %s 5.5)", "(builder, claude-%s-5-6)", "(builder " + AGENT_ID + ", %s)",
                    "(builder " + AGENT_ID + " %s)",
-                   "(builder `" + AGENT_ID + "`, %s)", "(builder round 1, %s)")
+                   "(builder `" + AGENT_ID + "`, %s)", "(builder round 1, %s)",
+                   "(builder, round 1, %s)", "(builder, " + AGENT_ID + ", %s)")
 
     def test_dm_false_alarm_other_name_forms_pass(self):
         for done in ("(builder and reviewer sonnet)", "(builder: sonnet, reviewer (sonnet))",
@@ -1305,11 +1306,16 @@ class DoneNamesModelsTests(unittest.TestCase):
                 self.assertIn("'builder opus' matches no builder spawn", out["reason"])
 
     def test_dm_red_a_comma_before_the_next_role_gives_no_model(self):
-        # Catches: "(sonnet builder, opus reviewer)" read as builder = opus.
-        out = self.verdict("> **Done** BUILT the guard, PR #5 (sonnet builder, opus reviewer)\n> **Next** Unstarted: none",
-                           [{"subagent_type": "builder", "model": "opus", "prompt": "build it"}, self.REVIEWER_R2])
-        self.assertIsNotNone(out, "the opus after the comma was read as the builder's model")
-        self.assertIn("no model named for builder", out["reason"])
+        # Catches: "(sonnet builder, opus reviewer)" read as builder = opus, however the next role follows its model.
+        for done in ("(sonnet builder, opus reviewer)", "(sonnet builder, opus round 1 reviewer)",
+                     "(sonnet builder, opus `reviewer`)", "(sonnet builder, opus (reviewer))",
+                     "(sonnet builder, opus: reviewer)"):
+            with self.subTest(done=done):
+                out = self.verdict("> **Done** BUILT the guard, PR #5 %s\n> **Next** Unstarted: none" % done,
+                                   [{"subagent_type": "builder", "model": "opus", "prompt": "build it"},
+                                    self.REVIEWER_R2])
+                self.assertIsNotNone(out, "the opus after the comma was read as the builder's model")
+                self.assertIn("no model named for builder", out["reason"])
 
     def test_dm_false_alarm_no_agent_passes(self):
         self.assertIsNone(self.verdict("> **Done** BUILT the guard, PR #5\n> **Next** Unstarted: none", []))

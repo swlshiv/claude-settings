@@ -328,6 +328,15 @@ class ReportAlreadyGivenTests(unittest.TestCase):
             with self.subTest(case=label):
                 self.assertIn(MISSING_REPORT, self.stop(records), "%s must still ask for the report" % label)
 
+    def test_lt_red_a_report_written_mid_turn_is_no_accepted_report(self):
+        # Catches: a report-shaped text that a tool call follows counts as accepted, though no Stop judged it.
+        written = [trg.human("land it"), *self.bash("git commit -m x"),
+                   trg.assistant_text("> **Done** BUILT the guard\n> **Next** ship it"), *self.bash("ls", n=1)]
+        for label, later in (("the same turn", ()), ("after a notice", (trg.peer_msg("the agent ended"),))):
+            with self.subTest(case=label):
+                reason = self.stop([*written, *later, trg.assistant_text("done")])
+                self.assertIn(MISSING_REPORT, reason, "no Stop judged that text, so the report is still owed")
+
     def test_lt_red_a_call_refused_before_it_ran_lands_nothing(self):
         # Catches: a push that a hook or a permission turned away is read as a landing.
         for refusal in ("PreToolUse:Bash hook error: [guard] blocked: a force push",
