@@ -56,7 +56,7 @@ Built in `ruleset_names` and `protection_names` (`merge/merge.py`), and in `main
 
 ## Ruled, not yet built
 
-- Owner ruling r (2026-11-11 16:43 CST), as amended by ruling `own-all-jobs-passed-removed` (2026-11-15 19:08 CST): `main` moves to a ruleset that requires no status check and blocks deletion and force-push of `main`. Cause: a classic rule with many checks failed to save (owner, 16:39 CST). In the child-repo sweep (R44), a session on the owner's computer moves each child repo's `main` to that ruleset. The code still builds the one-check form (see above). The sweep has not run.
+- Owner ruling r (2026-11-11 16:43 CST), as amended by ruling `own-all-jobs-passed-removed` (2026-11-15 19:08 CST): for each repo except swlshiv/claude-settings, `main` moves to a ruleset that requires no status check and blocks deletion and force-push of `main`. Cause: a classic rule with many checks failed to save (owner, 16:39 CST). In the child-repo sweep (R44), a session on the owner's computer moves each child repo's `main` to that ruleset. The code still builds the one-check form (see above). The sweep has not run.
 - Bypass (owner, 16:49 CST, "yes with bypass", coordinator-relayed): the ruleset may let the repository admin
   role skip the checks on pull requests only. Under this ruling, admins are not bound by the checks there. Built in `protect.py`; not live.
 - Planned form, not an owner ruling (step ruleset-pr-bypass, coordinator's plan): PR required; no status check; 0 approvals; not strict; no linear history; no signed commits. `strict` is planned false. That is not an owner ruling. Not built: `protect.py` sets no pull-request rule, no approval count, and no linear-history or signed-commit rule.

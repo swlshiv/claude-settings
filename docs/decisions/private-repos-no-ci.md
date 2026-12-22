@@ -13,7 +13,7 @@ This record says how CI works in a private (paid) repo, under the owner's 2026-1
 - 14:39 CST, in Sim Manager's chat: "id say maybe we just delete the ruling?"
 - 14:46 CST, in Sim Manager's chat: "okay maybe just entirely restructure the ruling then to no longer say no ci in paid repos and just be instead thhe ruling on how ci works in paid repos?"
 
-Ruling `own-all-jobs-passed-removed` (owner, 2026-11-15 19:08 CST) removed the one status check from `main`. Decision `main-branch-protection` holds the rule: `main` requires no status check.
+Ruling `own-all-jobs-passed-removed` (owner, 2026-11-15 19:08 CST) removed the one status check from the shared form for the other repos. It does not apply to swlshiv/claude-settings `main` (owner, 2026-12-21 19:57 CST). Decision `main-branch-protection` holds the rule for the other repos.
 
 ## The value
 
