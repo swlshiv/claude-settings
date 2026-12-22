@@ -1,0 +1,10 @@
+{
+ "id": "own-wrong-family-rule-fails",
+ "at": "2026-12-22T15:15:00-06:00",
+ "title": "A check also fails a guard rule placed in the wrong family file",
+ "ruling": "Owner, 15:15 CST Dec 22, typed in the shrink-rules side session (relayed): \"Yes\", answering page card 1269: a written list names each rule's family and the check fails a rule outside its file. The same session is building it.",
+ "quote": "Yes",
+ "source": "Message from session local_9783a05e, 15:15 CST Dec 22.",
+ "status": "open",
+ "supersedes_none": "extends own-guard-rule-family-file-enforced"
+}
