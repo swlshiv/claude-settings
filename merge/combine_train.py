@@ -82,7 +82,6 @@ import own_session  # noqa: E402  the one reader of a body's session line (hooks
 import _nowindow  # noqa: E402  the one home of a child start with no console window (hooks/_nowindow.py); merge.py puts hooks/ on sys.path
 
 BASE = "origin/main"
-SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # main's one home of which checks read which paths; --own leaves out a PR it turns every one on for
 STATES = ("in-ci", "next-in-line", "queued")
 FROZEN = ("in-ci", "next-in-line")
 NO_HOME = "unknown (fast-checks-before-ready not landed)"
@@ -747,10 +746,10 @@ def scope_all_on(root, base, files_of):
     """-> {member: (True when main's ci-scope.sh turns every job flag on for its files, False when not, None when it cannot be told; why)}. The script is main's copy
     (`git show`), run in a detached tree of main with each member's paths as SCOPE_FILES (no change to bin/ci-job); every flag named by its JOBS line must read true.
     A PR cannot rewrite its own classifier. Cost: one git show, one worktree add and remove, one script run per member."""
-    code, script, err = git(root, "show", f"{base}:{SCOPE_SCRIPT}")
+    code, script, err = git(root, "show", f"{base}:{merge.CI_SCOPE}")
     jobs = re.search(r'^JOBS="([^"]*)"', script or "", re.M)
     if code or not jobs:
-        why = f"{base}'s {SCOPE_SCRIPT} cannot be read" + ("" if code else " (it has no JOBS line)")
+        why = f"{base}'s {merge.CI_SCOPE} cannot be read" + ("" if code else " (it has no JOBS line)")
         return {m: (None, why) for m in files_of}
     names = jobs.group(1).split()
     out = {}
@@ -765,17 +764,17 @@ def scope_all_on(root, base, files_of):
             return {m: (None, f"a tree of {base} could not be made: {(added[2] or added[1]).splitlines()[0][:120]}") for m in files_of}
         for m, files in files_of.items():
             flags_file = os.path.join(tmp, f"flags-{m}")
-            env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "SCOPE_")) and k not in ("EVENT", "BASE_SHA", "HEAD_REF", "GREEN_HEAD", "PR_HEAD", "DRAFT")}
-            env.update(EVENT="pull_request", BASE_SHA=git(root, "rev-parse", base)[1], HEAD_REF="", GITHUB_OUTPUT=flags_file, SCOPE_FILES="\n".join(files))
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "SCOPE_"))}
+            env.update(EVENT="pull_request", BASE_SHA=git(root, "rev-parse", base)[1], HEAD_REF="", GREEN_HEAD="", GITHUB_OUTPUT=flags_file, SCOPE_FILES="\n".join(files))
             try:
                 rc, text, stopped = _nowindow.run_until_hang([_nowindow.resolve_program("bash"), copy], cwd=wt, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT)
                 with open(flags_file, encoding="utf-8") as f:
                     flags = dict(line.strip().split("=", 1) for line in f if "=" in line)
             except (OSError, ValueError) as e:
-                out[m] = (None, f"{SCOPE_SCRIPT} could not run ({type(e).__name__})")
+                out[m] = (None, f"{merge.CI_SCOPE} could not run ({type(e).__name__})")
                 continue
             if stopped or rc or any(n not in flags for n in names):
-                out[m] = (None, f"{SCOPE_SCRIPT} " + ("hung" if stopped else f"failed (exit {rc})" if rc else "wrote no flag for " + ", ".join(n for n in names if n not in flags)))
+                out[m] = (None, f"{merge.CI_SCOPE} " + ("hung" if stopped else f"failed (exit {rc})" if rc else "wrote no flag for " + ", ".join(n for n in names if n not in flags)))
             else:
                 out[m] = (all(flags[n] == "true" for n in names), "")
     finally:
@@ -862,7 +861,7 @@ def build(args, heads, members, own=None):
                 unknown = True
                 kept.remove(m)
             elif every:
-                print(f"not a member #{m}: it turns every CI check on ({BASE}'s {SCOPE_SCRIPT}), so it merges alone")
+                print(f"not a member #{m}: it turns every CI check on ({BASE}'s {merge.CI_SCOPE}), so it merges alone")
                 kept.remove(m)
         if len(kept) < 2:
             for m, detail in sorted(left):
