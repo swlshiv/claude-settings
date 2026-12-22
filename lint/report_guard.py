@@ -458,7 +458,7 @@ def emit_stop(payload, missing_report=False, refused=(), session=None):
     if payload and payload.get("decision") == "block":
         ids = dict.fromkeys(own_line_id(reason) or check_id(reason) for reason in refused if reason)
         if ids:
-            payload = dict(payload, reason="%s (check ids: %s)" % (payload.get("reason"), ", ".join(ids)))
+            payload = dict(payload, reason="%s (refused by: %s)" % (payload.get("reason"), ", ".join(ids)))
     if payload and payload.get("decision") == "block" and not missing_report:
         reason = str(payload.get("reason") or "")
         if CORRECTION_TAIL not in reason:
