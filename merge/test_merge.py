@@ -43,7 +43,6 @@ from proc_fixture import stop_group, wait_for  # noqa: E402  the one home of the
 from batch_history import head_of  # noqa: E402  the batch-verdict fakes (testing/batch_history.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "skills", "roadmap"))  # append: no roadmap module shadows one this suite imports
 import test_build as roadmap  # noqa: E402  the roadmap fixture: STEP, session_row, BUCKET_* (one home: skills/roadmap/test_build.py)
-from datetime import datetime as _datetime, timedelta as _timedelta, timezone as _timezone  # noqa: E402  the live file's readAt against the merge commit's time
 import test_rule_audit as audit  # noqa: E402  the cite pattern and the exempt list, one home (lint/test_rule_audit.py)
 import test_compliance_probes as aligned  # noqa: E402  the aligned group's record and citing-unit fixture text, one home (lint/test_compliance_probes.py)
 from test_windows_split import check_row_name  # noqa: E402  the one home of the map from a job id to the name its check row carries (checks.yml, through job_names)
@@ -1610,7 +1609,7 @@ class ConfirmNoIdleLanePass(Env):
         put(os.path.join(scratch, "roadmap/extras.json"), json.dumps({"github": "owner/fixture"}))
         put(os.path.join(scratch, "roadmap/data/steps/c1.json"), json.dumps(step))
         put(os.path.join(scratch, "roadmap/live/live.json"),
-            json.dumps({"readAt": read_at.isoformat(), "threads": [], "pulls": [], "items": [], "sessions": [lane]}))
+            json.dumps({"readAt": read_at, "threads": [], "pulls": [], "items": [], "sessions": [lane]}))
         sh(scratch, "git", "add", "-A")
         sh(scratch, "git", "commit", "-q", "-m", "record")
         sh(scratch, "git", "push", "-q", "origin", branch)
@@ -1623,10 +1622,10 @@ class ConfirmNoIdleLanePass(Env):
         self.assertEqual([line for line in text.splitlines() if PASS_OUTPUT.search(line)], [], text)
 
     def test_a_stale_live_file_prints_no_line(self):
-        self.assert_no_pass_output(self.confirm_with_live(_datetime.now(_timezone.utc) - _timedelta(days=30)))
+        self.assert_no_pass_output(self.confirm_with_live("2000-01-01T00:00:00+00:00"))
 
     def test_a_fresh_live_file_prints_no_line(self):
-        self.assert_no_pass_output(self.confirm_with_live(_datetime.now(_timezone.utc) + _timedelta(seconds=60)))
+        self.assert_no_pass_output(self.confirm_with_live("2999-01-01T00:00:00+00:00"))  # read after any merge
 
 class ShallowMain(unittest.TestCase):
     """ff_main in a shallow clone of origin. The commit it moves to is on origin/main, but the clone cuts the history

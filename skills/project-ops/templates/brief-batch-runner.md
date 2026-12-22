@@ -44,8 +44,8 @@ Limits:
 
 ## Done-check
 
-Each merge it ran has its verdict in the report. Each lane it archived was listed by `merge --idle-lanes`, or was
-closed by a replacing PR. Each lane it skipped has its reason named.
+Each merge it ran has its verdict in the report. Each lane it archived had its PR merged, was listed by
+`merge --idle-lanes`, or was closed by a replacing PR. Each lane it skipped has its reason named.
 
 ## Report cap
 
