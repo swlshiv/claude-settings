@@ -1,6 +1,6 @@
 # Concept: merging
 
-Built from commit 2554504a0a4f9e1d8ee739970ccb0cfe2fdd519e
+Built from commit febd2f970b13ed41ac7d3fef7f555f9b8991c641
 
 Merging covers how a pull request reaches main: who may merge, the merge tool's gates and mechanics, ready and draft, holds, red main, and branch cleanup. This page is split: its sibling, batches, covers how lanes are batched and combined when the situation calls for a batch. Review-record content, guard command shapes, role powers, and CI jobs and installs are covered on other pages. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -112,7 +112,7 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 <!-- concept-rulings:begin -->
 Built from store commit cb98481dcf07221d69030c3f750b9d75aa5c63bb
 
-Built from records commit 2554504a0a4f9e1d8ee739970ccb0cfe2fdd519e
+Built from records commit febd2f970b13ed41ac7d3fef7f555f9b8991c641
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
@@ -234,7 +234,7 @@ Built from records commit 2554504a0a4f9e1d8ee739970ccb0cfe2fdd519e
 - record, 2026-10-31: "First triage makes the page" — session-tiers, no step
 - record, 2026-11-03: "Lane." — session-tiers, no step
 - record, 2026-11-08: "Lane model" — session-tiers, no step
-- record, 2026-11-10: "Lane start and effort" — session-tiers, no step
+- record, 2026-12-21: "Lane start and effort" — session-tiers, no step
 - record, 2026-11-25: "Overlapping files." — session-tiers, no step
 - record, 2026-11-07: "Batch runner." — session-tiers, no step
 - record, 2026-11-13: "Rolling combine train" — session-tiers, no step

@@ -1,6 +1,6 @@
 # Concept: handoff-compaction
 
-Built from commit 2554504a0a4f9e1d8ee739970ccb0cfe2fdd519e
+Built from commit febd2f970b13ed41ac7d3fef7f555f9b8991c641
 
 Handoff-compaction covers handoffs, compaction, and what a session keeps across it. The subject is a session's handoff file or its compaction: when the handoff is written, read, checked and archived, when compaction fires, and what a session or role must recover afterward. Each ruling or record on that subject is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -27,7 +27,7 @@ Handoff-compaction covers handoffs, compaction, and what a session keeps across 
 <!-- concept-rulings:begin -->
 Built from store commit cb98481dcf07221d69030c3f750b9d75aa5c63bb
 
-Built from records commit 2554504a0a4f9e1d8ee739970ccb0cfe2fdd519e
+Built from records commit febd2f970b13ed41ac7d3fef7f555f9b8991c641
 
 - owner, 2026-11-13T22:58:00-06:00: `"i mean cant it just have a subagent doing the handoff write for it at the thresholds that remind it to edit its handoff? and currently as a stopgap dont i have it always run a sonnet agent to check its transcript vs its handoff just like for all of u rn given the model hooks rnt working well?"` — store own-810-subagent-writes-handoff, step handoff-written-by-hook
 - owner, 2026-11-13T22:48:38-06:00: `"the batch runner seems like it had amnesia post compaction im a little confused shudnt its handoff be resillient to tbis"` — store own-runner-handoff-resilient, step runner-queue-on-record
@@ -57,7 +57,7 @@ Built from records commit 2554504a0a4f9e1d8ee739970ccb0cfe2fdd519e
 - record, 2026-10-31: "First triage makes the page" — session-tiers, no step
 - record, 2026-11-03: "Lane." — session-tiers, no step
 - record, 2026-11-08: "Lane model" — session-tiers, no step
-- record, 2026-11-10: "Lane start and effort" — session-tiers, no step
+- record, 2026-12-21: "Lane start and effort" — session-tiers, no step
 - record, 2026-11-25: "Overlapping files." — session-tiers, no step
 - record, 2026-11-07: "Batch runner." — session-tiers, no step
 - record, 2026-11-13: "Rolling combine train" — session-tiers, no step

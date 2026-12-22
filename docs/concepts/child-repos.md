@@ -1,6 +1,6 @@
 # Concept: child-repos
 
-Built from commit 2554504a0a4f9e1d8ee739970ccb0cfe2fdd519e
+Built from commit febd2f970b13ed41ac7d3fef7f555f9b8991c641
 
 Child repos covers what child repos inherit from claude-settings and how they sync. Each member says what a child repo's tree or CI must hold, or how a child departs from or catches up to claude-settings. A ruling that only names a child is not a member. Each ruling or record that governs this is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -45,7 +45,7 @@ Child repos covers what child repos inherit from claude-settings and how they sy
 <!-- concept-rulings:begin -->
 Built from store commit cb98481dcf07221d69030c3f750b9d75aa5c63bb
 
-Built from records commit 2554504a0a4f9e1d8ee739970ccb0cfe2fdd519e
+Built from records commit febd2f970b13ed41ac7d3fef7f555f9b8991c641
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T19:23:00-06:00: `"ok ill do that press. and then this means things land faster yea? have the child repos batch runner implement it for them too then too"` — store own-web-merge-3564-child-repos, step merge-on-lint-pass-child-repos
@@ -83,7 +83,7 @@ Built from records commit 2554504a0a4f9e1d8ee739970ccb0cfe2fdd519e
 - record, 2026-10-31: "First triage makes the page" — session-tiers, no step
 - record, 2026-11-03: "Lane." — session-tiers, no step
 - record, 2026-11-08: "Lane model" — session-tiers, no step
-- record, 2026-11-10: "Lane start and effort" — session-tiers, no step
+- record, 2026-12-21: "Lane start and effort" — session-tiers, no step
 - record, 2026-11-25: "Overlapping files." — session-tiers, no step
 - record, 2026-11-07: "Batch runner." — session-tiers, no step
 - record, 2026-11-13: "Rolling combine train" — session-tiers, no step

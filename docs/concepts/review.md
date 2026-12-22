@@ -1,6 +1,6 @@
 # Concept: review
 
-Built from commit 2554504a0a4f9e1d8ee739970ccb0cfe2fdd519e
+Built from commit febd2f970b13ed41ac7d3fef7f555f9b8991c641
 
 Review covers review rounds, fix verifiers, refuters, and review records. A ruling or record belongs here when its subject is how a change is reviewed: the round count and order, fix verifiers, the net-value hold, and owner grants of extra rounds. It also covers the review record's form, its carry across a merge and its posting, refuter and challenger agents, the models that review, and the classes of change that skip review. Each ruling or record that governs these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -82,7 +82,7 @@ Review covers review rounds, fix verifiers, refuters, and review records. A ruli
 <!-- concept-rulings:begin -->
 Built from store commit cb98481dcf07221d69030c3f750b9d75aa5c63bb
 
-Built from records commit 2554504a0a4f9e1d8ee739970ccb0cfe2fdd519e
+Built from records commit febd2f970b13ed41ac7d3fef7f555f9b8991c641
 
 - owner, 2026-11-16T15:37:00-06:00: `"ya you shouldn't have mentioned osnnet there  -- A is correct."` — store own-review-any-model, step review-gate-any-reviewer-model
 - owner, 2026-11-16T00:04:00-06:00: `"B"` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet
@@ -168,7 +168,7 @@ Built from records commit 2554504a0a4f9e1d8ee739970ccb0cfe2fdd519e
 - record, 2026-10-31: "First triage makes the page" — session-tiers, no step
 - record, 2026-11-03: "Lane." — session-tiers, no step
 - record, 2026-11-08: "Lane model" — session-tiers, no step
-- record, 2026-11-10: "Lane start and effort" — session-tiers, no step
+- record, 2026-12-21: "Lane start and effort" — session-tiers, no step
 - record, 2026-11-25: "Overlapping files." — session-tiers, no step
 - record, 2026-11-07: "Batch runner." — session-tiers, no step
 - record, 2026-11-13: "Rolling combine train" — session-tiers, no step
