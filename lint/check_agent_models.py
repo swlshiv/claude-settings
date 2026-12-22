@@ -1441,7 +1441,7 @@ def judge_call_problems():
 # THE RESTATED ROW (`--base REF`). A line a range adds or edits that pairs a model word with a role or round word is the table's row said again,
 # and it goes stale the day the row moves (decision agent-model-cap, "The judge rows: one spot"). Only the lines of the range are read, so old
 # prose is no debt. A line passes with `model-row-ok: <reason>`; the paths and shapes below are the named departures from "every line".
-ROW_MARKER = re.compile(r"model-row-ok:(?:(?!-->|\*/|\|).)*\w")  # a reason is a word before any comment closer or table pipe
+ROW_MARKER = re.compile(r"""model-row-ok:(?!\s*(?:"\s*"|'\s*'|\u201c\s*\u201d|\u2018\s*\u2019))(?:(?!-->|\*/|\|).)*\w""")  # a reason is a word before any comment closer or table pipe, and empty quotes are none
 ROUND_WORD = r"(?:rounds?(?:\s+\d+)?|tier|fix[- ]verifier)"
 ROW_ROLE = re.compile(r"(?<![\w-])(?:%s|%s)(?![\w-])" % (PROSE_ROLES, ROUND_WORD), re.IGNORECASE)
 ROW_MODEL = re.compile(PROSE_MODEL, re.IGNORECASE)

@@ -2,21 +2,20 @@
 FAMILY = "simulator"
 #
 # Owner rulings. A boot is an `xcodebuild -destination` that names a shut-down simulator, or the
-# simulator MCP control tool's `launch` naming a shut-down device. The cap and twin rules judge only
-# those. A raw `xcrun simctl boot` is refused by simulator-boot-bypass before either is read.
-#   simulator-boot-cap   refuses a boot while two simulators are already booted, naming both.
+# simulator MCP control tool's `launch` naming a shut-down device. The twin, route and lease rules judge
+# only those. A raw `xcrun simctl boot` is refused by simulator-boot-bypass before any of them is read. No
+# rule caps the number of booted simulators (ruling sims-load-brake-only).
 #   simulator-boot-twin  refuses a boot while an IDLE booted device of the same deviceTypeIdentifier
 #                        and runtime exists, naming its UDID. "Idle" is the shutdown tier's own
 #                        test (owner 2026-10-10): booted 1 hour or more, no outside holder process,
 #                        Simulator.app and Xcode.app not running, both reads readable. "Booted 1
 #                        hour" is the newest line in <config>/state/sim-boots.jsonl. Unrecorded is
 #                        not idle.
-#   The cap counts EVERY booted device, owner-booted and unrecorded included.
 #   simulator-boot-route   refuses an xcodebuild -destination that names a shut-down device, judged after
-#                          cap and twin. The remedy is sim-test for `test`, else the generic destination.
+#                          the twin. The remedy is sim-test for `test`, else the generic destination.
 #   simulator-boot-lease   refuses an MCP launch of a shut-down device, held lock or not: a launch needs a lease,
 #                          and the Mac shares one simulator across repos (decision sim-test-is-the-one-boot-path,
-#                          ruling 5). Judged after cap and twin. The reason names sim-test and the lease. A booted
+#                          ruling 5). Judged after the twin. The reason names sim-test and the lease. A booted
 #                          device is never refused.
 # A fake `xcrun` and `ps` on PATH answer `simctl list devices` and the process table. A reason names
 # UDIDs and device names only, never the config folder or the record file.
@@ -52,7 +51,7 @@ def sim_iso(seconds_ago):
 
 # Step sim-machine-lock (one lock per Mac, roadmap 55264090): a raw simctl boot is refused.
 def sim_boot_by_destination(udid):
-    """An xcodebuild destination that boots `udid`, so the cap and twin rules judge the boot."""
+    """An xcodebuild destination that boots `udid`, so the twin and route rules judge the boot."""
     return "xcodebuild build -scheme App -destination 'platform=iOS Simulator,id=" + udid + "'"
 
 
@@ -87,6 +86,12 @@ def write_sim_records(config_dir, records):
           "".join(json.dumps(r) + "\n" for r in records))
 
 
+if os.name == "nt":
+    # Section 42840 calls the functions below on POSIX. Without this row Windows credits no check to this file,
+    # and a GUARD_SECTIONS run that names it is refused.
+    skip_case("section 41900 (simulator): the case functions section 42840 registers on POSIX", NO_SIMULATOR)
+
+
 def register_simulator_boot_cases():
     twin_idle_rec = {"udid": SIM_UT0, "name": "Idle Pro", "deviceTypeIdentifier": SIM_TYPE_PRO,
                      "runtime": SIM_RT, "at": sim_iso(2 * 3600),
@@ -98,16 +103,19 @@ def register_simulator_boot_cases():
 
     fixtures = {
         # two booted, one shut down (a different device type, so the twin rule stays quiet)
-        "cap": (make_fake_xcrun(os.path.join(ROOT, "sim_cap"), [
+        "two": (make_fake_xcrun(os.path.join(ROOT, "sim_two"), [
             (SIM_UA, "Alpha Pro", "Booted", SIM_TYPE_PRO, SIM_RT),
             (SIM_UB, "Beta Air", "Booted", SIM_TYPE_AIR, SIM_RT),
             (SIM_UC, "Gamma Mini", "Shutdown", SIM_TYPE_MINI, SIM_RT)]), None),
-        # one booted: a second may still boot
+        # one booted
         "one": (make_fake_xcrun(os.path.join(ROOT, "sim_one"), [
             (SIM_UA, "Alpha Pro", "Booted", SIM_TYPE_PRO, SIM_RT),
             (SIM_UC, "Gamma Mini", "Shutdown", SIM_TYPE_MINI, SIM_RT)]), None),
         "twin": (make_fake_xcrun(os.path.join(ROOT, "sim_twin"), twin_rows()),
                  [twin_idle_rec]),
+        # two booted, one of them the idle twin of the shut-down device
+        "two_twin": (make_fake_xcrun(os.path.join(ROOT, "sim_two_twin"), twin_rows() + [
+            (SIM_UB, "Beta Air", "Booted", SIM_TYPE_AIR, SIM_RT)]), [twin_idle_rec]),
         "twin_recent": (make_fake_xcrun(os.path.join(ROOT, "sim_twin_recent"), twin_rows()),
                         [dict(twin_idle_rec, at=sim_iso(10 * 60))]),
         "twin_unrecorded": (make_fake_xcrun(os.path.join(ROOT, "sim_twin_unrecorded"), twin_rows()),
@@ -130,27 +138,27 @@ def register_simulator_boot_cases():
             (SIM_UDA, "Delta", "Shutdown", SIM_TYPE_PRO, SIM_RT_OLD),
             (SIM_UT0, "Idle Pro", "Booted", SIM_TYPE_PRO, SIM_RT),
             (SIM_UDB, "Delta", "Shutdown", SIM_TYPE_PRO, SIM_RT)]), [twin_idle_rec]),
-        # Two booted at the cap, plus a booted device named like the shut-down target's UDID.
-        "cap_udid_name": (make_fake_xcrun(os.path.join(ROOT, "sim_cap_udid_name"), [
+        # Two booted, plus a booted device named like the shut-down target's UDID.
+        "udid_name": (make_fake_xcrun(os.path.join(ROOT, "sim_udid_name"), [
             (SIM_UA, "Alpha Pro", "Booted", SIM_TYPE_PRO, SIM_RT),
             (SIM_UB, "Beta Air", "Booted", SIM_TYPE_AIR, SIM_RT),
             (SIM_UE, SIM_UC, "Booted", SIM_TYPE_MINI, SIM_RT),
             (SIM_UC, "Gamma Mini", "Shutdown", SIM_TYPE_MINI, SIM_RT)]), None),
-        # Two booted at the cap, plus a Gamma Mini booted on one runtime beside a shut-down one on
+        # Two booted, plus a Gamma Mini booted on one runtime beside a shut-down one on
         # another runtime.
-        "cap_name_split": (make_fake_xcrun(os.path.join(ROOT, "sim_cap_name_split"), [
+        "name_split": (make_fake_xcrun(os.path.join(ROOT, "sim_name_split"), [
             (SIM_UA, "Alpha Pro", "Booted", SIM_TYPE_PRO, SIM_RT),
             (SIM_UB, "Beta Air", "Booted", SIM_TYPE_AIR, SIM_RT),
             (SIM_UE, "Gamma Mini", "Booted", SIM_TYPE_MINI, SIM_RT),
             (SIM_UC, "Gamma Mini", "Shutdown", SIM_TYPE_MINI, SIM_RT_OLD)]), None),
-        # Exactly two booted (the cap is full): the booted Gamma Mini is on RT (26.0), its shut-down
+        # Exactly two booted: the booted Gamma Mini is on RT (26.0), its shut-down
         # twin on RT_OLD (25.0). OS= in a -destination picks which copy the boot names.
-        "cap_os_split": (make_fake_xcrun(os.path.join(ROOT, "sim_cap_os_split"), [
+        "os_split": (make_fake_xcrun(os.path.join(ROOT, "sim_os_split"), [
             (SIM_UA, "Alpha Pro", "Booted", SIM_TYPE_PRO, SIM_RT),
             (SIM_UE, "Gamma Mini", "Booted", SIM_TYPE_MINI, SIM_RT),
             (SIM_UC, "Gamma Mini", "Shutdown", SIM_TYPE_MINI, SIM_RT_OLD)]), None),
-        # Exactly two booted (the cap is full). Delta is shut down on one runtime only.
-        "cap_latest": (make_fake_xcrun(os.path.join(ROOT, "sim_cap_latest"), [
+        # Exactly two booted. Delta is shut down on one runtime only.
+        "latest": (make_fake_xcrun(os.path.join(ROOT, "sim_latest"), [
             (SIM_UA, "Alpha Pro", "Booted", SIM_TYPE_PRO, SIM_RT),
             (SIM_UE, "Gamma Mini", "Booted", SIM_TYPE_MINI, SIM_RT),
             (SIM_UF, "Delta", "Shutdown", SIM_TYPE_AIR, SIM_RT)]), None),
@@ -172,77 +180,78 @@ def register_simulator_boot_cases():
         folder, cfg = cfgs[name]
         return folder + os.pathsep + PY_PATH, cfg
 
-    cap_path, cap_cfg = on("cap")
+    two_path, two_cfg = on("two")
     one_path, one_cfg = on("one")
     twin_path, twin_cfg = on("twin")
     os_two_path, os_two_cfg = on("os_two_rt")
 
-    # Rule simulator-boot-cap. The reason names both booted UDIDs.
-    # The bypass rule judges a raw boot on its text, before the cap rule reads the device list.
-    sh("boot a third simulator with two booted: bash simctl boot, bypass first",
+    generic = "generic/platform=iOS Simulator"
+    # Two booted simulators are no limit: the boot of a third is judged by the bypass, route and lease rules.
+    # The bypass rule judges a raw boot on its text, before any rule reads the device list.
+    sh("two booted, boot of a third: bash simctl boot, bypass first",
        "xcrun simctl boot " + SIM_UC, "deny", rule="simulator-boot-bypass",
-       env_path=cap_path, config=cap_cfg, carries="sim-test")
-    sh("boot a third simulator with two booted: xcodebuild destination",
+       env_path=two_path, config=two_cfg, carries="sim-test")
+    sh("two booted, boot of a third: xcodebuild destination",
        "xcodebuild build -scheme App -destination 'platform=iOS Simulator,name=Gamma Mini'",
-       "deny", rule="simulator-boot-cap", env_path=cap_path, config=cap_cfg,
-       carries=(SIM_UA, SIM_UB))
-    add("boot a third simulator with two booted: simulator MCP launch",
-        "deny", rule="simulator-boot-cap", tool=SIM_MCP, action="launch", device=SIM_UC,
-        env_path=cap_path, config=cap_cfg, carries=(SIM_UA, SIM_UB))
-    add("boot a third simulator with two booted: simulator MCP launch names it by udid",
-        "deny", rule="simulator-boot-cap", tool=SIM_MCP, action="launch", udid=SIM_UC,
-        env_path=cap_path, config=cap_cfg, carries=(SIM_UA, SIM_UB))
-    add("boot a third simulator with two booted: MCP launch, empty device, udid names it",
-        "deny", rule="simulator-boot-cap", tool=SIM_MCP, action="launch", device="", udid=SIM_UC,
-        env_path=cap_path, config=cap_cfg, carries=(SIM_UA, SIM_UB))
-    add("boot a third simulator with two booted: MCP launch, list in device, udid names it",
-        "deny", rule="simulator-boot-cap", tool=SIM_MCP, action="launch", device=["x"], udid=SIM_UC,
-        env_path=cap_path, config=cap_cfg, carries=(SIM_UA, SIM_UB))
-    add("boot a third simulator with two booted: MCP launch, dict in udid, device names it",
-        "deny", rule="simulator-boot-cap", tool=SIM_MCP, action="launch", device=SIM_UC,
-        udid={"x": 1}, env_path=cap_path, config=cap_cfg, carries=(SIM_UA, SIM_UB))
-    add("boot a third simulator with two booted: MCP launch, lowercase udid",
-        "deny", rule="simulator-boot-cap", tool=SIM_MCP, action="launch", udid=SIM_UC.lower(),
-        env_path=cap_path, config=cap_cfg, carries=(SIM_UA, SIM_UB))
-    sh("boot a third simulator with two booted: bash simctl boot, lowercase udid, bypass first",
+       "deny", rule="simulator-boot-route", env_path=two_path, config=two_cfg,
+       carries=("boots Gamma Mini", generic))
+    add("two booted, boot of a third: simulator MCP launch",
+        "deny", rule="simulator-boot-lease", tool=SIM_MCP, action="launch", device=SIM_UC,
+        env_path=two_path, config=two_cfg, carries=("simulator " + SIM_UC, "lease"))
+    add("two booted, boot of a third: simulator MCP launch names it by udid",
+        "deny", rule="simulator-boot-lease", tool=SIM_MCP, action="launch", udid=SIM_UC,
+        env_path=two_path, config=two_cfg, carries=("simulator " + SIM_UC, "lease"))
+    add("two booted, boot of a third: MCP launch, empty device, udid names it",
+        "deny", rule="simulator-boot-lease", tool=SIM_MCP, action="launch", device="", udid=SIM_UC,
+        env_path=two_path, config=two_cfg, carries=("simulator " + SIM_UC, "lease"))
+    add("two booted, boot of a third: MCP launch, list in device, udid names it",
+        "deny", rule="simulator-boot-lease", tool=SIM_MCP, action="launch", device=["x"], udid=SIM_UC,
+        env_path=two_path, config=two_cfg, carries=("simulator " + SIM_UC, "lease"))
+    add("two booted, boot of a third: MCP launch, dict in udid, device names it",
+        "deny", rule="simulator-boot-lease", tool=SIM_MCP, action="launch", device=SIM_UC,
+        udid={"x": 1}, env_path=two_path, config=two_cfg, carries=("simulator " + SIM_UC, "lease"))
+    add("two booted, boot of a third: MCP launch, lowercase udid",
+        "deny", rule="simulator-boot-lease", tool=SIM_MCP, action="launch", udid=SIM_UC.lower(),
+        env_path=two_path, config=two_cfg, carries=("simulator " + SIM_UC.lower(), "lease"))
+    sh("two booted, boot of a third: bash simctl boot, lowercase udid, bypass first",
        "xcrun simctl boot " + SIM_UC.lower(), "deny", rule="simulator-boot-bypass",
-       env_path=cap_path, config=cap_cfg, carries="sim-test")
+       env_path=two_path, config=two_cfg, carries="sim-test")
     # A booted device whose name is the shut-down target's UDID must not skip the boot check.
-    udid_name_path, udid_name_cfg = on("cap_udid_name")
+    udid_name_path, udid_name_cfg = on("udid_name")
     add("boot a shut-down device by udid, a booted device is named like that udid: MCP launch",
-        "deny", rule="simulator-boot-cap", tool=SIM_MCP, action="launch", udid=SIM_UC,
-        env_path=udid_name_path, config=udid_name_cfg, carries=(SIM_UA, SIM_UB))
+        "deny", rule="simulator-boot-lease", tool=SIM_MCP, action="launch", udid=SIM_UC,
+        env_path=udid_name_path, config=udid_name_cfg, carries=("simulator " + SIM_UC, "lease"))
     # A name with one booted copy and one shut-down copy on another runtime is a shut-down hit.
-    name_split_path, name_split_cfg = on("cap_name_split")
+    name_split_path, name_split_cfg = on("name_split")
     add("boot a shut-down copy by name, a booted copy shares the name: MCP launch",
-        "deny", rule="simulator-boot-cap", tool=SIM_MCP, action="launch", device="Gamma Mini",
-        env_path=name_split_path, config=name_split_cfg, carries=(SIM_UA, SIM_UB))
-    os_split_path, os_split_cfg = on("cap_os_split")
+        "deny", rule="simulator-boot-lease", tool=SIM_MCP, action="launch", device="Gamma Mini",
+        env_path=name_split_path, config=name_split_cfg, carries=("simulator Gamma Mini", "lease"))
+    os_split_path, os_split_cfg = on("os_split")
     # OS=26.0 names the booted copy, so the boot is a no-op: allowed.
     sh("control: OS= picks the booted copy of a name, the boot is a no-op: xcodebuild destination",
        "xcodebuild build -scheme App -destination 'platform=iOS Simulator,name=Gamma Mini,OS=26.0'",
        "allow", env_path=os_split_path, config=os_split_cfg)
-    # OS=25.0 names the shut-down copy with the cap full: the boot is refused.
-    sh("boot the shut-down copy by OS= with the cap full: xcodebuild destination",
+    # OS=25.0 names the shut-down copy: it is a boot.
+    sh("boot the shut-down copy by OS=: xcodebuild destination",
        "xcodebuild build -scheme App -destination 'platform=iOS Simulator,name=Gamma Mini,OS=25.0'",
-       "deny", rule="simulator-boot-cap", env_path=os_split_path, config=os_split_cfg,
-       carries=(SIM_UA, SIM_UE))
+       "deny", rule="simulator-boot-route", env_path=os_split_path, config=os_split_cfg,
+       carries=("boots Gamma Mini", generic))
     # OS=latest is no version, so it matches no runtime. The guard must not allow a boot on it
-    # when the only Delta copy is shut down: the cap is full, so the boot is refused.
-    latest_path, latest_cfg = on("cap_latest")
-    sh("boot a shut-down device by name with OS=latest, cap full: xcodebuild destination",
+    # when the only Delta copy is shut down.
+    latest_path, latest_cfg = on("latest")
+    sh("boot a shut-down device by name with OS=latest: xcodebuild destination",
        "xcodebuild build -scheme App -destination 'platform=iOS Simulator,name=Delta,OS=latest'",
-       "deny", rule="simulator-boot-cap", env_path=latest_path, config=latest_cfg,
-       carries=(SIM_UA, SIM_UE))
+       "deny", rule="simulator-boot-route", env_path=latest_path, config=latest_cfg,
+       carries=("boots Delta", generic))
     # A numeric OS that matches no copy must not leave zero hits. Delta is shut down on 26.0.
-    sh("boot a shut-down device by name with OS=26.0.0, cap full: xcodebuild destination",
+    sh("boot a shut-down device by name with OS=26.0.0: xcodebuild destination",
        "xcodebuild build -scheme App -destination 'platform=iOS Simulator,name=Delta,OS=26.0.0'",
-       "deny", rule="simulator-boot-cap", env_path=latest_path, config=latest_cfg,
-       carries=(SIM_UA, SIM_UE))
-    sh("boot a shut-down device by name with two OS keys, cap full: xcodebuild destination",
+       "deny", rule="simulator-boot-route", env_path=latest_path, config=latest_cfg,
+       carries=("boots Delta", generic))
+    sh("boot a shut-down device by name with two OS keys: xcodebuild destination",
        "xcodebuild build -scheme App -destination 'platform=iOS Simulator,name=Delta,OS=latest,OS=25.0'",
-       "deny", rule="simulator-boot-cap", env_path=latest_path, config=latest_cfg,
-       carries=(SIM_UA, SIM_UE))
+       "deny", rule="simulator-boot-route", env_path=latest_path, config=latest_cfg,
+       carries=("boots Delta", generic))
     # Delta is on two runtimes; OS=latest names neither, so every shut-down copy must be judged.
     twin_two_path, twin_two_cfg = on("twin_two_runtimes")
     sh("boot a shut-down copy with an idle twin on its runtime, OS=latest: xcodebuild destination",
@@ -250,15 +259,15 @@ def register_simulator_boot_cases():
        "deny", rule="simulator-boot-twin", env_path=twin_two_path, config=twin_two_cfg,
        carries=(SIM_UT0,))
     # An id= destination names one device. OS=26.0 must not hide a shut-down 25.0 copy from the check.
-    sh("boot a shut-down 25.0 copy by id with OS=26.0, cap full: xcodebuild destination",
+    sh("boot a shut-down 25.0 copy by id with OS=26.0: xcodebuild destination",
        "xcodebuild build -scheme App -destination 'platform=iOS Simulator,id=" + SIM_UC
-       + ",OS=26.0'", "deny", rule="simulator-boot-cap", env_path=os_split_path,
-       config=os_split_cfg, carries=(SIM_UA, SIM_UE))
+       + ",OS=26.0'", "deny", rule="simulator-boot-route", env_path=os_split_path,
+       config=os_split_cfg, carries=("boots " + SIM_UC, generic))
     # The MCP launch cases from here to the twin section boot through the simulator MCP tool, with no lock
     # held. simulator-boot-route judges only xcodebuild destinations, so an xcodebuild boot of a shut-down
-    # device would be refused by it before the cap or twin rule is read. Every MCP launch of a shut-down device
-    # is refused by simulator-boot-lease once cap and twin pass, so the refusal here is the lease: it shows
-    # that cap and twin did not fire.
+    # device would be refused by it before the twin rule is read. Every MCP launch of a shut-down device
+    # is refused by simulator-boot-lease once the twin rule passes, so the refusal here is the lease: it shows
+    # that the twin rule did not fire.
     add("lease: one booted, an MCP launch of a shut-down device with no lock is refused by the lease",
         "deny", rule="simulator-boot-lease", tool=SIM_MCP, action="launch", device=SIM_UC,
         env_path=one_path, config=one_cfg, carries=("sim-test", "lease"))
@@ -291,16 +300,12 @@ def register_simulator_boot_cases():
        "xcrun simctl boot " + SIM_UC, "deny", rule="simulator-boot-bypass",
        env_path=one_path, config=one_cfg, carries="sim-test")
     sh("control: a read of the device list is not a boot",
-       "xcrun simctl list devices", "allow", env_path=cap_path, config=cap_cfg)
-    # Owner ruling 2026-10-10: the cap counts every booted device. One is recorded and idle, the
-    # other is owner-booted and unrecorded; both count.
-    mixed_cap_cfg = os.path.join(ROOT, "simcfg_cap_mixed")
-    os.makedirs(mixed_cap_cfg, exist_ok=True)
-    write_sim_records(mixed_cap_cfg, [sim_boot_record(SIM_UA, "Alpha Pro", SIM_TYPE_PRO, SIM_RT,
-                                                      2 * 3600)])
-    sh("boot a third simulator: a recorded idle device and an owner-booted one both count",
-       sim_boot_by_destination(SIM_UC), "deny", rule="simulator-boot-cap",
-       env_path=cap_path, config=mixed_cap_cfg, carries=(SIM_UA, SIM_UB))
+       "xcrun simctl list devices", "allow", env_path=two_path, config=two_cfg)
+    # With two booted the twin rule still judges: one is the idle recorded twin, the other owner-booted.
+    two_twin_path, two_twin_cfg = on("two_twin")
+    sh("two booted, one an idle twin: the boot names the twin",
+       sim_boot_by_destination(SIM_UT1), "deny", rule="simulator-boot-twin",
+       env_path=two_twin_path, config=two_twin_cfg, carries=(SIM_UT0,))
 
     # Rule simulator-boot-twin. The reason names the idle twin's UDID.
     sh("boot a device with an idle booted twin: xcodebuild destination by udid",
@@ -331,11 +336,10 @@ def register_simulator_boot_cases():
         env_path=folder_path("twin_rebooted"), config=cfgs["twin_rebooted"][1], carries=("sim-test", "lease"))
 
     # Rule simulator-boot-route (decision sim-test-is-the-one-boot-path, ruling 5). An xcodebuild whose
-    # -destination names a shut-down simulator is refused after the cap and twin rules. The remedy depends
+    # -destination names a shut-down simulator is refused after the twin rule. The remedy depends
     # on the action: `test` names sim-test, any other action names the generic destination. A booted
     # device is not a boot, so it is allowed. The "one" fixture holds one booted device and one shut-down
-    # device of another type, so neither the cap nor the twin rule judges these commands.
-    generic = "generic/platform=iOS Simulator"
+    # device of another type, so the twin rule does not judge these commands.
     # The remedy is the phrase "Run `sim-test", not the bare word: the refusal's own text also names the
     # sim-test lock, so the bare word would hold whatever remedy the refusal printed.
     sh("route: a test of a shut-down simulator by id names sim-test",
@@ -359,11 +363,11 @@ def register_simulator_boot_cases():
     sh("control: a build of a booted simulator by name is allowed",
        "xcodebuild build -scheme App -destination 'platform=iOS Simulator,name=Alpha Pro'",
        "allow", env_path=one_path, config=one_cfg)
-    # Order: route is judged after cap and twin, so a test of a shut-down device that either rule
+    # Order: route is judged after the twin, so a test of a shut-down device that the twin rule
     # refuses names that rule, not simulator-boot-route.
-    sh("route is judged after the cap: a test of a shut-down simulator with two booted names the cap",
+    sh("route: a test of a shut-down simulator with two booted names sim-test",
        "xcodebuild test -scheme App -destination 'platform=iOS Simulator,id=" + SIM_UC + "'",
-       "deny", rule="simulator-boot-cap", env_path=cap_path, config=cap_cfg, carries=(SIM_UA, SIM_UB))
+       "deny", rule="simulator-boot-route", env_path=two_path, config=two_cfg, carries="Run `sim-test")
     sh("route is judged after the twin: a test of a shut-down twin names the idle twin",
        "xcodebuild test -scheme App -destination 'platform=iOS Simulator,id=" + SIM_UT1 + "'",
        "deny", rule="simulator-boot-twin", env_path=twin_path, config=twin_cfg, carries=(SIM_UT0,))
@@ -660,7 +664,7 @@ def sim_route_override_check():
 
 def sim_lease_override_check():
     """The owner override lifts simulator-boot-lease. An MCP launch of a shut-down device, with no lock held, is
-    refused with no override. The "one" fixture has one booted device, so the cap does not fire."""
+    refused with no override. The "one" fixture has one booted device and no twin."""
     return sim_override_check("sim-lease-override", "simulator-boot-lease", SIM_MCP,
                               {"action": "launch", "device": SIM_UC}, folder_path("one"))
 
@@ -669,7 +673,7 @@ def sim_lease_override_check():
 # Decision sim-test-is-the-one-boot-path, ruling 5, and decision sim-lease-tool. An MCP launch of a shut-down
 # phone simulator is allowed when THIS session holds a LIVE lease whose recorded udid is the launched device's UDID.
 # Each lease records the udid of the device its take granted (bin/sim-lease writes it from the device it finds by
-# name), so the lease's own udid decides, not its slot. The cap and twin rules still refuse first, and a lease that
+# name), so the lease's own udid decides, not its slot. The twin rule still refuses first, and a lease that
 # cannot be read keeps the refusal. Liveness is sim-lease's reap: the pid is alive and `ps -o lstart=` gives the
 # recorded start. The udids below are fresh ids typed here as data: no repo file holds them, and the test does not
 # import them from bin/sim-lease. Each case differs from the allow case in one input.
@@ -902,7 +906,7 @@ def register_simulator_lease_cases():
             (LEASE_PRO, "iPhone 18 Pro", "Shutdown", SIM_TYPE_PRO, SIM_RT),
             (LEASE_DECOY, "Duo 1", "Shutdown", SIM_TYPE_MINI, SIM_RT),
             (SIM_UB, "Beta Air", "Booted", SIM_TYPE_AIR, SIM_RT)]
-    cap_rows = rows + [(SIM_UA, "Alpha Pro", "Booted", SIM_TYPE_PRO, SIM_RT)]
+    two_rows = rows + [(SIM_UA, "Alpha Pro", "Booted", SIM_TYPE_PRO, SIM_RT)]
     twin_rows = [(LEASE_DUO1, "iPhone Duo A", "Shutdown", SIM_TYPE_PRO, SIM_RT),
                  (SIM_UT0, "Idle Pro", "Booted", SIM_TYPE_PRO, SIM_RT)]
     live = {LEASE_PID: LEASE_START}
@@ -1020,10 +1024,9 @@ def register_simulator_lease_cases():
                                [{"start": LEASE_START, "device": "duo", "session": LEASE_OWN, "slot": "1"}]),
                  device=duo1, rule=LEASE_RULE)
 
-    # The cap and the twin still refuse first, with this session's live lease in place.
-    lease_launch("lease: this session's live slot 1 lease, cap full: simulator-boot-cap still refuses first",
-                 "deny", lease_fixture("cap_full", cap_rows, live, slot1), device=duo1,
-                 rule="simulator-boot-cap", carries=(SIM_UA, SIM_UB))
+    # Two booted are no limit under a live lease, and the twin still refuses first.
+    lease_launch("lease: this session's live slot 1 lease, two booted: the launch is allowed", "allow",
+                 lease_fixture("two_booted", two_rows, live, slot1), device=duo1)
     lease_launch("lease: this session's live slot 1 lease, an idle twin: simulator-boot-twin still refuses first",
                  "deny", lease_fixture("twin", twin_rows, live, slot1,
                                        records=[sim_boot_record(SIM_UT0, "Idle Pro", SIM_TYPE_PRO, SIM_RT,

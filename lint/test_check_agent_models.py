@@ -2308,16 +2308,20 @@ class RestatedModelRow(unittest.TestCase):
 
     def test_a_marker_with_a_reason_excuses_the_line(self):
         self.assert_green({"docs/a.md": "- reviewer on sonnet model-row-ok: a snapshot of the row\n"
-                                        "- reviewer on sonnet <!-- model-row-ok: a snapshot -->\n"}, "docs/a.md")
+                                        "- reviewer on sonnet <!-- model-row-ok: a snapshot -->\n"
+                                        "- reviewer on sonnet model-row-ok: \"a quoted snapshot\"\n"}, "docs/a.md")
 
     def test_a_marker_with_no_reason_does_not(self):
         self.assert_red({"docs/a.md": "intro\n- reviewer on sonnet model-row-ok:\n"}, "docs/a.md", 2)
         self.assert_red({"docs/b.md": "intro\n- reviewer on sonnet model-row-ok:   \n"}, "docs/b.md", 2)
-        # A comment closer or a table pipe after the marker is no reason.
+        # A comment closer or a table pipe after the marker is no reason, and neither are empty quotes with words after them.
         for label, text in (("html closer", "- reviewer on sonnet <!-- model-row-ok: -->\n"),
                             ("last table cell", "| reviewer | sonnet | model-row-ok: |\n"),
                             ("middle table cell", "| reviewer | sonnet | model-row-ok: | medium |\n"),
-                            ("block comment closer", "/* reviewer sonnet model-row-ok: */\n")):
+                            ("block comment closer", "/* reviewer sonnet model-row-ok: */\n"),
+                            ("empty double quotes", "- reviewer on sonnet model-row-ok: \"\" a snapshot\n"),
+                            ("empty single quotes", "- reviewer on sonnet model-row-ok: '' a snapshot\n"),
+                            ("empty curly quotes", "- reviewer on sonnet model-row-ok: \u201c\u201d a snapshot\n")):
             with self.subTest(label):
                 self.assert_red({"docs/c.md": "intro\n" + text}, "docs/c.md", 2)
 

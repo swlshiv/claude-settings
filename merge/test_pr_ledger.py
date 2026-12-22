@@ -318,7 +318,7 @@ class NextActShapes(LedgerCase):
         out = self.reviewed(host)
         act, red = self.next_act(out, 7)
         self.assertEqual(act, "fix verifier", f"#7's record is for {OLD[:9]} and has no Fix check line:\n{out}")
-        self.assertFalse(red, f"#7's fix verifier has waited 10 h, and its line reads RED:\n{out}")
+        self.assertFalse(red, f"#7's fix check has waited 10 h, and its line reads RED:\n{out}")
 
     def test_a_fresh_full_review_at_10_h_is_not_red(self):
         fix = tm.fix_verifier_line("FAIL", head=OTHER)
@@ -389,7 +389,7 @@ class NextActShapes(LedgerCase):
         self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} stale: ", "control: #7's record does not read stale at the live head")
         act, red = self.next_act(out, 7)
         self.assertEqual(act, "fix verifier", f"control: #7's record is for {OLD[:9]} and has no Fix check line:\n{out}")
-        self.assertFalse(red, f"#7's fix verifier has waited 1000 h, and a fix verifier has no age limit, so its line reads RED:\n{out}")
+        self.assertFalse(red, f"#7's fix check has waited 1000 h, and a fix check has no age limit, so its line reads RED:\n{out}")
 
     def test_a_fresh_full_review_at_1000_h_is_not_red(self):
         fix = tm.fix_verifier_line("FAIL", head=OTHER)

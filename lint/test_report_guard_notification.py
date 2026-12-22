@@ -446,7 +446,10 @@ class NotificationMarkupTests(unittest.TestCase):
         self.assertIn(NAME, reason, "the check did not refuse, so the probe proves nothing: %r" % out)
         # The guard's own reads are the transcript and guard.py (AnsweredNeedsSourceTests pins the same set). No
         # session id here, so no marker is written; a marker's write is the cost case below.
-        self.assertEqual(set(opened), {transcript, trg.GUARD_PY}, "the check opened a file beyond the guard's own reads")
+        # The refusal appends its one guard.log line (owner, 23:28 CST Dec 21).
+        log = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "guard.log")
+        self.assertEqual(set(opened), {transcript, trg.GUARD_PY, log},
+                         "the check opened a file beyond the guard's own reads and its log")
         self.assertEqual(starts, [], "the guard tried to start a process")
 
     def test_nt_cost_a_clean_reply_opens_only_the_transcript_and_starts_no_process(self):

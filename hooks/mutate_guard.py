@@ -1325,7 +1325,7 @@ MUTATIONS = [
     ("role-model: the reviewer lift drops its rank test, so a reviewer on a model the table does not rank walks past with the marker",
      'any(role_model_rank(word) >= named\n',
      'any(True or role_model_rank(word) >= named\n', "guard",
-     'role-model: fix verifier marker: reviewer on claude-mystery-9 with the marker on line one is denied under agent-role-model, the lift does not reach an unranked model'),
+     'role-model: fix verifier: reviewer on claude-mystery-9 with the marker on line one is denied under agent-role-model, the lift does not reach an unranked model'),
     ("role-model: the step-up reads no round rows, so a round 1 reviewer on haiku under the owner's haiku hold walks past the record's round 1 row",
      '        rounds = role_round_table(pointer_checkout())\n    named = ',
      '        rounds = None\n    named = ', "guard",
@@ -4200,6 +4200,10 @@ MUTATIONS = [
      'def lint_start_hit_of(tool: str, tool_input) -> str:',
      'def lint_start_hit_of(tool: str, tool_input) -> str:\n    return ""',
      "guard", 'bin/ci-job --lint, background, 3.1 GB free of 926 GB: full, refused'),
+    ('load-brake: a critical Mac pressure level reads as not critical',
+     '    return level.value >= MACOS_PRESSURE_CRITICAL',
+     '    return False',
+     "guard", 'Agent on darwin, memory 40%, pressure critical: full, refused, names the pressure'),
     # The drops-lines-trailer push refusal (decision silent-undo-check-design), read by octopus_push_hit in hooks/guard_merge.py.
     # Each row kills on the case that names its piece, so the case name is the proof of the cause.
     ('drops-lines-trailer: the push range is read without excluding the remote\'s refs, so a misplaced commit the remote holds is refused',
@@ -4367,6 +4371,7 @@ GUARD_MODULE_FAMILIES = {
     # meet the port-question section. The page-stale section holds the cases of page_stale_hit, and page-item-design holds
     # the cases of mockup_home_hit and page_design_hit. No mutant is anchored in those rules yet.
     "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design"],
+    "hooks/guard_waiting_raw.py": ["waiting-raw-commit"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
     # hooks/guard_send_verdict.py holds the verdict-claim rule: a send that forecasts a check's verdict needs its run this turn
@@ -4466,7 +4471,7 @@ if not passed:
 # banchi's per-file selector (scripts/tests-for.py), named by both parts. A commit that lacks the script has no
 # copy in its checkout, so a replay reads the clone's HEAD copy (`_select_suites`, hooks/mutate_shared.py).
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
-HOME_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
+HOME_SELECT = ["node", "tools/tests-for.mjs", "{path}"]
 IOS_ADBLOCK_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
 REPLAY_PROFILES = {
     # claude_settings: the CI report (`--changed`) reads this repository by it. A suite is a `test_*.py` file anywhere;

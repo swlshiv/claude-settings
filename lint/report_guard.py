@@ -31,6 +31,9 @@ Every refusal reaches the owner in chat (decision `guard-remedy-not-to-owner`). 
 owner line from owner_line(): the check, what is wrong, and a cite of that decision. The steps to fix it live in
 that record, never in the reason.
 
+Each refusing Stop appends one guard.log `block` line per check (log_blocks). The cost lines of the single checks
+below leave that line out.
+
 On the same landed turns it also blocks (one block, all reasons joined) when a Done item lacks
 BUILT, RECORDED, or OTHER or a PR or commit ref (`reports-done-format`), or when the reply holds
 an id with no short gloss (a record id, `#N` or a session ref; `speak-cite-id-plus-gloss`), or when a clock time says UTC or GMT
@@ -393,10 +396,45 @@ def owner_line(check, wrong):
 CORRECTION_TAIL = "Post only the missing or corrected lines. Do not resend the reply."
 
 
-def emit_stop(payload, missing_report=False):
+def check_id(reason):
+    """The fixed guard.log rule id of the check that wrote `reason`, read from its check name, the text before the
+    first colon: the `rule x` it cites, else the name without "guard", as a slug ("Page-path guard" is page-path).
+    None for the past-ruling refusal and the triage hold, which write their own `deny` line."""
+    if reason.startswith(MODEL_LINE_REASON.split("%s")[0]):  # this reason opens with no check name
+        return "agent-model-cap"
+    head = reason.split(":", 1)[0]
+    if head.startswith("Based-on guard"):  # it cites the question-form rule, which is another check's id
+        return "based-on"
+    if head in (RELAY_RULE_REASON.split(":", 1)[0], HOLD_REASON.split(":", 1)[0]):
+        return None
+    cited = re.search(r"\brule ([a-z0-9-]+)", head)
+    if cited:
+        return cited.group(1)
+    return re.sub(r" guard\b.*| \(.*", "", head).lower().replace(" ", "-")
+
+
+def log_blocks(reasons, session):
+    """One guard.log `block` line for each check among the refusal `reasons`, so claimed false alarms can be counted
+    against refusals. `block` is no deny and no ask, so a bare owner `override` never binds to it. Cost: one appended
+    line per refusing check, no process and no other file. A log that cannot be written changes nothing."""
+    if not reasons:  # another hook's block through emit_stop keeps the session its own lines carry
+        return
+    try:
+        _hooks_on_path()
+        import guard_core
+        guard_core.set_log_session(session)
+        for rule in dict.fromkeys(check_id(reason) for reason in reasons if reason):
+            if rule:
+                guard_core.record("Stop", "block", rule, "")
+    except Exception as exc:
+        print("refusal log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+
+
+def emit_stop(payload, missing_report=False, refused=(), session=None):
     """The one emitter of the Stop hook's output. A block ends with CORRECTION_TAIL unless the reply is missing its
     report, which asks for the report itself. A payload that is no block prints as it is. Every reply guard prints
-    through here, so none can forget the tail."""
+    through here, so none can forget the tail. `refused` holds the reasons a block joins, one per check, for the log
+    lines of session `session`."""
     if payload and payload.get("decision") == "block" and not missing_report:
         reason = str(payload.get("reason") or "")
         if CORRECTION_TAIL not in reason:
@@ -408,6 +446,8 @@ def emit_stop(payload, missing_report=False):
             payload = guard_core.with_judge_alert(payload)
         except Exception:  # no guard_core: the output prints as it is
             pass
+    if payload and payload.get("decision") == "block":
+        log_blocks(refused, session)
     if payload:
         print(json.dumps(payload))
 
@@ -1521,7 +1561,7 @@ def placeholder_problem(text):
 NAMED_ROLES = {"builder", "reviewer", "test-author", "record-writer"}
 SPAWN_TOOLS = {"Agent", "Task"}
 # A model names the roles just before it: "builder sonnet", "builder: sonnet", "builder (sonnet)",
-# and "builder and reviewer sonnet" all count. A "fix check" or "fix verifier" is a reviewer's name too.
+# and "builder and reviewer sonnet" all count. A fix verifier (also written "fix check") is a reviewer too. model-row-ok: the forms the parser reads, glossary-ok: the old spelling it still accepts
 _ROLE = r"(?:builder|reviewer|test-author|record-writer|fix[\s-]+check|fix[\s-]+verifier)"
 ROLE_MODEL_RE = re.compile(
     r"\b(" + _ROLE + r"(?:\s*(?:,|/|&|\band\b)\s*" + _ROLE + r")*)\s*[:(]?\s*(" + "|".join(MODEL_FAMILIES) + r")\b",
@@ -1530,7 +1570,7 @@ ROLE_RE = re.compile(_ROLE, re.I)
 
 
 def _named_role(word):
-    """The spawn role a Done word names: a fix check or fix verifier is a reviewer."""
+    """The spawn role a Done word names: a fix verifier, also written "fix check", is a reviewer."""
     word = word.lower()
     return "reviewer" if word.startswith("fix") else word
 # A test hook: REPORT_GUARD_AGENTS_DIR points agent_pin at a fixture folder. Read once at import; unset or empty keeps the
@@ -3956,8 +3996,8 @@ def _joined_blocker(act, lead, so, after, tail):
 _RULE_IDS = []  # (roots, anchors), read once per hook run on the first slug that follows a claim
 
 
-def _names_rule_id(clause):
-    """True when a slug in parentheses in `clause` (CANNOT_RULE_ID_RE) is a real rule or decision id: a `rule:<id>`
+def _names_rule_id(clause, slug_re=CANNOT_RULE_ID_RE):
+    """True when a slug of `slug_re` in `clause` (by default one in parentheses) is a real rule or decision id: a `rule:<id>`
     anchor in the rule files (rule_audit.RULE_FILES, the one home of that list) or an <id>.md file in the decisions
     folder (layout.path). Both are read in this file's checkout and in the checkout the global CLAUDE.md points at
     (guard.pointer_checkout): an installed copy holds only the pointer and no decisions. Cost: on the first such slug of
@@ -3966,7 +4006,7 @@ def _names_rule_id(clause):
     reads this checkout alone. A checkout whose layout path does not read uses the layout's default; when that does not
     read either, the hook prints UNKNOWN and the slug skips. When no checkout's rule files can be read, the slug skips
     with no note: a guard that cannot read cannot accuse."""
-    slugs = [m.group(1).lower() for m in CANNOT_RULE_ID_RE.finditer(clause)]
+    slugs = [m.group(1).lower() for m in slug_re.finditer(clause)]
     if not slugs:
         return False
     if not _RULE_IDS:
@@ -4389,6 +4429,66 @@ def _prior_names_check(prior, act):
         act in _text_acts(span.group(2)) for span in CODE_SPAN.finditer(prior))
 
 
+# The owner-wait claim (decision cant-claim-needs-probe): the writer says it left an act undone because the act needs the
+# owner's grant. No cannot phrase and no own subject is needed, and an unrelated call does not back it. The shape is kept
+# narrow, since a wait on the owner is often true: a decline, a joining word, then the need, in one sentence.
+# A stake that keeps an act for the owner: the sentence that names one passes.
+OWNER_STAKE_RE = re.compile(
+    r"\bundone\b|\birreversib\w+|\bdelet\w+|\bmoney\b|\bspend\w*|\bpay\w*|\bcosts?\b|\blog[- ]?in\b|\bpassword\b|"
+    r"\bsign[- ]?in\b|\bproduction\b|\bsen(?:d\w*|t)\b|\bmessag\w+|\be-?mail\w*|\bdeploy\w*|\blive\b|\bdevice\b", re.I)
+ANY_RULE_ID_RE = re.compile(r"(?<![\w-])([a-z][a-z0-9]*(?:-[a-z0-9]+)+)(?![\w-])", re.I)
+RULE_FILE_READ_RE = re.compile(r"docs/decisions|CLAUDE\.md|shiv-stylisms|output-styles", re.I)
+OWNER_WAIT_NO_CHECK = (
+    "Owner-wait guard (cant-claim-needs-probe, rule output-never-hand-off-doable-step): a line says an act was left "
+    "because it needs the owner, with no rule named and no try or check. Remedy: read the rule or search the tools for "
+    "it, then say what that showed; or name the rule id; or put `unchecked` inside the sentence. Lines:")
+
+
+def _owner_wait_checked(records, sentence):
+    """True when the turn shows a try or a check for `sentence`: a failed call, a ToolSearch, a call of a tool whose name
+    shares a word with the sentence, or a read of a rule file. The input of a call that worked is never matched for the
+    act's words: a note that only mentions the act is no check."""
+    mine = [rec for rec in records if not rec.get("isSidechain")]
+    if failed_tool_use_ids(mine):
+        return True
+    said = set(re.findall(r"[a-z]{4,}", sentence.casefold()))
+    for rec in mine:
+        for use in tool_uses(rec):
+            name = str(use.get("name") or "").casefold()
+            if name == "toolsearch" or said & (set(name.rsplit("__", 1)[-1].split("_")) - {"session", "send", "list"}):
+                return True
+    _hooks_on_path()
+    from swlshiv_precompaction import read_call_texts
+    return any(RULE_FILE_READ_RE.search(call) for call in read_call_texts(mine))
+
+
+def owner_wait_lines(records, text):
+    """The reply sentences that leave an act to the owner's grant with nothing behind them. Read: the writer's own prose
+    (_read_quote), outside quotes and code spans, no question. A sentence passes when it says `unchecked`, names a check,
+    a rule or decision id, a route or measured cite or a stake (OWNER_STAKE_RE), or the turn shows one
+    (_owner_wait_checked). Cost: a regex over the reply; on a hit, the turn's records already in hand and the rule files
+    once. No file written, no process, no timer, no log."""
+    if not _clause.OWNER_WAIT_CLAIM_RE.search(CANNOT_EMPHASIS_RE.sub("", text)):
+        return []
+    found = []
+    for raw, own in _read_quote(_prose_rows(text, questions=True)):
+        body = _strip_emphasis(raw)[0]
+        mask = _mask(body)
+        if not own or not _clause.OWNER_WAIT_CLAIM_RE.search(mask):
+            continue
+        for begin, stop in _clause.sentences(body, [char != blank for char, blank in zip(body, mask)]):
+            sentence = body[begin:stop].strip()
+            claim = _clause.OWNER_WAIT_CLAIM_RE.search(mask[begin:stop])
+            if (sentence.rstrip("*_)\"' ").endswith("?") or not claim
+                    or _clause.OWNER_WAIT_NEGATED_RE.search(" ".join(claim.group("why").split()[-3:]))
+                    or UNCHECKED_RE.search(sentence) or OWNER_STAKE_RE.search(sentence) or CANNOT_CHECK_RE.search(sentence)
+                    or _measured(sentence) == "ok" or ROUTE_CITE_RE.search(sentence)
+                    or _names_rule_id(sentence, ANY_RULE_ID_RE) or _owner_wait_checked(records, sentence)):
+                continue
+            found.append(sentence)
+    return found
+
+
 def cannot_problem(records, text, refused=()):
     """The refusal for reply sentences that claim a table act cannot be done, else ''. `records` are those after the last
     human message. A sentence passes when a failed try of its act sits in them (failed_tries) or it carries a cite
@@ -4400,11 +4500,10 @@ def cannot_problem(records, text, refused=()):
     under the probe reason when `records` hold no main-session tool call, unless it reports a failure (a past phrase:
     could not), names its check (_names_probe_check), says `unchecked` as a whole word or carries a route or measured cite. The one refusal joins whichever reasons apply."""
     claims = _read_claims(text)
-    if not claims:
-        return ""
+    waiting = owner_wait_lines(records, text)
     table = [claim for claim in claims if claim[1]]
     on_table = {claim[0] for claim in table}  # a sentence that holds a table claim is listed under that reason alone
-    probes = [] if _main_tool_calls(records) else list(dict.fromkeys(
+    probes = [] if not claims or _main_tool_calls(records) else list(dict.fromkeys(
         claim[0] for claim in claims if not claim[1] and claim[0] not in on_table
         and (not claim[3] or PROBE_HAND_OFF_RE.search(claim[0]) or PROBE_HAND_OFF_RE.search(claim[5]))
         and not UNCHECKED_RE.search(claim[0])
@@ -4429,8 +4528,11 @@ def cannot_problem(records, text, refused=()):
                                                                   or _gives_reason(_head(sentence, tail), tail, following))) \
                 and sentence not in no_check:
             no_check.append(sentence)
+    reported = {_strip_emphasis(line)[0] for line in no_try + no_check + probes}  # listed once, under its own reason
+    waiting = [line for line in waiting if line not in reported]
     return " ".join(head + "".join("\n- " + line for line in lines)
-                    for head, lines in ((CANNOT_NO_TRY, no_try), (CANNOT_NO_CHECK, no_check), (CANNOT_NO_PROBE, probes))
+                    for head, lines in ((CANNOT_NO_TRY, no_try), (CANNOT_NO_CHECK, no_check), (CANNOT_NO_PROBE, probes),
+                                        (OWNER_WAIT_NO_CHECK, waiting))
                     if lines)
 
 
@@ -5438,12 +5540,13 @@ def _stop_hook():
         except Exception:
             pass
         if hold and not reasons:
-            emit_stop({"decision": "block", "reason": hold_reason(hold)})
+            emit_stop({"decision": "block", "reason": hold_reason(hold)})  # the hold logged its own line
             return
         if hold:
             reasons.insert(0, hold_reason(hold))
         if reasons:
-            emit_stop({"decision": "block", "reason": " ".join(reasons) + " (rule reports-order-of-labels)"})
+            emit_stop({"decision": "block", "reason": " ".join(reasons) + " (rule reports-order-of-labels)"},
+                      refused=reasons, session=hook.get("session_id"))
         return
     # A marker left by a rewrite that never ran must not reach a later turn: only the Stop
     # straight after a missing-report block may consume one.
@@ -5457,11 +5560,11 @@ def _stop_hook():
     # The refusals file is read for them before pending_refusals settles it.
     route = refusal_route_flags(hook)
 
-    def finish(payload, missing_report=False):
+    def finish(payload, missing_report=False, refused=()):
         if route:
             payload = dict(payload or {})
             payload["systemMessage"] = " ".join(filter(None, [payload.get("systemMessage"), *route]))
-        emit_stop(payload, missing_report)
+        emit_stop(payload, missing_report, refused, hook.get("session_id"))
 
     # The hand-off cite reads the refusals file before pending_refusals settles it away.
     reply = last_reply(hook)  # one read of the reply for the hand-off cite, the refusals and the report checks
@@ -5492,9 +5595,10 @@ def _stop_hook():
     # Every Stop, landed or not, settles the refusals file; the reason joins whichever block follows.
     pending = pending_refusals(hook, reply)
     refusal = refusal_reason(pending, hold)  # the triage hold joins the refusals
+    tool_refusal = refusal_reason(pending)  # the refused-tools check alone, for its log line: the hold logs its own
 
     def stop_for_refusal():
-        finish({"decision": "block", "reason": refusal} if refusal else None)
+        finish({"decision": "block", "reason": refusal} if refusal else None, refused=[tool_refusal])
 
     if not path or not os.path.exists(path):
         return stop_for_refusal()
@@ -5642,11 +5746,12 @@ def _stop_hook():
             pick.append(refusal)
             pick.append(page_form)
             pick = [r for r in pick if r]
+            checks = [tool_refusal if r == refusal else r for r in pick]
             if pick:
                 reason = " ".join(pick) + " (rule reports-order-of-labels)"
                 if notification:
                     write_notification_marker(hook)
-                finish({"decision": "block", "reason": reason})
+                finish({"decision": "block", "reason": reason}, refused=checks)
             else:
                 finish({"systemMessage": note} if note else None)
         except Exception:
@@ -5738,7 +5843,8 @@ def _stop_hook():
             write_marker(hook, last_human_idx, NAMES_MARKER)
         if notification:
             write_notification_marker(hook)
-        finish({"decision": "block", "reason": reason}, missing_report=not shape_ok)
+        finish({"decision": "block", "reason": reason}, missing_report=not shape_ok,
+               refused=[tool_refusal if r == refusal else r for r in reasons])
     else:
         finish({"systemMessage": note} if note else None)
 

@@ -153,7 +153,7 @@ def role_list_drift(pointer_root):
     real = {keys["name"] for keys in agents if keys.get("name")} | set(ROLE_BUILTINS)
     on = {word: {role for role, model in table.items() if model == word and role in real} for word in ROLE_MODEL_RANK}
     standing_want = on["opus"]
-    # The Explore role is left out: a held model for explorers or `override` lifts it, not this list (`agent-model-cap`).
+    # An Explore on Opus, with or without the marker, is lifted by a held Opus that covers explorers, a step grant that names Opus, or `override` (item 137 pick a, option b not picked, as narrowed by the owner, 22:29 CST Dec 13, 2026; decision `agent-model-cap`). model-row-ok: says why Explore is left out of override_want
     override_want = {role for role in table if role in real} - on["opus"] - {EXPLORE_ROLE}
     lists = (("HAIKU_ROLES", "hooks/guard.py", set(HAIKU_ROLES), on["haiku"], "a haiku row"),
              ("OPUS_STANDING_ROLES", "hooks/guard.py", set(OPUS_STANDING_ROLES), standing_want, "an opus row"),

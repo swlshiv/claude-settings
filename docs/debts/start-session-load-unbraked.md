@@ -1,9 +1,9 @@
-# A session start on a full machine is flagged, not stopped
+# A session start on a full machine has no live proof of its stop
 
-**What.** Status: open. A started session on a full machine gets a flag from its own start check (`hooks/start_check.py` `flag_text`, decision `start-checks-after-call`, the start checks run in the started session). The flag asks a lane to do no work and to tell its parent. A model can ignore it, and nothing stops the start. Whether the desktop app delivers the flag to a `start_session` session is unknown. Mac lanes start by `start_session`, which no PreToolUse guard can judge (decision `start-session-not-pretooluse`, start_session is not judged at PreToolUse). Main stops no `start_session` at full, since PR 3501.
+**What.** Status: open. The session-board mod refuses `start_session` and `start_lane` on a full machine (decision `machine-load-brake`, the machine-load brake). Its suite shows this against a test host only. Unmeasured in the app: whether `tool.call` sees `start_session` with no start card, whether the app honours `{ deny }`, and whether `start_lane`'s own `$.mcp.call` raises a second `tool.call`, which would spend a one-act override before the second check. A session that does not load the mod starts with no stop, and gets only the flag of its own start check (`hooks/start_check.py` `flag_text`).
 
-**Where.** `hooks/start_check.py` (`flag_text`). `load_hit` and `START_TOOLS` in `hooks/guard_load_brake.py` list the tool, but no hook call reaches it. `hooks/start_session_audit.py` reads no load.
+**Where.** `mods/session-board/hooks/register.mjs` (`startLoadRefusal`), `mods/session-board/hooks/lib.mjs` (`START_LOAD_PY`). `load_hit` in `hooks/guard_load_brake.py`, which no PreToolUse call reaches for these tools.
 
 **Decision.** `start-session-not-pretooluse`. `start-checks-after-call`. `machine-load-brake` (the machine-load brake).
 
-**Retire.** A route that stops a full-machine start and that a model cannot ignore. The owner picks the route. Closed when that stop is in place and a case in `hooks/test_start_check.py` shows it. Until then this debt stays open.
+**Retire.** The "load brake" cases of `mods/session-board/session-board.test.mjs` pass, and a live check in the desktop app shows a start refused on a full machine. Until the live check, this debt stays open.
