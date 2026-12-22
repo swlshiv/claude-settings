@@ -6751,6 +6751,53 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
         self.assertIn("was not posted", out, "the second 404 did not stop the PASS post with its reason:\n" + out)
         self.assertEqual(tm.GhHalf.gh_state(self, "posted") or [], [], "a comment was kept though both posts were refused:\n" + out)
 
+    def pass_post_for_repo(self, repo, **more):
+        """The lane-lint PASS as the real Host naming `repo` (OWNER/NAME, or None for a host that names none), both tokens seeded, `more` is more fake gh state.
+        -> (rc, out). The posts' logins are post_logins()."""
+        tm.install_gh_shim(self)
+        self.seed_owner_and_fallback_tokens(checks_seq=[[("touched", "pass", "")]], **more)
+        self.use_ci_job(PASSING, 0)
+        host = merge.Host()
+        host.named_repo = lambda: repo
+        host.repo = repo
+        return self.lane("--lane-lint", "7", host=host)
+
+    def test_a_pass_for_a_compassdc_repo_posts_once_as_the_fallback_login(self):  # red on the old code: it posts as the default login first
+        rc, out = self.pass_post_for_repo("compassdc/q_max")
+        self.assertEqual(self.post_logins(), [GH_FALLBACK_LOGIN], "a PASS for a compassdc repo did not post once, as the fallback login:\n" + out)
+        self.assertEqual(rc, 0, out)
+
+    def test_a_pass_for_an_upper_case_owner_posts_once_as_the_fallback_login(self):  # red on the old code; the owner is read lower-cased
+        rc, out = self.pass_post_for_repo("COMPASSDC/q_max")
+        self.assertEqual(self.post_logins(), [GH_FALLBACK_LOGIN], "a PASS for a COMPASSDC repo did not post once, as the fallback login:\n" + out)
+
+    def test_a_pass_for_a_repo_the_fallback_login_owns_posts_once_as_the_fallback_login(self):  # red on the old code
+        rc, out = self.pass_post_for_repo(GH_FALLBACK_LOGIN + "/q_max")
+        self.assertEqual(self.post_logins(), [GH_FALLBACK_LOGIN], "a PASS for a repo the fallback login owns did not post once, as that login:\n" + out)
+
+    def test_a_pass_for_a_compassdc_repo_that_answers_the_fallback_login_not_found_stops_after_one_post(self):  # red on the old code: the first post is the default login's
+        rc, out = self.pass_post_for_repo("compassdc/q_max", post_not_found_logins=[GH_FALLBACK_LOGIN])
+        self.assertEqual(self.post_logins(), [GH_FALLBACK_LOGIN], "a 404 for the fallback login did not stop after that one post:\n" + out)
+        self.assertIn("was not posted", out, "the 404 did not stop the PASS post with its reason:\n" + out)
+
+    def test_a_pass_for_a_swlshiv_repo_posts_as_the_default_login(self):  # control: green on the old code; a mutant that maps every owner to the fallback login turns it red
+        rc, out = self.pass_post_for_repo("swlshiv/claude-settings")
+        self.assertEqual(self.post_logins(), [GH_DEFAULT_LOGIN], "a PASS for a swlshiv repo did not post once, as the default login:\n" + out)
+        self.assertEqual(rc, 0, out)
+
+    def test_a_pass_for_an_owner_in_no_map_posts_as_the_default_login(self):  # control: green on the old code
+        rc, out = self.pass_post_for_repo("acme/q_max")
+        self.assertEqual(self.post_logins(), [GH_DEFAULT_LOGIN], "a PASS for an unmapped owner did not post once, as the default login:\n" + out)
+
+    def test_a_pass_for_a_host_that_names_no_repo_posts_as_the_default_login(self):  # control: green on the old code
+        rc, out = self.pass_post_for_repo(None)
+        self.assertEqual(self.post_logins(), [GH_DEFAULT_LOGIN], "a PASS for a host that names no repo did not post once, as the default login:\n" + out)
+
+    def test_a_pass_for_an_unmapped_owner_that_answers_the_default_login_not_found_posts_once_more_as_the_fallback_login(self):  # control: green on the old code; the 404 retry stays for an owner the map lacks
+        rc, out = self.pass_post_for_repo("acme/q_max", post_not_found_logins=[GH_DEFAULT_LOGIN])
+        self.assertEqual(self.post_logins(), [GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN], "the 404 retry for an unmapped owner did not post once more as the fallback login:\n" + out)
+        self.assertEqual(rc, 0, out)
+
     def test_a_rejected_owner_token_retries_under_the_active_login_never_the_fallback_login(self):  # control: green on the old code, since the 401 path is unchanged; the fallback token is seeded, so a retry widened to it would post a second 401 and no comment
         tm.install_gh_shim(self)
         self.seed_owner_and_fallback_tokens(checks_seq=[[("touched", "pass", "")]], post_rejects_token=True)  # GitHub answers 401 to a post that carries the owner's token, and to one that carries the fallback's
