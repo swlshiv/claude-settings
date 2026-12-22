@@ -115,6 +115,12 @@ class Host:
         raise _m.Stop(f"the GitHub API budget is {left} of {limit} calls left, under a tenth, so this bulk read of {rel} is not sent. The budget resets at {when}. "
                    f"Run it again then. {_m.BUDGET_CITE}")
 
+    def lane_lint_login(self):
+        """-> the owner's login that counts as a lane-lint PASS in this host's repo: the GH_LOGIN_BY_OWNER entry for the repo's owner,
+        else GH_DEFAULT_LOGIN (owner not in the map, or no named repo)."""
+        repo = self.named_repo() or ""
+        return _m.GH_LOGIN_BY_OWNER.get(repo.partition("/")[0].lower(), _m.GH_DEFAULT_LOGIN)
+
     def _repo_args(self):
         return ["-R", self.repo] if self.repo else []
 
@@ -444,8 +450,9 @@ class Host:
     def post_comment(self, n, body):
         """Post `body` as a comment on pull request n (REST POST issues/n/comments, through gh). A failed post is a Stop.
         With `post_as` set, the post carries that login's token in its own environment alone. A token that cannot be read, or that GitHub rejects (HTTP 401),
-        posts once under the active login and says so: only the owner's two logins count as a lane-lint PASS (LANE_LINT_MEMBER). A 404 under the default
-        login, which cannot see an org it is not in, posts once more as the fallback login. Nothing new refuses."""
+        posts once under the active login and says so: only the owner's two logins count as a lane-lint PASS (LANE_LINT_MEMBER). lane_lint sets `post_as`
+        to the repo owner's login (lane_lint_login). A 404 under the default login, which cannot see an org it is not in, posts once more as the fallback
+        login. Nothing new refuses."""
         token = None
         if self.post_as:
             token = self.login_token(self.post_as)
