@@ -187,7 +187,7 @@ raw_refuse("git commit -a with a pathspec naming the dirty store item is refused
 
 # REFUSED, a store path named from another folder, after a cd, or by `git add .` from inside the store.
 raw_refuse("git -C into the store checkout, fed from another folder, is refused",
-           "git -C %s add %s" % (RAW_REPO, RAW_SLOT), cwd=RAW_PLAIN)
+           "git -C %s add %s" % (slash(RAW_REPO), RAW_SLOT), cwd=RAW_PLAIN)
 raw_refuse("a cd into waiting/ then git add of an item is refused", "cd waiting && git add items/owner-pick-slot.json")
 raw_refuse("git add . from inside waiting/ is refused", "git add .", cwd=os.path.join(RAW_REPO, "waiting"))
 
