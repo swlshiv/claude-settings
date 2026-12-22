@@ -791,7 +791,6 @@ def ast_mutants(source: str, limit=None, seed: int = 0, lines=None):
 # The JavaScript and TypeScript engine runs in its own process, because its parser is the typescript
 # package (hooks/mutate_js.mjs). Cost: one `node` start per file mutated.
 JS_ENGINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mutate_js.mjs")
-JS_ENGINE_TIMEOUT = 120
 
 
 def js_mutants(path: str, limit=None, seed: int = 0, lines=None):
@@ -811,7 +810,7 @@ def js_mutants(path: str, limit=None, seed: int = 0, lines=None):
         command += ["--lines", ",".join(str(number) for number in sorted(set(lines)))]
     try:
         done = _nowindow.run(command, capture_output=True, text=True, encoding="utf-8",
-                             stdin=subprocess.DEVNULL, timeout=JS_ENGINE_TIMEOUT)
+                             stdin=subprocess.DEVNULL, hang=_nowindow.hang_seconds_default())
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError("the JS engine did not run: %s" % error)
     if done.returncode != 0:
@@ -1127,7 +1126,7 @@ def format_report(rows, gold=None) -> str:
 # Cost per pull request: one control run per suite, one run per suite per mutant, one `git worktree`
 # per job, one install per lockfile hash, install and link. Written: a temp folder of checkouts and one deps folder
 # per lockfile hash, install and link, all removed at the end. The target repository is left as found. `--known-defects` runs the same
-# installs in its own deps folder, each up to INSTALL_TIMEOUT. In the action
+# installs in its own deps folder, each ended only by the hang stop. In the action
 # that is a second install, because the `--changed` step removes its deps. A profile with a `select`
 # adds, per pull request, one git read for each script path in its argv that the commit lacks, and one folder
 # extract for a script that HEAD holds.
@@ -1149,7 +1148,6 @@ def format_report(rows, gold=None) -> str:
 # "sparse_skip": top folders left out of each checkout}. A profile of {"parts": {name: profile}} runs
 # each part and keeps the rows that hold something.
 
-INSTALL_TIMEOUT = 900
 _MERGE_SUBJECT = re.compile(r"^Merge pull request #(\d+) from ")
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _PW_FAILURE = re.compile(r"^\s*\d+\) .* ─{3,}\s*$", re.M)
@@ -1309,9 +1307,9 @@ def _ensure_deps(repo: str, sha: str, profile: dict, deps_root: str):
     for step in steps:
         argv = [part.replace("{deps}", folder) for part in step]
         try:
-            code, output, timed_out = run_in_group(argv, folder, INSTALL_TIMEOUT)
+            code, output, timed_out = run_in_group(argv, folder)
             if timed_out:
-                why = "install passed %d s and was killed" % INSTALL_TIMEOUT
+                why = "install was stopped on a hang"
             else:
                 why = "" if code == 0 else "install exited %d: %s" % (code, " ".join(output.split())[-300:])
         except OSError as error:
