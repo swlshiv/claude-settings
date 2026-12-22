@@ -15,7 +15,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import time
 try:
     import _nowindow  # the one home of a no-window child start; a flat hooks/ file, also a guard-set member (the install lists name it)
@@ -34,7 +33,7 @@ class Hung(Exception):
 def _until_hang(args, hang, env):
     """`args` with no time limit, stopped only on a hang (_nowindow.run_until_hang, decision hang-stop), in the shape _nowindow.run returns.
     Raises Hung when the stop ended it. stderr goes to a file of its own, so a caller still reads git's `fatal:` line."""
-    with tempfile.TemporaryFile() as err:
+    with _nowindow.temp_file() as err:
         code, out, stopped = _nowindow.run_until_hang(args, hang, env=env, stdin=subprocess.DEVNULL, stderr=err)
         if stopped:
             raise Hung("stopped on a hang: %s %d s" % (_nowindow.HANG_WORDS, hang))
@@ -78,23 +77,34 @@ def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=N
     the cause. `hang`: N seconds of no output and no CPU that end the read (0: no stop); it takes the place of `timeout`.
     `timeout`: the seconds the read may run in all. A read that names neither takes `_default_bound` (decision hang-stop).
     `capped=False`: where no default bound applies, the read runs uncapped instead of on the 10 s cap.
-    A read that is stopped is None. An install with no _nowindow has no hang stop, and a read with `hang` runs uncapped."""
+    A read that is stopped is None. An install with no _nowindow has no hang stop, and a read with `hang` runs uncapped.
+    The hang stop writes to temp files. Where one cannot be made (a full disk), the read runs on pipes instead, on `timeout`,
+    else the 10 s cap, else (`capped=False`) uncapped."""
     named = hang is not None  # the caller's own hang= runs as _until_hang; a default window runs as _nowindow.run(hang=)
+    pipe_timeout = timeout  # the bound of this read where no hang stop applies
+    if pipe_timeout is None and capped:
+        pipe_timeout = 10  # time-pinned-ok: with no hang stop, one git read keeps the total-time cap it had
     if timeout is None and hang is None:
         timeout, hang = _default_bound()
-        if timeout is None and hang is None and capped:
-            timeout = 10  # time-pinned-ok: no silence window applies, so one git read keeps the total-time cap it had
+        if timeout is None and hang is None:
+            timeout = pipe_timeout
     extra = dict(_TREE) if stdin is None else {"input": stdin, **_TREE}
     if env is not None:
         extra["env"] = env
+    args = ["git", "-C", where, *args]
+
+    def run(**bound):
+        return _nowindow.run(args, capture_output=True, encoding="utf-8", errors="replace", **bound, **extra)
+
     try:
         if hang and _nowindow is not subprocess:
-            if named and stdin is None:
-                return _until_hang(["git", "-C", where, *args], hang, env)
-            extra["hang"] = hang  # no time limit: _nowindow.run then ignores `timeout`
-        return _nowindow.run(
-            ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, **extra
-        )
+            try:
+                if named and stdin is None:
+                    return _until_hang(args, hang, env)
+                return run(hang=hang)  # no time limit
+            except getattr(_nowindow, "NoTempFile", ()):  # raised before git starts, so git runs once
+                timeout = pipe_timeout
+        return run(timeout=timeout)
     except Exception as error:
         if isinstance(error, getattr(_nowindow, "ChildHung", ())):
             error = Hung(str(error))
