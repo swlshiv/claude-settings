@@ -1,0 +1,1 @@
+`PrunedTreeWatch` in `lint/test_hook_platform_exit.py` stubs `merge.Host.api` and `merge.Host.pages`. A late import or file read added inside the real read path would pass it while a watch on a removed installed tree still fails.
