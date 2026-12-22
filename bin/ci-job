@@ -964,16 +964,14 @@ def tool_key():
     """A hash of every file a step may run or import, each named by its path (never __pycache__ or .pyc), or None when one cannot be read: in
     this install and the pointer checkout (a remote uses: step runs its files from there), the TOOL_TREES folders whole and the files this
     install's bin/ste-changed names in LINT_HAND, one of which lies outside those folders. A file or folder that is absent is left out. No
-    import is followed: the folders already hold every module. When that source cannot be read or holds no LINT_HAND, those files are not
-    keyed and the folders still are. Read once per run."""
+    import is followed: the folders already hold every module. A source that parses and assigns no LINT_HAND gives a key of the folders
+    alone. None too when it is missing, does not parse, or assigns LINT_HAND anything but a module-level literal tuple of strings.
+    Read once per run."""
     with TOOL_LOCK:
         if "key" not in TOOL_KEYS:
             digest = hashlib.sha256()
             try:
-                try:
-                    hand = pin_files.hand_files(os.path.join(BIN, "ste-changed"))
-                except (OSError, SyntaxError, ValueError):
-                    hand = ()
+                hand = pin_files.hand_files(os.path.join(BIN, "ste-changed"))
 
                 def add(rel, base):
                     with open(os.path.join(base, rel), "rb") as f:
@@ -993,7 +991,7 @@ def tool_key():
                         if os.path.isfile(os.path.join(base, rel)):
                             add(rel, base)
                 TOOL_KEYS["key"] = digest.hexdigest()
-            except OSError:
+            except (OSError, SyntaxError, ValueError):
                 TOOL_KEYS["key"] = None
         return TOOL_KEYS["key"]
 

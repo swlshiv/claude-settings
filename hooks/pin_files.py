@@ -61,8 +61,12 @@ def parsed(source_path):
 
 
 def hand_files(source_path):
-    """-> LINT_HAND, read from the source of `source_path` (bin/ste-changed), with no import walk. It raises as from_source does."""
-    return named_tuple(parsed(source_path), "LINT_HAND")
+    """-> LINT_HAND, read from the source of `source_path` (bin/ste-changed), with no import walk. () when the source parses and assigns
+    no LINT_HAND anywhere. Else it raises as from_source does: an assigned LINT_HAND that is not a module-level literal is no empty list."""
+    tree = parsed(source_path)
+    if not any(isinstance(n, ast.Name) and n.id == "LINT_HAND" and isinstance(n.ctx, ast.Store) for n in ast.walk(tree)):
+        return ()
+    return named_tuple(tree, "LINT_HAND")
 
 
 def from_source(source_path, root):
