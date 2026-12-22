@@ -7,6 +7,7 @@ Question: where does a Stop refusal's remedy live when the owner sees the refusa
 - Each refusal from `lint/report_guard.py` (the Stop hook that checks each reply) opens with one owner line, except a notes fix (R14; not built; step `notes-fix-no-owner-line`): one plain sentence that names the check and cites this record, `guard-remedy-not-to-owner`.
 - The steps live under that check's heading in `## Steps per check`.
 - No verdict changes. Only the text moves.
+- Each Stop refusal is logged. Each check that refuses appends one guard.log line, decision `block`, with its fixed rule id and the session (`log_blocks`, `lint/report_guard.py`). `check_id` there gives the id: the `rule x` the check's name cites, else the name without the word guard (`report-shape`, `page-path`); Based-on is `based-on` and the model line is `agent-model-cap`. The lines are there, so claimed false alarms can be counted against refusals (`guard_log_report.py --outcomes`). `block` is no `deny` and no `ask`, so a bare `override` never binds to it. The past-ruling refusal and the triage hold keep their own `deny` line and add no `block` line. Ruling: owner, 23:28 CST Dec 21, 2026: "and then yeah just get more report logging/guarding".
 - Scope: Stop refusals only. Hook-guard verdicts are in decision `guards-never-ask`. `hooks/question_form.py` keeps its own text, `DEPARTS_REASON` included. A Stop refusal shows only the miss that `departs_hit` names.
 - R14, the owner's ruling on notes fixes (2026-11-10 16:22 CST, "fixed my notes question: yes"): a Stop refusal about a session's own notes (feedback log, handoff) is fixed with no line to the owner, since the reply did not change. guard.log still records it. Not built yet. Step `notes-fix-no-owner-line` builds it. Its builder first confirms that a Stop can end with no text.
 
@@ -16,7 +17,7 @@ Incident: owner ask `ask-mw6pwif5wv`, 2026-11-07 12:09 CST. A past-ruling model 
 
 Build: done in `lint/report_guard.py`. `owner_line()` is the one home of the owner line and the cite. The suite `lint/test_report_guard_remedy.py` checks each block path it has a fixture for. Its docstring lists the rest. Each refusal text holds facts only: which check, what is wrong, which Done line, which model.
 
-Cost: none at run time. No process starts, no file is written and no timer runs. Unmeasured: how often a session reads this record before it acts on a refusal.
+Cost: at most one appended guard.log line per refusing check, on a refusing Stop only; none on an allow. No process starts, no other file is written and no timer runs (`lint/test_report_guard_log.py`). The cost lines of the single checks, here and in their own records, leave this line out. Unmeasured: how often a session reads this record before it acts on a refusal.
 
 ## Steps per check
 
@@ -32,6 +33,12 @@ Text: `BLOCK_REASON`.
 - Prose may sit above the report. Keep the reply above it as it stands. Do not write it again.
 - No correction tail here, because the report is missing.
 
+What owes no report:
+
+- A call that a hook or a permission refused, which never ran (`_refused_call_ids`). A call that ran and failed still counts.
+- `git merge --ff-only origin/main` or `origin/master` with no other flag than a quiet one. The default branch is not read.
+- A landing that an accepted report of the same turn already followed. A refused report is not accepted, and neither is a report-shaped text that a tool call follows (`_ended_turn`). The other checks of the landed turn still run.
+
 ### Report-shape guard: Done kind (landed turns)
 
 Text: inline, in the landed-turn checks.
@@ -44,6 +51,7 @@ Text: inline, in the landed-turn checks.
 Text: `MODELS_REASON`, with two detail forms in its brackets.
 
 - A Done item that agents built or reviewed names each one's role and model, like "(builder sonnet, reviewer sonnet)".
+- A round or an agent id may stand between the role and its model, and the model may be a full `claude-` id. After a comma, a model that a role follows belongs to that role.
 - For "no model named for <role>": name that role's model in the Done item.
 - For "'<role> <model>' matches no <role> spawn, which ran <models>": name a model that the spawn ran on.
 

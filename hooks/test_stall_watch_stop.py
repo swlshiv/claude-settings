@@ -3386,11 +3386,11 @@ def checkin_answered(name, is_error, returned=None, fires_in=UNFIRED_AHEAD, pr=C
     return [call_rec, tool_result(call_id, text, is_error=is_error, tool_use_result=text)]
 
 
-def merge_bin(number=CI_PR, cmd="bin/merge", confirm=True):
+def merge_bin(number=CI_PR, cmd="bin/merge", confirm=True, background=False):
     """A Bash call of the merge tool: cmd (bin/merge, or the bare merge command) with the PR number, and
-    --confirm when confirm is true."""
+    --confirm when confirm is true. background runs it with run_in_background."""
     words = [cmd, str(number)] + (["--confirm"] if confirm else [])
-    return call(cid(), " ".join(words), desc="Merge the PR")
+    return call(cid(), " ".join(words), background=background, desc="Merge the PR")
 
 
 def shell(command):
@@ -5075,16 +5075,55 @@ def CI122_merge_tool_names_the_pr_and_the_id_the_tool_returned():
 
 
 RET_OTHER = "5c1e0a33"  # the id of a CronCreate check-in whose text names CI_OTHER_PR (CI123 to CI125)
+RET_BOTH = "5c1e0a34"  # the id of a CronCreate check-in whose text names CI_PR and CI_OTHER_PR (CI123, CI124)
+RET_LATE, RET_AGAIN, RET_DRAFT = "5c1e0a35", "5c1e0a36", "5c1e0a37"  # CI125: set after an enqueue, after a second ready call, and under a draft wait
 
 
 @case
 def CI123_merge_lists_no_checkin_whose_text_names_another_pr():
     """CI123. a merge of CI_PR by bin/merge lists no CronCreate check-in set while CI_PR's ready wait was open whose text
     names CI_OTHER_PR: the owed rows of a wait that names a number skip the text test, so that check-in was listed under
-    CI_PR. Control: a check-in that names CI_PR, set in the same wait, is listed, and the line names no other id"""
+    CI_PR. A check-in that names CI_PR and CI_OTHER_PR is not listed either while only CI_PR merged: it may still be the
+    wake of CI_OTHER_PR. It is listed once the turn holds a merge of both, in either order. "PRs <other>" and
+    "PR: <other>" name CI_OTHER_PR too, and "PRs <n>, <other>" names both, so it is listed only once both merged. The
+    repo forms "owner/repo#<other>" and "repo#<other>" name CI_OTHER_PR too, alone or beside "PR <n>", while
+    "owner/repo#<n>" alone names CI_PR and is listed. A check-in that names both is listed at the second merge when the two
+    merged in different turns. Control: a check-in that names CI_PR, set in the same wait, is listed,
+    and the line names no other id"""
     other, _ = cron_set(RET_OTHER, pr=CI_OTHER_PR)
     problems = expect_silent([ready()] + other + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA),
                              path_first=gh_open_path())
+    both, both_call = cron_set(RET_BOTH, text="CI check on PR %s and PR %s" % (CI_PR, CI_OTHER_PR))
+    problems += ["names both, one merged: " + p for p in expect_silent(
+        [ready()] + both + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), path_first=gh_open_path())]
+    for order in ((CI_PR, CI_OTHER_PR), (CI_OTHER_PR, CI_PR)):
+        merges = [r for n in order for r in answered(merge_bin(n), "merged as %s" % CI_SHA)]
+        problems += ["names both, both merged, %s then %s: " % order + p for p in cancel_line(
+            [ready()] + both + merges, CI_PR, ids=[RET_BOTH], tool="CronCreate", not_named=[both_call], says=["delete"])]
+    for form in ("PRs %s", "PR: %s"):
+        worded, _ = cron_set(RET_OTHER, text="CI check on " + form % CI_OTHER_PR)
+        problems += ['names "%s", not merged: ' % (form % CI_OTHER_PR) + p for p in expect_silent(
+            [ready()] + worded + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), path_first=gh_open_path())]
+    listed, listed_call = cron_set(RET_BOTH, text="CI check on PRs %s, %s" % (CI_PR, CI_OTHER_PR))
+    problems += ["list form, one merged: " + p for p in expect_silent(
+        [ready()] + listed + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), path_first=gh_open_path())]
+    problems += ["list form, both merged: " + p for p in cancel_line(
+        [ready()] + listed + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA)
+        + answered(merge_bin(CI_OTHER_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_BOTH], tool="CronCreate",
+        not_named=[listed_call], says=["delete"])]
+    for repo_form in ("%s/%s#" % (CI_OWNER, CI_REPO), "%s#" % CI_REPO):
+        for text in (repo_form + CI_OTHER_PR, "PR %s and %s%s" % (CI_PR, repo_form, CI_OTHER_PR)):
+            worded, _ = cron_set(RET_OTHER, text="CI check on " + text)
+            problems += ['names "%s", not merged: ' % text + p for p in expect_silent(
+                [ready()] + worded + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), path_first=gh_open_path())]
+    mine, mine_call = cron_set(RET_A, text="CI check on %s" % PR_REF)
+    problems += ["repo form of the merged PR: " + p for p in cancel_line(
+        [ready()] + mine + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_A], tool="CronCreate",
+        not_named=[mine_call], says=["delete"])]
+    first = [ready()] + both + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA)
+    problems += ["different turns, at the second merge: " + p for p in cancel_line(
+        first + [prompt("now the other one")] + answered(merge_bin(CI_OTHER_PR), "merged as %s" % CI_SHA),
+        "(?:%s|%s)" % (CI_PR, CI_OTHER_PR), ids=[RET_BOTH], tool="CronCreate", not_named=[both_call], says=["delete"])]
     own, own_call = cron_set(RET_A)
     return problems + ["control: " + p for p in cancel_line(
         [ready()] + other + own + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_A],
@@ -5095,12 +5134,18 @@ def CI123_merge_lists_no_checkin_whose_text_names_another_pr():
 def CI124_merged_by_hand_lists_no_checkin_whose_text_names_another_pr():
     """CI124. a wait on CI_PR that the transcript leaves open, with pr_state reading CI_PR merged and no merge call in the
     transcript, lists a CronCreate check-in set for CI_OTHER_PR: the live wait's check-ins are read whole, with no text
-    test. Control: a check-in that names CI_PR, in the same live wait, prints the cancel line"""
+    test. A check-in that names CI_PR and CI_OTHER_PR is not listed while pr_state reads CI_OTHER_PR open. Control: a
+    check-in that names CI_PR, in the same live wait, prints the cancel line"""
     other, _ = cron_set(RET_OTHER, pr=CI_OTHER_PR)
     _, out, _, _ = stop_in_process(transcript([ready()] + other), patch={"pr_state": state_reader("merged", [])},
                                    remote=True)
     problems = expect(out.strip() == "",
                       f"a PR merged by hand listed a check-in whose text names another PR: {out[:200]!r}")
+    both, _ = cron_set(RET_BOTH, text="CI check on PR %s and PR %s" % (CI_PR, CI_OTHER_PR))
+    _, out, _, _ = stop_in_process(transcript([ready()] + both),
+                                   patch={"pr_state": state_reader({CI_PR: "merged"}, [])}, remote=True)
+    problems += expect(out.strip() == "",
+                       f"a PR merged by hand listed a check-in that also names an open PR: {out[:200]!r}")
     own, own_call = cron_set(RET_A)
     _, out, _, _ = stop_in_process(transcript([ready()] + other + own), patch={"pr_state": state_reader("merged", [])},
                                    remote=True)
@@ -5110,13 +5155,51 @@ def CI124_merged_by_hand_lists_no_checkin_whose_text_names_another_pr():
 
 @case
 def CI125_enqueued_merge_lists_no_checkin_and_prints_no_cancel_line():
-    """CI125. a bin/merge whose result is the merge tool's enqueue line ("merge: enqueued, not merged. ...", the first
-    sentence of merge/merge.py QUEUED_LINE) merged nothing, so the Stop lists no check-in and prints no cancel line. The
-    scan reads the call, and a bin/merge call counts as a merge whatever its result says. Control: the same call with
+    """CI125. a bin/merge whose result is the merge tool's enqueue line (MERGE_ENQUEUED_LINE in hooks/shared_names.py,
+    "merge: enqueued, not merged.") merged nothing, so the Stop lists no check-in and prints no cancel line. A
+    `merge N --confirm` run in the background is no merge either: its launch result shows no outcome, and it may end at an
+    enqueue or a refusal. A later turn's foreground `merge N --confirm` that prints "merged as <sha>" after the enqueue is
+    the merge, so the check-in is listed then. So is a check-in that names CI_PR and was set after the enqueue line with no
+    new ready call. A PR enqueued twice, with a new ready call and check-in between, lists both check-ins at its merge (the
+    second enqueue also as a `gh pr merge` that names no number, run in the background, which keeps the first one's wait), and
+    a draft wait's check-in that both of those waits hold is listed once. Control: the same call in the foreground with
     "merged as <sha>" prints the cancel line (CI122's shape)"""
     recs, call_id = cron_set(RET_A)
     queued = "merge: enqueued, not merged. The merge queue merges the pull request when its group run is green."
     problems = expect_silent([ready()] + recs + answered(merge_bin(CI_PR), queued), path_first=gh_open_path())
+    launch = merge_bin(CI_PR, background=True)
+    job = "bgconfirm%s" % CI_PR
+    launched = started(launch["message"]["content"][0]["id"], job, win_path(job), False)
+    problems += ["merge run in the background: " + p for p in expect_silent(
+        [ready()] + recs + [launch, launched, attachment_notice(job)], path_first=gh_open_path())]
+    problems += ["enqueued, then merged in a later turn: " + p for p in cancel_line(
+        [ready()] + recs + answered(merge_bin(CI_PR), queued) + [prompt("is it in yet?")]
+        + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_A], tool="CronCreate",
+        not_named=[call_id], says=["delete"])]
+    late, late_call = cron_set(RET_LATE)
+    problems += ["check-in set after the enqueue line: " + p for p in cancel_line(
+        [ready()] + answered(merge_bin(CI_PR), queued) + late + [prompt("is it in yet?")]
+        + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_LATE], tool="CronCreate",
+        not_named=[late_call], says=["delete"])]
+    drafted, drafted_call = cron_set(RET_DRAFT)
+    again, again_call = cron_set(RET_AGAIN)
+    bare = call(cid(), "gh pr merge --squash", background=True, desc="Merge the PR")
+    bare_job = "bgbare%s" % CI_PR
+    bare_started = started(bare["message"]["content"][0]["id"], bare_job, win_path(bare_job), False)
+    # "check CI" names no PR, so only the kept first wait can list it.
+    plain, plain_call = cron_set(RET_A, text="check CI")
+    for label, first, first_call, second in (
+            ("by number", recs, call_id, answered(merge_bin(CI_PR), queued)),
+            ("with no number", plain, plain_call, [bare, bare_started, attachment_notice(bare_job)])):
+        twice = (opened("gh", check_in=False) + drafted + [ready()] + first + answered(merge_bin(CI_PR), queued)
+                 + [ready()] + again + second + [prompt("is it in yet?")]
+                 + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA))
+        run_problems, out = ci_run(twice, path_first=gh_open_path())
+        run_problems += cancel_problems(out, CI_PR, ids=[RET_A, RET_AGAIN, RET_DRAFT], tool="CronCreate",
+                                        not_named=[first_call, again_call, drafted_call], says=["delete"])
+        run_problems += expect(out.count(RET_DRAFT) <= 1,
+                               "a check-in that two waits hold is listed more than once: %r" % out[:400])
+        problems += ["enqueued twice, the second %s: " % label + p for p in run_problems]
     return problems + ["control, merged: " + p for p in cancel_line(
         [ready()] + recs + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_A],
         tool="CronCreate", not_named=[call_id], says=["delete"])]
@@ -5125,6 +5208,7 @@ def CI125_enqueued_merge_lists_no_checkin_and_prints_no_cancel_line():
 RET_GLUED, RET_GLUED_LOWER = "5c1e0a26", "5c1e0a27"  # the ids of check-ins whose text names CI_PR glued to its letters (CI126)
 RET_BARE, RET_SHORT, RET_LONG = "5c1e0a28", "5c1e0a29", "5c1e0a2a"  # CI126's controls: a check-in with no PR number, one naming the short number, one naming the longer number that starts with it
 RET_DASH_CI, RET_DASH_PR, RET_UNDERSCORE = "5c1e0a2b", "5c1e0a2c", "5c1e0a2d"  # the ids of check-ins that name CI_PR with a hyphen or an underscore before its number, and CI_OTHER_PR in spaced form (CI126)
+RET_STALL, RET_PLAIN = "5c1e0a2e", "5c1e0a2f"  # CI126: a stall check-in that names an open agent, and "check CI"
 PR_SHORT, PR_LONG = "45", "4525"  # PR_SHORT is a token of no text that names PR_LONG, so only the number boundary tells them apart
 
 
@@ -5136,7 +5220,10 @@ def CI126_checkin_naming_the_merged_pr_glued_to_its_letters_is_listed():
     listed. The controls also hold: the spaced form is listed; a check-in that names no PR is listed; and on a
     merge of the short number, the check-in that names the longer number is not listed while the one that names the short
     number is. A hyphen or an underscore before the number is a mention too: "CI-<n> and PR <other>", "PR-<n> and PR <other>"
-    and "PR_<n> and PR <other>" are listed on a merge of <n>. A check-in that names only <other>, in spaced form, is not listed"""
+    and "PR_<n> and PR <other>" name both, so a merge of <n> alone lists none of them, and merges of <n> and <other> in one
+    turn list all three. A check-in that names only <other>, as "PR <other>", "PR-<other>" or "PR_<other>", is not listed
+    on a merge of <n>. A stall check-in, which names an open agent and no PR, waits on the agent, so a merge of <n> does
+    not list it, while "check CI" beside it is listed"""
     problems = []
     glued, glued_call = cron_set(RET_GLUED, text="CI check on PR%s" % CI_PR)
     lower, lower_call = cron_set(RET_GLUED_LOWER, text="pr%s" % CI_PR)
@@ -5148,10 +5235,25 @@ def CI126_checkin_naming_the_merged_pr_glued_to_its_letters_is_listed():
     dash_pr, dash_pr_call = cron_set(RET_DASH_PR, text="PR-%s%s" % (CI_PR, other))
     under, under_call = cron_set(RET_UNDERSCORE, text="PR_%s%s" % (CI_PR, other))
     only_other, only_other_call = cron_set(RET_OTHER, pr=CI_OTHER_PR)
-    problems += ["hyphen or underscore before the number: " + p for p in cancel_line(
-        [ready()] + dash_ci + dash_pr + under + only_other + merged, CI_PR,
+    dashed = [ready()] + dash_ci + dash_pr + under
+    problems += ["hyphen or underscore before the number, one merged: " + p for p in expect_silent(
+        dashed + only_other + merged, path_first=gh_open_path())]
+    problems += ["hyphen or underscore before the number, both merged: " + p for p in cancel_line(
+        dashed + merged + answered(merge_bin(CI_OTHER_PR), "merged as %s" % CI_SHA), CI_PR,
         ids=[RET_DASH_CI, RET_DASH_PR, RET_UNDERSCORE], tool="CronCreate",
-        not_named=[RET_OTHER, dash_ci_call, dash_pr_call, under_call, only_other_call], says=["delete"])]
+        not_named=[dash_ci_call, dash_pr_call, under_call], says=["delete"])]
+    for form in ("PR-%s", "PR_%s"):
+        alone, _ = cron_set(RET_OTHER, text=form % CI_OTHER_PR)
+        problems += ['"%s" alone, not merged: ' % (form % CI_OTHER_PR) + p for p in expect_silent(
+            [ready()] + alone + merged, path_first=gh_open_path())]
+    aid = agent_id(1)
+    stall, _ = cron_set(RET_STALL, text="check agent %s" % aid)
+    plain, plain_call = cron_set(RET_PLAIN, text="check CI")
+    folder = new_dir()
+    launch, spec = background_agent(folder, aid, agent_step(aid), 0)
+    path = transcript([ready()] + stamped(launch, 60) + stall + plain + merged, agents=[spec], folder=folder)
+    problems += ["stall check-in beside check CI: " + p for p in cancel_line(
+        path, CI_PR, ids=[RET_PLAIN], tool="CronCreate", not_named=[RET_STALL, plain_call], says=["delete"])]
     spaced, spaced_call = cron_set(RET_A, text="CI check on PR %s" % CI_PR)
     problems += ["control, spaced: " + p for p in cancel_line(
         [ready()] + spaced + merged, CI_PR, ids=[RET_A], tool="CronCreate", not_named=[spaced_call], says=["delete"])]
