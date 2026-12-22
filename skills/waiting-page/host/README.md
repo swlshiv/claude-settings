@@ -22,6 +22,8 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - A comment and a park are sent as kind `answer` (ruling `own-1143-a-answers-comments-slice-two`). The Worker does not
   read the `body` of an `answer` or `ask`, so a comment keeps its `commentOnly` mark, which stops it reading as a pick. A comment must never read
   as a grant; the mail mode of `page_grant.py`, not built yet, has to hold that.
+- `mail take` writes each body into the store. What each must hold is in decision `page-moves-off-claude-artifacts`,
+  "Capture".
 - A read mark is kind `read` (decision `page-moves-off-claude-artifacts`, "Mark read"). Its `body` is the JSON text of
   `{coll, id, dismissed, at}`: `coll` is `items` or `asks`, `id` is one file name (the id rule below), `dismissed` is an
   ISO time with a zone, or `null` to mark unread, and `at` is such a time. Anything else gets 400 before any call to
