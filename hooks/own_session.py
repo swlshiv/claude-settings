@@ -321,13 +321,19 @@ def _live_leases(where, hats=None):
     parts = shown.stdout.split("\x00")
     records = {}
     for at in range(0, len(parts) - 2, 3):
-        records[parts[at].strip()[len(LEASE_TRACKING):]] = (parts[at + 1], parts[at + 2])
+        records[parts[at].strip()[len(LEASE_TRACKING):]] = lease._parse(parts[at + 1], parts[at + 2])
+    return _standing(named, records)
+
+
+def _standing(named, records):
+    """[(hat, role, record)] for each (hat, role) of `named` whose record in `records` ({hat: lease.Record}) is a live
+    standing lease, in the order of `named` (_live_leases says what is left out)."""
+    import lease
     live = []
     for hat, role in named:
         if hat not in records:
             continue
-        sha, message = records[hat]
-        record = lease._parse(sha, message)
+        record = records[hat]
         if "pid" in record.fields or "child" in record.fields:
             continue
         try:
@@ -353,32 +359,41 @@ def _lease_rows(where, hats=None):
 
 def lease_held_by(where, hat, holders):
     """Whether the live lease on `hat` in the checkout `where` names one of `holders` on its `holder:` line: True or False,
-    None when the refs cannot be read. One local git read (_held_hats)."""
-    held = _held_hats(where, holders, (hat,))
-    return None if held is None else bool(held)
-
-
-def _held_hats(where, holders, hats=None):
-    """The hats of `hats` (default every hat) whose live lease in the checkout `where` names one of `holders` on its `holder:`
-    line, in hat order; None when the refs cannot be read. It compares the holder line itself (lease.holder_id forms the
-    session's own id), not the send id, which is "" for a holder of another shape. One local git read (_live_leases)."""
-    leases = _live_leases(where, hats)
+    None when the refs cannot be read. It compares the holder line itself (lease.holder_id forms the session's own id), not the
+    send id, which is "" for a holder of another shape. One local git read."""
+    leases = _live_leases(where, (hat,))
     if leases is None:
         return None
     wanted = {h for h in holders if h}
-    return [hat for hat, _role, record in leases if record.fields.get("holder", "") in wanted]
+    return any(record.fields.get("holder", "") in wanted for _hat, _role, record in leases)
+
+
+def _asked_leases(where):
+    """_live_leases as origin holds them now: lease take and give back write no tracking ref, so the fetched refs can name a
+    hat that was given back and miss one just taken. None when origin cannot be read, so a caller says nothing. A checkout
+    with no origin has nothing to ask: its own refs answer. Cost: lease.records; on a failed read, one `git remote` more."""
+    import lease
+    try:
+        records = lease.records(where, "origin", [hat for hat, _role in LEASE_ROLE_WORDS])
+    except lease.Unknown:
+        from git_reads import _git
+        shown = _git(where, "remote")
+        if shown is None or shown.returncode != 0 or "origin" in shown.stdout.split():
+            return None
+        return _live_leases(where)
+    return _standing(LEASE_ROLE_WORDS, records)
 
 
 def held_hat_lines(where, session_id):
     """The line a resumed or compacted session reads for each hat it holds, so it takes the hat again and reads its role
     text (lease take prints it). The holder is lease.holder_id's, from the env, else the hook payload's `session_id`. [] when
-    it holds none, has no id, or the refs cannot be read. It reads the tracking refs, so it is as fresh as the last fetch.
-    One local git read."""
+    it holds none, has no id, or the leases cannot be read. It asks origin (_asked_leases)."""
     import lease
     holder = lease.holder_id(os.environ, session_id)
-    if not holder:
+    if not holder or not isinstance(where, str) or not os.path.isdir(where):
         return []
-    return ["you hold `%s`; run `~/.claude/bin/lease take %s` now" % (hat, hat) for hat in _held_hats(where, (holder,)) or ()]
+    return ["you hold `%s`; run `~/.claude/bin/lease take %s` now" % (hat, hat)
+            for hat, _role, record in _asked_leases(where) or () if record.fields.get("holder", "") == holder]
 
 
 def lease_rows_read(where):
