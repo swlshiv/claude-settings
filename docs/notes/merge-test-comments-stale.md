@@ -1,0 +1,1 @@
+- merge-test-comments-stale: Seen: 2026-12-22 x1. Open: comments in `merge/test_merge.py` near the standing and lane cases describe the refusals from before the any-PR ruling, or the removed `--ready` note.

@@ -1,0 +1,1 @@
+- session-link-check-words: Seen: 2026-12-22 x1. Open: `docs/decisions/pr-create-session-link.md` and the session-link refusal comment in `hooks/guard_merge.py` omit that the standing draft link is checked only in a cloud session.
