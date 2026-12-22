@@ -425,8 +425,8 @@ def check_ids(reason):
     reason with the cannot claims, so it is read from the whole text: alone it replaces the shared id, beside another
     claim it adds to it."""
     ids = [check_id(reason)]
-    if OWNER_WAIT_HEAD in reason:
-        ids = ["owner-wait"] if reason.startswith(OWNER_WAIT_HEAD) else ids + ["owner-wait"]
+    if OWNER_WAIT_NO_CHECK in reason:
+        ids = ["owner-wait"] if reason.startswith(OWNER_WAIT_NO_CHECK) else ids + ["owner-wait"]
     return ids
 
 
