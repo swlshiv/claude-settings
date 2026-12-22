@@ -124,9 +124,9 @@ a turn end in these cases:
     or Undone wake with no note in parentheses after `Items:`, needs one item line of two forms: `[task] -> step:<slug>`
     whose step file at origin/<record branch> holds shared_names.TEMPLATE_DIR, or `[note] -> not-page-form`. The
     remedy names both. Risk kind: likely risk. Incident: owner, Nov 10 09:13 CST (every page feedback goes into the
-    shared template). Cost: one regex per block plus the transcript read the guard already makes, and one
-    cat-file per step home, inside the Stop process. No process, timer or file. A repo, layout or git read that
-    fails passes the block;
+    shared template). Cost: one regex per block plus the transcript read the guard already makes, and, for a step
+    home, one `git cat-file --batch` read of the whole step folder per Stop (lint/ruled_store.py step_texts). No
+    long-lived process or file. A repo, layout or git read that fails passes the block;
   - inbox-close-needs-home. A closed note needs a home that is a file some branch tracks (a ledger branch does not count),
     `step:<slug>` (roadmap/data/steps/<slug>.json, resolved by ruling_home.value_resolves), `page:<n>`
     or `not-a-grant`. `noted` and `process-only` are not one. The refusal says a ledger sheet is not a home. An item is closed by `[closed]` as a
@@ -609,7 +609,7 @@ class Homes:
         self._history = {}  # since -> history_items result, so the filing and the answer reads share one log and one cat-file
         self._answers = None  # {n: [item data]} from the same parse as _filed; None while the copy is unread or unreadable
         self._top = None  # (the cwd's repo top or None,), read once per Stop
-        self._templated = {}  # (branch, slug) -> whether the step file holds TEMPLATE_DIR, read once per Stop
+        self._step_texts = {}  # repo root -> ruled_store.step_texts result, read once per Stop
         self._roots = {}  # folder -> its repo top or None, one rev-parse per folder per Stop
         self._unread = {}  # repo top -> the _GitFailure its prefetch hit; its homes stand down as main's per-item reads do
 
@@ -830,18 +830,19 @@ class Homes:
 
     def step_names_template(self, root, branch, slug):
         """True when the step file `slug` at origin/<branch> holds TEMPLATE_DIR, False when it holds none. None when
-        the read fails (the ref does not resolve, or the cat-file fails): the rule stands down and `skip_form` says
-        so, as filed_numbers does. One cat-file per step, asked once."""
-        key = (branch, slug)
-        if key not in self._templated:
-            path = ruled_store.step_path(slug)
-            run = ruling_home._run_git(root, ["cat-file", "-p", "refs/remotes/origin/%s:%s" % (branch, path)])
-            if run.returncode != 0:
-                self.skip_form = "no step file %s at origin/%s" % (path, branch)
-                self._templated[key] = None
-            else:
-                self._templated[key] = TEMPLATE_DIR in run.stdout
-        return self._templated[key]
+        the read holds no such file or fails: the rule stands down and `skip_form` says so, as filed_numbers does.
+        A git that timed out or did not start raises _GitFailure instead, with no message. The steps are read by
+        ruled_store.step_texts, which reads the record branch of `root`; `branch` names it in the message."""
+        if root not in self._step_texts:
+            self._step_texts[root] = ruled_store.step_texts(root, ruling_home.GIT_TIMEOUT)
+        texts, state = self._step_texts[root]
+        if state in (ruled_store.TIMED_OUT, ruled_store.NOT_STARTED):
+            raise ruling_home._GitFailure(state)
+        path = ruled_store.step_path(slug)
+        if path not in texts:
+            self.skip_form = "no step file %s at origin/%s" % (path, branch)
+            return None
+        return TEMPLATE_DIR in texts[path]
 
     def page_form_scope(self, url, repos=(SETTINGS_REPO,)):
         """(root, branch) when the cwd is a checkout of one of `repos` (default: the claude-settings repo) and `url` is
@@ -1503,8 +1504,8 @@ UNDONE_WAKE = "Undone on the waiting page"  # page.html builds it with a tail, s
 
 def page_form_problem(text, items, homes, pages, session):
     """The reason text, or None (rule page-form-to-template, in the docstring above). The cheap gates run first: the
-    banner regex, then the repo and page of the cwd, then the transcript for the page writer, then one cat-file per
-    step home."""
+    banner regex, then the repo and page of the cwd, then the transcript for the page writer, then one read of
+    the step folder for a step home."""
     banner = PAGE_BANNER.match(text)
     if banner is None or homes is None or pages is None:
         return None
