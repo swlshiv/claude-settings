@@ -276,7 +276,7 @@ FIXTURE_NAMES = {
     ".gitignore": "a fixture .gitignore written into temp lanes, read as the command repo's copy (hooks/guard_merge.py:1176)",
     "docs/decisions/premise-format.md": "a record name inside a fixture's text",
     ".github/dependabot.yml": "a fixture file written into a temp repo",
-    ".github/workflows/checks.yml": "a fixture file written into a temp repo; ci-scope.sh's own rule turns on for the real file",
+    ".github/workflows/checks.yml": "a fixture file written into a temp repo; test_ci_scope.py NarrowedScopeArms keeps guard on for the real file",
     "install.ps1": "a fixture file in temp clones",
     "actions/stamp/stamp.mjs": "a name inside a fixture command string",
     "actions/stamp/test_stamp.mjs": "a name inside a fixture command string",
@@ -574,6 +574,43 @@ class GuardReadsTurnGuardOn(unittest.TestCase):
         self.assertNotIn(p, guard_read_paths(), f"the guard suite reads the control {p}, so it is no control")
         got = test_ci_scope.run([p], existing=[p])
         self.assertEqual(got["guard"], "false", f"an edit to {p}, which the guard suite does not read, sets guard {got['guard']}")
+
+    @unittest.skipUnless(BASH, "bash not on PATH")
+    def test_each_flag_gated_reader_of_the_two_files_still_runs(self):
+        # The readers are derived: the selector's own answer for each file, and the guard suite where one of its files joins the repo
+        # path (the selector does not read the sections it loads). Each Linux step of a reader must start on the narrowed run's flags.
+        # The workflow diff removes the steps of one suite, which the guard suite reads (tests/guard, agent-full-lint).
+        scope = test_ci_scope
+        real = scope.real_workflow()
+        removed = real
+        for job in scope.job_names(real):
+            for step in scope.step_blocks(scope.job_block(real, job)):
+                if "hooks/test_checks_never_raise.py" in scope.suite_paths(step):
+                    removed = scope.swapped(removed, step, "")
+        self.assertNotEqual(removed, real, "the workflow holds no step of the suite this case removes")
+        tracked = sorted(tracked_files())
+        guard_joins = set()
+        for rel in guard_reader_files():
+            with open(os.path.join(scope.REPO, rel), encoding="utf-8") as f:
+                tree = ast.parse(f.read())
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and is_repo_join(node):
+                    guard_joins.add("/".join(str(a.value) for a in node.args[1:] if isinstance(a, ast.Constant)))
+        self.assertIn(scope.WORKFLOW_REL, guard_joins, "the derivation no longer finds the guard suite's read of the workflow")
+        for path, got in ((scope.WORKFLOW_REL, scope.workflow_run(real, removed)),
+                          (scope.SCOPE_REL, scope.run([scope.SCOPE_REL], event="merge_group", existing=[scope.SCOPE_REL]))):
+            readers = scope.mutate_guard.suites_for_paths([path], tracked, union=True, chain=True)
+            if path in guard_joins:
+                readers.add("hooks/test_guard.py")
+            outs = dict(got, suites="all")
+            every = dict(outs, **{name: "true" for name in scope.ALL + scope.DERIVED_FLAGS})
+            rows = [r for r in scope.workflow_steps.suite_step_rows(real) if r.platform == 0 and r.suites & readers
+                    and scope.workflow_steps.step_starts(r, every, "merge_group")]
+            with self.subTest(path=path):
+                self.assertTrue(rows, f"no Linux step runs a reader of {path}, so the check would pass with nothing to check")
+                skipped = sorted({suite for r in rows if not scope.workflow_steps.step_starts(r, outs, "merge_group")
+                                  for suite in r.suites & readers})
+                self.assertEqual(skipped, [], f"a change to {path} skips a suite that reads it: {got}")
 
     # The fixture shards run hooks/test_guard.py, which reads each file of truly_read_paths(), and checks.yml gates them on checks_guard
     # (code and guard both). A file with no `code` sets checks_guard only through its own arm in ci-scope.sh. So each file of the set
