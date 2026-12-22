@@ -16,7 +16,7 @@ the title shows, and only in a desktop session.
 `--pr-opened` is the PostToolUse hook of a shell call that opens a pull request (the `if` filter in settings.json). It
 prints the `rev` line at once, in a desktop session, when the call printed a pull request URL.
 
-A subagent cannot rename its session, so neither mode sends it a line.
+An agent cannot rename the session it runs in, so neither mode sends it a line.
 
 Cost: no child process and no file written. `--pr-opened` is one process per shell call whose text holds `create`, in
 every kind of session. `--wrap-up` is one process per next-step box, and reads the end of the transcript. Under a `!!`
@@ -89,8 +89,9 @@ def cleared_title(hook):
     code, rest = code_of(title)
     if code not in OWNER_CLEARS:
         return None
-    import override  # a check-in the session set reaches here before its transcript record is written
-    if override.session_wrote(hook.get("prompt"), transcript):
+    import override  # a check-in or fired task reaches here before its transcript record is written
+    prompt = hook.get("prompt")
+    if override.session_wrote(prompt, transcript) or (isinstance(prompt, str) and override.FIRED_TASK.search(prompt)):
         return None
     return _title_without_ask(rest, transcript)
 

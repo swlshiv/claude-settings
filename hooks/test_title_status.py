@@ -167,7 +167,7 @@ class OwnerMessage(unittest.TestCase):
                 self.assert_title(message("yes, merge that pull request now", title="!! - X", record=sent), "X")
         with self.subTest("a fired scheduled task"):
             fired = prompt + "\n" + SYSTEM_REMINDER_TAG + "\nThis task fired at 10:00.</system-reminder>"
-            self.assert_no_title(message(fired, title="!! - X"))
+            self.assert_no_title(message(fired, title="!! - X", record=custom_title("!! - X")))
 
     def test_a_title_change_starts_no_process_and_writes_no_extra_file(self):
         coded = message(title="!! - X")
@@ -227,7 +227,7 @@ class WrapUp(unittest.TestCase):
             with self.subTest(name):
                 run, _text, changed = wrap_up(tool_input, title)
                 self.assertEqual((run["code"], run["out"], changed), (0, "", []), run["err"])
-        with self.subTest("a subagent cannot rename its session"):
+        with self.subTest("an agent cannot rename the session it runs in"):
             run, _text, changed = wrap_up(ask, x, agent_id="a1b2c3")
             self.assertEqual((run["code"], run["out"], changed), (0, "", []), run["err"])
 
@@ -288,7 +288,7 @@ class PullRequestOpened(unittest.TestCase):
                   ("no PR URL: the create failed", {"stdout": ""}),
                   ("the words are only quoted", {"command": 'echo "gh pr create"'}),
                   ("another gh call", {"command": "gh pr view 7"}),
-                  ("a subagent cannot rename its session", {"agent_id": "a1b2c3"})]
+                  ("an agent cannot rename the session it runs in", {"agent_id": "a1b2c3"})]
         for name, change in silent:
             with self.subTest(name):
                 run = created(**change)

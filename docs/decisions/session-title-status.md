@@ -59,7 +59,7 @@ No rules file carries the codes. A printed line does, at the moments a code chan
 - Unproven until seen: whether the desktop app's session list shows a title that a hook set. If it does not, the session's next turn-end rename corrects the title.
 - A queue merge while the session sleeps leaves `mq` until its check-in or its next turn.
 - The lines work only in a desktop session. A cloud or command-line session has no next-step box.
-- A subagent cannot rename its session, so the hooks send it no line.
+- An agent cannot rename the session it runs in, so the hooks send it no line.
 - A check-in the session set, with a text under 20 characters, can still remove `!!` or `??`: it is too short to match.
 
 ## Cost
