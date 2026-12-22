@@ -291,7 +291,7 @@
                           The open-PR clash reads the open PRs through the host's open_pulls (GitHub REST `GET pulls`, the read a lane or runner has),
                           and a failed list read prints `unknown open-PR clash`, never a pass. A clash counts only with a PR that is not a draft; a clash
                           with a draft is a report line `#N shares files: a, b`, read from the changed files alone, with no merge-tree (PRE_READY_CLASH_SCOPE: "ready", or "all" for every open PR).
-                          A conflict on the generated index alone (the records page and the catalog), or on a concept page only between its generated block's markers, is skipped with one note line, since CI and the merge tool rebuild them; a conflict on any other path, or on a concept page's hand text, is still a clash.
+                          A conflict on the generated index alone (the records page and the catalog) is skipped with one note line, since CI and the merge tool rebuild them; a conflict on any other path, a concept page included, is still a clash.
                           A repo with no readyChecks prints `unknown pre-ready: no merge.readyChecks declared` and exits 1.
                           Cost: see fast_checks, run_ready_checks, pre_ready_rows, cross_measure.
   merge <pr> --take-out   take this session's own pull request out of its base's merge queue (GraphQL dequeuePullRequest), under the merge lock. Merges nothing.
@@ -319,7 +319,8 @@ Under a merge_queue rule on the base (Host.queue_rule, read under every merge.re
 `merge N --confirm` on a pull request the queue merged runs the after-merge steps alone (confirm_merged). It takes no merge lock; after_landed holds the clone's after-merge lock (after_merge_lock) around the local base and afterMerge, waiting for another run's turn at most AFTER_MERGE_LOCK_WAIT_SECONDS.
 An enqueue holds the merge lock for one span (confirm): the queue-entry read (Host.queue_entries), the `git merge-tree` of the head with each entry's head and the read of the guard test section numbers the head and each entry add (queue_clash) and the enqueue call; the fetch of the branch heads runs before the take. The record claim, its push, prove and every wait for a pushed head run unlocked: GitHub's queue orders the merges. A live lock is waited for at most ENQUEUE_LOCK_WAIT_SECONDS before the span (take_merge_lock, patient). confirm refuses on a conflict, naming the entry and files, on a section number that the head and an entry ahead both add, naming the number, both files, the entry and the next free number (SECTION_CLASH_CITE), and on a failed read: the queue, a head the clone lacks, a merge-tree with no answer or a section read (READ_CITE). A PUT merge (no queue rule) takes the merge lock and stops at once on a live one. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
 """
-import argparse, calendar, collections, concurrent.futures, contextlib, datetime, email.utils, fnmatch, functools, importlib.util,io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse, uuid
+import collections  # noqa: F401  read only by merge/merge_ready_pass.py, as _m.collections
+import argparse, calendar, concurrent.futures,contextlib,datetime, email.utils, fnmatch, functools, importlib.util,io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse, uuid
 import ast, hashlib, inspect  # noqa: F401  read only by merge/merge_lane_lint.py, as _m.ast, _m.hashlib and _m.inspect: every name that file reads is read from here
 import heapq  # noqa: F401  read only by merge/merge_main_run.py, as _m.heapq
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
@@ -333,7 +334,7 @@ ALARM_EVENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "a
 RECORDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint", "hook_catalog.py")  # the records-page generator; the tool brings it, a repo adds nothing
 sys.path.insert(0, os.path.dirname(RECORDS))
 try:
-    from hook_catalog import RECORDS_PAGE, GENERATED_PAGES, CONCEPTS_DIR, PAGE as CATALOG_PAGE, is_generated_page, is_concept_page, concept_block_span, ConceptError, text_outside_block, gitignore_lists  # noqa: E402  the pages the generator writes; one home, so a conflict on the page is told from any other and page_only reads the generator's own list
+    from hook_catalog import RECORDS_PAGE, GENERATED_PAGES, CONCEPTS_DIR, PAGE as CATALOG_PAGE, is_generated_page, is_concept_page, text_outside_block, gitignore_lists  # noqa: E402  the pages the generator writes; one home, so a conflict on the page is told from any other and page_only reads the generator's own list
 except Exception as e:  # a missing or broken module: one line, no traceback when run; an ImportError when imported
     _why = "merge: cannot load the records generator, module hook_catalog (lint/hook_catalog.py): " + " ".join(f"{type(e).__name__}: {e}".split())
     if __name__ == "__main__":
@@ -2891,7 +2892,6 @@ _CLAIM_COMMAND = "node actions/stamp/" + os.path.basename(STAMP) + " --claim"  #
 VERIFIED_CLAIM = f"Verified: {_CLAIM_COMMAND}; {_GENERATOR} -> both exited 0"  # do_claim and rebuild_records ran before the commit, and each raises Stop on a nonzero exit
 VERIFIED_PAGE = f"Verified: {_GENERATOR} -> exited 0 and changed the records page"  # a page-only commit exists only when rebuild_records changed the tree
 _CATALOG_GENERATOR = "python3 " + GENERATOR_REL  # the plain run rebuild_pages starts for the catalog
-_CONCEPT_GENERATOR = _CATALOG_GENERATOR + " --concepts"  # the concept write rebuild_pages starts for the concept pages
 VERIFIED_PAGES = "Verified: {ran} -> each exited 0 and the tree changed"  # the ready pass's commit exists only when rebuild_pages changed the tree; {ran} lists the generator runs of that pass
 VERIFIED_BASE_PAGE = "Verified: git show {ref}:" + RECORDS_PAGE + " -> the page was taken from the base byte for byte"  # take_base_page's commit: the page is the base's, not the generator's; {ref} is the base ref
 
@@ -3091,33 +3091,15 @@ def do_claim(wt, cfgrel, base):
 def identity(wt):
     return [] if git(wt, "config", "user.email")[1] and git(wt, "config", "user.name")[1] else ["-c", "user.name=merge", "-c", "user.email=merge@localhost"]  # a runner has no identity
 
-def head_render_differs(wt, base_ref):
-    """True when the head's own generator (head_generator) is a different file from the one the silent-undo check reads a concept page with: `base_ref`'s lint/hook_catalog.py, or the tool's
-    copy when the base has none. The blobs are compared by id, so a checkout's line ends change nothing. A read that fails counts as different."""
-    if not head_generator(wt):
-        return False
-    c, mine = git(wt, "rev-parse", f"HEAD:{GENERATOR_REL}")
-    c2, theirs = git(wt, "rev-parse", f"{base_ref}:{GENERATOR_REL}")
-    if c2:
-        c2, theirs = git(wt, "hash-object", RECORDS)
-    return bool(c or c2) or mine != theirs
-
-def commit_claim(wt, trailer, verified=None, pages=None, ran=None, base_ref=None, dropped=None, env=None):
+def commit_claim(wt, trailer, verified=None, pages=None, ran=None, env=None):
     """One commit for the claim and the rebuilt records page. No trailer: the page alone. `verified`: the Verified line of a page-only commit whose page is not
     the generator's output (take_base_page), so the commit keeps PAGE_SUBJECT, which page_only reads, and carries no Drops-lines line: the rebuilt page that follows it has one.
     `pages`: the paths rebuild_pages changed, for the ready pass's one commit. It carries a Drops-lines line for the records page and for the catalog when it holds them,
-    and the pass's own Verified line, which names the generator commands `ran` (rebuild_pages' second result) and no other. A concept page needs none while the silent-undo check
-    reads it through concept_regenerated, which renders with the base's generator. It gets one only when it is in `dropped` (rebuild_pages' third result: the concept pages whose
-    lines the concept write itself dropped) and `base_ref` is given and the head's own generator differs from that one (head_render_differs), since a page rendered by another
-    copy may drop lines the base's render keeps. The trailer excuses the page's path for the whole PR range, so it cannot tell a line the write dropped from a line the lane
-    dropped earlier on the same page. None, or the records page alone: the line of old.
+    and the pass's own Verified line, which names the generator commands `ran` (rebuild_pages' second result) and no other. None, or the records page alone: the line of old.
     `env`: the environment of the commit, for a caller whose commit must repeat (merge_dates); None takes the clock."""
     git(wt, "add", "-A")
     # One last paragraph holds each trailer, so git reads Record-claim and Drops-lines beside the Verified line (lint/check_red_run.py).
     drops = [f"Drops-lines: {p} -- a generated page, rebuilt by the generator" for p in (pages or [RECORDS_PAGE]) if p in GENERATED_PAGES]  # the silent-undo check reads a rebuilt whole page as generated
-    concepts = [p for p in dropped or () if p in (pages or ()) and is_concept_page(p)]
-    if concepts and base_ref and head_render_differs(wt, base_ref):
-        drops += [f"Drops-lines: {p} -- a concept page, rebuilt by the head's own generator" for p in concepts]
     verified_pages = VERIFIED_PAGE if pages in (None, [RECORDS_PAGE]) else VERIFIED_PAGES.format(ran="; ".join(ran or [_GENERATOR]))
     msg = ["-m", "Claim record numbers", "-m", trailer + "\n" + VERIFIED_CLAIM] if trailer else ["-m", PAGE_SUBJECT, "-m", verified] if verified else ["-m", PAGE_SUBJECT,
            "-m", "\n".join(drops + [verified_pages])]
@@ -3164,43 +3146,21 @@ def pages_dropped_by_base(wt, base):
 
 def head_generator(wt):
     """-> the path of the head's own lint/hook_catalog.py in the worktree `wt`, or None when the head has none, so the tool's copy writes. The ready check
-    "Hook catalog check" runs the head's copy, so the catalog and concept pages must be written by it. The head's script runs here as it already runs in the ready checks."""
+    "Hook catalog check" runs the head's copy, so the catalog must be written by it. The head's script runs here as it already runs in the ready checks."""
     own = os.path.join(wt, *GENERATOR_REL.split("/"))
     return own if os.path.isfile(own) else None
 
-def fetch_store(wt):
-    """Fetch origin's record branch, the ruled store a concept write reads. A checkout whose copy is behind would write older ruling lines back over a page that
-    records a newer store commit. A failed fetch raises Stop when this checkout holds a copy of the ref, which may be behind; with no copy the write itself stops on the absent store.
-    A record branch key that cannot be read raises Stop: no branch to fetch is named."""
-    ref, why = ruled_store.store_ref(wt)
-    if why:
-        raise Stop(f"the record branch of this checkout cannot be read ({why}), so the ruled store a concept page is written from was not fetched, and nothing was pushed {RECORDS_CITE}")
-    try:
-        fetch_branch(wt, ref.partition("/")[2], f"so a concept page would be written from an older copy of the store, and nothing was pushed {RECORDS_CITE}")
-    except Stop:
-        if ruled_store.store_commit(wt):
-            raise
-
-def page_lines(wt, rel):
-    """-> how often each line occurs in the file `rel` of the worktree `wt`: a Counter, empty when the file is absent. A Counter difference names the lines one read of a page lost against another."""
-    try:
-        with open(os.path.join(wt, *rel.split("/")), encoding="utf-8", errors="replace", newline="") as f:
-            return collections.Counter(f.read().splitlines())
-    except OSError:
-        return collections.Counter()
-
 def rebuild_pages(wt, base=None):
-    """The ready pass's rebuild: the catalog generator (the plain run) when the head tracks docs/catalog.md, then the concept write when it tracks a concept page, then the records
-    generator, on the worktree, and nothing else (decision records-index-at-merge, owner 01:38 CST Dec 4, 2026). The catalog and concept pages are written by the head's own
+    """The ready pass's rebuild: the catalog generator (the plain run) when the head tracks docs/catalog.md, then the records
+    generator, on the worktree, and nothing else (decision records-index-at-merge, owner 01:38 CST Dec 4, 2026). The catalog is written by the head's own
     lint/hook_catalog.py when it has one, else by the tool's copy (head_generator), so the head's own "Hook catalog check" reads what the pass wrote. The records step is last and is always the tool's copy,
-    so the records page is the tool's render even when the plain catalog run wrote it first. A kind the head does not track is skipped with no generator start: the pass never creates a repo's first catalog or concept page.
-    The concept write first fetches origin's record branch (fetch_store). -> (the paths the runs changed; the commands that ran as the Verified line lists them: `_GENERATOR` first and always, though its step runs last, then the catalog and concept
-    commands only for a kind that ran; the concept pages whose lines the concept write itself dropped, each page as it stood just before that write against the page after it), ([], ran, []) when no run changed a file.
-    The tree hash before and after is the proof, as in rebuild_records. The concept write writes only a page whose generated lines changed
-    (hook_catalog concept_write_needed), so a store-tip move alone changes no page. Called from draft_step alone: not heal_page, not the ready confirm.
-    `base`: a page the base dropped (pages_dropped_by_base) is not rebuilt: nothing is written or committed for it, and one line each says so. The generators write every page they find, a dropped one included
-    (the plain run writes the records page too, the concept write every concept page), so each dropped page is put back as the head has it before the records step and the tree compare. A tree that cannot be read, or a page that cannot be put back, raises Stop.
-    Cost: the records run, the catalog run (about 15 s on the PC, Dec 3, 2026) and the concept run (about 14 s), the last two only for a kind the head tracks, and one `git fetch` of origin's record branch before the concept run; with `base`, the reads of pages_dropped_by_base, and one `git checkout` per dropped page."""
+    so the records page is the tool's render even when the plain catalog run wrote it first. A kind the head does not track is skipped with no generator start: the pass never creates a repo's first catalog. It writes no concept page.
+    -> (the paths the runs changed; the commands that ran as the Verified line lists them: `_GENERATOR` first and always, though its step runs last, then the catalog
+    command only when it ran), ([], ran) when no run changed a file.
+    The tree hash before and after is the proof, as in rebuild_records. Called from draft_step and ready_checks_while_waiting: not heal_page, not the ready confirm.
+    `base`: a page the base dropped (pages_dropped_by_base) is not rebuilt: nothing is written or committed for it, and one line each says so. The plain run writes the records page too,
+    a dropped one included, so each dropped page is put back as the head has it before the records step and the tree compare. A tree that cannot be read, or a page that cannot be put back, raises Stop.
+    Cost: the records run and the catalog run (about 15 s on the PC, Dec 3, 2026), the last only when the head tracks it; with `base`, the reads of pages_dropped_by_base, and one `git checkout` per dropped page."""
     def tree():
         git(wt, "add", "-A")
         return git(wt, "write-tree")[1]
@@ -3211,21 +3171,13 @@ def rebuild_pages(wt, base=None):
     ran = [] if RECORDS_PAGE in base_dropped else [_GENERATOR]
     tracked = [f for f in tracked_pages(wt) if f not in base_dropped]
     own = head_generator(wt)
-    lines_dropped = []
 
     def write(mode, what):
         run_records(wt, mode, what, **({"generator": own} if own else {}))  # the tool's copy is run_records's default: a head with no copy of its own passes nothing extra
     if CATALOG_PAGE in tracked:
         write((), "the catalog")
         ran.append(_CATALOG_GENERATOR)
-    concept_pages = [f for f in tracked if is_concept_page(f)]
-    if concept_pages:
-        fetch_store(wt)
-        held = {f: page_lines(wt, f) for f in concept_pages}  # each page as the write finds it
-        write(("--concepts",), "the concept pages")
-        ran.append(_CONCEPT_GENERATOR)
-        lines_dropped = [f for f in concept_pages if held[f] - page_lines(wt, f)]
-    for rel in base_dropped:  # a generator writes each page it finds, a dropped one too: it stays as the head has it
+    for rel in base_dropped:  # the plain run writes the records page, a dropped one too: it stays as the head has it
         c, out = git(wt, "checkout", "HEAD", "--", rel)
         if c:
             raise Stop(f"cannot put back {rel}, which origin/{base} dropped, so nothing was pushed {RECORDS_CITE}: {' '.join(out.split())[:200]}")
@@ -3233,16 +3185,16 @@ def rebuild_pages(wt, base=None):
         rebuild_records(wt)  # the records step is rebuild_records's own, so its call is still the one the draft step made
     after = tree()
     if after == before:
-        return [], ran, []
+        return [], ran
     c, out = git(wt, "diff-tree", "--name-only", "-r", before, after)
     if c:
         raise Stop(f"cannot tell which pages the rebuild changed, so nothing was pushed {RECORDS_CITE}: {out}")
-    return out.split(), ran, lines_dropped
+    return out.split(), ran
 
 def run_records(wt, mode=("--records-only",), what="the records page", generator=None):
     """Run the generator on the worktree in `mode`, nothing else: the records-only mode by default, the plain run `()` (the catalog, and the records page
-    with it), or `("--concepts",)`. A generator that cannot start or exits nonzero raises Stop, naming `what` it could not rebuild. `generator`: the script to run, the head's own copy
-    for the ready pass's catalog and concept writes (head_generator); None is the tool's copy, RECORDS, which every proof (pages_generated) uses. The one home of the run:
+    with it). A generator that cannot start or exits nonzero raises Stop, naming `what` it could not rebuild. `generator`: the script to run, the head's own copy
+    for the ready pass's catalog write (head_generator); None is the tool's copy, RECORDS, which every proof (pages_generated) uses. The one home of the run:
     rebuild_records and rebuild_pages (the tool's own rebuilds) and pages_generated (the proof of a page) all call it."""
     c, out = sh([sys.executable, generator or RECORDS, "--root", wt, *mode])
     if c:
@@ -4319,7 +4271,7 @@ def combine_hint(root, host, trigger=None, exclude=None):
     `trigger` None: the trigger is another lane lint of this clone, running. Or `trigger` is the caller's own words for why it asks (queue_hint's CI
     queue depth) and `exclude` is the info row of the pull request under merge: its head is read against every other ready PR, a clash is named, and a clash
     read git could not make adds one sentence saying the clash read is unknown. On the confirm path (`exclude` set) only a batch runner gets the build command; any other
-    session is told only a batch runner session is shown the build command, and no session is named to take them (decision session-tiers: only the batch runner owns a batch). A member that can join no batch (combine_train.not_free: carried by an
+    session is shown the `--own` build command, which batches only its own pull requests, and no session is named to take them (decision session-tiers: only the batch runner owns a batch). A member that can join no batch (combine_train.not_free: carried by an
     open integration PR, a queued batch, or inside the queue's window) is left out by name, as a failed job's is. Cost: read_measures' reads but the open pull list, which is
     the one reviewed_read gave (four host reads, the base's rules and, under a merge_queue rule, one GraphQL read), and on a fold Host.batch_member_runs per ready member."""
     if trigger is None:
@@ -4381,7 +4333,7 @@ def combine_hint(root, host, trigger=None, exclude=None):
     elif not verdict.fold:
         say(f"merge: {who}. Ready PRs with passing records ({len(ready)}): {names}. They merge alone and no train is built: {verdict.reason}.{alone}{clash}")
     elif exclude and read_merge_role(root) != "batch-runner":
-        say(f"merge: {who}. {len(ready)} ready PRs with passing records ({names}) could merge as one train: {verdict.reason}. This hint shows the build command to a batch runner session only. A session may batch its own PRs by hand; the tool does not build that yet (decision session-tiers).{clash}")
+        say(f"merge: {who}. {len(ready)} ready PRs with passing records ({names}) could merge as one train: {verdict.reason}. The batch runner's build command is not shown to this session. To batch only the PRs this session opened, run: python3 {tool} --root {root} --build --name <name> --own <your PR numbers> (decision session-tiers).{clash}")
     else:
         say(f"merge: {who}. Combine the {len(ready)} ready PRs with passing records ({names}) instead of linting one by one ({verdict.reason}): "
             f"python3 {tool} --root {root} --build --name <name>{clash}")
@@ -4472,40 +4424,6 @@ def merge_tree(root, ours, theirs):
         return "conflict", fields[0], [f for f in fields[1:] if f]
     return "unknown", None, [f"git merge-tree exited {c}: {' '.join(out.split())[:200]}"]
 
-CONFLICT_OPEN, CONFLICT_BASE, CONFLICT_MID, CONFLICT_CLOSE = "<<<<<<<", "|||||||", "=======", ">>>>>>>"  # the lines git writes round a conflicted hunk; the base line shows only in a diff3 style
-
-def block_only_conflict(text):
-    """True when `text`, a concept page as `git merge-tree` wrote it, holds one marker pair of the generated block and at least one whole conflict hunk, and every
-    hunk and every `<<<<<<<` or `>>>>>>>` line lies between the two block markers: the conflict is the block's alone, which the generator rewrites. A hunk is a
-    `<<<<<<<` line, then `=======`, then `>>>>>>>`, in that order (a diff3 `|||||||` base line inside the hunk is accepted); a `=======` line outside a hunk is plain text. False for no text (a failed read), a page that
-    concept_block_span rejects (not exactly one marker pair), no whole hunk (a file-level conflict keeps the text and writes no hunk), a `>>>>>>>` with no `<<<<<<<`
-    before it, an unclosed hunk, a nested `<<<<<<<`, or a `<<<<<<<` or `>>>>>>>` line outside the block. Pure; no git start."""
-    if text is None:
-        return False
-    try:
-        begin, end = concept_block_span(text)
-    except ConceptError:
-        return False
-    stage, hunks, pos = 0, 0, 0  # stage: 0 outside a hunk, 1 after `<<<<<<<`, 2 after its `=======`
-    for line in text.splitlines(keepends=True):
-        word = line[:7]
-        if word in (CONFLICT_OPEN, CONFLICT_CLOSE) and not begin < pos < end:
-            return False
-        if word == CONFLICT_OPEN:
-            if stage:
-                return False
-            stage = 1
-        elif word == CONFLICT_BASE and stage == 1:
-            pass
-        elif line.rstrip("\r\n") == CONFLICT_MID and stage == 1:
-            stage = 2
-        elif word == CONFLICT_CLOSE:
-            if stage != 2:
-                return False
-            stage, hunks = 0, hunks + 1
-        pos += len(line)
-    return stage == 0 and hunks > 0
-
 def conflicting_files(root, ours, theirs):
     """-> (state, files) of `git merge-tree --write-tree` on two commits: "clean" (exit 0), "conflict" with the conflicted paths (exit 1),
     or "unknown" with one line of why (merge_tree)."""
@@ -4550,10 +4468,10 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
     this head's (paths_meet) is skipped before any merge-tree: with hundreds open, only an overlap can clash. A diff git cannot read does not skip.
     `draft_idle` (scope "ready" only; the pre-ready run sets it, the read-only fast-checks run does not): a counted clash with a non-draft PR whose head is red and idle on GitHub's clock (idle_prs.draft_one) returns that PR to draft with one comment, then reads as a report line, not a fail. Any other read of it (keep, unknown, a cloud route that cannot draft, an unread GitHub clock) leaves the clash counted.
     Cost of that read per counted clash with a non-draft PR: head_state's 2 check page reads and 1 `actions/runs` read, plus the base's required names once a run (idle_prs.py); one draft call and one comment when it drafts.
-    In scope "all" or "ready" a pair whose conflicted paths are all rebuilt is no clash, and one line names the skipped pages. A path is rebuilt when it is in GENERATED_PAGES (the records page and the catalog, which CI and the merge tool rebuild whole), or a concept page whose conflict lies only inside its generated block (block_only_conflict, read from the merged tree `git merge-tree` wrote). A concept page with a `<<<<<<<` or `>>>>>>>` line outside the block, with no marker pair or more than one, with no whole conflict hunk (a file-level conflict, such as one side deleting the page, writes none), with an unclosed or unpaired hunk, or that cannot be read is not skipped: its hand text is real. A pair with any other conflicted path, or none named, is still a clash; a mixed one names only the paths that are not rebuilt. The lane scope skips nothing.
+    In scope "all" or "ready" a pair whose conflicted paths are all rebuilt is no clash, and one line names the skipped pages. A path is rebuilt when it is in GENERATED_PAGES (the records page and the catalog, which CI and the merge tool rebuild whole). A concept page is not one: its conflict is a clash. A pair with any other conflicted path, or none named, is still a clash; a mixed one names only the paths that are not rebuilt. The lane scope skips nothing.
     A PR whose `draft` field is not true or false is an unknown in scope "ready", never a pass. So is a draft whose changed files cannot be read (its head, or this one, not in the clone).
     Cost of scope "all" or "ready": one list read (a REST page per 100 PRs), one fetch of every branch head, then per other open PR on the base one `git diff`
-    start (PROBE_WORKERS at once), and for an overlap with a counted PR one merge-tree of the two heads (PROBE_WORKERS at once) and, for a clash only, merge_reason's, and one `git show` per conflicted concept page. No file or process is kept."""
+    start (PROBE_WORKERS at once), and for an overlap with a counted PR one merge-tree of the two heads (PROBE_WORKERS at once) and, for a clash only, merge_reason's. No file or process is kept."""
     lane = set(LANE_SESSION.findall(body or ""))
     rows = {d["number"]: d for d in host.open_pulls() if d["number"] != n}
     for m in with_prs:
@@ -4609,30 +4527,23 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
 
     def read_pair(m):
         """-> ((state, files), why) for PR `m`. why: merge_reason of #m's head, which the lint reads for a clean pair too; scope "all" reads it only for a clash,
-        since whether #m's own head conflicts with the base decides if the clash counts. The third value is the merged tree's id (None on unknown), which the wide scopes read a conflicted concept page from."""
+        since whether #m's own head conflicts with the base decides if the clash counts."""
         sha = rows[m]["head"]["sha"]
-        state, tree, files = merge_tree(root, head, sha)
-        return (state, files), (merge_reason(root, m, base, sha, fetched) if not wide or state == "conflict" else None), tree
+        state, _tree, files = merge_tree(root, head, sha)
+        return (state, files), (merge_reason(root, m, base, sha, fetched) if not wide or state == "conflict" else None)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=PROBE_WORKERS) as pool:  # each merge-tree is its own git process, and writes only objects
         read = dict(zip(todo, pool.map(read_pair, todo)))
     skipped_pages = set()
     for m in todo:
-        (state, files), why, tree = read[m]
+        (state, files), why = read[m]
         if state == "unknown":
             unknown.append(f"  #{m}: {files[0]}")
             continue
         if state == "clean":
             continue
-        if wide:  # CI and the merge tool rebuild the records page, the catalog and each concept page's block, so a conflict on them alone is no clash; a path of any other kind keeps the clash
-            def rebuilt(f):
-                if f in GENERATED_PAGES:
-                    return True
-                if not is_concept_page(f):
-                    return False
-                c, text = git(root, "show", f"{tree}:{f}")  # the page as merge-tree wrote it, conflict markers in; a failed read is a clash
-                return not c and block_only_conflict(text)
-            kept = [f for f in files if not rebuilt(f)]
+        if wide:  # CI and the merge tool rebuild the records page and the catalog, so a conflict on them alone is no clash; a path of any other kind keeps the clash
+            kept = [f for f in files if f not in GENERATED_PAGES]
             if files and not kept:  # a conflict that names no path is not skipped: it still reads as a clash with "(no file name read)"
                 skipped_pages.update(files)
                 continue
@@ -5888,7 +5799,7 @@ def default_lock(root):
     POST git/commits and git/refs, PATCH and DELETE git/refs; measured c53) and passes a push to refs/heads. Elsewhere GhLock, as before."""
     return GitLock(root) if os.environ.get("CLAUDE_CODE_REMOTE") == "true" else GhLock(cwd=root)
 
-# The review record: a comment on the pull request (decision pr-review-record). This is the one home of its form.
+# The review log: a comment on the pull request (decision pr-review-record). Its marker, roles, verdicts, head sha and last round are here; its parser and the rest of its form are in merge/merge_review_log.py.
 REVIEW_MARKER = "<!-- review-record -->"
 
 # The lane-lint comment (decision lanes-run-no-full-ci-job): `merge --lane-lint <pr>` posts it on a PASS, and `--reviewed` and the join read it. The one home of its form.
@@ -5931,18 +5842,10 @@ def lint_passed(bodies):
 
 LINT_NOT_READY ={"none": ("no lint", "no lane-lint PASS names this head"), "fail": ("lint fail", "the lane-lint at this head is FAIL"),
                   "unknown": ("lint unknown", "the lane-lint comment for this head has no readable Result")}  # lint_state -> (state word, why)
-REVIEW_CI_LINE = "CI: read live by merge --reviewed"  # the comment never stores CI state
-REVIEW_KIND_READ = {"normal": "normal", "delete-only": "normal", "docs-only": "docs-only"}  # the Kind values a record may hold; a stale delete-only reads as normal
 REVIEW_ROLES, REVIEW_VERDICTS = ("reviewer", "design-reviewer"), ("PASS", "FAIL", "PARTIAL")
-REVIEW_NETS = ("not owed", "zero", "positive", "negative")
-REVIEW_MODEL = r"[A-Za-z0-9][A-Za-z0-9._-]*"
-REVIEW_ROUND_LINE = rf"Round (\d+): ({'|'.join(REVIEW_ROLES)}), ({REVIEW_MODEL}), ({'|'.join(REVIEW_VERDICTS)})"  # the one form of a Round line, read by parse_review and unparsed_cause
 REVIEW_LAST_ROUND = 3  # rule roles-review-cap-three: at most three rounds. The cap no review row may pass (the guard's REVIEW_POLICY_CAP; this file does not load the guard at import). A change's own last round is its review row's.
-REVIEW_GRANT = r"item \d+ [a-z], owner, \d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:CST|CDT)"  # the owner's grant of one round past REVIEW_LAST_ROUND
-REVIEW_GRANT_RULING = r"own-(\d+)-[a-z]+"  # the other form of a grant's cite: an open ruling of the pull request (grant_pr binds the number, ruling_cite_unproven reads the store)
 REVIEW_GRANTED_FLOOR = "haiku"  # the lowest model a granted round past REVIEW_LAST_ROUND may run beside its row's (ruling own-1043-haiku-fine-round-4-three-fresh-rounds)
 REVIEW_SHA = r"[0-9a-f]{40}"
-REVIEW_FIX_VERDICTS = REVIEW_VERDICTS[:2]  # a fix verifier is PASS or FAIL, never PARTIAL (decision hold-unsafe-after-round-3)
 REVIEW_FIX_ROW = "fix verifier"  # the round cell of a fix verifier's row in the model record's round rows (decision agent-model-cap)
 
 def review_round_model(n):
@@ -5977,166 +5880,6 @@ def __getattr__(name):
         import guard as hook_guard
         return hook_guard.REVIEW_POLICY_FALLBACK
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-def time_real(stamp):
-    """True when `stamp`, which ends in `YYYY-MM-DD HH:MM CST|CDT`, holds a real date and time; the patterns alone let a month 99 or an hour 25 through."""
-    try:
-        datetime.datetime.strptime(stamp[-len("YYYY-MM-DD HH:MM CST"):-4], "%Y-%m-%d %H:%M")
-    except ValueError:
-        return False
-    return True
-
-def grant_valid(cite):
-    """True when `cite` is a whole cite whose date and time are a real time."""
-    return bool(re.fullmatch(REVIEW_GRANT, cite, re.ASCII)) and time_real(cite)
-
-def grant_pr(text):
-    """-> (pr, cite) of a Grant text `#<pr>, <cite>` whose cite is one grant_valid accepts, or an own-<pr>-<letters> ruling id with the same pr, or
-    None. The PR binds the grant to one pull request. Whether the ruling id names an open ruling is a read of the store (ruling_cite_unproven), not of the text."""
-    m = re.fullmatch(r"#(\d+), (.*)", text, re.ASCII)
-    if not m:
-        return None
-    ruling = re.fullmatch(REVIEW_GRANT_RULING, m.group(2), re.ASCII)
-    if ruling:
-        return (int(m.group(1)), m.group(2)) if int(ruling.group(1)) == int(m.group(1)) else None
-    return (int(m.group(1)), m.group(2)) if grant_valid(m.group(2)) else None
-
-def review_body(n, head, rounds, net, fix=None, grant=None, kind="normal"):
-    """-> the record text, one field per line, in the order of the form. `rounds` is a list of (number, role, model, verdict). `kind` is printed as a
-    `Kind: docs-only` line directly after Head, and only for docs-only. `fix` is None or the
-    fix check (reviewed head, role, model, verdict), printed after the rounds and before Net value. `grant` is None or the Grant text
-    `#<pr>, <cite>`, printed directly after Head (after the Kind line)."""
-    return "\n".join([REVIEW_MARKER, f"PR: #{n}", f"Head: {head}",
-                      *(["Kind: docs-only"] if kind == "docs-only" else []),
-                      *([f"Grant: {grant}"] if grant else []),
-                      *(f"Round {i}: {role}, {model}, {verdict}" for i, role, model, verdict in rounds),
-                      *([f"Fix check: {', '.join(fix)}"] if fix else []),
-                      f"Net value: {net}", REVIEW_CI_LINE]) + "\n"
-
-def header_end(lines):
-    """-> (kind, index of the first line after the header) of the record `lines`. The header is the marker, PR and Head lines, then an optional
-    `Kind:` line and an optional stale `Guard or check:` line, which an old record carries and which is read and ignored. kind is the line's value read
-    through REVIEW_KIND_READ (a stale delete-only reads as normal), "normal" when there is no Kind line, and None for a value no record holds."""
-    i, kind = 3, "normal"
-    m = re.fullmatch(r"Kind: (\S+)", lines[i], re.ASCII) if len(lines) > i else None
-    if m:
-        kind, i = REVIEW_KIND_READ.get(m.group(1)), i + 1
-        if len(lines) > i and re.fullmatch(r"Guard or check: (\S+)", lines[i], re.ASCII):
-            i += 1
-    return kind, i
-
-def parse_review(text):
-    """-> {n, head, kind, rounds, net, fix, grant}, or None when `text` is not a well-formed record: the marker is not the exact first line, a field is
-    malformed or out of order, round numbers skip or open at neither 1 nor REVIEW_LAST_ROUND, or a round is above REVIEW_LAST_ROUND. `grant` is None, or the text of the one
-    optional `Grant: #<pr>, <REVIEW_GRANT>` line directly after Head (and its Kind line), whose PR is the record's own; with it the rounds must reach round REVIEW_LAST_ROUND + 1, and without it
-    they stop at REVIEW_LAST_ROUND. The rounds open at 1, or at REVIEW_LAST_ROUND. `fix` is None, or the one optional
-    `Fix check: <40-hex reviewed head>, reviewer, <model>, PASS|FAIL` line (after the rounds, before Net value) as a (head, role, model, verdict)
-    tuple; a malformed line, a second one, a round after it, or a reviewed head equal to Head is None. A line `Owner accepted: ...` (an old record's lift of a
-    negative net value, which nothing lifts now) is no line of the form, so the record is None. Trailing blank lines are allowed. The
-    record ends at the first line that is exactly `---`; it and everything after it (the GitHub attribution footer) are ignored."""
-    lines = text.splitlines()
-    if "---" in lines:
-        lines = lines[:lines.index("---")]
-    while lines and not lines[-1].strip():
-        lines.pop()
-    if len(lines) < 5 or lines[0] != REVIEW_MARKER or lines[-1] != REVIEW_CI_LINE:
-        return None
-    pats = (r"PR: #(\d+)", rf"Head: ({REVIEW_SHA})")
-    fields = [re.fullmatch(pat, line, re.ASCII) for pat, line in zip(pats, lines[1:3])]
-    net = re.fullmatch(r"Net value: (.+)", lines[-2])
-    if not all(fields) or not net:
-        return None
-    n, head = (m.group(1) for m in fields)
-    kind, start = header_end(lines)  # start: the first line after the header, where the Grant line or a round begins
-    if kind is None or net.group(1) not in REVIEW_NETS or start > len(lines) - 2:
-        return None
-    tail = 2  # the rounds stop before Net value and the CI line
-    g = re.fullmatch(r"Grant: (.*)", lines[start], re.ASCII) if len(lines) - tail > start else None
-    bound = grant_pr(g.group(1)) if g else None
-    grant = g.group(1) if bound and bound[0] == int(n) else None  # a malformed or foreign Grant line falls through to the round loop, which refuses it
-    ceiling = REVIEW_LAST_ROUND + bool(grant)
-    rounds, last, fix = [], 0, None
-    for line in lines[start + bool(grant):-tail]:
-        if fix:  # nothing follows the fix check line
-            return None
-        f = re.fullmatch(rf"Fix check: ({REVIEW_SHA}), ({REVIEW_ROLES[0]}), ({REVIEW_MODEL}), ({'|'.join(REVIEW_FIX_VERDICTS)})", line, re.ASCII)
-        if f:
-            if f.group(1) == head:  # the fix diff would be empty
-                return None
-            fix = f.group(1, 2, 3, 4)
-            continue
-        m = re.fullmatch(REVIEW_ROUND_LINE, line, re.ASCII)
-        if not m:
-            return None
-        i = int(m.group(1))
-        if (i not in (last, last + 1) and not (last == 0 and i == REVIEW_LAST_ROUND)) or i < 1 or i > ceiling:  # a record may open at REVIEW_LAST_ROUND when a failed second round stands behind it; the CLI reads that chain (round_three_refusal)
-            return None
-        rounds.append((i, *m.group(2, 3, 4)))
-        last = i
-    if grant and last != ceiling:  # a grant that holds no granted round is not a record
-        return None
-    return {"n": int(n), "head": head, "kind": kind, "rounds": rounds, "net": net.group(1), "fix": fix, "grant": grant}
-
-def unparsed_cause(text):
-    """-> why parse_review(text) is None, as one phrase naming the offending line or the missing field, for a comment that opens with the marker.
-    It names one real break, checking in this order: the marker, the PR and Head fields, text after or before the CI line, the values, then the first
-    line of the middle that is no Grant, Fix check or well-formed Round line. parse_review checks the CI line and the length
-    before the fields, so on a record with two breaks the two may name different ones.
-    A break it has no line for (rounds out of order, a skipped number, a misplaced optional line) gets the general phrase at the end."""
-    lines = text.splitlines()
-    if "---" in lines:
-        lines = lines[:lines.index("---")]
-    while lines and not lines[-1].strip():
-        lines.pop()
-    quote = lambda line: '"' + (line if len(line) <= 80 else line[:77] + "...") + '"'
-    if not lines or lines[0] != REVIEW_MARKER:
-        return "the marker is not the whole first line"
-    if len(lines) == 1:
-        return "the record holds the marker and no field after it: the PR: line is missing"
-    fields = (("PR", r"PR: #(\d+)"), ("Head", rf"Head: ({REVIEW_SHA})"))
-    for i, (label, pat) in enumerate(fields, 1):
-        if i >= len(lines):
-            return f"the {label}: line is missing"
-        if not re.fullmatch(pat, lines[i], re.ASCII):
-            return f"the {label}: line is missing or malformed (line {i + 1} reads {quote(lines[i])})"
-    if lines[-1] != REVIEW_CI_LINE:
-        if REVIEW_CI_LINE in lines:
-            return f"text after the CI line: {quote(lines[lines.index(REVIEW_CI_LINE) + 1])}"
-        return "the CI line is missing as the last line"
-    if len(lines) < 5 or not re.fullmatch(r"Net value: (.+)", lines[-2]):
-        return f"text before the CI line, where the Net value: line belongs: {quote(lines[-2])}"
-    kind, start = header_end(lines)
-    if kind is None:
-        return f"the Kind: value {quote(lines[3][6:])} is not one of {', '.join(sorted(REVIEW_KIND_READ))}"
-    if lines[-2][11:] not in REVIEW_NETS:
-        return f"the Net value: value {quote(lines[-2][11:])} is not one of {', '.join(sorted(REVIEW_NETS))}"
-    known = (r"Grant: .*", r"Fix check: .*", REVIEW_ROUND_LINE)
-    odd = next((l for l in lines[start:-2] if not any(re.fullmatch(k, l, re.ASCII) for k in known)), None)
-    if odd is not None:
-        return f"a line that is no Grant, Round or Fix check line: {quote(odd)}"
-    return "a Grant, Round or Fix check line is malformed, out of order, or breaks a rule of the form"
-
-def unparsed_note(body):
-    """-> `comment <id> does not parse: <cause>` for the review record comment `body` that parse_review refuses (unparsed_cause gives the cause).
-    The id is the one RecordBody carries; a body that carries none is named without it. The one home of the words, for merge --reviewed and the --confirm gate."""
-    cid = getattr(body, "cid", None)
-    return f"{'comment ' + str(cid) if cid is not None else 'a comment'} does not parse: {unparsed_cause(body)}"
-
-def last_design_line(recs):
-    """-> (round, verdict) of the last design-reviewer line, by position, in the newest of the parsed records `recs` (oldest first, None skipped) that holds
-    one, else None. The one home of the walk back through records with no design reviewer line, for review_state's reader and the --review-record refusal."""
-    for r in reversed([r for r in recs if r]):
-        line = next(((i, v) for i, role, _, v in reversed(r["rounds"]) if role == REVIEW_ROLES[1]), None)
-        if line:
-            return line
-    return None
-
-def review_next_round(rec, earlier, last):
-    """-> the round a record that is not done owes next: one past the highest round any of this pull request's records holds (`rec`, and `earlier`, the earlier
-    parsed records, None entries skipped), or None when no round is left: `last` is the review row's last round, and a granted round on `rec` is one past it.
-    The one home of "which round is next": review_state, pr_next_round and restart_remedies read it. A record with only a fix check line stands on the rounds of the earlier ones."""
-    seen = max([0, *(i for e in (rec, *earlier) if e for i, *_ in e["rounds"])])
-    return seen + 1 if seen < last + bool(rec.get("grant")) else None
 
 def review_state(rec, head, earlier=()):
     """-> (state, why) of a parsed record against the PR's live `head`. States: bad (rec is None), stale, done, open.
@@ -8462,6 +8205,26 @@ ready_checks_while_waiting = _rp.ready_checks_while_waiting
 draft_step = _rp.draft_step
 READY_PAGE_CLEANUP_SECONDS = _rp.READY_PAGE_CLEANUP_SECONDS
 ready_page_state = _rp.ready_page_state
+
+_rl = load_family("merge_review_log.py")  # the review log family: the parser of the review log comment and the lines of its form; each name stays readable as merge.<name>
+REVIEW_CI_LINE = _rl.REVIEW_CI_LINE
+REVIEW_KIND_READ = _rl.REVIEW_KIND_READ
+REVIEW_NETS = _rl.REVIEW_NETS
+REVIEW_MODEL = _rl.REVIEW_MODEL
+REVIEW_ROUND_LINE = _rl.REVIEW_ROUND_LINE
+REVIEW_GRANT = _rl.REVIEW_GRANT
+REVIEW_GRANT_RULING = _rl.REVIEW_GRANT_RULING
+REVIEW_FIX_VERDICTS = _rl.REVIEW_FIX_VERDICTS
+time_real = _rl.time_real
+grant_valid = _rl.grant_valid
+grant_pr = _rl.grant_pr
+review_body = _rl.review_body
+header_end = _rl.header_end
+parse_review = _rl.parse_review
+unparsed_cause = _rl.unparsed_cause
+unparsed_note = _rl.unparsed_note
+last_design_line = _rl.last_design_line
+review_next_round = _rl.review_next_round
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

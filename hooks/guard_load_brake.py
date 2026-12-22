@@ -433,6 +433,23 @@ def _read_memory():
     return None
 
 
+# macOS's own pressure level (kern.memorystatus_vm_pressure_level): 1 normal, 2 warning, 4 critical. Only critical is Full; warning
+# is not judged (decision machine-load-brake).
+MACOS_PRESSURE_CRITICAL = 4
+
+
+def _read_memory_critical():
+    """True when a Mac reports critical memory pressure, False at a lower level, None off a Mac or when unread."""
+    if sys.platform != "darwin" or is_cloud():
+        return None
+    import ctypes
+    level, size = ctypes.c_int(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_int))
+    if ctypes.CDLL(None).sysctlbyname(b"kern.memorystatus_vm_pressure_level", ctypes.byref(level),
+                                      ctypes.byref(size), None, 0) != 0:
+        return None
+    return level.value >= MACOS_PRESSURE_CRITICAL
+
+
 def _read_disk(path=None):
     """(GB free, GB total) of the drive that holds `path`, the home folder when none is given, 2**30 bytes to the GB.
     The lane lint calls it bare and so reads the home drive in every session."""
@@ -494,7 +511,7 @@ def disk_floor(drives=DISK_DRIVES, sweep=None) -> DiskFloor:
 
 
 def read_load() -> dict:
-    """The readings: memory_pct (percent in use, clamped to 0-100), disk_free_gb
+    """The readings: memory_pct (percent in use, clamped to 0-100), memory_critical (_read_memory_critical), disk_free_gb
     and disk_total_gb (GB, not clamped), load_per_cpu (the 5-minute load average per CPU, not clamped), cpu_limit (the
     Busy limit it is judged by), cpu_full_limit (the Full limit) and brake_mode (the mode both limits were set under, one
     open of the mode file). No child process. A reading that fails or cannot be read is None, and one failure hides no other. The
@@ -513,6 +530,10 @@ def read_load() -> dict:
             out[key] = None if value is None else min(100.0, max(0.0, float(value)))
         except Exception:
             out[key] = None
+    try:
+        out["memory_critical"] = _read_memory_critical()
+    except Exception:
+        out["memory_critical"] = None
     try:
         # A cloud start reads "/": df "available" (f_bavail, the free that shutil reports) is what it can use.
         out["disk_free_gb"], out["disk_total_gb"] = read_drive("home", start=True)
@@ -685,7 +706,7 @@ def cpu_full(reading) -> list:
 
 def load_full(reading, disk_only=False) -> list:
     """The readings over the full point, as text, or []. An unread or malformed reading counts as normal. `disk_only`
-    leaves memory out."""
+    leaves memory out, the Mac's critical pressure too."""
     if not isinstance(reading, dict):
         return []
     memory = _load_value(reading, "memory_pct")
@@ -695,6 +716,7 @@ def load_full(reading, disk_only=False) -> list:
     full_point = None if disk_only else memory_point(MEMORY_FULL_ROW)   # the memory row is read only when memory is judged
     return [t for t in (not disk_only and memory is not None and full_point is not None and memory > full_point
                         and "memory %.1f%% in use" % memory,
+                        not disk_only and reading.get("memory_critical") is True and "memory pressure critical",
                         disk_full and "disk %.1f GB free of %.0f GB" % (disk, disk_total)) if t]
 
 

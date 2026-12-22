@@ -3,7 +3,7 @@
 
 The tally makes one list read of the repo's issue comments, from --since (Host.issue_comments). It reads no other route, writes no
 file and starts no timer, so its whole cost is that read (rule outcomes-mechanize-rules). A comment counts as a record only when the
-review marker is its first line. The record form is decision pr-review-record; parse_review in merge/merge.py reads it.
+review marker is its first line. The record form is decision pr-review-record; parse_review in merge/merge_review_log.py reads it.
 
 Readings the cases pin:
 - A pull request counts from its first record with a first-round line. A record before that one, with no such line, is skipped.

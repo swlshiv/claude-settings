@@ -7871,6 +7871,62 @@ for (const [width, height] of [[360, 300], [480, 320]]) {
   });
 }
 
+// Copy answers after a refused Send, with an ask receipt and three send receipts showing. The button is the way out of a refused Send, so it is shown,
+// whole in view, not covered at its center, and a real click on it copies the answer line or opens the copy box with that line selected. The stand-in origin is not a secure context, so the box path is the one that runs.
+const COPY_AFTER_REFUSED_SIZES = [[360, 300], [480, 320], [667, 300], [390, 500]];
+async function refusedSendPage(t, width, height) {
+  const page = await askAndSendReceipts(t, width, height, null, { sends: 3, askFirst: true }); if (!page) return null;
+  await page.evaluate(() => { window.__failAnswers = true; });
+  await choose(page, CARD_1130, "a");
+  await send(page);
+  await page.locator("#barStatus", { hasText: "Not saved" }).waitFor({ timeout: 3000 }).catch(() => {});
+  await installShown(page);
+  await waitFrames(page);
+  return page;
+}
+// The state of #copy as a reader meets it: shown, its box inside the screen, its share in view, and what sits over its center.
+const copyReading = (page) => page.evaluate(() => {
+  const el = document.getElementById("copy"), r = el.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return {
+    status: document.getElementById("barStatus").innerText.slice(0, 60), drawn: !el.hidden && el.getClientRects().length > 0,
+    inScreen: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, box: [r.left, r.top, r.right, r.bottom].map(Math.round).join(","),
+    shown: window.__shown("#copy"), over: top && top !== el && !el.contains(top) ? (top.id ? "#" + top.id : top.tagName + "." + top.className) : "",
+  };
+});
+async function assertCopyUsable(page, width, height, when) {
+  const status = (await page.locator("#barStatus").innerText()).slice(0, 60);
+  assert.match(status, /^Not saved/, `${when} at ${width} by ${height} the bar's line is ${JSON.stringify(status)}, so the Send was not refused and Copy answers is not tested`);
+  const c = await copyReading(page);
+  assert.ok(c.drawn, `${when} at ${width} by ${height} the Copy answers button is not shown`);
+  assert.ok(c.inScreen, `${when} at ${width} by ${height} the Copy answers button is not inside the screen (box ${c.box})`);
+  assert.equal(c.over, "", `${when} at ${width} by ${height} ${c.over} covers the Copy answers button at its center`);
+  assert.ok(c.shown >= 0.99, `${when} at ${width} by ${height} the Copy answers button is ${pctOf(c.shown)} in view (99% or more needed)`);
+  await page.click("#copy");
+  await page.waitForFunction(() => /^(Copied|Select and copy)/.test(document.getElementById("barStatus").innerText), null, { timeout: 3000 }).catch(() => {});
+  const after = await page.evaluate(async () => {
+    const box = document.getElementById("copyBox"), open = !box.hidden;
+    return { open, line: open ? box.value : await navigator.clipboard.readText().catch(() => null), selected: open ? box.value.slice(box.selectionStart, box.selectionEnd) : null, note: document.getElementById("barStatus").innerText.slice(0, 40) };
+  });
+  assert.match(String(after.line), /(^|, )1130 a\b/, `${when} at ${width} by ${height} a click on Copy answers gave ${JSON.stringify(after.line)} (box ${after.open ? "open" : "shut"}, bar says ${JSON.stringify(after.note)}), not the answer line holding "1130 a"`);
+  if (after.open) assert.equal(after.selected, after.line, `${when} at ${width} by ${height} the copy box opened with ${JSON.stringify(after.selected)} selected, not the whole answer line`);
+}
+for (const [width, height] of COPY_AFTER_REFUSED_SIZES) {
+  test(`copy answers: after a refused Send with an ask receipt and 3 send receipts showing, the button is shown, whole, uncovered, and a click copies or opens the copy box with the line selected, at ${width} by ${height}`, async (t) => {
+    const page = await refusedSendPage(t, width, height); if (!page) return;
+    await assertCopyUsable(page, width, height, "after the refused Send");
+  });
+}
+test("copy answers: after a second refused Send the button is still shown, whole, uncovered, and a click copies or opens the copy box, at 360 by 300", async (t) => {
+  const page = await refusedSendPage(t, 360, 300); if (!page) return;
+  // A click on Copy answers changes the bar's line, and the next Send clears it, so a "Not saved" line after that Send is the second Send's own.
+  await page.click("#copy");
+  await page.waitForFunction(() => /^(Copied|Select and copy)/.test(document.getElementById("barStatus").innerText), null, { timeout: 3000 });
+  await send(page);
+  await page.waitForFunction(() => !state.sending && /^Not saved/.test(document.getElementById("barStatus").innerText), null, { timeout: 3000 }).catch(() => {});
+  await waitFrames(page);
+  await assertCopyUsable(page, 360, 300, "after the second refused Send");
+});
+
 // Three send receipts beside an ask receipt, with the sheet shut: the newest send receipt's Undo is whole at rest. The ask is sent first, then the three
 // card Sends. Each size is its own case, so a red names its size and its share. The one-receipt cases above keep their 90% bar; the newest Undo is asked whole here, at 99%.
 const NEWEST_UNDO_SIZES = [[667, 375], [390, 700], [360, 480], [375, 667], [360, 640]];

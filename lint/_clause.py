@@ -237,6 +237,16 @@ _PAREN_RE = re.compile(r"\(([^()]+)\)")
 _REASON_LEADS = (":", ";", ",", "—", "–", "-", "--")
 
 
+# The owner-wait claim (report_guard.owner_wait_lines, decision cant-claim-needs-probe): the writer declined an act, a
+# joining word (not so: "I found nothing, so it needs your ok" declines no act), then the owner's grant is needed. OWNER_WAIT_NEGATED_RE reads "this does not need your ok".
+OWNER_WAIT_CLAIM_RE = re.compile(
+    r"\b(?:I|we)\b[^.;!?]*?(?:\b(?:changed\s+no\w*|did\s+not|didn['’]t|have\s+not|haven['’]t|left|am\s+not|won['’]t|"
+    r"will\s+not|held\s+off|skipped)|['’]m\s+not)\b[^.;!?]*?\b(?:because|since|as)\b(?P<why>[^.;!?]*?)"
+    r"\b(?:needs?|requires?)\s+(?:your|the\s+owner['’]s)\s+(?:own\s+|explicit\s+)?(?:typed\s+)?"
+    r"(?:word|approval|grant|ok(?:ay)?|go-ahead|permission|sign-off)\b", re.I)
+OWNER_WAIT_NEGATED_RE = re.compile(r"\b(?:no|not|never|nothing|none)\b|n['’]t\b", re.I)  # "this does not need your ok"
+
+
 def conditional(text):
     """True when `text` holds a word of CONDITIONALS."""
     return bool(_COND_RE.search(text))

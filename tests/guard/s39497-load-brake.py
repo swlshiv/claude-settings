@@ -139,6 +139,11 @@ def under_fake(read, fake):
         return 0
 
     def sysctlbyname(name, oldp, oldlenp, newp, newlen):
+        if name == b"kern.memorystatus_vm_pressure_level":
+            if fake.get("pressure") == "unreadable":
+                return -1
+            getattr(oldp, "_obj", oldp).value = fake.get("pressure", 1)
+            return 0
         getattr(oldp, "_obj", oldp).value = 100 - int(fake["memory"])
         return 0
 
@@ -368,7 +373,7 @@ def lb_gb(free, total):
 
 
 def lb_fake(platform, busy=10.0, load=0.5, memory=40, disk_total=926.0, disk_free=500.0, meminfo="read",
-            load5=None, cpus=15, no_loadavg=False, no_queue_bin=False):
+            load5=None, cpus=15, no_loadavg=False, no_queue_bin=False, pressure=1):
     """A fake host for THE FAKE HOST: `busy` the CPU share the tick samples would show, `load` the 1-minute
     load average, `load5` the 5-minute one (`load` when None), `cpus` the CPU count, `memory` the percent in use,
     and the disk in GB. `no_loadavg` makes the load average unreadable, as on Windows. The defaults are a quiet
@@ -376,7 +381,8 @@ def lb_fake(platform, busy=10.0, load=0.5, memory=40, disk_total=926.0, disk_fre
     bin/compile-queue missing, as in a checkout that has no queue launcher."""
     return {"platform": platform, "busy": busy, "load": load, "load5": load if load5 is None else load5,
             "cpus": cpus, "no_loadavg": no_loadavg, "memory": memory,
-            "disk_total_gb": disk_total, "disk_free_gb": disk_free, "meminfo": meminfo, "no_queue_bin": no_queue_bin}
+            "disk_total_gb": disk_total, "disk_free_gb": disk_free, "meminfo": meminfo, "no_queue_bin": no_queue_bin,
+            "pressure": pressure}
 
 
 def lb_reading(**changes):
@@ -1327,6 +1333,21 @@ lb_add("Workflow on 926 GB with 15.0 GB free: not busy, allowed (busy disk is un
        lb_decision_check("Workflow", lb_reading(disk_free_gb=15.0, disk_total_gb=926.0), "allow"))
 lb_add("Workflow on 926 GB with 14.9 GB free: busy, refused",
        lb_decision_check("Workflow", lb_reading(disk_free_gb=14.9, disk_total_gb=926.0), "deny"))
+# macOS's own memory pressure level (owner, 20:45 CST Dec 21 2026, decision machine-load-brake): critical (4) is full, warning (2) is not.
+LB_PRESSURE = (re.compile(r"memory pressure", re.I),)
+lb_add("Agent on darwin, memory 40%, pressure critical: full, refused, names the pressure",
+       lb_decision_check("Agent", None, "deny", LB_PRESSURE, background=False, fake=lb_fake("darwin", pressure=4)))
+lb_add("an agent's shell, pressure reading critical: full, refused",
+       lb_decision_check("Bash", lb_reading(memory_critical=True), "deny", LB_PRESSURE, tool_input={"command": "ls"},
+                         agent="a0123456789abcdef"))
+for _level, _word in ((1, "normal"), (2, "warning"), ("unreadable", "unreadable")):
+    lb_add("Agent on darwin, memory 40%%, pressure %s: allowed" % _word,
+           lb_decision_check("Agent", None, "allow", background=True, fake=lb_fake("darwin", pressure=_level)))
+lb_add("Agent on darwin, memory 97%, pressure unreadable: full on the percent, refused",
+       lb_decision_check("Agent", None, "deny", background=True,
+                         fake=lb_fake("darwin", memory=97, pressure="unreadable")))
+lb_add("Agent on linux, memory 40%: no pressure level is read, allowed",
+       lb_decision_check("Agent", None, "allow", background=True, fake=lb_fake("linux", pressure=4)))
 lb_add("Agent at memory 90.1%: full, refused (full is over 90%)",
        lb_decision_check("Agent", lb_reading(memory_pct=90.1), "deny"))
 lb_add("Agent on 926 GB with 4.9 GB free: full, refused (full disk is under 5 GB)",

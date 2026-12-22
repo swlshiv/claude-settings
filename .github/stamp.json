@@ -11,6 +11,7 @@
       "STE lint",
       "Comment narration check",
       "Copied lists check",
+      "Model row restated check",
       "Git argument lists check",
       "Record slug length",
       "Glossary homes and avoided names",
@@ -63,7 +64,8 @@
       "checks",
       "checks-2",
       "checks-3",
-      "checks-4"
+      "checks-4",
+      "checks-5"
     ],
     "lintSuites": [
       "Opt-in CI template fixture suites",
