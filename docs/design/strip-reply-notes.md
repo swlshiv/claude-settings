@@ -30,7 +30,7 @@ back to the strip as a new reply.
 |---|---|---|
 | An ask | `sendAsk(<root id>)`, with the same draft as the Ask area (`repOf`, `saveReplyDraft`). | In the row, for 8 seconds, as `askReplyEnd` and `paintLine` draw it today. |
 | A kept pick that is back (`keptBack`), or a question that waits on triage (`withTriage`) | Adds a message with `writeAdd`, from the same draft as the card (`state.add`). | In the bar (`sentBlock`). |
-| A question still his to answer | Goes in as a comment, from the same draft as the card's box (`state.draft[id].note`), by `sendAll([it], it)`. If he picked an option on the card and did not send it, that pick goes too, and the hint says so: "Your pick B on its card goes with it." | In the bar. |
+| A question still his to answer | Goes in as a comment, from the same draft as the card's box (`state.draft[id].note`), by `sendAll([it], it)`. Only his words go: a pick, a Park or a Mark done staged on the card stays staged there, unsent. | In the bar. |
 | An answer in Sent | See choice 3. | In the bar. |
 | An item with `waits`, or one he parked | See choice 10. | In the row. |
 | A blocked item (`blocked`) | Reply is off, and its reason is the card's: "Cannot be sent." | None. |
@@ -89,8 +89,10 @@ A closed item has no row in the strip, so it has no Reply.
     ask sent alone with `about`, and its Undo in the row, which puts the words back in the row's box. Pick:
     keep.
 
-Only choice 7 needs an owner grant. Without it, Close removes the row and the words stay as a draft in the
-item's card or the Ask area. The rest can be built meanwhile.
+Only choice 7 needs an owner grant. Without it, Close removes the row. Unsent words on a question still his,
+a kept pick or a waiting question stay in the card's box, and an ask's stay in the Ask area. On an answer in Sent,
+or an item with `waits` or parked, they stay in this browser only: no other box shows them, and the bar's Send does
+not take them. They are in the row's box again if a new reply brings the row back. The rest can be built meanwhile.
 
 ## For the builder
 

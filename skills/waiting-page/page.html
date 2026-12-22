@@ -1361,8 +1361,7 @@ body.sheet-open { overflow: hidden; }
 .rs-who.await { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
 .rs-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .rs-acts .rs-where { margin-inline-end: auto; font-size: 14px; color: var(--muted); }
-.rs-body .sline { grid-template-columns: auto minmax(0, 1fr); }
-.rs-body .sline .btn { grid-column: 2; justify-self: start; }
+.rs-body .replyform textarea { scroll-margin-top: 64px; }
 .rs-line:empty { display: none; }
 .nudge { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--ink); }
 @media (max-width: 520px) {
@@ -1372,6 +1371,7 @@ body.sheet-open { overflow: hidden; }
   .rs-when { grid-column: 2; grid-row: 2; }
   .rs-chev { grid-column: 3; grid-row: 1; }
   .rs-body { padding-inline-start: 16px; }
+  .rs-acts:has(.rs-where) .rs-where { flex-basis: 100%; }
 }
 @media (forced-colors: active) { .rstrip { border-color: CanvasText; } }
 .askc.rline.ropen .ahead .fno { font: 600 13.5px var(--mono); color: var(--acc); }
@@ -2747,7 +2747,7 @@ function lineBody(it, a, msgs, kept) {
 }
 const typedAdd = (it) => String(state.add[it.id] || "").trim();
 // An answer in Sent takes a reply too: a saved answer that waits on nobody, on an item that no run or PR holds, and is no park.
-const sentAnswer = (it) => { const a = savedOf(it); return !!a && !isRuling(it) && !("waits" in it) && a.act !== "park" && a.act !== "close" && !withTriage(it) && !state.changing[it.id]; };
+const sentAnswer = (it) => { const a = savedOf(it); return !!a && !isRuling(it) && !("waits" in it) && a.act !== "park" && a.act !== "close" && !withTriage(it); };
 // Text typed under a waiting question, or on an answer in Sent, and not yet sent. The page's Send takes it with the ready answers.
 // On an answer in Sent the words are taken only while the row's box shows them, so no unseen text is sent.
 const pendingAdds = () => state.items.filter((it) => (withTriage(it) || (sentAnswer(it) && stripBox("i-" + it.id).open && strip.open["i-" + it.id]) || (keptBack(it) && !state.changing[it.id] && (state.draft[it.id] || {}).act !== "close")) && !blocked(it) && !state.adding[it.id] && !!typedAdd(it));
@@ -3514,28 +3514,20 @@ function stripMark(r, to) {
     () => { const m = askState.map; if (r.coll === "asks" && m && m[r.id]) m[r.id] = { ...m[r.id], dismissed: to }; }, () => { render(); renderAskList(); });
 }
 /* The row's reply box. An item's reply takes one of three routes. "add": a message on its saved answer. "draft": the card's own comment. "about": an ask about
-   the item, for one that waits on a run or a PR, that he parked, or a ruling, since no reply brings those back. */
+   the item, for one that waits on a run or a PR, or that he parked, since no reply brings those back. A reply sends his words alone: a press staged on the card stays there, unsent. */
 const stripBox = (key) => strip.box[key] || (strip.box[key] = { open: false, err: "", note: "" });
 const shutStripBox = (id) => { const b = stripBox("i-" + id); b.open = false; b.err = ""; b.note = ""; };
 function stripRoute(it) {
-  if ("waits" in it || isRuling(it) || (savedOf(it) || {}).act === "park") return "about";
-  if (state.changing[it.id]) return "draft";
+  if ("waits" in it || (savedOf(it) || {}).act === "park") return "about";
   return withTriage(it) || keptBack(it) || sentAnswer(it) ? "add" : "draft";
-}
-// What is staged on the card goes with a comment from the row, so the hint says what.
-function goesWith(it) {
-  const d = eff(it) || {};
-  if (d.act === "park") return " Park on its card goes with it.";
-  if (it.kind === "task") return d.done ? " Your Done mark on its card goes with it." : "";
-  if (!d.choice) return "";
-  const l = d.choice === NONE ? "None of these" : (Array.isArray(d.choice) ? d.choice : [d.choice]).map((k) => letterOf(it, k)).join(it.ranked === true ? ", then " : " and ");
-  return " Your pick " + l + " on its card goes with it.";
 }
 // A card's own box for the same draft, when it is drawn: what is typed in the row shows there, and the card runs its own updates.
 function mirrorTo(id, value) { const el = $(id); if (el && el.value !== value) { el.value = value; el.dispatchEvent(new Event("input")); } }
+// The bar's words about a refused message name a box, so they go when a row closes.
+const dropBoxNote = () => { if (typeof state.barNote === "string" && state.barNote.includes("still in the box")) state.barNote = ""; };
 function stripTarget(r) {
   const key = r.key, box = stripBox(key);
-  const shut = () => { box.open = false; render(); const b = $("rsreply-" + key); if (b) b.focus({ preventScroll: true }); };
+  const shut = () => { box.open = false; dropBoxNote(); render(); const b = $("rsreply-" + key); if (b) b.focus({ preventScroll: true }); };
   if (r.t) return repTarget("sr", key, r.t.id, { send: () => sendAsk(r.t.id, { key }), close: shut, answer: () => { const t = threadOf(r.t.id); return t && askLatest(t); } });
   const it = r.it, route = stripRoute(it);
   if (route === "about") return repTarget("sr", key, key, { send: () => sendAsk(key, { key, about: it.n }), close: shut, lead: () => "Your reply goes to " + askWriter() + " as an ask about No. " + it.n + ".", prefix: "No. " + it.n + ": " });
@@ -3544,9 +3536,9 @@ function stripTarget(r) {
   return {
     p: "sr", k: key, close: shut, prefix: () => "No. " + it.n + ": ",
     state: () => ({ text: text(), err: box.err, note: box.note, max: Infinity, hold: "", busy: state.sending || !!state.adding[it.id],
-      why: !add && text().trim() && !draftReady(it) ? noSendWhy(it) : "",
+      why: blocked(it) ? "Cannot be sent." : "",
       lead: add ? (stands() ? "Your pick stands. " : "") + "Your reply goes to " + askWriter() + ", and No. " + it.n + " waits for its answer."
-        : "Your reply goes to " + askWriter() + " as a comment. No. " + it.n + " is still yours to answer when it comes back." + goesWith(it) }),
+        : "Your reply goes to " + askWriter() + " as a comment. No. " + it.n + " is still yours to answer when it comes back." }),
     input: (v) => {
       box.err = ""; box.note = ""; delete state.notice[it.id];
       if (add) { state.add[it.id] = v; saveAdd(); } else { edited(); setDraft(it, { note: v }); }
@@ -3555,7 +3547,7 @@ function stripTarget(r) {
     setNote: (n) => { box.note = n; },
     send: async () => {
       box.err = ""; box.note = "";
-      await sendAll([it], it);
+      await sendAll([it], it, true);
       const a = document.activeElement;
       if (!a || a === document.body) { const b = $("rsreply-" + key) || $("srt-" + key); if (b) b.focus({ preventScroll: true }); }
     },
@@ -3565,9 +3557,9 @@ function openStripBox(r) {
   const s = askState, a = s.sent, box = stripBox(r.key);
   // As openReply does: a result line that is over, or an Undo that is not live, is dropped at the next Reply press.
   if (!(a && (undoLeft(a) > 0 || a.busy))) { if (a && a.where !== "box") s.sent = null; if (s.line && s.line.where !== "box") s.line = null; }
-  box.open = true; box.err = ""; box.note = "";
+  box.open = true; box.note = "";
   render(); renderAskList();
-  const ta = $("srt-" + r.key); if (ta) ta.focus({ preventScroll: true });
+  const ta = $("srt-" + r.key); if (ta) { ta.focus({ preventScroll: true }); ta.scrollIntoView({ block: "nearest" }); }
 }
 // What he wrote on an item: the last message at or before the reply goes above it, each later one below it.
 function stripWords(it) {
@@ -3575,10 +3567,13 @@ function stripWords(it) {
   const msgs = rec ? messagesOf(rec).filter((m) => m.text && m.text.trim() && m.text !== LEGACY_NOTE) : [];
   const before = msgs.filter((m) => !(ts(m.at) > replied)), after = msgs.filter((m) => ts(m.at) > replied);
   const asks = stripRoute(it) === "about" && askKnown() ? askAll().filter((a) => a.about === it.n && !askReply(a)).reverse() : [];
-  return { last: before[before.length - 1], after: [...after, ...asks], waiting: withTriage(it) || asks.length > 0 };
+  const last = before[before.length - 1], withAnswer = !!last && last.text === rec.note && last.at === rec.at;
+  const who = !withAnswer ? "You replied" : pickMade(it, rec) ? "You wrote with your pick" : "You commented";
+  return { last, who, after: [...after, ...asks], waiting: withTriage(it) || asks.length > 0 };
 }
-const wroteWho = (at) => h("span", { class: "rs-who" }, "You replied" + (fmt(at) ? ", " + fmt(at) : ""));
-const wroteEl = (words, at, waiting) => h("p", { class: "rs-you" }, wroteWho(at), words, waiting ? h("span", { class: "rs-who await" }, glyph("wait"), "Waiting for " + askWriter() + " to reply.") : null);
+const wroteWho = (at, who = "You replied") => h("span", { class: "rs-who" }, who + (fmt(at) ? ", " + fmt(at) : ""));
+// `waiting` is what the writer has still to do: "reply" to a message, "read it" for an ask.
+const wroteEl = (words, at, waiting) => h("p", { class: "rs-you" }, wroteWho(at), words, waiting ? h("span", { class: "rs-who await" }, glyph("wait"), "Waiting for " + askWriter() + " to " + waiting + ".") : null);
 // The row's own line for an ask sent from it, with its Undo.
 function paintStripLines(sp = lineSpec()) {
   stripList.querySelectorAll(".rs-line").forEach((el) => paintLine(el, sp && sp.where === el.dataset.end ? sp : null, true, el.dataset.uid));
@@ -3601,12 +3596,14 @@ function replyRow(r, named) {
   // Focus goes to the row that takes the closed row's place, so the list stays where it was read. With no row left the strip leaves, and focus goes to the tab above it.
   const close = () => {
     const at = [...stripList.children].indexOf($("rsb-" + key).parentNode);
-    delete strip.open[key]; delete strip.kept[key]; render();
+    delete strip.open[key]; delete strip.kept[key]; dropBoxNote(); render();
     const left = stripEl.isConnected ? [...stripList.querySelectorAll(".rs-btn")].filter((b) => !b.parentNode.hidden) : [], b = left[Math.min(at, left.length - 1)];
     focusRow(b ? b.id : "tabQ");
   };
   const words = it ? stripWords(it) : null, pending = it ? words.after : t.reps.filter((a) => !askReply(a));
   const off = !!it && blocked(it), boxOpen = open && !off && stripBox(key).open;
+  // A refused send whose box is shut is told on the row.
+  const err = boxOpen ? "" : it && stripRoute(it) !== "about" ? stripBox(key).err : repOf(t ? t.id : key).err;
   return h("li", { class: "rs-row" + (r.unread ? "" : " read") },
     h("button", { class: "rs-btn", type: "button", id: "rsb-" + key, "aria-expanded": String(open), onclick: toggle },
       h("span", { class: "newmark dot", role: "img", "aria-label": r.unread ? "New reply" : "Read" }),
@@ -3614,15 +3611,17 @@ function replyRow(r, named) {
         h("span", { class: "rs-lead" }, named ? h("span", { class: "by" }, by + ": ") : null, shortReply(reply))),
       h("span", { class: "rs-when" }, r.at ? span(Date.now() - r.at) + " ago" : ""), h("span", { class: "rs-chev", "aria-hidden": "true" })),
     open ? h("div", { class: "rs-body" },
-      it ? (pick || words.last ? h("p", { class: "rs-you" }, pick ? h("span", {}, pick) : null, words.last ? wroteWho(words.last.at) : null, words.last ? words.last.text : null) : null)
+      pick ? h("p", { class: "rs-you" }, pick) : null,
+      it ? (words.last ? h("p", { class: "rs-you" }, wroteWho(words.last.at, words.who), words.last.text) : null)
         : h("p", { class: "rs-you" }, h("span", { class: "rs-who" }, "You asked" + (fmt(l.at) ? ", " + fmt(l.at) : "")), l.text),
       h("p", { class: "rs-reply" }, h("span", { class: "rs-who" }, by + (r.at ? ", " + fmt(it ? it.replied : l.answered) : "")), reply),
-      ...pending.map((m) => wroteEl(m.text, m.at, it ? words.waiting : true)),
+      ...pending.map((m) => wroteEl(m.text, m.at, !it || m.about != null ? "read it" : words.waiting ? "reply" : "")),
       h("div", { class: "rs-line", "data-end": "@" + key, "data-uid": "rsundo-" + key }),
-      it && state.notice[it.id] && !stripBox(key).err ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null,
+      err ? h("p", { class: "status", role: "status" }, "Not sent (" + err + "). Press Reply to see your words.")
+        : it && state.notice[it.id] && !stripBox(key).err ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null,
       boxOpen ? replyForm(stripTarget(r)) : h("div", { class: "rs-acts" }, off ? h("span", { class: "rs-where" }, "Cannot be sent.") : onWay ? h("span", { class: "rs-where" }, "Goes to " + ownerName(it) + " to act on now.") : home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
-        kept ? h("button", { class: "btn alt", type: "button", id: "rsgo-" + key, onclick: () => jump("item-" + it.id) }, "Go to its card") : null,
         h("button", { class: "btn alt", type: "button", id: "rsreply-" + key, disabled: off, onclick: () => openStripBox(r) }, "Reply"),
+        kept ? h("button", { class: "btn alt", type: "button", id: "rsgo-" + key, onclick: () => jump("item-" + it.id) }, "Go to its card") : null,
         h("button", { class: "btn quiet", type: "button", id: "rsu-" + key, onclick: unread }, "Mark unread"),
         h("button", { class: kept ? "btn quiet" : "btn", type: "button", id: "rsx-" + key, onclick: close }, "Close")),
       g && g.state === "fail" ? markRowLine(g) : null) : null);
@@ -3851,10 +3850,12 @@ async function notifyClaude(text, can) {
 
 // One home for sending. The page's Send takes every ready answer and every typed add; a card's own Send takes its card alone.
 // `solo` is the card whose own Send this is: unless its answer asks something back, it folds in its slot instead of moving to Answered at once.
-async function sendAll(list, solo) {
+// `words` is a strip row's Send: it takes what he typed on that one item and nothing staged beside it.
+async function sendAll(list, solo, words) {
   if (!state.db || state.sending) return;
   const only = list && new Set(list.map((it) => it.id)), mine = (it) => !only || only.has(it.id);
-  const st = staged().filter(mine), adds = pendingAdds().filter(mine), off = withdrawn().filter(mine);
+  const said = (route) => (words ? list.filter((it) => stripRoute(it) === route && !blocked(it) && !state.adding[it.id] && !!String(route === "add" ? typedAdd(it) : (state.draft[it.id] || {}).note || "").trim()) : null);
+  const st = said("draft") || staged().filter(mine), adds = said("add") || pendingAdds().filter(mine), off = words ? [] : withdrawn().filter(mine);
   if (!st.length && !adds.length && !off.length) return;
   state.sending = true; edited(); renderBar();
   const gone = off.length ? await withdrawAll(off) : [];
@@ -3869,7 +3870,7 @@ async function sendAll(list, solo) {
     const at = new Date().toISOString();
     let refused = false;
     for (const it of st) {
-      const d = eff(it), prior = state.answers[it.id] || null, body = answerBody(it, d, at);
+      const d = words ? { note: state.draft[it.id].note } : eff(it), prior = state.answers[it.id] || null, body = answerBody(it, d, at);
       try { await overAnswer(it.id, () => state.db.collection("answers").doc(it.id).set(body)); }
       catch (e) {
         // In parts, so a crowded bar can keep the first words alone (fitBarNote).
@@ -3881,7 +3882,8 @@ async function sendAll(list, solo) {
       const closes = body.act === "close", folds = !!solo && it.id === solo.id && !it.park && !closes && !("waits" in it) && !asksBack(it, body);
       const wait = !it.park && asksBack(it, body) ? (body.followup === true ? "kept" : body.commentOnly === true ? "comment" : "note") : "";
       wrote.push({ it, prior, boxed: boxed.has(it.id), draft: closes ? null : state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, wait, folds, sank: !folds && !closes && sinkSent(it) });
-      state.answers[it.id] = body; delete state.draft[it.id]; delete state.changing[it.id]; delete state.notice[it.id];
+      state.answers[it.id] = body; delete state.notice[it.id];
+      if (words) setDraft(it, { note: "" }); else { delete state.draft[it.id]; delete state.changing[it.id]; }
       shutStripBox(it.id);
       entries.push(it.park ? { n: it.n, choice: body.act, owner: it.owner } : closes ? { n: it.n, act: "close", owner: it.owner } : { n: it.n, act: body.act, choice: body.choice, commentOnly: body.commentOnly, done: body.done, note: body.note, owner: it.owner });
     }
