@@ -641,13 +641,12 @@ def _bullet(path, label):
 
 
 def _role_lines(hat):
-    """The lines a take of `hat` prints after its result: where the role text and the brief are, then the role's bullet. [] for a name that is
-    no hat."""
+    """The two lines a take of `hat` prints after its result: where the role text and the brief are. [] for a name that is no hat."""
     paths = role_paths(hat)
     if paths is None:
         return []
     text, label, brief = paths
-    return ["role text: %s (the bullet that starts \"%s\")" % (text, label), "brief: %s" % brief, *_bullet(text, label)]
+    return ["role text: %s (the bullet that starts \"%s\")" % (text, label), "brief: %s" % brief]
 
 
 def _show(record, name):
@@ -728,7 +727,8 @@ def main(argv=None):
                   file=sys.stderr)
             return 1
         print("lease %s: %s by %s" % (args.name, got.status, got.holder))
-        for line in _role_lines(args.name):
+        paths = role_paths(args.name)
+        for line in _role_lines(args.name) + (_bullet(*paths[:2]) if paths else []):
             encoding = sys.stdout.encoding or "utf-8"  # a console that cannot show a character must not fail a take that landed
             print(line.encode(encoding, "replace").decode(encoding))
         if args.name in DELEGATE_HATS:
