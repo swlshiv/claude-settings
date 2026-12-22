@@ -31,6 +31,8 @@ file did not already hold as a list, so a reflow or a move is no new copy. A ran
 list edits it too (freed_openers), and the list is judged though its strings are the base's. With --all, every list.
 A list the range removes from another scanned file is moved, not copied (moved_credit): each removed list excuses at most one
 added list with exactly the same strings, the one rank_key puts first. A marked list neither gives nor takes that excuse.
+A list edited in place is not removed: its file gains a list of FLOOR strings or more that holds SHARE percent of it, or is held
+by it at SHARE percent.
 
 Pointing at the home passes: an import, or a read of the home at run time, has no list in it. A copy that must stay says so
 on the line above the list's opener, in a Python comment:
@@ -828,9 +830,16 @@ def base_lists(root, fork, path):
         return [], {}
 
 
+def same_list_edited(old, new):
+    """True when the strings `new` read as `old` edited: `new` holds FLOOR strings or more, and SHARE percent of the shorter of
+    the two is in both, so a list that grew or shrank still counts. A smaller list is no home, so it is no edited form."""
+    return len(new) >= FLOOR and len(old & new) * 100 >= SHARE * min(len(old), len(new))
+
+
 def moved_credit(root, fork, paths, mine, added):
     """{strings: n}, the lists with those strings that the range removes and no other new list accounts for. A removed list is
-    one the file held more of at `fork` than it holds now; a marked one gives no credit, so a move cannot drop its marker. A
+    one the file held more of at `fork` than it holds now, and holds no edited form of (same_list_edited); a marked one gives
+    no credit, so a move cannot drop its marker. A
     list a file gains that is not in `added` (moved verbatim, or marked) uses up a removal first. A file that cannot be read at
     the head gives no credit."""
     gone, taken = Counter(), Counter()
@@ -848,8 +857,10 @@ def moved_credit(root, fork, paths, mine, added):
         before, comments = base_lists(root, fork, path)
         was, now = Counter(l.strings for l in before), Counter(l.strings for l in head)
         unmarked = Counter(l.strings for l in before if not MARKER.match(comments.get(l.line - 1, "").strip()))
-        gone += unmarked & (was - now)
-        taken += (now - was) - Counter(l.strings for l in added if l.path == path)
+        gained = now - was
+        gone += Counter({held: n for held, n in (unmarked & (was - now)).items()
+                         if not any(same_list_edited(held, new) for new in gained)})
+        taken += gained - Counter(l.strings for l in added if l.path == path)
     return gone - taken
 
 
