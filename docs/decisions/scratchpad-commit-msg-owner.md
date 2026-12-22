@@ -21,7 +21,7 @@ The guard refuses a `git commit` from an agent's call when its message file reso
   - a substitution whose first command is not the reader (`$(echo x; cat <file>)`);
   - literal text in a here-string (`<<< "text"`), which cite-by-id does not read either;
   - stdin with no named file: `printf`, `echo`, a generator's output, or `sed` or `awk` with its own file operand, because the file is not handed on as it stands;
-  - stdin from a form the guard does not read: a `< <(...)` process substitution, a redirect glued to the flag (`-F -<x`), a `{ ...; }` group in a pipe, a heredoc piped from `cat`, a filter with its own `<`, and `Get-Content` in PowerShell;
+  - stdin from a form the guard does not read, because it reads no shell structure beyond those above: a `head`, `tail` or `envsubst` stage that opens the file, a `< <(...)` process substitution, a redirect glued to the flag (`-F -<x`), a `{ ...; }` group in a pipe, a heredoc piped from `cat`, a filter with its own `<`, and `Get-Content` in PowerShell;
   - a variable the command binds in a way `_rm_values` cannot read, and a relative path after a `cd` the guard cannot follow.
 - The check runs inside the existing guard call: no process start, no file written.
 
