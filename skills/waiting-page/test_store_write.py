@@ -29,6 +29,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -197,6 +198,26 @@ class StoreCase(unittest.TestCase):
                 self.put(copy, path[len("waiting/"):], self.git(self.bare, "show", "%s:%s" % (new, path)) + "\n")
         self.assertEqual(self.git(self.bare, "show", new + ":waiting/view.json") + "\n",
                          view.build_view(copy).decode("utf-8"), "view.json is not the view of its own commit")
+
+    def racing(self, queue):
+        """An env whose `git push` first moves the store branch to the next commit of `queue`, and the push log."""
+        if queue:
+            self.git(self.seeder, "push", "-q", "origin", "%s:refs/heads/theirs" % queue[-1])
+        log = os.path.join(self.base, "pushes")
+        bin_dir = os.path.join(self.base, "bin")
+        os.makedirs(bin_dir)
+        shim = os.path.join(bin_dir, "git")
+        with open(shim, "w", encoding="utf-8") as handle:
+            handle.write(SHIM % {"python": sys.executable, "log": log, "queue": queue, "git": shutil.which("git"),
+                                 "bare": self.bare, "ref": "refs/heads/" + STORE})
+        os.chmod(shim, 0o755)
+        return dict(self.env, PATH=bin_dir + os.pathsep + self.env["PATH"]), log
+
+    def pushes(self, log):
+        if not os.path.exists(log):
+            return 0
+        with open(log, encoding="utf-8") as handle:
+            return len(handle.readlines())
 
     def assertRefused(self, done, code, at=None, branch=STORE):
         said = done.stdout + done.stderr
@@ -411,6 +432,33 @@ class LeaseElsewhere(StoreCase):
         self.assertRefused(self.store([write("set", "items/item-0003", item(3))]), "lease")
 
 
+# Runs bin/mail with the wall clock held at argv[1], so an answer's age does not move while the machine is busy.
+CLOCKED = """import datetime, runpy, sys, time
+now = float(sys.argv.pop(1))
+sys.argv.pop(0)
+class Held(datetime.datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return cls.fromtimestamp(now, tz)
+    @classmethod
+    def utcnow(cls):
+        return cls.fromtimestamp(now, datetime.timezone.utc).replace(tzinfo=None)
+datetime.datetime = Held
+real_gmtime, real_localtime = time.gmtime, time.localtime
+time.time = lambda: now
+time.gmtime = lambda at=None: real_gmtime(now if at is None else at)
+time.localtime = lambda at=None: real_localtime(now if at is None else at)
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+HELD = 1800000000  # a synthetic clock, after every time the fixtures hold
+
+
+def seconds_before(now, seconds):
+    return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now - seconds))
+
+
 def answer(n, at=WHEN, **more):
     return dict({"item": "item-%04d" % n, "n": n, "at": at}, **more)
 
@@ -436,10 +484,11 @@ class MailSide(StoreCase):
         self.mailbox.seed(PAGE_ADDR, mid, kind, sender, text, re_id=re)
         return mid
 
-    def take(self, mid, branch=STORE):
+    def take(self, mid, branch=STORE, env=None, now=None):
         flag = ["--store-branch", branch] if branch else []
-        return subprocess.run([sys.executable, MAIL_CLI, "take", "--addr", PAGE_ADDR, mid, *flag], cwd=self.clone,
-                              env=self.env, capture_output=True, text=True, timeout=120)
+        clock = [] if now is None else ["-c", CLOCKED, str(now)]
+        return subprocess.run([sys.executable, *clock, MAIL_CLI, "take", "--addr", PAGE_ADDR, mid, *flag], cwd=self.clone,
+                              env=env or self.env, capture_output=True, text=True, timeout=120)
 
     def changed(self, since, ref=STORE):
         """The store docs that differ between two commits, the view left out."""
@@ -465,10 +514,10 @@ class MailSide(StoreCase):
         self.assertViewMatches(new)
         return new
 
-    def assertKept(self, mid, code="", branch=STORE):
+    def assertKept(self, mid, code="", branch=STORE, now=None):
         """A refusal: its code is printed, no branch moves and the mail stays open. -> what was printed."""
         at, mail_at = self.tip(), self.mailbox.tip()
-        done = self.take(mid, branch=branch)
+        done = self.take(mid, branch=branch, now=now)
         said = done.stdout + done.stderr
         self.assertIn("refused: " + code, said, "no refusal with this code")
         self.assertEqual(done.returncode, 1, "a refusal does not exit 1: " + said)
@@ -543,6 +592,9 @@ class Capture(MailSide):
         self.assertTaken(self.take(mid), mid)
         self.assertEqual(self.tip(), closed, "the rerun committed again")
         self.assertIsNone(self.doc("answers/park.line-1"), "the rerun brought back the closed answer")
+        # allowed: an id that is a prefix of the captured one is another mail
+        later = dict(body, at="2026-12-02T00:00:00.000Z")
+        self.assertCaptured(self.mail("ans-re", "answer", later, re="park.line-1"), "answers/park.line-1", closed)
 
     def test_capture_takes_an_older_answer_and_keeps_the_newer(self):
         half = "2026-12-01T00:00:00.500Z"  # as strings, WHEN sorts after this later time
@@ -581,6 +633,26 @@ class Capture(MailSide):
                 self.assertCaptured(self.mail("ans-" + name, "answer", body, re="item-0002"), "answers/item-0002", since)
                 self.assertEqual(self.doc("answers/item-0002"), body)
 
+    def test_capture_waits_out_the_undo_window_before_it_takes_an_answer_or_an_ask(self):
+        young, old = seconds_before(HELD, 9), seconds_before(HELD, 11)  # the writer waits 10 s (SKILL.md)
+        said = [{"text": "and this?", "at": young}]
+        for name, kind, body, re in (
+                ("young-answer", "answer", answer(3, young, done=True), "item-0003"),
+                ("young-message", "answer", answer(1, seconds_before(HELD, 3600), followup=True, messages=said),
+                 "item-0001"),
+                ("young-ask", "ask", {"id": "ask-9", "text": "x", "at": young}, "-")):
+            with self.subTest(name):
+                self.assertKept(self.mail(name, kind, body, re=re), "early", now=HELD)
+        # allowed: past the wait, and a read mark, which has no Undo to wait for here
+        for name, kind, body, re, doc in (
+                ("old-answer", "answer", answer(2, old, done=True), "item-0002", "answers/item-0002"),
+                ("old-ask", "ask", {"id": "ask-2", "text": "x", "at": old}, "-", "asks/ask-2"),
+                ("young-mark", "read", {"coll": "items", "id": "item-0001", "dismissed": young, "at": young}, "-",
+                 "items/item-0001")):
+            with self.subTest(name):
+                since, mid = self.tip(), self.mail(name, kind, body, re=re)
+                self.assertCaptured(mid, doc, since, self.take(mid, now=HELD))
+
     def test_capture_without_a_store_branch_refuses_and_inform_is_taken(self):
         rows = (("answer", answer(3, done=True), "item-0003"),
                 ("ask", {"id": "ask-2", "text": "x", "at": WHEN}, "-"),
@@ -605,12 +677,23 @@ class Capture(MailSide):
         for kind in ("answer", "ask", "read"):
             with self.subTest(kind):
                 self.assertKept(self.mail("text-" + kind, kind, "sent from the bare form", re="item-0003"), "body")
+        mark = {"coll": "items", "id": "item-0001", "at": WHEN}
+        for name, kind, body in (("answer-no-at", "answer", {"item": "item-0003", "n": 3, "done": True}),
+                                 ("answer-bad-at", "answer", answer(3, "soon", done=True)),
+                                 ("mark-word", "read", dict(mark, dismissed="soon")),
+                                 ("mark-number", "read", dict(mark, dismissed=1)),
+                                 ("ask-no-id", "ask", {"text": "x", "at": WHEN}),
+                                 ("ask-path-id", "ask", {"id": "ask/2", "text": "x", "at": WHEN})):
+            with self.subTest(name):
+                self.assertKept(self.mail(name, kind, body, re="item-0003"), "body")
 
     def test_capture_refuses_a_missing_target(self):
         for name, kind, body, re, code in (
                 ("answer", "answer", answer(9999, done=True), "item-9999", "missing"),
                 ("item-mark", "read", {"coll": "items", "id": "item-9999", "dismissed": WHEN, "at": WHEN}, "-", "missing"),
                 ("ask-mark", "read", {"coll": "asks", "id": "ask-9", "dismissed": WHEN, "at": WHEN}, "-", "missing"),
+                ("unparked-line", "answer", {"parked": True, "id": "line-9", "act": "unpark", "at": WHEN},
+                 "park.line-9", "missing"),
                 ("answer-with-no-re", "answer", answer(3, done=True), "-", "")):
             with self.subTest(name):
                 self.assertKept(self.mail(name, kind, body, re=re), code)
@@ -622,6 +705,10 @@ class Capture(MailSide):
             with self.subTest(kind):
                 said = self.assertKept(self.mail("private-" + kind, kind, body, re=re), "private")
                 self.assertNotIn(private, said)
+        token = "ghp_" + "a1B2" * 9  # a path part, so it can be a mail id or a doc id; built here too
+        for name, mid, re in (("in-the-mail-id", token, "item-0003"), ("in-the-doc-id", "private-doc", token)):
+            with self.subTest(name):
+                self.assertKept(self.mail(mid, "answer", answer(3, done=True), re=re), "private")
 
     def test_capture_refuses_the_live_record_branch(self):
         mid = self.mail("ans-live", "answer", answer(3, done=True), re="item-0003")
@@ -636,6 +723,19 @@ class Capture(MailSide):
             handle.write("#!/bin/sh\necho denied >&2\nexit 1\n")
         os.chmod(hook, 0o755)
         self.assertKept(mid, "push")
+
+    @unittest.skipUnless(os.name == "posix", "the git shim is a script on PATH")
+    def test_capture_judges_the_mail_again_when_another_writer_closed_the_item(self):
+        given = answer(3, done=True)
+        theirs = self.elsewhere("items/item-0003", item(3, status="closed", lastAnswer=given))
+        env, log = self.racing([theirs])
+        mid = self.mail("ans-raced", "answer", given, re="item-0003")
+        done = self.take(mid, env=env)
+        # two: the store push the other writer beat, then the mailbox push; one alone is the mailbox's
+        self.assertGreaterEqual(self.pushes(log), 2, "setup: no store push met the other writer")
+        self.assertTaken(done, mid)
+        self.assertIsNone(self.doc("answers/item-0003"), "the answer was written over the write that closed its item")
+        self.assertEqual(self.tip(), theirs, "capture committed after the other writer closed the item")
 
 
 class CaptureNoLease(MailSide):
@@ -661,26 +761,6 @@ os.execv(%(git)r, [%(git)r] + sys.argv[1:])
 
 @unittest.skipUnless(os.name == "posix", "the git shim is a script on PATH")
 class Collisions(StoreCase):
-    def racing(self, queue):
-        """An env whose `git push` first moves the store branch to the next commit of `queue`, and the push log."""
-        if queue:
-            self.git(self.seeder, "push", "-q", "origin", "%s:refs/heads/theirs" % queue[-1])
-        log = os.path.join(self.base, "pushes")
-        bin_dir = os.path.join(self.base, "bin")
-        os.makedirs(bin_dir)
-        shim = os.path.join(bin_dir, "git")
-        with open(shim, "w", encoding="utf-8") as handle:
-            handle.write(SHIM % {"python": sys.executable, "log": log, "queue": queue, "git": shutil.which("git"),
-                                 "bare": self.bare, "ref": "refs/heads/" + STORE})
-        os.chmod(shim, 0o755)
-        return dict(self.env, PATH=bin_dir + os.pathsep + self.env["PATH"]), log
-
-    def pushes(self, log):
-        if not os.path.exists(log):
-            return 0
-        with open(log, encoding="utf-8") as handle:
-            return len(handle.readlines())
-
     def test_a_collision_keeps_both_writes(self):
         theirs = self.elsewhere("items/item-0004", item(4))
         env, log = self.racing([theirs])
