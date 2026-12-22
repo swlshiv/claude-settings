@@ -51,8 +51,9 @@ class Stale(Exception):
 
 
 def _record_branch(root):
-    """The record branch of the repo at `root` (None: the repo of the current folder). Raises Unknown when the
-    repo, the shared modules or the repo's key cannot be read: a guessed branch would judge the wrong file."""
+    """The record branch of the repo at `root` (None: the repo of the current folder, or the folder itself when it
+    is in no repo). Raises Unknown when the shared modules or the key cannot be read: a guess would judge the
+    wrong file."""
     here = os.path.dirname(os.path.abspath(__file__))
     for name in ("hooks", "lint"):
         sys.path.insert(0, os.path.join(here, "..", "..", "..", name))
@@ -62,10 +63,7 @@ def _record_branch(root):
     except ImportError as e:
         raise Unknown(f"the record branch cannot be derived: {e}")
     try:
-        root = root or local_time.repo_root(os.getcwd())
-        if root is None:
-            raise Unknown("the record branch cannot be derived: the current folder is in no git repo")
-        return layout.record_branch(root)
+        return layout.record_branch(root or local_time.repo_root(os.getcwd()) or os.getcwd())
     except (layout.LayoutError, OSError, UnicodeDecodeError) as e:
         raise Unknown(f"the record branch cannot be read: {e}")
 
