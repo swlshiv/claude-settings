@@ -1,0 +1,11 @@
+{
+ "id": "verify-older-open-cards-dec21",
+ "title": "One check that every open question older than Dec 21 is still live",
+ "status": "doing",
+ "repo": "shivinate7/claude-settings",
+ "blockedBy": [],
+ "why": "He asked at 21:09 CST Dec 21: \"for questions that are older than today -- probs need to run a one time verification to confirm those questions are still all open/relevant\".",
+ "source": "His typed message to triage.",
+ "note": "Triage runs it once with a read-only agent. No card closes without his word or the asking lane's withdrawal.",
+ "updatedAt": "2026-12-21T21:11:45-06:00"
+}
