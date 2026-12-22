@@ -49,7 +49,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "merge"))
 import test_report_guard as trg  # noqa: E402  the Stop runner, transcript records and run folder (one home)
-import merge as merge_mod  # noqa: E402  the review record's form and parser (one home, merge/merge.py)
+import merge as merge_mod  # noqa: E402  the review log's parser (one home, merge/merge_review_log.py)
 import ruled_store  # noqa: E402  the one reader of the ruling store and its ruling_path (lint/ruled_store.py)
 import report_guard as rg  # noqa: E402  the Stop hook's review check, run in this process for the budget cases (one home)
 import guard_merge  # noqa: E402  the merge tool's loader: the check's merge module is the one the budget cases patch

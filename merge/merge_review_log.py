@@ -1,7 +1,7 @@
 """The review log family of the merge tool (decision merge-split-by-family): the parser of the review log comment, its form's lines and patterns, the text a new one holds, and the next round a log owes.
 
 merge/merge.py loads this file at its end, by path, as a new module for each copy of merge.py (`load_family`), so two copies of merge.py hold two copies of this code. It keeps each name here: `name = _rl.name`.
-Each name that merge.py binds is read here as `_m.<name>` when the code runs, never bound at the top: `_m` is a view of that copy's own globals, set before this file runs. A patch of merge.<name> then reaches this code, and no copy reads another's names.
+Each name that merge.py binds is read here as `_m.<name>` and never imported: two patterns read `_m` as this file loads, the rest when the code runs. `_m` is a view of that copy's own globals, set before this file runs. A patch of merge.<name> then reaches this code, and no copy reads another's names.
 A name defined here is called here by its own name, so a test patches it as merge._rl.<name>; merge.py's own callers (review_state, main) read the rebound merge.<name>.
 This file never imports merge: under the guard the merge module is named merge_tool, so that import would load a second copy.
 """

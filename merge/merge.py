@@ -5888,7 +5888,7 @@ def default_lock(root):
     POST git/commits and git/refs, PATCH and DELETE git/refs; measured c53) and passes a push to refs/heads. Elsewhere GhLock, as before."""
     return GitLock(root) if os.environ.get("CLAUDE_CODE_REMOTE") == "true" else GhLock(cwd=root)
 
-# The review record: a comment on the pull request (decision pr-review-record). Its marker, roles, verdicts, head sha and last round are here; its parser and the rest of its form are in merge/merge_review_log.py.
+# The review log: a comment on the pull request (decision pr-review-record). Its marker, roles, verdicts, head sha and last round are here; its parser and the rest of its form are in merge/merge_review_log.py.
 REVIEW_MARKER = "<!-- review-record -->"
 
 # The lane-lint comment (decision lanes-run-no-full-ci-job): `merge --lane-lint <pr>` posts it on a PASS, and `--reviewed` and the join read it. The one home of its form.
