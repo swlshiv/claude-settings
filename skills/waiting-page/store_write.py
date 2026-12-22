@@ -7,8 +7,8 @@ decision page-moves-off-claude-artifacts, slice 2).
 Run it in a checkout whose `origin` holds the branch and the `lease/triage` lease. The file holds {"writes": [...]} in the
 ArtifactData batch shape (`op` set, update, str_replace or delete; `collection`; `doc_id`; `data` or `file_path`, or
 `field`, `old_str`, `new_str`); other keys, and an `if_version`, are ignored: `--tip` is the version check. `update`
-replaces top-level keys, and {"__delete__": true} removes one. A `set` that leaves out a stored `dismissed` keeps it. No write deletes an
-ask, sets over one the store holds, or changes the owner's `text` of one.
+replaces top-level keys, and {"__delete__": true} removes one. A `set` that leaves out a stored `dismissed` keeps it. No write sets or
+deletes an ask, and an update or str_replace of one names only ASK_SESSION_FIELDS.
 
 The commit's parent is the branch tip. It holds each doc at waiting/<collection>/<id>.json and waiting/view.json as
 view.py reads that commit. No working tree, index, HEAD or local branch moves; one remote-tracking ref is fetched.
@@ -47,6 +47,7 @@ VIEW_PATH = STORE_DIR + "/" + export_page.VIEW_FILE
 OPS = ("set", "update", "str_replace", "delete")
 DOC_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # one path part; `park.<id>` holds a dot
 ANSWERS = "answers"  # the owner's words: a session may only delete one, to close it
+ASK_SESSION_FIELDS = ("owner", "read", "reply", "answered", "home", "filed")  # an ask's other fields are the page's
 PUSHES = 3
 
 
@@ -140,6 +141,9 @@ def judge(write, top):
         named = [write["field"].split(".", 1)[0]] if op == "str_replace" else list(write.get("data") or ())
         if set(named) & set(question_form.PAGE_ONLY_ITEM_FIELDS):
             raise Refused("dismissed", question_form.PAGE_ONLY_REASON)
+        if op == "set" or set(named) - set(ASK_SESSION_FIELDS):  # the detail echoes no field name: it may be private
+            raise Refused("ask", "no session sets an ask or writes a field but %s: %s"
+                          % (", ".join(ASK_SESSION_FIELDS), write["doc_id"]))
     if op == "delete":
         return
     label = "%s/%s" % (collection, write["doc_id"])
@@ -198,12 +202,9 @@ def apply(docs, writes):
         op, key = write["op"], (write["collection"], write["doc_id"])
         found, name = docs[key[0]], "%s/%s" % key
         touched.add(key)
-        asked = found.get(key[1]) if key[0] == question_form.WAITING_ASKS else None
         if op == "delete":
             deleted = found.pop(key[1], None) is not None or deleted
         elif op == "set":
-            if asked is not None:
-                raise Refused("ask", "no session replaces an ask, so use update: %s" % key[1])
             data = dict(write["data"])
             stored = before[key[0]].get(key[1])
             if isinstance(stored, dict) and "dismissed" in stored:
@@ -231,8 +232,6 @@ def apply(docs, writes):
             node[last] = text.replace(write["old_str"], write["new_str"])
             private_scan(node[last], "%s.%s" % (name, write["field"]))  # the pieces can join into private text
             found[key[1]] = data
-        if isinstance(asked, dict) and op in ("update", "str_replace") and found[key[1]].get("text") != asked.get("text"):
-            raise Refused("ask", "no session changes the text of an ask: %s" % key[1])
     return touched, deleted
 
 

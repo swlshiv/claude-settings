@@ -51,6 +51,7 @@ The lucidity lane keeps item placement, parked lines and filters. The interface 
 - Ref-tip check: a write is refused when a doc it touches changed since `--tip`. An integer `if_version` is ignored.
 - `update` replaces top-level keys (the depth of the ArtifactData update is not modelled in the repo). `update` of a missing doc is refused. A `set` that leaves out a stored `dismissed` keeps it.
 - A session write never names `dismissed` on an item or an ask, and never writes `answers/`. It may delete an answer, to close it.
+- The page creates an ask, and a session never does. The writer refuses (`ask`) every `set` or `delete` on `asks/`, and every `update` or `str_replace` that names a field other than `owner`, `read`, `reply`, `answered`, `home` or `filed` (`ASK_SESSION_FIELDS` and `judge` in `store_write.py`; cases `test_no_session_replaces_an_ask` and `test_no_session_deletes_an_ask`). `dismissed` is refused first, under its own code. The six are the fields a session writes in skill waiting-page, `reference/routing-and-sessions.md`, "Route an ask".
 - The record branch and the default branch are refused in code. The cutover removes the record branch check only.
 - Runs on a store write: the lease check (in place of rule `page-writer-only`), `item_hit` and `park_id_hit` of `hooks/question_form.py`, and the private-data scan of `export_page.py`.
 - Does NOT run on a store write, and is due before cutover. Each is a hook on the ArtifactData call:
