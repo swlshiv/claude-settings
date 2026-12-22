@@ -4565,6 +4565,71 @@ class ParallelPreviewTests(unittest.TestCase):
         self.assertTrue(len(plain["branches"]) >= 5 and len(plain["worktrees"]) == 2)
         self.assertEqual(fast, plain)
 
+    def _two_lane_repo(self, name, racy_first):
+        """A repo with worktrees `<name>-one` (older index, 2 h idle) and `<name>-two` (1 h idle).
+        Both trees' files are old and their indexes are refreshed, so a status read leaves the
+        index alone. When RACY_FIRST, tree one's index is then aged to older than its file's
+        mtime: git sees the entry as racy and rewrites that index on the sweep's first status
+        read, so its idle falls to about zero while tree two's stays at 1 h."""
+        root = os.path.join(ROOT, name + "-repo")
+        make_repo(root, {"f.txt": "x\n"})
+        give_remote(root)
+        paths = {}
+        for lane, idle in (("one", 7200), ("two", 3600)):
+            path = os.path.join(ROOT, name + "-" + lane)
+            run_vcs(root, "worktree", "add", "-q", path, "-b", "lane-" + lane)
+            long_ago = time.time() - 2 * 86400
+            os.utime(os.path.join(path, "f.txt"), (long_ago, long_ago))
+            run_vcs(path, "status")  # refresh: the index now holds the old stat data
+            _age_admin_files(path, idle)
+            if lane == "one" and racy_first:
+                os.utime(os.path.join(path, "f.txt"), None)
+                run_vcs(path, "update-index", "--really-refresh")
+                _age_admin_files(path, idle)
+            paths[lane] = path
+        return root, paths
+
+    def _worktree_names(self, result):
+        return [os.path.basename(w["path"]) for w in result["worktrees"]]
+
+    def test_the_worktree_order_holds_when_the_first_pass_rewrites_an_index(self):
+        # Scope: before any pass, tree one idles longer than tree two, so a plain pass lists one
+        # first. A pass that rewrites one's index (racy entry) makes one the newer; the cached
+        # pass then ranks it last. The order must not change with the index mtimes a pass wrote.
+        root, paths = self._two_lane_repo("preview-order", racy_first=True)
+        now = time.time()
+        self.assertGreater(sweep.worktree_idle_seconds(paths["one"], now=now),
+                           sweep.worktree_idle_seconds(paths["two"], now=now) + 3000,
+                           "scope: tree one is not the longer idle")
+        log = os.path.join(ROOT, "preview-order.log")
+        plain = sweep.sweep_repo(root, False, log)
+        idle_one_after = sweep.worktree_idle_seconds(paths["one"])
+        self.assertLess(idle_one_after, 600,
+                        "scope: the plain pass did not rewrite tree one's index (idle %s)" % idle_one_after)
+        undo = sweep._begin_preview_cache()
+        try:
+            fast = sweep.sweep_repo(root, False, log)
+        finally:
+            undo()
+        self.assertEqual(self._worktree_names(plain), ["preview-order-one", "preview-order-two"],
+                         "scope: the plain pass did not list the longer-idle tree first")
+        self.assertEqual(self._worktree_names(fast), self._worktree_names(plain),
+                         "the cached pass listed the worktrees in another order than the plain pass")
+
+    def test_control_the_worktree_order_holds_when_no_pass_rewrites_an_index(self):
+        root, paths = self._two_lane_repo("preview-order-ctl", racy_first=False)
+        log = os.path.join(ROOT, "preview-order-ctl.log")
+        plain = sweep.sweep_repo(root, False, log)
+        self.assertGreater(sweep.worktree_idle_seconds(paths["one"]), 3000,
+                           "scope: the plain pass rewrote tree one's index")
+        undo = sweep._begin_preview_cache()
+        try:
+            fast = sweep.sweep_repo(root, False, log)
+        finally:
+            undo()
+        self.assertEqual(self._worktree_names(fast), self._worktree_names(plain))
+        self.assertEqual(self._worktree_names(plain), ["preview-order-ctl-one", "preview-order-ctl-two"])
+
     def test_confirm_never_runs_decisions_side_by_side_even_with_the_pool_open(self):
         root = os.path.join(ROOT, "confirm-serial-repo")
         make_repo(root, {"f.txt": "x\n"})
