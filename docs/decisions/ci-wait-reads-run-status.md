@@ -75,7 +75,8 @@ A cloud session marks a PR ready by MCP `update_pull_request` with `draft: false
   - A check-in that names no PR and no open agent is listed on every numbered-wait merge, so a wake it held for other work may be lost.
   - On a wait with no number, a bare number in the input (a cron field, a delay) reads as the merged PR, so an unrelated check-in may be lost.
   - A number after a comma or "and" in a plural list reads as a PR ("PRs 12, 30 min"), so a spent check-in may be kept.
-  - Any `name#12` or `a/b#12` reads as PR 12 ("step#3"), so a spent check-in may be kept.
+  - `name#12` and `a/b#12` read as PR 12 ("step#3"), so a spent check-in may be kept.
+  - A form `CHECKIN_PR_REF` does not read (`PR:a/b#12`, `o/r#12-ci`, a URL with `/o/r#12`) is no PR, so it is listed while that PR is open and its wake may be lost.
   - A letter-glued "CI4217" is no mention: "CI4217 and PR 1111" is kept on a merge of 4217.
   - A PR merged by hand or before the session counts as merged only through the waited PR's read, so a check-in that also names another such PR is kept.
   - A bare `gh pr merge` counts as the numbered wait's PR, though the branch may be another's, so the waited PR's check-in may be lost and the merged PR's kept.
