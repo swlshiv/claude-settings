@@ -509,7 +509,13 @@ PARENT_SCRIPT = (
 
 
 def pid_alive(pid):
-    """True while the Windows process `pid` runs. It reads the process's exit code and sends it no signal."""
+    """True while the process `pid` runs. On Windows it reads the process's exit code and sends it no signal."""
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)  # signal 0 sends nothing
+        except ProcessLookupError:
+            return False
+        return True
     import ctypes
     from ctypes import wintypes
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)

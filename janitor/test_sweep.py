@@ -13806,6 +13806,9 @@ class _DraftRunner:
         self.calls.append(list(args))
         return types.SimpleNamespace(returncode=self.returncode, stdout=self.stdout, stderr="")
 
+    def hang_seconds_default(self):
+        return 600
+
 
 def draft_fixture(where, origin):
     """A repository with one commit and its origin set to `origin`. -> its root."""

@@ -890,7 +890,7 @@ def a_silent_guard_is_stopped_as_a_hang():
     with test_nowindow.silent_starts(module._nowindow, lambda argv: module.GUARD in argv) as ends:
         try:
             said = "a verdict: %r" % module.probe(json.loads(payload(HARMLESS)))
-        except module.BadInput as exc:
+        except module.BadInput:
             said = None
     if said:
         return ["a silent guard gave " + said]
