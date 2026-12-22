@@ -727,7 +727,7 @@ export const START_LOAD_PY = [
   'lifted = override.take(sid, agent or None, override.now(), b.LOAD_BRAKE_RULE)',
   'ok = lifted in override.LIFTS',
   'g.record(tool, lifted if ok else "deny", b.LOAD_BRAKE_RULE, matched)',
-  'print(lifted if ok else override.offer(b.LOAD_BRAKE_RULE, None, agent or None))',
+  'print(override.LIFTED if ok else override.offer(b.LOAD_BRAKE_RULE, None, agent or None))', // one word for every lift
 ].join('\n')
 
 // What `safeStop` returns once the prompt is queued. The wind-down reads it to know the prompt went.

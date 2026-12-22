@@ -1292,8 +1292,8 @@ async function brakeLift($, id, agentId, tool, matched) {
   return { lifted: false, offer: '' }
 }
 
-// The refusal text when the machine is Full (START_LOAD_PY), else ''. `python` is tried only when `python3` does not start
-// or exits nonzero with no `full` marker. Once the marker is out, only a lift that exits 0 lets the start run.
+// The refusal text when the machine is Full (START_LOAD_PY), else ''. `python` is tried when `python3` does not start,
+// times out or exits nonzero with no `full` marker. Once the marker is out, only a lift that exits 0 lets the start run.
 async function startLoadRefusal($, id, agentId, tool) {
   const why = []
   try {

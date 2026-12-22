@@ -169,7 +169,7 @@ Unmeasured, and for the owner to check live after the merge:
 
 ## The load brake at a session start
 
-`start_session` and `start_lane` are refused when the machine is full: memory or disk, as `hooks/guard_load_brake.py` `load_hit` judges it (decision `machine-load-brake`, a session start). The refusal names rule `load-brake` and offers `override load-brake`. It runs after the usage brake. Each such call starts one python (a second with `python` when `python3` does not start or fails with no Full reading), even when nothing is refused. A check that cannot read the load lets the start run. Not proved in the app yet (debt `start-session-load-unbraked`).
+`start_session` and `start_lane` are refused when the machine is full: memory or disk, as `hooks/guard_load_brake.py` `load_hit` judges it (decision `machine-load-brake`, a session start). The refusal names rule `load-brake` and offers `override load-brake`. It runs after the usage brake. Each such call starts one python (a second with `python` when `python3` does not start, times out or fails with no Full reading), even when nothing is refused. A check that cannot read the load lets the start run. Not proved in the app yet (debt `start-session-load-unbraked`).
 
 ## The usage brake
 

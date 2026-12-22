@@ -77,7 +77,7 @@ Rule `load-brake` refuses `start_session` and `start_lane` from the `tool.call` 
 
 Risk kind: owner ruling, per `building-guard-needs-mistake-or-grant`: ruling `own-overloaded-start-is-stopped`, 2026-12-21 20:36 CST (relayed).
 
-Cost, per `outcomes-mechanize-rules`: process starts, one python start per local `start_session` or `start_lane` call, after the usage brake lets it pass, and a second with `python` when `python3` does not start or exits nonzero with no Full reading. None on any other tool. Each is bounded at 10 s. Files written: none on a start that is not Full, one `guard.log` line per Full reading (unmeasured). How often: once per local session start (unmeasured). No timer and no watcher. `mods/session-board/session-board.test.mjs` (the "load brake" cases) pins the one start per call and the zero starts for other tools.
+Cost, per `outcomes-mechanize-rules`: process starts, one python start per local `start_session` or `start_lane` call, after the usage brake lets it pass, and a second with `python` when `python3` does not start, times out or exits nonzero with no Full reading. None on any other tool. Each is bounded at 10 s. Files written: none on a start that is not Full, one `guard.log` line per Full reading (unmeasured). How often: once per local session start (unmeasured). No timer and no watcher. `mods/session-board/session-board.test.mjs` (the "load brake" cases) pins the one start per call and the zero starts for other tools.
 
 ## The heartbeat
 
