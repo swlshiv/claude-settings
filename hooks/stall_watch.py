@@ -2138,8 +2138,8 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
     deleted = {}  # CronDelete call id -> the id it cancels
     pending = []  # [merge call id, PR, check-in call id] for each merge of a wait in this turn
     merged = []  # [merge call id, PR] for each merge of the session that names its PR: the PRs known merged
-    closing = {}  # merge call id -> (PR, the wait it closed)
-    queued = {}  # PR -> the wait closed by a merge call that merged nothing, kept for a later merge of that PR
+    closing = {}  # merge call id -> (PR, the waits it takes)
+    queued = {}  # PR -> the waits of merge calls that merged nothing, kept for a later merge of that PR
     stale = {}  # PR -> check-in ids a replaced draft wait held: its merge still cancels them
     watch = {}  # (repo key, PR number) -> true when the desktop app watches it
     refused = set()  # (repo key, PR number) the app refused Auto-fix for: it cannot be set
@@ -2228,8 +2228,8 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
                         pending = [row for row in pending if row[0] != ev[1]]
                         merged = [row for row in merged if row[0] != ev[1]]
                     if (ev[3] or unlanded) and ev[1] in closing:
-                        number, held_wait = closing.pop(ev[1])
-                        queued[number] = held_wait
+                        number, waits = closing.pop(ev[1])
+                        queued[number] = queued.get(number, []) + waits
                     entry = tracked.pop(ev[1], None) if isinstance(ev[1], str) else None
                     if entry is None or ev[4]:  # not tracked, or a refused call that never ran
                         continue
@@ -2363,9 +2363,10 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
                     parked = None
                 landing = ev[0] in ("merge", "mergeany") and ev[3] == "now" and ev[4]
                 if landing and ev[1] in queued:
-                    held_wait = queued.pop(ev[1])
-                    pending += owed(ev, held_wait)
-                    closing[ev[2]] = (ev[1], held_wait)
+                    waits = queued.pop(ev[1])
+                    for held_wait in waits:
+                        pending += owed(ev, held_wait)
+                    closing[ev[2]] = (ev[1], waits)
                 target = wait if wait is not None else last
                 if target is None:
                     continue
@@ -2375,7 +2376,8 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
                     if ev[0] != "undo" and ev[4] and ev[3] == "now":
                         pending += owed(ev, target)
                     if landing:
-                        closing[ev[2]] = (ev[1] or target[0], target)
+                        number, waits = closing.get(ev[2], (ev[1] or target[0], []))
+                        closing[ev[2]] = (number, waits + [target])
                     wait, last = None, (target if ev[3] == "dry" else None)  # a wait that names no number closes on any PR
                 elif wait is None:
                     continue
@@ -2399,7 +2401,8 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
             return False
         return refs <= known | {pr}
 
-    cancels = [(pr or "(this branch)", kinds.get(c), placed[c][0], placed[c][1]) for _, pr, c in pending
+    once = {c: pr for _, pr, c in pending}  # two waits of one PR can hold the same check-in
+    cancels = [(pr or "(this branch)", kinds.get(c), placed[c][0], placed[c][1]) for c, pr in once.items()
                if placed[c][0] not in gone and done(c, pr)]
     live = None
     if wait is not None and wait[0].isdigit():
