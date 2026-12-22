@@ -12,7 +12,7 @@ deletes an ask, and an update or str_replace of one names only ASK_SESSION_FIELD
 
 `bin/mail take --store-branch` calls capture() for a page mail of kind answer, ask or read (the rules: decision
 page-moves-off-claude-artifacts, "Capture"). It is the one path that writes `answers/` or an ask; no flag here reaches it.
-It adds the codes store-branch, sender, body and early, and its commit message holds a `Mail: <id>` line.
+It adds the codes store-branch, sender, address and body, and its commit message holds a `Mail: <id>` line.
 
 The commit's parent is the branch tip. It holds each doc at waiting/<collection>/<id>.json and waiting/view.json as
 view.py reads that commit. No working tree, index, HEAD or local branch moves; one remote-tracking ref is fetched.
@@ -57,9 +57,6 @@ PUSHES = 3
 PAGE_SENDER = "page/"  # the Worker's `from` mark; only its mail is captured
 MARKED = (question_form.WAITING_ITEMS, question_form.WAITING_ASKS)  # the collections a read mark names
 MAIL_LINE = "Mail: "  # the commit message line that says which mail a capture wrote
-# The writer's wait after an answer's or ask's newest time, so capture never takes mail the owner can still Undo (skill
-# waiting-page, "wait 10 seconds"; the page's own Undo window is page.html UNDO_S).
-UNDO_WAIT_SECONDS = 10  # time-pinned-ok: a product wait, not a run limit: it outlasts the page's 8 s Undo
 
 
 class Refused(Exception):
@@ -340,14 +337,17 @@ def captured_write(docs, kind, target, body):
     return {"op": "update", "collection": body["coll"], "doc_id": target, "data": {"dismissed": body["dismissed"]}}
 
 
-def capture(branch, mid, kind, sender, re_id, text, read_at):
-    """Write one page mail of kind answer, ask or read into the store on `branch`, once per mail id. `read_at` is the clock before the
-    mail was read, so an Undo after the read cannot slip through the wait. A refusal raises Refused. A rerun, or a mail the store is already past, writes nothing."""
+def capture(branch, mid, kind, addr, sender, re_id, text):
+    """Write one page mail of kind answer, ask or read into the store on `branch`, once per mail id. `addr` is the address
+    the mail sits under. A refusal raises Refused. A rerun, or a mail the store is already past, writes nothing."""
     if not branch:
         raise Refused("store-branch", "a %s mail is taken only with --store-branch <branch>" % kind)
     if not sender.startswith(PAGE_SENDER):
         raise Refused("sender", "only mail from %s is captured" % PAGE_SENDER)
     top = must(os.getcwd(), "shape", ["rev-parse", "--show-toplevel"]).strip()
+    slug = mail.repo_slug(top)
+    if not slug or addr != "repo/" + slug:  # another repo's page mail must not reach this repo's store
+        raise Refused("address", "the mail is not for this checkout's repo")
     check_branch(top, branch)
     try:
         body = json.loads(text)
@@ -361,12 +361,8 @@ def capture(branch, mid, kind, sender, re_id, text, read_at):
     if export_page.kinds_in(mid) or export_page.kinds_in(target):  # both reach the public commit message
         raise Refused("private", "the mail id or the doc id")
     private_scan(body, kind)
-    if kind != "read":
-        sent = newest_time(body)
-        if sent is None:
-            raise Refused("body", "the %s holds no readable time" % kind)
-        if read_at - sent < UNDO_WAIT_SECONDS:
-            raise Refused("early", "the owner can still Undo it; take it %d s after its time" % UNDO_WAIT_SECONDS)
+    if kind == "answer" and newest_time(body) is None:
+        raise Refused("body", "the answer holds no readable time")
     if kind == "read":
         mark = body.get("dismissed", False)
         if body.get("coll") not in MARKED or not (mark is None or isinstance(mark, str)

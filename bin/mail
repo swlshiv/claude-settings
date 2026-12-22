@@ -3,7 +3,7 @@
 # mail read [--addr <addr>] [<id>]   list the open messages, or show one (open or taken) with its body
 # mail take [--addr <addr>] <id> [--store-branch <branch>]     move one open message to done/; act on it only after this exits 0
 # A page mail of kind answer, ask or read is first written to the waiting store on <branch>, in the checkout you stand in; with no flag it is refused
-# and stays open (decision page-moves-off-claude-artifacts, "Capture"; skills/waiting-page/store_write.py).
+# and stays open, as is one whose address is not this checkout's repo/ address (decision page-moves-off-claude-artifacts, "Capture"; skills/waiting-page/store_write.py).
 # mail wait [--interval <s>] [--max-seconds <s>] [--also <addr>]...   block until new mail for the session's address, then print one line per new message
 # --also adds one address to the wait, after the session's own; the wait lock stays on the first own address.
 # --addr names the folder the message sits in, as the turn-start line prints it. Without it, the session's own address.
@@ -75,7 +75,7 @@ def show(env, addrs, mid):
     return 0
 
 
-def capture(text, mid, branch, read_at):
+def capture(text, mid, branch, addr):
     """Write a page mail into the waiting store before its take. False after a refusal, which leaves the mail open."""
     head, _, body = text.replace("\r\n", "\n").partition("\n\n")
     match = mail.HEADER.match(head)
@@ -84,7 +84,7 @@ def capture(text, mid, branch, read_at):
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "skills", "waiting-page"))
     import store_write  # skills/waiting-page/store_write.py; loaded only for a page mail
     try:
-        store_write.capture(branch, mid, match.group(4), match.group(2), match.group(5), body, read_at)
+        store_write.capture(branch, mid, match.group(4), addr, match.group(2), match.group(5), body)
     except store_write.Refused as refused:
         print("refused: %s\n%s" % (refused.code, refused.detail))
         return False
@@ -94,7 +94,6 @@ def capture(text, mid, branch, read_at):
 def take(env, addrs, mid, store_branch=None):
     captured = False
     for _ in range(TRIES):
-        read_at = time.time()  # before the read: the mail cannot be newer than this clock
         tip = mail.sync(env, mail.TRANSFER_BOUND)
         paths = ["mail/%s/%s.md" % (addr, mid) for addr in addrs]
         left = mail.must(["ls-tree", "--name-only", tip, "--"] + paths, env, mail.cache_path(env)).split() if tip else []
@@ -106,7 +105,7 @@ def take(env, addrs, mid, store_branch=None):
         text = mail.must(["show", "%s:%s" % (tip, left[0])], env, mail.cache_path(env))
         # The store write lands before the mail moves: the other order can lose an answer.
         if not captured:
-            if not capture(text, mid, store_branch, read_at):
+            if not capture(text, mid, store_branch, left[0][len("mail/"):left[0].rindex("/")]):
                 return 1
             captured = True
         moved = "done/" + left[0][len("mail/"):]
