@@ -1363,7 +1363,7 @@ def is_lane_lint_author(c):
     owner's own comments read MEMBER, or COLLABORATOR when the login is an outside collaborator; the fallback login serves an org the default login
     cannot reach). Another member's or collaborator's does not count."""
     assoc = c.get("author_association")
-    return assoc == LANE_LINT_AUTHOR or (assoc in (LANE_LINT_MEMBER, LANE_LINT_COLLABORATOR) and (c.get("user") or {}).get("login") in (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN))
+    return assoc == LANE_LINT_AUTHOR or (assoc in LANE_LINT_LOGIN_ASSOCS and (c.get("user") or {}).get("login") in (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN))
 
 def sort_comment(c, records, lints, number=None):
     """Sort the issue comment `c` into `records` ({PR number: [(body, created_at, updated_at)]}) or `lints` ({PR number: [bodies]}): a review record
@@ -4468,8 +4468,7 @@ REVIEW_MARKER = "<!-- review-record -->"
 # The lane-lint comment (decision lanes-run-no-full-ci-job): `merge --lane-lint <pr>` posts it on a PASS, and `--reviewed` and the join read it. Its form's one home is merge/merge_review_read.py (lint_body, lint_state).
 LANE_LINT_MARKER = "<!-- lane-lint -->"
 LANE_LINT_AUTHOR = "OWNER"  # the check trusts the comment's author, not its text
-LANE_LINT_MEMBER = "MEMBER"  # the association the owner's login reads in an org repo; only GH_DEFAULT_LOGIN or GH_FALLBACK_LOGIN counts
-LANE_LINT_COLLABORATOR = "COLLABORATOR"  # the association the owner's login reads as an outside collaborator; same login limit as MEMBER
+LANE_LINT_LOGIN_ASSOCS = ("MEMBER", "COLLABORATOR")  # the associations the owner's login reads in an org repo (MEMBER) or as an outside collaborator (COLLABORATOR); only GH_DEFAULT_LOGIN or GH_FALLBACK_LOGIN counts
 
 REVIEW_ROLES, REVIEW_VERDICTS = ("reviewer", "design-reviewer"), ("PASS", "FAIL", "PARTIAL")
 REVIEW_LAST_ROUND = 3  # rule roles-review-cap-three: at most three rounds. The cap no review row may pass (the guard's REVIEW_POLICY_CAP; this file does not load the guard at import). A change's own last round is its review row's.
