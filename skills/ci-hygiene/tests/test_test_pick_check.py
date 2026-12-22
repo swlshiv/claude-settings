@@ -176,10 +176,20 @@ class SkipAndRules(ReportCase):
 
     def test_a_shared_file_picks_more_than_half(self):
         fixture = Fixture("shared", {"src/hub.py": TESTS[:3], "src/half.py": TESTS[:2]})
+        fixture.put("t/t7/group.py", "CHECKS = []\n")  # a suite
+        fixture.put("t/t7/__init__.py", "# CHECKS = []\n")  # the profile's suite_filter says it is none
+        fixture.commit([], "more tests")
         fixture.squash("src/hub.py")
         fixture.squash("src/half.py")
-        done = self.report(fixture, 2)
-        self.assertEqual(lines(done, "shared"), ["src/hub.py 3/4"], done.stdout)
+        fixture.squash("t/t7/group.py")
+        fixture.squash("t/t7/__init__.py")
+        profile = fixture.profile({"code": r"\.py$", "tests": TESTS_PATTERN + r"|^t/t7/[^/]+\.py$",
+                                   "suite_filter": {"paths": r"^t/t7/", "keep": "defines_checks"},
+                                   "select": [sys.executable, fixture.select, "{path}"]})
+        done = self.report(fixture, 4, "--profile-file", profile)
+        self.assertEqual(lines(done, "shared"), ["src/hub.py 3/5"],
+                         "a file the suite_filter drops is no test:\n" + done.stdout)
+        self.assertEqual(lines(done, "no-rule"), ["t/t7/__init__.py"], done.stdout)
 
 
 class WhichChanges(ReportCase):
@@ -197,6 +207,17 @@ class WhichChanges(ReportCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(lines(done, "changes"), ["2"], done.stdout)
         self.assertEqual(lines(done, "no-rule"), ["merged.cfg", "squashed.cfg"], done.stdout)
+        # A checkout behind origin lacks what the newest change added, so it cannot be judged.
+        git(fixture.root, "checkout", "-q", "main")
+        fixture.squash("t/test_e.py")
+        fixture.publish()
+        git(fixture.root, "checkout", "-q", "--detach", "main~1")
+        done = run(fixture.root, "--count", "1", "--profile-file", fixture.profile())
+        said = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 2, "a checkout behind origin is unread:\n" + said)
+        self.assertRegex(said, r"(?im)^ERROR.*checkout")
+        self.assertRegex(said, r"(?im)^ERROR.*(behind|stale)")
+        self.assertEqual(lines(done, "skip-any"), [], done.stdout)
 
     def test_the_count_is_20_by_default(self):
         fixture = Fixture("twenty", {})
@@ -241,6 +262,21 @@ class Cost(ReportCase):
         self.assertEqual(lines(done, "skip-any"), ["1 of 1"], done.stdout)
         self.assertEqual(lines(done, "shared"), [], "2 of the 7 tests of both parts is not more than half")
         self.assertEqual(fixture.asked(), ["src/x.py"])
+
+
+class WhichRoot(ReportCase):
+    def test_a_subfolder_as_root_is_not_a_different_report(self):
+        fixture = Fixture("below", {"src/one.py": [TESTS[0]], "src/bare.py": []})
+        fixture.squash("src/one.py", "sub_area/test_z.py")  # a test below the subfolder, so it can report alone
+        fixture.squash("src/bare.py")
+        profile = fixture.profile()
+        whole = self.report(fixture, 2, "--profile-file", profile)
+        done = run(os.path.join(fixture.root, "sub_area"), "--count", "2", "--profile-file", profile)
+        if done.returncode == 2:
+            self.assertRegex(done.stdout + done.stderr, r"(?m)^ERROR.*sub_area")
+        else:
+            self.assertEqual((done.returncode, done.stdout), (0, whole.stdout),
+                             "a --root below the repository root gives the root's report, or exit 2 naming it")
 
 
 class WhichProfile(ReportCase):
@@ -316,13 +352,16 @@ class UnknownIsNotAPass(unittest.TestCase):
         self.assertUnread(run(fixture.root, "--profile-file", fixture.profile()), "change")
 
     def test_a_select_that_exits_non_zero(self):
-        fixture = self.broken("exits", {"src/one.py": 37})
+        fixture = Fixture("exits", {"src/one two.py": 37})
+        fixture.squash("src/one two.py")
+        fixture.publish()
         done = run(fixture.root, "--count", "1", "--profile-file", fixture.profile())
         self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
         said = lines(done, "select-failed")
         self.assertEqual(len(said), 1, done.stdout + done.stderr)
-        self.assertIn("src/one.py", said[0])
+        self.assertIn("src/one two.py", said[0])
         self.assertRegex(said[0], r"\b37\b")
+        self.assertEqual(lines(done, "no-rule"), [], "a failed select leaves the path's rule unknown, not absent")
 
     def test_a_select_script_that_is_gone(self):
         fixture = self.broken("gone", {})
