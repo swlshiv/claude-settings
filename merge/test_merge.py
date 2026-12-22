@@ -28,6 +28,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 import _test_standin  # noqa: E402  the one home of a stand-in program and of program_named (lint/_test_standin.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
+from title_codes import set_codes  # noqa: E402  the title codes a line sets (testing/title_codes.py)
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py)
 import guard_load_brake  # noqa: E402  the brake's CPU judge: load_stand_in patches its reading, never the live load
@@ -79,7 +80,7 @@ _n = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
 os.environ.update(GIT_CONFIG_COUNT=str(_n + 1), **{"GIT_CONFIG_KEY_%d" % _n: "user.useConfigOnly", "GIT_CONFIG_VALUE_%d" % _n: "true"})
 # CI sets none of these and a cloud session sets all three. A cloud session's values would make every `--confirm` case below meet the
 # merge-role check and make a role writer write the live session's role file. A case that needs one sets it (CloudSession.cloud).
-for _name in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID"):
+for _name in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT"):
     os.environ.pop(_name, None)  # the local session id reads must not leak into a case
 # The config folder is one that does not exist, under this run's folder: no session record is read, as on CI, and the real
 # ~/.claude is never read. A case that needs a record sets its own folder.
@@ -1143,8 +1144,11 @@ class Flow(Env):
         # build C item 6: under a merge_queue rule the queue merges the pull request. A confirm on that merged pull request runs only the
         # after-merge tail, once: the local base moves to the merge commit, the branch is cut, afterMerge runs once, and nothing is enqueued.
         # Rows: the merge lock is free, or another run holds it. The tail takes no merge lock, so the held row finishes too and leaves that lock as it was.
+        # A desktop session is told to show `fin`; a command-line session is told nothing.
         for rival_holds in (False, True):
-            with self.subTest(another_run_holds_the_merge_lock=rival_holds):
+            entrypoint = "cli" if rival_holds else "claude-desktop"
+            with self.subTest(another_run_holds_the_merge_lock=rival_holds), \
+                    unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": entrypoint}):
                 if rival_holds:
                     self.new_repos()  # a fresh origin and clones: the first row merged the pull request
                 merged_as = self.land_queue_merge()
@@ -1159,6 +1163,7 @@ class Flow(Env):
                 self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged_as, "the local base did not move to the merge commit")
                 self.assertFalse(self.head(), "the after-merge tail did not cut the pull request's branch")
                 self.assertEqual(self.host.enqueued, [], "a queue-merged pull request was enqueued again")
+                self.assertEqual(set_codes(out + err), [] if rival_holds else ["fin"], "the title line of the after-merge run is wrong:\n" + out + err)
                 if rival_holds:
                     self.assertEqual(self.head("merge-lock/main"), rival_ref, "the after-merge tail moved the rival run's merge lock")
 
@@ -1369,7 +1374,8 @@ class ConfirmHead(Env):
                 ("another run holds it past the deadline, before the third try", True, None, 2, [poll] * 2))
         for i, (name, rival_holds, release_after, clock_scale, want) in enumerate(rows):
             with self.subTest(lock=name), unittest.mock.patch.object(merge, "ENQUEUE_LOCK_WAIT_SECONDS", bound, create=True), \
-                    unittest.mock.patch.object(merge, "ENQUEUE_LOCK_POLL_SECONDS", poll, create=True):
+                    unittest.mock.patch.object(merge, "ENQUEUE_LOCK_POLL_SECONDS", poll, create=True), \
+                    unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": "cli" if i == 1 else "claude-desktop"}):  # row 1: no desktop, no title line
                 if i:
                     self.new_repos()  # a fresh origin and clones: the first row enqueued the head
                 self.host.queue = QUEUE_RULE
@@ -1407,6 +1413,7 @@ class ConfirmHead(Env):
                     line = getattr(merge, "QUEUED_LINE", "")
                     self.assertTrue(line, "merge.QUEUED_LINE is not defined")
                     self.assertIn(line, out + err, "the queued confirm did not print QUEUED_LINE")
+                    self.assertEqual(set_codes(out + err), [] if i == 1 else ["mq"], "the title line of the enqueue is wrong:\n" + out + err)
                     self.assertTrue(self.head(), "the queued confirm cut the branch: the after-merge tail ran before the group merged")
                     self.assertFalse(os.path.exists(os.path.join(self.co, "after.txt")), "the afterMerge tail ran on the enqueue run")
                 self.assertEqual(clock.pauses, want, "the enqueue waited the wrong number of pauses for the merge lock")
