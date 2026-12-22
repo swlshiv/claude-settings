@@ -1,0 +1,12 @@
+{
+ "id": "pick-check-findings-pr-5294",
+ "title": "Changed paths no picker rule covers, and a slow pick check",
+ "status": "todo",
+ "phase": "later",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T02:42:19-06:00",
+ "why": "The first runs of the test-pick check from PR 5294 on claude-settings found gaps (that session's report, not checked by triage).",
+ "note": "(1) 7 changed paths no picker rule covers, read 10 commits behind main: skills/waiting-page/tests/page.test.mjs and tests/guard/s29666-rule9.py, s40805-role-model.py, s43100-lane-title-slug.py, s43500-lane-start-pass.py, s43517-relay-grant-words.py, s43720-owner-model-word.py. (2) One run of skills/ci-hygiene/pick_check.py took 20 minutes on a loaded Mac, one select per changed file. No lane.",
+ "source": "Windows-sharding session local_d8ecd140 message to triage, 02:42 CST Dec 22."
+}
