@@ -66,7 +66,8 @@ Refuses a range that leaves a tracked Markdown line naming a name the range remo
             source-prose-lint-ships-dark). A line marked `<!-- ste-disable-line STALE009 -->` is left out.
             In a design notes file (`docs/design/*.md`) it is a finding, not a report: an added sentence that says a
             case or test asserts something must cite a `*.test.mjs` path and a backticked UPPER_SNAKE constant or a
-            quoted test title, or the line prints as `path:line: STALE009 ...` and the check fails.
+            quoted test title, or a Python test file by folder path and name (`dir/test_x.py` `Name`), or the line
+            prints as `path:line: STALE009 ...` and the check fails. "No test asserts ..." is no claim.
   STALE010  (decision record-cites-live-code; range mode only, a finding) a line the range ADDS to governed Markdown
             that cites a Python name in a STALE002 form (`file.py` `name`, (file.py name)) or as a test node id, when
             the .py file is absent at head or does not bind the name there (`names_in`; a node id is judged one
@@ -1487,14 +1488,22 @@ def head_names(rng, path):
 # .test.mjs cite points at are read here, through `mask_js`, the repo's one scanner
 # that skips comments, strings, regex literals and template literals (lint/find_time_pinned.py). Its quotes stay, so a
 # test title is read back from the source at the quote's offset.
-JS_TITLE_CALL = re.compile(r"(?<![\w$.])(?:test|it|describe)(?:\.\w+)*\s*\(\s*(?=['\"`])")
+JS_TEST_CALL = r"(?:test|it|describe)(?:\.\w+)*\s*\(\s*"
+# A function that hands its first parameter to a test call as the title: `const T = (name, fn) => test(name, ...)` or
+# `function T(name, fn) { return test(name, ...) }`. Group 1 or 3 is its name.
+JS_TITLE_WRAPPER = re.compile(
+    r"(?<![\w$.])(?:(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s+)?\(?\s*([\w$]+)[^()=]*\)?\s*=>\s*(?:\{\s*)?"
+    r"|function\s+([\w$]+)\s*\(\s*([\w$]+)[^()]*\)\s*\{\s*)(?:return\s+)?(?:await\s+)?%s(?:\2|\4)\s*[,)]" % JS_TEST_CALL)
 
 
 def js_titles(src, masked):
-    """A compiled full-match regex for each title of a `test(`, `it(` or `describe(` call in `src`. `masked` is
-    `mask_js(src)`. Each `${...}` part of a template title is a wildcard."""
+    """A compiled full-match regex for each title of a `test(`, `it(` or `describe(` call in `src`, or of a call of a
+    function the file declares to wrap one (JS_TITLE_WRAPPER). `masked` is `mask_js(src)`. Each `${...}` part of a
+    template title is a wildcard. A backslash before a punctuation character is dropped, as JavaScript drops it."""
     out = []
-    for call in JS_TITLE_CALL.finditer(masked):
+    wrappers = "".join("|" + re.escape(m.group(1) or m.group(3)) for m in JS_TITLE_WRAPPER.finditer(masked))
+    calls = re.compile(r"(?<![\w$.])(?:(?:test|it|describe)(?:\.\w+)*%s)\s*\(\s*(?=['\"`])" % wrappers)
+    for call in calls.finditer(masked):
         start = call.end()
         quote, k, parts = masked[start], start + 1, [""]
         while k < len(masked) and masked[k] != quote:
@@ -1504,6 +1513,9 @@ def js_titles(src, masked):
                     depth += (masked[k] == "{") - (masked[k] == "}")
                     k += 1
                 parts += [None, ""]
+            elif src[k] == "\\" and not src[k + 1:k + 2].isalnum():
+                parts[-1] += src[k + 1:k + 2]
+                k += 2
             else:
                 parts[-1] += src[k]
                 k += 1
@@ -1660,13 +1672,16 @@ class CodeClaimReader(RouteClaimReader):
 
 DESIGN_FOLDER = "docs/design/"
 # A sentence that says a case or a test asserts something. The verb may follow never, only, always, also, just or does not.
+# "No test asserts" and "neither page case asserts" say that none does, so they are no claim (NO_CASE, read before it).
+NO_CASE = re.compile(r"\b(?:no|neither)\s+(?:(?!(?:the|a|an|this|that|its)\b)[\w-]+\s+){0,2}$", re.I)
 CASE_CLAIM = re.compile(r"\b(?:cases?|tests?)\s+(?:(?:never|only|always|also|just)\s+)*(?:(?:do|does)\s+not\s+)?asserts?\b", re.I)
 
 
 class CaseClaimReader(RouteClaimReader):
     """STALE009 on a design notes file (docs/design/*.md), a finding: a sentence of an added line that says a case or a
     test asserts something and cites no test case. A cite is a `*.test.mjs` path and, after it, a backticked UPPER_SNAKE
-    constant (`path` `NAME` or (path NAME)) or a quoted test title. A dead cite is no missing cite: STALE010 judges it.
+    constant (`path` `NAME` or (path NAME)) or a quoted test title, or a Python name cite (`python_cites`) of a test
+    file named by a folder path. A dead cite is no missing cite: STALE010 judges it.
     Not in READERS, because those report and this one fails the check. Paragraphs, sentences and the mark come from
     RouteClaimReader."""
     code = "STALE009"
@@ -1685,14 +1700,18 @@ class CaseClaimReader(RouteClaimReader):
         return outside, outside
 
     def states_claim(self, outside, route):
-        return bool(CASE_CLAIM.search(outside))
+        return any(not NO_CASE.search(outside[:m.start()]) for m in CASE_CLAIM.finditer(outside))
 
     def judge(self, rng, sentence, rows_at_head, where=None):
         for path, kind, name in mjs_cites(sentence):
             if path.endswith(".test.mjs") and (kind == "title" or UPPER_SNAKE.match(name)):
                 return None  # a cite, live or dead: STALE010 judges a dead one
+        for path, _ in python_cites(sentence):
+            base = posixpath.basename(path)
+            if FILE_CITE.match(path) and (base.startswith("test_") or base.endswith("_test.py")):
+                return None
         return ("says a case or test asserts something with no cite; cite `file.test.mjs` `NAME` (the constant that "
-                "builds the cases) or `file.test.mjs` \"test title\"")
+                "builds the cases), `file.test.mjs` \"test title\" or a Python test `dir/test_x.py` `Name`")
 
 
 def design_case_claims(rng):
