@@ -337,6 +337,58 @@ class SweepStaleReadOnly(unittest.TestCase):
         self.assertFalse(os.path.exists(folder), "sweep left a stale run folder that holds a writable file: the sweep did not remove it")
 
 
+class SweepStaleLinkedFolder(unittest.TestCase):
+    """A kept red-run copy still holds a link (a symlink, or a junction on Windows) to the caller's real folder. When the sweep later removes
+    that stale copy it must remove the link only: the real folder keeps every file."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="sweep-link-", dir=RUN)
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def swept_with_link(self, force_junction):
+        """Sweep a stale run folder whose node_modules links to a real folder. Returns (the run folder, the real folder, its files before)."""
+        sys.path.insert(0, os.path.join(ROOT, "hooks"))
+        try:
+            from tree_export import link_dir
+        finally:
+            sys.path.pop(0)
+        real = os.path.join(self.root, "real_modules")
+        os.makedirs(os.path.join(real, "pkg"))
+        for rel in ("a.js", os.path.join("pkg", "b.js")):
+            with open(os.path.join(real, rel), "w") as handle:
+                handle.write("kept " + rel)
+        folder = stale_sibling(self.root, read_only=False)
+        link = os.path.join(folder, "node_modules")
+        if force_junction:
+            with mock.patch("os.symlink", side_effect=OSError(1314, "no symlink right")):
+                link_dir(real, link)
+        else:
+            try:
+                link_dir(real, link)
+            except OSError as exc:
+                self.skipTest("this account cannot make a symlink: %s" % exc)
+        os.utime(folder, (SYNTHETIC_NOW, SYNTHETIC_NOW))  # making the link moved the folder's mtime
+        self.assertTrue(os.path.exists(os.path.join(link, "a.js")), "the case's link does not reach the real folder")
+        before = sorted(os.listdir(real) + os.listdir(os.path.join(real, "pkg")))
+        own = os.path.join(self.root, "%d-%s" % (os.getpid(), uuid.uuid4().hex))
+        with mock.patch.object(_test_temp, "held", return_value=False):
+            _test_temp.sweep(self.root, own, now=SYNTHETIC_NOW + _test_temp.DEAD_MAX_AGE + 60)
+        self.assertFalse(os.path.exists(folder), "the sweep did not remove the stale folder, so the case did not reach its subject")
+        return real, before
+
+    def assertRealWhole(self, real, before):
+        self.assertTrue(os.path.isdir(real), "the sweep removed the real folder behind the link")
+        after = sorted(os.listdir(real) + (os.listdir(os.path.join(real, "pkg")) if os.path.isdir(os.path.join(real, "pkg")) else []))
+        self.assertEqual(after, before, "the sweep removed files of the real folder behind the link")
+
+    def test_a_symlink_in_a_stale_folder_leaves_the_real_folder_whole(self):
+        self.assertRealWhole(*self.swept_with_link(force_junction=False))
+
+    @unittest.skipUnless(os.name == "nt", "a junction exists only on Windows")
+    def test_a_junction_in_a_stale_folder_leaves_the_real_folder_whole(self):
+        self.assertRealWhole(*self.swept_with_link(force_junction=True))
+
+
 STALE_TOOL_SOURCE = "def held_by_live_process(path, owner=None):\n    return False\n"  # the merge tool before windows_settled_only
 
 
