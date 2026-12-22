@@ -6,4 +6,4 @@
 
 **Decision.** `plan-refuter`: a question with two or more options needs a finished refuter run or a consultant send. Its cite rule is the part this debt changes.
 
-**Retire.** The fix is open. It either narrows the code to a labelled line, or the records and remedy say "anywhere in the question". The owner chooses. Either way, the close needs a test that runs: `hooks/test_question_form.py`. Red, then green, after the fix. A cite on an option line must read as the rule the fix picks.
+**Retire.** This change retires it. The records say the cite counts anywhere in the question, which the code already reads. Three cases pin that and run in `hooks/test_question_form.py`: `hooks/test_question_form.py::case_refuter_cite_counts_on_an_option_line`, `hooks/test_question_form.py::case_refuter_cite_counts_on_problem_and_based_lines`, and `hooks/test_question_form.py::case_refuter_cite_none_when_absent`.
