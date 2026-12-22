@@ -1325,7 +1325,7 @@ MUTATIONS = [
     ("role-model: the reviewer lift drops its rank test, so a reviewer on a model the table does not rank walks past with the marker",
      'any(role_model_rank(word) >= named\n',
      'any(True or role_model_rank(word) >= named\n', "guard",
-     'role-model: fix check: reviewer on claude-mystery-9 with the marker on line one is denied under agent-role-model, the lift does not reach an unranked model'),
+     'role-model: fix verifier: reviewer on claude-mystery-9 with the marker on line one is denied under agent-role-model, the lift does not reach an unranked model'),
     ("role-model: the step-up reads no round rows, so a round 1 reviewer on haiku under the owner's haiku hold walks past the record's round 1 row",
      '        rounds = role_round_table(pointer_checkout())\n    named = ',
      '        rounds = None\n    named = ', "guard",

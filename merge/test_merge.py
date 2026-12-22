@@ -21913,7 +21913,7 @@ class ReviewFixRules(unittest.TestCase):
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=("Round 1: reviewer, sonnet, FAIL",))
         self.assertEqual(state, "done", f"a fix check PASS after a failed first round must read done: {why!r}")
         self.assertIn("FAIL", why, f"the why does not name the failed round: {why!r}")
-        self.assertIn("fix check", why, f"the why does not name the fix check: {why!r}")
+        self.assertIn("fix verifier", why, f"the why does not name the fix verifier: {why!r}")
         self.assertNotIn("round 1 passed", why, f"the why reads as a passed round: {why!r}")
 
     def test_a_fix_pass_after_a_failed_first_round_with_a_design_fail_names_both_and_stays_open(self):
@@ -21922,7 +21922,7 @@ class ReviewFixRules(unittest.TestCase):
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=rounds)
         self.assertEqual(state, "open", f"a design reviewer FAIL must hold the fix check PASS open: {why!r}")
         self.assertIn("FAIL", why, f"the why does not name the failed reviewer: {why!r}")
-        self.assertIn("fix check", why, f"the why does not name the fix check: {why!r}")
+        self.assertIn("fix verifier", why, f"the why does not name the fix verifier: {why!r}")
         self.assertNotIn("round 1 passed", why, f"the why reads as a passed round: {why!r}")
 
 class ReviewPassEndsChange(unittest.TestCase):
@@ -23050,7 +23050,7 @@ class ReviewFixAfterMainMerge(ReviewEnv):
         self.assertEqual(rc, 0, "a fix check after a merge of main was refused over a failed round:\n" + out + err)
         body = posted_body(self, out)
         self.assertEqual(parse_text(self, body)["fix"], (fx.fixed, *REVIEW_FIX_PASS[1:]), "the printed record lacks the passed fix check")
-        self.assert_listed_done(earlier, body, why="round 1 is FAIL, and the fix check passed", live=fx.conflicted)
+        self.assert_listed_done(earlier, body, why="round 1 is FAIL, and the fix verifier passed", live=fx.conflicted)
 
     def test_g_a_conflicted_merge_of_main_after_a_clean_merge_takes_a_fix_verifier_on_the_reviewed_head(self):
         # A record survives a clean merge of main. A conflicted merge of main after the review takes one more fix check.
@@ -27928,7 +27928,7 @@ class ReviewFixSonnet(ReviewEnv):
     OTHER_MODEL = "haiku"  # a fix check model that is not merge.REVIEW_FIX_GUARD_MODEL, so it is refused on every record
     LOOKALIKE_MODEL = "claude-sonnet-5-5"  # contains the sonnet name, so a substring match passes it and only the exact compare refuses it
     REFUSED_MODELS = (OTHER_MODEL, LOOKALIKE_MODEL)  # each is refused on every record
-    MODEL_REFUSAL = f"must run on {merge.REVIEW_FIX_GUARD_MODEL}"  # the phrase review_state gives as the why of a model refusal
+    MODEL_REFUSAL = f"the fix verifier must run on {merge.REVIEW_FIX_GUARD_MODEL}"  # the phrase review_state gives as the why of a model refusal
     ROUND_SETS = (("Round 1: reviewer, sonnet, FAIL",), ("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"),
                   REVIEW_PASS, REVIEW_FAILED_THREE)  # the record shapes a fix check can follow, each with net value not owed
 
