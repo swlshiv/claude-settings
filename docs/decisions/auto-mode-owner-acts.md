@@ -41,7 +41,7 @@ This table points at what each entry covers, not what the cloud does. What the c
 
 The merge confirm is a permission allow rule, not an `autoMode` entry. The classifier does not judge it.
 
-An allow rule for `merge --role` is not built. The guard refuses `--role` for every tier but the lane (`hooks/guard_merge.py`, `role_proof_hit`; ruling 992a). A batch runner's or a standing session's role is the hat lease it holds, which the merge tool reads. A lane's proof still reads tags from its own record. The guard work re-keys that read.
+An allow rule for `merge --role` is not built. The guard refuses `--role` for every tier but the lane (`hooks/guard_merge.py`, `role_proof_hit`; ruling 992a). A standing session's role is the hat lease it holds, which the merge tool reads. A lane's proof still reads tags from its own record. The guard work re-keys that read.
 
 Each entry's own text holds what it covers and what it never covers.
 
