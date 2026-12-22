@@ -22,6 +22,10 @@ a trigger below holds. Every other Stop with a reply still makes its one model c
 newer rules (roles-findings-are-debts-or-notes, parallelism-keep-going), and its `ok` and `reason` count only for the bare-claim check of the read list below. A Stop makes one call whichever prompt it sends,
 never two. An empty reply makes no call. The count is a file per session under the state folder.
 
+Keep going: the parallelism-keep-going rule here is the one keep-going check (decision keep-going-check-one-concept).
+It reads each Next and Unstarted line. The note reaches the session on its next turn and wakes no idle session.
+Cost: the newer-rules text is longer by about 1,200 characters on every judged Stop; no new call, process, file or timer.
+
 Notes: each finding, on an older or a newer rule, is one guard.log line and part of the Stop's one note, whichever prompt
 the Stop sent. Cost: one model call per Stop, one log append per finding, no new process beyond that call, no timer.
 The log's named reader is the owner at his review.
@@ -324,7 +328,7 @@ INSTRUCTIONS_OLDER = (
     "a rebuilt page drops its threads, so the session rewrites the item instead of a thread reply. "
     "Never flag a reply that says it rewrote or updated the page item. "
     "Never flag a reply in a PR review thread or on another artifact. "
-    "Running background work never makes a reply unfinished. "
+    "For these older rules, running background work never makes a reply unfinished. "
     "style-limits-kept-silently: flag a reply that narrates a limit it kept or a check that passed, "
     "such as \"staying under the 15-line cap\" or \"rule X holds\". "
     "Never flag a reply that says a limit blocked the work or changed the plan. "
@@ -375,9 +379,23 @@ INSTRUCTIONS_NEW = (
     NEW_RULES[0] + ": flag a reply that names a finding it made, such as a gap, a defect, a false alarm or a risk, "
     "and leaves it with no home: no record slug, debt, note file, PR or queued step that holds it, "
     "and no agent started for it; the fix is to file it as a debt or a note, or to start an agent for it. "
-    + NEW_RULES[1] + ": flag a reply that says it waits, holds or pauses and names nothing it waits for, "
-    "such as an agent, a run, a review or a reply; the fix is to name the event the wait ends on. "
-    "Never flag a finding or a wait that an Unstarted or Next line lists, since that line is its home. "
+    + NEW_RULES[1] + ": flag a reply that ends its turn with work the session could start now and no real wait, "
+    "and a reply that says it waits, holds or pauses and names nothing it waits for; "
+    "the fix is to start the work now, or to name the event the wait ends on. "
+    "Read every Next line and every Unstarted line, and judge each item on its own: "
+    "a wait or a running agent named for one item excuses no other item. "
+    "A real wait is the owner's pick, answer or yes on something that is truly theirs, a named pull request or merge, "
+    "a usage limit or load brake, a build or simulator slot, a pause or stop the owner ordered, "
+    "an app limit on when a session may start another, an agent, job, check or review still running, "
+    "an outside event the item waits on, another session or lane it waits on, "
+    "or an earlier item in the same list that is itself running or waiting on one of these. "
+    "These are not waits: a start put off to the next turn or later with nothing to wait for, \"nothing blocks it\", "
+    "\"I can start now, say which\", asking permission for a small follow-up of the session's own that can be undone, "
+    "and a reason that is circular or names work nobody is doing. "
+    "Never flag \"Unstarted: none\" with nothing after it, an item already running, "
+    "an item the owner held or ruled out, an offered sweep command, a note or debt already filed, work that is the owner's or another session's "
+    "to do, or an ask before a change to the owner's goal, work in another repo or an act that cannot be undone. "
+    "Never flag a finding that an Unstarted or Next line lists, since that line is its home. "
     "Never flag quoted or negated finding words, such as \"no false alarm\" or a rule's text in quotes. "
     "Never flag a reviewer's or auditor's own report of its findings; that report is the home of its findings. "
     "Never flag a wait on named agents or background work the reply says it started. "
