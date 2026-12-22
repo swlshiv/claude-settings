@@ -113,7 +113,7 @@
 # !cancelled(), always() and success() read as true,
 # and github.event_name == 'pull_request' as true only with a base. ${{ github.base_ref }} is the branch name of --base (git_reads.origin_base): main or a
 # branch of origin keeps its whole name, and any other base loses the part up to its first `/`. A --base that is a commit id on origin/main reads as
-# origin/main everywhere, with one line on stderr.${{ github.event.pull_request.head.sha }} is CI_JOB_HEAD_SHA when it is set and not blank (the lane lint sets it to the
+# origin/main everywhere, with one line on stderr. Cost: none for a base of main, else at most four git reads per run with a base. ${{ github.event.pull_request.head.sha }} is CI_JOB_HEAD_SHA when it is set and not blank (the lane lint sets it to the
 # head the branch holds, since its HEAD is a merge commit), else HEAD; ${{ github.event.pull_request.base.sha }} is the commit of --base. No step's env gets
 # CI_JOB_HEAD_SHA. An `a || b` chain of these reads as its first term with a value, so a later term it never reaches needs none.
 # Any other expression makes the step unknown.
