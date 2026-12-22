@@ -1523,6 +1523,71 @@ class PriorWorkTests(unittest.TestCase):
         self.assertLess(searched, total, "the sources line reads %d/%d for a run whose roadmap source did not run" % (searched, total))
 
 
+class WrappedSearchTests(unittest.TestCase):
+    def test_a_search_behind_a_command_wrapper_is_read_as_the_search(self):
+        # Catches: `_item_call` and `_segment_hit` read only tokens[0], so a search behind `timeout`, `env`, `nice` or
+        # `verdict` is unseen and the spawn it backs is refused. The wrapper is guard_core.resolve_command's to unwrap.
+        for command in ("timeout 60 bin/item-search a b", "env X=1 bin/item-search a b",
+                        "nice -n 5 bin/item-search a b", "verdict bin/item-search a b"):
+            with self.subTest(command=command):
+                got = item_words(command)
+                self.assertEqual(got, ["a", "b"], "a wrapped item-search is not read as a search of a b: %r" % (got,))
+        # Catches: the same blind spot for a grep. The patterns come out of the wrapped call, as they do from a bare one.
+        command = "timeout 60 grep -rn foo docs"
+        hit = search_claims._segment_hit(command, search_claims._tokens(command, guard_core), guard_core)
+        self.assertIsNotNone(hit, "a grep behind `timeout 60` is not read as a search")
+        self.assertEqual(hit[0][0], ["foo"], "the wrapped grep's pattern is read as %r" % (hit[0][0],))
+
+    def test_a_wrapper_around_another_command_or_no_command_is_no_search(self):
+        # The control beside the wrapped rows, green on old and new code. The item-search path here is an argument of `ls`,
+        # so the wrapper must not make it a search. A bare `timeout`, and `timeout 60` with no command behind it, keep the
+        # fallback: the tokens as they stand, which run no item-search.
+        for command in ("timeout 60 ls bin/item-search", "timeout", "timeout 60"):
+            with self.subTest(command=command):
+                got = item_words(command)
+                self.assertIsNone(got, "%r is read as a search of %r" % (command, got))
+
+
+class BackgroundSearchTests(unittest.TestCase):
+    """The spawn guard's read of a --prior-work call that ran in the background (hooks/guard_brief.py spawn_search_check)."""
+    BRIEF = "Build the widget gadget.\n\nPrior work: #12 (merged) widget gadget"
+    BACKGROUND = "Command running in background with ID: bk1. Output is being written to: /tmp/bk1.output"
+    FOREGROUND = "sources searched: 11/11\n3 hits in docs for widget gadget"
+
+    def refusal(self, result):
+        """The refusal reason (None when the spawn passes) of a Workflow agent() spawn with BRIEF, in a session whose one
+        --prior-work call of `widget gadget` got `result` as its Bash result."""
+        import guard_brief
+        use = {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "bin/item-search --prior-work widget gadget"}}
+        recs = [{"type": "assistant", "sessionId": "s1", "timestamp": "2026-12-22T10:00:00Z", "message": {"content": [use]}},
+                {"type": "user", "sessionId": "s1", "timestamp": "2026-12-22T10:00:01Z",
+                 "message": {"content": [{"type": "tool_result", "tool_use_id": "b1", "content": result}]}}]
+        folder = tempfile.mkdtemp(dir=RUN)
+        path = os.path.join(folder, "session.jsonl")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("".join(json.dumps(rec) + "\n" for rec in recs))
+        script = "agent({prompt: %s, agentType: 'builder'})" % json.dumps(self.BRIEF)
+        found = guard_brief.spawn_search_check("Workflow", {"script": script}, path, "s1")
+        return None if found is None else found[0]
+
+    def test_a_background_search_is_refused_and_the_refusal_names_it(self):
+        # Catches: a refusal that never says why a `--prior-work` run in the transcript backs nothing. A background run's
+        # result holds no `sources searched` line, so the spawn is still refused, but the reason must name the background
+        # call and say to run it in the foreground. The old reason holds neither word.
+        reason = self.refusal(self.BACKGROUND)
+        self.assertIsNotNone(reason, "a spawn resting on a background --prior-work run passed")
+        self.assertIn("background", reason, "the refusal does not name the background run: %s" % reason)
+        self.assertIn("foreground", reason, "the refusal does not say to rerun it in the foreground: %s" % reason)
+
+    def test_the_background_sentence_is_only_for_a_background_run(self):
+        # The control beside it, green on old and new code: a full foreground run backs the spawn, and a session with a
+        # foreground run that read too little is refused with no word about the background.
+        self.assertIsNone(self.refusal(self.FOREGROUND), "a spawn resting on a full foreground run was refused")
+        reason = self.refusal("sources searched: 3/11\nunknown: gh (no network)")
+        self.assertIsNotNone(reason, "a partial foreground run backed the spawn")
+        self.assertNotIn("background", reason, "the refusal blames a background run for a foreground one: %s" % reason)
+
+
 class WordWeightHomeTests(unittest.TestCase):
     def weight_defs(self, path):
         """The names of the functions of the Python file `path` that call math.log: the rare-word weight is a log of counts."""
