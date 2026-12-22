@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 47d0ad6b671533c08f3e8036ba75668bc50e9260
+Built from commit 00f633e7e392016424f4846dc1ac3d263714e0b3
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -535,6 +535,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `ci-hygiene-snippet-no-push-base` | The push snippet in `skills/ci-hygiene/snippets.md` (section 20) runs the push-skip action but never reads its `base=` output or passes it to the scope step. | [`docs/debts/ci-hygiene-snippet-no-push-base.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-hygiene-snippet-no-push-base.md) |
 | `ci-job-pass-cache-ignores-index` | The pass cache key in the CI job runner `bin/ci-job` is `tree_key`, a `git add -A` on a temp copy of the index. | [`docs/debts/ci-job-pass-cache-ignores-index.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-job-pass-cache-ignores-index.md) |
 | `ci-job-writes-pip-cache` | A full run of `lint/test_ci_job.py` rewrites an entry in `~/.cache/pip/http-v2`. | [`docs/debts/ci-job-writes-pip-cache.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-job-writes-pip-cache.md) |
+| `ci-probe-unknown-grades` | The compliance `ci` probe in PR #5353 (open) reads a detect step as unknown when the step uses `set -euo pipefail`, `\|\| true` or `while read`. | [`docs/debts/ci-probe-unknown-grades.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-probe-unknown-grades.md) |
 | `ci-wait-cap-misses-timers` | The guard refuses a CI check-in past the 55-minute cap only when it is `send_later`. | [`docs/debts/ci-wait-cap-misses-timers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wait-cap-misses-timers.md) |
 | `ci-wait-checkin-wrong-pr` | The Stop hook's CI-wait message named PR 4126's check-ins (commits b7e24be2 and cc2089f9) as PR 4136's CI wait. | [`docs/debts/ci-wait-checkin-wrong-pr.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wait-checkin-wrong-pr.md) |
 | `ci-wait-closes-on-failed-merge` | `scan_ci_wait` closes a CI wait when a merge or close call is made, before its result is read. | [`docs/debts/ci-wait-closes-on-failed-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wait-closes-on-failed-merge.md) |
