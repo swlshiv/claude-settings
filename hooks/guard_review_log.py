@@ -16,7 +16,7 @@ so it is not judged: a recorded limit.
 Cost: the merge tool loads at most once per guard process, and only for a call that posts a comment body. A body with no
 marker reads no git. A body with the marker runs at most one `git rev-parse` (the work-tree check), at most one
 `git remote get-url` (only when the call names its repo) and at most one `git cat-file` per distinct sha, each
-bounded by git_reads._git's 10 s limit. A read that cannot run allows (decision review-log-hand-form).
+bounded by git_reads._git's default for a read inside a hook. A read that cannot run allows (decision review-log-hand-form).
 """
 import re
 

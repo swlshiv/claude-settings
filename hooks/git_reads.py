@@ -87,18 +87,17 @@ def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=N
     extra = dict(_TREE) if stdin is None else {"input": stdin, **_TREE}
     if env is not None:
         extra["env"] = env
-    argv = ["git", "-C", where, *args]
-    text = {"capture_output": True, "encoding": "utf-8", "errors": "replace"}
     try:
         if hang and _nowindow is not subprocess:
             if named and stdin is None:
-                return _until_hang(argv, hang, env)
-            try:
-                return _nowindow.run(argv, hang=hang, **text, **extra)
-            except _nowindow.ChildHung as stopped:
-                raise Hung(str(stopped))
-        return _nowindow.run(argv, timeout=timeout, **text, **extra)
+                return _until_hang(["git", "-C", where, *args], hang, env)
+            extra["hang"] = hang  # no time limit: _nowindow.run then ignores `timeout`
+        return _nowindow.run(
+            ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, **extra
+        )
     except Exception as error:
+        if isinstance(error, getattr(_nowindow, "ChildHung", ())):
+            error = Hung(str(error))
         if why is not None:
             why.append(error)
         return None
