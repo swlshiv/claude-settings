@@ -3188,12 +3188,21 @@ class NarrowedScopeArms(FlagAsserts, unittest.TestCase):
             "an escaped quote over several lines": (with_env('"a \\"\n  # one\n  b"'), with_env('"a \\"\n  # two\n  b"')),
             "an if: with != on a name the reader has no value for": renamed(
                 plain_step(extra="        if: ${{ needs.scope.outputs.added_name != 'true' }}\n")),
-            "a touched step that no flag can start": renamed(
-                plain_step(extra="        if: ${{ needs.scope.outputs.added_name == 'true' }}\n")),
+            # pr_full is a declared scope output, so reads_only takes it. `== 'false'` stays unstartable even if pr_full gets its
+            # queue value, true.
+            "a touched step that no flag can start": renamed(plain_step(
+                extra="        if: ${{ needs.scope.outputs.pr_full == 'false' && needs.scope.outputs.shoot == 'true' }}\n")),
         }
         for name, (base, head) in cases.items():
             with self.subTest(change=name):
                 self.assertEveryFlag(workflow_run(base, head))
+
+    def test_a_declared_output_with_no_value_does_not_read_as_empty(self):
+        # On a queue run pr_full is true, so this step needs shoot. Read as empty, `!= 'true'` starts it with no flag.
+        cond = "needs.scope.outputs.pr_full != 'true' || needs.scope.outputs.shoot == 'true'"
+        base = swapped(real_workflow(), ADD_BEFORE, plain_step(extra=f"        if: ${{{{ {cond} }}}}\n") + ADD_BEFORE)
+        got = workflow_run(base, swapped(base, "name: Added suite\n", "name: Renamed suite\n"))
+        self.assertFlags(got, want_true=("code", "shoot"))
 
     def test_a_removed_step_and_the_old_form_of_a_changed_if_count(self):
         base = swapped(real_workflow(), ADD_BEFORE, shoot_step() + ADD_BEFORE)
