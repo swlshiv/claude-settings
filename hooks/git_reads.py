@@ -606,7 +606,7 @@ def _inside_work_tree(where: str):
 
 def porcelain(where: str, pathspecs=(), ignored: bool = False):
     """Return the lines of `git status --porcelain`, or None when it cannot be read."""
-    args = ["status", "--porcelain"]
+    args = ["--no-optional-locks", "status", "--porcelain"]  # a read must not refresh (rewrite) the index
     if ignored:
         args.append("--ignored")
     if pathspecs:

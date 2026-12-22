@@ -177,7 +177,7 @@ def uname_s():
     """`uname -s`, or '' when it cannot be read. Not bin/sim-lease's `out`: that module imports fcntl, which Windows lacks, and the
     off-switch must answer before any sim-lease load."""
     try:
-        done = _nowindow.run(["uname", "-s"], capture_output=True, text=True, timeout=30)
+        done = _nowindow.run(["uname", "-s"], capture_output=True, text=True, hang=_nowindow.hang_seconds_default())
     except (OSError, subprocess.SubprocessError):
         return ""
     return done.stdout.strip() if done.returncode == 0 else ""

@@ -2262,11 +2262,13 @@ class InstallTimeoutTests(unittest.TestCase):
                          'echo "$p" >> "$SLEEP_LOG"\nexec "%s" "$@"\n' % real)
         os.chmod(shim, 0o755)
         profile = dict(JS_PROFILE, install=["sh", "-c", "sleep 30 & sleep 30"], lockfile="package-lock.json")
-        env = {"PATH": bin_dir + os.pathsep + os.environ.get("PATH", ""), "SLEEP_LOG": log}
+        # The install is silent and idle: the hang stop ends it at a 2 s window. A total limit above the 30 s sleeps would let it finish.
+        env = {"PATH": bin_dir + os.pathsep + os.environ.get("PATH", ""), "SLEEP_LOG": log, "VERDICT_HANG_SECONDS": "2"}
         try:
-            with mock.patch.dict(os.environ, env), mock.patch.object(mutate_shared, "INSTALL_TIMEOUT", 1):
+            with mock.patch.dict(os.environ, env):
                 row = replay_no_raise(repo, sha, profile, suite_timeout=5)
-            self.assertEqual(row["status"], "UNKNOWN", row["reason"])
+            self.assertEqual(row["status"], "UNKNOWN", "a silent install was not stopped on a hang: " + row["reason"])
+            self.assertTrue(row["reason"].startswith("install "), "the silent install was not stopped on a hang: " + row["reason"])
             pids = pids_in(log)
             self.assertTrue(pids, "no install sleep ran, so the check proves nothing")
             alive = live_pids()
