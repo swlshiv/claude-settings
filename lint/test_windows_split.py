@@ -137,6 +137,7 @@ REQUIRED = [
     "python merge/test_cmd.py",
     "python merge/test_merge_audit_prs.py",
     "python merge/test_merge_queue.py",
+    "python merge/test_merge_review_log.py",
 ]
 
 
@@ -188,7 +189,7 @@ SCOPE_DOC_ANY = doc_scope_condition(("any",))
 SCOPE_DOC_DECISIONS = doc_scope_condition(("decisions",))
 SCOPE_DOC_RULES = doc_scope_condition(("rules",))
 SCOPE_DOC_SKILLS = doc_scope_condition(("skills",))
-SCOPE_DOC_AGENTS = doc_scope_condition(("agents",))
+SCOPE_DOC_RULES_AGENTS = doc_scope_condition(("rules", "agents"))
 SCOPE_DOC_DECISIONS_RULES = doc_scope_condition(("decisions", "rules"))
 SCOPE_DOC_DECISIONS_OTHER = doc_scope_condition(("decisions", "other"))
 SCOPE_DOC_DECISIONS_MAP_OTHER = doc_scope_condition(("decisions", "map", "other"))
@@ -219,7 +220,7 @@ LINUX_SUITES = {
     "python3 hooks/test_call_judge.py": (SCOPE_DOC_RULES, None),
     "python3 hooks/test_question_form.py": (SCOPE_DOC_ANY, None),
     "python3 hooks/test_rm_prompt_answer.py": (NO_MD_SCOPE_CONDITION, None),
-    "python3 hooks/test_agent_brief.py": (SCOPE_DOC_AGENTS, None),
+    "python3 hooks/test_agent_brief.py": (SCOPE_DOC_RULES_AGENTS, None),
     "python3 hooks/test_blind_brief.py": (SCOPE_DOC_SKILLS_AGENTS, None),
     "python3 hooks/test_local_time.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_probe.py": (None, None),
@@ -331,6 +332,7 @@ LINUX_SUITES = {
     "python3 merge/test_merge_lane_lint.py": (LINUX_CODE, None),
     "python3 merge/test_merge_audit_prs.py": (LINUX_CODE, None),
     "python3 merge/test_merge_queue.py": (LINUX_CODE, None),
+    "python3 merge/test_merge_review_log.py": (LINUX_CODE, None),
     "python3 merge/test_idle_lanes.py": (LINUX_CODE, None),
     "python3 merge/test_lost_work.py": (LINUX_CODE, None),
     "python3 merge/test_ledger_out.py": (LINUX_CODE, None),
@@ -626,8 +628,8 @@ def windows_jobs(text):
     return {n: j for n, j in all_jobs(text).items() if j["os"] == "windows-latest"}
 
 
-# The Windows slices (MERGE_TESTS / GUARD_TESTS=windows-slice) are gone (R62): the ready-PR shards run every case. A step
-# that still runs one is named by its key, so the pins can say it is gone. The slice step has the same `run:` as the full step.
+# A Windows slice step (MERGE_TESTS / GUARD_TESTS=windows-slice) runs only the marked cases. It has the same `run:` as
+# the full step, so the pins name it by this key.
 SLICE = "python merge/test_merge.py [windows-slice]"
 GUARD_CMD = "python hooks/test_guard.py"
 GUARD_SLICE = "python hooks/test_guard.py [windows-slice]"
@@ -640,10 +642,11 @@ GUARD_JOB = "checks-windows-guard"
 # condition, so a run with no flag for the base job runs no shard.
 SHARD_VAR = {"checks-windows-guard": "GUARD_SHARD", "checks-windows-merge": "MERGE_SHARD"}
 SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windows-merge": "python merge/test_merge.py"}
-# A suite step of a base job that is a whole-file step, not a shard: the audit cases (merge/test_merge_audit_prs.py) and the queue cases
-# (merge/test_merge_queue.py) carry no windows-slice mark, so the ready-PR slice never ran them, and their steps are off on a ready
+# A suite step of a base job that is a whole-file step, not a shard: the audit cases (merge/test_merge_audit_prs.py), the queue cases
+# (merge/test_merge_queue.py) and the review log parser cases (merge/test_merge_review_log.py) carry no windows-slice mark, so the ready-PR slice never ran them, and their steps are off on a ready
 # pull_request like the base job's full step. Each value is the tuple of the run commands of those steps.
-FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_queue.py")}
+FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_queue.py",
+                                          "python merge/test_merge_review_log.py")}
 SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' }}"
 
 
@@ -752,18 +755,19 @@ IF_PIN = {"python janitor/mutate_sweep.py":
           # The guard shards' full step: the guard-inputs gate (windows_guard, .github/guard-inputs.txt) and code on push.
           GUARD_CMD: "${{ !cancelled() && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && needs.scope.outputs.windows_guard == 'true' }}"}
 # The base job's full step (ruling, owner, 21:19 CST Nov 24 2026). It is off on a ready pull_request, where the base job's slice
-# step runs instead, and otherwise carries the shard pin's rule.
-BASE_IF_PIN = {"python merge/test_merge.py": "${{ !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || " + QUEUE_EVENT_CLAUSE + ") }}",
+# step runs instead, and otherwise carries the shard pin's rule. The merge job's is off on a queue run too, for the same reason.
+BASE_IF_PIN = {"python merge/test_merge.py": "${{ !cancelled() && " + QUEUE_EVENT_CLAUSE + " && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || " + QUEUE_EVENT_CLAUSE + ") }}",
                GUARD_CMD: "${{ !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && needs.scope.outputs.windows_guard == 'true' }}"}
 
 
-def slice_on_pull_request(expr):
-    """True when a slice step's own condition `expr` runs on a ready pull_request and on no other event (ruling, owner, 21:19 CST
-    Nov 24 2026), with every scope flag set. None or a condition that does not read as a run is False."""
+def slice_on_pull_request(expr, queue=False):
+    """True when a slice step's own condition `expr` runs on a ready pull_request and on no push, schedule or dispatch (ruling, owner,
+    21:19 CST Nov 24 2026), with every scope flag set. `queue` (the merge slice) also requires it to run on a merge_group; without
+    `queue` a merge_group is not read. None or a condition that does not read as a run is False."""
     if not expr:
         return False
     try:
-        return eval_if(expr, "pull_request", "true") and not any(
+        return eval_if(expr, "pull_request", "true") and (not queue or eval_if(expr, "merge_group", "true")) and not any(
             eval_if(expr, event, "true") for event in ("push", "schedule", "workflow_dispatch"))
     except Exception:
         return False
@@ -1402,8 +1406,8 @@ def hardening_problems(text):
         scope = read_scope_condition(job)
         for st in steps:
             cmd = key(st)
-            if cmd == SLICE and not slice_on_pull_request(step_rest(st, scope)):
-                problems.append(f"{name}: the merge slice runs on an event other than a ready pull_request: {step_if(st)}")
+            if cmd == SLICE and not slice_on_pull_request(step_rest(st, scope), queue=True):
+                problems.append(f"{name}: the merge slice does not run on a ready pull_request and a queue run alone: {step_if(st)}")
             if cmd not in REQUIRED:
                 continue
             if "!cancelled()" not in (step_if(st) or ""):
@@ -2141,12 +2145,12 @@ class WindowsSplit(unittest.TestCase):
     def test_checker_sees_the_merge_slice_defects(self):
         scope_condition = DRAFT_GUARD  # R62: the draft guard is the scope condition; the code condition rides in each step's own condition
         full_e = unwrap(IF_PIN["python merge/test_merge.py"])
-        slice_e = "!cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.code == 'true'"
+        slice_e = "!cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.scope.outputs.code == 'true'"
 
         # Ruling (owner, 21:19 CST Nov 24 2026): the base job's full step is off on a ready pull_request, and its slice step runs
-        # there (the R62 merge slice is back). The good doc has both steps in the owner's shape.
+        # there (the R62 merge slice is back). A queue run does the same. The good doc has both steps in that shape.
         # Built from the literal text, not from BASE_IF_PIN, the pin this case is checked against: a wrong base pin must fail it.
-        full_new = full_e.replace("!cancelled() && ", "!cancelled() && github.event_name != 'pull_request' && ", 1).replace("checks_windows_merge == 'true' || github.event_name != 'pull_request'", "checks_windows_merge == 'true' || " + QUEUE_EVENT_CLAUSE)
+        full_new = full_e.replace("!cancelled() && ", "!cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && ", 1).replace("checks_windows_merge == 'true' || github.event_name != 'pull_request'", "checks_windows_merge == 'true' || " + QUEUE_EVENT_CLAUSE)
 
         def doc(with_slice=False, env="windows-slice", full=full_e, slice_cond=slice_e):
             full_step = f"      - name: Full\n        if: ${{{{ ({scope_condition}) && {full} }}}}\n        run: python merge/test_merge.py\n"
@@ -2160,7 +2164,11 @@ class WindowsSplit(unittest.TestCase):
         self.assertFalse(any("MERGE_TESTS appears" in p for p in hardening_problems(good)))
         self.assertFalse(any("runs 1 times on windows-latest" in p for p in placement_problems(good)))  # the ready-PR slice is allowed
         self.assertTrue(hardening_problems(doc(with_slice=True, full=full_new, slice_cond=slice_e.replace(
-            "github.event_name == 'pull_request' && ", ""))))  # a slice on every event runs the cases on the daily too
+            "(github.event_name == 'pull_request' || github.event_name == 'merge_group') && ", ""))))  # a slice on every event runs the cases on the daily too
+        off_queue = slice_e.replace("(github.event_name == 'pull_request' || github.event_name == 'merge_group')",
+                                    "github.event_name == 'pull_request'")
+        self.assertTrue(any("the merge slice does not run" in p for p in hardening_problems(
+            doc(with_slice=True, full=full_new, slice_cond=off_queue))))  # a queue run runs no Windows-marked merge case
         self.assertTrue(hardening_problems(doc(full=slice_e)))  # full run on pull_request only: the pin is every event
         for bad in (good.replace("    runs-on: windows-latest\n", "    runs-on: windows-latest\n    env:\n      MERGE_TESTS: windows-slice\n"),
                     "env:\n  MERGE_TESTS: windows-slice\n" + good,
@@ -3458,6 +3466,7 @@ class ReadyPullShards(unittest.TestCase):
 
     def test_each_windows_base_job_runs_its_full_step_on_schedule_and_its_slice_on_a_ready_pull_request(self):
         # Named failure: a base job's full step runs on a ready pull request (its cases run twice), or its slice runs on a schedule.
+        # Named failure: a queue run runs the merge job's full git-half part 1 and not its Windows-marked slice.
         jobs = windows_jobs(self.text)
         for base in (GUARD_JOB, "checks-windows-merge"):
             self.assertIn(base, jobs, f"no {base} job")
@@ -3478,6 +3487,14 @@ class ReadyPullShards(unittest.TestCase):
                                 f"{base} windows-slice step does not run on a ready pull_request: {slices[0].get('if')}")
                 self.assertFalse(runs_with_values(job, slices[0], "schedule", values),
                                  f"{base} windows-slice step runs on schedule: {slices[0].get('if')}")
+            if base != "checks-windows-merge":
+                continue
+            with self.subTest(job=base, step="slice on a queue run"):
+                self.assertTrue(runs_with_values(job, slices[0], "merge_group", values),
+                                f"{base} windows-slice step does not run on a queue run: {slices[0].get('if')}")
+            with self.subTest(job=base, step="full on a queue run"):
+                self.assertFalse(runs_with_values(job, fulls[0], "merge_group", values),
+                                 f"{base} full-suite step runs on a queue run: {fulls[0].get('if')}")
 
     def test_a_ready_pull_request_starts_the_seven_windows_jobs_and_no_shard(self):
         # Named failure: a shard starts on a ready pull_request. The expected set is every Windows job less the shards, so the failure
@@ -4726,6 +4743,7 @@ class ShardFamilies(unittest.TestCase):
 
     def test_windows_sharded_family_steps_run_on_the_events_of_their_merge_step_in_every_shard_job(self):
         # Named failure: a prose judge or main-run step in a merge shard job has an `if` other than that job's merge step's, so its cases run on other events.
+        # One difference is allowed: a queue run runs the base job's slice in place of its merge step, and still runs these two.
         jobs = windows_jobs(self.text)
         for name in WINDOWS_MERGE_JOBS:
             with self.subTest(job=name):
@@ -4735,7 +4753,9 @@ class ShardFamilies(unittest.TestCase):
                     with self.subTest(cmd=cmd):
                         steps = [st for st in jobs[name]["steps"] if key(st) == cmd]
                         self.assertEqual(len(steps), 1, f"{name} runs {cmd} {len(steps)} times, want 1")
-                        self.assertEqual(step_if(steps[0]), step_if(merge[0]), f"{name}: the step for {cmd} has an if other than its merge step's")
+                        want = step_if(merge[0]).replace(f"!cancelled() && {QUEUE_EVENT_CLAUSE} && ",
+                                                         "!cancelled() && github.event_name != 'pull_request' && ")
+                        self.assertEqual(step_if(steps[0]), want, f"{name}: the step for {cmd} has an if other than its merge step's")
 
     def test_windows_guard_runs_in_the_counted_shard_jobs(self):
         self.assertEqual(shard_env(self.text, GUARD_CMD, GUARD_VAR), expected_values(WINDOWS_GUARD_JOBS))
