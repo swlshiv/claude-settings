@@ -308,7 +308,7 @@ function confirmCard() {
 // The saved message, in the built message card. `f=today` shows what intercomState returns today for a message due now.
 function sentCard() {
   const to = D.to, today = D.dueNow && hash().f === 'today'
-  const st = !D.dueNow ? { word: 'not due yet', glyph: '\u25CC', color: 'subtle' } : today ? { word: 'not reached', glyph: '\u25CB', color: 'warning' } : { word: 'not taken yet', glyph: '\u25CC', color: 'subtle' }
+  const st = !D.dueNow ? { word: 'not due yet', glyph: '\u25CC', color: 'subtle' } : today ? { word: 'not reached', glyph: '\u25CB', color: 'warning' } : { word: 'not taken yet', glyph: '\u25D4', color: 'subtle' }
   const mark = () => Text(st.glyph, { color: st.color })
   return col({ gap: 'md' },
     col({ id: 'saved', lab: 'New: answer to Yes' }, bold(`Intercom saved for ${plural(to.length, 'session', 'sessions')}.`), dim('Saved 06:58, from repo-a.')),
