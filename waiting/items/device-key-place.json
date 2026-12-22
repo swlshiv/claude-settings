@@ -1,69 +1,69 @@
 {
- "added": "2026-12-22T13:54:40-06:00",
- "context": "Goal: paste your device key once on your phone and keep answering.\nProblem (goal): the served page needs a place to paste that key, and only you can pick how it looks.\nBased on (assumed): with the phone keyboard up, the bar panel keeps your named picks in view and the box above the list hides them, from a simulator run by the designer, not a real phone.\nBased on (ruling): you ruled on Dec 19 that on a short screen the newest send receipt stays in view, may be stale: the key panel had not been drawn then.\nDeparts from: main page has no key field \u2014 option a adds a panel in the bar that hides the receipts while open.\nWaiting on: the served page build; the page lane acts next.",
- "home": "step page-moves-off-artifacts",
- "id": "device-key-place",
- "kind": "decision",
- "n": 1263,
- "options": [
-  {
-   "id": "bar",
-   "key": "a",
-   "label": "Key panel in the bar",
-   "how": "The key field opens inside the bottom bar, above the Send row.",
-   "gain": "A refused Send is fixed where you pressed Send.",
-   "lose": "It covers about a third of the phone screen and hides receipts while open.",
-   "design": "device-key-bar"
-  },
-  {
-   "id": "box",
-   "key": "b",
-   "label": "Key box above the list",
-   "how": "The key field is a box at the top of the list.",
-   "gain": "Receipts stay as they are.",
-   "lose": "A refused Send jumps you to the top, and the keyboard hides your picks.",
-   "design": "device-key-box"
-  }
- ],
- "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
- "port": false,
- "rank": 20,
- "rankWhy": "The served page's build waits on it.",
- "recommended": "a",
- "repo": "swlshiv/claude-settings",
- "short": "Device key field",
- "status": "open",
- "title": "Where do you paste your device key on the phone page?",
- "why": "The designer's lean: the fix sits where you pressed Send.",
- "shown": [
-  {
-   "id": "bar",
-   "key": "a",
-   "label": "Key panel in the bar"
-  },
-  {
-   "id": "box",
-   "key": "b",
-   "label": "Key box above the list"
-  }
- ],
- "look": true,
- "designs": [
-  {
-   "slug": "device-key-bar",
-   "label": "Key panel in the bottom bar",
-   "file": "docs/design/page-device-key.html",
-   "state": "refused",
-   "focus": "#bar-panel",
-   "option": "a"
-  },
-  {
-   "slug": "device-key-box",
-   "label": "Key box above the list",
-   "file": "docs/design/page-device-key.html",
-   "state": "refused",
-   "focus": "#box-above",
-   "option": "b"
-  }
- ]
+  "added": "2026-12-22T13:54:40-06:00",
+  "context": "Goal: paste your device key once on your phone and keep answering.\nProblem (goal): the served page needs a place to paste that key, and only you can pick how it looks.\nBased on (assumed): with the phone keyboard up, the bar panel keeps your named picks in view and the box above the list hides them, from a simulator run by the designer, not a real phone.\nBased on (ruling): you ruled on Dec 19 that on a short screen the newest send receipt stays in view, may be stale: the key panel had not been drawn then.\nDeparts from: main page has no key field \u2014 option a adds a panel in the bar that hides the receipts while open.\nWaiting on: the served page build; the page lane acts next.",
+  "designs": [
+    {
+      "file": "docs/design/page-device-key-bar.html",
+      "focus": "#bar-panel",
+      "label": "Key panel in the bottom bar",
+      "option": "a",
+      "slug": "device-key-bar",
+      "state": "refused"
+    },
+    {
+      "file": "docs/design/page-device-key-box.html",
+      "focus": "#box-above",
+      "label": "Key box above the list",
+      "option": "b",
+      "slug": "device-key-box",
+      "state": "refused"
+    }
+  ],
+  "home": "step page-moves-off-artifacts",
+  "id": "device-key-place",
+  "kind": "decision",
+  "look": true,
+  "n": 1263,
+  "options": [
+    {
+      "design": "device-key-bar",
+      "gain": "A refused Send is fixed where you pressed Send.",
+      "how": "The key field opens inside the bottom bar, above the Send row.",
+      "id": "bar",
+      "key": "a",
+      "label": "Key panel in the bar",
+      "lose": "It covers about a third of the phone screen and hides receipts while open."
+    },
+    {
+      "design": "device-key-box",
+      "gain": "Receipts stay as they are.",
+      "how": "The key field is a box at the top of the list.",
+      "id": "box",
+      "key": "b",
+      "label": "Key box above the list",
+      "lose": "A refused Send jumps you to the top, and the keyboard hides your picks."
+    }
+  ],
+  "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+  "port": false,
+  "rank": 20,
+  "rankWhy": "The served page's build waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Device key field",
+  "shown": [
+    {
+      "id": "bar",
+      "key": "a",
+      "label": "Key panel in the bar"
+    },
+    {
+      "id": "box",
+      "key": "b",
+      "label": "Key box above the list"
+    }
+  ],
+  "status": "open",
+  "title": "Where do you paste your device key on the phone page?",
+  "why": "The designer's lean: the fix sits where you pressed Send."
 }

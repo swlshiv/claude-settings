@@ -1537,7 +1537,7 @@
       "context": "Goal: paste your device key once on your phone and keep answering.\nProblem (goal): the served page needs a place to paste that key, and only you can pick how it looks.\nBased on (assumed): with the phone keyboard up, the bar panel keeps your named picks in view and the box above the list hides them, from a simulator run by the designer, not a real phone.\nBased on (ruling): you ruled on Dec 19 that on a short screen the newest send receipt stays in view, may be stale: the key panel had not been drawn then.\nDeparts from: main page has no key field \u2014 option a adds a panel in the bar that hides the receipts while open.\nWaiting on: the served page build; the page lane acts next.",
       "designs": [
         {
-          "file": "docs/design/page-device-key.html",
+          "file": "docs/design/page-device-key-bar.html",
           "focus": "#bar-panel",
           "label": "Key panel in the bottom bar",
           "option": "a",
@@ -1545,7 +1545,7 @@
           "state": "refused"
         },
         {
-          "file": "docs/design/page-device-key.html",
+          "file": "docs/design/page-device-key-box.html",
           "focus": "#box-above",
           "label": "Key box above the list",
           "option": "b",
