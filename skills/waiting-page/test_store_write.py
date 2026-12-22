@@ -201,7 +201,12 @@ class Writes(StoreCase):
             write("update", "items/item-0002", {"added": {"__delete__": True}}),
             write("update", "asks/ask-1", {"reply": "What is next"}),
             write("str_replace", "asks/ask-1", field="reply", old_str="next", new_str="due"),
+            write("update", "asks/ask-1", {"owner": ME, "read": WHEN, "answered": WHEN, "home": "a debt record",
+                                           "filed": WHEN}),
         ]))
+        ask = self.doc("asks/ask-1")
+        self.assertEqual([ask.get(field) for field in ("owner", "read", "answered", "home", "filed")],
+                         [ME, WHEN, WHEN, "a debt record", WHEN])
         self.assertEqual(self.doc("items/item-0003"), item(3))
         self.assertEqual(self.doc("items/item-0001"), item(1, reply="Done that.", replied=WHEN))
         self.assertNotIn("added", self.doc("items/item-0002"))
@@ -212,9 +217,9 @@ class Writes(StoreCase):
                          "a commit that deletes nothing starts DELETE:")
 
     def test_str_replace_needs_exactly_one_match(self):
-        for old in ("absent words", "t"):
+        for old in ("absent words", "u"):
             with self.subTest(old=old):
-                self.assertRefused(self.store([write("str_replace", "asks/ask-1", field="text", old_str=old, new_str="x")]),
+                self.assertRefused(self.store([write("str_replace", "meta/page", field="title", old_str=old, new_str="x")]),
                                    "match")
 
     def test_no_working_tree_index_or_local_ref_moves(self):
@@ -283,11 +288,22 @@ class Refusals(StoreCase):
         self.assertRefused(self.store([write("delete", "asks/ask-1")], tip=replied), "ask", at=replied)
 
     def test_no_session_replaces_an_ask(self):
-        for writes in (write("set", "asks/ask-1", {"id": "ask-1", "at": WHEN, "text": "Replaced"}),
-                       write("update", "asks/ask-1", {"text": "Replaced"}),
-                       write("str_replace", "asks/ask-1", field="text", old_str="next", new_str="due")):
-            with self.subTest(op=writes["op"]):
-                self.assertRefused(self.store([writes]), "ask")
+        rows = [("set stored", write("set", "asks/ask-1", {"id": "ask-1", "at": WHEN, "text": "Replaced"})),
+                ("set new", write("set", "asks/ask-2", {"id": "ask-2", "at": WHEN, "text": "New"}))]
+        rows += [("str_replace " + field, write("str_replace", "asks/ask-1", field=field, old_str=old, new_str=new))
+                 for field, old, new in (("text", "next", "due"), ("at", "00:00:00", "01:00:00"), ("id", "ask-1", "ask-7"))]
+        rows += [("update " + name, write("update", "asks/ask-1", data)) for name, data in (
+            ("text", {"text": "Replaced"}),
+            ("at", {"at": "2026-12-02T00:00:00Z"}),
+            ("re", {"re": "ask-0"}),
+            ("about", {"about": 1}),
+            ("id", {"id": "ask-7"}),
+            ("a field no list names", {"note": "x"}),
+            ("an allowed field beside the stored text", {"reply": "Soon.", "text": "What is next"}))]
+        for name, written in rows:
+            with self.subTest(name):
+                self.git(self.bare, "update-ref", "refs/heads/" + STORE, self.start)  # an accepted row moved it
+                self.assertRefused(self.store([written]), "ask")
 
     def test_an_update_of_a_missing_doc_refuses(self):
         self.assertRefused(self.store([write("update", "asks/ask-9", {"reply": "Soon."})]), "missing")
