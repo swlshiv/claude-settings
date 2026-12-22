@@ -3810,8 +3810,8 @@ jobs:
   # is MISS or UNKNOWN, or a base entry is MISSING from the head list or CHANGED on it.
   # The action passes no budget and no suite timeout: its steps have no time limit, and only the hang stop of their shell ends them
   # (owner, 11:04 CST Dec 14, 2026, "b) Remove them"; decision hang-stop). `--suite-timeout` in `hooks/mutate_guard.py` has no default, so only the
-  # hang stop ends a suite. An install is still cut at INSTALL_TIMEOUT, 900 s (`hooks/mutate_shared.py`), for each install command, run once per
-  # lockfile hash, install and link: the tool's bound, not the action's. `--known-defects` runs its own install after the `--changed` step removes
+  # hang stop ends a suite. An install has no time limit either, only the hang stop (`hooks/mutate_shared.py`), for each install command, run once per
+  # lockfile hash, install and link. `--known-defects` runs its own install after the `--changed` step removes
   # its deps. claude_settings has no install.
   mutation-report:
     name: "Linux: mutation report"
