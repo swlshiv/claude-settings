@@ -7,11 +7,12 @@ decision page-moves-off-claude-artifacts, slice 2).
 Run it in a checkout whose `origin` holds the branch and the `lease/triage` lease. The file holds {"writes": [...]} in the
 ArtifactData batch shape (`op` set, update, str_replace or delete; `collection`; `doc_id`; `data` or `file_path`, or
 `field`, `old_str`, `new_str`); other keys, and an `if_version`, are ignored: `--tip` is the version check. `update`
-replaces top-level keys, and {"__delete__": true} removes one. A `set` that leaves out a stored `dismissed` keeps it.
+replaces top-level keys, and {"__delete__": true} removes one. A `set` that leaves out a stored `dismissed` keeps it. No write deletes an
+ask, sets over one the store holds, or changes the owner's `text` of one.
 
 The commit's parent is the branch tip. It holds each doc at waiting/<collection>/<id>.json and waiting/view.json as
 view.py reads that commit. No working tree, index, HEAD or local branch moves; one remote-tracking ref is fetched.
-A refusal exits 1, prints `refused: <code>` and leaves the branch. Codes: live-branch, shape, answers, dismissed, private,
+A refusal exits 1, prints `refused: <code>` and leaves the branch. Codes: live-branch, shape, answers, dismissed, ask, private,
 lease, tip, changed, missing, match, view, collision, push, and the rule name of hooks/question_form.py for a write its
 item_hit or park_id_hit refuses; `unknown` for a fetch that failed. The record branch and the default branch are
 refused under live-branch, with no flag to lift it.
@@ -133,6 +134,8 @@ def judge(write, top):
         raise Refused("private", "a doc_id in %s" % collection)
     if collection == ANSWERS and op != "delete":
         raise Refused("answers", "no session writes an answer: %s" % write["doc_id"])
+    if collection == question_form.WAITING_ASKS and op == "delete":
+        raise Refused("ask", "no session deletes an ask: %s" % write["doc_id"])
     if collection == question_form.WAITING_ASKS:
         named = [write["field"].split(".", 1)[0]] if op == "str_replace" else list(write.get("data") or ())
         if set(named) & set(question_form.PAGE_ONLY_ITEM_FIELDS):
@@ -195,9 +198,12 @@ def apply(docs, writes):
         op, key = write["op"], (write["collection"], write["doc_id"])
         found, name = docs[key[0]], "%s/%s" % key
         touched.add(key)
+        asked = found.get(key[1]) if key[0] == question_form.WAITING_ASKS else None
         if op == "delete":
             deleted = found.pop(key[1], None) is not None or deleted
         elif op == "set":
+            if asked is not None:
+                raise Refused("ask", "no session replaces an ask, so use update: %s" % key[1])
             data = dict(write["data"])
             stored = before[key[0]].get(key[1])
             if isinstance(stored, dict) and "dismissed" in stored:
@@ -225,6 +231,8 @@ def apply(docs, writes):
             node[last] = text.replace(write["old_str"], write["new_str"])
             private_scan(node[last], "%s.%s" % (name, write["field"]))  # the pieces can join into private text
             found[key[1]] = data
+        if isinstance(asked, dict) and op == "update" and found[key[1]].get("text") != asked.get("text"):
+            raise Refused("ask", "no session changes the text of an ask: %s" % key[1])
     return touched, deleted
 
 
