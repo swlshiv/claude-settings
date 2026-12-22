@@ -7146,7 +7146,7 @@ def replaced_names(info, n):
 
 LANE_ROLE = "lane"  # a lane's merge role: its role record also names its step, which bounds its ready mark and take-out (lane_own_pr_refusal); a confirm off that step owes standing_refusal (lane_on_another_head)
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a coordinator, triage or the consultant merges through the tool (decision session-tiers)
-MERGE_ROLES = {"batch-runner", LANE_ROLE, STANDING_ROLE}  # the tiers that may run `merge <pr> --confirm` in a cloud session; the standing one only past standing_refusal, the lane one only past lane_own_pr_refusal, and past standing_refusal on another head (lane_on_another_head)
+MERGE_ROLES = {"batch-runner", LANE_ROLE, STANDING_ROLE}  # the session roles that may run `merge <pr> --confirm` in a cloud session; the standing one only past standing_refusal, the lane one only past lane_own_pr_refusal, and past standing_refusal on another head (lane_on_another_head)
 LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose pull requests a lane merges itself; the lane role covers it alone
 LOCAL_LEASE_REMOTE = "origin"  # the remote a hat lease lives on (hooks/lease.py); a local session's batch-runner lease is read there
 

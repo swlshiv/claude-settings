@@ -19449,7 +19449,7 @@ class StandingMergeRole(CloudSession):
         self.assertEqual(rc, 0, out + err)
         self.assertTrue(getattr(self.host, "merged", False), out + err)
 
-    # ---- the gate lets through a body that names another session's link, or no link (owner, 13:01 CST Dec 17, 2026, "any PR, correct.")
+    # ---- the check lets through a body that names another session's link, or no link (owner, 13:01 CST Dec 17, 2026, "any PR, correct.")
     def test_a_standing_confirm_allows_another_sessions_pr(self):
         self.commit_feat({"docs/notes.md": "Notes.\n"})
         self.assertNotIn(OWN_SESSION_LINK, OTHER_PR_BODY, "P7, the scope before the subject: the case's body names this session")
@@ -19465,7 +19465,7 @@ class StandingMergeRole(CloudSession):
         self.assertEqual(rc, 0, out + err)
         self.assertTrue(getattr(self.host, "merged", False), out + err)
 
-    # ---- a carried pull request: the gate reads no carry line, so the carried pull request keeps the other checks (owner, 13:01 CST Dec 17, 2026)
+    # ---- a carried pull request: the check reads no carry line, so the carried pull request keeps the other checks (owner, 13:01 CST Dec 17, 2026)
     def assert_carried_scope(self, body):
         """P7, the scope before the gate reads it: `body` holds a carry line for this session, and its closing link is another session's, so a
         pass comes from the carry line. Read from the strings, not from the gate's own reader, so the verdict stays the gate's."""
@@ -19489,7 +19489,7 @@ class StandingMergeRole(CloudSession):
         self.assert_standing_merges(changed, record_text(head=self.head(), rounds=("Round 1: reviewer, sonnet, PASS",)))
 
     def test_a_bare_mention_of_this_session_link_merges_under_standing(self):
-        # a link named in the text, with no carry line, merges: the gate reads no session link of a ready pull request (owner, 13:01 CST Dec 17, 2026, "any PR, correct.")
+        # a link named in the text, with no carry line, merges: the check reads no session link of a ready pull request (owner, 13:01 CST Dec 17, 2026, "any PR, correct.")
         self.commit_feat({"docs/notes.md": "Notes.\n"})
         self.own_pr([("docs/notes.md", "modified", 1)], body=BARE_MENTION_BODY)
         self.assertNotIn("Carried by:", BARE_MENTION_BODY, "the case's body holds a carry line, so the pass is not a bare mention's")
@@ -19501,7 +19501,7 @@ class StandingMergeRole(CloudSession):
 
     # ---- a carry line that names another session, and the other checks on a carried pull request still refuse
     def test_carried_pr_naming_another_session_merges_under_standing(self):
-        # a carry line naming a third session changes nothing: the gate reads no carry line (owner, 13:01 CST Dec 17, 2026, "any PR, correct.")
+        # a carry line naming a third session changes nothing: the check reads no carry line (owner, 13:01 CST Dec 17, 2026, "any PR, correct.")
         self.commit_feat({"docs/notes.md": "Notes.\n"})
         self.assertNotIn(OWN_SESSION_LINK, CARRIED_ELSEWHERE_BODY, "P7, the scope before the subject: the case's body names this session")
         self.own_pr([("docs/notes.md", "modified", 1)], body=CARRIED_ELSEWHERE_BODY)
@@ -19546,9 +19546,9 @@ class StandingMergeRole(CloudSession):
     # ---- a code pull request, guard paths included, merges under standing with one passing reviewer
     # record on the live head, whatever its model. Without that record it is refused, whatever its size.
     def test_a_code_pr_with_no_passing_record_is_refused_under_standing(self):
-        # control, case 3 (owner, pick A): no record, and no record that passes on the live head, whatever its model. The record gate refuses
-        # a pull request whoever opened it. The other session's rows reach the record gate only once the link line is gone; until then that
-        # line refuses them first, so the early-return mutant is what proves the record gate runs for them.
+        # control, case 3 (owner, pick A): no record, and no record that passes on the live head, whatever its model. The record check refuses
+        # a pull request whoever opened it. The other session's rows reach the record check only once the link line is gone; until then that
+        # line refuses them first, so the early-return mutant is what proves the record check runs for them.
         head = self.head()
         records = {
             "no record": None,
@@ -19596,7 +19596,7 @@ class StandingMergeRole(CloudSession):
         self.assert_standing_refused()
 
     def test_another_sessions_docs_pr_with_red_ci_is_refused_under_standing(self):
-        # Refused by the link line on main. The mutant drops that line and the head check, so the case reaches the head gate only once the
+        # Refused by the link line on main. The mutant drops that line and the head check, so the case reaches the head check only once the
         # link is gone, and a merge that slips past moves the head: its own fixture, not shared with the own case above.
         self.commit_feat({"docs/notes.md": "Notes.\n"})
         self.assertNotIn(OWN_SESSION_LINK, OTHER_PR_BODY, "P7, the scope before the subject: the case's body names this session")
@@ -19617,7 +19617,7 @@ class StandingMergeRole(CloudSession):
         self.assertEqual(self.host.readies, [], "a standing confirm marked another session's draft ready")
 
     def test_a_standing_confirm_of_another_sessions_pr_that_turns_draft_is_refused_and_marks_nothing(self):
-        # The first read sees a ready pull request, so the standing gate passes it. The read under the lock sees a draft, and the draft step
+        # The first read sees a ready pull request, so the standing check passes it. The read under the lock sees a draft, and the draft step
         # would mark ready a pull request another session opened. The confirm refuses it and marks nothing ready.
         self.commit_feat({"docs/notes.md": "Notes.\n"})
         self.assertNotIn(OWN_SESSION_LINK, OTHER_PR_BODY, "P7, the scope before the subject: the case's body names this session")
@@ -29419,7 +29419,7 @@ class DraftReady(CloudSession):
         self.assertTrue(self.host.batch_pulls[101]["draft"], "a draft whose concept page stayed stale left draft: " + out)
         self.assertEqual(self.lane_pushes(101), [], "a pass that rebuilt no concept page pushed a commit: " + out)
 
-    # --ready by a standing cloud session. The standing gate reads no session link of a ready pull request (owner, 13:01 CST Dec 17, 2026, "any PR, correct."; owner,
+    # --ready by a standing cloud session. The standing check reads no session link of a ready pull request (owner, 13:01 CST Dec 17, 2026, "any PR, correct."; owner,
     # 18:15 CST Dec 19, 2026, "ya ok sg fix"), so --ready makes no claim that --confirm will refuse a body without the link.
     def ready_as(self, role, body, n=101):
         """`merge <n> --ready` as a cloud session that records `role` (None: no role file), on lane draft n whose body is `body`. -> (rc, stdout, stderr)."""
