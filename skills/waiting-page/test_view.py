@@ -4,11 +4,9 @@ Run: python3 skills/waiting-page/test_view.py
 
 The contract the cases hold. The view carries exactly today's set, no more and no less.
   build_view(store_dir) -> bytes. store_dir is the waiting copy: one folder per collection, each doc a `<doc id>.json`.
-  Kept items: every item whose status is not "closed"; every ruling (status "closed" with arbiter true), with or without a
-    closed time and whether read or not; every closed line not yet read (status "closed", not a ruling, a parseable
-    `closed` time, and not read).
-  Read is the page's own definition (the page's isRead): a `dismissed` time, and no `replied` time later than it. A closed
-    item with no parseable `closed` time counts as read, so it is dropped.
+  Kept items: every item whose status is not "closed", and every ruling (status "closed" with arbiter true), with or
+    without a closed time and whether read or not.
+  Every other closed item is dropped, read or not, replied to or not (owner, 13:05 CST Dec 13, 2026).
   answers and receipts: only those whose doc id is a kept item id. groups, asks and meta.page: whole.
   meta: {"page": the meta/page doc, "lastSend": the stored `at` text of the latest Send}. A Send is an answer's `at` or an
     item's `lastAnswer.at`, over every doc in the store, closed and dropped ones included. The spec names no other form
@@ -73,7 +71,7 @@ def open_item(n, **changes):
 
 
 def closed_line(n, **changes):
-    """A closed item with a closed time and no read mark: a line nobody has read yet."""
+    """A closed item with a closed time and no read mark."""
     found = doc(n, "closed", closed=at(n + 1))
     found.update(changes)
     return found
@@ -144,7 +142,7 @@ def key_orders(text):
 
 
 def mixed(reverse=False):
-    """One store's docs: open items, kept and dropped closed items, a ruling, answers, a receipt, groups, asks and meta.
+    """One store's docs: open items, dropped closed items, a ruling, answers, a receipt, groups, asks and meta.
     `reverse` gives the same docs in the reverse insertion order, so a store written from it lists its files the other way."""
     def order(found):
         return dict(reversed(list(found.items()))) if reverse else found
@@ -197,17 +195,17 @@ class Filter(Base):
         write_store(self.store, items={key(1): ruling(1, closed=at(2), dismissed=at(3)), key(2): ruling(2)})
         self.assertEqual(sorted(self.view_of()["items"]), [key(1), key(2)], "a ruling is dropped from the view")
 
-    def test_a_closed_line_not_yet_read_is_kept(self):
+    def test_a_closed_line_not_yet_read_is_dropped(self):
         write_store(self.store, items={key(3): closed_line(3)})
-        self.assertIn(key(3), self.view_of()["items"], "a closed line nobody has read is not in the view")
+        self.assertNotIn(key(3), self.view_of()["items"], "a closed item nobody has read is still in the view")
 
     def test_a_closed_line_marked_read_is_dropped(self):
         write_store(self.store, items={key(4): read_line(4)})
         self.assertNotIn(key(4), self.view_of()["items"], "a closed line the owner marked read is still in the view")
 
-    def test_a_read_line_the_writer_replied_to_after_the_read_is_kept(self):
+    def test_a_read_line_the_writer_replied_to_after_the_read_is_dropped(self):
         write_store(self.store, items={key(5): closed_line(5, dismissed=at(6), replied=at(8))})
-        self.assertIn(key(5), self.view_of()["items"], "a line the writer replied to after the read is not back in the view")
+        self.assertNotIn(key(5), self.view_of()["items"], "a closed item replied to after the read is still in the view")
 
     def test_a_reply_older_than_the_read_leaves_the_line_read(self):
         write_store(self.store, items={key(9): closed_line(9, dismissed=at(12), replied=at(10))})
@@ -317,7 +315,7 @@ class States(Base):
         for name in ("items", "answers", "receipts", "asks", "groups"):
             self.assertEqual(view[name], {}, "an empty store's %s is not empty" % name)
 
-    def test_a_store_of_1100_items_keeps_the_open_items_rulings_and_unread_lines_and_their_docs(self):
+    def test_a_store_of_1100_items_keeps_only_the_open_items_and_rulings_and_their_docs(self):
         items, answers, receipts = {}, {}, {}
         for n in range(1, 1101):
             if n <= 700:
@@ -325,18 +323,18 @@ class States(Base):
             elif n <= 850:
                 found = read_line(n)  # dropped: read
             elif n <= 950:
-                found = closed_line(n)  # kept: not read
+                found = closed_line(n)  # dropped: closed, though not read
             elif n <= 1000:
                 found = ruling(n, closed=at(n))  # kept: a ruling
             else:
-                found = doc(n, "closed")  # dropped: no closed time, so read
+                found = doc(n, "closed")  # dropped: closed with no closed time
             items[key(n)] = found
             answers[key(n)] = answer(n)
             receipts[key(n)] = receipt(n)
         write_store(self.store, items=items, answers=answers, receipts=receipts, meta={"page": META})
-        want = {key(n) for n in list(range(1, 701)) + list(range(851, 1001))}
+        want = {key(n) for n in list(range(1, 701)) + list(range(951, 1001))}
         view = self.view_of()
-        self.assertEqual(set(view["items"]), want, "the 1,100-item store's kept items are not the open items, rulings and unread lines")
+        self.assertEqual(set(view["items"]), want, "the 1,100-item store's kept items are not the open items and rulings")
         self.assertEqual(set(view["answers"]), want, "the answers kept are not the answers of the kept items")
         self.assertEqual(set(view["receipts"]), want, "the receipts kept are not the receipts of the kept items")
 
