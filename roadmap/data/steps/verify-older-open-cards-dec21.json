@@ -1,11 +1,11 @@
 {
  "id": "verify-older-open-cards-dec21",
  "title": "One check that every open question older than Dec 21 is still live",
- "status": "doing",
+ "status": "done",
  "repo": "shivinate7/claude-settings",
  "blockedBy": [],
  "why": "He asked at 21:09 CST Dec 21: \"for questions that are older than today -- probs need to run a one time verification to confirm those questions are still all open/relevant\".\n\nResult, 21:25 CST Dec 21, a read-only agent's report on origin/main d7baf72b3ec (triage did not re-read its cites): 45 cards; 35 open; answered: 1119 (own-1119-a), 1145 (his 'yes correct', precompact-handoff.md:100 still says open), 1158 (own-1158-a, nothing built), 1165 (own-1165, option c cloud relays left over); moot: 1113 (caps gone, hang-stop.md:31,33), 1153 (own-1153, PR 4954), 1174 (PR 4585 closed, landed by 5091), 1197 (PR 5115); unsure: 1150 (Windows key file and cloud secret unread), 1175 (Windows app unread). Stale options inside open cards: 1063, 1109, 1114.",
  "source": "His typed message to triage.",
- "note": "Check run once: 35 of 45 older cards still open, 4 answered, 4 moot, 2 unsure (list in why). Waits on his word to close the eight.",
- "updatedAt": "2026-12-21T21:25:39-06:00"
+ "note": "Done. 45 checked: the eight settled or moot cards closed on his 'Close all 8' (21:30 CST); 35 stay open, 2 unsure (1150, 1175). Left over: precompact-handoff.md:100 still calls the 1145 question open; card 1165 option c (cloud relays) and the 82 other dropped steps are unruled.",
+ "updatedAt": "2026-12-21T21:30:53-06:00"
 }

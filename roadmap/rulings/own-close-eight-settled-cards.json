@@ -1,0 +1,12 @@
+{
+ "id": "own-close-eight-settled-cards",
+ "at": "2026-12-21T21:30:00-06:00",
+ "title": "The eight settled or moot older cards are closed",
+ "ruling": "Owner, 21:30 CST Dec 21, typed in triage's chat, after triage asked 'Close the 8 answered or moot cards?': 'Close all 8'. Cards 1113, 1119, 1145, 1153, 1158, 1165, 1174, 1197.",
+ "quote": "Close all 8",
+ "source": "His typed message to triage.",
+ "relayed": false,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "verify-older-open-cards-dec21"
+}
