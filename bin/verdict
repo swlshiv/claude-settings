@@ -16,6 +16,7 @@
 import codecs, os, re, signal, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 from shared_names import MERGE_ENQUEUED_LINE  # noqa: E402  the one home of the enqueue line's first sentence (hooks/shared_names.py)
 HOT = re.compile(r"FAIL|Error|assert|Traceback")
 CAP = 30
@@ -331,7 +332,7 @@ def hang_wait(proc, f, hang, beat=False):
         quiet.record(time.monotonic()); return rc, None
 def main(argv):
 
-    for s in (sys.stdout, sys.stderr): s.reconfigure(encoding="utf-8", errors="replace")  # a cp1252 pipe cannot print the excerpt
+    utf8_streams.force_utf8_streams(errors="replace")  # a cp1252 pipe cannot print the excerpt
     if not argv: sys.exit("usage: verdict <cmd...>")
     name = " ".join(argv)
     by_argv = test_argv(argv)

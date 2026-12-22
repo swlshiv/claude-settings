@@ -35,6 +35,7 @@ from datetime import datetime, timedelta, timezone
 # repo and under ~/.claude, so the hop holds in both places (lint/report_guard.py does the same).
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
 from guard_core import LOG_CUT_MARK, SESSION_LOG_PLACEHOLDER, is_cloud  # noqa: E402
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 COUNTED = ("deny", "ask", "noted")
 OVERRIDE = "override"  # a refusal an owner override lifted: counted, and a key only when present
@@ -252,8 +253,7 @@ def main(argv):
     ap.add_argument("--outcomes", action="store_true",
                     help="print per rule the refusals, the claimed false alarms and right claims, and the false-alarm share")
     args = ap.parse_args(argv)
-    if hasattr(sys.stdout, "reconfigure"):  # absent when stdout is redirected to StringIO
-        sys.stdout.reconfigure(errors="replace")
+    utf8_streams.force_utf8_streams(errors="replace")  # a redirect to StringIO has no reconfigure; the helper skips it
     if args.between and any(t.tzinfo is None for t in args.between):
         ap.error("--between takes times with a UTC offset, such as 2026-11-01T16:55:00-06:00")
     if args.between and args.rule == BRAKE_RULE and is_cloud():
