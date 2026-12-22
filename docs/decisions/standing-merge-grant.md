@@ -71,7 +71,7 @@ The owner's words, 2026-10-29 16:47 CDT, in web chat:
 - On one head, a run that ran outranks a cancelled run of its name, in either list order (owner ruling 2026-10-13, option a).
 - With no `.github/stamp.json`, the merge tool runs on defaults and names the file once (owner ruling 2026-10-10).
 - Only a proven refusal reverts the claim (owner ruling, 2026-10-13). A refusal reply with the pull request still OPEN is one, unless main holds this head's merge (owner, 2026-11-25 10:19 CST; wording recorded 2026-10-18). Main is read fresh: its newest 50 first-parent merges, the merge commit whose second parent is the proven head. That merge is this run's: no revert, and the after-merge steps run. Another commit of the branch on main is still a refusal. A failed read of main is unknown: no resend, no revert.
-- Coordinator reading, 2026-11-07, not an owner ruling: a read answered HTTP 401 or 403 counts as a proven refusal, and any other read that cannot run keeps the claim. A rate-limit 403 is retried, then stops as a network stop, and keeps the claim (merge/merge.py `retry_net`, `Host.gh`, `HTTP_DENIED`).
+- Coordinator reading, 2026-11-07, not an owner ruling: a read answered HTTP 401 or 403 counts as a proven refusal, and any other read that cannot run keeps the claim. A rate-limit 403 is retried, then stops as a network stop, and keeps the claim (merge/merge.py `retry_net` and `HTTP_DENIED`; `Host.gh` in merge/merge_host.py).
 
 Kind: process
 Home: merge/merge.py

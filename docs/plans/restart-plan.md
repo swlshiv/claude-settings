@@ -949,7 +949,7 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
   with bypass": the ruleset may also let the repository admin role skip the checks on pull requests only. The
   grant names rulesets, so it lands in the repo's standing grants beside the Oct 30 grant (draft
   PR #2606). The merge tool reads rulesets, ruled c, owner 19:49 CST Nov 11: "c is prob best".
-  Today merge/merge.py protection_names reads main's old branch protection and stops every merge when it
+  Today merge/merge_host.py protection_names reads main's old branch protection and stops every merge when it
   is gone. Step merge-reads-ruleset makes it read main's ruleset first and the old protection second;
   skills/project-ops/scripts/protect.py, which sets classic protection today, will set the ruleset. It lands before the sweep removes any old
   protection. Once every repo has a ruleset, the old-protection read is deleted. Option c carried the label

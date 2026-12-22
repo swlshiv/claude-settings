@@ -33,6 +33,7 @@ import cost_probe  # noqa: E402  the one home of the cost counters (testing/cost
 
 TOOL = os.environ.get("OUTLINE_UNDER_TEST") or os.path.join(REPO, "bin", "outline")
 MERGE = os.path.join(REPO, "merge", "merge.py")
+MERGE_HOST = os.path.join(REPO, "merge", "merge_host.py")
 TEST_MERGE = os.path.join(REPO, "merge", "test_merge.py")
 RUN = _test_temp.run_folder()  # every fixture is written under this folder; tearDownModule removes it
 HANG_CAP = 60  # seconds: a run takes well under one second, so this only stops a hung tool
@@ -717,15 +718,15 @@ class HelpFlag(unittest.TestCase):
 
 class RealFiles(unittest.TestCase):
     def test_host_merge_is_one_def_whose_range_matches_ast_in_the_same_file(self):
-        code, out, err = run_tool([MERGE, "Host.merge"])
-        self.assertEqual(code, 0, "exit %d on merge/merge.py Host.merge: %s%s" % (code, out, err))
+        code, out, err = run_tool([MERGE_HOST, "Host.merge"])
+        self.assertEqual(code, 0, "exit %d on merge/merge_host.py Host.merge: %s%s" % (code, out, err))
         lines = unit_lines(out)
         self.assertEqual(len(lines), 1, "Host.merge did not resolve to one line: %r" % lines)
         first, last = bounds(lines[0])
-        with open(MERGE, encoding="utf-8") as handle:
+        with open(MERGE_HOST, encoding="utf-8") as handle:
             text = handle.read().splitlines()
         self.assertIn("def merge(", text[first - 1], "the first line of Host.merge is not its def: %r" % text[first - 1])
-        self.assertEqual((first, last), ast_method_span(MERGE, "Host", "merge"), "Host.merge's range differs from ast's")
+        self.assertEqual((first, last), ast_method_span(MERGE_HOST, "Host", "merge"), "Host.merge's range differs from ast's")
 
     def test_every_top_level_class_of_test_merge_has_its_ast_range(self):
         code, out, err = run_tool([TEST_MERGE])
