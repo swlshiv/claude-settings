@@ -496,6 +496,13 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_copied_lists.py --base "origin/$BASE_REF"
 
+      # Pull requests only, as above: hooks/guard.py gains no rule id over the merge base. Two git starts, so it reads no scope flag.
+      - name: Guard dispatcher rule check
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 lint/rule_audit.py --base "origin/$BASE_REF"
+
       - name: List lines fixture suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_list_lines.py ')) }}
         run: python3 lint/test_check_list_lines.py

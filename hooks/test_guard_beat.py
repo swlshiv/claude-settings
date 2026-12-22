@@ -1747,12 +1747,12 @@ def planted_guard(folder):
     return path
 
 
-FAIL_CLOSED_CALL = "        _question_form_module()\n"   # guard.py main(): the fail-closed writer, a refusal that logs a deny row
+FAIL_CLOSED_CALL = "        guard_pages._question_form_module()\n"   # planted in guard.py main(): the fail-closed writer, a refusal that logs a deny row
 BROKEN_QUESTION_FORM = 'raise ImportError("this copy of the module was replaced by the case")\n'
 
 
 def planted_fail_closed_guard(folder):
-    """A copy of this repository's guard whose judge call is the fail-closed writer's own call, _question_form_module, with
+    """A copy of this repository's guard whose judge call is the fail-closed writer's own call, guard_pages._question_form_module, with
     the copy's question_form.py unimportable. The copy refuses as guard-crash (decision install-hooks-whole) and logs its
     row as `deny`, not `crash`, which is the row decide must read too. -> the copy's guard.py."""
     mutate_shared.guard_tree(folder)
