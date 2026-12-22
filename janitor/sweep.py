@@ -4959,4 +4959,7 @@ def _sweep_roots(args, roots, restore_log_path, mode):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Not a hook: a read stops on a hang. The SessionEnd run, under that event's cap, keeps the total-time cap.
+    bound = {} if "--session-end" in sys.argv[1:] else {"hang": _nowindow.hang_seconds_default()}
+    with git_reads.reads_bounded(**bound):
+        sys.exit(main())

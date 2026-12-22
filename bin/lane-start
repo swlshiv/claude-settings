@@ -9,6 +9,7 @@
 # nothing is on stdout). The repo is --repo, else the checkout's own (git_reads.github_repo). Writes no file.
 import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
+import _nowindow  # noqa: E402
 import git_reads  # noqa: E402
 import guard  # noqa: E402  the lane-start rules, so the helper checks with what the guard applies
 from shared_names import (  # noqa: E402  the one home of the lane start's values
@@ -55,7 +56,7 @@ def main(argv):
         print("lane-start: cannot read the brief file: %s\n%s" % (err, USAGE), file=sys.stderr)
         return 2
     explicit = repo is not None
-    repo = repo or git_reads.github_repo(os.getcwd())
+    repo = repo or git_reads.github_repo(os.getcwd(), hang=_nowindow.hang_seconds_default())
     if not repo:
         print("lane-start: no repo: pass --repo owner/name, or run it in a checkout with a GitHub origin\n" + USAGE, file=sys.stderr)
         return 2

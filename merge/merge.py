@@ -780,7 +780,7 @@ def deepen_shallow(wt):
     import git_reads  # hooks/git_reads.py: the one shallow probe
     refs = ("-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
     for step in (*(f"--deepen={n}" for n in DEEPEN_STEPS), "--unshallow"):
-        if git_reads.is_shallow(wt) is not True:
+        if git_reads.is_shallow(wt, hang=_nowindow.hang_seconds_default()) is not True:
             return
         code, out = git_fetch_retry_lock(wt, step, *refs)
         if code:
@@ -4414,7 +4414,7 @@ def head_holds(root, tip, head):
     held = ancestor(root, tip, head)
     if held is None:
         import git_reads  # hooks/git_reads.py: the one shallow probe
-        if git_reads.is_shallow(root) is True:
+        if git_reads.is_shallow(root, hang=_nowindow.hang_seconds_default()) is True:
             git(root, "fetch", "-q", "--unshallow", "origin", "+refs/heads/*:refs/remotes/origin/*")  # a failed fetch leaves the read unknown
             held = ancestor(root, tip, head)
     return held

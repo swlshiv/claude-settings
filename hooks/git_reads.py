@@ -9,6 +9,7 @@ that patches one of these names patches it here, on the one object every reader 
 library only, plus `_nowindow` and `shared_names`, and it imports no guard module.
 """
 import calendar
+import contextlib
 import json
 import os
 import re
@@ -41,21 +42,60 @@ def _until_hang(args, hang, env):
         return subprocess.CompletedProcess(args, code, out, err.read().decode("utf-8", errors="replace"))
 
 
-def _git(where: str, *args, stdin=None, timeout=10, env=None, why=None, hang=None):  # time-pinned-ok: a hang guard on one git read; the default is the 10 s the body hard-coded on main, only now a parameter
-    """One git read on `where`. `stdin` is text fed to git (a `--stdin` read); None leaves stdin alone. `timeout` is the
-    seconds the read may run (None: no cap); a read that runs longer is None. `env` is the child's environment; None
-    inherits ours. `why` is a list: a read that raised appends the exception to it, so a caller can name the cause.
-    `hang`: N seconds of no output and no CPU that end the read (None or 0: no hang stop). It takes the place of `timeout`
-    and takes no `stdin`. An install with no _nowindow has no hang stop, and the read runs uncapped."""
+READ_SILENCE_ROW = "hook-read-silence-seconds"  # the row of hooks/limits.json that holds a hook read's silence window
+_process_bound = None  # (timeout, hang) for a read that names neither, inside `reads_bounded`; None in a hook
+
+
+@contextlib.contextmanager
+def reads_bounded(timeout=None, hang=None):
+    """Inside the block, a read that names no `timeout` and no `hang` takes these. For a process outside a hook, whose reads
+    reach `_git` through helpers. With neither argument the read keeps the total-time cap in `_git`."""
+    global _process_bound
+    before, _process_bound = _process_bound, (timeout, hang)
+    try:
+        yield
+    finally:
+        _process_bound = before
+
+
+def _default_bound():
+    """(timeout, hang) for a read that names neither: what `reads_bounded` set, else the hook's silence window, read at call
+    time. (None, None) when there is no hang check or the row cannot be read: `_git` then caps the read on total time."""
+    if _process_bound is not None:
+        return _process_bound
+    try:
+        if _nowindow is not subprocess and os.path.isfile(_nowindow.VERDICT_PATH):
+            import limits
+            return None, limits.limit(READ_SILENCE_ROW)
+    except Exception:
+        pass
+    return None, None
+
+
+def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=None):
+    """One git read on `where`. `stdin` is text fed to git (a `--stdin` read); None leaves stdin alone. `env` is the child's
+    environment; None inherits ours. `why` is a list: a read that raised appends the exception to it, so a caller can name
+    the cause. `hang`: N seconds of no output and no CPU that end the read (0: no stop); it takes the place of `timeout`.
+    `timeout`: the seconds the read may run in all. A read that names neither takes `_default_bound` (decision hang-stop).
+    A read that is stopped is None. An install with no _nowindow has no hang stop, and a read with `hang` runs uncapped."""
+    if timeout is None and hang is None:
+        timeout, hang = _default_bound()
+        if timeout is None and hang is None:
+            timeout = 10  # time-pinned-ok: no silence window applies, so one git read keeps the total-time cap it had
     extra = dict(_TREE) if stdin is None else {"input": stdin, **_TREE}
     if env is not None:
         extra["env"] = env
+    argv = ["git", "-C", where, *args]
+    text = {"capture_output": True, "encoding": "utf-8", "errors": "replace"}
     try:
         if hang and _nowindow is not subprocess:
-            return _until_hang(["git", "-C", where, *args], hang, env)
-        return _nowindow.run(
-            ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, **extra
-        )
+            if stdin is None:
+                return _until_hang(argv, hang, env)
+            try:
+                return _nowindow.run(argv, hang=hang, **text, **extra)
+            except _nowindow.ChildHung as stopped:
+                raise Hung(str(stopped))
+        return _nowindow.run(argv, timeout=timeout, **text, **extra)
     except Exception as error:
         if why is not None:
             why.append(error)
@@ -75,21 +115,17 @@ _FETCH_QUIET_FLAGS = ("--no-tags", "--no-write-fetch-head", "--no-auto-maintenan
 _GIT_USAGE_EXIT = 129
 
 
-def fetch_remote(where: str, remote: str, timeout: int = 10, prune: bool = False) -> bool:
+def fetch_remote(where: str, remote: str, timeout=None, prune: bool = False, hang=None) -> bool:
     """True when `git fetch --quiet <remote>` ran in `where` and succeeded: the remote's tracking refs now match the
     remote. The fetch writes tracking refs only (no tags, no FETCH_HEAD, no gc). A git older than 2.29 refuses those
     flags with a usage error, and the fetch then runs once more without them. A prompt is switched off, so a remote that
-    wants a login fails at once, not at the timeout. `prune` also deletes the tracking refs of branches the remote no
-    longer has (`--prune`), for a caller that must not trust a ref the remote dropped. A refused, failed or timed-out
-    fetch is False."""
+    wants a login fails at once, not at a stop. `prune` also deletes the tracking refs of branches the remote no
+    longer has (`--prune`), for a caller that must not trust a ref the remote dropped. A refused, failed or stopped
+    fetch is False. `timeout` and `hang` are `_git`'s."""
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
     for flags in (_FETCH_QUIET_FLAGS, ()):
-        try:
-            done = _nowindow.run(
-                ["git", "-C", where, "fetch", "--quiet", *(("--prune",) if prune else ()), *flags, remote], capture_output=True, encoding="utf-8",
-                errors="replace", timeout=timeout, env=env, **_TREE,
-            )
-        except Exception:
+        done = _git(where, "fetch", "--quiet", *(("--prune",) if prune else ()), *flags, remote, env=env, timeout=timeout, hang=hang)
+        if done is None:
             return False
         if done.returncode != _GIT_USAGE_EXIT:
             return done.returncode == 0
@@ -98,8 +134,8 @@ def fetch_remote(where: str, remote: str, timeout: int = 10, prune: bool = False
 
 def ls_remote_heads(where: str, remote: str):
     """The branch-head shas of `remote`'s live branches (`git ls-remote --heads <remote>`), read in `where`; the clone
-    need not hold them. None when the read failed or timed out, so a caller can tell an empty remote from no answer. A
-    prompt is switched off, as in `fetch_remote`. The read takes `_git`'s timeout."""
+    need not hold them. None when the read failed or was stopped, so a caller can tell an empty remote from no answer. A
+    prompt is switched off, as in `fetch_remote`. The read takes `_git`'s default bound."""
     done = _git(where, "ls-remote", "--heads", remote, env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"))
     if done is None or done.returncode != 0:
         return None
@@ -647,11 +683,11 @@ def origin_slug(url):
     return "%s/%s" % (owner, name) if owner and name else None
 
 
-def github_repo(root, extras=_READ_EXTRAS):
+def github_repo(root, extras=_READ_EXTRAS, hang=None):
     """The `owner/name` of the GitHub repo of the checkout at `root`, as written, or None. A string under the extras'
     "github" key wins; else the origin is read and parsed (`origin_slug`). The roadmap build passes the extras it
     already found; the guard passes none, so this reads the "roadmap" object of `root`'s layout extras file: one
-    file read. The origin costs one git start, and only when the extras name no repo."""
+    file read. The origin costs one git start, and only when the extras name no repo. `hang` goes to that read (`_git`)."""
     if extras is _READ_EXTRAS:
         try:
             with open(os.path.join(root, *LAYOUT_EXTRAS), encoding="utf-8") as handle:
@@ -660,7 +696,7 @@ def github_repo(root, extras=_READ_EXTRAS):
             extras = None
     if isinstance(extras, dict) and isinstance(extras.get("github"), str):
         return extras["github"]
-    done = _git(str(root), "remote", "get-url", "origin")
+    done = _git(str(root), "remote", "get-url", "origin", **({"hang": hang} if hang is not None else {}))
     if done is None or done.returncode != 0:
         return None
     return origin_slug(done.stdout)
@@ -680,23 +716,22 @@ def is_shallow(where: str, **read):
 def branch_ancestry(where: str, base: str, branch: str, timeout=None, hang=None):
     """(answer, cause): `answer` is True when `branch`'s tip is already reachable from `base`, False when it plainly is
     not, None when the question could not be answered. `cause` is "" for True and False. For None it is one plain phrase:
-    the cap a read hit ("timed out after N s", only when the caller passed a `timeout`; the shallow probe says "the shallow
-    check timed out after N s"), a hang the stop ended (only when the caller passed `hang`), a git that did not run ("git could not start: <exception name>"), git's own exit
+    the cap a read hit ("timed out after N s"; the shallow probe says "the shallow
+    check timed out after N s"), a hang the stop ended, a git that did not run ("git could not start: <exception name>"), git's own exit
     ("git exited <rc>: <git's `fatal:` line, else its first stderr line>", with a shallow clone's hint when the clone is
     shallow), a shallow clone that cut the history, or a shallow check that did not answer.
 
     `--is-ancestor` exits 1 both for "not an ancestor" and for a shallow clone that cut the history
     between the two, so a shallow clone's exit 1 is unknown, never False. The shallow probe runs only
     on that exit or on an exit 128, so an ancestor answer costs no extra process. A probe that fails is unknown too.
-    `timeout` caps each of the two reads; None, the default, leaves them uncapped, so a read with no cap never times out.
-    `hang` stops each of the two reads on a hang (see _git), and never on total time.
+    `timeout` and `hang` bound each of the two reads (see _git); with neither, each takes `_git`'s default.
     The helper never fetches: guards call it, and a read must not change the clone."""
     raised = []
-    read = {"timeout": timeout, "why": raised, **({"hang": hang} if hang else {})}
+    read = {"timeout": timeout, "why": raised, **({"hang": hang} if hang is not None else {})}
     answer = _git(where, "merge-base", "--is-ancestor", branch, base, **read)
     if answer is None:
         if raised and isinstance(raised[0], subprocess.TimeoutExpired):
-            return None, "timed out after %g s" % timeout
+            return None, "timed out after %g s" % raised[0].timeout
         if raised and isinstance(raised[0], Hung):
             return None, str(raised[0])
         return None, ("git could not start: " + type(raised[0]).__name__) if raised else "git could not start"
@@ -709,7 +744,7 @@ def branch_ancestry(where: str, base: str, branch: str, timeout=None, hang=None)
         if shallow is True:
             return None, "a shallow clone: run `git fetch --unshallow`"
         if raised and isinstance(raised[0], subprocess.TimeoutExpired):
-            return None, "the shallow check timed out after %g s" % timeout
+            return None, "the shallow check timed out after %g s" % raised[0].timeout
         if raised and isinstance(raised[0], Hung):
             return None, "the shallow check " + str(raised[0])
         return None, "the shallow check did not answer"
@@ -725,7 +760,7 @@ def branch_ancestry(where: str, base: str, branch: str, timeout=None, hang=None)
 def branch_is_ancestor(where: str, base: str, branch: str, timeout=None, hang=None):
     """True when `branch`'s tip is already reachable from `base`, False when it plainly is not,
     None when the question could not be answered (an unresolvable revision, a git that would not
-    run, or a shallow clone). branch_ancestry says which. `timeout` and `hang` are passed on; None leaves the read uncapped."""
+    run, or a shallow clone). branch_ancestry says which. `timeout` and `hang` are passed on."""
     return branch_ancestry(where, base, branch, timeout=timeout, hang=hang)[0]
 
 

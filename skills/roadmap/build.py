@@ -740,7 +740,7 @@ def extras(repo, source):
 
 def github_slug(repo, extra):
     """The repo's `owner/name`: the extras' "github" key, else the origin (git_reads.github_repo, shared with the guard)."""
-    return git_reads.github_repo(repo, extra)
+    return git_reads.github_repo(repo, extra, hang=_nowindow.hang_seconds_default())
 
 
 def shallow_edge(repo):
@@ -857,7 +857,7 @@ def read_step_leases(repo, slug=None):
     inside its READ_BUDGET_S; five on a git without `--porcelain`, unmeasured), once per build run."""
     import lease, own_session  # lease loads own_session and override: only a build that reads leases pays for them
     from shared_names import step_lease_name
-    origin = git_reads.github_repo(repo, {})
+    origin = git_reads.github_repo(repo, {}, hang=_nowindow.hang_seconds_default())
     if slug and (origin or "").casefold() != slug.casefold():
         return None, "unknown (the step leases could not be read: origin is %s, not %s)" % (origin, slug)
     try:

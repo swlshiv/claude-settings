@@ -215,6 +215,17 @@
       "verified": false
     },
     {
+      "id": "hook-read-silence-seconds",
+      "value": 60,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 20:10 CST Dec 21 2026, \"approved\", to the option \"60 seconds. Gain: a slow machine almost never cuts a good read. Lose: a truly hung read stalls a tool call for a minute.\" (decision hang-stop, a read inside a hook)",
+      "date": "2026-12-21",
+      "source_kind": "owner-ruling",
+      "note": "Seconds of no output and no CPU that stop a git read inside a hook (hooks/git_reads.py _default_bound)."
+    },
+    {
       "id": "hook-permission-decision-reason-table-chars",
       "value": 2000,
       "unit": "chars",
