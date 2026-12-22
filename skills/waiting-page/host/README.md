@@ -16,7 +16,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 
 - The `kind` field is `answer` (the default) or `ask`. Any other value gets 400 before any call to GitHub. The message's
   `re` is the request's `re`. Asks are one of the writes that go to the mailbox (decision
-  `page-moves-off-claude-artifacts`, "Store"); slice 2 is granted by ruling `own-1097-a-worker-slice-two-build`.
+  `page-moves-off-claude-artifacts`, "Store"); slice 2 is granted by ruling `own-1097-a` (17:22 CST Dec 11, 2026).
 - A comment and a park are sent as kind `answer` (ruling `own-1143-a-answers-comments-slice-two`). The Worker does not
   read `body`, so a comment keeps its `commentOnly` mark, which stops it reading as a pick. A comment must never read
   as a grant; the mail mode of `page_grant.py`, not built yet, has to hold that.
