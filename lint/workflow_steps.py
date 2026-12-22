@@ -554,9 +554,25 @@ PLAIN_COMMAND = re.compile(r"(?:python3?|node(?: --test)?|bash) +(?:\S*/)?(?:tes
 BLOCK_HEADER = re.compile(r"(?::|^\s*-)\s+[|>][0-9+-]*\s*(?:#.*)?$")
 
 
+# The value of a line: what follows its `- ` marks and its `key:`, if it has them.
+LINE_KEY = re.compile(r"""\s*(?:- +)*(?:(?:"[^"\\]*"|'[^']*'|[^\s'"#&*!\[{][^:]*):(?:\s+|$))?""")
+QUOTED = re.compile(r""""(?:[^"\\]|\\.)*"|'(?:[^']|'')*'""")
+
+
+def refuse_unreadable(value):
+    """Raise ValueError on a value this line reader cannot follow: an anchor, alias or tag, which gives a text a second use or
+    another reading, and a quoted value or flow collection that does not close on its line, whose later lines could look like comments."""
+    if value[:1] in ("&", "*", "!"):
+        raise ValueError("an anchor, alias or tag: %r" % value)
+    if value[:1] in ("'", '"') and not QUOTED.match(value):
+        raise ValueError("a quoted value runs over more than one line")
+    if value[:1] in ("[", "{") and (not drop_comment(value).endswith(("]", "}")) or re.search(r"[\[{,:]\s*[&*!]", value)):
+        raise ValueError("a flow collection this reader does not know: %r" % value)
+
+
 def without_comments(text):
     """The workflow text without full-line comments and blank lines. A block scalar's body (`|` or `>`) is content, so it is kept
-    whole. Raises ValueError on a quoted value that does not close on its line, whose later lines could look like comments."""
+    whole. Raises ValueError on a value refuse_unreadable refuses."""
     kept, column = [], None
     for line in text.split("\n"):
         if column is not None:
@@ -566,9 +582,7 @@ def without_comments(text):
             column = None
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        quoted = re.match(r"\s*(?:- )?[\w.-]+:\s+(['\"])", line)
-        if quoted and line.count(quoted.group(1)) < 2:
-            raise ValueError("a quoted value runs over more than one line")
+        refuse_unreadable(line[LINE_KEY.match(line).end():])
         if BLOCK_HEADER.search(line):
             column = len(re.match(r"[ -]*", line).group(0))
         kept.append(line)
@@ -612,10 +626,27 @@ def is_plain_step(step):
     return bool(commands) and all(PLAIN_COMMAND.fullmatch(command) for command in commands)
 
 
+def declared_outputs(text):
+    """-> {"needs.<job>.outputs.<name>"} for each name in a job's own `outputs:` block."""
+    found = set()
+    for job in job_names(text):
+        m = re.search(r"^    outputs:[ \t]*\n((?:      .*\n|[ \t]*\n)*)", job_block(text, job) + "\n", re.M)
+        found |= {"needs.%s.outputs.%s" % (job, name) for name in re.findall(r"^      ([\w-]+):", m.group(1) if m else "", re.M)}
+    return found
+
+
+def reads_only(expr, outputs):
+    """True when each name an if: reads is one the run gives a value: a github context, the scope job's result or a declared job
+    output. Any other name reads as empty here, so `!=` and `!` on it would read true with no ground."""
+    names = [t for t in _IF_TOKEN.findall(expr or "") if (t[0].isalpha() or t[0] == "_") and t != "contains" and not t.endswith("()")]
+    return all(name.startswith("github.") or name == "needs.scope.result" or name in outputs for name in names)
+
+
 def touched_step_flags(old, new, flags, event):
     """-> the off flags of `flags` to turn on so that each step that differs between the workflow texts `old` and `new` starts on an
     `event` run. `flags` maps each job and suite flag to "true" or "false"; the run's suites are `all`. A step that starts already
-    adds none. Doubt gives every off flag: an unreadable text or if:, a change outside the steps, a changed step that is not plain,
+    adds none. Doubt gives every off flag: an unreadable text or if:, a change outside the steps, a changed step that is not plain or
+    whose if: lines read a name with no value (reads_only),
     and a step that does not start already and that no set of the flags its if: lines read can start."""
     off = {name for name, value in flags.items() if value == "false"}
 
@@ -627,6 +658,7 @@ def touched_step_flags(old, new, flags, event):
         if top != new_top or [job[:2] for job in jobs] != [job[:2] for job in new_jobs]:
             return off
         outs, found = mirrored(flags), set()
+        outputs = declared_outputs(new) | {"needs.scope.outputs.%s" % name for name in outs}  # the run's own values
         for (job, _, before), (_, _, after) in zip(jobs, new_jobs):
             expr = job_if(new, job)
             changed = []
@@ -634,9 +666,9 @@ def touched_step_flags(old, new, flags, event):
                 if tag != "equal":
                     changed += before[i:j] + after[k:m]
             for step in changed:
-                if not is_plain_step(step):
-                    return off
                 step_if = step_key(step, "if")
+                if not (is_plain_step(step) and reads_only(expr, outputs) and reads_only((step_if or "").strip("${} "), outputs)):
+                    return off
                 if job_runs(expr, outs, event) and step_runs(step_if, outs, event):
                     continue
                 reads = set(re.findall(r"needs\.scope\.outputs\.(\w+)", f"{step_if or ''} {expr or ''}"))

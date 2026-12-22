@@ -27,8 +27,9 @@
 # mutation_report is set apart (the end of this file): true on a pull request whose HEAD_REF starts with `batch-`, and on any other event but a merge_group; false on a records-only skip.
 # Everything is true on schedule and dispatch, on a push or merge_group with no proven base, on an unreadable diff, on a change to
 # green-head.sh or .gitattributes, on a pull request or SCOPE_FILES run that changes this script or the workflow, and on any path the
-# table below does not name. A push or merge_group with a proven base narrows those two files (owner, 21:10 CST Dec 16 2026): this
-# script sets `code`, and the workflow sets `code` and the flags of the steps it touches (lint/workflow_steps.py touched_step_flags).
+# table below does not name. A push or merge_group with a proven base narrows those two files. This
+# script sets `code` (owner, "APPROVED": path-scope the scope script). The workflow sets `code`, the guard group and the flags of
+# the steps it touches (owner, 21:10 CST Dec 16 2026; lint/workflow_steps.py touched_step_flags).
 # Every flag stays on when that run also changes the selector or its imports, or the workflow and that reader, or the reader fails.
 # A push or a merge_group with a proven base (BASE_SHA: a full sha
 # that is an ancestor of HEAD, not HEAD) reads base..HEAD like a pull request (decision push-skip-on-proven-tree): main runs what is
@@ -98,12 +99,13 @@ if [ -n "$files" ]; then
     case "$gk" in
       # Fail safe: green-head.sh (its line is GREEN_HEAD) and git settings that change every checkout.
       .github/scripts/green-head.sh|.gitattributes) on="$on $ALL " ;;
-      # This script and the workflow: every flag, but on a narrowed run `code`, and the workflow's touched steps after the loop.
+      # This script and the workflow: every flag, but on a narrowed run `code`, and for the workflow `guard` and its touched steps (after the loop).
       .github/scripts/ci-scope.sh|.github/workflows/checks.yml)
         if [ "$narrow_ok" = 1 ]; then
           on="$on code "
           narrowed=1
-          [ "$f" != .github/workflows/checks.yml ] || workflow_changed=1
+          # The guard suite reads the real workflow (tests/guard), which the selector does not see, so the Linux guard group stays on.
+          [ "$f" != .github/workflows/checks.yml ] || { on="$on guard "; workflow_changed=1; }
         else
           on="$on $ALL "
         fi ;;
