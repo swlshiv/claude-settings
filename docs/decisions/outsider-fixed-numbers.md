@@ -124,7 +124,7 @@ number set in code outside the home. The lint flags a fixed number. The glossary
 - The lint: `lint/find_time_pinned.py` gets the category `fixed-number`. Under `--check --base REF` it reads
   added lines of non-test `.py` files and `bin/` Python scripts. It flags a number bound to a name of any case that a time or size word
   matches (plain, `self.x`, local, or a function default), including a literal default in an env read and both
-  arms of a conditional. It also flags a call with `timeout=<number>` and a bare number given to `.wait(`,
+  arms of a conditional. It also flags a call with `timeout=<number>`, or with `timeout=<name>` where the module binds that name to a number and no inner scope shadows it, and a bare number given to `.wait(`,
   `.settimeout(` or `sleep(`. It passes a line that calls `limits.limit("<id>")` or holds the
   keep marker. A full-tree `--check` does not fail on it. YAML and JSON timeouts and shell constants are out
   of step one.
