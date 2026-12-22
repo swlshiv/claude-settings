@@ -104,6 +104,7 @@ No rule covers the git-call hits without hiding real copies. Of the 10 lists on 
 - A file that git moved reads as new, so it ranks as the newest.
 - Not read: two lists in one file, a string joined by `+`, a list built by `+`, `*` or a spread (only its literal strings count), the values of a dict (its keys count), and two files whose `copy-of` markers name each other (each is a stated copy of the other, so no list is the home).
 - A git call whose words are git's own is a known hit (see Replay).
+- The open gaps of the step-reader scan are listed in the note `scan-not-caught-list-stale`.
 
 Kind: process
 Home: lint/check_copied_lists.py
