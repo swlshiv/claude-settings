@@ -1,7 +1,7 @@
 {
   "added": "2026-12-21T23:48:48-06:00",
   "context": "Goal: a report reaches you when work stops, not in the middle of it.\nProblem (rule): should the guard stop asking for a full report on a short mid-work note, which needs your word because you ruled on it once?\nBased on (ruling): every turn that pushes ends with the report, your words at 16:23 CST Nov 1, may be stale: you then asked for this question.\nBased on (assumed): in 14 days most missing-report refusals followed a reply of one or two lines, a second agent's count not rechecked.\nDeparts from: main asks for the report on every reply after a commit or push \u2014 option a lets a commit or push alone wait until running work stops.\nWaiting on: nothing stopped; the report-guard session acts next.",
-  "home": "step tracking-turn-report-clash",
+  "home": "step report-guard-false-alarms-dec21",
   "id": "report-after-work-stops",
   "kind": "decision",
   "n": 1255,
