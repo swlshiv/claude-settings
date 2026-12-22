@@ -69,16 +69,17 @@ The lucidity lane keeps item placement, parked lines and filters. The interface 
 The bodies, each the JSON text of one object (this section is their one home):
 
 - `answer`: the record `page.html` `answerBody` writes, with `at`. The mail's `re` is the item id, or `park.<id>` for a parked line.
-- `ask`: the ask record, with its `id`.
+- `ask`: the ask record, with its `id` and `at`.
 - `read`: `{coll, id, dismissed, at}`, as `skills/waiting-page/host/README.md` states it for the Worker.
 
 Rules:
 
 - An answer's time is the newest of `at` and `messages[].at`, compared as times. One that is not newer than the stored answer, or than the item's `lastAnswer`, writes nothing and the mail is taken.
+- An answer or an ask is taken only once its time is 10 seconds old, the writer's Undo wait of skill waiting-page (`UNDO_WAIT_SECONDS` in `store_write.py`). A younger one is refused as `early`. A read mark is not held.
 - An ask is created only. An existing one is never overwritten, and the mail is taken.
 - A read mark changes only `dismissed`, on an item or ask the store holds. Its `at` is not stored, so marks apply in the order they are taken.
 - The commit message holds `Mail: <id>`. A rerun that finds the line only takes the mail.
-- A refusal prints `refused: <code>`, exits 1, moves no branch and leaves the mail open. Codes: `store-branch` (no flag), `sender` (not from `page/`), `body`, and the writer's `missing`, `private`, `lease`, `push`, `collision`, `live-branch`.
+- A refusal prints `refused: <code>`, exits 1, moves no branch and leaves the mail open. Codes: `store-branch` (no flag), `sender` (not from `page/`), `body`, `early`, and the writer's `missing`, `private`, `lease`, `push`, `collision`, `live-branch`.
 - The committer mark is not checked, so a captured answer is never proof of a grant.
 - Cost per captured mail: the store writer's cost, plus one `git log` over the store branch. It runs only at a `mail take`.
 

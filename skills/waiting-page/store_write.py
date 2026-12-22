@@ -12,7 +12,7 @@ deletes an ask, and an update or str_replace of one names only ASK_SESSION_FIELD
 
 `bin/mail take --store-branch` calls capture() for a page mail of kind answer, ask or read (the rules: decision
 page-moves-off-claude-artifacts, "Capture"). It is the one path that writes `answers/` or an ask; no flag here reaches it.
-It adds the codes store-branch, sender and body, and its commit message holds a `Mail: <id>` line.
+It adds the codes store-branch, sender, body and early, and its commit message holds a `Mail: <id>` line.
 
 The commit's parent is the branch tip. It holds each doc at waiting/<collection>/<id>.json and waiting/view.json as
 view.py reads that commit. No working tree, index, HEAD or local branch moves; one remote-tracking ref is fetched.
@@ -31,6 +31,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -57,6 +58,9 @@ PUSHES = 3
 PAGE_SENDER = "page/"  # the Worker's `from` mark; only its mail is captured
 MARKED = (question_form.WAITING_ITEMS, question_form.WAITING_ASKS)  # the collections a read mark names
 MAIL_LINE = "Mail: "  # the commit message line that says which mail a capture wrote
+# The writer's wait after an answer's or ask's newest time, so capture never takes mail the owner can still Undo (skill
+# waiting-page, "wait 10 seconds"; the page's own Undo window is page.html UNDO_S).
+UNDO_WAIT_SECONDS = 10
 
 
 class Refused(Exception):
@@ -358,8 +362,12 @@ def capture(branch, mid, kind, sender, re_id, text):
     if export_page.kinds_in(mid) or export_page.kinds_in(target):  # both reach the public commit message
         raise Refused("private", "the mail id or the doc id")
     private_scan(body, kind)
-    if kind == "answer" and newest_time(body) is None:
-        raise Refused("body", "the answer holds no readable time")
+    if kind != "read":
+        sent = newest_time(body)
+        if sent is None:
+            raise Refused("body", "the %s holds no readable time" % kind)
+        if time.time() - sent < UNDO_WAIT_SECONDS:
+            raise Refused("early", "the owner can still Undo it; take it %d s after its time" % UNDO_WAIT_SECONDS)
     if kind == "read":
         mark = body.get("dismissed", False)
         if body.get("coll") not in MARKED or not (mark is None or isinstance(mark, str)
