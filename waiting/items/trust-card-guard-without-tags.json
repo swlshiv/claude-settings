@@ -28,6 +28,8 @@
   "rank": 90,
   "rankWhy": "A tag removal step waits on it.",
   "recommended": "a",
+  "replied": "2026-12-22T15:12:20-06:00",
+  "reply": "In plain words: today a session with a job label, such as lane or triage, may not open the trust-this-folder card. Those labels are being removed, so the guard needs another way to decide who may.",
   "repo": "swlshiv/claude-settings",
   "short": "Trust card guard",
   "shown": [

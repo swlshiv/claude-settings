@@ -1150,54 +1150,6 @@
       "title": "Will you click the four waiting lane cards in the Windows app so their lanes start?",
       "why": "Four clicks start four lanes; the cost to you is small and each lane is already briefed."
     },
-    "cloud-lane-id-measure": {
-      "added": "2026-12-22T07:39:31-06:00",
-      "context": "Goal: remove the old session tags with no guard getting weaker.\nProblem (money): should one cloud lane be started only to see whether its stored lease holder id matches the id the session list shows?\nBased on (assumed): the two ids match, but no cloud lane has been measured.\nDeparts from: main has no measured cloud lane id \u2014 option a adds one cloud lane, for this measure only.\nWaiting on: the duplicate-lane check and the tag removal; the session-tags lane acts next.",
-      "home": "step session-tags-retired-readers-rest",
-      "id": "cloud-lane-id-measure",
-      "kind": "decision",
-      "n": 1261,
-      "options": [
-        {
-          "gain": "The last step's duplicate-lane check rests on a measured id.",
-          "how": "Start one cloud lane and compare the two ids.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "You pay for one cloud session."
-        },
-        {
-          "gain": "You pay nothing.",
-          "how": "No cloud lane is started.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "That check and the tag removal stay unbuilt."
-        }
-      ],
-      "owner": "local_4d0f1382-d02e-4d1a-a7f9-f735ce855bb1",
-      "port": false,
-      "rank": 90,
-      "rankWhy": "A tag removal step waits on it.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Cloud lane measure",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "May one cloud lane be started to measure its session id?",
-      "why": "The session-tags lane's lean: the check then rests on a measured id."
-    },
     "comment-only-check-red-run": {
       "added": "2026-12-22T14:59:59-06:00",
       "context": "Goal: a lint check change carries proof without busywork.\nProblem (rule): should a comment-only change to a lint check pass with no Red-run line, since only your word changes the rule?\nBased on (read): main fails such a change with no `Red-run: none:` line, at docs/decisions/red-run-trailer-on-test-commits.md:20.\nDeparts from: main asks a comment-only change to a lint check for that line \u2014 option a drops the need.\nWaiting on: nothing stopped; the judged-by-main lane acts next.",
@@ -4049,6 +4001,8 @@
       "rank": 90,
       "rankWhy": "A tag removal step waits on it.",
       "recommended": "a",
+      "replied": "2026-12-22T15:12:20-06:00",
+      "reply": "In plain words: today a session with a job label, such as lane or triage, may not open the trust-this-folder card. Those labels are being removed, so the guard needs another way to decide who may.",
       "repo": "swlshiv/claude-settings",
       "short": "Trust card guard",
       "shown": [
