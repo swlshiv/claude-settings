@@ -480,9 +480,40 @@ def tool(std, name):
     return Command(launch, len(launch))
 
 
+FALLBACK_CHUNK_CHARS = 20000  # the cut when hooks/cmdline_chunks.py cannot be imported: under the 32,767 of a Windows command line
+LAUNCHER_SLACK = 1000  # room for sh to resolve a bare launcher name to a longer path through PATH
+
+
+def chunked(prefix, files):
+    """`files` cut, in order, into lists that each fit one command line after `prefix` (the launcher and flags). The cut is
+    hooks/cmdline_chunks.py of the repo this action is pinned to, which GitHub fetches whole; a copy without it cuts at
+    FALLBACK_CHUNK_CHARS of path text."""
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "hooks"))
+    try:
+        import cmdline_chunks
+    except ImportError:
+        out, size = [], 0
+        for f in files:
+            if not out or size + len(f) + 1 >= FALLBACK_CHUNK_CHARS:
+                out.append([])
+                size = 0
+            out[-1].append(f)
+            size += len(f) + 1
+        return out
+    finally:
+        sys.path.pop(0)
+    return cmdline_chunks.chunks(prefix, files, slack=LAUNCHER_SLACK)
+
+
+def per_chunk(prefix, files):
+    """One command per chunk of `files`: a tracked-file list on one line passes the Windows limit as the repo grows, and
+    the tool cannot start. Both tools read each file alone, so the cut changes no finding."""
+    return [prefix + c for c in chunked(prefix, files)]
+
+
 def run_ruff(ctx):
     files = ctx["found"].get("python", [])
-    return ("ruff", tool(ctx["std"], "ruff") + ["check", "--force-exclude"] + files) if files else None
+    return ("ruff", per_chunk(tool(ctx["std"], "ruff") + ["check", "--force-exclude"], files)) if files else None
 
 
 def run_mypy(ctx):
@@ -494,7 +525,7 @@ def run_mypy(ctx):
 
 def run_shellcheck(ctx):
     files = ctx["found"].get("shell", [])
-    return ("shellcheck", tool(ctx["std"], "shellcheck-py") + ["--severity=warning"] + files) if files else None
+    return ("shellcheck", per_chunk(tool(ctx["std"], "shellcheck-py") + ["--severity=warning"], files)) if files else None
 
 
 def run_tsc(ctx):

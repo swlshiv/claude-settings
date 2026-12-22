@@ -65,7 +65,7 @@ from datetime import datetime, timedelta, timezone
 HERE = os.path.dirname(os.path.realpath(__file__))
 # A caller that already put hooks/ on the path (report_guard puts a stamped guard.d copy first) keeps its order: this
 # module adds hooks/ last, and only when _nowindow is not importable yet, as a script run from lint/ needs. The limits
-# module takes the same fallback, but only when a path list is cut (_command_line_limit): a hook that imports this
+# module takes the same fallback, but only when a path list is cut (_path_batches): a hook that imports this
 # module through question_form must load with no limits module.
 HOOKS = os.path.join(HERE, "..", "hooks")
 try:
@@ -91,9 +91,6 @@ REF_CUT = 80
 GIT_TIMEOUT = 30
 # The two step-read states that mean git gave no answer at all.
 TIMED_OUT, NOT_STARTED = "unreadable: git timed out", "unreadable: git did not start"
-# The row for the most characters one Windows command line holds, NUL included. It is read when a non-empty path list
-# is cut, never at import: a hook or a fixture tree whose limits file holds one row imports this module and cuts none.
-COMMAND_LINE_LIMIT_ROW = "windows-cmdline-chars"
 _fetched = False  # set once the process has run its one store fetch (_fetch_store_ref)
 # A git start must read REPO, never an outer repo that a hook or CI step points at through these.
 STRIPPED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE")
@@ -261,7 +258,6 @@ def store_commit(repo_dir, ref=None):
 
 ABSENT = "absent"  # a path state: the commit's tree does not list the path
 UNREADABLE = "unreadable"  # a path state: git cannot say, or the tree lists the path and its blob is lost
-LS_TREE_ARG_CHARS = 20000  # the pathspec text one ls-tree start takes: under the 32,767 characters of a Windows command line
 
 
 def states_at_commit(repo_dir, commit, paths, failed=None):
@@ -275,12 +271,9 @@ def states_at_commit(repo_dir, commit, paths, failed=None):
     states = {path: blobs[spec] for path, spec in zip(paths, specs) if spec in blobs}
     left = [path for path in paths if path not in states]
     # cat-file says "missing" for an absent path and for a lost tree alike, so the tree is listed to tell them apart.
-    while left:
-        chunk, size = [], 0
-        while left and (not chunk or size + len(left[0]) < LS_TREE_ARG_CHARS):
-            size += len(left[0]) + 1
-            chunk.append(left.pop(0))
-        code, out = _git(repo_dir, ["--literal-pathspecs", "ls-tree", "-z", "--name-only", commit, "--"] + chunk)
+    ls_tree = ["--literal-pathspecs", "ls-tree", "-z", "--name-only", commit, "--"]
+    for chunk in _path_batches(repo_dir, ls_tree, left):
+        code, out = _git(repo_dir, ls_tree + chunk)
         if code != 0 and failed is not None:
             failed.append(True)
         listed = {name.decode("utf-8", "replace") for name in out.split(b"\0") if name}
@@ -309,35 +302,15 @@ def is_shallow(repo_dir):
     return {b"true": True, b"false": False}.get(out.strip())
 
 
-def _command_line_limit():
-    """The command-line limit row's value, from hooks/limits.json through hooks/limits.py."""
-    try:
-        import limits  # the one home of the outsiders' numbers
-    except ImportError:
-        sys.path.append(HOOKS)
-        import limits  # noqa: E402
-    return limits.limit(COMMAND_LINE_LIMIT_ROW)
-
-
 def _path_batches(repo_dir, args, paths):
     """`paths` split into lists whose git start (`git -C repo_dir <args> <batch>`) stays under the command-line limit
-    (row COMMAND_LINE_LIMIT_ROW). git status takes no pathspec file, so a long list cannot ride on stdin. The count is
-    the exact Windows command line (subprocess.list2cmdline, the string Python hands CreateProcess) and the limit
-    includes the terminating NUL, so a line of at most limit - 1 characters fits. A path too long to fit alone still
-    gets its own batch: git fails on it, as one call always did."""
-    limit = _command_line_limit()
-    used = len(subprocess.list2cmdline(["git", "-C", repo_dir] + list(args)))
-    batches, batch = [], []
-    for path in paths:
-        cost = 1 + len(subprocess.list2cmdline([path]))  # the space before the argument, then the argument
-        if batch and used + cost >= limit:
-            batches.append(batch)
-            batch, used = [], len(subprocess.list2cmdline(["git", "-C", repo_dir] + list(args)))
-        batch.append(path)
-        used += cost
-    if batch:
-        batches.append(batch)
-    return batches
+    (hooks/cmdline_chunks.py). git status takes no pathspec file, so a long list cannot ride on stdin."""
+    try:
+        import cmdline_chunks  # the one home of the cut; read when a list is cut, never at import
+    except ImportError:
+        sys.path.append(HOOKS)
+        import cmdline_chunks  # noqa: E402
+    return cmdline_chunks.chunks(["git", "-C", repo_dir] + list(args), paths)
 
 
 def last_commit_touching(repo_dir, ref, paths):
