@@ -1904,8 +1904,6 @@ KEPT = {
     ("hooks/feedback_guard.py", "Homes.step_names_template"): "reads one step file at origin's record branch with a cat-file of its own; a later caller item moves it",
     ("merge/merge.py", "idle_lanes_to_check"): "reads the step records on origin's record branch through the roadmap build; a later caller item moves it",
     ("skills/roadmap/build.py", "load"): "reads the steps folder with the topic and meta folders through its source's jsons; a later caller item moves it",
-    ("skills/project-ops/scripts/check_runner_state.py", "<module>"): "HOME, the runner-state file on origin/roadmap that the runner check reads; the callers item moves it",
-    ("skills/project-ops/scripts/check_runner_state.py", "handoff_problems"): "names the runner-state file on origin/roadmap in a message that asks for a pointer line; the callers item moves it",
     ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
     ("skills/project-ops/scripts/scaffold.py", "plan"): "lists the folders a new record branch gets; it makes folders and reads none; stays",
 }
