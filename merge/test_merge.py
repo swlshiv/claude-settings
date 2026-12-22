@@ -43,7 +43,6 @@ from proc_fixture import stop_group, wait_for  # noqa: E402  the one home of the
 from batch_history import head_of  # noqa: E402  the batch-verdict fakes (testing/batch_history.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "skills", "roadmap"))  # append: no roadmap module shadows one this suite imports
 import test_build as roadmap  # noqa: E402  the roadmap fixture: STEP, session_row, BUCKET_* (one home: skills/roadmap/test_build.py)
-import fnmatch  # noqa: E402  the temp-file cases match merge-live names
 from datetime import datetime as _datetime, timedelta as _timedelta, timezone as _timezone  # noqa: E402  the live file's readAt against the merge commit's time
 import test_rule_audit as audit  # noqa: E402  the cite pattern and the exempt list, one home (lint/test_rule_audit.py)
 import test_compliance_probes as aligned  # noqa: E402  the aligned group's record and citing-unit fixture text, one home (lint/test_compliance_probes.py)
