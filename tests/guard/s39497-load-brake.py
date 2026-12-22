@@ -1560,10 +1560,10 @@ def lb_required_check(command, want, fake=None, background=None, agent=None, rem
 
 LB_REQUIRED_NAMES = (LB_QUEUE_RUN,)
 # Test runners and build tools of the brief, each as a separate case so one missing word shows by name.
-LB_REQUIRED_DENY = ("pytest -q", "python3 hooks/test_guard.py", "python3 -m unittest discover -s lint", "swift test", "swift build",
+LB_REQUIRED_REFUSE = ("pytest -q", "python3 hooks/test_guard.py", "python3 -m unittest discover -s lint", "swift test", "swift build",
                     "cargo build", "cargo test", "go test ./...", "make", "make test", "xcodebuild -scheme App test",
                     "make ui-test", "node --test", "bash tests/run.sh", "verdict pytest -q", "verdict python3 hooks/test_guard.py")
-for _command in LB_REQUIRED_DENY:
+for _command in LB_REQUIRED_REFUSE:
     lb_add("foreground %r at an idle CPU (0.03 per CPU): refused by load-brake, names compile-queue run, says nothing of the CPU or "
            "a CI push, reads no load" % _command,
            lb_required_check(_command, "deny", names=LB_REQUIRED_NAMES, lacks=LB_REQUIRED_LACKS))

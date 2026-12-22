@@ -129,6 +129,9 @@ VCS = "g" + "it"
 # The settings file sets the agent model to sonnet (decision agent-model-cap), and every guard run in
 # this suite inherits that. A case that tests the unset or empty default names its own `env`.
 os.environ["CLAUDE_CODE_SUBAGENT_MODEL"] = "sonnet"
+# A local Mac requires the compile queue for a build or test shell (rule load-brake), so a case of another family that expects such a
+# command to pass would read the host. The suite runs with the queue off, as in CI; the load-brake cases clear this in lb_run.
+os.environ["GITHUB_ACTIONS"] = "true"
 
 
 def _guard_constant(name, path=GUARD):
