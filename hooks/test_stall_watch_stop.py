@@ -7360,7 +7360,11 @@ def CI253_state_read_names_the_repo_of_the_asked_pr_not_the_stops_folder():
     its own (repo C, not repo B), or after a first call that named another repo by a PR URL or -R (the record's folder, repo
     A, not that repo). A -R call after a cd reads the repo -R names, not the folder's. A ready call that names its PR by URL reads the
     URL's repo. A `(` in quotes or in a comment is no
-    subshell: the read stays in the folder of the cd. Control: a real subshell's cd is not read"""
+    subshell: the read stays in the folder of the cd. Control: a real subshell's cd is not read.
+    A cd that may not have run, or that may not have moved the shell the ready call runs in, is doubt: with every repo's N
+    merged, the ask stays. A move written behind `command`, an assignment, `{` or `env -C` does not read the record's folder
+    as certain: with its N merged and B's open, the ask stays. Controls: a cd that `|| exit 1` or `&&` guards, or a pushd,
+    is read, and operators and keywords in quoted text or a comment raise no doubt"""
     folder_b, folder_c = new_dir(), new_dir()
     recs, _ = cron_set(RET_A)
     folders = {SCRATCH: REPO_A_NAME, folder_b: REPO_B_NAME, folder_c: REPO_C_NAME}
@@ -7417,6 +7421,40 @@ def CI253_state_read_names_the_repo_of_the_asked_pr_not_the_stops_folder():
     for label, tail in (("a ( in double quotes", ' && echo "(ok)"'), ("a ( in single quotes", " && echo '/* ('"),
                         ("a ( in a comment", " # (ok)")):
         problems += arm(label, "cd %s && gh pr ready %s%s" % (folder_b, CI_PR, tail), REPO_B_NAME, REPO_A_NAME)
+
+    def stays(label, command, answers):
+        """command's wait on CI_PR stays asked under answers: the Stop read no repo whose CI_PR is merged."""
+        log = []
+        out = stop_with(command, answers, log)
+        return ["%s: " % label + p + f" (reads: {log!r})" for p in watched_out_problems(out, CI_PR)]
+
+    every = {(r, CI_PR): "merged" for r in (REPO_A_NAME, REPO_B_NAME, REPO_C_NAME)}
+    ready_call = "gh pr ready %s" % CI_PR
+    for label, command in (
+            ("a cd after a test and &&", '[ -n "" ] && cd {b}; {r}'),
+            ("a cd after false &&", "false && cd {b}; {r}"),
+            ("a cd after true ||", "true || cd {b}; {r}"),
+            ("a cd inside a one-line if", 'if [ -n "" ]; then cd {b}; fi; {r}'),
+            ("a cd inside a multi-line if", 'if [ -n "" ]; then\n  cd {b}\nfi\n{r}'),
+            ("a cd in a pipe", "cd {b} | cat; {r}"),
+            ("a cd in the background", "cd {b} & {r}"),
+            ("a cd with another cd as its fallback", "cd {b} || cd {c}; {r}"),
+            ("a pushd then popd", "pushd {b} && popd && {r}")):
+        problems += stays(label, command.format(b=folder_b, c=folder_c, r=ready_call), every)
+
+    a_merged = dict(every)
+    a_merged[REPO_B_NAME, CI_PR] = "open"
+    for label, command in (("command cd", "command cd {b} && {r}"), ("an assignment before cd", "X=1 cd {b} && {r}"),
+                           ("env -C on the ready call", "env -C {b} {r}"), ("a cd in braces", "{{ cd {b}; }}; {r}")):
+        problems += stays(label, command.format(b=folder_b, r=ready_call), a_merged)
+
+    for label, command in (("a cd with || exit 1", "cd {b} || exit 1; {r}"), ("a cd then &&", "cd {b} && {r}"),
+                           ("a pushd", "pushd {b} && {r}"),
+                           ("operators in a multi-line string", 'echo "false && cd {c}\nif x; then | &"\ncd {b} && {r}'),
+                           ("operators in a comment", "# true || cd {c} | if\ncd {b} && {r}"),
+                           ("a lone quote in text", "echo don't\ncd {b} && {r}"),
+                           ("a comment opener in a string", "echo '# /* //' ; cd {b} && {r}")):
+        problems += arm(label, command.format(b=folder_b, c=folder_c, r=ready_call), REPO_B_NAME, REPO_A_NAME)
 
     log = []
     stop_with("(cd %s) && gh pr ready %s" % (folder_b, CI_PR), {(r, CI_PR): "merged" for r in (REPO_A_NAME, REPO_B_NAME)}, log)
