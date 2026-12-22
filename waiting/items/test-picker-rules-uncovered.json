@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-21T18:36:18-06:00",
+ "context": "Goal: a change runs only the tests that can fail because of it.\nProblem (goal): should the next work add test-picker rules for the paths they do not cover, given that most changes would run every test today?\nBased on (read): the plan on pull request 5250 says 15 of 160 sample changes would skip anything, at docs/plans/derived-test-map.md:40.\nDeparts from: main (a changed path no rule covers runs every test) \u2014 option a adds picker rules for such paths.\nWaiting on: the next step of the test map work; the test map session acts next.",
+ "home": "step test-map-design",
+ "id": "test-picker-rules-uncovered",
+ "kind": "decision",
+ "n": 1228,
+ "options": [
+  {
+   "key": "a",
+   "id": "yes",
+   "label": "Yes",
+   "how": "The next work writes picker rules for the changed paths that run every test today.",
+   "gain": "More changes would skip tests.",
+   "lose": "Each repo needs its rules written and checked."
+  },
+  {
+   "key": "b",
+   "id": "no",
+   "label": "No",
+   "how": "No picker rules are added.",
+   "gain": "There is no new work.",
+   "lose": "Most picks stay full test runs."
+  }
+ ],
+ "owner": "local_d8ecd140-203a-4c69-b1a8-fb90afe7e7b9",
+ "port": false,
+ "rank": 75,
+ "rankWhy": "The test map session waits on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Test-picker rules",
+ "shown": [
+  {
+   "key": "a",
+   "id": "yes",
+   "label": "Yes"
+  },
+  {
+   "key": "b",
+   "id": "no",
+   "label": "No"
+  }
+ ],
+ "status": "open",
+ "title": "Add test-picker rules for the paths the rules do not cover?",
+ "why": "Triage's lean: uncovered paths are the usual cause of full runs, so rules are where the time is."
+}
