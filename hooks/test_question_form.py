@@ -6048,7 +6048,7 @@ def case_reply_form_hit_reads_bulleted_form_lines():
 
 
 def case_refuter_cite_counts_on_an_option_line():
-    # The cite counts on any line of the question (debt consult-cite-any-line), not only a labelled one.
+    # The cite counts on any line of the question (decision `plan-refuter`), not only a labelled one.
     import question_form as QF
     text = "Two ways:\nProblem (rule): a pick is open.\nBased on (read): hooks/guard.py:120\na) Keep it - Refuter: agent-a1\nb) Drop it"
     got = QF.refuter_cites(text)
