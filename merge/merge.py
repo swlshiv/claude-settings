@@ -5808,6 +5808,44 @@ def __getattr__(name):
         return hook_guard.REVIEW_POLICY_FALLBACK
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
+def round_three_refusal(a, earlier):
+    """-> the reason a new record's last round (REVIEW_LAST_ROUND) is refused, or "" (decision pr-review-record, the done rules: every change is done at
+    the first round or fix verifier that passes, so the last round follows only a failed second round). `a` is the parsed command line, `earlier` this
+    pull request's parsed earlier records, oldest first. An earlier entry that did not parse is None and is skipped. A record that holds the second
+    and the last round is refused when its rounds up to the second already read done. A record that opens at the last round stands on the chain:
+    an earlier record must hold a second round, and no record from the newest one holding it onward may read done (a passed fix verifier after a
+    failed second round reads done). A failed first round and a failed fix verifier lead to the second round, never to the last: no fix verifier
+    stands in for a failed second round. A last round after an earlier last round is refused. Reads no host."""
+    earlier = [e for e in earlier if e]
+    rounds = [r for r in a.round if r[0] <= 2]
+    if not any(r[0] == REVIEW_LAST_ROUND for r in a.round):
+        return ""
+    def done(rec):
+        return review_state(rec, rec["head"])[0] == "done"
+    if min(r[0] for r in a.round) < REVIEW_LAST_ROUND:  # the record repeats the earlier rounds before its last one
+        shown = {"head": a.head, "kind": a.kind or "normal", "net": a.net_value, "rounds": rounds, "fix": None, "grant": None}
+        return "round 3 follows a passed round 2, and a pass ends the review." if rounds and done(shown) else ""
+    if any(r[0] >= REVIEW_LAST_ROUND for e in earlier for r in e["rounds"]):
+        return "this pull request already holds a round 3. A head that moved after a passed round 3 takes the full form: rounds 1-3 in one record, with no Fix check line."
+    two = [i for i, e in enumerate(earlier) if any(r[0] == 2 for r in e["rounds"])]
+    if not two:
+        return "a record that opens at round 3 needs a failed round 2 on this pull request before it: a failed round 1 and a failed fix verifier lead to round 2."
+    if any(done(e) for e in earlier[two[-1]:]):
+        return "round 3 follows a failed round 2, and a passed round or fix verifier after it ends the review."
+    return ""
+
+def edits_outside_conflict(root, parents, tree):
+    """-> the paths where `tree` differs from git's own merge of `parents` (merge_tree) and that git did not report as conflicted: the edits a hand
+    resolution of a conflicted merge makes beyond its conflict. A conflicted path may hold any resolution. A merge git can run clean, or a diff that
+    cannot run, raises Stop: unknown, never an empty list. Cost: one merge_tree and one `git diff-tree` start."""
+    state, merged, files = merge_tree(root, *parents)
+    if state != "conflict":
+        raise Stop(f"git's merge of {', '.join(p[:9] for p in parents)} is not conflicted, so no conflict bounds its edits " + REVIEW_CITE)
+    c, out = sh(["git", "-C", root, "diff-tree", "-r", "--name-only", "-z", merged, tree])
+    if c:
+        raise Stop(f"git diff-tree exited {c}: {' '.join(out.split())[:200]} " + REVIEW_CITE)
+    return sorted(set(f for f in out.split("\0") if f) - set(files))
+
 def rollup_green(h, n, head):
     """True only when the ROLLUP_JOB rows of the newest run on `head` are all a pass and no older run's red row survives `superseded`. The newest run is the largest id in
     the row links (/actions/runs/<id>/): two runs can sit on one head (a draft run that skips the rollup job, then a later run that passes it), so the newer
@@ -7542,12 +7580,10 @@ LINT_NOT_READY = _rr.LINT_NOT_READY
 review_round_model = _rr.review_round_model
 review_policy = _rr.review_policy
 review_state = _rr.review_state
-round_three_refusal = _rr.round_three_refusal
 older_start_record = _rr.older_start_record
 pr_had_head = _rr.pr_had_head
 REVIEW_MERGE_WALK = _rr.REVIEW_MERGE_WALK
 merge_state = _rr.merge_state
-edits_outside_conflict = _rr.edits_outside_conflict
 clean_merges_after = _rr.clean_merges_after
 REPLACES_LINE = _rr.REPLACES_LINE
 replaces_source = _rr.replaces_source

@@ -127,32 +127,6 @@ def review_state(rec, head, earlier=()):
         return "done", "no round owed for a docs-only change"
     return "open", f"round {top} is not passed" if top else "no round is recorded"
 
-def round_three_refusal(a, earlier):
-    """-> the reason a new record's last round (REVIEW_LAST_ROUND) is refused, or "" (decision pr-review-record, the done rules: every change is done at
-    the first round or fix verifier that passes, so the last round follows only a failed second round). `a` is the parsed command line, `earlier` this
-    pull request's parsed earlier records, oldest first. An earlier entry that did not parse is None and is skipped. A record that holds the second
-    and the last round is refused when its rounds up to the second already read done. A record that opens at the last round stands on the chain:
-    an earlier record must hold a second round, and no record from the newest one holding it onward may read done (a passed fix verifier after a
-    failed second round reads done). A failed first round and a failed fix verifier lead to the second round, never to the last: no fix verifier
-    stands in for a failed second round. A last round after an earlier last round is refused. Reads no host."""
-    earlier = [e for e in earlier if e]
-    rounds = [r for r in a.round if r[0] <= 2]
-    if not any(r[0] == _m.REVIEW_LAST_ROUND for r in a.round):
-        return ""
-    def done(rec):
-        return review_state(rec, rec["head"])[0] == "done"
-    if min(r[0] for r in a.round) < _m.REVIEW_LAST_ROUND:  # the record repeats the earlier rounds before its last one
-        shown = {"head": a.head, "kind": a.kind or "normal", "net": a.net_value, "rounds": rounds, "fix": None, "grant": None}
-        return "round 3 follows a passed round 2, and a pass ends the review." if rounds and done(shown) else ""
-    if any(r[0] >= _m.REVIEW_LAST_ROUND for e in earlier for r in e["rounds"]):
-        return "this pull request already holds a round 3. A head that moved after a passed round 3 takes the full form: rounds 1-3 in one record, with no Fix check line."
-    two = [i for i, e in enumerate(earlier) if any(r[0] == 2 for r in e["rounds"])]
-    if not two:
-        return "a record that opens at round 3 needs a failed round 2 on this pull request before it: a failed round 1 and a failed fix verifier lead to round 2."
-    if any(done(e) for e in earlier[two[-1]:]):
-        return "round 3 follows a failed round 2, and a passed round or fix verifier after it ends the review."
-    return ""
-
 def older_start_record(earlier, base, rounds):
     """-> the newest parsed record in `earlier` (oldest first, None for an unparseable one) that names `base` as its Head, when `base` may start a fix
     verifier although it is not the newest record's Head (decision pr-review-record, the --fix-check order), else None. It is None when no record names
@@ -206,18 +180,6 @@ def merge_state(h, parents, tree, root=None):
     if not tree:
         return "unknown", f"the commit read names no tree for the merge of {', '.join(p[:9] for p in parents)}"
     return ("clean" if merged == tree else "edited"), ""
-
-def edits_outside_conflict(root, parents, tree):
-    """-> the paths where `tree` differs from git's own merge of `parents` (merge_tree) and that git did not report as conflicted: the edits a hand
-    resolution of a conflicted merge makes beyond its conflict. A conflicted path may hold any resolution. A merge git can run clean, or a diff that
-    cannot run, raises Stop: unknown, never an empty list. Cost: one merge_tree and one `git diff-tree` start."""
-    state, merged, files = _m.merge_tree(root, *parents)
-    if state != "conflict":
-        raise _m.Stop(f"git's merge of {', '.join(p[:9] for p in parents)} is not conflicted, so no conflict bounds its edits " + _m.REVIEW_CITE)
-    c, out = _m.sh(["git", "-C", root, "diff-tree", "-r", "--name-only", "-z", merged, tree])
-    if c:
-        raise _m.Stop(f"git diff-tree exited {c}: {' '.join(out.split())[:200]} " + _m.REVIEW_CITE)
-    return sorted(set(f for f in out.split("\0") if f) - set(files))
 
 def clean_merges_after(h, head, live, base=None, claims=None, root=None, merges_only=False):
     """True when every commit after `head`, up to the live head `live`, is a clean merge of main. A clean merge of main has two

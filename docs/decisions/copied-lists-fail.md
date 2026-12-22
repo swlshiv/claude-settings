@@ -98,7 +98,7 @@ No rule covers the git-call hits without hiding real copies. Of the 10 lists on 
 - A `JSON_KEPT` row is read with `--base` only when the range touches its JSON file or its test file.
 - The `--all` figures are one run on this head (332 list copies, 27 value lines). The record's sweeps of the numbers (`SHARE`, `FLOOR`, the value rule's three) were read on earlier trees and not re-run.
 - A change that edits the older test too excuses a new product list that the test holds. A test is the home of a new product list only when the range leaves the test file alone, so a range that edits both is judged as before: the product list is the home. A session can retype a product list into a test it also edits (finding F11 of the fix verifier).
-- A list moved to another file and edited in the same range reads as new. A list moved with the same strings does not: each list the range removes excuses at most one added list with those strings (`moved_credit`). A list edited in place is not removed (`same_list_edited`). Removing an unmarked test copy can excuse the same list retyped into a product file.
+- A list moved to a new file under a new name reads as new: the base file held no list of it, so nothing marks it a move (finding F12 of the fix verifier).
 - A single value typed twice is read as the Values section says, not a list of fewer than 6 strings.
 - Python, JSON and the workflow are read. JavaScript, shell and Swift lists are not.
 - A file that git moved reads as new, so it ranks as the newest.

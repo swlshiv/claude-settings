@@ -28,7 +28,7 @@ Departs from: `docs/decisions/guard-split-by-family.md`. It gave "installers cop
 
 Departs from: the rule in "What it means" that a family's tests move with it. The seventh family, the ready pass, keeps its 189 test cases in `merge/test_merge.py` and `merge/test_lane_lint.py`. A new file would run at least 505 s on one Windows machine (the upper bound is unmeasured).
 
-Departs from: the rule in "What it means" that a family's code and tests move whole. The ninth family moves 36 names and three test classes. Most reader tests stay in `merge/test_merge.py`, which runs slow real git. Windows time for the moved classes is unmeasured. The PR list and the release readers stay in `merge/merge.py` for a later cut.
+Departs from: the rule in "What it means" that a family's code and tests move whole. The ninth family moves 34 names and three test classes. Most reader tests stay in `merge/test_merge.py`, which runs slow real git. Windows time for the moved classes is unmeasured. The PR list and the release readers stay in `merge/merge.py` for a later cut.
 
 ## Why flat
 
@@ -52,7 +52,7 @@ Departs from: the rule in "What it means" that a family's code and tests move wh
 - Built: the sixth family, in PR 5184 (the queue family move): the enqueue, the clash read, the take-out and the queue hint, in `merge/merge_queue.py`, loaded as `_q`. `combine_hint` and the ready list stay in `merge.py`, because the lane lint family calls `combine_hint`.
 - Built: the seventh family, the ready pass (58 names), in PR 5204 (the ready pass family move), merged as commit e521e7f26e0: `merge/merge_ready_pass.py`, loaded as `_rp`. Its tests stay in their files, as the lost-work family's did.
 - Built in PR 5258, merged as commit 39dcc4b78fc: the eighth family, the review log parser (18 names: 10 functions, 8 constants), in `merge/merge_review_log.py`, loaded as `_rl`. Its tests moved to `merge/test_merge_review_log.py`.
-- Built in PR 5345, not yet on main: the ninth family, the review log readers (36 names), in `merge/merge_review_read.py`, loaded as `_rr`. Three test classes move to `merge/test_merge_review_read.py`. The PR list and the release readers stay in `merge/merge.py` for a later cut.
+- Built in PR 5345, not yet on main: the ninth family, the review log readers (34 names), in `merge/merge_review_read.py`, loaded as `_rr`. `round_three_refusal` and `edits_outside_conflict` stay in `merge/merge.py`, because a moved list line reads as a copy. Three test classes move to `merge/test_merge_review_read.py`. The PR list and the release readers stay in `merge/merge.py` for a later cut.
 - The owner asked for the split. The flat layout is the lane's pick, not an owner ruling.
 - Next: the rest of `merge/merge.py` and `merge/test_merge.py`, one PR per family.
 
