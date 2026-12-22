@@ -1,0 +1,10 @@
+{
+ "id": "own-retire-gripe-owner-decisions-sheet",
+ "at": "2026-12-22T15:00:00-06:00",
+ "title": "File the eight old gripe answers, delete the owner-decisions sheet, remove the rule that points at it",
+ "ruling": "Owner, 15:00 CST Dec 22, in the retire-gripes lane chat (relayed): \"take those answers to be filed with triage and then eliminate the file\"; \"remove the rule\". Triage checked the eight answers of ledger/claude-settings-gripes-owner-decisions.md (commit c2cfc5c3c0, kept on archive/ledger-sim-manager). Their homes: line 27, decision scratchpad-owner (PR 3816 merged); 34, rulings own-draft-rebase-lanes and own-goal-dont-wait-on-me; 96, decision start-session-not-pretooluse and ruling own-3381-a; 99, decisions private-repos-no-ci and swift-tests-at-milestones; 112, a one-off on PR 3774 (\"this is valuable, if consultant is able to add it to the merge flow then yes it can, else keep the hold\", 14:04 CST Nov 23): that pull request closed unmerged, and agents/reviewer.md and agents/test-author.md on main name bin/red-run; 121, decision dependabot-security-only; 131, ruling r18; 168, ruling r42.",
+ "quote": "take those answers to be filed with triage and then eliminate the file",
+ "source": "Message from lane retire-gripes-decisions-file (local_28185b4d), Dec 22; its list file retire-gripes-eight-answers.md.",
+ "status": "open",
+ "supersedes_none": "removes a sheet and its pointer rule; the gripe questions already go to the waiting page (own-gripe-questions-to-waiting-page)"
+}
