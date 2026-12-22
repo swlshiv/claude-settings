@@ -1,4 +1,4 @@
-# Waiting-page Worker, slices 1 and 2 (read routes)
+# Waiting-page Worker: send, undo and read routes
 
 A Cloudflare Worker that takes an answer from the owner's phone and writes it as one mail file on the `mail` branch of
 the mailbox repo. Design: decision `page-moves-off-claude-artifacts` (slice 1).
@@ -10,6 +10,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - `message.mjs`: builds the message text. Held byte for byte to `hooks/mail.py` `build_message` by `message.test.mjs`.
 - `core.mjs`: `route(request, env, deps)`. `POST /send` checks the device key, then writes the file. `GET /` serves a
   bare send form. Web globals only, so plain node runs it in `core.test.mjs`. Its default export is the Worker entry.
+- `POST /undo` (undo rules below).
 - `GET /state?addr=` and `GET /status?addr=` (read rules below).
 - `wrangler.toml`: name, entry, compatibility date and the non-secret vars.
 
@@ -33,6 +34,21 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - A GitHub write that was lost in flight, or answered 502 or 504, gets 502 naming the id and saying the send may have
   gone through: send the same id again to find out.
 - The bare form keeps one id per answer until a 200, so a retry of a failed send reuses its id.
+
+## Undo rules
+
+`POST /undo` takes `Authorization: Bearer <key>` and JSON `{addr, id}`. It deletes the open file `mail/<addr>/<id>.md` on the `mail` branch. A success gets 200 `{id}`.
+
+- The device key, then the address and id, are checked before any call to GitHub. Cite: core.mjs `undo`; core.test.mjs "POST /undo with no key gets 401 and makes no upstream call" and "POST /undo of an id that climbs out of the address gets 400 and makes no upstream call".
+- Any device key may undo any page mail, not only its own label's. No test covers a second label.
+- There is no server-side time window. No test covers this.
+- The proof that the page wrote a mail is its first line, `from page/<label>`. Any other mail gets 403 and stays. Cite: core.mjs `FROM_PAGE`; core.test.mjs "POST /undo of a mail a session wrote gets 403, and the file stays".
+- The DELETE carries the sha of the read before it. Cite: core.mjs `deleteOpenMail`; core.test.mjs "POST /undo reads the open file on branch mail, then deletes that path with the read's sha and the App token".
+- A mail already taken (in `done/<addr>/`) gets 409 naming the id. Cite: core.mjs `deleteOpenMail`; core.test.mjs "POST /undo of a mail already taken gets 409 that names the id, and deletes nothing" and "POST /undo of a mail taken between the read and the DELETE gets 409, with no second DELETE".
+- A mail in neither `mail/` nor `done/` gets 404 "no open mail". No test covers this, or a failed `done/` read (502).
+- A 409 on the DELETE with the mail still open reads it again and deletes once more. A second 409 gets 503. Cite: core.mjs `deleteOpenMail`; core.test.mjs "a 409 on the DELETE with the mail still open is retried once, and the retry gives 200" and "a second 409 on the DELETE gets 503, with no third DELETE". A 404 on the DELETE takes the same path (no test).
+- A DELETE that was lost in flight, or answered 502 or 504, gets 502 naming the id and saying the undo may have gone through. The same undo again gets 404 when it did. Cite: core.mjs `undo`; core.test.mjs "a DELETE that is answered 502 gets 502 that names the id and says the undo may have gone through".
+- A failed file read gets 502 and no DELETE. Cite: core.mjs `deleteOpenMail`; core.test.mjs "POST /undo whose file read is answered 500 gets 502 and deletes nothing".
 
 ## Read rules
 
