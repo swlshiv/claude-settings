@@ -5506,6 +5506,11 @@ def _stop_hook():
             reasons.insert(0, hold_reason(hold))
         if reasons:
             emit_stop({"decision": "block", "reason": " ".join(reasons) + " (rule reports-order-of-labels)"})
+        else:  # nothing blocks: a failed judge's alert stays on screen, as telling Claude would start a turn on each failed call
+            home = sys.modules.get("decision_watch")
+            if home:
+                home.drop_judge_events()
+            emit_stop(None)
         return
     # A marker left by a rewrite that never ran must not reach a later turn: only the Stop
     # straight after a missing-report block may consume one.
