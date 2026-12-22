@@ -4464,7 +4464,7 @@ def cannot_problem(records, text, refused=()):
     waiting = owner_wait_lines(records, text)
     table = [claim for claim in claims if claim[1]]
     on_table = {claim[0] for claim in table}  # a sentence that holds a table claim is listed under that reason alone
-    probes = [] if _main_tool_calls(records) else list(dict.fromkeys(
+    probes = [] if not claims or _main_tool_calls(records) else list(dict.fromkeys(
         claim[0] for claim in claims if not claim[1] and claim[0] not in on_table
         and (not claim[3] or PROBE_HAND_OFF_RE.search(claim[0]) or PROBE_HAND_OFF_RE.search(claim[5]))
         and not UNCHECKED_RE.search(claim[0])
