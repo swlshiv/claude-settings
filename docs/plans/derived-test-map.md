@@ -27,14 +27,23 @@ A change runs the tests that can fail because of it, and no others. Every test i
 
 q_max replayed 20 batch merges: the median pick ran 100 percent of the full run, and 92 percent with its shared-file rule off, so its tool is not used as CI selection for batches. A single lane's change is narrower and is unmeasured there.
 
-A replay of single-lane changes on 2026-12-21 is partial: the machine load brake stopped it. Unchecked:
+A replay of 20 single-lane changes in each of the eight repos (2026-12-21, unchecked) asks how many changes would skip anything, where a change to a path the picker's rules do not cover runs every suite. Six repos ran on a checkout 3 to 97 commits behind, so their rows are approximate.
 
-- ios-adblock, 20 merged changes, 12 suites: by its rules alone, 12 pick no suite and 8 pick 8 to 33 percent. A pick that runs everything for any path no rule covers runs all suites on all 20.
-- banchi, 3 changes only, 66 suites: two pick 47 of 66 through one shared Python file.
-- home: the `select` command in `REPLAY_PROFILES` points at `scripts/tests-for.mjs`, which moved to `tools/`. As given it fails, so every suite runs.
-- degen, joyous, mailaudit, q_max and this repo: not measured. Misses: not measured.
+| Repo | Suites | Changes that skip anything | Median share picked, rules alone |
+|---|---|---|---|
+| claude-settings | 256 | 6 of 20 | 6% |
+| q_max | 586 | 4 of 20 | 19% |
+| banchi | 66 | 4 of 20 | 74% |
+| mailaudit | 19 | 1 of 20 | 0% |
+| degen, home, ios-adblock, joyous | 314, 44, 12, 36 | 0 of 20 | 0% |
 
-So in the two repos read, the first work is rules that cover the unmatched paths and the shared file, before any CI wiring.
+- In total 15 of 160 changes would skip anything. The usual cause is a changed path no rule covers.
+- "Rules alone" counts such a path as picking nothing, so it is the most a pick could save if every path were covered, not what it saves now.
+- One shared file reaches 47 to 61 of 66 suites in banchi, and 70 to 78 percent of degen's.
+- home's row uses `tools/tests-for.mjs`; the path in `REPLAY_PROFILES` has moved, so home's `select` fails today.
+- Seconds per suite and missed failures are not measured.
+
+So the first work is rules that cover more paths, then the shared files, before any CI wiring.
 
 ## Design
 
