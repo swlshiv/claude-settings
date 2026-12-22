@@ -2,11 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "status": "doing",
+ "status": "done",
  "id": "home-select-path-moved",
  "title": "The mutation harness calls a home test selector at a path home no longer has",
- "why": "HOME_SELECT in hooks/mutate_guard.py runs scripts/tests-for.mjs. In home's origin/main the file is tools/tests-for.mjs, so home's select fails and every changed suite runs. No check catches a REPLAY_PROFILES path that is missing from its repo. It is a debt candidate for docs/debts.",
- "note": "19:39 CST Dec 21 (Coordinator): lane home-select-path started, session local_6e0d0ee6-a4d0-4819-8371-e51418b0489f; it does not edit the home repo. No PR yet.",
+ "why": "HOME_SELECT in hooks/mutate_guard.py runs scripts/tests-for.mjs. In home's origin/main the file is tools/tests-for.mjs, so home's select fails and every changed suite runs. No check catches a REPLAY_PROFILES path that is missing from its repo. It is a debt candidate for docs/debts. Older note text (moved Dec 22): 19:39 CST Dec 21 (Coordinator): lane home-select-path started, session local_6e0d0ee6-a4d0-4819-8371-e51418b0489f; it does not edit the home repo. No PR yet.",
+ "note": "PR 5293 merged (e2220af24e2), read on GitHub. The missing check is step selector-path-exists-check.",
  "source": "test-map-design lane message to triage, 17:46 CST Dec 21; figures in draft PR 5250",
- "updatedAt": "2026-12-21T19:42:58-06:00"
+ "updatedAt": "2026-12-22T00:21:53-06:00"
 }

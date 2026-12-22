@@ -1,0 +1,12 @@
+{
+ "id": "selector-path-exists-check",
+ "title": "Check that a repo's test-selector path still exists",
+ "status": "todo",
+ "phase": "later",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T00:21:53-06:00",
+ "why": "Nothing checks that a repo's test-selector path (a REPLAY_PROFILES path in hooks/mutate_guard.py) still exists. When home moved it, its select failed and every changed suite ran.",
+ "note": "Candidate debt for docs/debts, left by the lane of PR 5293. No lane.",
+ "source": "Coordinator message to triage, 00:21 CST Dec 22."
+}
