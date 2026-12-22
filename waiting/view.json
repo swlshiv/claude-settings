@@ -1484,6 +1484,123 @@
       "title": "Should the Windows session archive and then delete its throwaway branch probe-pwsh-windowstyle?",
       "why": "A throwaway test branch costs one archive branch to keep a copy; deleting with no copy gains little."
     },
+    "device-key-home-screen": {
+      "added": "2026-12-22T13:54:40-06:00",
+      "context": "Goal: paste the key only once.\nProblem (goal): the hand steps say paste first and then add to the Home Screen, and the home screen app may keep its own storage, so the order is your call.\nBased on (assumed): a home screen app on the phone does not share the browser's stored data.\nDeparts from: main hand steps paste the key, then add to the Home Screen \u2014 option a adds the page to the Home Screen first.\nWaiting on: nothing stopped; the page lane acts next.",
+      "home": "step page-moves-off-artifacts",
+      "id": "device-key-home-screen",
+      "kind": "decision",
+      "n": 1264,
+      "options": [
+        {
+          "gain": "You paste the key once.",
+          "how": "You add the page to the Home Screen, then paste inside that app.",
+          "id": "home-first",
+          "key": "a",
+          "label": "Add to Home Screen first",
+          "lose": "You paste inside the new app, not the browser."
+        },
+        {
+          "gain": "Nothing changes.",
+          "how": "You paste in the browser, then add to the Home Screen.",
+          "id": "keep",
+          "key": "b",
+          "label": "Keep the current order",
+          "lose": "You may have to paste twice."
+        }
+      ],
+      "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+      "port": false,
+      "rank": 20,
+      "rankWhy": "The served page's build waits on it.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Home Screen order",
+      "shown": [
+        {
+          "id": "home-first",
+          "key": "a",
+          "label": "Add to Home Screen first"
+        },
+        {
+          "id": "keep",
+          "key": "b",
+          "label": "Keep the current order"
+        }
+      ],
+      "status": "open",
+      "title": "Should you add the page to the Home Screen before pasting the key?",
+      "why": "The page lane's lean: one paste."
+    },
+    "device-key-place": {
+      "added": "2026-12-22T13:54:40-06:00",
+      "context": "Goal: paste your device key once on your phone and keep answering.\nProblem (goal): the served page needs a place to paste that key, and only you can pick how it looks.\nBased on (assumed): with the phone keyboard up, the bar panel keeps your named picks in view and the box above the list hides them, from a simulator run by the designer, not a real phone.\nBased on (ruling): you ruled on Dec 19 that on a short screen the newest send receipt stays in view, may be stale: the key panel had not been drawn then.\nDeparts from: main page has no key field \u2014 option a adds a panel in the bar that hides the receipts while open.\nWaiting on: the served page build; the page lane acts next.",
+      "designs": [
+        {
+          "file": "docs/design/page-device-key.html",
+          "focus": "#bar-panel",
+          "label": "Key panel in the bottom bar",
+          "option": "a",
+          "slug": "device-key-bar",
+          "state": "refused"
+        },
+        {
+          "file": "docs/design/page-device-key.html",
+          "focus": "#box-above",
+          "label": "Key box above the list",
+          "option": "b",
+          "slug": "device-key-box",
+          "state": "refused"
+        }
+      ],
+      "home": "step page-moves-off-artifacts",
+      "id": "device-key-place",
+      "kind": "decision",
+      "look": true,
+      "n": 1263,
+      "options": [
+        {
+          "design": "device-key-bar",
+          "gain": "A refused Send is fixed where you pressed Send.",
+          "how": "The key field opens inside the bottom bar, above the Send row.",
+          "id": "bar",
+          "key": "a",
+          "label": "Key panel in the bar",
+          "lose": "It covers about a third of the phone screen and hides receipts while open."
+        },
+        {
+          "design": "device-key-box",
+          "gain": "Receipts stay as they are.",
+          "how": "The key field is a box at the top of the list.",
+          "id": "box",
+          "key": "b",
+          "label": "Key box above the list",
+          "lose": "A refused Send jumps you to the top, and the keyboard hides your picks."
+        }
+      ],
+      "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+      "port": false,
+      "rank": 20,
+      "rankWhy": "The served page's build waits on it.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Device key field",
+      "shown": [
+        {
+          "id": "bar",
+          "key": "a",
+          "label": "Key panel in the bar"
+        },
+        {
+          "id": "box",
+          "key": "b",
+          "label": "Key box above the list"
+        }
+      ],
+      "status": "open",
+      "title": "Where do you paste your device key on the phone page?",
+      "why": "The designer's lean: the fix sits where you pressed Send."
+    },
     "docs-only-recheck-at-merge": {
       "added": "2026-12-11T15:28:37-06:00",
       "context": "Goal: docs-only changes skip round 1 safely.\nProblem (risk): the pull-request lists and the release-readiness check count a hand-typed docs-only record as reviewed without re-reading the changed files, so you decide whether they should re-check.\nBased on (ruling): own-1065-a-docs-only-own-ruling (2026-12-11 13:27 CST): the exemption stays outside the table.\nBased on (notes): the lane's notes pr4626-docs-only-merge-read; I did not read them.\nDeparts from: main \u2014 trusts the Kind line at merge; the change also re-checks the diff at merge.\nWaiting on: nothing; the lane keeps the PR as built and merges on green.",

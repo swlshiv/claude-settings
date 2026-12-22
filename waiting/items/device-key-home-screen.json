@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-22T13:54:40-06:00",
+  "context": "Goal: paste the key only once.\nProblem (goal): the hand steps say paste first and then add to the Home Screen, and the home screen app may keep its own storage, so the order is your call.\nBased on (assumed): a home screen app on the phone does not share the browser's stored data.\nDeparts from: main hand steps paste the key, then add to the Home Screen \u2014 option a adds the page to the Home Screen first.\nWaiting on: nothing stopped; the page lane acts next.",
+  "home": "step page-moves-off-artifacts",
+  "id": "device-key-home-screen",
+  "kind": "decision",
+  "n": 1264,
+  "options": [
+    {
+      "gain": "You paste the key once.",
+      "how": "You add the page to the Home Screen, then paste inside that app.",
+      "id": "home-first",
+      "key": "a",
+      "label": "Add to Home Screen first",
+      "lose": "You paste inside the new app, not the browser."
+    },
+    {
+      "gain": "Nothing changes.",
+      "how": "You paste in the browser, then add to the Home Screen.",
+      "id": "keep",
+      "key": "b",
+      "label": "Keep the current order",
+      "lose": "You may have to paste twice."
+    }
+  ],
+  "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+  "port": false,
+  "rank": 20,
+  "rankWhy": "The served page's build waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Home Screen order",
+  "shown": [
+    {
+      "id": "home-first",
+      "key": "a",
+      "label": "Add to Home Screen first"
+    },
+    {
+      "id": "keep",
+      "key": "b",
+      "label": "Keep the current order"
+    }
+  ],
+  "status": "open",
+  "title": "Should you add the page to the Home Screen before pasting the key?",
+  "why": "The page lane's lean: one paste."
+}
