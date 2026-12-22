@@ -53,18 +53,15 @@ VERDICT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__f
 def load_verdict():
     """bin/verdict as a module, loaded by path since it has no .py name: the one home of the hang check, for a caller that watches
     its own child under it (bin/hang-shell, merge/merge.py)."""
-    import importlib.machinery
-    import importlib.util
+    import types
 
-    # no cache beside the script: the install test copies bin/ whole and reads a bin/__pycache__ as a file that did not
-    # land. The loader writes nothing itself, so no process-wide flag changes under a caller's other threads.
-    class NoCache(importlib.machinery.SourceFileLoader):
-        def set_data(self, path, data, *, _mode=0o666):
-            pass
-
-    loader = NoCache("verdict", VERDICT_PATH)
-    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("verdict", loader))
-    loader.exec_module(module)
+    # Compiled here, with no import loader. A loader can cache bytecode beside the script (hooks/launch_guard.py patches
+    # get_code to write one), and the install test reads a bin/__pycache__ as a file that did not land.
+    module = types.ModuleType("verdict")
+    module.__file__ = VERDICT_PATH
+    with open(VERDICT_PATH, "rb") as handle:
+        code = compile(handle.read(), VERDICT_PATH, "exec", dont_inherit=True)
+    exec(code, module.__dict__)
     return module
 
 
