@@ -19,7 +19,7 @@ import re
 
 from guard_core import (
     _absolute, _segment_git_c_target, basename, dir_before_segment, heredoc_heads, norm, own_heredoc_bodies, raw_tokens,
-    record, redirect_width, resolve_command, segment_tokens, shell_abs, split_segments, without_closers,
+    record, redirect_width, resolve_command, segment_tokens, shell_abs, split_segments, walk_quotes, without_closers,
 )
 from guard_shared_tree import in_any_session_scratchpad
 from guard_merge import gh_call_of, git_call_of, settings_roots
@@ -112,8 +112,8 @@ SHORT_FLAGS = {
 def message_sources(args, act, titles=False):
     """Return (texts, files, stdin) the message flags of a commit or PR call carry.
 
-    `texts` are the inline values, `files` the named files, `stdin` True for `-F -` or
-    another STDIN_NAMES value. Reads a long
+    `texts` are the inline values, `files` the named files, `stdin` True for `-F -`, or
+    for a commit any STDIN_NAMES value. Reads a long
     flag (`--message x`, `--message=x`) or any unique prefix of one of at least four characters
     (git takes `--mess=x`), and a short cluster such as `-am x`, `-amx`, `-mx`, `-m=x`, `-bx`,
     `-Fx`: the walk reads each letter of `act`'s SHORT_FLAGS until one takes a value, and what
@@ -157,7 +157,7 @@ def message_sources(args, act, titles=False):
             index += 1
         if name not in MESSAGE_FILE_FLAGS:
             texts.append(value)
-        elif value in STDIN_NAMES:
+        elif value == "-" or (act == "commit" and value in STDIN_NAMES):
             stdin = True
         else:
             files.append(value)
@@ -229,6 +229,13 @@ def _redirect_file(stdin):
     return next(iter(without_closers([stdin[1]])), None)
 
 
+def _single_quoted_here_string(segment: str) -> bool:
+    """True when the last here-string of the segment is single-quoted, so it is text. Read from the
+    segment itself: shlex cannot line up a glued `<<<'a b'` with its quotes kept."""
+    marks = [at for at, _, quote in walk_quotes(segment) if not quote and segment.startswith("<<<", at)]
+    return bool(marks) and segment[marks[-1] + 3:].lstrip().startswith("'")
+
+
 def _reader_files(segment: str):
     """The files a plain reader hands on: `cat`'s operands, or its `< file` when it has none or names
     `-`; a bare `< file` with no command. Any other command hands on no named file."""
@@ -282,7 +289,7 @@ def stdin_message_files(segments, number: int, cwd: str, ends, scope: str, raw: 
     else:
         bodies = []
         if stdin[0] == "<<<":
-            bodies = [] if stdin[2].startswith("'") else [stdin[2]]
+            bodies = [] if _single_quoted_here_string(segments[number]) else [stdin[2]]
         elif stdin[0].startswith("<<"):
             heads = heredoc_heads(segments[number])[0]
             if heads and not heads[-1][0]:
@@ -420,7 +427,7 @@ def cited_record_path(segment: str, raw: str, where: str, before: int, fed=()) -
         return ""
     for texts in messages:
         if is_commit:
-            # Owner ruling 2026-10-12: a commit's trailer `Drops-lines: <path> -- <reason>`, the shape
+            # A commit's trailer `Drops-lines: <path> -- <reason>`, the shape
             # lint/check_silent_undo.py reads, may name its path. Git joins -m values as paragraphs and
             # reads trailers from the last one only, never from a lone subject. Only a token that is one
             # whole record path is blanked: `a.md,b.md` stays judged, as the lint keys on the token.
