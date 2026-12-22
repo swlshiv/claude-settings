@@ -3523,11 +3523,15 @@ function stripRoute(it) {
 }
 // A card's own box for the same draft, when it is drawn: what is typed in the row shows there, and the card runs its own updates.
 function mirrorTo(id, value) { const el = $(id); if (el && el.value !== value) { el.value = value; el.dispatchEvent(new Event("input")); } }
-// The bar's words about a refused message name a box, so they go when a row closes.
-const dropBoxNote = () => { if (typeof state.barNote === "string" && state.barNote.includes("still in the box")) state.barNote = ""; };
+// The words about a refused message name a box. When a row closes, the bar drops its own on that item, and so does an answer in Sent, which has no other box.
+function dropBoxNote(it) {
+  const names = (t) => typeof t === "string" && t.includes("still in the box");
+  if (names(state.barNote) && state.barNote.includes(" " + nList([it.n]) + ". ")) state.barNote = "";
+  if (sentAnswer(it) && names(state.notice[it.id])) delete state.notice[it.id];
+}
 function stripTarget(r) {
   const key = r.key, box = stripBox(key);
-  const shut = () => { box.open = false; dropBoxNote(); render(); const b = $("rsreply-" + key); if (b) b.focus({ preventScroll: true }); };
+  const shut = () => { box.open = false; if (r.it) dropBoxNote(r.it); render(); const b = $("rsreply-" + key); if (b) b.focus({ preventScroll: true }); };
   if (r.t) return repTarget("sr", key, r.t.id, { send: () => sendAsk(r.t.id, { key }), close: shut, answer: () => { const t = threadOf(r.t.id); return t && askLatest(t); } });
   const it = r.it, route = stripRoute(it);
   if (route === "about") return repTarget("sr", key, key, { send: () => sendAsk(key, { key, about: it.n }), close: shut, lead: () => "Your reply goes to " + askWriter() + " as an ask about No. " + it.n + ".", prefix: "No. " + it.n + ": " });
@@ -3596,7 +3600,7 @@ function replyRow(r, named) {
   // Focus goes to the row that takes the closed row's place, so the list stays where it was read. With no row left the strip leaves, and focus goes to the tab above it.
   const close = () => {
     const at = [...stripList.children].indexOf($("rsb-" + key).parentNode);
-    delete strip.open[key]; delete strip.kept[key]; dropBoxNote(); render();
+    delete strip.open[key]; delete strip.kept[key]; if (it) dropBoxNote(it); render();
     const left = stripEl.isConnected ? [...stripList.querySelectorAll(".rs-btn")].filter((b) => !b.parentNode.hidden) : [], b = left[Math.min(at, left.length - 1)];
     focusRow(b ? b.id : "tabQ");
   };
@@ -3876,7 +3880,7 @@ async function sendAll(list, solo, words) {
         // In parts, so a crowded bar can keep the first words alone (fitBarNote).
         const rest = (text) => h("span", { class: "rest" }, text);
         state.barNote = ["Not saved (" + (e && e.code || "error") + ")", wrote.length ? rest(" from " + nList([it.n])) : "", ".", rest(" Copy the answers and paste them in chat.")];
-        state.copyOffer = true; refused = true; stripBox("i-" + it.id).err = (e && e.code) || "error"; break;
+        state.copyOffer = true; refused = true; if (words || boxed.has(it.id)) stripBox("i-" + it.id).err = (e && e.code) || "error"; break;
       }
       // A close leaves at once: it folds nowhere, joins no section, and its Undo brings back no draft.
       const closes = body.act === "close", folds = !!solo && it.id === solo.id && !it.park && !closes && !("waits" in it) && !asksBack(it, body);
