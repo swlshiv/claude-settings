@@ -1,11 +1,11 @@
 {
  "title": "Every role works from the same current instructions (four role overhaul lanes)",
- "status": "todo",
+ "status": "doing",
  "phase": "now",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-22T15:16:43-06:00",
- "why": "Role review side session (local_3bb83f1b), 15:16 CST Dec 22. Its plan is docs/plans/role-overhaul.md in draft PR 5396; a refuter read it (id a60e469ff0f1b1005).",
- "note": "Waits on the owner's go, page card 1270 (also asked in that session's chat at 15:12 CST).",
+ "updatedAt": "2026-12-22T15:21:56-06:00",
+ "why": "Role review side session (local_3bb83f1b), 15:16 CST Dec 22. Its plan is docs/plans/role-overhaul.md in draft PR 5396; a refuter read it (id a60e469ff0f1b1005). Earlier note: Waits on the owner's go, page card 1270 (also asked in that session's chat at 15:12 CST).",
+ "note": "Owner, 15:17 CST Dec 22, typed in the role review chat: \"I set you in ultracode as i imagine that's the better route to do it? workflow?\" That session reads it as the go-ahead for its four lanes (its reading, not a yes in his words). Card 1270 closed on the owning lane's ask.",
  "source": "message from the role review session, relayed"
 }
