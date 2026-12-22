@@ -4805,6 +4805,8 @@ await test('intercom pane draft: a filtered draft shows the filter as rows and i
   // The line to type keeps what the draft holds besides its filter and words: the due time and wind down.
   for (const [args, want] of [
     ['to repo:repo-b wifi cuts off soon', '/intercom to <filter> <text>'],
+    ['in 30m to repo:repo-b wifi cuts off soon', '/intercom at 08:30 to <filter> <text>'],
+    ['to repo:repo-b wind down wifi cuts off soon', '/intercom to <filter> wind down <text>'],
     ['in 30m to repo:repo-b wind down wifi cuts off soon', '/intercom at 08:30 to <filter> wind down <text>'],
   ]) {
     const store = FSESS()
