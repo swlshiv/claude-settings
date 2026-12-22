@@ -5009,12 +5009,19 @@ await test('intercom pane no other session: it says so in warning, and a later d
   if (!line) bad.push('no saved line')
   if (/\b0 sessions\b/.test(line)) bad.push(`the saved line counts zero: ${line}`)
   if (!/open at (the due time|\d\d:\d\d)/.test(line)) bad.push(`the saved line does not say who gets it: ${line}`)
-  same(bad, [], 'a later draft with no other session open')
   const now = await icHost()
   await icCmd(now, 'back soon')
   const text = await icShown(now, 'alone, due now')
   has(text, 'No other session is open now.', 'alone, due now')
   lacks(text, 'will get it', 'alone, due now')
+  // With nobody open there is nothing to pick from.
+  for (const args of ['in 30m back soon', 'back soon']) {
+    const tree = await drawn(await paneDraft(args, new Map()), args)
+    for (const row of ['State', 'Active']) if (textNode(tree, row)) bad.push(`${args}: it draws the ${row} row`)
+    if (shown(tree).some(t => t.includes('Pick one or more'))) bad.push(`${args}: it says Pick one or more`)
+    if (!btnOf(tree, 'Send') && shown(tree).some(t => /press Send/.test(t))) bad.push(`${args}: it says to press Send and draws no Send`)
+  }
+  same(bad, [], 'a draft with no other session open')
 })
 
 await test('intercom pane message: From and Saved, the bare text, the due time, then the sessions by repo with one glyph per state and each state word once', async () => {
@@ -5129,6 +5136,7 @@ await test('intercom pane repos: each repo starts closed, a header press shows o
   const lone = await icHost({ store: new Map([['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })]]) })
   await icCmd(lone, 'wifi cuts off soon')
   assert.ok(buttonWith(await drawn(lone, 'one repo'), 'repo-b (1)'), 'one repo has no header Button')
+  const one = await icShown(lone, 'one session')
   const ids = Array.from({ length: 35 }, (_, n) => `${(0x1000 + n).toString(16)}0000-1111-2222-3333-444444444444`)
   const big = await paneOn(new Map([...ids.map(k => ['sess:' + k, raw({ repo: 'repo-b', at: NOW })]), ['intercom:m1', msgRow({ recipients: ids })]]))
   const card = await drawn(big, '35 sessions')
@@ -5137,6 +5145,11 @@ await test('intercom pane repos: each repo starts closed, a header press shows o
   const row = boxesOf(card).filter(n => marksIn(n) >= 35).pop()
   assert.ok(row, 'control: no box holds the 35 marks of the closed header')
   same(row.props.flexWrap, 'wrap', 'flexWrap on the row of marks beside a closed repo header')
+  const bad = []
+  if (row.props.alignItems !== 'center') bad.push(`alignItems on the row of marks beside a closed repo header is ${row.props.alignItems}`)
+  if (one.includes('1 of 1 open sessions get it.')) bad.push('one open session reads 1 of 1 open sessions get it.')
+  else if (!/\bsession gets it\b/.test(one)) bad.push('one open session has no singular line that says the session gets it')
+  same(bad, [], 'the marks row and the count for one session')
 })
 
 await test('intercom pane empty: it says No messages yet., the line to type and the optional words in order, and no session list', async () => {
@@ -5460,6 +5473,36 @@ await test('intercom pane yes: with no filter a session that opened or closed si
   }
 })
 
+// The answer to a press sits next to the control: the innermost box that holds both holds no Button of another group.
+const PICK_GROUP = /^(\u2713 )?(Any|Working|Waiting|Any time|-|\+|Within .*)$/
+const SEND_GROUP = /^(Send|Clear picks|Drop draft)$/
+const REPO_B_GROUP = /^([\u25B8\u25BE] repo-b \(|Pick$|\u2713 Picked$|(Skip|Keep) (bbbb|ffff)$)/
+function answerAt(tree, what, b, answer, group) {
+  if (!b) return `${what}: the control is gone after the press`
+  const times = shown(tree).filter(t => answer.test(t)).length
+  if (times !== 1) return `${what}: the pane shows ${answer} ${times} times, want once`
+  const box = boxesOf(tree).filter(n => buttons(n).includes(b) && shown(n).some(t => answer.test(t))).pop()
+  const others = box ? buttons(box).map(words).filter(w => !group.test(w)) : ['no box holds both']
+  return others.length ? `${what}: the answer is not next to the control` : ''
+}
+// Each draft write control: its name, the draft args, how to find it, its group, and whether the repo-b rows must be open.
+const WRITES = [
+  ['Pick', 'wifi cuts off soon', t => pickOf(t, 'repo-b'), REPO_B_GROUP],
+  ['State', 'wifi cuts off soon', t => btnOf(t, 'Working'), PICK_GROUP],
+  ['Active', 'wifi cuts off soon', t => btnOf(t, /^Within \d+h$/), PICK_GROUP],
+  ['Skip', 'wifi cuts off soon', t => btnOf(t, 'Skip bbbb'), REPO_B_GROUP, true],
+  ['Keep', 'to skip:bbbb wifi cuts off soon', t => btnOf(t, 'Keep bbbb'), REPO_B_GROUP, true],
+  ['Clear picks', 'to repo:repo-b wifi cuts off soon', t => btnOf(t, 'Clear picks'), SEND_GROUP],
+  ['Drop draft', 'wifi cuts off soon', t => btnOf(t, 'Drop draft'), SEND_GROUP],
+]
+const writeControl = async ([name, args, find, , open]) => {
+  const h = await paneDraft(args)
+  if (open) await openRepo(h, 'repo-b')
+  const b = find(await drawn(h, name))
+  assert.ok(b, `scope: no ${name} Button`)
+  return { h, b }
+}
+
 await test('intercom pane stale press: a Yes or Send from an older tree sends nothing', async () => {
   for (const [name, change] of [
     ['a new typed draft', h => icCmd(h, 'other words')],
@@ -5500,6 +5543,27 @@ await test('intercom pane stale press: a Yes or Send from an older tree sends no
   const kept = dump(picked)
   await press(shownYes)
   same(dump(picked), kept, 'the store and prompts after the Yes from before the picker')
+  // A pick or a drop on a draft that changed since the tree was drawn writes nothing and says so there.
+  const bad = []
+  const changeDraft = h => h.store.set('intercom-draft:' + ID, { ...icDraft(h), text: 'other words' })
+  const late = await paneDraft()
+  const oldSend = await btn(late, 'Send')
+  changeDraft(late)
+  await press(oldSend)
+  const answered = await drawn(late, 'old Send on a changed draft')
+  same(answerAt(answered, 'Send', btnOf(answered, 'Send'), /Nothing was sent\. The draft changed/, SEND_GROUP), '', 'control: a stale Send answers next to Send')
+  for (const row of WRITES) {
+    const [name, , find, group] = row
+    const { h, b } = await writeControl(row)
+    changeDraft(h)
+    const before = dump(h)
+    await press(b)
+    if (dump(h) !== before) bad.push(`${name}: the press wrote over the changed draft`)
+    const tree = await drawn(h, `${name}: after`)
+    const why = answerAt(tree, name, find(tree), /draft changed/i, group)
+    if (why) bad.push(why)
+  }
+  same(bad, [], 'a write press on a draft that changed')
 })
 
 await test('intercom pane unattended: Send is absent, its place gives the reason, and no control that a press would refuse is drawn', async () => {
@@ -5556,6 +5620,23 @@ await test('intercom pane gates: every write press is refused in a cloud or unat
       same(btnOf(await drawn(h, at), YES), undefined, `${at}: a Yes Button`)
     }
   }
+  // A press whose draft write fails says so next to the control.
+  const bad = []
+  for (const row of WRITES) {
+    const [name, , find, group] = row
+    const { h, b } = await writeControl(row)
+    const { set, delete: del } = h.$.store
+    const fail = real => async (k, v) => { if (k.startsWith('intercom-draft:')) throw new Error('disk full'); return real(k, v) }
+    h.$.store.set = fail(set)
+    h.$.store.delete = fail(del)
+    const before = dump(h)
+    await press(b)
+    same(dump(h), before, `${name}: the store and prompts after a failed write`)
+    const tree = await drawn(h, `${name}: failed`)
+    const why = answerAt(tree, name, find(tree), /^Not done: disk full$/, group)
+    if (why) bad.push(why)
+  }
+  same(bad, [], 'where a failed press says Not done')
 })
 
 await test('intercom pane drop: one press drops the draft, and Put it back restores it', async () => {
