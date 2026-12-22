@@ -459,7 +459,7 @@ class MailSide(StoreCase):
         self.env.update(MAILBOX_REPO=self.mailbox.url, MAILBOX_CACHE=os.path.join(self.base, "mail-cache.git"),
                         MAILBOX_HOLD_OFF="1")
 
-    def deny_pushes(self, repo):
+    def refuse_pushes(self, repo):
         """A pre-receive hook that refuses each push to the bare `repo`; returns its path."""
         hook = os.path.join(repo, "hooks", "pre-receive")
         with open(hook, "w", encoding="utf-8", newline="\n") as handle:
@@ -561,7 +561,7 @@ class Capture(MailSide):
         # copy-of: hooks/test_feedback_inbox.py: the parked record page.html answerBody writes; only its keys match, and no non-test file holds them for Python
         body = {"parked": True, "id": "line-1", "act": "unpark", "ref": "step", "note": "", "at": WHEN}
         mid = self.mail("ans-rerun", "answer", body, re="park.line-1")
-        hook = self.deny_pushes(self.mailbox.path)
+        hook = self.refuse_pushes(self.mailbox.path)
         first = self.take(mid)
         said = first.stdout + first.stderr
         new = self.tip()
@@ -714,7 +714,7 @@ class Capture(MailSide):
 
     def test_capture_keeps_the_mail_open_when_the_store_push_fails(self):
         mid = self.mail("ans-push", "answer", answer(3, done=True), re="item-0003")
-        self.deny_pushes(self.bare)
+        self.refuse_pushes(self.bare)
         self.assertKept(mid, "push")
 
     @unittest.skipUnless(os.name == "posix", "the git shim is a script on PATH")
@@ -852,7 +852,7 @@ class UndoCapture(MailSide):
     def test_undo_rerun_after_a_take_that_failed_commits_once(self):
         mid = self.mail("undo-rerun", "undo", undo("item-0001", WHEN))
         held = self.doc("answers/item-0001")
-        hook = self.deny_pushes(self.mailbox.path)
+        hook = self.refuse_pushes(self.mailbox.path)
         first = self.take(mid)
         said = first.stdout + first.stderr
         new = self.tip()
@@ -915,7 +915,7 @@ class Collisions(StoreCase):
 
     def test_another_rejection_is_not_retried(self):
         env, log = self.racing([])
-        self.deny_pushes(self.bare)
+        self.refuse_pushes(self.bare)
         self.assertRefused(self.store([write("set", "items/item-0003", item(3))], env=env), "push")
         self.assertEqual(self.pushes(log), 1)
 
