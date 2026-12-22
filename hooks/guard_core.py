@@ -1436,6 +1436,33 @@ def _git_subcommand_index(tokens, index: int) -> int:
     return cursor
 
 
+def without_closers(args):
+    """`args` with a subshell's closing `)` cut off, as GLUED_OPEN cuts the opening one: a lone `)` word
+    is dropped and a `)` glued to a word's end is stripped. A `)` that closes a `(` opened earlier in
+    `args` stays (`$(printf origin)`, `a(b)`), so the `$( )` span that `_command_words` joins keeps its end.
+    One misread remains: a quoted ref name that really ends in `)` (`'feat)'`) loses it, because the
+    tokens no longer show the quotes. Git ref names may hold `)`, and no one names one so."""
+    out, depth = [], 0
+    for arg in args:
+        depth += arg.count("(")
+        trailing = len(arg) - len(arg.rstrip(")"))
+        closing = min(trailing, depth)   # closers of an open `(` stay; the rest close the subshell
+        depth -= closing
+        arg = arg[:len(arg) - (trailing - closing)]
+        if arg:
+            out.append(arg)
+    return out
+
+
+def subcommand_call(word: str, args):
+    """(subcommand, arguments) of one git call. A push's arguments end where its command does
+    (`without_closers`). Another verb keeps every word as written: `echo \\$(git reset --hard)` reaches
+    this reader with its `$` escape already dropped, and only the `)` left on `--hard)` keeps it from
+    reading as a reset."""
+    verb = word.lower()
+    return verb, without_closers(args) if verb == "push" else args
+
+
 def git_calls(segment: str):
     """Return (subcommand, arguments) for every `git` call in one segment."""
     text = REDIRECTION.sub(" ", segment)
@@ -1450,7 +1477,7 @@ def git_calls(segment: str):
         if basename(tokens[index]) in ("git", "git.exe"):
             cursor = _git_subcommand_index(tokens, index)
             if cursor < len(tokens):
-                calls.append((tokens[cursor].lower(), tokens[cursor + 1:]))
+                calls.append(subcommand_call(tokens[cursor], tokens[cursor + 1:]))
             index = cursor + 1
             continue
         index += 1
@@ -2554,7 +2581,7 @@ REFUTER_ROLE = "refuter"
 # get no write-time gate, and a record-writer writes the first three (owner, 08:54 CST Dec 17 2026, decision check-before-add
 # rulings 15:03 Dec 2 and 18:16 Dec 5). Its write tools refuse it a new capability file (owner, 19:25 CST Dec 19 2026,
 # decision spawn-searches-existing-builds).
-# Lowercase, since the guard matches the role without case. A fix check is a reviewer spawn. The one home of the list.
+# Lowercase, since the guard matches the role without case. A fix verifier is a reviewer spawn. The one home of the list.
 PRIOR_WORK_EXEMPT_ROLES = ("reviewer", "explore", REFUTER_ROLE, "design-reviewer", "claude-code-guide", "web-fetch", "record-writer")
 
 

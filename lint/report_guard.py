@@ -214,7 +214,7 @@ that holds `round <N>` or `reviewer` and a capital PASS or PASSED claims a PASS,
 "did not PASS") claims nothing, nor does a PASS whose clause places it in the past ("was before the fix", "went stale"). Clauses split on `,`, `;` and `--`; a
 history word in another clause hides no claim. The line claims it for each PR it names, as
 `#<N>`, `PR <N>` or a github pull URL. The Stop is refused unless each such PR has a review record comment for its live head: the newest comment whose first line is
-the review marker, read by merge/merge.py parse_review (never retyped here), naming the PR, and that merge/merge.py live_review_state calls done for the live head,
+the review marker, read by merge/merge_review_log.py parse_review (never retyped here), naming the PR, and that merge/merge.py live_review_state calls done for the live head,
 the one read `merge --reviewed` makes: a record survives clean merges of main, and a clean-merge read that cannot run keeps it stale, so it still blocks. A claim with no
 PR on its line is refused and asks for the PR. With no record for the live head, the remedy names the act (`~/.claude/bin/merge <pr> --review-record ... --post`, which posts the
 review log) and never the live head; a record live_review_state reads open or held is refused with that state and its why, and no post act. A newest record that exists but does not parse is refused in its own words (PR named, "does not parse", the same
@@ -2719,7 +2719,7 @@ def consult_problem(records, turn, text, hook):
     else ''. The reply is an ask, with a question box in the turn or none, in a repo with a waiting page or with none. A
     consult is a refuter run that the pick cites by agent id or whose brief holds its options, or a delivered send to the
     consultant (hooks/guard_search_claim.py consult_gap, the one reader, shared with the box). A turn that relays the pick
-    is not judged: a send to the page writer or the parent, or a write of the waiting page's items, hands the question to
+    is not judged: a send to the page writer or the parent, or a write of the waiting page's items (a repo with no page has none), hands the question to
     another session; a send to any other session does not. A peer's ack of this turn's send starts no turn (_turn_acks),
     so that send stays in it. A pick that declares `Owner-only: meaning` or `Owner-only: test` passes. Cost: one regex
     read of the item; the records are read only for such a pick, plus the reads of _turn_acks. Only when no refuter run
@@ -2733,8 +2733,7 @@ def consult_problem(records, turn, text, hook):
     writes = [u for u in uses if str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(u.get("input"), dict)
               and items_write(u["input"], tool_verb(u.get("name")))]
     if writes:
-        page = layout.waiting_page(root) if root else "unknown"
-        if any(page == "unknown" or layout.is_waiting_page_url(root, str(u["input"].get("url", ""))) for u in writes):
+        if not root or any(layout.is_waiting_page_url(root, str(u["input"].get("url", ""))) for u in writes):
             return ""
     if any(t & ({page_writer_id(records)} - {None, ""} | PARENT_TARGETS) for t in sends):
         return ""

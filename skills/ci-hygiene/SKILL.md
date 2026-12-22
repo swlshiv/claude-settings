@@ -92,7 +92,7 @@ any, bumps them is set per repo.
    freezes at its build). A release or a drop that arrives after that goes to the next batch. It never
    triggers a rebuild. The one change after the freeze is the drop of a blamed lane, with any
    lane that depends on it. A lane is blamed when a red run of the batch head names it. Build the batch as a draft,
-   mark the integration PR ready, with no rebuild between. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup, or a batch-head lane-lint PASS
+   mark the integration PR ready, with no rebuild between. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup, or, where main has no merge queue, a batch-head lane-lint PASS
    (decision `draft-until-reviewed`). A draft run skips every job, so never rebuild a draft batch
    only to close it. The
    next batch builds and runs on top of the one in CI. A drop
@@ -129,7 +129,7 @@ any, bumps them is set per repo.
    round 3 (rule `roles-review-cap-three`, three review rounds) is the exception. Drop it. Its part that works lands in its own
    pull request, and the rest goes in a new lane that starts at round 1 (decision `hold-unsafe-after-round-3`). Nothing waits for the owner.
    Another ready PR's run holds no merge. A merge needs a green
-   run, or a lane-lint PASS on a pending one, and a clean merge with the base tip (decision
+   run, or, where main has no merge queue, a lane-lint PASS on a pending one, and a clean merge with the base tip (decision
    `merge-needs-current-base`). The head need not hold the tip.
    Ready express lanes share one express batch, ahead of every other lane (decision `express-batch`).
    "No conflicts" does not prove the lanes work together. A green integration run does not prove that

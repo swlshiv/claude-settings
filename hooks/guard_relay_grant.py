@@ -22,7 +22,7 @@ import re
 
 import guard_core
 from send_text import BODY_LIMIT, SEND_FIELDS, SHELL_TOOLS, body_unreadable, send_texts
-from shared_names import LANE_GRANT_MARKER
+from shared_names import LANE_GRANT_MARKER, RELAY_LEAD
 
 
 # A relayed grant that does not carry the owner's exact words from the sender's own log (rule relay-grant-words).
@@ -45,10 +45,9 @@ from shared_names import LANE_GRANT_MARKER
 # of the time against the log block's stamp needs a read of the block heading, and the act has no source to compare with.
 # A time check is easy to add: one comparison in relay_hit, which every send route already passes through.
 RELAY_FORM = 'Grant: "<exact words>" (owner, <time>) covers <act>'
-# Finds a Grant line under any lead or case, so a lead or lower-case relay is refused. A numbered lead (`1.`) joins the
-# markdown and list leads; guard_merge._BRIEF_LEAD takes no numbered lead.
-_RELAY_LEAD = r"(?:[#*_>\-\s]|\d+\.)*"
-_RELAY_LINE = re.compile(_RELAY_LEAD + re.escape(LANE_GRANT_MARKER), re.IGNORECASE)
+# Finds a Grant line under any lead or case, so a lead or lower-case relay is refused. The lead is shared_names.RELAY_LEAD,
+# the set the receiver refuses; guard_merge._BRIEF_LEAD takes no numbered lead.
+_RELAY_LINE = re.compile(RELAY_LEAD + re.escape(LANE_GRANT_MARKER), re.IGNORECASE)
 # The time starts with a non-space and may hold a parenthesised zone, as the log heading's stamp does.
 _RELAY_FORM_LINE = re.compile(
     re.escape(LANE_GRANT_MARKER) + r'\s*"(?P<words>.+)"\s*\(owner,\s*(?P<time>[^()\s](?:[^()]|\([^()]*\))*?)\s*\)\s*covers\s+(?P<act>\S.*)$',

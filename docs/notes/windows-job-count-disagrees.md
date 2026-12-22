@@ -1,0 +1,1 @@
+- windows-job-count-disagrees: `windows-slice-marks-incomplete` says five flag-gated Windows jobs and `windows-prs-run-marked-tests` says nine of ten; neither count was checked against `.github/workflows/checks.yml`. Seen: 2026-12-21 x1
