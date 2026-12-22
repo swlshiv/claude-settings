@@ -988,9 +988,8 @@ class HookReadHang(unittest.TestCase):
         """Each `git` start runs the stand-in, and READ_ROW holds `window` seconds."""
         with open(self.limits.limits_path(), encoding="utf-8") as handle:
             data = json.load(handle)
-        data["rows"] = [r for r in data["rows"] if r["id"] != READ_ROW] + [{
-            "id": READ_ROW, "value": window, "unit": "s", "imposer": "owner", "owner_picked": True,
-            "source": "owner, 20:10 CST Dec 21 2026: test row", "date": "2026-12-21", "source_kind": "owner-ruling"}]
+        owners = next(r for r in data["rows"] if r.get("source_kind") == "owner-ruling")  # a valid row to remold
+        data["rows"] = [r for r in data["rows"] if r["id"] != READ_ROW] + [dict(owners, id=READ_ROW, value=window)]
         patched = os.path.join(self.tmp, "limits.json")
         with open(patched, "w", encoding="utf-8") as handle:
             json.dump(data, handle)
