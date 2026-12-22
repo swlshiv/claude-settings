@@ -1614,12 +1614,30 @@ class ForeignFileTests(StaleCase):
     """A cite of a JavaScript or shell name prints as unknown, not as a finding, and only when Markdown is already
     read. A lone touched .mjs passes silently."""
 
-    def mjs_and_removal(self, notes):
+    def mjs_and_removal(self, notes, extra=None, head_extra=None):
+        """A range over `notes` (and the `extra` files) at base that touches hooks/lib.mjs, removes a file and writes
+        the `head_extra` files."""
         def change(repo):
             write(repo, "hooks/lib.mjs", LIB + "export const more = 1;\n")
+            for path, body in (head_extra or {}).items():
+                write(repo, path, body)
             os.remove(os.path.join(repo, "hooks", "guard_core.py"))  # a second removal, so Markdown is read
             commit(repo)
-        return self.make_range(base_files(notes), change)
+        return self.make_range(base_files(notes, extra=extra), change)
+
+    def test_a_test_mjs_constant_cite_the_range_adds_is_judged_and_prints_no_unknown_line(self):
+        old = "- old `%s` `REFUSED_SEND_CASES`" % PAGE_TESTS
+        added = "- new `%s` `REFUSED_SEND_CASES`" % PAGE_TESTS
+        rng = self.mjs_and_removal(old + "\n", extra={PAGE_TESTS: PAGE_TESTS_TEXT},
+                                   head_extra={NOTES: old + "\n" + added + "\n",
+                                               PAGE_TESTS: PAGE_TESTS_TEXT + "// touched\n"})
+        self.assertIn(PAGE_TESTS, git(rng.repo, "diff", "--name-only", rng.base, rng.head).split())  # scope: touched
+        rc, out = self.run_check(rng)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(unknown_lines(out), [  # the old line only: STALE010 judged the added one
+            "stale-cites: unknown, docs/debts/notes.md:1: %s REFUSED_SEND_CASES: "
+            "JavaScript and shell names are not checked" % PAGE_TESTS,
+        ], out)
 
     def test_a_touched_mjs_cited_beside_another_removal_prints_one_unknown_line(self):
         rng = self.mjs_and_removal("# Notes\n\n- `hooks/lib.mjs` `refusals`\n")
@@ -4176,15 +4194,16 @@ class NotesCaseCiteTests(StaleCase):
     STALE009 finding, a cite of a constant the file does not hold is a STALE010 finding. Old lines and sentences with no
     assert verb are never judged."""
 
-    def design_range(self, rows, base_text="# Notes\n", page_tests=PAGE_TESTS_TEXT):
+    def design_range(self, rows, base_text="# Notes\n", page_tests=PAGE_TESTS_TEXT, extra=None):
         """A range that rewrites DESIGN as `rows` ((text, flagged) pairs) over `base_text`, with the page test file
-        (`page_tests` text) at base. Returns (range, flagged line numbers)."""
+        (`page_tests` text) and the `extra` files at base. Returns (range, flagged line numbers)."""
         text, flagged = rows_text(rows)
 
         def change(repo):
             write(repo, DESIGN, text)
             commit(repo)
-        return self.make_range(base_files(extra={DESIGN: base_text, PAGE_TESTS: page_tests}), change), flagged
+        files = dict(extra or {}, **{DESIGN: base_text, PAGE_TESTS: page_tests})
+        return self.make_range(base_files(extra=files), change), flagged
 
     def assert_design_findings(self, rng, expected, holds="REFUSED_SEND_CASES"):
         """Exit 1 for a non-empty `expected`, else exit 0 and PASS; the (path, line, code) findings are exactly `expected`."""
@@ -4237,6 +4256,47 @@ class NotesCaseCiteTests(StaleCase):
         self.assertEqual(flagged, [1, 2, 3, 4, 5, 6])  # scope: the six names are the flagged rows
         self.assertEqual(git(rng.repo, "diff", "--name-only", rng.base, rng.head), DESIGN)  # scope: the test file is untouched
         self.assert_design_findings(rng, [(DESIGN, n, "STALE010") for n in flagged], holds="AFTER_TEMPLATE")
+
+    def title_range(self, rows, page_tests, holds):
+        """Assert that each (title, flagged) row, a quoted title cited after PAGE_TESTS, is a STALE010 finding only when
+        flagged, over `page_tests`, which must hold `holds`."""
+        rng, flagged = self.design_range([('- See `%s` "%s".' % (PAGE_TESTS, title), dead) for title, dead in rows],
+                                         page_tests=page_tests)
+        self.assert_design_findings(rng, [(DESIGN, n, "STALE010") for n in flagged], holds=holds)
+
+    def test_a_quoted_title_the_test_file_holds_passes_and_an_absent_one_is_a_stale010_finding(self):
+        page = "test('keeps the Send row in view', () => {});\n"
+        self.title_range([("keeps the Send row in view", False), ("keeps the ask line in view", True)], page,
+                         "keeps the Send row in view")
+
+    def test_a_quoted_title_with_an_apostrophe_escaped_in_the_js_source_passes(self):
+        page = "await test('safe-stop: the person\\'s own run (composer origin) still sends', async () => {});\n"
+        self.assertIn("person\\'s", page)  # scope: the JavaScript source escapes the apostrophe with a backslash
+        self.title_range([("safe-stop: the person's own run (composer origin) still sends", False),
+                          ("safe-stop: the person's own run never sends", True)], page, "person\\'s")
+
+    def test_a_title_declared_through_a_t_wrapper_of_test_passes(self):
+        title = "idle: no git call of any kind for 4.5 minutes after the session starts"
+        page = ("const T = (name, fn) => test(name, async () => {\n"
+                "  await fn()\n"
+                "})\n"
+                "const note = text => text\n"
+                "note('a string handed to a helper that runs no test')\n"
+                "await T('%s', async () => {\n"
+                "})\n" % title)
+        self.title_range([(title, False), ("a string handed to a helper that runs no test", True)], page, title)
+
+    def test_a_negated_claim_that_no_test_asserts_something_needs_no_cite(self):
+        rng, flagged = self.design_range([("- No test asserts the cap.", False), ("- " + CASE_CLAIM + ".", True)])
+        self.assert_design_findings(rng, [(DESIGN, n, "STALE009") for n in flagged])
+
+    def test_a_case_claim_that_cites_a_python_test_needs_no_other_cite(self):
+        python_tests = "class FooTests:\n    pass\n"
+        rng, flagged = self.design_range(
+            [("- The cap tests assert the cap, as `lint/test_foo.py` `FooTests` shows.", False),
+             ("- " + CASE_CLAIM + ".", True)], extra={"lint/test_foo.py": python_tests})
+        self.assertEqual(binding_kind(python_tests, "FooTests"), "def")  # scope: the cited Python name is bound
+        self.assert_design_findings(rng, [(DESIGN, n, "STALE009") for n in flagged])
 
 
 class NameCiteTests(StaleCase):
