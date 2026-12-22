@@ -1,0 +1,12 @@
+{
+ "id": "batch-rules-lines-uncited",
+ "title": "The batching rules in session-tiers cite no source",
+ "status": "todo",
+ "phase": "later",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T01:16:16-06:00",
+ "why": "The after-merge prose judge on PR 5311 marked 8 lines of decision session-tiers, the 'When a session batches' list, as citing no source (lines 149-157 on origin/main at 7f1ebe957).",
+ "note": "A model warning; verdicts vary. Not checked by triage. No lane. The sender asked for a docs/notes file; that needs a pull request, so it is held here.",
+ "source": "Batching walk-through session message to triage, 01:16 CST Dec 22."
+}
