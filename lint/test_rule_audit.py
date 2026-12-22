@@ -4191,6 +4191,9 @@ class DispatcherRuleTests(unittest.TestCase):
     def test_a_rule_id_moved_out_passes(self):
         self.assert_passes(self.lane('    refuse(tool, "deny", "shared-tree", REASON, matched)\n', ""))
 
+    def test_an_inline_reason_in_the_code_why_table_is_no_id(self):
+        self.assert_passes(self.lane("AUTHOR_REASON)}", '"a reason written inline")}'))
+
     def test_a_never_lifted_edit_passes(self):
         self.assert_passes(self.lane("return floor_hit(tool)", 'return floor_hit(tool) or tool == "Agent"'))
 
