@@ -1,0 +1,1 @@
+- stale-cite-other-test-langs: Swift, .spec.ts and .test.js tests have no accepted constant cite form. Found in the round 3 review of the design-notes cite check (pull request 5272, merged). Degen and home run ste-lint@stable. Seen: 2026-12-21 x1
