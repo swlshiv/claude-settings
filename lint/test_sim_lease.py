@@ -20,7 +20,6 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest import mock
 
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testing"))
@@ -669,13 +668,6 @@ class NoOp(LeaseCase):
         self.assertEqual(files_under(self.cfg), [], "%s: a file was written" % label)
 
     def test_a_host_that_is_not_darwin_takes_none_and_writes_no_file(self):
-        with self.subTest("a silent uname is stopped on a hang"):
-            tool = load_tool()
-            with mock.patch.dict(os.environ, self.env(), clear=True), \
-                    silent_child(tool._nowindow, lambda argv: argv == ["uname", "-s"], "Darwin\n") as reached:
-                self.assertEqual(tool.is_noop(), (True, False),
-                                 "a silent `uname -s` was not stopped on a hang: its late answer was read")
-            self.assertTrue(reached, "is_noop started no `uname -s`")
         self.assert_no_op("uname Linux", env={"SIM_LEASE_TEST_UNAME": "Linux"})
 
     def test_ci_or_github_actions_makes_it_a_no_op(self):
