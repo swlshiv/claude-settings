@@ -290,8 +290,9 @@ For in shape and out, the first line after the verdict is `  trusts: clone (<roo
 ## CI
 
 `$PY $P/lint/compliance_probes.py ci .` grades the jobs that `all-jobs-passed` needs, by skill `ci-hygiene`. A job is
-heavy, and must skip on a draft, unless it is shown to be light: no step runs on a draft, it is a detect job, or it
-runs only bookkeeping actions. The module docstring holds the exact rules and what is not read.
+heavy, and must skip on a draft, unless it is shown to be light: each step it runs on a draft is a bookkeeping action
+or makes an output that gates other work. For the merge queue, each needed job runs on `merge_group` unless the
+rollup's `scope-skips` names it. The module docstring holds the exact rules and what is not read.
 
 | Exit | Group line |
 | --- | --- |

@@ -147,14 +147,15 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   ready_for_review; with no pull_request trigger, a child that declares `visibility` private in
   .claude/layout-extras.json and `merge.requiredChecks` "none" is a known gap that waits for compliance.
   draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. A job that runs
-  on a draft is light when no step of it runs on a draft, when it is a detect job (not macOS, with `outputs:` that
-  an `if:` or `runs-on:` reads), or when each step that runs is a CI_LIGHT_USES action. It is heavy, a gap, when a
-  step that runs has a `run:` script, or it runs an action not in that list on macOS. Another unknown action, a
-  reusable workflow or an unread step `if:` is unknown. queue-ready: a merge_group trigger, a rollup that runs on
-  merge_group, and no diff base that is empty on merge_group: empty as a `with:` input is a gap, empty in env or a
-  script is unknown, since the shell may guard it. Exit 1 on any gap, else 2 on any unknown. No tracked workflow is
-  n/a. No rollup job is unknown. Not read: a base an action reads itself, a needed job that skips on merge_group,
-  rulesets and branch protection.
+  on a draft is light when each step of it that runs on a draft is a CI_LIGHT_USES action or a detect step: a step
+  whose id the job's `outputs:` reads, in a job not on macOS whose outputs an `if:` or `runs-on:` reads. It is
+  heavy, a gap, when another step that runs has a `run:` script, or it runs an action not in that list on macOS.
+  Another unknown action, a reusable workflow or an unread step `if:` is unknown. queue-ready: a merge_group
+  trigger, a rollup that runs on merge_group, no needed job that skips on merge_group unless the rollup's
+  `scope-skips` names it, and no diff base that is empty on merge_group: empty as a `with:` input is a gap, empty in
+  env or a script is unknown, since the shell may guard it, and so is a script's bare `$GITHUB_BASE_REF`. Exit 1 on
+  any gap, else 2 on any unknown. No tracked workflow is n/a. No rollup job is unknown. Not read: a base an action
+  reads itself, rulesets and branch protection.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. It adds the row
   for the STE lint's gap on UI files, a known gap.
@@ -183,7 +184,7 @@ import rule_audit  # noqa: E402  the one home of the live rule anchors
 import _nowindow  # noqa: E402  the one home of a no-window child start
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 from ui_suffixes import UI_SUFFIXES, SCREEN_SUFFIXES  # noqa: E402  the files ste_lint reads as front-end copy, and the screen files beyond them
-from shared_names import config_dir  # noqa: E402  the one home of the live config folder
+from shared_names import SETTINGS_REPO, config_dir  # noqa: E402  the one home of the repo name and the live config folder
 from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
 from guard_stream import FG_INTERPRETERS, SCRIPT_INTERPRETER, _script_operand  # noqa: E402  the one home of an interpreter's script
 from ci_wake import shell_segments  # noqa: E402  the one home of a command line's simple commands
@@ -2029,10 +2030,9 @@ def probe_facts(root):
     return finish("facts", gaps, "in shape - %d claim(s) checked in %d record(s)" % (checked, files), 0)
 
 
-CI_ROLLUP = "all-jobs-passed"
 # Actions whose whole work is bookkeeping. A job that runs only these, and no `run:` step, is light.
 CI_LIGHT_USES = ("actions/checkout@", "actions/labeler@") + tuple(
-    "swlshiv/claude-settings/actions/%s@" % name for name in ("ci-done-comment", "ci-alarm", "push-skip", "all-jobs-passed"))
+    "%s/actions/%s@" % (SETTINGS_REPO, name) for name in ("ci-done-comment", "ci-alarm", "push-skip", "all-jobs-passed"))
 CI_OUTPUT_REF = re.compile(r"\b(?:needs|steps)\.[\w-]+\.outputs\.[\w-]+")
 # The whole of an `if:` this group evaluates. Anything else is unread, and never reaches eval.
 CI_IF_FORM = re.compile(r"(?:\s|'[^']*'|github\.event_name\b|github\.event\.pull_request\.draft\b|github\.event\.action\b"
@@ -2040,7 +2040,8 @@ CI_IF_FORM = re.compile(r"(?:\s|'[^']*'|github\.event_name\b|github\.event\.pull
                         r"|contains\b|True\b|False\b|==|!=|&&|\|\||!|\(|\)|,)*")
 CI_BASE_REF = re.compile(r"github\.event\.pull_request\.base\.\w+|github\.base_ref\b|github\.event\.before\b"
                          r"|github\.event\.merge_group\.base_(?:sha|ref)\b")
-CI_BASE_KEY = re.compile(r"(?:^|[_-])base(?:[_-]|$)", re.I)
+CI_BASE_KEY = re.compile(r"^(?:(?:diff|merge)[_-])?base(?:[_-](?:sha|ref|branch|commit))?$", re.I)
+CI_BASE_VAR = re.compile(r"\$(?:GITHUB_BASE_REF\b|\{GITHUB_BASE_REF\})")  # a `${GITHUB_BASE_REF:-x}` fallback is not one
 CI_EXPR = re.compile(r"\$\{\{(.*?)\}\}")
 CI_MAX_OUTPUTS = 5  # time-pinned-ok: a count of outputs one `if:` reads, no time
 
@@ -2164,13 +2165,14 @@ class CiWorkflow:
         return seen
 
     def condition(self, job):
-        """The job-level `if:`, "" when there is none, or None when it goes on past its line."""
+        """The job-level `if:` without its quotes, "" when there is none, or None when it goes on past its line."""
+        from all_jobs_passed_rules import yaml_scalar
         block = self.block(job)
         found = re.search(r"^    if:[ \t]*(.*?)[ \t]*$", block, re.M)
         if not found:
             return ""
         after = next((line for line in block[found.end():].split("\n")[1:] if line.strip()), "")
-        return None if after.startswith("     ") or not found.group(1) else found.group(1)
+        return None if after.startswith("     ") else yaml_scalar(found.group(1)) or None
 
     def runs(self, job, event, draft):
         """True, False or None (cannot tell): does `job` start on a run of `event`?"""
@@ -2220,10 +2222,14 @@ class CiWorkflow:
             return "pass", "no step runs on a draft"
         macos = "macos" in (job_key(self.block(job), "runs-on") or "")
         read_in_if = re.search(r"^ *(?:- )?(?:if|runs-on):.*needs\.%s\.outputs\." % re.escape(job), self.text, re.M)
-        if not macos and read_in_if and re.search(r"^    outputs:", self.block(job), re.M):
-            return "pass", "a detect job: its outputs gate other work"
+        outputs = re.search(r"^    outputs:[ \t]*\n((?:(?:      .*)?\n)+)", self.block(job) + "\n", re.M)
+        detects = set(re.findall(r"steps\.([\w-]+)\.outputs\.", outputs.group(1))) if outputs else set()
+        if macos or not read_in_if:
+            detects = set()
         heavy, hidden = False, None
         for step, answer in running:
+            if step_key(step, "id") in detects:
+                continue
             uses = yaml_scalar(step_key(step, "uses") or "")
             script = step_key(step, "run") is not None
             if not script and uses.startswith(CI_LIGHT_USES):
@@ -2238,7 +2244,20 @@ class CiWorkflow:
             return "gap", "runs on a draft%s" % (" on macOS" if macos else " with a `run:` step")
         if hidden:
             return "unknown", "may run on a draft and %s" % hidden
-        return "pass", "only bookkeeping actions run on a draft"
+        return "pass", "only detect steps and bookkeeping actions run on a draft"
+
+    def skips_named(self):
+        """The jobs the rollup step's `scope-skips` input names: a skip of one of them may pass."""
+        from all_jobs_passed_rules import (ALL_JOBS_PASSED_JOB, ALL_JOBS_PASSED_USES, REMOTE_ACTION, step_key,
+                                           step_with, yaml_scalar)
+        for step in self.steps(ALL_JOBS_PASSED_JOB):
+            if yaml_scalar(step_key(step, "uses") or "").startswith((REMOTE_ACTION + "@", ALL_JOBS_PASSED_USES)):
+                try:
+                    got = json.loads(step_with(step, "scope-skips") or "{}")
+                except ValueError:
+                    return set()
+                return {name for name, flags in got.items() if flags} if isinstance(got, dict) else set()
+        return set()
 
     def queue_bases(self, job):
         """(grade, why) for each diff base a needed job reads that is empty or unreadable on a merge_group run."""
@@ -2262,6 +2281,8 @@ def ci_base_values(text, with_map, unsure):
     """(grade, why) for each base expression in `text` that a merge_group run leaves empty or that cannot be read. Only
     a `with:` input shows that an empty value reaches the tool as it is: the shell may guard an env or script value."""
     found = []
+    if CI_BASE_VAR.search(text):
+        found.append(("unknown", "a script reads GITHUB_BASE_REF, which is empty on merge_group"))
     for line in text.split("\n"):
         key = re.match(r"\s*(?:- )?([\w-]+):", line)
         if key and key.group(1) in ("if", "name"):
@@ -2311,6 +2332,7 @@ def ci_waiting(root, files):
 
 def ci_items(root, files, rel, flow):
     """(item lines, grades) for one workflow that holds the rollup."""
+    from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB as rollup  # lazy, as in ci_eval
     items = []
     events = ci_triggers(flow.text)
     if events is None:
@@ -2337,9 +2359,9 @@ def ci_items(root, files, rel, flow):
             group = " ".join([body[at], *tail])
     if "github.event.pull_request.draft" not in group:
         items.append(("draft-skip", "gap", "the concurrency group lacks the draft state"))
-    needed = flow.needs(CI_ROLLUP)
+    needed = flow.needs(rollup)
     if not needed:
-        items.append(("draft-skip", "unknown", "%s needs no job that can be read" % CI_ROLLUP))
+        items.append(("draft-skip", "unknown", "%s needs no job that can be read" % rollup))
     for job in needed:
         state = flow.runs(job, "pull_request", True)
         if state is None:
@@ -2353,13 +2375,18 @@ def ci_items(root, files, rel, flow):
         items.append(("queue-ready", "unknown", "`on:` has a shape that is not read"))
     elif "merge_group" not in events:
         items.append(("queue-ready", "gap", "no merge_group trigger"))
-    state = flow.runs(CI_ROLLUP, "merge_group", False)
+    state = flow.runs(rollup, "merge_group", False)
     if state is None:
-        items.append(("queue-ready", "unknown", "the %s `if:` cannot be read" % CI_ROLLUP))
+        items.append(("queue-ready", "unknown", "the %s `if:` cannot be read" % rollup))
     elif not state:
-        items.append(("queue-ready", "gap", "%s does not run on merge_group" % CI_ROLLUP))
+        items.append(("queue-ready", "gap", "%s does not run on merge_group" % rollup))
     for job in needed:
         if flow.block(job) is not None:
+            state = flow.runs(job, "merge_group", False)
+            if state is None:
+                items.append(("queue-ready", "unknown", "job %s: whether it runs on merge_group cannot be read" % job))
+            elif not state and job not in flow.skips_named():
+                items.append(("queue-ready", "gap", "job %s skips on merge_group, so the rollup fails there" % job))
             items += [("queue-ready", grade, "job %s: %s" % (job, why)) for grade, why in flow.queue_bases(job)]
     for name, fine in (("pull-request", "runs on ready_for_review"), ("draft-skip", "a draft runs no heavy needed job"),
                        ("queue-ready", "merge_group trigger, rollup and diff bases read well")):
@@ -2369,6 +2396,7 @@ def ci_items(root, files, rel, flow):
 
 
 def probe_ci(root):
+    from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB as rollup
     files = set(tracked(root))
     workflows = sorted(rel for rel in files if WORKFLOW.match(rel))
     if not workflows:
@@ -2379,12 +2407,12 @@ def probe_ci(root):
         if text is None:
             raise CannotRun("%s cannot be read as UTF-8" % rel)
         flow = CiWorkflow("\n".join(uncommented(text)))
-        if flow.block(CI_ROLLUP) is not None:
+        if flow.block(rollup) is not None:
             found, seen = ci_items(root, files, rel, flow)
             lines += found
             grades |= seen
     if not lines:
-        raise CannotRun("no tracked workflow has an %s job" % CI_ROLLUP)
+        raise CannotRun("no tracked workflow has an %s job" % rollup)
     if "gap" in grades:
         return finish("ci", lines, "out", 1)
     if "unknown" in grades:
