@@ -107,6 +107,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   before it starts the next merge; with no answer it sends again and tells the coordinator. At start and after each compaction it fetches the repo's record branch (`roadmap` by default: `git fetch origin roadmap`), then saves
   `git show origin/roadmap:plans/runner-state.json` to a file before any other act, and runs
   `python3 ~/.claude/skills/project-ops/scripts/check_runner_state.py recover <handoff> <file of git show origin/roadmap:plans/runner-state.json>`.
+  In these commands `roadmap` is the default: a repo with another record branch uses its own.
   When that `git show` fails because the file is absent, there is no state yet: the runner builds v1 from `skills/project-ops/templates/runner-state.json`
   (it fills `repo`, `runner`, `writtenAt`, `afterMerge` and the lists) and sends it as `v1`; triage checks it with `--first`. Any other read error is unknown, never empty: the runner merges nothing and tells the coordinator.
   A committed version below its last sent one means that a merge is missing: it rebuilds that merge from main's log since the file's `afterMerge.commit`

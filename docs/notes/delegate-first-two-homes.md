@@ -1,0 +1,1 @@
+- delegate-first-two-homes: the delegate-first line (`DELEGATE_FIRST`, hooks/lease.py) says "send independent reads and checks to agents, and a read-only sweep to Explore". Decision `session-tiers` (Delegation duties) also says "independent calls go in one turn", which the line omits. The two homes differ in wording. Seen: 2026-12-21 x1

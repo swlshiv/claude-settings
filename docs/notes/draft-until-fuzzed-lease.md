@@ -1,0 +1,1 @@
+- draft-until-fuzzed-lease: decision `draft-until-reviewed` (the sentence on REACHED_SUITES) lists the fuzzed modules without `lease`. `FUZZED_MODULES` in .github/scripts/touched-tests.py has `hooks/lease.py`, so the decision and the code differ. Seen: 2026-12-21 x1

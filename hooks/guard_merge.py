@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from guard_core import (
-    COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, redirect_width, basename, cap_safe, command_root, GIT_WORK_TREE_RE,
+    COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, subcommand_call, redirect_width, basename, cap_safe, command_root, GIT_WORK_TREE_RE,
     REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
     is_cloud, lint_dir, shell_abs, strip_heredoc_bodies, strip_redirections,
 )
@@ -67,7 +67,7 @@ def git_call_of(segment: str):
     cursor = _git_subcommand_index(tokens, index)
     if cursor >= len(tokens):
         return None
-    return tokens[cursor].lower(), tokens[cursor + 1:]
+    return subcommand_call(tokens[cursor], tokens[cursor + 1:])
 
 
 def _gh_root_repo_flag(tokens, index):
@@ -5019,14 +5019,7 @@ def _run_gap(transcript, make_gap, session=""):
     if not isinstance(transcript, str) or not os.path.isfile(transcript):
         return None
 
-    def read(sc):
-        def gap(runs):
-            sentence = make_gap(sc, runs)
-            if sentence is None and runs:   # the last run read is the one that backs: hooks/guard_inject.py searches its words
-                guard_core.CALL_BACKING_RUN[:] = runs[-1:]
-            return sentence
-        return sc.prior_gap_in_transcript(transcript, gap, session)
-    return _guarded(read)
+    return _guarded(lambda sc: sc.prior_gap_in_transcript(transcript, lambda runs: make_gap(sc, runs), session))
 
 
 def _none_gap(held, transcript, test_author, session="", brief=""):
@@ -5063,10 +5056,16 @@ def _named_gap(held, brief, transcript, session=""):
     return _run_gap(transcript, lambda sc, runs: sc.prior_run_gap(runs, [words], held), session)
 
 
+def brief_search_words(brief) -> list:
+    """The words to search for `brief`, read from the brief less its Prior work lines by search_claims.brief_key_words (the
+    one home of the stop-word and root reader). The refusal's ready command and hooks/guard_inject.py both search these.
+    Empty when the reader cannot load or the brief holds no word that names work."""
+    return _guarded(lambda sc: sc.brief_key_words(_brief_text(brief))) or []
+
+
 def ready_command(brief) -> str:
-    """A sentence with the exact command to run, its words read from the brief by search_claims.brief_key_words (the one home of
-    the stop-word and root reader). Empty when the reader cannot load or the brief holds no word that names work."""
-    words = _guarded(lambda sc: sc.brief_key_words(_brief_text(brief)))
+    """A sentence with the exact command to run on the brief's words (brief_search_words). Empty when there are none."""
+    words = brief_search_words(brief)
     return " Ready command: `bin/item-search --prior-work %s`." % " ".join(words) if words else ""
 
 
