@@ -8,7 +8,9 @@ Stop: when this turn ran `git commit`, `git push`, `git merge`, `git revert` or 
 (not with --abort, --quit, -n, --no-commit, -h or --help; --skip and --continue commit), `gh pr merge`,
 `gh pr create` or `gh pr update-branch` (not with --help or -h, nor `--disable-auto` on merge or `--web` on create),
 or a landing GitHub MCP tool (LANDING_TOOLS, which includes delete_file, update_pull_request_branch
-and enable_pr_auto_merge) after the last human message, refuse once unless the reply ends with one blockquote holding
+and enable_pr_auto_merge) after the last human message (a call a hook or a permission refused lands nothing, and
+neither does `git merge --ff-only origin/main` or origin/master; a landing that an accepted report of the turn already
+followed owes no second one), refuse once unless the reply ends with one blockquote holding
 the bold labels Done, Deviations, Input Needed, Next, in that order (CLAUDE.md, "Reports, in
 order"; the blockquote and no-fence rule lives in the `shiv-stylisms` output style). Prose may sit above the report on any turn. Nothing may follow the report.
 When stop_hook_active is set, the reply is already a rewrite, so the guard stays quiet, with two
@@ -209,7 +211,7 @@ The check runs on an unlanded stop only, and in a pure lane too (a transcript wh
 while the session ran (a queued_command attachment) counts as a message: the owner's queued prompt makes the turn the owner's, a queued
 notice or peer note starts a relay turn; only this check counts a queued message, the other turn readers do not. A frame that NOT_ONE_LINE_HEADS names is no relay frame, so such a turn is not judged;
 "broken" is the word list RELAY_BROKEN_RE, not a reading of the reply. An AskUserQuestion box is no exemption: only the reply's own text counts (an Input Needed item or a line ending in `?`). A relay turn that landed nothing after an earlier landing since the owner's last message
-is judged by the landing rules above, as before. The refusal offers the one-line form and names no act. Cost: a regex read of the
+is judged by the landing rules above, and owes no second report after an accepted one. The refusal offers the one-line form and names no act. Cost: a regex read of the
 reply, plus the turn's records already in hand and one `_turn_acks` read; no file, process, timer or log.
 
 Review-record check (incident: on Nov 7, 3 of 67 open PRs had a review record): in a lane (own get_session record tagged cs-build:lane, or with a parent), a reply line outside fences
@@ -356,6 +358,10 @@ PICK_NO_COMMIT_FLAGS = (("--abort", "--ab"), ("--quit", "--q"), ("--no-commit", 
 # Short options of revert and cherry-pick that take a value, glued or as the next word: the rest of
 # a cluster after one of them is its value, never more flags (`-Xignore-space-change` holds an n).
 PICK_SHORT_VALUE_FLAGS = "mXS"
+# A `git merge --ff-only` to one of these, with no flag but a quiet one, only brings a checkout up to date. The names are
+# written out: a read of origin's default branch would start a process.
+ORIGIN_DEFAULT_REFS = {"origin/main", "origin/master"}
+FF_ONLY_FLAGS = {"--ff-only", "-q", "--quiet"}
 # `update-branch` merges the base into the PR branch: a commit on the remote.
 GH_LANDING_PR_VERBS = {"merge", "create", "update-branch"}
 # Per verb, the flags that make the call write nothing. `gh pr create --dry-run` is absent on
@@ -613,6 +619,12 @@ def _segment_lands_a_gh_write(segment):
     return not any(arg in no_write for arg in rest[2:])
 
 
+def _fast_forwards_to_origin_default(args):
+    """True when the `git merge` args are `--ff-only`, one of ORIGIN_DEFAULT_REFS and nothing else but a quiet flag."""
+    refs = [a for a in args if a not in FF_ONLY_FLAGS]
+    return "--ff-only" in args and len(refs) == 1 and refs[0] in ORIGIN_DEFAULT_REFS
+
+
 def _segment_lands_a_git_write(segment):
     """True when one of the segment's own `git` calls resolves to `commit`, `push`, or `merge`,
     or to a `revert` or `cherry-pick` that makes its commit (`_stops_before_a_commit`).
@@ -625,6 +637,8 @@ def _segment_lands_a_git_write(segment):
     `merge-base`, a different word than `merge`, and never matches.
     """
     for subcommand, args in guard.git_calls(segment):
+        if subcommand == "merge" and _fast_forwards_to_origin_default(args):
+            continue
         if subcommand in GIT_LANDING_SUBCOMMANDS:
             return True
         if subcommand in GIT_PICK_SUBCOMMANDS and not _stops_before_a_commit(args):
@@ -857,6 +871,22 @@ def _merge_firsts(history):
     return firsts
 
 
+def _refused_call_ids(records):
+    """The tool_use ids of the calls a hook or a permission turned away, so they never ran: swlshiv_precompaction's
+    refusal read, the one home. A PostToolUse hook error follows a call that ran. A read that cannot load gives none."""
+    failed = [b for rec in records for b in tool_results(rec) if b.get("is_error") is True]
+    if not failed:
+        return set()
+    try:
+        _hooks_on_path()
+        from swlshiv_precompaction import _refusal_line
+        return {b.get("tool_use_id") for b in failed
+                if (line := _refusal_line(b)) is not None and not line.startswith("PostToolUse:")}
+    except Exception as exc:
+        print("refused-call read: UNKNOWN, a refused call counts as a landing (%s)." % type(exc).__name__, file=sys.stderr)
+        return set()
+
+
 def turn_landed(records, history=None, start=None):
     """True when the turn's `records` landed something: a git or gh write, a landing tool, or a tool result that first shows one
     of this session's own pull requests merged (_merge_firsts) after the message at index `start` of `history`, the whole
@@ -868,8 +898,11 @@ def turn_landed(records, history=None, start=None):
         _load_guard()
     if guard is None:
         return False
+    refused = _refused_call_ids(records)
     for rec in records:
         for b in tool_uses(rec):
+            if b.get("id") in refused:
+                continue
             name = b.get("name")
             if name == "Bash":
                 cmd = (b.get("input") or {}).get("command") or ""
@@ -1561,10 +1594,15 @@ def placeholder_problem(text):
 NAMED_ROLES = {"builder", "reviewer", "test-author", "record-writer"}
 SPAWN_TOOLS = {"Agent", "Task"}
 # A model names the roles just before it: "builder sonnet", "builder: sonnet", "builder (sonnet)",
-# and "builder and reviewer sonnet" all count. A "fix check" or "fix verifier" is a reviewer's name too.
+# and "builder and reviewer sonnet" all count. A "fix check" or "fix verifier" is a reviewer's name too. A round and an
+# agent id may stand between, and the model may carry its "claude-" prefix. After a comma, a model that a role follows
+# is that next role's: "sonnet builder, opus reviewer" gives the builder no opus.
 _ROLE = r"(?:builder|reviewer|test-author|record-writer|fix[\s-]+check|fix[\s-]+verifier)"
+_BETWEEN = r"(?:\s+(?:round\s+\d+|`?a[0-9a-f]{16}\b`?))*"
+_NEXT_ROLES_MODEL = r"(?!(?:claude-)?(?:" + "|".join(MODEL_FAMILIES) + r")[-.\d]*(?:\s+\d[.\d]*)?\s+" + _ROLE + r")"
 ROLE_MODEL_RE = re.compile(
-    r"\b(" + _ROLE + r"(?:\s*(?:,|/|&|\band\b)\s*" + _ROLE + r")*)\s*[:(]?\s*(" + "|".join(MODEL_FAMILIES) + r")\b",
+    r"\b(" + _ROLE + r"(?:\s*(?:,|/|&|\band\b)\s*" + _ROLE + r")*)" + _BETWEEN +
+    r"(?:\s*,\s*" + _NEXT_ROLES_MODEL + r"|\s*[:(]?\s*)(?:claude-)?(" + "|".join(MODEL_FAMILIES) + r")\b",
     re.I)
 ROLE_RE = re.compile(_ROLE, re.I)
 
@@ -5759,7 +5797,13 @@ def _stop_hook():
         return
 
     shape_ok = report_shape_ok(text)
-    reasons = [] if shape_ok else [BLOCK_REASON]
+    since = records_since_report(records, text)  # the records after the last accepted report
+    missing = not shape_ok
+    if missing:  # an accepted report this turn covers the landings before it: only a later one owes a report
+        base = len(records) - len(since)
+        if base > human_start:
+            missing = turn_landed(since, history=records, start=max(turn_start, base - 1))
+    reasons = [BLOCK_REASON] if missing else []
     item = done_format_problem(text) if shape_ok else ""
     if item:
         reasons.append(owner_line(
@@ -5767,7 +5811,7 @@ def _stop_hook():
             "a Done line does not say BUILT, RECORDED or OTHER, or says BUILT or RECORDED with no PR or commit: "
             + repr(item)))
     spawned = spawn_models(after)
-    models = (done_models_problem(text, spawned, spawn_models(records), report_window_models(records, records_since_report(records, text)))
+    models = (done_models_problem(text, spawned, spawn_models(records), report_window_models(records, since))
               if shape_ok else "")
     if models:
         reasons.append(MODELS_REASON % models)
@@ -5837,13 +5881,13 @@ def _stop_hook():
         # the last human message, so only the marker lets the correction's rewrite read this turn's spawns. The
         # marker's second word, NAMES_MARKER, limits that rewrite to the wrong name. A "no model named" refusal
         # leaves no marker.
-        if not shape_ok:
+        if missing:
             write_marker(hook, last_human_idx)
         elif WRONG_NAME_MARK in models:
             write_marker(hook, last_human_idx, NAMES_MARKER)
         if notification:
             write_notification_marker(hook)
-        finish({"decision": "block", "reason": reason}, missing_report=not shape_ok,
+        finish({"decision": "block", "reason": reason}, missing_report=missing,
                refused=[tool_refusal if r == refusal else r for r in reasons])
     else:
         finish({"systemMessage": note} if note else None)
