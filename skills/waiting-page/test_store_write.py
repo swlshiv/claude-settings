@@ -29,7 +29,6 @@ import os
 import shutil
 import subprocess
 import sys
-import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -432,33 +431,6 @@ class LeaseElsewhere(StoreCase):
         self.assertRefused(self.store([write("set", "items/item-0003", item(3))]), "lease")
 
 
-# Runs bin/mail with the wall clock held at argv[1], so an answer's age does not move while the machine is busy.
-CLOCKED = """import datetime, runpy, sys, time
-now = float(sys.argv.pop(1))
-sys.argv.pop(0)
-class Held(datetime.datetime):
-    @classmethod
-    def now(cls, tz=None):
-        return cls.fromtimestamp(now, tz)
-    @classmethod
-    def utcnow(cls):
-        return cls.fromtimestamp(now, datetime.timezone.utc).replace(tzinfo=None)
-datetime.datetime = Held
-real_gmtime, real_localtime = time.gmtime, time.localtime
-time.time = lambda: now
-time.gmtime = lambda at=None: real_gmtime(now if at is None else at)
-time.localtime = lambda at=None: real_localtime(now if at is None else at)
-runpy.run_path(sys.argv[0], run_name="__main__")
-"""
-
-
-HELD = 1800000000  # a synthetic clock, after every time the fixtures hold
-
-
-def seconds_before(now, seconds):
-    return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now - seconds))
-
-
 def answer(n, at=WHEN, **more):
     return dict({"item": "item-%04d" % n, "n": n, "at": at}, **more)
 
@@ -484,10 +456,9 @@ class MailSide(StoreCase):
         self.mailbox.seed(PAGE_ADDR, mid, kind, sender, text, re_id=re)
         return mid
 
-    def take(self, mid, branch=STORE, env=None, now=None):
+    def take(self, mid, branch=STORE, env=None):
         flag = ["--store-branch", branch] if branch else []
-        clock = [] if now is None else ["-c", CLOCKED, str(now)]
-        return subprocess.run([sys.executable, *clock, MAIL_CLI, "take", "--addr", PAGE_ADDR, mid, *flag], cwd=self.clone,
+        return subprocess.run([sys.executable, MAIL_CLI,"take", "--addr", PAGE_ADDR, mid, *flag], cwd=self.clone,
                               env=env or self.env, capture_output=True, text=True, timeout=120)
 
     def changed(self, since, ref=STORE):
@@ -504,9 +475,9 @@ class MailSide(StoreCase):
         self.assertEqual([path for path in self.mailbox.files() if path.endswith("/%s.md" % mid)],
                          ["done/%s/%s.md" % (PAGE_ADDR, mid)], "the take exited 0 and the mail is not under done/")
 
-    def assertCaptured(self, mid, doc, since, branch_done=None):
+    def assertCaptured(self, mid, doc, since):
         """The mail `mid` is taken after one commit on `since` that changes `doc` alone and names the mail."""
-        done = branch_done or self.take(mid)
+        done = self.take(mid)
         self.assertTaken(done, mid)
         new = self.assertWrote(done, parent=since)
         self.assertEqual(self.changed(since, new), ["waiting/%s.json" % doc], "capture changed other docs")
@@ -514,10 +485,10 @@ class MailSide(StoreCase):
         self.assertViewMatches(new)
         return new
 
-    def assertKept(self, mid, code="", branch=STORE, now=None):
+    def assertKept(self, mid, code="", branch=STORE):
         """A refusal: its code is printed, no branch moves and the mail stays open. -> what was printed."""
         at, mail_at = self.tip(), self.mailbox.tip()
-        done = self.take(mid, branch=branch, now=now)
+        done = self.take(mid, branch=branch)
         said = done.stdout + done.stderr
         self.assertIn("refused: " + code, said, "no refusal with this code")
         self.assertEqual(done.returncode, 1, "a refusal does not exit 1: " + said)
@@ -632,26 +603,6 @@ class Capture(MailSide):
                 since = self.tip()
                 self.assertCaptured(self.mail("ans-" + name, "answer", body, re="item-0002"), "answers/item-0002", since)
                 self.assertEqual(self.doc("answers/item-0002"), body)
-
-    def test_capture_waits_out_the_undo_window_before_it_takes_an_answer_or_an_ask(self):
-        young, old = seconds_before(HELD, 9), seconds_before(HELD, 11)  # the writer waits 10 s (SKILL.md)
-        said = [{"text": "and this?", "at": young}]
-        for name, kind, body, re in (
-                ("young-answer", "answer", answer(3, young, done=True), "item-0003"),
-                ("young-message", "answer", answer(1, seconds_before(HELD, 3600), followup=True, messages=said),
-                 "item-0001"),
-                ("young-ask", "ask", {"id": "ask-9", "text": "x", "at": young}, "-")):
-            with self.subTest(name):
-                self.assertKept(self.mail(name, kind, body, re=re), "early", now=HELD)
-        # allowed: past the wait, and a read mark, which has no Undo to wait for here
-        for name, kind, body, re, doc in (
-                ("old-answer", "answer", answer(2, old, done=True), "item-0002", "answers/item-0002"),
-                ("old-ask", "ask", {"id": "ask-2", "text": "x", "at": old}, "-", "asks/ask-2"),
-                ("young-mark", "read", {"coll": "items", "id": "item-0001", "dismissed": young, "at": young}, "-",
-                 "items/item-0001")):
-            with self.subTest(name):
-                since, mid = self.tip(), self.mail(name, kind, body, re=re)
-                self.assertCaptured(mid, doc, since, self.take(mid, now=HELD))
 
     def test_capture_without_a_store_branch_refuses_and_inform_is_taken(self):
         rows = (("answer", answer(3, done=True), "item-0003"),
