@@ -459,6 +459,14 @@ class MailSide(StoreCase):
         self.env.update(MAILBOX_REPO=self.mailbox.url, MAILBOX_CACHE=os.path.join(self.base, "mail-cache.git"),
                         MAILBOX_HOLD_OFF="1")
 
+    def deny_pushes(self, repo):
+        """A pre-receive hook that refuses each push to the bare `repo`; returns its path."""
+        hook = os.path.join(repo, "hooks", "pre-receive")
+        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("#!/bin/sh\necho denied >&2\nexit 1\n")
+        os.chmod(hook, 0o755)
+        return hook
+
     def mail(self, mid, kind, body, re="-", sender="page/phone", addr=PAGE_ADDR):
         text = body if isinstance(body, str) else json.dumps(body)
         self.mailbox.seed(addr, mid, kind, sender, text, re_id=re)
@@ -553,10 +561,7 @@ class Capture(MailSide):
         # copy-of: hooks/test_feedback_inbox.py: the parked record page.html answerBody writes; only its keys match, and no non-test file holds them for Python
         body = {"parked": True, "id": "line-1", "act": "unpark", "ref": "step", "note": "", "at": WHEN}
         mid = self.mail("ans-rerun", "answer", body, re="park.line-1")
-        hook = os.path.join(self.mailbox.path, "hooks", "pre-receive")
-        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write("#!/bin/sh\necho denied >&2\nexit 1\n")
-        os.chmod(hook, 0o755)
+        hook = self.deny_pushes(self.mailbox.path)
         first = self.take(mid)
         said = first.stdout + first.stderr
         new = self.tip()
@@ -709,10 +714,7 @@ class Capture(MailSide):
 
     def test_capture_keeps_the_mail_open_when_the_store_push_fails(self):
         mid = self.mail("ans-push", "answer", answer(3, done=True), re="item-0003")
-        hook = os.path.join(self.bare, "hooks", "pre-receive")
-        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write("#!/bin/sh\necho denied >&2\nexit 1\n")
-        os.chmod(hook, 0o755)
+        self.deny_pushes(self.bare)
         self.assertKept(mid, "push")
 
     @unittest.skipUnless(os.name == "posix", "the git shim is a script on PATH")
@@ -729,7 +731,7 @@ class Capture(MailSide):
         self.assertEqual(self.tip(), theirs, "capture committed after the other writer closed the item")
 
 
-T1, T2 = "2026-12-02T00:00:00.000Z", "2026-12-03T00:00:00.000Z"
+T1, T2, T3 = "2026-12-02T00:00:00.000Z", "2026-12-03T00:00:00.000Z", "2026-12-04T00:00:00.000Z"
 
 
 class UndoCapture(MailSide):
@@ -788,6 +790,19 @@ class UndoCapture(MailSide):
         self.take_back("undo-added", undo("item-0003", T2, first), "answers/item-0003")
         self.assertEqual(self.doc("answers/item-0003"), first)
 
+    def test_undo_of_an_added_message_over_a_kept_answer_keeps_the_receipt(self):
+        # No answers doc: the page builds the message on the item's lastAnswer, keeps its `at`, and its Undo
+        # sends no `prior` and leaves the receipt. The message being newer than `at` marks such a record.
+        kept = answer(3, T1, choice="a", followup=True)
+        since = self.tip()
+        self.assertWrote(self.store([write("update", "items/item-0003", {"lastAnswer": kept})], tip=since), parent=since)
+        self.give("ans-added", dict(kept, messages=[{"text": "and this?", "at": T2}]), "item-0003")
+        self.take_back("undo-added", undo("item-0003", T2), "answers/item-0003")
+        self.assertEqual(self.doc("receipts/item-0003"), {"filed": WHEN}, "the kept answer lost its receipt")
+        # a changed answer carries its old messages under a newer `at`: that is no added message
+        self.give("ans-changed", answer(3, T3, choice="b", messages=[{"text": "and this?", "at": T2}]), "item-0003")
+        self.take_back("undo-changed", undo("item-0003", T3), "answers/item-0003", "receipts/item-0003")
+
     def test_undo_of_an_ask_deletes_that_ask_alone(self):
         stored = self.doc("asks/ask-1")
         self.give("ask-2", {"id": "ask-2", "text": "Can it wait?", "at": T1}, "-", kind="ask")
@@ -837,10 +852,7 @@ class UndoCapture(MailSide):
     def test_undo_rerun_after_a_take_that_failed_commits_once(self):
         mid = self.mail("undo-rerun", "undo", undo("item-0001", WHEN))
         held = self.doc("answers/item-0001")
-        hook = os.path.join(self.mailbox.path, "hooks", "pre-receive")
-        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write("#!/bin/sh\necho denied >&2\nexit 1\n")
-        os.chmod(hook, 0o755)
+        hook = self.deny_pushes(self.mailbox.path)
         first = self.take(mid)
         said = first.stdout + first.stderr
         new = self.tip()
@@ -903,10 +915,7 @@ class Collisions(StoreCase):
 
     def test_another_rejection_is_not_retried(self):
         env, log = self.racing([])
-        hook = os.path.join(self.bare, "hooks", "pre-receive")
-        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write("#!/bin/sh\necho denied >&2\nexit 1\n")
-        os.chmod(hook, 0o755)
+        self.deny_pushes(self.bare)
         self.assertRefused(self.store([write("set", "items/item-0003", item(3))], env=env), "push")
         self.assertEqual(self.pushes(log), 1)
 
