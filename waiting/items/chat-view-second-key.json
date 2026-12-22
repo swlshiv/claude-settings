@@ -1,9 +1,15 @@
 {
   "added": "2026-12-21T20:52:58-06:00",
+  "closed": "2026-12-22T03:09:58Z",
   "context": "Goal: see your sessions' messages and write to them from your phone, without a lost phone costing more than it does today.\nProblem (risk): the chat view must read mail and send to sessions, which the page's device key cannot do, so you decide what a leaked key may reach.\nBased on (read): the page's device key cannot write other mail paths or read mail, at docs/decisions/page-moves-off-claude-artifacts.md:25.\nDeparts from: main says the chat view uses the same host and the same key as the page \u2014 option a gives it a second key.\nWaiting on: the draft chat view plan; the messaging lane acts next.",
   "home": "step page-moves-off-artifacts",
   "id": "chat-view-second-key",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-22T03:08:33.824Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1245,
   "options": [
     {
@@ -28,6 +34,8 @@
   "rank": 96,
   "rankWhy": "A draft plan waits on it.",
   "recommended": "a",
+  "replied": "2026-12-22T03:09:58Z",
+  "reply": "Filed: a second key. The messaging lane is told.",
   "repo": "swlshiv/claude-settings",
   "short": "Chat view key",
   "shown": [
@@ -42,7 +50,7 @@
       "label": "One key"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the chat view use its own second key?",
   "why": "The messaging lane's lean: a leak then reaches less."
 }

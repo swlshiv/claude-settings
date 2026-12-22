@@ -1,9 +1,16 @@
 {
   "added": "2026-12-20T13:06:00-06:00",
+  "closed": "2026-12-21T21:10:04-06:00",
   "context": "Goal: your session list shows only live work.\nProblem (goal): four sessions are finished and stay in the list until you say whether to archive them.\nBased on (notes): the messaging lane reports that two quiet-report test sessions, the send guards lane and the single fixes lane are finished.\nDeparts from: main \u2014 the four finished sessions stay listed \u2014 the first option takes them off the list.\nWaiting on: nothing stopped; the messaging lane acts next.",
   "home": "step send-review-nits-dec20",
   "id": "archive-four-finished",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-22T03:08:33.824Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "this has long been handled"
+  },
   "n": 1203,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rank": 90,
   "rankWhy": "Nothing else is stopped.",
   "recommended": "a",
+  "replied": "2026-12-21T21:10:04-06:00",
+  "reply": "Closed: you said this has long been handled.",
   "repo": "swlshiv/claude-settings",
   "short": "Archive four",
   "shown": [
@@ -42,7 +51,7 @@
       "label": "Keep them"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Archive four finished sessions?",
   "why": "They are finished, and the notes only one of them holds are saved first."
 }

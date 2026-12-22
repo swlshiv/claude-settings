@@ -1,5 +1,6 @@
 {
   "added": "2026-12-20T14:16:05-06:00",
+  "closed": "2026-12-22T03:09:58Z",
   "context": "Goal: you can message every open session from one pane and see who took it.\nProblem (goal): the /intercom pane can lead with one message or with every message's tally, and only you can say which look you want before it is built.\nBased on (read): docs/design/intercom-pane-notes.md on origin/intercom-pane (84abe33a15d) says message first departs least from the text reply and keeps the repo grouping you asked for on Dec 18 at 22:55 CST.\nDeparts from: main has the text reply only \u2014 either option adds a read-only pane, because a press carries no origin.\nWaiting on: the lane's pane build; the intercom lane acts next.",
   "designs": [
     {
@@ -18,6 +19,11 @@
   "home": "step intercom-pane-direction",
   "id": "intercom-pane-direction",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-22T03:08:33.824Z",
+    "choice": "a",
+    "note": ""
+  },
   "look": true,
   "n": 1209,
   "options": [
@@ -45,6 +51,8 @@
   "rank": 70,
   "rankWhy": "The lane waits on it before it builds.",
   "recommended": "a",
+  "replied": "2026-12-22T03:09:58Z",
+  "reply": "Filed: message first.",
   "repo": "swlshiv/claude-settings",
   "short": "Intercom pane direction",
   "shown": [
@@ -59,7 +67,7 @@
       "label": "Tally first"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Which look should the /intercom pane be built in?",
   "why": "The lane's pick: it keeps today's order and your repo grouping."
 }

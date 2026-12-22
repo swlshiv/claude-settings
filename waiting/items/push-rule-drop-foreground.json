@@ -1,9 +1,15 @@
 {
   "added": "2026-12-20T13:06:00-06:00",
+  "closed": "2026-12-22T03:09:58Z",
   "context": "Goal: your global rules say accurately which pushes wake a session.\nProblem (rule): your rule on CI wake check-ins names only a foreground push to a draft, but a background push is now watched too.\nBased on (read): docs/notes/claude-md-push-clause-narrow.md:1 on main records that gap.\nDeparts from: CLAUDE.md on main, the CI wake rule, says a foreground push to a draft \u2014 it would say a push to a draft.\nWaiting on: nothing stopped; the CI wake lane acts next.",
   "home": "step ci-wake-push-clause",
   "id": "push-rule-drop-foreground",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-22T03:08:33.824Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1204,
   "options": [
     {
@@ -28,6 +34,8 @@
   "rank": 95,
   "rankWhy": "Nothing else is stopped.",
   "recommended": "a",
+  "replied": "2026-12-22T03:09:58Z",
+  "reply": "Filed: the word foreground goes, in one small pull request.",
   "repo": "swlshiv/claude-settings",
   "short": "CI wake rule wording",
   "shown": [
@@ -42,7 +50,7 @@
       "label": "Leave it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should your CI wake rule say that a background push to a draft is watched too?",
   "why": "The rule then matches the watcher."
 }
