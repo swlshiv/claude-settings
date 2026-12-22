@@ -1,0 +1,12 @@
+{
+ "id": "own-cut-red-merge-rule-line",
+ "at": "2026-12-21T23:36:00-06:00",
+ "title": "The red pull request rule line is cut to a few words",
+ "ruling": "Owner, 23:36 CST Dec 21 (relayed), on C15 (no merge of a red pull request): 'ok but does having it written down make sense like this'. The session answered that the line should be cut to a few words, as his shrink ruling says, and asked to queue the edit of CLAUDE.md rule git-never-merge-failing-ci. His words are a question; the cut is the session's answer.",
+ "quote": "ok but does having it written down make sense like this",
+ "source": "Grants-list session message to triage, 23:37 CST Dec 21, quoting the owner's typed words in its chat (relayed; triage did not read the chat).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "grants-list-rulings-dec21"
+}

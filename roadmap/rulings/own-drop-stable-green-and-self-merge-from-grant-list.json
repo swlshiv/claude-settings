@@ -1,0 +1,12 @@
+{
+ "id": "own-drop-stable-green-and-self-merge-from-grant-list",
+ "at": "2026-12-21T23:36:00-06:00",
+ "title": "Two lines leave the list of grants and limits",
+ "ruling": "Owner, 23:36 CST Dec 21 (relayed). On C11 (stable moves only on green, listed as a limit): 'agreed drop from the list'. On C13 (standing sessions merge their own pull request in the cloud): 'drop it', the session's recommendation being to drop it from his list.",
+ "quote": "agreed drop from the list",
+ "source": "Grants-list session message to triage, 23:37 CST Dec 21, quoting the owner's typed words in its chat (relayed; triage did not read the chat).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "grants-list-rulings-dec21"
+}

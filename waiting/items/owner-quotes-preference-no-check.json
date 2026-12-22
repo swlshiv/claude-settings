@@ -12,15 +12,15 @@
    "label": "Yes",
    "how": "Quoting you becomes a preference with no check, exact words are kept for grants, and the sweep of old quotes is dropped.",
    "gain": "No new refusals and no sweep work.",
-   "lose": "Some records keep quotes."
+   "lose": "You keep paying tokens when a session reads quotes that stay."
   },
   {
    "key": "b",
    "id": "no",
    "label": "No",
    "how": "The rule stays as written.",
-   "gain": "The records end up with no quotes outside grants.",
-   "lose": "A sweep of old quotes stays queued for a small share of the text."
+   "gain": "You pay fewer tokens when a session reads records, about 5% of their text.",
+   "lose": "You pay agent runs later for the queued sweep of old quotes."
   }
  ],
  "owner": "local_9783a05e-a83e-497f-8b5a-2ba4a43fcd3d",

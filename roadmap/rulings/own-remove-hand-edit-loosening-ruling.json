@@ -1,0 +1,12 @@
+{
+ "id": "own-remove-hand-edit-loosening-ruling",
+ "at": "2026-12-21T23:36:00-06:00",
+ "title": "The hand-edit loosening ruling is to be removed",
+ "ruling": "Owner, 23:36 CST Dec 21 (relayed), on own-loosening-hand-edit-is-permission-settings-only: 'remove that ruling i want to be able to tell you when i change osmething and it's done, for now tho give me the bash to run'. A session's own safety rules still bar it from loosening its own permissions, whatever a record says.",
+ "quote": "remove that ruling i want to be able to tell you when i change osmething and it's done, for now tho give me the bash to run",
+ "source": "Grants-list session message to triage, 23:37 CST Dec 21, quoting the owner's typed words in its chat (relayed; triage did not read the chat).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "grants-list-rulings-dec21"
+}
