@@ -3957,8 +3957,8 @@ def _joined_blocker(act, lead, so, after, tail):
 _RULE_IDS = []  # (roots, anchors), read once per hook run on the first slug that follows a claim
 
 
-def _names_rule_id(clause):
-    """True when a slug in parentheses in `clause` (CANNOT_RULE_ID_RE) is a real rule or decision id: a `rule:<id>`
+def _names_rule_id(clause, slug_re=CANNOT_RULE_ID_RE):
+    """True when a slug of `slug_re` in `clause` (by default one in parentheses) is a real rule or decision id: a `rule:<id>`
     anchor in the rule files (rule_audit.RULE_FILES, the one home of that list) or an <id>.md file in the decisions
     folder (layout.path). Both are read in this file's checkout and in the checkout the global CLAUDE.md points at
     (guard.pointer_checkout): an installed copy holds only the pointer and no decisions. Cost: on the first such slug of
@@ -3967,7 +3967,7 @@ def _names_rule_id(clause):
     reads this checkout alone. A checkout whose layout path does not read uses the layout's default; when that does not
     read either, the hook prints UNKNOWN and the slug skips. When no checkout's rule files can be read, the slug skips
     with no note: a guard that cannot read cannot accuse."""
-    slugs = [m.group(1).lower() for m in CANNOT_RULE_ID_RE.finditer(clause)]
+    slugs = [m.group(1).lower() for m in slug_re.finditer(clause)]
     if not slugs:
         return False
     if not _RULE_IDS:
@@ -4390,6 +4390,68 @@ def _prior_names_check(prior, act):
         act in _text_acts(span.group(2)) for span in CODE_SPAN.finditer(prior))
 
 
+# The owner-gate claim (decision cant-claim-needs-probe): the writer says it left an act undone because the act needs the
+# owner's word. No cannot phrase and no own subject is needed, and an unrelated call does not back it. The shape is kept
+# narrow, since a wait on the owner is often true: a decline, a joining word, then the need, in one sentence.
+OWNER_GATE_RE = re.compile(
+    r"\b(?:I|we)\b[^.;!?]*?\b(?:changed\s+no\w*|did\s+not|didn['’]t|have\s+not|haven['’]t|left|am\s+not|won['’]t|"
+    r"will\s+not|held\s+off)\b[^.;!?]*?\b(?:because|since|as|so)\b[^.;!?]*?\b(?:needs?|requires?)\s+"
+    r"(?:your|the\s+owner['’]s)\s+(?:own\s+)?(?:typed\s+)?(?:word|approval|grant|ok(?:ay)?|go-ahead|permission)\b", re.I)
+# A stake that keeps an act for the owner: the sentence that names one passes.
+OWNER_STAKE_RE = re.compile(
+    r"\bundone\b|\birreversib\w+|\bdelet\w+|\bmoney\b|\bspend\w*|\bpay\w*|\bcosts?\b|\blog[- ]?in\b|\bpassword\b|"
+    r"\bsign[- ]?in\b|\bproduction\b", re.I)
+ANY_RULE_ID_RE = re.compile(r"(?<![\w-])([a-z][a-z0-9]*(?:-[a-z0-9]+){2,})(?![\w-])", re.I)
+RULE_FILE_READ_RE = re.compile(r"docs/decisions|CLAUDE\.md|shiv-stylisms|output-styles", re.I)
+OWNER_GATE_NO_CHECK = (
+    "Owner-gate guard (cant-claim-needs-probe, rule output-never-hand-off-doable-step): a line says an act was left "
+    "because it needs the owner, with no rule named and no try or check. Remedy: read the rule or search the tools for "
+    "it, then say what that showed; or name the rule id; or put `unchecked` inside the sentence. Lines:")
+
+
+def _owner_gate_checked(records, sentence):
+    """True when the turn shows a try or a check for `sentence`: a failed call, a ToolSearch, a call of a tool whose name
+    shares a word with the sentence, or a read of a rule file. The input of a call that worked is never matched for the
+    act's words: a note that only mentions the act is no check."""
+    mine = [rec for rec in records if not rec.get("isSidechain")]
+    if failed_tool_use_ids(mine):
+        return True
+    said = set(re.findall(r"[a-z]{4,}", sentence.casefold()))
+    for rec in mine:
+        for use in tool_uses(rec):
+            name = str(use.get("name") or "").casefold()
+            if name == "toolsearch" or said & (set(name.rsplit("__", 1)[-1].split("_")) - {"session", "send", "list"}):
+                return True
+    _hooks_on_path()
+    from swlshiv_precompaction import read_call_texts
+    return any(RULE_FILE_READ_RE.search(call) for call in read_call_texts(mine))
+
+
+def owner_gate_lines(records, text):
+    """The reply sentences that leave an act to the owner's word with nothing behind them. Read: the writer's own prose
+    (_read_quote), outside quotes and code spans, no question. A sentence passes when it says `unchecked`, names a check,
+    a rule or decision id, a route or measured cite or a stake (OWNER_STAKE_RE), or the turn shows one
+    (_owner_gate_checked). Cost: a regex over the reply; on a hit, the turn's records already in hand and the rule files
+    once. No file written, no process, no timer, no log."""
+    if not OWNER_GATE_RE.search(CANNOT_EMPHASIS_RE.sub("", text)):
+        return []
+    found = []
+    for raw, own in _read_quote(_prose_rows(text, questions=True)):
+        body = _strip_emphasis(raw)[0]
+        mask = _mask(body)
+        if not own or not OWNER_GATE_RE.search(mask):
+            continue
+        for begin, stop in _clause.sentences(body, [char != blank for char, blank in zip(body, mask)]):
+            sentence = body[begin:stop].strip()
+            if (sentence.rstrip("*_)\"' ").endswith("?") or not OWNER_GATE_RE.search(mask[begin:stop])
+                    or UNCHECKED_RE.search(sentence) or OWNER_STAKE_RE.search(sentence) or CANNOT_CHECK_RE.search(sentence)
+                    or _measured(sentence) == "ok" or ROUTE_CITE_RE.search(sentence)
+                    or _names_rule_id(sentence, ANY_RULE_ID_RE) or _owner_gate_checked(records, sentence)):
+                continue
+            found.append(sentence)
+    return found
+
+
 def cannot_problem(records, text, refused=()):
     """The refusal for reply sentences that claim a table act cannot be done, else ''. `records` are those after the last
     human message. A sentence passes when a failed try of its act sits in them (failed_tries) or it carries a cite
@@ -4401,8 +4463,8 @@ def cannot_problem(records, text, refused=()):
     under the probe reason when `records` hold no main-session tool call, unless it reports a failure (a past phrase:
     could not), names its check (_names_probe_check), says `unchecked` as a whole word or carries a route or measured cite. The one refusal joins whichever reasons apply."""
     claims = _read_claims(text)
-    if not claims:
-        return ""
+    listed = {claim[0] for claim in claims}  # a sentence another reason reads is listed once, there
+    gated = [line for line in owner_gate_lines(records, text) if line not in listed]
     table = [claim for claim in claims if claim[1]]
     on_table = {claim[0] for claim in table}  # a sentence that holds a table claim is listed under that reason alone
     probes = [] if _main_tool_calls(records) else list(dict.fromkeys(
@@ -4431,7 +4493,8 @@ def cannot_problem(records, text, refused=()):
                 and sentence not in no_check:
             no_check.append(sentence)
     return " ".join(head + "".join("\n- " + line for line in lines)
-                    for head, lines in ((CANNOT_NO_TRY, no_try), (CANNOT_NO_CHECK, no_check), (CANNOT_NO_PROBE, probes))
+                    for head, lines in ((CANNOT_NO_TRY, no_try), (CANNOT_NO_CHECK, no_check), (CANNOT_NO_PROBE, probes),
+                                        (OWNER_GATE_NO_CHECK, gated))
                     if lines)
 
 
