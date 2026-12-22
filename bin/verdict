@@ -199,7 +199,7 @@ class Repeats:
         if self.reader is None:
             try: self.reader = open(f.name, "rb", buffering=0)
             except PermissionError:
-                if not (os.name == "nt" and getattr(f, "delete", False)): raise  # a Windows delete-on-close temp file opens only with this flag
+                if not (os.name == "nt" and "_closer" in getattr(f, "__dict__", {})): raise  # a Windows delete-on-close temp file opens only with this flag; never a plain log, which the flag would delete
                 self.reader = open(f.name, "rb", buffering=0, opener=lambda p, flags: os.open(p, flags | os.O_TEMPORARY))
         self.reader.seek(self.at)
         return self.reader.read(size)

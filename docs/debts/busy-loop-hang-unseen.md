@@ -6,7 +6,7 @@
 
 **Decision.** `hang-stop` (the hang stop rule). `ci-job-caps` (the CI job caps) holds the removed caps.
 
-**Retire.** Close when the hang stop also stops a child that stays silent for a set time, whatever its CPU, and `lint/test_verdict.py::T.test_hang_stop_busy_silent_child_is_not_stopped` is re-pointed to expect that stop.
+**Retire.** Close when the hang stop also stops a child that stays silent for a set time, whatever its CPU, and a test on main shows that stop. No test is named yet. The fix PR names the test, or cites its run as `Retire-run:`.
 
 ## Ruling
 
