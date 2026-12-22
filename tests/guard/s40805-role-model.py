@@ -2374,7 +2374,7 @@ pw_add("prior-work: a Workflow builder agent() call whose first line is a Blind 
     "allow", config=ROLE_REAL_CFG, tool="Workflow", raw=pw_raw_workflow(PW_WF_BLIND))
 pw_add("prior-work: a Workflow builder agent() call whose Blind: line says - and has no Prior work line is refused", "deny", PW_RULE,
     carries=PW_LINE, config=ROLE_REAL_CFG, tool="Workflow", raw=pw_raw_workflow(PW_WF_BLANK))
-# A Workflow agent() call that builds is judged as an Agent spawn is. The prompt's Prior work line sits on its own line inside a
+# A Workflow agent() call that builds still needs a Prior work line, which an Agent call does not. The prompt's Prior work line sits on its own line inside a
 # template literal, so the line is read at a line start. A reviewer call is a reader's and passes with no line.
 PW_WF_BUILDER = 'await agent({agentType: "builder", model: "sonnet", prompt: "Build the widget."})'
 PW_WF_BUILDER_LINE = 'await agent({agentType: "builder", model: "sonnet", prompt: `Build the widget.\n' + PW_PR + '`})'
