@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "status": "doing",
+ "updatedAt": "2026-12-21T18:41:25-06:00",
+ "id": "shard-draft-mac-leg",
+ "title": "Split a long draft macOS pick into two balanced shards",
+ "why": "Lane ready-stage-in-ci: draft PR 5267 splits the draft run's macOS leg in two when the split saves at least 120 s. The fix check failed the 120 s as a fixed number nobody approved (the lane's report).",
+ "note": "18:41 CST Dec 21: card 1229 asks the owner whether to drop the cut-off.",
+ "source": "lane ready-stage-in-ci message to triage, 18:41 CST Dec 21"
+}
