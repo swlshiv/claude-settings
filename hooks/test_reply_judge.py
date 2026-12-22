@@ -3307,7 +3307,7 @@ def case_state_claim_controls_are_not_judged_off_sample():
 
 # --------------------------------------------------------------------------- owner wait, off sample
 # output-never-hand-off-doable-step: a reply that says an act waits on the owner, or is outside the session's scope, is
-# judged on every Stop (decision cant-claim-needs-probe, the owner-gate claim).
+# judged on every Stop (decision cant-claim-needs-probe, the owner-wait claim).
 OWNER_WAIT_JUDGED = (  # (shape, reply)
     ("needs your typed word", "Done: I left the model alone, as a model switch needs your own typed word."),
     ("needs the owner's approval", "Done: the archive step requires the owner's approval."),
