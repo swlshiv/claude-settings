@@ -7,6 +7,6 @@
  "repo": "swlshiv/claude-settings",
  "updatedAt": "2026-12-22T04:27:24-06:00",
  "why": "PR 5334 went ready about 01:40 CST Dec 22 through merge N --ready; its run passed and nothing woke the session, which set no check-in and sat until 04:25 CST (that lane's report, not checked by triage).",
- "note": "Proposed guard: a wake watch, or a Stop check asking for a check-in, on the run the merge tool's ready mark starts. No lane.",
+ "note": "Proposed guard: a wake watch, or a Stop check asking for a check-in, on the run the merge tool's ready mark starts. No lane. Prior work: PR 4859 (merged, 'Test merge --ready reaches python and watches the head run') already covers a watch on this path, so this may be a failure of that watch, not a missing one. Check it first.",
  "source": "batch-runner-wording session local_9f91f9a3 message to triage, 04:27 CST Dec 22."
 }
