@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 0832a9f7bb3a633400b01bfbfdc9d8899b89c5fa
+Built from commit 286b028059348a31cb6ed4272d7b047ad767adb7
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -833,7 +833,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `short-copy-passes` | A child line that copies a claude-settings grant in under 12 words passes the restates group. | [`docs/debts/short-copy-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/short-copy-passes.md) |
 | `silent-undo-rebase-no-merge` | `revived_notes` replays the branch's own commits and flags a note that a merge put back. | [`docs/debts/silent-undo-rebase-no-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/silent-undo-rebase-no-merge.md) |
 | `silent-write-gh-repo-flag-first` | `silent_write_hit` reads the raw first two words after `gh` (`rest[:2] == ["pr", "merge"]`), not `gh_call_of`. | [`docs/debts/silent-write-gh-repo-flag-first.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/silent-write-gh-repo-flag-first.md) |
-| `sim-boot-cap-outlives-ruling` | The owner ruled out every hard-coded simulator limit, the guard's 2-device cap included. | [`docs/debts/sim-boot-cap-outlives-ruling.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/sim-boot-cap-outlives-ruling.md) |
 | `sim-reuse-takes-no-lease` | The sim-test reuse path takes no lease for a phone that is already booted. | [`docs/debts/sim-reuse-takes-no-lease.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/sim-reuse-takes-no-lease.md) |
 | `skill-copy-no-typescript` | A copy of the skill folder outside the clone finds no `node_modules`, so `map-check.mjs` and `map-picture.mjs` cannot load `typescript` there. | [`docs/debts/skill-copy-no-typescript.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/skill-copy-no-typescript.md) |
 | `spawn-judge-carries-reason` | A refusal of a spawn by the judge (rule `spawn-judge`, an `Agent` call) carries the judge's reason as written, then `SPAWN_CITE`. | [`docs/debts/spawn-judge-carries-reason.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/spawn-judge-carries-reason.md) |
