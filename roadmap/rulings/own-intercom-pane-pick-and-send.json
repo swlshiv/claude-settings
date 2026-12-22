@@ -1,0 +1,10 @@
+{
+ "id": "own-intercom-pane-pick-and-send",
+ "at": "2026-12-22T15:16:00-06:00",
+ "title": "The intercom pane picks recipients and sends",
+ "ruling": "Owner, 15:16 CST Dec 22, in the intercom lane chat (relayed), answering page card 1268. He quoted the lane's option \"a (recommended): pick and send in the pane. Buttons choose repos, working or waiting, recent activity, and skip single sessions. Then Send, then \"Yes, send to 42\". Gain: you do it all in the pane. Lose: a send no longer needs your typed word, and whether another plugin could press that button is untested (I test it first).\" and typed under it: \"approved\". The lane records it in decision intercom.",
+ "quote": "approved",
+ "source": "Message from lane intercom (local_2dd321a2), 15:19 CST Dec 22.",
+ "status": "open",
+ "supersedes_none": "changes, for the pane only, that only his typed command sends (decision intercom)"
+}
