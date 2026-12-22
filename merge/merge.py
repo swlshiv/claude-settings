@@ -19,21 +19,6 @@
                           marked ready, and no flag lifts it. A repo with no list runs no ready check, and one line says so.
                           Cost per draft-step ready: one ci-job run per job of the list, and one worktree; the run time is unmeasured for a step subset
                           (each ci-job step has only the hang stop, no time limit from merge), and a stale page adds one commit and one push (a head with a current page pushes none; any head pushes at most once; the step merges no base into the head). No new file but ci-job's own log.
-                          After a landed merge onto the default branch (never a refused one, never a merge onto another base) it fetches origin/roadmap and reads
-                          roadmap/live/live.json. A readAt later than the merge commit's time prints the `merge --idle-lanes` report. A report with a lane line
-                          (a lane to archive, a joint line, or a lane flagged HOLD) beside an unknown line, and a stale file (read before the merge) whose report holds a lane line, then print one line that
-                          says the idle-lanes pass is owed and names `merge --idle-lanes`; a stale file whose report is read in full and holds no lane line prints nothing. A read that fails (a missing or
-                          unreadable file, a file read over the roadmap build's STALE_LIVE_MINUTES before the merge, for which no report is built, a report that reads unknown, or an unknown line with no lane line,
-                          whose hold and unknown lines print without the count line) prints one `could not read` line that names what it could not read, never the owed line.
-                          A failed fetch of origin/roadmap prints that line and nothing after it.
-                          After each of these but a fully read fresh report and a failed fetch, the merged step's lane (its record's `lane`,
-                          else the session link at the foot of the PR body) prints as `check this lane`, never as a lane to archive. A lane still working prints
-                          no line (a step still doing under it holds it unless a Step trailer on main shows that step landed). The merged steps are those of
-                          `commit^1..commit` and of the base's tip before the merge to the merge, so a rebase merge names each lane. A session in the file's keepSessions, read at any age, prints a `hold (` line. With no roadmap branch on origin it prints nothing.
-                          None of this changes the exit code. Cost: one fetch, one git show of the live file and one of the merge commit's time. A fresh file, and a stale one within the limit, then
-                          run the full idle-lanes report (the roadmap build's record-branch and main reads, unmeasured); a file stale by its age alone runs none. The owed path instead reads the merge's log (a second log for the range since the base's tip), then the step
-                          records in three git ls-tree, one git cat-file and one git log of the default branch for the Step trailers, and one open-pulls read only for a lane no earlier test skipped. No file, timer or new process beyond those
-                          reads (merge/test_merge.py ConfirmIdleLanes pins that each git call is a read and that no file is made).
                           On a ready PR a stale records page with no claim to make or resume is healed by --confirm itself, on the default base (page item 926 a, 14:32 CST, for "none"): it merges the base in when the base gained a record, pushes one page commit, waits on no
                           check, and merges that head in the one run. Under merge.requiredChecks "none" no CI run gates the merge, and a lane-lint PASS on the live head is owed (decision private-repos-no-ci). Under "first-proof" CI is live on the base: confirm needs the proof a list needs, the green all-jobs-passed rollup of the proven head or a lane-lint PASS that names the live head, and every other reader reads it as "none" (decision merge-needs-current-base; needs_head_proof). Under a list or "protection" the proof is the green rollup of the proven head (proven_head): the head
                           under this tool's own page and clean base-merge commits, and the heal commit merges on that proof. A red or pending proven head refuses and names its own state; a lane commit or an edited merge above it is not carried.
@@ -451,9 +436,8 @@ def run_id(run):
     m = RUN_URL_ID.search(run)
     return m.group(1) if m else run
 
-IDLE_CITE = "(decision session-tiers, the batch runner reads the lanes to archive from the output of each merge)"
-# The one home of the fix an `unknown (` line of `merge --idle-lanes` names. It deliberately omits the command's name, so the owed line after a
-# merge stays the one line that names it. A line that already says to read the live file again keeps its own text.
+# The one home of the fix an `unknown (` line of `merge --idle-lanes` names. A line that already says to read the live
+# file again keeps its own text.
 IDLE_UNKNOWN_FIX = " Fix what it names, then read the live file again."
 IDLE_FIX_NAMED = re.compile(r"merge --idle-lanes|read (?:it|the live file|the file) again")
 UNKNOWN_CITE = "(rule verification-report-unknown-reads, a read that could not run is reported as unknown, never as clear)"
@@ -5657,7 +5641,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             drop_worktree(root, tmp, wt)
         if token is not None:  # None: the late-draft path released it before the draft step
             lock.release(base, token)
-    return after_lock(root, cfg, n, host, info, commit, plan_base, judge, where_else, code)
+    return after_lock(root, cfg, n, host, info, commit, judge, where_else, code)
 
 def confirm_merged(root, cfg, n, host, info):
     """`merge N --confirm` on a pull request the merge queue already merged (merge_commit is the queue's commit): the after-merge steps and nothing else, through after_landed and
@@ -5689,7 +5673,7 @@ def confirm_merged(root, cfg, n, host, info):
     finally:
         if wt:
             drop_worktree(root, tmp, wt)
-    return after_lock(root, cfg, n, host, info, commit, plan_base, judge, where_else, code)
+    return after_lock(root, cfg, n, host, info, commit, judge, where_else, code)
 
 def finish_after_merge(root, base, cmds):
     """The one command that does what a skipped after-merge run left: the configured afterMerge, run from the clone root as after_merge runs it. merge/install_from_main.sh fast-forwards the
@@ -5782,14 +5766,11 @@ def save_judge_flags(host, n, report):
     except (Stop, subprocess.TimeoutExpired, OSError) as e:
         say(f"merge: #{n} judge flags not saved: {' '.join(str(e).split())[:200]}")
 
-def after_lock(root, cfg, n, host, info, commit, plan_base, judge, where_else, code):
-    """The steps after the merge lock is released, for a pull request merged as `commit`: close an integration PR's lanes, the idle-lane pass, the judges' model calls, the safe sweep. -> the exit code.
+def after_lock(root, cfg, n, host, info, commit, judge, where_else, code):
+    """The steps after the merge lock is released, for a pull request merged as `commit`: close an integration PR's lanes, the judges' model calls, the safe sweep. -> the exit code.
     confirm and confirm_merged call it, so the PUT path and the queue's merge end the same way."""
-    base = info["base"]
     if is_integration_pr(info):  # lock released; the merge has landed, so a refused comment or close prints and exits non-zero, and never undoes it
         code = close_members_landed(host, n, info, commit) or code
-    if base == cfg["defaultBranch"]:  # a merge onto an integration branch owes no pass
-        idle_lanes_after_merge(root, commit, host, n, info.get("body", ""), plan_base)  # lock released: it fetches and reads; the merge has landed, so it never moves `code`
     report = prose_judge_run(judge, n) + where_else_run(where_else, n)  # the prose judge's calls run at once, each up to PROSE_JUDGE_TIMEOUT; the where-else call then waits up to MODEL_TIMEOUT; both run with the lock released
     if report:
         say(*report)
@@ -7172,7 +7153,7 @@ def write_merge_role(role, step=None):
     if not sid:
         raise Stop("--role needs CLAUDE_CODE_REMOTE_SESSION_ID, and it is not set. " + ROLE_CITE)
     if role != LANE_ROLE or not step:  # a bare lane and any other role get the same hint-free refusal
-        raise Stop("this session may not record a merge role. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request; the batch runner finds it. " + ROLE_CITE)  # names no valid tier: a lane must not learn which to claim
+        raise Stop("this session may not record a merge role. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request. Once the review passes, message the active batch runner. " + ROLE_CITE)  # names no valid session role: a lane must not learn which to claim
     path = role_path()
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")  # replace, so a reader never sees half a file
     try:
@@ -7266,13 +7247,8 @@ def load_roadmap_build():
     return build
 
 def idle_lanes(live, repo_dir=None):
-    """merge --idle-lanes: the exit code of idle_lanes_read, whose docstring holds the report's form."""
-    return idle_lanes_read(live, repo_dir)[0]
-
-def idle_lanes_read(live, repo_dir=None):
-    """merge --idle-lanes -> (exit code, whether the printed report holds an `unknown (` line, the number of lane lines). A report with an unknown line beside a lane or
-    a hold exits 0 and is only partly read; idle_lanes_after_merge reads the flag and the lane count to print its owed line. The count includes a lane
-    flagged HOLD, which the summary's "N lanes to archive" leaves out.
+    """merge --idle-lanes: the report, and its exit code.
+    A lane flagged HOLD is left out of the summary count "N lanes to archive".
     The report prints lane lines (a lane to archive; a lane whose handoff is not on the record branch ends with
     HOLD and counts only in the summary's "M held", not in "N lanes to archive") and `hold (` lines (a lane not to archive
     now: no cs-step tag, a step off the record branch with no Step trailer on main, or a step still doing under the lane;
@@ -7282,25 +7258,25 @@ def idle_lanes_read(live, repo_dir=None):
     `joint (close #N ...; archive archive/<branch> ...; archive lane <id>)` line, counted among the lanes to archive.
     Exit 1 with no summary when the
     live file is not named or the roadmap build cannot be loaded or run, so an unread list never reads as an empty one.
-    `live` is the file's path, or the live file already parsed (a dict, as idle_lanes_after_merge passes it). A kept session (keepSessions)
+    `live` is the file's path, or the live file already parsed (a dict). A kept session (keepSessions)
     prints a `hold (kept: ...)` line. Each `unknown (` line ends with IDLE_UNKNOWN_FIX unless it already says to read the live file again. `repo_dir` is the -C checkout (None: the one the process stands in)."""
     if not live:
         print("merge: --idle-lanes needs --live FILE, the publisher's live-work file. No list was made.", file=sys.stderr)
-        return 1, False, 0
+        return 1
     try:
         build = load_roadmap_build()
     except Exception as e:
         print(f"merge: cannot load the roadmap build {IDLE_BUILD}: {type(e).__name__}: {e}. No list was made.", file=sys.stderr)
-        return 1, False, 0
+        return 1
     c, root = sh(["git", "rev-parse", "--show-toplevel"], cwd=repo_dir)
     if c:
         print("merge: not in a git checkout. No list was made.", file=sys.stderr)
-        return 1, False, 0
+        return 1
     try:
         entries = build.idle_lanes_report(root, live)
     except (Exception, SystemExit) as e:
         print(f"merge: the roadmap build could not read the lanes: {type(e).__name__}: {e}. No list was made.", file=sys.stderr)
-        return 1, False, 0
+        return 1
     holds = [x for x in entries if x.startswith("hold (")]
     lanes = [x for x in entries if not x.startswith("unknown (") and x not in holds]
     handoff_held = [x for x in lanes if build.IDLE_HOLD_MARK in x]  # lanes whose handoff is not on the record branch
@@ -7317,147 +7293,7 @@ def idle_lanes_read(live, repo_dir=None):
     # No unknown line ends bare: each names what to fix and to read the live file again, so a reader never meets a dead end. The checks above read the raw entries.
     entries = [x + IDLE_UNKNOWN_FIX if x.startswith("unknown (") and not IDLE_FIX_NAMED.search(x) else x for x in entries]
     say(*entries)
-    return (1 if unread else 0), any(x.startswith("unknown (") for x in entries), len(lanes)
-
-LIVE_PATH = "roadmap/live/live.json"  # triage commits the live file here on origin's roadmap branch at each batch merge
-# The owed line names the command. The could-not-read line deliberately does not (see IDLE_UNKNOWN_FIX) and never says "owed".
-IDLE_OWED = "merge: the idle-lanes pass is owed: the live file on origin/%(record)s is %(state)s. Run merge --idle-lanes --live FILE once triage has read it. " + IDLE_CITE
-IDLE_OWED_PARTLY = ("merge: the idle-lanes pass is owed: the live file on origin/%(record)s is fresh but its report holds an unknown line, so it is only partly read (above). "
-                    "Fix what the unknown line names in the live file, then run merge --idle-lanes --live FILE. " + IDLE_CITE)
-IDLE_UNREAD = "merge: could not read %s (%s). No lane list was made from it, so no idle lane is named here. Read the live file again. " + IDLE_CITE
-IDLE_LIST_UNREAD = "the idle lanes in the live file on origin/%(record)s"
-
-def idle_lanes_after_merge(root, commit, host, n, body, before=None):
-    """After a landed merge onto the default branch: read the live file on origin/roadmap and print by what its list of idle lanes holds
-    (decision session-tiers, the idle-lanes pass). The list is the one `merge --idle-lanes` builds, in memory, never written.
-    A failed fetch of origin/roadmap prints one could-not-read line and returns; a repo whose origin has no roadmap branch has no live file,
-    prints nothing and returns. Every other path then runs the checks after it (idle_lanes_to_check), except a fully read fresh report.
-    A file read after the merge commit's time prints the command's report, and nothing more follows a report read in full.
-    A file read before the merge (stale) prints one owed line when its list holds a lane line (a lane to archive, a joint line, or a lane
-    flagged HOLD; a hold line is no lane line), and nothing when it is read in full and holds none. A report read in part (an unknown line
-    beside a lane line) prints the owed line too. A report read in part with no lane line, fresh or stale, prints its hold and unknown lines
-    without the count line, then one could-not-read line. A read that fails prints one could-not-read line that names what it could not read,
-    never the owed line: the file, a readAt or merge time that gives no order, a file read over the build's STALE_LIVE_MINUTES before the merge
-    (no report is built for it), a file with no sessions list or any other report that reads unknown (the report's lines print above).
-    After every path but a fully read fresh report, the lanes to check from the merged step's record follow (idle_lanes_to_check); a kept
-    session's hold line may print there. `before` is the base's tip before the merge, or None. Never raises and never moves the exit code:
-    the merge has landed.
-    Cost: one fetch, one git show of the live file, one of the merge commit's time, then the full report's reads for a file within the limit,
-    a stale one's too (decision session-tiers holds the measure). A file stale by its age alone builds no report.
-    The checks after it: one log of the merge (a second only when its range cannot be read), the step records in three git ls-tree and one
-    git cat-file, and one open-pulls read only for a lane no earlier test skipped. One more `git ls-remote` only when the fetch fails."""
-    live_file = "the live file on the record branch"  # names the branch once it is read; the outer except below may fire first
-    try:
-        import layout  # lint/layout.py: the one home of the record branch's name
-        try:
-            record = layout.record_branch(root)
-        except layout.LayoutError as e:  # the pass never raises: an unreadable record-branch key reads as unreadable input
-            say(IDLE_UNREAD % ("the record branch's name", " ".join(str(e).split())[:300]))
-            return
-        live_file = f"the live file on origin/{record}"
-        list_unread = IDLE_LIST_UNREAD % {"record": record}
-        try:
-            fetch_branch(root, record, IDLE_CITE)
-        except Stop:
-            # A fetch of a missing branch and a failed fetch both exit non-zero; only a listing that works and is empty proves the branch is absent.
-            lc, listed = git(root, "ls-remote", "--heads", "origin", f"refs/heads/{record}")
-            if lc == 0 and not listed.strip():
-                return
-            say(IDLE_UNREAD % (live_file, f"the fetch of origin/{record} failed"))
-            return
-        c, text = git(root, "show", f"refs/remotes/origin/{record}:{LIVE_PATH}")
-        c2, merged_at = git(root, "show", "-s", "--format=%cI", commit)
-        raw = None  # the live file parsed, or None when it could not be read
-        if c:
-            why = "git shows no such file"
-        else:
-            try:
-                raw = json.loads(text)
-            except ValueError:
-                why = "the file is not JSON"
-            else:
-                why = None if isinstance(raw, dict) else "the file is not a JSON object"
-                raw = raw if isinstance(raw, dict) else None
-        fresh = False  # read after the merge commit's time
-        if raw is not None:
-            try:
-                read_at = datetime.datetime.fromisoformat(raw["readAt"].replace("Z", "+00:00"))
-                landed = datetime.datetime.fromisoformat(merged_at) if not c2 else None
-            except (ValueError, TypeError, KeyError, AttributeError):
-                read_at = landed = None
-                why = "its readAt or the merge commit's time is not an ISO time"
-            if why is None and landed is None:
-                why = "git gave no merge commit time"
-            elif why is None and read_at.tzinfo is None:
-                why = "its readAt has no time zone"
-            elif why is None:
-                fresh = read_at > landed
-                # The build calls a file stale past STALE_LIVE_MINUTES (whole minutes, as live_age_minutes counts them) and reads its list unknown. Say so
-                # here, before the report, which costs most of a run. The build counts from now, which is never before the merge's time, so this
-                # never calls a file stale that the build would read as fresh.
-                limit = load_roadmap_build().STALE_LIVE_MINUTES
-                minutes = int((landed - read_at).total_seconds() // 60)
-                if minutes > limit:
-                    why = f"it was read {minutes} minutes before this merge landed, past the roadmap build's {limit}-minute limit"
-        if why is not None:
-            say(IDLE_UNREAD % (live_file, why))
-        else:
-            # The report prints as the command prints it, caught so a stale file's report lines stay unprinted when its list is read in full.
-            report = io.StringIO()
-            with contextlib.redirect_stdout(report):
-                code, partial, lanes = idle_lanes_read(raw, root)  # its exit code is the report's own; the merge's code stays as it was
-            lines = report.getvalue().splitlines()
-            if partial and not lanes and not code and lines:
-                lines = lines[:-1]  # the summary is the report's last line; a "0 lanes to archive" count beside an unknown line would read as a clear list
-            if lines and (fresh or code or (partial and not lanes)):  # a line that says "above" has the report's unknown line above it
-                say(*lines)
-            if code:
-                say(IDLE_UNREAD % (list_unread, "its report reads unknown, above"))
-            elif lanes and not fresh:
-                say(IDLE_OWED % {"record": record, "state": "stale (read before this merge landed)"})
-            elif lanes and partial:
-                say(IDLE_OWED_PARTLY % {"record": record})
-            elif partial:
-                say(IDLE_UNREAD % (list_unread, "its report holds an unknown line, above"))
-            elif fresh:
-                return  # a fully read report is printed and nothing is owed
-        idle_lanes_to_check(root, commit, host, n, body, raw, before)
-    except Exception as e:
-        say(IDLE_UNREAD % (live_file, f"{type(e).__name__}: {e}"))
-
-def idle_lanes_to_check(root, commit, host, n, body, raw, before=None):
-    """The owed path's second source: each step the merge landed (Step trailers on the merge's commits) names a lane in its record on
-    origin/roadmap; the roadmap build (lanes_to_check) says which of those lanes to check by hand. `raw` is the live file parsed, or None.
-    The commits the merge landed are `commit^1..commit` plus `before..commit` (`before` is the base's tip before the merge): a rebase merge
-    makes one commit per pull commit and no merge commit, so `commit^1` alone holds only the last. For a merge or a squash the two agree."""
-    fmt = "--format=%(trailers:key=Step,valueonly,separator=%x2C)"
-    c, trailers = git(root, "log", fmt, f"{commit}^1..{commit}")
-    if c:  # the range is unreadable (a shallow clone cut at the first parent): the commit alone, with a line that the merged steps may be missing
-        say("unknown (the commits the merge landed could not be read, so a merged step's lane may not be named)")
-        c, trailers = git(root, "log", "-1", "--format=%(trailers:key=Step,valueonly,separator=%x2C)", commit)
-    if c:
-        say("unknown (the Step trailers of the merge could not be read, so its lane is not named)")
-        return
-    if before:
-        c, more = git(root, "log", fmt, f"{before}..{commit}")
-        if c:
-            say("unknown (the commits since the base's tip before the merge could not be read, so a rebased step's lane may not be named)")
-        else:
-            trailers += "\n" + more
-    slugs = {s.strip() for line in trailers.splitlines() for s in line.split(",") if s.strip()}
-    if not slugs:
-        return
-    try:
-        import layout  # lint/layout.py: the one home of the record branch's name
-        build = load_roadmap_build()
-        steps =build.load(build.Ref(pathlib.Path(root), f"origin/{layout.record_branch(root)}"))["steps"]  # raises SystemExit when git cannot read the record branch
-    except (Exception, SystemExit) as e:
-        say(f"unknown (the step records could not be read: {type(e).__name__}: {e}, so the merged lane is not named)")
-        return
-    landed_marks, _strays, landed_why = build.landed_marks(pathlib.Path(root), commit, "the default branch", steps)  # steps whose Step trailer is on main
-    lines = build.lanes_to_check(steps, slugs, body, raw, None if landed_why else set(landed_marks), lambda: {p["head"]["ref"] for p in host.open_pulls() if p.get("number") != n})
-    if lines:
-        say(*lines)
+    return 1 if unread else 0
 
 def build_parser():
     """The one home of merge's command line. The guard (hooks/guard_merge.py) parses a command with this, so its reading of -C and --repo-dir is the tool's own.
@@ -7771,7 +7607,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
             say(*lines)
             return 0 if ok else 1
         if a.confirm and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and not read_merge_role(a.repo_dir):  # before any host read or lock
-            raise Stop("this session may not merge. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request; the batch runner finds it. " + ROLE_CITE)
+            raise Stop("this session may not merge. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request. Once the review passes, message the active batch runner. " + ROLE_CITE)
         if a.confirm and not a.head and read_merge_role(a.repo_dir) in MERGE_ROLES - {STANDING_ROLE}:  # before the lock, a claim or any write
             raise Stop(BATCH_RUNNER_NEEDS_HEAD)
         if a.confirm and not a.head and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role(a.repo_dir) == STANDING_ROLE:

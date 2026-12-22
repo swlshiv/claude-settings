@@ -1,0 +1,1 @@
+- judge-docstring-names-5-5: a docstring at `hooks/test_feedback_inbox.py:72` still names `claude-haiku-5-5`, while decision `agent-model-cap` rows name a family. Text only; no case reads it. Seen: 2026-12-21 x1
