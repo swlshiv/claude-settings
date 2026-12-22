@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-22T07:39:31-06:00",
+  "context": "Goal: remove the old session tags with no guard getting weaker.\nProblem (rule): once tags go, who may open a trust card, which blocks every message into that session, when the guard now proves who is building by a tag?\nBased on (read): the guard lets the call through only when the session's own record shows no build tag, at hooks/guard_merge.py:3986.\nDeparts from: main lets a session with no build tag open the card \u2014 option a refuses every session.\nWaiting on: the tag removal step; the session-tags lane acts next.",
+  "home": "step session-tags-retired-readers-rest",
+  "id": "trust-card-guard-without-tags",
+  "kind": "decision",
+  "n": 1260,
+  "options": [
+    {
+      "gain": "No session can block itself on a card, and nothing refused today starts passing.",
+      "how": "The guard refuses the card for every session.",
+      "id": "refuse",
+      "key": "a",
+      "label": "Refuse every session",
+      "lose": "A session of yours that is not building needs your override to open one."
+    },
+    {
+      "gain": "Sessions that are not building still open the card.",
+      "how": "The guard asks the session's branch and leases instead of a tag.",
+      "id": "lease",
+      "key": "b",
+      "label": "Ask branch and lease",
+      "lose": "A coordinator stops being refused, and a new lane could open one before it takes its lease."
+    }
+  ],
+  "owner": "local_4d0f1382-d02e-4d1a-a7f9-f735ce855bb1",
+  "port": false,
+  "rank": 90,
+  "rankWhy": "A tag removal step waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Trust card guard",
+  "shown": [
+    {
+      "id": "refuse",
+      "key": "a",
+      "label": "Refuse every session"
+    },
+    {
+      "id": "lease",
+      "key": "b",
+      "label": "Ask branch and lease"
+    }
+  ],
+  "status": "open",
+  "title": "Who may open a trust-this-folder card once session tags go?",
+  "why": "The session-tags lane's lean: nothing refused today starts passing."
+}
