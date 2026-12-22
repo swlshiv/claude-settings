@@ -5,9 +5,9 @@
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-20T17:18:17-06:00",
+ "updatedAt": "2026-12-21T20:35:34-06:00",
  "why": "He asked for it (10:14 CST Dec 17).",
- "note": "Landed: PR 5020 (b4b88a9dd6, read merged), 20:25 CST Dec 19, after three review rounds. Dec 20 17:18 (lane guard-case-practices, relayed; PRs read on GitHub): PR 5187 merged b7325f728 (the yes/no question hint also rides a refusal of a waiting-page write, never changing the refusal); PR 5174 merged 47fbe4780 (prose-judge flags from PR 5020's merge cited or corrected). Follow-ups filed by the lane: debt consult-refusal-carries-orders; notes consult-stop-no-remedy-fixture and consult-no-page-exempts-items; open: debt consult-text-two-homes-left (its own later lane). All of the lane's asks (refuter-before-asking, numbered report picks, yes/no nudge) are on main.",
+ "note": "Landed: PR 5020 (b4b88a9dd6, read merged), 20:25 CST Dec 19, after three review rounds. Dec 20 17:18 (lane guard-case-practices, relayed; PRs read on GitHub): PR 5187 merged b7325f728 (the yes/no question hint also rides a refusal of a waiting-page write, never changing the refusal); PR 5174 merged 47fbe4780 (prose-judge flags from PR 5020's merge cited or corrected). Follow-ups filed by the lane: debt consult-refusal-carries-orders; notes consult-stop-no-remedy-fixture and consult-no-page-exempts-items; open: debt consult-text-two-homes-left (its own later lane). All of the lane's asks (refuter-before-asking, numbered report picks, yes/no nudge) are on main. 20:35 CST Dec 21 (same lane, relayed; PRs read on GitHub): PR 5244 merged 20:12 CST (consult pick judged when an items write goes to no page). PR 5273 (records match the code on the refuter cite line) open, in the merge queue.",
  "source": "Lane guard-case-practices, Dec 19.",
  "pr": 5020
 }
