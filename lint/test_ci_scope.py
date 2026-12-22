@@ -3083,7 +3083,9 @@ class NarrowedScopeArms(FlagAsserts, unittest.TestCase):
         script = successor_tree("narrow_pick_shoot", "print('lint/test_shoot.mjs')\n")
         paths = [SCOPE_REL, "lint/workflow_steps.py"]
         got = run(paths, event="merge_group", existing=paths, script=script)
-        self.assertNarrow(got, on=("code", "shoot"), off=("guard", "checks_guard"))
+        # windows_guard is not read: lint/workflow_steps.py is a guard input (.github/guard-inputs.txt), so it stays on.
+        self.assertFlags(got, want_true=["code", "shoot"], want_false=["guard", "checks_guard"])
+        self.assertSuitesAll(got)
 
     def test_every_other_workflow_change_keeps_every_flag(self):
         real = real_workflow()
@@ -3148,13 +3150,15 @@ class NarrowedScopeArms(FlagAsserts, unittest.TestCase):
         every = dict({name: "true" for name in flags}, suites="all")
         missed, checked = [], 0
         for job in job_names(text):
-            job_expr = job_if(text, job)
-            for step in step_blocks(job_block(text, job)):
+            job_expr, block = job_if(text, job), job_block(text, job)
+            for step in step_blocks(block):
                 head = re.match(r"      - name: (.*)\n", step)
                 step_if = step_key(step, "if")
                 if head is None or not (job_runs(job_expr, every, "merge_group") and step_runs(step_if, every, "merge_group")):
                     continue
-                new = swapped(text, step, swapped(step, head.group(0), f"      - name: {head.group(1)} renamed\n"))
+                # Swapped inside the job's own block, so two jobs with the same step text are each edited in their own place.
+                edited = swapped(step, head.group(0), f"      - name: {head.group(1)} renamed\n")
+                new = swapped(text, block, swapped(block, step, edited))
                 outs = dict(flags, suites="all", **{name: "true" for name in touched(text, new, dict(flags), "merge_group")})
                 outs["checks_windows_rest_2"] = outs["checks_windows_rest"]
                 checked += 1
