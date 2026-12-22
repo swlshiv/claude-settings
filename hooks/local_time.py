@@ -71,8 +71,8 @@ Each UserPromptSubmit in a repo with a waiting page also prints the page-behind 
 per version of main's page.html (decision page-stale-publish; stale_pages.turn_line). A checkout with no extras file reads the
 default branch's file. Cost per prompt, git starts measured: a repo with no extras file and no origin/HEAD ref, origin/main ref
 or packed-refs takes a walk up to `.git` and a few file checks, with no git and no import of the page tool. A repo whose extras
-file names no page returns after that file read. Any other repo with nothing changed imports the page tool and takes a few stats, with no git. git runs, read-only, only when the session first
-checks or the settings clone's origin/main ref or FETCH_HEAD, the repo's origin/roadmap, origin/HEAD or origin/main ref, a
+file names no page returns after that file read. Any other repo with nothing changed imports the page tool and reads the extras file, imports the record branch reader and takes a few stats, with no git. git runs, read-only, only when the session first
+checks or the settings clone's origin/main ref or FETCH_HEAD, the repo's record branch ref on origin, origin/HEAD or origin/main, a
 packed-refs file, the local page stamp or the url in the repo's extras file changed since: 2 starts with an extras file that
 names a page (TURN_GIT_BOUND, the test's bound), 3 with no extras file and origin/HEAD set, 4 with no origin/HEAD, at most 2
 in a repo whose default branch names no page. <session_id>.pagecheck is then rewritten. <session_id>.pageshown, the mark, gets
