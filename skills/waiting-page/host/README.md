@@ -14,6 +14,12 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 
 ## Send rules
 
+- The `kind` field is `answer` (the default) or `ask`. Any other value gets 400 before any call to GitHub. The message's
+  `re` is the request's `re`. Asks are one of the writes that go to the mailbox (decision
+  `page-moves-off-claude-artifacts`, "Store"); slice 2 is granted by ruling `own-1097-a-worker-slice-two-build`.
+- A comment and a park are sent as kind `answer` (ruling `own-1143-a-answers-comments-slice-two`). The Worker does not
+  read `body`, so a comment keeps its `commentOnly` mark, which stops it reading as a pick. A comment must never read
+  as a grant; the mail mode of `page_grant.py`, not built yet, has to hold that.
 - The id is one file name: `[A-Za-z0-9._-]` only, no `/`, and not `.` or `..`. Anything else gets 400.
 - The `body` field is at most 64 KB (65536 bytes of UTF-8). A larger one gets 413 before any call to GitHub.
 - The id is the retry key. When GitHub answers 422 (the file exists), the Worker reads the file back from the `mail`

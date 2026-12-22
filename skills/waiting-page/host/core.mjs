@@ -10,6 +10,8 @@ import { buildMessage, safe, safeId } from "./message.mjs";
 const GITHUB = "https://api.github.com";
 const MAX_BODY_BYTES = 64 * 1024;
 const MAIL_BRANCH = "mail";
+// The mail kinds a device key may write. buildMessage takes any path-safe kind, so the limit is here.
+const SEND_KINDS = ["answer", "ask"];
 const TOKEN_MARGIN_MS = 60e3;
 const JWT_BACKDATE_S = 60; // GitHub advises an iat in the past, for clock drift
 const JWT_LIFETIME_S = 600; // GitHub's cap on a JWT's life is 10 minutes
@@ -154,8 +156,9 @@ async function send(request, env, deps) {
   } catch {
     return reply({ error: "bad body" }, 400);
   }
-  const { addr, id, re = null, body } = input && typeof input === "object" ? input : {};
+  const { addr, id, re = null, body, kind = "answer" } = input && typeof input === "object" ? input : {};
   if (typeof body !== "string") return reply({ error: "bad body" }, 400);
+  if (!SEND_KINDS.includes(kind)) return reply({ error: "bad kind" }, 400);
   // The address list is config, so safe() is checked as well: a listed address with `..` must not reach a path.
   const listed = (env.ALLOWED_ADDRS || "").split(",").map((a) => a.trim());
   if (!safe(addr) || !listed.includes(addr)) return reply({ error: "address not allowed" }, 400);
@@ -165,7 +168,7 @@ async function send(request, env, deps) {
 
   let text;
   try {
-    text = buildMessage(id, `page/${label}`, addr, "answer", re, 1, body);
+    text = buildMessage(id, `page/${label}`, addr, kind, re, 1, body);
   } catch (err) {
     // A label from DEVICE_KEY_HASHES that is not path-safe is config, not the caller's input.
     return safe(`page/${label}`) ? reply({ error: String(err.message) }, 400) : reply({ error: "device label is not path-safe" }, 500);
