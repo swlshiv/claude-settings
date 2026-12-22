@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 71d17f67e376fb6097df872cef2f5ab353f5eb00
+Built from commit 144f9bf99739e2a04d5dfd31499b1fbe5d2d7edf
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -503,7 +503,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `banchi-build-steps` | A pending Banchi step is a line `` 0. `step <slug>` `` in a file in `docs/gates/steps/`. | [`docs/debts/banchi-build-steps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/banchi-build-steps.md) |
 | `bare-env-prints-tokens` | A bare `env` or `printenv` prints every variable, tokens included, into the transcript, and no guard refuses it. | [`docs/debts/bare-env-prints-tokens.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/bare-env-prints-tokens.md) |
 | `base-read-diff-only-check` | A ready check that reads only the diff from the base to the head passes on the merge base of HEAD and origin/<base>, because its diff there is empty. | [`docs/debts/base-read-diff-only-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/base-read-diff-only-check.md) |
-| `batch-verdict-queue-wait` | `batch_verdict` in `merge/combine_train.py` now compares the queue's wait and queue runs (`queue_wait`), built in swlshiv/claude-settings#5254. | [`docs/debts/batch-verdict-queue-wait.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/batch-verdict-queue-wait.md) |
 | `bg-end-false-alarms` | The rule splits script names on `:` and `-`, so `build:dev` and `test-watch-ci` read as servers. | [`docs/debts/bg-end-false-alarms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/bg-end-false-alarms.md) |
 | `blind-brief-no-branch-slot` | `skills/design-explore/blind-brief.md` has no branch line, and `hooks/blind_brief.py` has no read of one. | [`docs/debts/blind-brief-no-branch-slot.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/blind-brief-no-branch-slot.md) |
 | `bold-option-keys-missed` | In `OPTION_KEY` of `hooks/question_form.py` and `LABEL_RE` of `lint/report_guard.py`, a bold key at line start (`**a)** x`, `**a** x`) ends the Input Needed section. | [`docs/debts/bold-option-keys-missed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/bold-option-keys-missed.md) |
