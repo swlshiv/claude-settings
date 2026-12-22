@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-21T20:03:06-06:00",
+ "context": "Goal: every grant and fence matches what you mean today.\nProblem (rule): a standing rule makes every session read main and open pull requests before a push or merge, and only you can say whether it stays.\nBased on (notes): the grants-list session reports that the rule was set until shared-work checks landed.\nDeparts from: main's records require that read before every push or merge \u2014 option b removes it.\nWaiting on: nothing stopped; the grants-list session acts next.",
+ "home": "step grants-list-rulings-dec21",
+ "id": "grant-read-main-before-push",
+ "kind": "decision",
+ "n": 1235,
+ "options": [
+  {
+   "key": "a",
+   "id": "keep",
+   "label": "Keep it",
+   "how": "The read stays required.",
+   "gain": "Fewer overlapping changes.",
+   "lose": "Each push costs a little time and usage."
+  },
+  {
+   "key": "b",
+   "id": "drop",
+   "label": "Drop it",
+   "how": "The read is no longer required.",
+   "gain": "Pushes are quicker.",
+   "lose": "Two sessions may change the same thing unseen."
+  }
+ ],
+ "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+ "port": false,
+ "rank": 94,
+ "rankWhy": "The grants-list session waits on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Read before push",
+ "shown": [
+  {
+   "key": "a",
+   "id": "keep",
+   "label": "Keep it"
+  },
+  {
+   "key": "b",
+   "id": "drop",
+   "label": "Drop it"
+  }
+ ],
+ "status": "open",
+ "title": "Should sessions still read main and open pull requests before every push or merge?",
+ "why": "The session's lean: the overlap risk is still real."
+}

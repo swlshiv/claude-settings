@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-21T20:03:06-06:00",
+ "context": "Goal: every grant and fence matches what you mean today.\nProblem (rule): an older rule makes messaging pull requests wait for your approval, and only you can say whether it still holds.\nBased on (notes): the grants-list session reports that the large messaging pull request 5122 merged on Dec 20.\nDeparts from: main's records hold the approval rule for messaging pull requests \u2014 option a narrows it to the held mailbox pull request 5082.\nWaiting on: nothing stopped; the grants-list session acts next.",
+ "home": "step grants-list-rulings-dec21",
+ "id": "grant-messaging-merge-approval",
+ "kind": "decision",
+ "n": 1231,
+ "options": [
+  {
+   "key": "a",
+   "id": "held-one-only",
+   "label": "Only the held mailbox one",
+   "how": "The approval stays for the held mailbox core pull request only.",
+   "gain": "Other messaging work merges without waiting on you.",
+   "lose": "You no longer see other messaging merges first."
+  },
+  {
+   "key": "b",
+   "id": "drop-all",
+   "label": "Drop it",
+   "how": "No messaging pull request needs your approval.",
+   "gain": "Nothing waits on you.",
+   "lose": "The held mailbox change can merge without your look."
+  }
+ ],
+ "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+ "port": false,
+ "rank": 90,
+ "rankWhy": "The grants-list session waits on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Messaging merge approval",
+ "shown": [
+  {
+   "key": "a",
+   "id": "held-one-only",
+   "label": "Only the held mailbox one"
+  },
+  {
+   "key": "b",
+   "id": "drop-all",
+   "label": "Drop it"
+  }
+ ],
+ "status": "open",
+ "title": "Do messaging pull requests still need your approval to merge?",
+ "why": "The session's lean: only the held one still carries risk."
+}

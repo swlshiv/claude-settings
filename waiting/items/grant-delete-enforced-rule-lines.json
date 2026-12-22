@@ -1,48 +1,51 @@
 {
-  "added": "2026-12-21T17:42:34-06:00",
-  "context": "Goal: every grant and fence matches what you mean today.\nProblem (rule): you said there is no reason to repeat in prose what is required mechanically, and only you can say whether that covers every rule line or only the required check.\nBased on (notes): the grants-list session relays your words of 17:15 CST Dec 21 about the required check on main.\nDeparts from: main's rule files state rules that a guard or GitHub setting already enforces \u2014 option a deletes those lines.\nWaiting on: nothing stopped; the grants-list session acts next.",
-  "home": "step grants-list-rulings-dec21",
-  "id": "grant-delete-enforced-rule-lines",
-  "kind": "decision",
-  "n": 1223,
-  "options": [
-    {
-      "gain": "The rule files get shorter and say nothing twice.",
-      "how": "One pull request deletes each enforced line, after a check per line that the guard or setting really covers it.",
-      "id": "every-enforced-line",
-      "key": "a",
-      "label": "Yes, every such line",
-      "lose": "A session no longer reads those rules before a guard refuses it."
-    },
-    {
-      "gain": "The other rules stay readable up front.",
-      "how": "Only the text about the required check is deleted.",
-      "id": "required-check-only",
-      "key": "b",
-      "label": "No, only the required check",
-      "lose": "Other rule text keeps repeating what is enforced."
-    }
-  ],
-  "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
-  "port": false,
-  "rank": 81,
-  "rankWhy": "It widens or narrows the question on whether the all-jobs-passed check stays required on main.",
-  "recommended": "a",
-  "repo": "swlshiv/claude-settings",
-  "short": "Delete enforced rule text",
-  "shown": [
-    {
-      "id": "every-enforced-line",
-      "key": "a",
-      "label": "Yes, every such line"
-    },
-    {
-      "id": "required-check-only",
-      "key": "b",
-      "label": "No, only the required check"
-    }
-  ],
-  "status": "open",
-  "title": "Should every rule line that a guard or GitHub setting already enforces be deleted?",
-  "why": "The session's lean: your sentence reads as a general rule, and the per-line check keeps a rule that nothing enforces."
+ "added": "2026-12-21T17:42:34-06:00",
+ "context": "Goal: every grant and fence matches what you mean today.\nProblem (rule): you said there is no reason to repeat in prose what is required mechanically, and only you can say whether that covers every rule line or only the required check.\nBased on (notes): the grants-list session relays your words of 17:15 CST Dec 21 about the required check on main.\nDeparts from: main's rule files state rules that a guard or GitHub setting already enforces \u2014 option a deletes those lines.\nWaiting on: nothing stopped; the grants-list session acts next.",
+ "home": "step grants-list-rulings-dec21",
+ "id": "grant-delete-enforced-rule-lines",
+ "kind": "decision",
+ "n": 1223,
+ "options": [
+  {
+   "gain": "The rule files get shorter and say nothing twice.",
+   "how": "One pull request deletes each enforced line, after a check per line that the guard or setting really covers it.",
+   "id": "every-enforced-line",
+   "key": "a",
+   "label": "Yes, every such line",
+   "lose": "A session no longer reads those rules before a guard refuses it."
+  },
+  {
+   "gain": "The other rules stay readable up front.",
+   "how": "Only the text about the required check is deleted.",
+   "id": "required-check-only",
+   "key": "b",
+   "label": "No, only the required check",
+   "lose": "Other rule text keeps repeating what is enforced."
+  }
+ ],
+ "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+ "port": false,
+ "rank": 81,
+ "rankWhy": "It widens or narrows the question on whether the all-jobs-passed check stays required on main.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Delete enforced rule text",
+ "shown": [
+  {
+   "id": "every-enforced-line",
+   "key": "a",
+   "label": "Yes, every such line"
+  },
+  {
+   "id": "required-check-only",
+   "key": "b",
+   "label": "No, only the required check"
+  }
+ ],
+ "status": "closed",
+ "title": "Should every rule line that a guard or GitHub setting already enforces be deleted?",
+ "why": "The session's lean: your sentence reads as a general rule, and the per-line check keeps a rule that nothing enforces.",
+ "closed": "2026-12-21T20:00:42-06:00",
+ "replied": "2026-12-21T20:00:42-06:00",
+ "reply": "Withdrawn: the grants-list session found that the recorded decision on shrinking the main rules file already covers it, so it needs no ruling from you."
 }

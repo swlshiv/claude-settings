@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-21T20:03:06-06:00",
+ "context": "Goal: every grant and fence matches what you mean today.\nProblem (rule): a grant about overlapping lanes was read as a plain merge of one lane into another, and only you can confirm that reading.\nBased on (notes): the grants-list session reports that it read the grant that way and has no words from you confirming it.\nDeparts from: main's records hold the overlaps grant in its own words \u2014 option a confirms the plain-merge reading.\nWaiting on: nothing stopped; the grants-list session acts next.",
+ "home": "step grants-list-rulings-dec21",
+ "id": "grant-overlap-merge-reading",
+ "kind": "decision",
+ "n": 1236,
+ "options": [
+  {
+   "key": "a",
+   "id": "confirm",
+   "label": "Yes, that reading",
+   "how": "The record says it covers a plain merge of one lane into another.",
+   "gain": "Sessions act on one clear meaning.",
+   "lose": "Anything wider would need a new word from you."
+  },
+  {
+   "key": "b",
+   "id": "narrow",
+   "label": "Narrow or drop it",
+   "how": "The grant is narrowed or removed.",
+   "gain": "Lanes do not merge into each other on an old grant.",
+   "lose": "Overlapping lanes may wait on you."
+  }
+ ],
+ "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+ "port": false,
+ "rank": 95,
+ "rankWhy": "The grants-list session waits on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Overlap merge grant",
+ "shown": [
+  {
+   "key": "a",
+   "id": "confirm",
+   "label": "Yes, that reading"
+  },
+  {
+   "key": "b",
+   "id": "narrow",
+   "label": "Narrow or drop it"
+  }
+ ],
+ "status": "open",
+ "title": "Is the overlaps grant just a plain merge of one lane into another?",
+ "why": "The session's lean: that is the plain sense of the words."
+}

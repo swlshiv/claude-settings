@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-21T20:03:06-06:00",
+ "context": "Goal: every grant and fence matches what you mean today.\nProblem (rule): a hold on new lanes from Nov 7 is still on record, and only you can say whether it still holds.\nBased on (notes): the grants-list session reports that the hold dates from Nov 7 and was never closed.\nDeparts from: main's records keep the Nov 7 new-lane hold \u2014 option a removes it.\nWaiting on: nothing stopped; the grants-list session acts next.",
+ "home": "step grants-list-rulings-dec21",
+ "id": "grant-new-lane-hold-nov-7",
+ "kind": "decision",
+ "n": 1232,
+ "options": [
+  {
+   "key": "a",
+   "id": "drop",
+   "label": "Drop it",
+   "how": "The hold is removed from the records.",
+   "gain": "Sessions start lanes without weighing an old hold.",
+   "lose": "Nothing limits new lanes beyond the other rules."
+  },
+  {
+   "key": "b",
+   "id": "keep",
+   "label": "Keep it",
+   "how": "The hold stays on record.",
+   "gain": "Fewer lanes start.",
+   "lose": "Work you expect to run in parallel may wait."
+  }
+ ],
+ "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+ "port": false,
+ "rank": 91,
+ "rankWhy": "The grants-list session waits on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Nov 7 new-lane hold",
+ "shown": [
+  {
+   "key": "a",
+   "id": "drop",
+   "label": "Drop it"
+  },
+  {
+   "key": "b",
+   "id": "keep",
+   "label": "Keep it"
+  }
+ ],
+ "status": "open",
+ "title": "Should the Nov 7 hold on new lanes be dropped?",
+ "why": "The session's lean: the hold is old."
+}

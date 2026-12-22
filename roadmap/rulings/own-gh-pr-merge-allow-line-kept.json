@@ -1,0 +1,12 @@
+{
+ "id": "own-gh-pr-merge-allow-line-kept",
+ "at": "2026-12-21T19:57:00-06:00",
+ "title": "The gh pr merge allow line stays",
+ "ruling": "Owner, received 19:57 CST Dec 21 (relayed), on page card 1219: 'keep it then if it's blocked anyways in repos that have merge tool then it means it is only for more casual repos that i migth spin up for the day and want to vibe code'.",
+ "quote": "keep it then if it's blocked anyways in repos that have merge tool then it means it is only for more casual repos that i migth spin up for the day and want to vibe code",
+ "source": "Grants-list session message to triage, 19:59 CST Dec 21, quoting the owner's typed words in its chat (relayed; triage did not read the chat).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "grants-list-rulings-dec21"
+}

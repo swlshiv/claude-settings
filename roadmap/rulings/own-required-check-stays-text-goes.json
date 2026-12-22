@@ -1,0 +1,12 @@
+{
+ "id": "own-required-check-stays-text-goes",
+ "at": "2026-12-21T19:57:00-06:00",
+ "title": "GitHub keeps requiring all-jobs-passed on main and the rule text about it is deleted",
+ "ruling": "Owner, received 19:57 CST Dec 21 (relayed), to 'keep GitHub's requirement and delete the text about it': 'approved'. (Page card 1216.)",
+ "quote": "approved",
+ "source": "Grants-list session message to triage, 19:59 CST Dec 21, quoting the owner's typed words in its chat (relayed; triage did not read the chat).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "grants-list-rulings-dec21"
+}

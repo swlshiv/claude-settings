@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-21T20:03:06-06:00",
+ "context": "Goal: every grant and fence matches what you mean today.\nProblem (rule): a ruling said for now that no new session starts for certain fixes, and only you can say whether that time has passed.\nBased on (notes): the grants-list session reports that the Nov 15 words say for now.\nDeparts from: main's records keep the Nov 15 ban on new sessions for those fixes \u2014 option a removes it.\nWaiting on: nothing stopped; the grants-list session acts next.",
+ "home": "step grants-list-rulings-dec21",
+ "id": "grant-no-new-sessions-nov-15",
+ "kind": "decision",
+ "n": 1233,
+ "options": [
+  {
+   "key": "a",
+   "id": "drop",
+   "label": "Drop it",
+   "how": "The ban is removed from the records.",
+   "gain": "Those fixes can get their own sessions.",
+   "lose": "More sessions may run at once."
+  },
+  {
+   "key": "b",
+   "id": "keep",
+   "label": "Keep it",
+   "how": "The ban stays on record.",
+   "gain": "No extra sessions start for those fixes.",
+   "lose": "Those fixes may wait."
+  }
+ ],
+ "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+ "port": false,
+ "rank": 92,
+ "rankWhy": "The grants-list session waits on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Nov 15 no new sessions",
+ "shown": [
+  {
+   "key": "a",
+   "id": "drop",
+   "label": "Drop it"
+  },
+  {
+   "key": "b",
+   "id": "keep",
+   "label": "Keep it"
+  }
+ ],
+ "status": "open",
+ "title": "Should the Nov 15 'for now' ban on new sessions for those fixes be dropped?",
+ "why": "The session's lean: the words were for that moment."
+}

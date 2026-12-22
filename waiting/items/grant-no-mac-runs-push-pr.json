@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-21T20:03:06-06:00",
+ "context": "Goal: every grant and fence matches what you mean today.\nProblem (rule): macOS tests run on no push or pull request, while you called your earlier stop stale, and only you can say which holds.\nBased on (notes): the grants-list session reports that the workflow file on main starts no macOS runner on a push or pull request.\nDeparts from: main starts no macOS runner on a push or pull request \u2014 option b adds those runs.\nWaiting on: nothing stopped; the grants-list session acts next.",
+ "home": "step grants-list-rulings-dec21",
+ "id": "grant-no-mac-runs-push-pr",
+ "kind": "decision",
+ "n": 1234,
+ "options": [
+  {
+   "key": "a",
+   "id": "keep-off",
+   "label": "Keep them off and fix the words",
+   "how": "No workflow change, and the stale wording is rewritten.",
+   "gain": "No new macOS runner time.",
+   "lose": "A macOS break shows later, on a manual or daily run."
+  },
+  {
+   "key": "b",
+   "id": "turn-on",
+   "label": "Turn them back on",
+   "how": "Pushes and pull requests start macOS runs again.",
+   "gain": "A macOS break shows before merge.",
+   "lose": "Each run waits on scarce macOS runners."
+  }
+ ],
+ "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+ "port": false,
+ "rank": 93,
+ "rankWhy": "The grants-list session waits on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "macOS runs on PRs",
+ "shown": [
+  {
+   "key": "a",
+   "id": "keep-off",
+   "label": "Keep them off and fix the words"
+  },
+  {
+   "key": "b",
+   "id": "turn-on",
+   "label": "Turn them back on"
+  }
+ ],
+ "status": "open",
+ "title": "Should macOS tests stay off on pushes and pull requests?",
+ "why": "The session's lean: the current setup costs less."
+}
