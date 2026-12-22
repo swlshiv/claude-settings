@@ -22844,7 +22844,7 @@ class ReviewFixAfterMainMerge(ReviewEnv):
         self.assertEqual(rc, 0, "a fix check after a merge of main was refused over a failed round:\n" + out + err)
         body = posted_body(self, out)
         self.assertEqual(parse_text(self, body)["fix"], (fx.fixed, *REVIEW_FIX_PASS[1:]), "the printed record lacks the passed fix check")
-        self.assert_listed_done(earlier, body, why="round 1 is FAIL, and the fix check passed", live=fx.conflicted)
+        self.assert_listed_done(earlier, body, why="round 1 is FAIL, and the fix verifier passed", live=fx.conflicted)
 
     def test_g_a_conflicted_merge_of_main_after_a_clean_merge_takes_a_fix_verifier_on_the_reviewed_head(self):
         # A record survives a clean merge of main. A conflicted merge of main after the review takes one more fix check.
