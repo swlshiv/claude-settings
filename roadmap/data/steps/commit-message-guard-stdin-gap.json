@@ -1,0 +1,12 @@
+{
+ "id": "commit-message-guard-stdin-gap",
+ "title": "A commit message refused from a file passes when fed in by stdin redirect",
+ "status": "todo",
+ "phase": "now",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T10:52:32-06:00",
+ "why": "A commit-message guard can be got round: a test-author's commit with its message from a scratchpad file was refused, and the same file fed in by stdin redirect passed (lane off-artifacts, PR 5363; an agent's report, not checked by the lane or by triage).",
+ "note": "Nothing pushed came from that message: the agent replaced the commit with an inline one. No lane; sent to the Coordinator.",
+ "source": "Off-artifacts session message to triage, 10:52 CST Dec 22."
+}
