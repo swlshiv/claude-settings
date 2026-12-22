@@ -12,6 +12,16 @@ The contract the cases hold.
     tip, changed, match, answers, dismissed, ask, private, collision, push, shape, missing, view, unknown, and the rule name of
     hooks/question_form.py (item-field-rendered, parked-line-id) for a write its item_hit or park_id_hit refuses.
 
+Capture: `bin/mail take --addr <repo/ address> <id> --store-branch <branch>`, run in the same checkout.
+  For kind answer, ask or read sent from a page/ address: the store write is one pushed commit whose message holds the mail
+    id, and only then is the mail taken. A rerun for a mail id the store branch already holds only takes the mail.
+  answer writes answers/<re> (an item id, or park.<id>). An answer's time is the newest of `at` and messages[].at, compared
+    as times. One that is not newer than the stored answer, or than the item's lastAnswer, writes no doc and is taken.
+  ask creates asks/<the body's id> and never overwrites one. read changes only `dismissed` on an existing item or ask.
+  A capture refusal exits 1, prints `refused: <code>`, moves no branch and leaves the mail open. Codes: store-branch (the
+    flag is missing), sender (not from page/), body (not JSON), and the writer's missing, private, lease, push, live-branch.
+  Any other kind is taken as without the flag, and writes nothing to the store.
+
 With no store_write.py beside this file, the run is a stub that does nothing and exits 0, so each case fails by assertion.
 """
 import json
@@ -26,12 +36,16 @@ SCRIPT = os.path.join(HERE, "store_write.py")
 ROOT = os.path.realpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "lint"))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(ROOT, "hooks"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 import export_page  # noqa: E402  the store's canonical text
 import layout  # noqa: E402  the one home of the record branch's name
+import test_mail  # noqa: E402  the one home of the fixture mailbox (hooks/test_mail.py, Store)
 import view  # noqa: E402  the one home of the view's bytes
 
 LEASE = os.path.join(ROOT, "hooks", "lease.py")
+MAIL_CLI = os.path.join(ROOT, "bin", "mail")
+PAGE_ADDR = "repo/acme-widgets"
 STALE = os.path.join(HERE, "stale_pages.py")
 STORE = "test-store"
 LIVE = layout.DEFAULT_RECORD_BRANCH
@@ -47,6 +61,7 @@ def setUpModule():
 
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)
+    shutil.rmtree(test_mail.ROOT, ignore_errors=True)
 
 
 def item(n, **changes):
@@ -162,6 +177,27 @@ class StoreCase(unittest.TestCase):
                          "the write is not one commit on the branch tip")
         return new
 
+    def close_batch(self, item_doc, answer):
+        """The batch stale_pages.py --close-batch prints for this item and answer."""
+        files = {}
+        for name, data in (("item", item_doc), ("answer", answer)):
+            files[name] = os.path.join(self.base, name + ".json")
+            with open(files[name], "w", encoding="utf-8") as handle:
+                json.dump({"id": item_doc["id"], "data": data}, handle)
+        made = subprocess.run([sys.executable, STALE, "--close-batch", "--item", files["item"], "--answer", files["answer"],
+                               "--now", "2026-12-01T01:00:00Z"], env=self.env, capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, "setup: no close batch: " + made.stdout + made.stderr)
+        return json.loads(made.stdout[made.stdout.index("{"):])
+
+    def assertViewMatches(self, new):
+        copy = os.path.join(self.base, "copy")
+        shutil.rmtree(copy, ignore_errors=True)
+        for path in self.git(self.bare, "ls-tree", "-r", "--name-only", new, "waiting").splitlines():
+            if path != "waiting/view.json":
+                self.put(copy, path[len("waiting/"):], self.git(self.bare, "show", "%s:%s" % (new, path)) + "\n")
+        self.assertEqual(self.git(self.bare, "show", new + ":waiting/view.json") + "\n",
+                         view.build_view(copy).decode("utf-8"), "view.json is not the view of its own commit")
+
     def assertRefused(self, done, code, at=None, branch=STORE):
         said = done.stdout + done.stderr
         self.assertIn("refused: " + code, said, "no refusal with this code")
@@ -171,15 +207,7 @@ class StoreCase(unittest.TestCase):
 
 class Writes(StoreCase):
     def test_a_close_batch_is_one_delete_commit_with_its_view(self):
-        files = {}
-        for name, data in (("item", item(1)), ("answer", seed_docs()["answers/item-0001"])):
-            files[name] = os.path.join(self.base, name + ".json")
-            with open(files[name], "w", encoding="utf-8") as handle:
-                json.dump({"id": "item-0001", "data": data}, handle)
-        made = subprocess.run([sys.executable, STALE, "--close-batch", "--item", files["item"], "--answer", files["answer"],
-                               "--now", "2026-12-01T01:00:00Z"], env=self.env, capture_output=True, text=True)
-        self.assertEqual(made.returncode, 0, "setup: no close batch: " + made.stdout + made.stderr)
-        batch = json.loads(made.stdout[made.stdout.index("{"):])
+        batch = self.close_batch(item(1), seed_docs()["answers/item-0001"])
         new = self.assertWrote(self.store(batch.pop("writes"), **batch))
         self.assertEqual(self.doc("items/item-0001")["status"], "closed")
         self.assertEqual(self.doc("receipts/item-0001")["filed"], "2026-12-01T01:00:00Z")
@@ -187,12 +215,7 @@ class Writes(StoreCase):
         self.assertTrue(self.git(self.bare, "log", "-1", "--format=%s", new).startswith("DELETE:"),
                         "a deleting commit's subject does not start DELETE:")
         self.assertEqual(self.git(self.bare, "show", new + ":KEEP"), "outside waiting")
-        copy = os.path.join(self.base, "copy")
-        for path in self.git(self.bare, "ls-tree", "-r", "--name-only", new, "waiting").splitlines():
-            if path != "waiting/view.json":
-                self.put(copy, path[len("waiting/"):], self.git(self.bare, "show", "%s:%s" % (new, path)) + "\n")
-        self.assertEqual(self.git(self.bare, "show", new + ":waiting/view.json") + "\n",
-                         view.build_view(copy).decode("utf-8"), "view.json is not the view of its own commit")
+        self.assertViewMatches(new)
 
     def test_set_update_field_delete_and_str_replace_apply(self):
         new = self.assertWrote(self.store([
@@ -386,6 +409,226 @@ class LeaseElsewhere(StoreCase):
 
     def test_another_holders_lease_no_write(self):
         self.assertRefused(self.store([write("set", "items/item-0003", item(3))]), "lease")
+
+
+def answer(n, at=WHEN, **more):
+    return dict({"item": "item-%04d" % n, "n": n, "at": at}, **more)
+
+
+class MailSide(StoreCase):
+    """StoreCase plus a fixture mailbox whose page address this checkout takes mail from."""
+
+    def seed(self):
+        docs = seed_docs()
+        docs["meta/page"]["parked"] = [{"id": "line-1", "title": "A parked line", "ref": "step"}]
+        docs["items/item-0003"] = item(3)
+        docs["asks/ask-1"]["reply"] = "Soon."
+        return docs
+
+    def setUp(self):
+        super().setUp()
+        self.mailbox = test_mail.Store(self.base, "mailbox")
+        self.env.update(MAILBOX_REPO=self.mailbox.url, MAILBOX_CACHE=os.path.join(self.base, "mail-cache.git"),
+                        MAILBOX_HOLD_OFF="1")
+
+    def mail(self, mid, kind, body, re="-", sender="page/phone"):
+        text = body if isinstance(body, str) else json.dumps(body)
+        self.mailbox.seed(PAGE_ADDR, mid, kind, sender, text, re_id=re)
+        return mid
+
+    def take(self, mid, branch=STORE):
+        flag = ["--store-branch", branch] if branch else []
+        return subprocess.run([sys.executable, MAIL_CLI, "take", "--addr", PAGE_ADDR, mid, *flag], cwd=self.clone,
+                              env=self.env, capture_output=True, text=True, timeout=120)
+
+    def changed(self, since, ref=STORE):
+        """The store docs that differ between two commits, the view left out."""
+        names = self.git(self.bare, "diff", "--name-only", since, ref).splitlines()
+        return sorted(name for name in names if name != "waiting/view.json")
+
+    def assertOpen(self, mid):
+        self.assertEqual([path for path in self.mailbox.files() if path.endswith("/%s.md" % mid)],
+                         ["mail/%s/%s.md" % (PAGE_ADDR, mid)], "the mail did not stay open")
+
+    def assertTaken(self, done, mid):
+        self.assertEqual(done.returncode, 0, "the mail was not taken: " + done.stdout + done.stderr)
+        self.assertEqual([path for path in self.mailbox.files() if path.endswith("/%s.md" % mid)],
+                         ["done/%s/%s.md" % (PAGE_ADDR, mid)], "the take exited 0 and the mail is not under done/")
+
+    def assertCaptured(self, mid, doc, since, branch_done=None):
+        """The mail `mid` is taken after one commit on `since` that changes `doc` alone and names the mail."""
+        done = branch_done or self.take(mid)
+        self.assertTaken(done, mid)
+        new = self.assertWrote(done, parent=since)
+        self.assertEqual(self.changed(since, new), ["waiting/%s.json" % doc], "capture changed other docs")
+        self.assertIn(mid, self.git(self.bare, "log", "-1", "--format=%B", new), "the commit does not name the mail id")
+        self.assertViewMatches(new)
+        return new
+
+    def assertKept(self, mid, code="", branch=STORE):
+        """A refusal: its code is printed, no branch moves and the mail stays open. -> what was printed."""
+        at, mail_at = self.tip(), self.mailbox.tip()
+        done = self.take(mid, branch=branch)
+        said = done.stdout + done.stderr
+        self.assertIn("refused: " + code, said, "no refusal with this code")
+        self.assertEqual(done.returncode, 1, "a refusal does not exit 1: " + said)
+        self.assertEqual(self.tip(), at, "a refused capture moved the store branch")
+        self.assertEqual(self.mailbox.tip(), mail_at, "a refused capture moved the mail ref")
+        self.assertOpen(mid)
+        return said
+
+
+class Capture(MailSide):
+    def test_capture_writes_each_answer_shape_then_takes_the_mail(self):
+        rows = (("pick", "item-0003", answer(3, note="", choice="a", label="A: Red")),
+                ("comment", "item-0002", answer(2, note="why this one?", choice="none", label="comment", commentOnly=True)),
+                ("park", "item-0001", answer(1, "2026-12-02T00:00:00.000Z", act="park", note="later")),
+                ("unpark", "park.line-1", {"parked": True, "id": "line-1", "act": "unpark", "ref": "step", "note": "",
+                                           "at": WHEN}))
+        for name, target, body in rows:
+            with self.subTest(name):
+                since = self.tip()
+                self.assertCaptured(self.mail("ans-" + name, "answer", body, re=target), "answers/" + target, since)
+                self.assertEqual(self.doc("answers/" + target), body)
+
+    def test_capture_creates_an_ask_and_never_overwrites_one(self):
+        for mid, re, body in (("ask-2", "-", {"id": "ask-2", "text": "Can it wait?", "at": WHEN}),
+                              ("ask-3", "ask-1", {"id": "ask-3", "text": "Why?", "at": WHEN, "re": "ask-1", "about": 3})):
+            with self.subTest(mid):
+                since = self.tip()
+                self.assertCaptured(self.mail(mid, "ask", body, re=re), "asks/" + mid, since)
+                self.assertEqual(self.doc("asks/" + mid), body)
+        stored, since = self.doc("asks/ask-1"), self.tip()
+        for mid, text in (("ask-1", "What is next"), ("ask-1-other", "Replaced")):
+            with self.subTest(replay=mid):
+                self.assertTaken(self.take(self.mail(mid, "ask", {"id": "ask-1", "text": text, "at": WHEN})), mid)
+                self.assertEqual(self.doc("asks/ask-1"), stored, "a replayed ask replaced the doc and its session reply")
+                self.assertEqual(self.changed(since), [])
+
+    def test_capture_read_mark_changes_only_dismissed(self):
+        later = "2026-12-03T00:00:00.000Z"
+        for mid, doc, to in (("read-item", "items/item-0001", later), ("unread-item", "items/item-0002", None),
+                             ("unread-ask", "asks/ask-1", None)):
+            with self.subTest(mid):
+                since, before = self.tip(), self.doc(doc)
+                coll, key = doc.split("/")
+                mark = {"coll": coll, "id": key, "dismissed": to, "at": later, "title": "not a mark field"}
+                self.assertCaptured(self.mail(mid, "read", mark), doc, since)
+                self.assertEqual(self.doc(doc), dict(before, dismissed=to), "a read mark changed more than dismissed")
+        mark = {"coll": "answers", "id": "item-0001", "dismissed": later, "at": later}
+        self.assertKept(self.mail("read-answer", "read", mark))
+
+    def test_capture_rerun_after_a_take_that_failed_commits_once(self):
+        body = answer(3, done=True)
+        mid = self.mail("ans-rerun", "answer", body, re="item-0003")
+        hook = os.path.join(self.mailbox.path, "hooks", "pre-receive")
+        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("#!/bin/sh\necho denied >&2\nexit 1\n")
+        os.chmod(hook, 0o755)
+        first = self.take(mid)
+        said = first.stdout + first.stderr
+        new = self.tip()
+        self.assertEqual(self.git(self.bare, "rev-list", "--count", "%s..%s" % (self.start, new)), "1",
+                         "the store write did not land before the take: " + said)
+        self.assertIn(mid, self.git(self.bare, "log", "-1", "--format=%B", new), "the commit does not name the mail id")
+        self.assertNotEqual(first.returncode, 0, "a take the mail ref refused exited 0")
+        self.assertOpen(mid)
+        batch = self.close_batch(item(3), body)  # the session closes the item before the rerun
+        self.assertWrote(self.store(batch["writes"], tip=new), parent=new)
+        closed = self.tip()
+        os.remove(hook)
+        self.assertTaken(self.take(mid), mid)
+        self.assertEqual(self.tip(), closed, "the rerun committed again")
+        self.assertIsNone(self.doc("answers/item-0003"), "the rerun brought back the closed item's answer")
+
+    def test_capture_takes_an_older_answer_and_keeps_the_newer(self):
+        half = "2026-12-01T00:00:00.500Z"  # as strings, WHEN sorts after this later time
+        newer = answer(3, half, choice="b")
+        follow = answer(3, half, choice="b", followup=True,
+                        messages=[{"text": "and this?", "at": "2026-12-01T00:00:09.000Z"}])
+        since = self.tip()
+        self.assertCaptured(self.mail("ans-newer", "answer", newer, re="item-0003"), "answers/item-0003", since)
+        for name, body, kept in (("older", answer(3, choice="a"), newer),
+                                 ("followup", follow, follow),  # the old `at`, a newer message
+                                 ("behind-the-message", answer(3, "2026-12-01T00:00:05Z", choice="a"), follow)):
+            with self.subTest(name):
+                self.assertTaken(self.take(self.mail("ans-" + name, "answer", body, re="item-0003")), "ans-" + name)
+                self.assertEqual(self.doc("answers/item-0003"), kept)
+
+    def test_capture_does_not_bring_back_an_answer_after_its_item_closed(self):
+        given = answer(3, "2026-12-01T00:00:00.500Z", done=True)
+        batch = self.close_batch(item(3), given)
+        batch["writes"] = [write_ for write_ in batch["writes"] if write_["collection"] != "answers"]
+        self.assertWrote(self.store(batch["writes"]))
+        closed = self.tip()
+        for name, body in (("same", given), ("older", answer(3, done=True))):
+            with self.subTest(name):
+                self.assertTaken(self.take(self.mail("ans-" + name, "answer", body, re="item-0003")), "ans-" + name)
+                self.assertIsNone(self.doc("answers/item-0003"), "an answer came back after its item closed")
+                self.assertEqual(self.changed(closed), [])
+
+    def test_capture_without_a_store_branch_refuses_and_inform_is_taken(self):
+        rows = (("answer", answer(3, done=True), "item-0003"),
+                ("ask", {"id": "ask-2", "text": "x", "at": WHEN}, "-"),
+                ("read", {"coll": "items", "id": "item-0001", "dismissed": WHEN, "at": WHEN}, "-"))
+        for kind, body, re in rows:
+            with self.subTest(kind):
+                self.assertKept(self.mail("bare-" + kind, kind, body, re=re), "store-branch", branch=None)
+        for mid, branch in (("note-plain", None), ("note-flagged", STORE)):
+            with self.subTest(mid):
+                self.mail(mid, "inform", "for your information", sender="pc/box/acme-widgets")
+                self.assertTaken(self.take(mid, branch=branch), mid)
+                self.assertEqual(self.tip(), self.start, "an inform mail wrote to the store")
+
+    def test_capture_refuses_mail_from_a_pc_address(self):
+        for kind, body, re in (("answer", answer(3, done=True), "item-0003"),
+                               ("ask", {"id": "ask-2", "text": "x", "at": WHEN}, "-"),
+                               ("read", {"coll": "items", "id": "item-0001", "dismissed": WHEN, "at": WHEN}, "-")):
+            with self.subTest(kind):
+                self.assertKept(self.mail("pc-" + kind, kind, body, re=re, sender="pc/box/acme-widgets"), "sender")
+
+    def test_capture_refuses_a_body_that_is_not_json(self):
+        for kind in ("answer", "ask", "read"):
+            with self.subTest(kind):
+                self.assertKept(self.mail("text-" + kind, kind, "sent from the bare form", re="item-0003"), "body")
+
+    def test_capture_refuses_a_missing_target(self):
+        for name, kind, body, re, code in (
+                ("answer", "answer", answer(9999, done=True), "item-9999", "missing"),
+                ("item-mark", "read", {"coll": "items", "id": "item-9999", "dismissed": WHEN, "at": WHEN}, "-", "missing"),
+                ("ask-mark", "read", {"coll": "asks", "id": "ask-9", "dismissed": WHEN, "at": WHEN}, "-", "missing"),
+                ("answer-with-no-re", "answer", answer(3, done=True), "-", "")):
+            with self.subTest(name):
+                self.assertKept(self.mail(name, kind, body, re=re), code)
+
+    def test_capture_refuses_private_data_and_does_not_print_it(self):
+        private = "jo.smith" + "@" + "mailhost.org"  # built here, so no file holds it
+        for kind, body, re in (("answer", answer(3, note="write " + private), "item-0003"),
+                               ("ask", {"id": "ask-2", "text": "write " + private, "at": WHEN}, "-")):
+            with self.subTest(kind):
+                said = self.assertKept(self.mail("private-" + kind, kind, body, re=re), "private")
+                self.assertNotIn(private, said)
+
+    def test_capture_refuses_the_live_record_branch(self):
+        mid = self.mail("ans-live", "answer", answer(3, done=True), re="item-0003")
+        live = self.tip(LIVE)
+        self.assertKept(mid, "live-branch", branch=LIVE)
+        self.assertEqual(self.tip(LIVE), live, "capture wrote the live record branch")
+
+    def test_capture_keeps_the_mail_open_when_the_store_push_fails(self):
+        mid = self.mail("ans-push", "answer", answer(3, done=True), re="item-0003")
+        hook = os.path.join(self.bare, "hooks", "pre-receive")
+        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("#!/bin/sh\necho denied >&2\nexit 1\n")
+        os.chmod(hook, 0o755)
+        self.assertKept(mid, "push")
+
+
+class CaptureNoLease(MailSide):
+    holder = None
+
+    def test_capture_with_no_lease_keeps_the_mail_open(self):
+        self.assertKept(self.mail("ans-unheld", "answer", answer(3, done=True), re="item-0003"), "lease")
 
 
 SHIM = """#!%(python)s
