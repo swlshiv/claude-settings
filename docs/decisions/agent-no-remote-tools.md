@@ -46,7 +46,7 @@ Lane picks the owner may reverse:
 - One guard process start per call to an MCP tool that the matcher names, in every session, and none for an unlisted MCP tool; class `McpGuardStarts` in `lint/test_settings_matcher.py` pins the one guard entry.
 - One `rm_prompt_answer.py` process start per MCP permission prompt, in every session, from the PermissionRequest entry; class `PermissionRequestMatchers` in `lint/test_settings_matcher.py` pins that entry. The hook reads the override file, if any, and writes no file, since an agent's call cannot spend a one-act override. A refused prompt appends no guard log line.
 - An agent MCP call reads settings.json at most twice: once, or twice when the first copy cannot be read or has no permissions key. The cost case `agent_mcp_cost_case` pins it. Its file is tests/guard/s43811-agent-no-mcp-tools.py.
-- A refused call appends a line to the guard log (`refuse`), and an allowed call from a folder in a checkout writes no file. The same cost case pins both. Outside a checkout, the guard's git read takes the hang stop's unnamed temp files (decision `hang-stop`).
+- A refused call appends a line to the guard log (`refuse`), and an allowed call writes no file. The same cost case pins both.
 
 ## Gaps
 
