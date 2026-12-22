@@ -3748,6 +3748,79 @@ class DiskStopTest(unittest.TestCase):
         self.assertEqual(heartbeats(r.stdout), [], "a heartbeat reached stdout: " + r.stdout)
 
 
+class CountingReader:
+    """The log handle of a Repeats, counting the bytes each read returns."""
+    def __init__(self, handle): self.handle, self.got = handle, 0
+    def seek(self, at): return self.handle.seek(at)
+    def read(self, n):
+        data = self.handle.read(n)
+        self.got += len(data)
+        return data
+
+class RepeatScanWake(unittest.TestCase):
+    """One wake of the repeat rule on a prepared log that grew by several chunks since the last wake, with a synthetic clock
+    (decision hang-stop). A wake that reads the whole backlog can outlast N / 2 in a fast loop, so no stretch ever holds."""
+    LINE = b"working on it\n"  # 14 bytes, which no chunk size of 2**n divides: a window that starts anywhere in it starts mid-line
+
+    def setUp(self):
+        self.v = load_verdict_module()
+        d = tempfile.TemporaryDirectory(dir=RUN_FOLDER)
+        self.addCleanup(d.cleanup)
+        path = os.path.join(d.name, "v.log")
+        self.log = open(path, "ab", buffering=0)
+        self.addCleanup(self.log.close)
+        self.repeats = self.v.Repeats(0)
+        self.reader = self.repeats.reader = CountingReader(open(path, "rb", buffering=0))
+        self.addCleanup(self.reader.handle.close)
+        self.now, self.serial = 0, 0
+
+    def flood(self):
+        """Over two chunks of one repeating line."""
+        return self.LINE * (2 * self.v.CHUNK // len(self.LINE) + 1)
+
+    def distinct(self):
+        """Over two chunks of lines that never repeat, told apart by letters."""
+        rows, size = [], 0
+        while size <= 2 * self.v.CHUNK:
+            self.serial += 1
+            rows.append(str(self.serial).translate(str.maketrans("0123456789", "ghijklmnop")).encode() + b" " + b"-" * 80 + b"\n")
+            size += len(rows[-1])
+        return b"".join(rows)
+
+    def wake(self, data, n=4):
+        """Append `data`, then one wake a second after the last. -> the repeat span in seconds."""
+        self.log.write(data)
+        self.now += 1
+        before = self.reader.got
+        span = self.repeats.span(self.log, os.fstat(self.log.fileno()).st_size, self.now, self.now - 1, n)
+        self.read_now = self.reader.got - before
+        return span
+
+    def test_a_wake_reads_at_most_one_chunk_of_a_backlog(self):
+        for data in (self.flood(), self.distinct(), self.flood() * 2):
+            self.wake(data)
+            self.assertGreater(self.read_now, 0, "scope: the wake read nothing through the counted handle")
+            self.assertLessEqual(self.read_now, self.v.CHUNK, "one wake read %d bytes of a %d byte backlog, over one chunk" % (self.read_now, len(data)))
+
+    def test_a_repeating_flood_reaches_a_span_of_n(self):
+        """Each wake ends mid-line, at a new place each time, and each window starts mid-line. Neither cut piece, nor a half line
+        held over a skip and joined to a later one, is a new line, or the flood would never be stopped."""
+        spans, cut = [], 0
+        for k in range(1, 9):
+            spans.append(self.wake(self.LINE[cut:] + self.flood() + self.LINE[:k]))
+            cut = k
+        self.assertGreaterEqual(spans[-1], 4, "a flood of one line never reached N = 4 s: spans %r" % spans)
+
+    def test_a_flood_of_distinct_lines_has_no_span(self):
+        spans = [self.wake(self.distinct()) for _ in range(8)]
+        self.assertEqual(spans, [0] * 8, "distinct lines were read as repeating")
+
+    def test_skipped_backlog_is_not_judged(self):
+        """The newest lines repeat and older unread ones are new: the wake judges the newest only, so the span runs on."""
+        spans = [self.wake(self.flood()) for _ in range(3)]
+        spans += [self.wake(self.distinct() + self.flood()) for _ in range(5)]
+        self.assertGreaterEqual(spans[-1], 4, "new lines in the skipped backlog restarted the span: spans %r" % spans)
+
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
