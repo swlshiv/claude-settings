@@ -232,7 +232,7 @@ LINUX_SUITES = {
     "python3 hooks/test_agent_brief.py": (SCOPE_DOC_RULES_AGENTS, None),
     "python3 hooks/test_blind_brief.py": (SCOPE_DOC_SKILLS_AGENTS, None),
     "python3 hooks/test_local_time.py": (NO_MD_SCOPE_CONDITION, None),
-    "python3 hooks/test_title_status.py": (NO_MD_SCOPE_CONDITION, None),
+    "python3 hooks/test_title_status.py": (None, None),
     "python3 hooks/test_probe.py": (None, None),
     "python3 hooks/test_ci_wake.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_feedback_inbox.py": (NO_MD_SCOPE_CONDITION, None),

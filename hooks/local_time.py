@@ -26,6 +26,7 @@ Plain stdout is context for UserPromptSubmit. SubagentStart takes context only a
 A prompt turn holds all its output until the run ends (`Printed`). When a judge call failed in this process, the output is
 instead one JSON object: the shared alert as `systemMessage`, and as `additionalContext` the judge line, then the held text (decision judge-fail-alert;
 decision_watch.emit_judge_alert). The object is the whole of stdout, so no line follows it.
+A turn that removes a title code prints one object too: `sessionTitle`, and the held text as `additionalContext`.
 The US rule is coded here, not read from zoneinfo: Windows Python often has no tz database.
 Advisory, fail-open: any error prints one stderr line and exits 0.
 
