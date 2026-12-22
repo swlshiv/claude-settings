@@ -356,7 +356,8 @@ def _lease_rows(where, hats=None):
 def lease_held_by(where, hat, holders):
     """Whether the live lease on `hat` in the checkout `where` names one of `holders` on its `holder:` line: True or False,
     None when the refs cannot be read. It compares the holder line itself (lease.holder_id forms the session's own id), not the
-    send id, which is "" for a holder of another shape. One local git read, under the hang stop: only the Stop readers call it."""
+    send id, which is "" for a holder of another shape. One local git read, under the hang stop, unlike the guard's lease read.
+    Its callers are the two Stop readers; the question check reaches it too (lint/report_guard.py `_is_page_writer`)."""
     import _nowindow
     leases = _live_leases(where, (hat,), hang=_nowindow.hang_seconds_default())
     if leases is None:
