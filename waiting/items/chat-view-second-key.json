@@ -1,48 +1,48 @@
 {
- "added": "2026-12-21T20:52:58-06:00",
- "context": "Goal: see your sessions' messages and write to them from your phone, without a lost phone costing more than it does today.\nProblem (risk): the chat view must read mail and send to sessions, which the page's device key cannot do, so you decide what a leaked key may reach.\nBased on (read): the page's device key cannot write other mail paths or read mail, at docs/decisions/page-moves-off-claude-artifacts.md:25.\nDeparts from: main says the chat view uses the same host and the same key as the page \u2014 option a gives it a second key.\nWaiting on: the draft chat view plan; the messaging lane acts next.",
- "home": "step page-moves-off-artifacts",
- "id": "chat-view-second-key",
- "kind": "decision",
- "n": 1245,
- "options": [
-  {
-   "key": "a",
-   "id": "second",
-   "label": "Second key",
-   "how": "The chat view reads and sends with its own key.",
-   "gain": "A leak of the page key still cannot read or send session mail.",
-   "lose": "You paste one more key by hand."
-  },
-  {
-   "key": "b",
-   "id": "one",
-   "label": "One key",
-   "how": "The page's key also reads and sends session mail.",
-   "gain": "One paste, and one key to revoke.",
-   "lose": "One leak can read your sessions' mail and message them."
-  }
- ],
- "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
- "port": false,
- "rank": 96,
- "rankWhy": "A draft plan waits on it.",
- "recommended": "a",
- "repo": "swlshiv/claude-settings",
- "short": "Chat view key",
- "shown": [
-  {
-   "key": "a",
-   "id": "second",
-   "label": "Second key"
-  },
-  {
-   "key": "b",
-   "id": "one",
-   "label": "One key"
-  }
- ],
- "status": "open",
- "title": "Should the chat view use its own second key?",
- "why": "The messaging lane's lean: a leak then reaches less."
+  "added": "2026-12-21T20:52:58-06:00",
+  "context": "Goal: see your sessions' messages and write to them from your phone, without a lost phone costing more than it does today.\nProblem (risk): the chat view must read mail and send to sessions, which the page's device key cannot do, so you decide what a leaked key may reach.\nBased on (read): the page's device key cannot write other mail paths or read mail, at docs/decisions/page-moves-off-claude-artifacts.md:25.\nDeparts from: main says the chat view uses the same host and the same key as the page \u2014 option a gives it a second key.\nWaiting on: the draft chat view plan; the messaging lane acts next.",
+  "home": "step page-moves-off-artifacts",
+  "id": "chat-view-second-key",
+  "kind": "decision",
+  "n": 1245,
+  "options": [
+    {
+      "gain": "A leak of the page key still cannot read or send session mail.",
+      "how": "The chat view reads and sends with its own key.",
+      "id": "second",
+      "key": "a",
+      "label": "Second key",
+      "lose": "You paste one more key by hand."
+    },
+    {
+      "gain": "One paste, and one key to revoke.",
+      "how": "The page's key also reads and sends session mail.",
+      "id": "one",
+      "key": "b",
+      "label": "One key",
+      "lose": "One leak can read your sessions' mail and message them."
+    }
+  ],
+  "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+  "port": false,
+  "rank": 96,
+  "rankWhy": "A draft plan waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Chat view key",
+  "shown": [
+    {
+      "id": "second",
+      "key": "a",
+      "label": "Second key"
+    },
+    {
+      "id": "one",
+      "key": "b",
+      "label": "One key"
+    }
+  ],
+  "status": "open",
+  "title": "Should the chat view use its own second key?",
+  "why": "The messaging lane's lean: a leak then reaches less."
 }
