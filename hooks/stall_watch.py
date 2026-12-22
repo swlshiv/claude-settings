@@ -137,7 +137,8 @@ Stop: stall_watch.py --stop
   green comes from that check-in (CI_REMEDY_DESKTOP_WATCHED). A Stop reads the transcript alone, except for pr_state reads (gh calls, at most
   two; see stop()), added only for a wait with a PR number that holds an unfired check-in, or that a desktop Auto-fix ask would
   name (a wait with a check-in, a parked ready wait included, or ask_now: a covered wait with Auto-fix off). A ready call that
-  named no number takes its number from the PR this session opened on its branch. Each read is in the wait's named repo, else
+  named no number takes its number from the PR this session opened on its branch, and none when PRs of two repos could be
+  that one and no repo is shown for the wait. Each read is in the wait's named repo, else
   in the folder of the call that opened the wait. A PR merged or closed by hand drops its ask, which may leave the Stop
   printing nothing. open_ci_wait reads as a cloud session.
   Auto-fix is on by a non-error mcp__ccd_pr__set_monitor whose input turns auto_fix on for that PR, or a non-error
@@ -1524,9 +1525,15 @@ def track_events(command, call_id, cwd, powershell=False):
     repo, draft),'checks' (the PR number, branch or '' it names, repo), 'check_runs' (repo, ref), 'run_view' (repo), 'headview'
     (the PR number, branch or '' of a `gh pr view --json headRefOid`, repo), 'revparse' (the branch of `origin/<branch>`),
     'push' (true for a dry run) and 'switch' (None). Quoted text, heredoc bodies and `#` comments are no call (shell_calls); a quoted URL is
-    read (keep_quoted)."""
+    read (keep_quoted). The folder of a 'create' and a 'switch' is the one the call ran in (moved_to), '' when it cannot be told;
+    every other kind keeps cwd. Creates of one command that ran in different folders all get '': they share one result text."""
     events = []
-    for shell_words in shell_calls(command, keep_quoted=True, powershell=powershell):
+
+    def ran_in(index):
+        moved = moved_to(command, cwd, index, powershell)
+        return cwd if moved is None else moved
+
+    for index, shell_words in enumerate(shell_calls(command, keep_quoted=True, powershell=powershell)):
         start = resolve_command(shell_words)
         if start is None:
             continue
@@ -1535,7 +1542,9 @@ def track_events(command, call_id, cwd, powershell=False):
         pr_call = gh_sub(words, "pr", ("create", "checks", "view"))
         git = git_sub(words)
         if pr_call and pr_call[0] == "create":
-            events.append(("track", call_id, "create", (head_flag(pr_call[1]), repo, draft_flag(pr_call[1])), cwd))
+            if repo is None and any(w.startswith(("-R", "--repo")) for w in words):
+                repo = ""  # a repo flag that does not read: the PR is not known to be in the folder's own repo
+            events.append(("track", call_id, "create", (head_flag(pr_call[1]), repo, draft_flag(pr_call[1])), ran_in(index)))
         elif pr_call and pr_call[0] == "checks":
             events.append(("track", call_id, "checks", (pr_ref(pr_call[1], READ_VALUE_FLAGS), repo), cwd))
         elif pr_call and pr_call[0] == "view" and any("headRefOid" in w for w in pr_call[1]):
@@ -1552,11 +1561,14 @@ def track_events(command, call_id, cwd, powershell=False):
                     break
         elif git and git[0] in ("switch", "checkout", "push"):
             dry = bool({"-n", "--dry-run"} & set(git[1])) if git[0] == "push" else None
-            events.append(("track", call_id, "push" if git[0] == "push" else "switch", dry, cwd))
+            events.append(("track", call_id, "push" if git[0] == "push" else "switch", dry,
+                           cwd if git[0] == "push" else ran_in(index)))
         elif git and git[0] == "rev-parse":
             refs = [w[7:] for w in git[1] if w.startswith("origin/") and len(w) > 7]
             if refs:
                 events.append(("track", call_id, "revparse", refs[0], cwd))
+    if len({e[4] for e in events if e[2] == "create"}) > 1:
+        events = [e[:4] + ("",) if e[2] == "create" else e for e in events]
     return events
 
 
@@ -1588,8 +1600,8 @@ class OpenedPRs:
     first. heads is [(kind, key, sha)]: kind 'pr' with a PR number, or kind 'branch' with a branch name, or kind 'guess'
     with the ready call that an untied push was taken to be on (head_of alone reads it, since it ties nothing). checked is
     {folder: the branch the transcript shows checked out there}. folders is {folder: repo} for each folder where a
-    PR-create call with no -R ran: its PR is in that folder's own repo. origins is {PR number: the folder its create
-    call ran in}, -R and MCP included: it says nothing of the folder's repo. drafts is the numbers of the PRs that are
+    PR-create call with no -R ran and named one repo: its PR is in that folder's own repo. origins is {PR number: the folder its create
+    call ran in, '' when that cannot be told}, -R and MCP included: it says nothing of the folder's repo. drafts is the numbers of the PRs that are
     still drafts, and readied the numbers that a ready call marked ready (ci_wake starts no watch for a push to one).
     branches is {PR number: head branch} for a PR this session did not open, where merge --ready's output or a push showed it.
     ready_refs is {what a ready call named (a number, a branch or ''): the branch it can only be on, or None}, oldest first.
@@ -1690,6 +1702,12 @@ class OpenedPRs:
                      if (kind in ("pr", "guess") and key == ref)
                      or (kind == "branch" and branch is not None and key == branch)), None)
 
+    def one_repo(self, branch):
+        """True when the opened PRs that may be on this branch are all of one repo. A PR whose branch no call showed may be
+        on any, and so may a number opened in two repos, since opened holds one of them."""
+        return len({key for number, key in self.made if self.opened.get(number, (None,))[0] in (branch, None)
+                    or len([n for n, _ in self.made if n == number]) > 1}) <= 1
+
     def names_wait(self, number, wait, folder):
         """True when a ready wait that names no number (a bare call, or a branch) is on this PR: a branch names the PR whose
         head branch it is; a bare call is on the PR of the branch checked out in its own folder, which the read's folder
@@ -1767,7 +1785,9 @@ class OpenedPRs:
         unknown (unnamed_ready): when unsure, the Stop blocks."""
         if kind == "switch":
             m = SWITCHED_TO.search(text)
-            if m:
+            if m and cwd == "":
+                self.checked.clear()  # which folder switched cannot be told, so no folder's branch is known
+            elif m:
                 self.checked[cwd] = m.group(1)
         elif kind == "push":
             anchor = None
@@ -1821,9 +1841,11 @@ class OpenedPRs:
                 for url in filter(None, (PR_FULL_URL.fullmatch(each.strip()) for each in text.splitlines())):
                     self.made[(url.group(4), repo_key("%s/%s" % url.group(2, 3)))] = "%s/%s" % url.group(2, 3)
                 made = "%s/%s" % found[-1].group(2, 3)
-                if repo_key(data[1]) is None:  # with -R the call's folder says nothing of the repo
+                # with -R the call's folder says nothing of the repo, and neither does an output that names two repos
+                if cwd != "" and data[1] is None and len({repo_key("%s/%s" % url.group(2, 3)) for url in found}) == 1:
                     self.folders[cwd] = made
-                return self.opens(found[-1].group(4), data[0] or self.checked.get(cwd), made, data[2], cwd)
+                branch = data[0] or (self.checked.get(cwd) if cwd != "" else None)
+                return self.opens(found[-1].group(4), branch, made, data[2], cwd)
         elif kind == "create_mcp":  # the result is the PR object: its number and head.ref
             try:
                 body = json.loads(text)
@@ -2112,7 +2134,8 @@ def scan_ci_wait(transcript, cloud=True):
     (ready, draft, read or coveredread) that holds a check-in and has no Auto-fix on, unless the app refused Auto-fix for it
     (app_refusal); PR is what the wait names, '' for a bare ready call. target is the PR to read for it, as (repo or None,
     number, folder of the call that opened the wait), or None when the transcript shows no number: a ready call that named no
-    number takes the PR this session opened on the branch it named, or on the branch checked out at a bare call. The repo is the one
+    number takes the PR this session opened on the branch it named, or on the branch checked out at a bare call, and is None when
+    no repo is shown for the wait and PRs of two repos may be on that branch (OpenedPRs.one_repo). The repo is the one
     a PR URL names, else the folder is the one a cd in the command left. A ready wait
     that a draft wait replaced is listed first, then the open
     draft or read wait with its own check-in. The caller asks for the first whose PR is not merged or closed by hand.
@@ -2193,6 +2216,17 @@ def scan_ci_wait(transcript, cloud=True):
 
     def held(w):  # the check-ins set for the wait w, the replaced draft waits of its PR included
         return w[1] | stale.get(w[0], set())
+
+    def ready_repo(w):  # -> (the repo the ready call of w names or None, the folder it ran in, the repo that makes it or None)
+        url_repo, moved = at.get(w[6], (None, None))
+        repo, folder = w[2] or url_repo, w[4] if moved is None else moved
+        return repo, folder, repo or prs.folders.get(folder)
+
+    def may_tie(w, number):  # may a read of this PR give its number to the wait w, which names a branch or nothing?
+        _, folder, where = ready_repo(w)
+        if repo_key(where):
+            return same_repo(where, prs.opened[number][1])
+        return folder == w[4] and prs.one_repo(prs.branch_of(number))
 
     def owed(ev, w):  # the pending rows that merge ev leaves behind on the wait w
         strict = not w[0].isdigit()  # a wait that names no number takes only the check-ins that name the merged PR
@@ -2305,7 +2339,8 @@ def scan_ci_wait(transcript, cloud=True):
                                 replaced(wait or last)
                                 marks = []
                                 wait, last = [act[1], set(entry[1]), act[2], kind, folder, ended, None], None
-                            elif not wait[0].isdigit() and wait[3] == "ready" and prs.names_wait(act[1], wait, folder):
+                            elif (not wait[0].isdigit() and wait[3] == "ready" and prs.names_wait(act[1], wait, folder)
+                                  and may_tie(wait, act[1])):
                                 wait[0], wait[2] = act[1], wait[2] or act[2]  # the read shows which PR the wait is on
                             # An open wait is kept: a read of its PR keeps its anchor and check-ins, and a read of another
                             # PR neither closes nor replaces it, since a wait ends only at its own closer.
@@ -2406,18 +2441,17 @@ def scan_ci_wait(transcript, cloud=True):
                if placed[c][0] not in gone]
 
     def target(w):  # the PR to read for the wait w, else None
-        url_repo, moved = at.get(w[6], (None, None))
-        number, repo, folder = w[0], w[2] or url_repo, w[4] if moved is None else moved
+        number = w[0]
+        repo, folder, where = ready_repo(w)
         if not number.isdigit():
             # after a cd to another folder, the branch checked out in the record's folder says nothing
             branch = None if w[6] in unnamed or (number == "" and folder != w[4]) else ready_branch.get(w[6])
-            where = repo or prs.folders.get(folder)
             if not repo_key(where) and folder != w[4]:
                 return None  # the branch is of an unknown repo: a same-named branch of another repo is not this one
             # with no repo shown for the folder, only a PR opened from this same folder can be the one on its branch
             number = branch and prs.newest(lambda n, b, r: b == branch and same_repo(where, r)
                                            and (repo_key(where) or prs.origins.get(n) == folder))
-            if not number:
+            if not number or not (repo_key(where) or prs.one_repo(branch)):
                 return None
             repo = repo or prs.opened[number][1]
         if not repo and folder == "":
