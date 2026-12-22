@@ -55,7 +55,14 @@ def load_verdict():
     its own child under it (bin/hang-shell, merge/merge.py)."""
     import importlib.machinery
     import importlib.util
-    loader = importlib.machinery.SourceFileLoader("verdict", VERDICT_PATH)
+
+    # no cache beside the script: the install test copies bin/ whole and reads a bin/__pycache__ as a file that did not
+    # land. The loader writes nothing itself, so no process-wide flag changes under a caller's other threads.
+    class NoCache(importlib.machinery.SourceFileLoader):
+        def set_data(self, path, data, *, _mode=0o666):
+            pass
+
+    loader = NoCache("verdict", VERDICT_PATH)
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader("verdict", loader))
     loader.exec_module(module)
     return module
