@@ -130,7 +130,7 @@ No App credentials are on this Mac. The saved wrangler login's file (`~/Library/
 - Phone: about 3 REST reads each time the page opens or regains focus, and 1 write per Send. Both unmeasured.
 - Worker: Cloudflare's Workers Free limits (read 2026-12-09 at developers.cloudflare.com/workers/platform/limits) are up to 100,000 requests a day, up to 10 ms CPU per request, and up to 50 subrequests per request.
 - Per Send: 1 request, at most 4 subrequests, and 1 commit on the mail ref. CPU per request is unmeasured (U2).
-- Per visible page hour: at most 120 `/state` requests (one per 30 s poll). Two visible hours a day: 240 requests, plus Sends.
+- Per visible page hour: at most 120 `/state` requests (one per 30 s poll). Two visible hours a day: 240 requests, plus Sends. Each `/state` request spends one REST call (the view) and one GraphQL query (the mail) from the App installation's rate limits. The share used is unmeasured.
 - New processes of ours: 0. The `ArtifactComments` watch retires at cutover.
 
 ### Probe 0 result
@@ -149,13 +149,13 @@ Measured 2026-12-07 21:32 CST by this lane, on main's code after PR 4484: a `mai
 ### Open questions for the owner
 
 - Q1, the host: answered 16:16 CST Dec 10 (the host ruling, in the ruled store). A Cloudflare Worker hosts the page.
-- Q2, how the Worker reads claude-settings. Options: (a) `raw.githubusercontent.com`, with no App, up to about 5 minutes of CDN lag; (b) a second read-only App. Recommend (a). The write App stays off claude-settings either way.
+- Q2, how the Worker reads a store repo such as claude-settings: closed by the build, not by an owner ruling. It reads the GitHub contents API (`?ref=<branch>`, the installation token, raw accept, `cache: "no-store"`; `readStoreFile` in `skills/waiting-page/host/core.mjs`), not the raw host, whose CDN serves a branch name's old bytes. No second App: at 14:33 CST Dec 22, 2026 a probe showed an installation token reads a public repo its App is not installed on (200, contents API and GraphQL). The write App stays off claude-settings.
 - Q3, the Relayed Grant reword. Reword the entry in `settings.json` (line 109) to name "an answer `page_grant.py` reads". The grant refuses a change to its own entry, so only his typed word can make it. It is needed before the artifact Send is frozen. Recommend yes.
 - Q4, retirements at cutover: `export_page.py`, `export_check`, the stale-publish guard and the comments. Recommend yes, at slice 3.
 - Q5, signed answers. Options: (a) the committer and `from` marks now, signing later; (b) the Worker signs each file with an SSH key held only in Cloudflare secrets, and `ssh-keygen -Y verify` checks it with no network, on any tool. Recommend (a).
 - Q6, build grant scope: one grant for slices 1 and 2 together, or one each. Recommend one each, because a grant covers the act it names.
 - Q7, mockups as git files (the Designs proposal under The design). Options: (a) each mockup in the repo's design folder, with a build-written index, the folder decision `mockup-home` already names. (b) The record branch's existing `designs/` folder, outside `waiting/`. Option (b) needs a new ruling, since `mockup-home` names the design folder. Recommend (a). Either needs its own grant before any build.
-- Q8, how the Worker reads other repos' design folders, for slice 4. Options: (a) `raw.githubusercontent.com` per repo, as Q2 (a) does for claude-settings, with no App; (b) a second read-only App per repo. Recommend (a).
+- Q8, how the Worker reads other repos' design folders, for slice 4. Options: (a) `raw.githubusercontent.com` per repo, with no App; (b) a second read-only App per repo. Recommend (a).
 
 ### Risks
 
