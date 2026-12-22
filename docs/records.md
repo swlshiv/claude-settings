@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 5c3d7fd14b86644dee73fe87199dce806798645e
+Built from commit c3577fabf559b470f4a2762618fb7887b00c18e2
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -376,7 +376,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `sim-test-stops-a-crash-loop` | sim-test stops a simulator that crash-loops | [`docs/decisions/sim-test-stops-a-crash-loop.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/sim-test-stops-a-crash-loop.md) |
 | `skill-edits-follow-work` | A held skill edit never holds up real work. | [`docs/decisions/skill-edits-follow-work.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/skill-edits-follow-work.md) |
 | `source-prose-lint-ships-dark` | The comment-and-docstring mode of `ste_lint.py` stays off by default (`--source-prose` and `check_source`). | [`docs/decisions/source-prose-lint-ships-dark.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/source-prose-lint-ships-dark.md) |
-| `spawn-searches-existing-builds` | Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by `hooks/guard_brief.py` `spawn_search_check`, refuses a spawn whose brief has no `Prior work:` line that names something, or whose line (a name or a none) rests on no `bin/item-search --prior-work` run in the session. | [`docs/decisions/spawn-searches-existing-builds.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/spawn-searches-existing-builds.md) |
+| `spawn-searches-existing-builds` | An Agent or Task spawn needs no `Prior work:` line: the guard runs the search itself and adds the hits to the brief (see What the guard adds). | [`docs/decisions/spawn-searches-existing-builds.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/spawn-searches-existing-builds.md) |
 | `spawns-use-no-window` | Owner, 2026-10-19 16:20 CDT: helper programs that hooks, mods and tools start use the "no window" option. | [`docs/decisions/spawns-use-no-window.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/spawns-use-no-window.md) |
 | `speak-rule-reads-one-way` | Write each rule sentence to read one way, so a first read needs no other context. | [`docs/decisions/speak-rule-reads-one-way.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/speak-rule-reads-one-way.md) |
 | `stable-branch` | Stable moves on a green nightly full run of main | [`docs/decisions/stable-branch.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/stable-branch.md) |

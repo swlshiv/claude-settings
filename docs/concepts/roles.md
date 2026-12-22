@@ -1,6 +1,6 @@
 # Concept: roles
 
-Built from commit 5c3d7fd14b86644dee73fe87199dce806798645e
+Built from commit c3577fabf559b470f4a2762618fb7887b00c18e2
 
 Roles covers the session roles: coordinator, triage, batch runner, consultant, lane, and the owner's own sessions. It says what each role may do and what it may not do, how a session picks its hats, who spawns whom, and how roles hand work and words to each other. Agent roles, such as builder and reviewer, are not on this page. Each ruling or record that governs those roles is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -74,9 +74,9 @@ Roles covers the session roles: coordinator, triage, batch runner, consultant, l
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 78cb2d9a4c3764672e2f56022a8bb9d1092cb640
+Built from store commit 357a8ac2d0e5558d61047b91bac0c812f5a1a443
 
-Built from records commit 5c3d7fd14b86644dee73fe87199dce806798645e
+Built from records commit c3577fabf559b470f4a2762618fb7887b00c18e2
 
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge
@@ -204,6 +204,6 @@ Built from records commit 5c3d7fd14b86644dee73fe87199dce806798645e
 - record, no date: "The cloud lane probe passed" — lease, no step
 - record, no date: "Cost." — lease, no step
 - record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
-- record, 2026-12-17: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by `hooks/guard_brief.py` `spawn_search_check`, refuses a spawn whose brief has no… `` — spawn-searches-existing-builds, no step
+- record, 2026-12-17: A spawn gets or names the prior work, unless exempt or blind, ruling text: `` An Agent or Task spawn needs no `Prior work:` line: the guard runs the search itself and adds the hits to the brief (see What the guard adds). `` — spawn-searches-existing-builds, no step
 - unknown: record gripe-loop has no ruling section
 <!-- concept-rulings:end -->

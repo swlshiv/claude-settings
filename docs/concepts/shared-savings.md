@@ -1,6 +1,6 @@
 # Concept: shared savings
 
-Built from commit 5c3d7fd14b86644dee73fe87199dce806798645e
+Built from commit c3577fabf559b470f4a2762618fb7887b00c18e2
 
 Shared savings covers the owner's core idea: one shared home for each job, and a lesson learned in one place reaching every place it applies. Each member is a record that sets the idea, the prior-work search, or the three reads every check surface uses (prior work by depth, a ruling with a home, the concept index). Also see: `docs/map/homes.md` (the list of capability homes), roadmap step `shared-job-finder` (the cross-repo copy finder), roadmap step `culture-as-concepts-not-patterns` (the owner's culture item, needs an owner session), and the practice records `test-practices` and `merge-practices`, which hold the lessons the closed shivpedia plan would have collected (see `shared-savings-every-surface`). The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -17,14 +17,14 @@ Shared savings covers the owner's core idea: one shared home for each job, and a
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 78cb2d9a4c3764672e2f56022a8bb9d1092cb640
+Built from store commit 357a8ac2d0e5558d61047b91bac0c812f5a1a443
 
-Built from records commit 5c3d7fd14b86644dee73fe87199dce806798645e
+Built from records commit c3577fabf559b470f4a2762618fb7887b00c18e2
 
 - record, no date: Shared savings: the owner's mandate in his words, ruling text: `The owner approved recording this mandate.` — shared-savings-mandate, no step
 - record, no date: Every check surface uses the same three savings reads, ruling text: `Lane's design, kept by the owner (item 1131): Every check surface calls the same three reads at its own moment: prior work by depth, a ruling with a home record…` — shared-savings-every-surface, no step
 - record, no date: Prior work: find what exists and remold it, ruling text: `The owner's words, 18:16 and 18:17 CST, Dec 5, 2026, on notes and feedback:…` — check-before-add, no step
-- record, 2026-12-17: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by `hooks/guard_brief.py` `spawn_search_check`, refuses a spawn whose brief has no… `` — spawn-searches-existing-builds, no step
+- record, 2026-12-17: A spawn gets or names the prior work, unless exempt or blind, ruling text: `` An Agent or Task spawn needs no `Prior work:` line: the guard runs the search itself and adds the hits to the brief (see What the guard adds). `` — spawn-searches-existing-builds, no step
 - record, 2026-11-30: A Sheet check line must rest on a search that ran, ruling text: `` A reply line that starts `Sheet check: <words searched> -> <lines found or none>` claims a search ran. `` — search-claim-matches-search, no step
 - record, no date: The merge asks where else a landed ruling applies, ruling text: `When a pull request lands a ruling, rule or guard, the merge tool asks the model once where else in the repo the same mistake class or principle applies.` — where-else-judge-prints-places, no step
 - unknown: record case-new-searched has no ruling section
