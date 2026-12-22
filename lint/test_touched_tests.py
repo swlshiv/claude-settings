@@ -623,10 +623,10 @@ class Selector(SelectorBase):
                 self.assertIn(never_raise, linux, f"a change to {module} does not list {never_raise} on the Linux leg: {linux}")
                 self.assertNotIn(never_raise, windows, f"a change to {module} lists {never_raise} on Windows: {windows}")
                 self.assertNotIn(never_raise, macos, f"a change to {module} lists {never_raise} on macOS: {macos}")
-        with self.subTest(module="hooks/ci_wake.py"):  # control: green on the old code, since no guard module changes
-            base = with_checks({never_raise: text, "hooks/ci_wake.py": "old\n"}, linux_checks([never_raise]))
-            _, _, linux, stdout = self.placed(base, {"hooks/ci_wake.py": "new\n"})
-            self.assertIn("touched hooks/ci_wake.py", stdout, "the selector did not read the change to hooks/ci_wake.py, so this case probes nothing")
+        with self.subTest(module="hooks/daily_note.py"):  # control: green on the old code, since no guard module changes
+            base = with_checks({never_raise: text, "hooks/daily_note.py": "old\n"}, linux_checks([never_raise]))
+            _, _, linux, stdout = self.placed(base, {"hooks/daily_note.py": "new\n"})
+            self.assertIn("touched hooks/daily_note.py", stdout, "the selector did not read the change to hooks/daily_note.py, so this case probes nothing")
             self.assertNotIn(never_raise, linux, f"a change to another hook lists {never_raise} on the Linux leg: {linux}")
 
     def test_needs_setup_suite_touched_is_not_listed_and_is_named(self):

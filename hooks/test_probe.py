@@ -176,10 +176,10 @@ def bad_input_problems(rc, out, err):
     return problems
 
 
-# The modules guard_log_report reaches through guard_core: guard_core imports git_reads, which imports
-# shared_names. They sit in hooks/ beside the probe, as in the install. If that chain grows, a case that
-# needs the reader fails its control at once, with the missing module named.
-READER_CHAIN = ("guard_core.py", "git_reads.py", "shared_names.py")
+# The hooks/ modules guard_log_report imports, directly or through guard_core: guard_core imports git_reads
+# (which imports shared_names) and utf8_streams. They sit in hooks/ beside the probe, as in the install. If that
+# chain grows, a case that needs the reader fails its control at once, with the missing module named.
+READER_CHAIN = ("guard_core.py", "git_reads.py", "shared_names.py", "utf8_streams.py")
 
 
 def install_layout(root, reader=True):

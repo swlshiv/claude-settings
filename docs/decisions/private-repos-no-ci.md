@@ -9,7 +9,7 @@ slug: private-repos-no-ci
 
 This record says how CI works in a private (paid) repo. It replaces the Nov 16 and Nov 28 rulings on hosted CI, which barred CI in paid repos except degen's pilot (owner, 2026-11-28 16:18 CST: degen goes first). The owner's 2026-12-03 14:46 CST restructure set this scope.
 
-- owner, 2026-11-15 19:08 CST: removed the one status check from `main` (ruling `own-all-jobs-passed-removed`). Decision `main-branch-protection` holds the rule: `main` requires no status check.
+- owner, 2026-11-15 19:08 CST: removed the one status check from the shared form for the other repos (ruling `own-all-jobs-passed-removed`). The exception for swlshiv/claude-settings `main` is in decision `main-branch-protection`.
 
 ## The value
 
