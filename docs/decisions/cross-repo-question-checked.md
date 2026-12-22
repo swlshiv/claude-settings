@@ -16,7 +16,7 @@ An open decision or task on a repo's waiting page names the repo it is about. A 
   - The session id shape is `own_session._CREATED_ID` and the repo shape is `stale_pages.REPO_NAME`, both imported. `cross_repo_hit` narrows `REPO_NAME` at this one caller: it also refuses a `repo` that ends in `.git`, which `REPO_NAME` accepts.
   - A checkout with no extras file, such as a worktree on the record branch, reads the page from the default branch: `origin/HEAD`'s branch, else `origin/main` (`lint/layout.py`, `waiting_page`). It reads the ref only: no checkout moves, no fetch runs. The text goes through the local file's parse. The checkout's own file always wins. No origin, no ref, a git error, a hang or a file that does not parse reads as "unknown", never an error. Only the page lookup reads it; other extras keys still read the local file.
   - The read has a wider effect: `lint/report_guard.py`, `hooks/feedback_guard.py` and `lint/compliance_probes.py` also read the page through `waiting_page`, so they see it on a checkout with no extras file.
-  - Cost of that read: at most two `git show` processes per call (the second only when `origin/HEAD` does not resolve), only when the checkout has no extras file, 10 seconds each, no file written.
+  - Cost of that read: at most two `git show` processes per call (the second only when `origin/HEAD` does not resolve), only when the checkout has no extras file. Each stops only on a hang, not on total time, and the hang stop writes temp files (decision `hang-stop`).
   - The reason names the field. For a missing `repo` it names the page's own repo as the value to write, so one retry fixes it.
 
 ## The mistake and the harm
