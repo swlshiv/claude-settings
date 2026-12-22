@@ -1,1 +1,0 @@
-- batch-merge-rules-owed: the owner asked on 2026-12-21 21:25 CST for defined batch-merge judgement rules in docs/decisions/session-tiers.md ("Stay and write"); drafted in chat, to be recorded after swlshiv/claude-settings#5254 merges; delete this note in that change. Seen: 2026-12-21 x1
