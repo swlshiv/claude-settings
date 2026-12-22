@@ -358,8 +358,8 @@ def undo_writes(docs, target, body):
     if act == "withdraw":
         return [delete]
     if prior is not None:
-        # A kept follow-up stays stored beside the `lastAnswer` of the same `at`, so its earlier form is put back.
-        kept = used and newest_time({"at": stored.get("at")}) == newest_time({"at": last.get("at")})
+        # A replied follow-up stays stored (stale_pages.py reply batch), so a `prior` that is that record is put back.
+        kept = used and prior.get("followup") is True and newest_time({"at": prior.get("at")}) == newest_time({"at": last.get("at")})
         return [restore] if kept or not used else [delete]
     # A message newer than `at` was added over a kept answer, and that answer's receipt still holds.
     added = newest_time({"at": stored.get("at")}) != newest_time(stored)
