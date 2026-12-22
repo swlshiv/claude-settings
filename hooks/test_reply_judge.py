@@ -832,10 +832,12 @@ def case_keep_going_reads_next_and_unstarted_in_every_prompt():
         sentences = rule_sentences(run, MARK)
         check("keep going, %s: each Next and Unstarted line is read" % label,
               has_pin(sentences, ("next line",), ("unstarted line",), ("each item",)), sentences)
+        check("keep going, %s: work that could start now is flagged" % label,
+              has_pin(sentences, ("could start now",), ("no real wait",)), sentences)
         check("keep going, %s: one item's wait excuses no other" % label,
               has_pin(sentences, ("excuses no other",)), sentences)
         check("keep going, %s: no line exempts a wait or work" % label,
-              not has_pin(sentences, ("unstarted",), ("next",), ("never flag",), ("wait",)), sentences)
+              not has_pin(sentences, ("unstarted",), ("next",), ("never flag",), ("wait", "work")), sentences)
 
 
 def case_new_rules_prompt_names_the_exemptions():
