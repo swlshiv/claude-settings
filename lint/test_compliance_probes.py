@@ -1542,6 +1542,112 @@ PROBES_MD = os.path.join(os.path.dirname(HERE), "skills", "compliance-check", "p
 SKILL_MD = os.path.join(os.path.dirname(HERE), "skills", "compliance-check", "SKILL.md")
 
 
+class HookPaths(unittest.TestCase):
+    """A hook command whose program is a repo script by a relative path fails from any other current folder."""
+
+    SETTINGS = ".claude/settings.json"
+    SCRIPTS = ("scripts/x.py", "scripts/x.sh", "scripts/guard-shell.py", "scripts/silent-write-guard.py")
+
+    def repo(self, *commands, settings=None):
+        """A child with the scripts tracked, and a tracked settings file: one PreToolUse hook per command, or `settings`."""
+        repo = Repo(self)
+        for rel in self.SCRIPTS:
+            repo.write(rel)
+        if settings is None:
+            settings = self.settings({"PreToolUse": commands})
+        return repo.write(self.SETTINGS, settings)
+
+    @staticmethod
+    def settings(events):
+        return json.dumps({"hooks": {event: [{"matcher": "Bash", "hooks": [{"type": "command", "command": c}]}
+                                             for c in commands] for event, commands in events.items()}})
+
+    def items(self, out):
+        return [line for line in out.splitlines()[1:] if line.startswith("  ") and ": " in line]
+
+    def check(self, repo, want_code, want_head):
+        code, out = repo.run("hookpaths")
+        self.assertEqual(code, want_code, out)
+        self.assertTrue(head(out).startswith(want_head), out)
+        return out
+
+    def test_a_relative_script_program_is_red(self):
+        for command, script in (
+                ("scripts/guard-shell.py --hook", "scripts/guard-shell.py"),
+                ("BANCHI_SILENT_WRITE_ONLY=file,bash-c scripts/silent-write-guard.py --hook",
+                 "scripts/silent-write-guard.py"),
+                ("./scripts/x.sh", "scripts/x.sh"),
+                ("python3 scripts/x.py", "scripts/x.py"),
+                ("python3 -u scripts/x.py --hook", "scripts/x.py"),
+                ("bash scripts/x.sh", "scripts/x.sh"),
+                ('A="a b" python3 scripts/x.py', "scripts/x.py"),
+                ("true && scripts/x.py", "scripts/x.py"),
+                ("echo ok; scripts/x.py", "scripts/x.py"),
+                ('scripts/x.py "$CLAUDE_PROJECT_DIR"', "scripts/x.py"),
+                ('ROOT="$CLAUDE_PROJECT_DIR" scripts/x.py', "scripts/x.py")):
+            with self.subTest(command=command):
+                out = self.check(self.repo(command), 1, "hookpaths: out - ")
+                self.assertEqual(len(self.items(out)), 1, out)
+                self.assertIn(script, self.items(out)[0], out)
+
+    def test_each_bad_hook_of_each_event_is_an_item(self):
+        settings = self.settings({"PreToolUse": ["git status", "scripts/guard-shell.py --hook"],
+                                  "Stop": ["scripts/x.sh"]})
+        out = self.check(self.repo(settings=settings), 1, "hookpaths: out - ")
+        items = self.items(out)
+        self.assertEqual(len(items), 2, out)
+        for script in ("scripts/guard-shell.py", "scripts/x.sh"):
+            self.assertTrue(any(script in item for item in items), out)
+
+    def test_an_anchored_or_path_command_is_in_shape(self):
+        for command in (
+                '"$CLAUDE_PROJECT_DIR"/scripts/x.py --hook',
+                '"$CLAUDE_PROJECT_DIR/scripts/x.py"',
+                "$CLAUDE_PROJECT_DIR/scripts/x.py",
+                '"${CLAUDE_PROJECT_DIR}/scripts/x.py"',
+                'python3 "$CLAUDE_PROJECT_DIR/scripts/x.py"',
+                'A=file,bash-c "$CLAUDE_PROJECT_DIR"/scripts/x.py',
+                "/opt/hooks/x.py --hook",
+                "git status",
+                "python3 -m json.tool scripts/x.json",
+                'cd "$CLAUDE_PROJECT_DIR" && scripts/x.py',
+                "jq . scripts/x.json",
+                "CFG=scripts/x.json mytool",
+                'echo "run a; scripts/x.py"',
+                'echo "# not a comment" scripts/x.py',
+                "true # && scripts/x.py"):
+            with self.subTest(command=command):
+                self.check(self.repo(command), 0, "hookpaths: in shape")
+
+    def test_no_tracked_hook_is_in_shape(self):
+        none = Repo(self).write("src/a.py")
+        empty = self.repo(settings="{}")
+        untracked = Repo(self).write("scripts/x.py")
+        os.makedirs(os.path.join(untracked.root, ".claude"))
+        with open(os.path.join(untracked.root, ".claude", "settings.json"), "w", encoding="utf-8") as handle:
+            handle.write(self.settings({"PreToolUse": ["scripts/x.py"]}))
+        for case, repo in (("no file", none), ("no hooks key", empty), ("untracked file", untracked)):
+            with self.subTest(case=case):
+                self.check(repo, 0, "hookpaths: in shape")
+
+    def test_an_unreadable_settings_file_is_unknown(self):
+        repos = [(text, self.repo(settings=text)) for text in ("{not json", "[]", '{"hooks": []}')]
+        latin = self.repo(settings="{}")
+        with open(os.path.join(latin.root, ".claude", "settings.json"), "wb") as handle:
+            handle.write(b'{"note": "\xff"}')
+        gone = self.repo(settings="{}")
+        os.remove(os.path.join(gone.root, ".claude", "settings.json"))
+        for case, repo in repos + [("not UTF-8", latin), ("tracked file gone", gone)]:
+            with self.subTest(case=case):
+                self.check(repo, 2, "hookpaths: unknown - ")
+
+    def test_probes_md_has_a_row_that_runs_the_hookpaths_group(self):
+        with open(PROBES_MD, encoding="utf-8") as handle:
+            rows = [line for line in handle.read().splitlines()
+                    if line.startswith("|") and "compliance_probes.py hookpaths" in line]
+        self.assertTrue(rows, "probes.md has no table row that runs `compliance_probes.py hookpaths`")
+
+
 class Playwright(unittest.TestCase):
     WORKFLOW = ".github/workflows/ci.yml"
 
