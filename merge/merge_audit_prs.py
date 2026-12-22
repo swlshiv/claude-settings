@@ -194,10 +194,10 @@ def audit_prs(h, labels=False):
             review = "none"
         elif not rec:
             review = "unreadable" + (f" ({_m.unparsed_note(rows[-1][0])})" if _m.parse_review(rows[-1][0]) is None else "")  # a record for another pull request parses, and is named no further
-        else:  # a record may hold a fix check and no round line (parse_review), so its fix check stands in for the last round
+        else:  # a record may hold a fix verifier and no round line (parse_review), so its fix verifier stands in for the last round
             i, role, _model, verdict = rec["rounds"][-1] if rec["rounds"] else (None, None, None, None)
             fix = rec["fix"]
-            review = (f"round {i} {verdict} ({role})" if i else f"fix check {fix[3]} ({fix[1]})" if fix else "no round")
+            review = (f"round {i} {verdict} ({role})" if i else f"fix verifier {fix[3]} ({fix[1]})" if fix else "no round")
             review += "" if rec["head"] == sha else ", at an older head"
         lines.append(f"#{n} {d['head']['ref']} {sha[:9]} {'draft' if d.get('draft') else 'ready'} {(d.get('mergeable_state') or 'unknown').upper()} "
                      f"review: {review}; lint: {_m.lint_state(lints.get(n, []), sha)}")
