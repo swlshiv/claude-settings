@@ -18,7 +18,8 @@ STALE009 (range mode only) reports an added decision-record line that states wha
 name. It is report only too (CodeClaimTests).
 STALE010 (range mode) is a finding: an added line that cites a Python name the head does not bind, or a file absent at
 head in a tracked top folder, in a STALE002 form or a node id. A cite into an untracked top folder is no cite here
-(NameCiteTests). A cite is judged on added lines only.
+(NameCiteTests). A cite is judged on added lines only. A `.test.mjs` UPPER_SNAKE cite is STALE010 only when the file is
+absent or holds the name nowhere as a whole word (NotesCaseCiteTests).
 
 
 `--tree [REV]` reads every tracked Markdown file at REV instead of a range: STALE003 for a path cite that names
@@ -4190,9 +4191,10 @@ def design_findings(out):
 
 class NotesCaseCiteTests(StaleCase):
     """STALE009 and STALE010 on a design notes file under docs/design. An ADDED line that says a case or a test asserts
-    something must cite `<file>.test.mjs` plus a backticked UPPER_SNAKE constant in the same sentence: no cite is a
-    STALE009 finding, a cite of a constant the file does not hold is a STALE010 finding. Old lines and sentences with no
-    assert verb are never judged."""
+    something must cite a `*.test.mjs` file with a backticked UPPER_SNAKE constant or a quoted test title, or a Python
+    test: no cite is a STALE009 finding. A constant cite is a STALE010 finding only when the file is absent or its text
+    holds the name nowhere as a whole word; the file is not parsed, and a quoted title is not judged. Old lines and
+    sentences with no assert verb are never judged."""
 
     def design_range(self, rows, base_text="# Notes\n", page_tests=PAGE_TESTS_TEXT, extra=None):
         """A range that rewrites DESIGN as `rows` ((text, flagged) pairs) over `base_text`, with the page test file
@@ -4225,9 +4227,13 @@ class NotesCaseCiteTests(StaleCase):
         self.assert_design_findings(rng, [])
 
     def test_a_cite_of_a_constant_the_test_file_does_not_hold_is_a_stale010_finding(self):
-        cite = ", as `%s` `NO_SUCH_CASES` shows" % PAGE_TESTS
-        rng, flagged = self.design_range([("- " + CASE_CLAIM + cite + ".", True)])
-        self.assertNotIn("NO_SUCH_CASES", PAGE_TESTS_TEXT)  # scope: the file never binds the cited name
+        gone = "skills/waiting-page/tests/gone.test.mjs"
+        cites = [(PAGE_TESTS, "NO_SUCH_CASES"), (PAGE_TESTS, "SEND_CASES"), (gone, "REFUSED_SEND_CASES")]
+        rng, flagged = self.design_range(
+            [("- %s, as `%s` `%s` shows." % (CASE_CLAIM, path, name), True) for path, name in cites])
+        self.assertNotIn("NO_SUCH_CASES", PAGE_TESTS_TEXT)  # scope: an invented name
+        self.assertIn("_SEND_CASES", PAGE_TESTS_TEXT)  # scope: SEND_CASES is there only inside a longer word
+        self.assertNotIn(gone, git(rng.repo, "ls-tree", "-r", "--name-only", rng.head).split())  # scope: an absent file
         self.assert_design_findings(rng, [(DESIGN, n, "STALE010") for n in flagged])
 
     def test_an_old_design_line_with_the_same_words_and_no_cite_passes_beside_an_added_line(self):
@@ -4241,53 +4247,38 @@ class NotesCaseCiteTests(StaleCase):
         self.assert_design_findings(rng, [])
 
 
-    def test_a_constant_named_only_in_a_js_comment_or_string_is_flagged_and_one_declared_after_them_is_bound(self):
-        tricky = ("// const COMMENT_ONLY = 1; it's a lone quote\n"
-                  "const A = \"// const STRING_LINE = 2\"; const B = '/* const STRING_BLOCK = 3';\n"
-                  "const T = `one\n// const TEMPLATE_ONLY = 4\n/* const TEMPLATE_BLOCK = 5\nthree`;\n"
-                  "/* don't count const BLOCK_ONLY = 6 */\n"
-                  "const AFTER_STRINGS = [1];\n"
-                  "const AFTER_TEMPLATE = [2];\n")
-        names = ["COMMENT_ONLY", "STRING_LINE", "STRING_BLOCK", "TEMPLATE_ONLY", "TEMPLATE_BLOCK", "BLOCK_ONLY"]
-        rows = [("- %s, as `%s` `%s` shows." % (CASE_CLAIM, PAGE_TESTS, n), True) for n in names]
-        rows += [("- %s, as `%s` `%s` shows." % (CASE_CLAIM, PAGE_TESTS, n), False)
-                 for n in ("AFTER_STRINGS", "AFTER_TEMPLATE")]
-        rng, flagged = self.design_range(rows, page_tests=tricky)
-        self.assertEqual(flagged, [1, 2, 3, 4, 5, 6])  # scope: the six names are the flagged rows
-        self.assertEqual(git(rng.repo, "diff", "--name-only", rng.base, rng.head), DESIGN)  # scope: the test file is untouched
-        self.assert_design_findings(rng, [(DESIGN, n, "STALE010") for n in flagged], holds="AFTER_TEMPLATE")
+    def test_a_name_anywhere_in_the_test_file_as_a_whole_word_passes(self):
+        page = ("import { IMPORTED_CASES } from './cases.mjs';\n"
+                "const FIRST = 1, LATER_DECLARATOR = [2];\n"
+                "// COMMENT_ONLY lists the sizes\n"
+                "const note = 'STRING_ONLY';\n")
+        names = ["IMPORTED_CASES", "LATER_DECLARATOR", "COMMENT_ONLY", "STRING_ONLY"]
+        rows = [("- %s, as `%s` `%s` shows." % (CASE_CLAIM, PAGE_TESTS, n), False) for n in names]
+        rows.append(("- %s, as `%s` `NO_SUCH_CASES` shows." % (CASE_CLAIM, PAGE_TESTS), True))
+        rng, flagged = self.design_range(rows, page_tests=page)
+        self.assert_design_findings(rng, [(DESIGN, n, "STALE010") for n in flagged], holds="LATER_DECLARATOR")
 
-    def title_range(self, rows, page_tests, holds):
-        """Assert that each (title, flagged) row, a quoted title cited after PAGE_TESTS, is a STALE010 finding only when
-        flagged, over `page_tests`, which must hold `holds`."""
-        rng, flagged = self.design_range([('- See `%s` "%s".' % (PAGE_TESTS, title), dead) for title, dead in rows],
-                                         page_tests=page_tests)
-        self.assert_design_findings(rng, [(DESIGN, n, "STALE010") for n in flagged], holds=holds)
+    def test_a_constant_cite_written_with_in_or_name_first_is_a_cite(self):
+        rng, flagged = self.design_range(
+            [("- %s, as `REFUSED_SEND_CASES` in `%s` shows." % (CASE_CLAIM, PAGE_TESTS), False),
+             ("- %s (`REFUSED_SEND_CASES`, page.test.mjs)." % CASE_CLAIM, False),
+             ("- " + CASE_CLAIM + ".", True)])
+        self.assert_design_findings(rng, [(DESIGN, n, "STALE009") for n in flagged])
 
-    def test_a_quoted_title_the_test_file_holds_passes_and_an_absent_one_is_a_stale010_finding(self):
-        page = "test('keeps the Send row in view', () => {});\n"
-        self.title_range([("keeps the Send row in view", False), ("keeps the ask line in view", True)], page,
-                         "keeps the Send row in view")
+    def test_a_quoted_title_is_a_cite_and_is_not_judged(self):
+        title = "keeps the ask line in view"
+        rng, flagged = self.design_range([('- %s, as `%s` "%s" shows.' % (CASE_CLAIM, PAGE_TESTS, title), False),
+                                          ("- " + CASE_CLAIM + ".", True)])
+        self.assertNotIn(title, PAGE_TESTS_TEXT)  # scope: no test in the file has the title
+        self.assert_design_findings(rng, [(DESIGN, n, "STALE009") for n in flagged])
 
-    def test_a_quoted_title_with_an_apostrophe_escaped_in_the_js_source_passes(self):
-        page = "await test('safe-stop: the person\\'s own run (composer origin) still sends', async () => {});\n"
-        self.assertIn("person\\'s", page)  # scope: the JavaScript source escapes the apostrophe with a backslash
-        self.title_range([("safe-stop: the person's own run (composer origin) still sends", False),
-                          ("safe-stop: the person's own run never sends", True)], page, "person\\'s")
-
-    def test_a_title_declared_through_a_t_wrapper_of_test_passes(self):
-        title = "idle: no git call of any kind for 4.5 minutes after the session starts"
-        page = ("const T = (name, fn) => test(name, async () => {\n"
-                "  await fn()\n"
-                "})\n"
-                "const note = text => text\n"
-                "note('a string handed to a helper that runs no test')\n"
-                "await T('%s', async () => {\n"
-                "})\n" % title)
-        self.title_range([(title, False), ("a string handed to a helper that runs no test", True)], page, title)
-
-    def test_a_negated_claim_that_no_test_asserts_something_needs_no_cite(self):
-        rng, flagged = self.design_range([("- No test asserts the cap.", False), ("- " + CASE_CLAIM + ".", True)])
+    def test_a_negated_or_conditional_claim_needs_no_cite(self):
+        rng, flagged = self.design_range(
+            [("- No test asserts the cap.", False),
+             ("- Neither of the page cases asserts the cap.", False),
+             ("- None of the tests asserts the cap.", False),
+             ("- If a test asserts the cap, drop it.", False),
+             ("- " + CASE_CLAIM + ".", True)])
         self.assert_design_findings(rng, [(DESIGN, n, "STALE009") for n in flagged])
 
     def test_a_case_claim_that_cites_a_python_test_needs_no_other_cite(self):
