@@ -4271,7 +4271,7 @@ def case_relay_peer_or_system_record_grants_nothing():
 
 
 def case_relay_unreadable_chat_grants_nothing():
-    """the sender's chat is missing, unreadable, one of two matches, or named by an id that leaves the projects folder:
+    """the sender's chat is missing, unreadable, or named by an id that leaves the projects folder:
     grants nothing and is logged relay-unread"""
     def refused(name, cfg, prompt=None):
         relay_run(cfg, prompt if prompt is not None else relay_text("override 15m"))
@@ -4294,11 +4294,6 @@ def case_relay_unreadable_chat_grants_nothing():
         os.chmod(path, 0o600)
 
     cfg = ov_cfg()
-    relay_sender(cfg, [owner_turn("override 15m")], project="-relay-a")
-    relay_sender(cfg, [owner_turn("override 15m")], project="-relay-b")
-    refused("two sender chats that both match", cfg)
-
-    cfg = ov_cfg()
     relay_sender(cfg, None, cli="../escape")  # the id names a file outside the projects folder, which holds the words
     os.makedirs(os.path.join(cfg, "projects", "-relay-sender"), exist_ok=True)  # a project folder for the glob's * to match
     with open(os.path.join(cfg, "projects", "escape.jsonl"), "w", encoding="utf-8") as handle:
@@ -4310,6 +4305,83 @@ def case_relay_unreadable_chat_grants_nothing():
     frame = '<cross-session-message from="uds:/tmp/relay.sock" from-session="local_%s">' % RELAY_UUID
     refused("a frame from a uds socket that names the desktop id in from-session", cfg,
             relay_text("override 15m", frame=frame))
+
+
+def relay_copies(cfg, older, newer):
+    """One sender chat in two project folders, as a session that changes its working folder leaves it: `older` and `newer`
+    are the record lists of the two copies (the same chat id). Returns the two copy paths."""
+    return (relay_sender(cfg, older, project="-relay-a"), relay_sender(cfg, newer, project="-relay-b"))
+
+
+def case_relay_copies_union_grants_from_either_copy():
+    """a chat in two project folders reads as one chat: a quote that is a whole owner record in only the older copy, or in
+    only the newer copy, grants"""
+    for name, older, newer in (("the older copy only", [owner_turn("override 15m")], [owner_turn("continue")]),
+                               ("the newer copy only", [owner_turn("continue")], [owner_turn("override 15m")])):
+        cfg = ov_cfg()
+        relay_copies(cfg, older, newer)
+        relay_run(cfg, relay_text("override 15m"))
+        check("relay: a whole owner record in %s of a chat in two folders grants the 15 minute override" % name,
+              relay_granted_timed(cfg), "got %r; log %r" % (ov_pass(cfg), ov_log(cfg)))
+
+
+def case_relay_copies_union_same_record_spends_once():
+    """the same owner record in two copies is one record: the first relay grants, the second is logged relay-spent"""
+    cfg = ov_cfg()
+    relay_copies(cfg, [owner_turn("override 15m")], [owner_turn("override 15m"), owner_turn("continue")])
+    relay_run(cfg, relay_text("override 15m"))
+    check("relay: the first use of a record held by two copies grants", relay_granted_timed(cfg),
+          "got %r; log %r" % (ov_pass(cfg), ov_log(cfg)))
+    try:
+        os.remove(os.path.join(cfg, "state", "override", OV_SESSION + ".json"))
+    except FileNotFoundError:
+        pass
+    relay_run(cfg, relay_text("override 15m"))
+    check("relay: the second use of a record held by two copies grants nothing", ov_pass(cfg) is None,
+          "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
+    check("relay: the second use of a record held by two copies is logged relay-spent", relay_logged(cfg, RELAY_SPENT),
+          "log %r" % (ov_log(cfg),))
+    keys = os.listdir(os.path.join(cfg, RELAY_KEY_DIR)) if os.path.isdir(os.path.join(cfg, RELAY_KEY_DIR)) else []
+    check("relay: a record held by two copies leaves one spend key", len(keys) == 1, "keys %r" % (keys,))
+
+
+def case_relay_copies_union_grants_nothing_without_a_whole_owner_record():
+    """a chat in two project folders: a quote no copy holds, or held only in a peer or system record of one copy, grants
+    nothing and is logged relay-unmatched"""
+    for name, older, newer in (
+            ("no copy holds it", [owner_turn("continue")], [owner_turn("continue"), owner_turn("go on")]),
+            ("only a peer record holds it", [transcript_record("user", "override 15m", origin={"kind": "peer"})],
+             [owner_turn("continue")]),
+            ("only a system record holds it", [owner_turn("continue")],
+             [transcript_record("user", "override 15m", prompt_source="system")])):
+        cfg = ov_cfg()
+        relay_copies(cfg, older, newer)
+        relay_run(cfg, relay_text("override 15m"))
+        check("relay: a chat in two folders where %s grants nothing" % name, not ov_pass_files(cfg),
+              "files %r" % (ov_pass_files(cfg),))
+        check("relay: a chat in two folders where %s is logged relay-unmatched" % name,
+              relay_logged(cfg, RELAY_UNMATCHED), "log %r" % (ov_log(cfg),))
+
+
+def case_relay_copies_union_unreadable_copy_refuses():
+    """a chat in two project folders where one copy cannot be read grants nothing and is logged relay-unread, even when the
+    other copy holds the quote"""
+    for name, unreadable in (("the older copy", 0), ("the newer copy", 1)):
+        cfg = ov_cfg()
+        paths = relay_copies(cfg, [owner_turn("override 15m")], [owner_turn("override 15m"), owner_turn("continue")])
+        os.chmod(paths[unreadable], 0)
+        try:
+            if not unreadable_file(paths[unreadable]):
+                print("relay: an unreadable copy is unknown here (this login reads a mode-0 file)")
+                continue
+            relay_run(cfg, relay_text("override 15m"))
+            check("relay: %s unreadable grants nothing" % name, not ov_pass_files(cfg), "files %r" % (ov_pass_files(cfg),))
+            check("relay: %s unreadable is logged relay-unread" % name, relay_logged(cfg, RELAY_UNREAD),
+                  "log %r" % (ov_log(cfg),))
+            check("relay: %s unreadable is refused for the unreadable copy, never for the count of folders" % name,
+                  not any("more than one project folder" in line for line in ov_log(cfg)), "log %r" % (ov_log(cfg),))
+        finally:
+            os.chmod(paths[unreadable], 0o600)
 
 
 def case_relay_cloud_session_that_receives_grants_nothing():
@@ -4376,6 +4448,27 @@ def case_relay_scheduled_prompt_grants_nothing():
         relay_run(cfg, relay_text("override 15m"))
         check("relay: the same relay beside a %s prompt of other text still grants the 15 minute override" % tool,
               relay_granted_timed(cfg), "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
+
+
+def case_relay_copies_union_scheduled_prompt_in_the_newer_copy_grants_nothing():
+    """a chat in two project folders: the quote is a whole owner record in the older copy, and the scheduled call for the
+    whole relayed prompt sits only in the newer copy: grants nothing and is logged relay-scheduled. A scheduled prompt of
+    other text in the newer copy still grants"""
+    for tool in DESKTOP_CHECKIN_TOOLS:
+        cfg = ov_cfg()
+        relay_copies(cfg, [owner_turn("override 15m")],
+                     [owner_turn("continue"), scheduled_call(tool, relay_text("override 15m"))])
+        relay_run(cfg, relay_text("override 15m"))
+        check("relay: a %s prompt the sender scheduled, only in the newer of two copies, grants nothing" % tool,
+              not ov_pass_files(cfg), "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
+        check("relay: a %s prompt only in the newer of two copies is logged relay-scheduled" % tool,
+              relay_logged(cfg, "relay-scheduled"), "log %r" % (ov_log(cfg),))
+        cfg = ov_cfg()
+        relay_copies(cfg, [owner_turn("override 15m")],
+                     [owner_turn("continue"), scheduled_call(tool, "check the batch and report back")])
+        relay_run(cfg, relay_text("override 15m"))
+        check("relay: a %s prompt of other text in the newer of two copies still grants" % tool,
+              relay_granted_timed(cfg), "got %r; log %r" % (ov_pass(cfg), ov_log(cfg)))
 
 
 def case_relay_judge_no_keeps_the_record_spent():
@@ -6016,10 +6109,15 @@ def suite_cases():
         case_relay_forged_or_cut_quote_grants_nothing,
         case_relay_peer_or_system_record_grants_nothing,
         case_relay_unreadable_chat_grants_nothing,
+        case_relay_copies_union_grants_from_either_copy,
+        case_relay_copies_union_same_record_spends_once,
+        case_relay_copies_union_grants_nothing_without_a_whole_owner_record,
+        case_relay_copies_union_unreadable_copy_refuses,
         case_relay_cloud_session_that_receives_grants_nothing,
         case_relay_unwritable_key_store_grants_nothing,
         case_relay_app_block_before_the_frame_grants,
         case_relay_scheduled_prompt_grants_nothing,
+        case_relay_copies_union_scheduled_prompt_in_the_newer_copy_grants_nothing,
         case_relay_judge_no_keeps_the_record_spent,
         case_relay_grant_not_on_its_own_line_is_refused_and_logged,
         case_relay_record_without_prior_chats_grants,

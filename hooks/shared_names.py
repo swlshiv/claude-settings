@@ -137,7 +137,7 @@ BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAW
 # (rule agent-role-model). Here, not in the guard, so the spawn judge names it without importing the guard.
 EXPLORE_AUDIT_MARKER = "Audit:"
 
-# A reviewer brief whose first non-blank line starts with this marker is a fix check, which runs the fix verifier round row.
+# A reviewer brief whose first non-blank line starts with this marker is a fix verifier, which runs the fix verifier round row.
 FIX_CHECK_MARKER = "Fix check"
 
 # THE BRIEF MARKER TABLE (rules agent-role-model, roles-third-round-steps-up; decision agent-model-cap). One row per
@@ -145,7 +145,7 @@ FIX_CHECK_MARKER = "Fix check"
 # brief text, no I/O, no process, no file. Its position decides where the row reads:
 #   "line-start": every line of the brief that starts with the marker, case-insensitive, leading blanks allowed.
 #   "first-line": the brief's first non-blank line only, case-sensitive; a row says whether text may stand ahead of the marker
-#     (the round and audit rows allow it, the fix check row does not).
+#     (the round and audit rows allow it, the fix verifier row does not).
 # The two positions differ because the owner ruled them apart: a role word or markup ahead of `Round N of 3` on the
 # first line still counts, but lowercase prose must not. A group 1 in a row is the marker's number n; a row with none
 # has no n.
@@ -163,7 +163,7 @@ BRIEF_MARKERS = (
     ("round", r"^(?![ \t]*(?i:(?:round|try)[ \t]+\d[ \t]+of[ \t]+3\b))(?:(?!\b" + _ANY_ROUND_SHAPE + r").)*?\bRound" + _N_OF_3,
      "first-line"),
     ("audit", r"\b" + re.escape(EXPLORE_AUDIT_MARKER), "first-line"),
-    # The fix check marker must open the first line (blanks allowed): text ahead of it, as in "New lane after Fix check FAIL", does not count.
+    # The fix verifier marker must open the first line (blanks allowed): text ahead of it, as in "New lane after Fix check FAIL", does not count.
     ("fixcheck", r"^[ \t]*" + re.escape(FIX_CHECK_MARKER) + r"\b", "first-line"),
 )
 
@@ -432,6 +432,11 @@ PEER_FRAME_TAGS = _PEER_FRAME_TAGS  # the public name hooks/override.py reads a 
 # grant_relayed reads it with relay_line_re(), built from the same string so the two cannot drift. The `act` text is never read:
 # the owner's own words, found whole in the sender's chat, decide the act.
 RELAY_LINE = 'Grant: "{words}" (owner, {when}) covers {act}'
+# What may stand before `Grant:` on a line that is meant as a relay: space, punctuation, or a number with `.` or `)`. A letter
+# ends it, so a `Grant:` after prose is no relay. The receiver refuses every lead as misplaced (hooks/override.py grant_relayed);
+# the sender (hooks/guard_relay_grant.py) judges every line this lead precedes, so no lead passes the sender and fails there.
+# A letter ends the lead on purpose, so prose before `Grant:` (and a lettered list lead) stays allowed. `_` is a \w char but counts as lead.
+RELAY_LEAD = r"(?:[^\w\s]|_|\d+[.)]|\s)*"
 
 
 def relay_line_re() -> "re.Pattern[str]":
