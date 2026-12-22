@@ -10,17 +10,25 @@ refused; a message whose header disagrees with its file is refused; a handoff th
 refused; and a runner state survives a compaction, read back from the file alone (decision runner-state-on-record).
 They also prove: which handoff lines copy the list; the first send from the seed, with no committed file yet; a
 fenced message body; the end events that are placeholders; the stale text when no merge is recorded; and the
-runner, triage and decision wording.
+runner, triage and decision wording. The record branch of the pointer is the cwd repo's record-branch key.
 """
 import inspect
 import json
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(SKILL, "scripts"))
+sys.path.append(os.path.join(SKILL, "..", "..", "hooks"))
+sys.path.append(os.path.join(SKILL, "..", "..", "lint"))
+import _nowindow  # noqa: E402
+import _test_git  # noqa: E402,F401  test-run signing opt-out
+import _test_temp  # noqa: E402  the one home of the run folder
 try:
     import check_runner_state as crs  # noqa: E402
 except ModuleNotFoundError as e:  # Only a missing check_runner_state.py: a broken one must fail loud.
@@ -30,6 +38,33 @@ except ModuleNotFoundError as e:  # Only a missing check_runner_state.py: a brok
 
 SEED = os.path.join(SKILL, "templates", "runner-state.json")
 HOME = "origin/roadmap:plans/runner-state.json"
+SCRIPT = os.path.join(SKILL, "scripts", "check_runner_state.py")
+RUN = _test_temp.run_folder()
+
+
+def temp_repo(key=None):
+    """A fresh git repo in the run folder; `key` sets its record-branch key, None sets none."""
+    root = tempfile.mkdtemp(dir=RUN)
+    code, out, _ = _nowindow.run_until_hang(["git", "init", "-q", root], env=clean_env(), stderr=subprocess.STDOUT)
+    if code:
+        raise AssertionError(f"fixture: git init failed: {out}")
+    if key is not None:
+        os.mkdir(os.path.join(root, ".claude"))
+        with open(os.path.join(root, ".claude", "layout-extras.json"), "w", encoding="utf-8") as f:
+            json.dump({"kinds": {}, "record-branch": key}, f)
+    return root
+
+
+def clean_env(**over):
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "PYTHONPATH")}
+    env.update(over)
+    return env
+
+
+def setUpModule():
+    """The in-process cases pass no root, so they run in a repo with no key, never the suite folder's."""
+    unittest.addModuleCleanup(os.chdir, os.getcwd())
+    os.chdir(temp_repo())
 
 
 def need():
@@ -69,9 +104,9 @@ def message_for(state, fence=None):
     return head + "\n" + body
 
 
-def handoff(version=4, extra=""):
+def handoff(version=4, extra="", ref=HOME):
     return ("# Runner handoff\n\n## Goal\nMerge in wave order.\n\n## Where things stand\n"
-            f"Runner state: {HOME}, last sent version {version}.\n{extra}\n## Next steps\nRe-read the file.\n")
+            f"Runner state: {ref}, last sent version {version}.\n{extra}\n## Next steps\nRe-read the file.\n")
 
 
 class SeedAndState(unittest.TestCase):
@@ -333,6 +368,88 @@ class Tightened(unittest.TestCase):
             s = good_state()
             s["holds"][0]["endsOn"] = word
             self.assertTrue(need().state_problems(s), f"end event {word!r} passed")
+
+
+def ref_on(branch):
+    return f"origin/{branch}:plans/runner-state.json"
+
+
+class RecordBranchKey(unittest.TestCase):
+    """The CLI, run with its cwd in a repo, takes the pointer's branch from that repo's record-branch key."""
+
+    def write(self, text):
+        fd, path = tempfile.mkstemp(dir=RUN)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+
+    def cli(self, cwd, *args, script=SCRIPT, env=None):
+        code, out, stopped = _nowindow.run_until_hang([sys.executable, script, *args], cwd=cwd,
+                                                      env=env or clean_env(), stderr=subprocess.STDOUT)
+        self.assertFalse(stopped, f"the check hung: {out}")
+        self.assertNotIn("Traceback", out, "the check crashed")  # a crash also exits 1, like a refusal
+        return code, out
+
+    def handoff_cli(self, cwd, branch, **kw):
+        return self.cli(cwd, "handoff", self.write(handoff(ref=ref_on(branch))), **kw)
+
+    def recover_cli(self, cwd, branch, **kw):
+        return self.cli(cwd, "recover", self.write(handoff(ref=ref_on(branch))),
+                        self.write(json.dumps(good_state())), **kw)
+
+    def test_the_key_names_the_pointer_branch(self):
+        root = temp_repo("plans")
+        code, out = self.handoff_cli(root, "plans")
+        self.assertEqual(code, 0, f"handoff refused the key's branch: {out}")
+        code, out = self.recover_cli(root, "plans")
+        self.assertEqual(code, 0, f"recover refused the key's branch: {out}")
+
+    def test_the_key_is_read_from_a_subfolder(self):
+        sub = os.path.join(temp_repo("plans"), "a", "b")
+        os.makedirs(sub)
+        code, out = self.handoff_cli(sub, "plans")
+        self.assertEqual(code, 0, f"handoff from a subfolder did not read the repo's key: {out}")
+
+    def test_the_default_branch_is_refused_under_another_key(self):
+        code, out = self.handoff_cli(temp_repo("plans"), "roadmap")
+        self.assertEqual(code, 1, f"a roadmap pointer passed in a repo keyed plans: {out}")
+        self.assertIn("origin/plans:", out)
+
+    def test_a_bad_key_is_unknown(self):
+        root = temp_repo("a..b")
+        code, out = self.handoff_cli(root, "roadmap")
+        self.assertEqual(code, 2, f"handoff judged with a bad key: {out}")
+        self.assertIn("unknown:", out)
+        code, out = self.recover_cli(root, "roadmap")
+        self.assertEqual(code, 1, f"recover passed with a bad key: {out}")
+
+    def test_the_key_is_matched_as_text_not_as_a_pattern(self):
+        root = temp_repo("a.b")
+        code, out = self.handoff_cli(root, "a.b")
+        self.assertEqual(code, 0, f"the key's own branch was refused: {out}")
+        code, out = self.handoff_cli(root, "axb")
+        self.assertEqual(code, 1, f"a pointer naming axb passed under the key a.b: {out}")
+
+    def test_the_module_types_no_record_branch(self):
+        self.assertFalse(hasattr(need(), "HOME"), "the module still holds a typed HOME")
+        self.assertFalse(hasattr(need(), "POINTER"), "the module still holds a typed POINTER")
+
+    def test_no_lint_beside_the_script_is_unknown(self):
+        box = tempfile.mkdtemp(dir=RUN)  # deep enough that no parent of the copy holds a lint/
+        os.makedirs(os.path.join(box, "a", "b", "scripts"))
+        alone = shutil.copy(SCRIPT, os.path.join(box, "a", "b", "scripts"))
+        env = clean_env(HOME=box, USERPROFILE=box)  # no ~/.claude/lint either
+        root = temp_repo()
+        kw = {"script": alone, "env": env}
+        code, out = self.handoff_cli(root, "roadmap", **kw)
+        self.assertEqual(code, 2, f"handoff judged with no layout module: {out}")
+        self.assertIn("unknown:", out)
+        code, out = self.recover_cli(root, "roadmap", **kw)
+        self.assertEqual(code, 1, f"recover passed with no layout module: {out}")
+        code, out = self.cli(root, "state", self.write(json.dumps(good_state())), **kw)
+        self.assertEqual(code, 0, f"state needs the layout module: {out}")
+        code, out = self.cli(root, "message", self.write(message_for(dict(good_state(), version=1))), "--first", **kw)
+        self.assertEqual(code, 0, f"message needs the layout module: {out}")
 
 
 class DutiesNamed(unittest.TestCase):
