@@ -1,48 +1,48 @@
 {
- "added": "2026-12-21T23:23:32-06:00",
- "context": "Goal: the rule for what part of a failed change may still merge reads the same to every session.\nProblem (rule): should a plain two-part test replace the judged worse-against-better text, which you called vague?\nBased on (read): the rule weighs what a part makes worse against what it makes better, at docs/decisions/hold-unsafe-after-round-3.md:14.\nDeparts from: main judges the trade \u2014 option a adds a plain two-part test.\nWaiting on: nothing stopped; the grants-list session acts next.",
- "home": "step grants-list-rulings-dec21",
- "id": "net-value-test",
- "kind": "decision",
- "n": 1251,
- "options": [
-  {
-   "key": "a",
-   "id": "add",
-   "label": "Add the test",
-   "how": "A part merges only if nothing that works on main stops working and at least one thing gets better.",
-   "gain": "Two readers agree on what may merge.",
-   "lose": "A trade worth making cannot merge."
-  },
-  {
-   "key": "b",
-   "id": "leave",
-   "label": "Leave it",
-   "how": "The text stays as worse against better, judged.",
-   "gain": "Judgement stays free.",
-   "lose": "The rule stays vague."
-  }
- ],
- "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
- "port": false,
- "rank": 95,
- "rankWhy": "No lane is stopped on it.",
- "recommended": "a",
- "repo": "swlshiv/claude-settings",
- "short": "Net value test",
- "shown": [
-  {
-   "key": "a",
-   "id": "add",
-   "label": "Add the test"
-  },
-  {
-   "key": "b",
-   "id": "leave",
-   "label": "Leave it"
-  }
- ],
- "status": "open",
- "title": "Should the net value rule become a plain two-part test?",
- "why": "The grants-list session's lean: two readers then agree."
+  "added": "2026-12-21T23:23:32-06:00",
+  "context": "Goal: the rule for what part of a failed change may still merge reads the same to every session.\nProblem (rule): should a plain two-part test replace the judged worse-against-better text, which you called vague?\nBased on (read): the rule weighs what a part makes worse against what it makes better, at docs/decisions/hold-unsafe-after-round-3.md:14.\nDeparts from: main judges the trade \u2014 option a adds a plain two-part test.\nWaiting on: nothing stopped; the grants-list session acts next.",
+  "home": "step grants-list-rulings-dec21",
+  "id": "net-value-test",
+  "kind": "decision",
+  "n": 1251,
+  "options": [
+    {
+      "gain": "Two readers agree on what may merge.",
+      "how": "A part merges only if nothing that works on main stops working and at least one thing gets better.",
+      "id": "add",
+      "key": "a",
+      "label": "Add the test",
+      "lose": "A trade worth making cannot merge."
+    },
+    {
+      "gain": "Judgement stays free.",
+      "how": "The text stays as worse against better, judged.",
+      "id": "leave",
+      "key": "b",
+      "label": "Leave it",
+      "lose": "The rule stays vague."
+    }
+  ],
+  "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+  "port": false,
+  "rank": 95,
+  "rankWhy": "No lane is stopped on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Net value test",
+  "shown": [
+    {
+      "id": "add",
+      "key": "a",
+      "label": "Add the test"
+    },
+    {
+      "id": "leave",
+      "key": "b",
+      "label": "Leave it"
+    }
+  ],
+  "status": "open",
+  "title": "Should the net value rule become a plain two-part test?",
+  "why": "The grants-list session's lean: two readers then agree."
 }
