@@ -1552,6 +1552,10 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_session_gh_login.py ')) }}
         run: python3 hooks/test_session_gh_login.py
 
+      - name: Session gh login plain-line suite
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_session_gh_login_plain.py ')) }}
+        run: python3 hooks/test_session_gh_login_plain.py
+
       - name: No-window helper fixture suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_nowindow.py ')) }}
         run: python3 hooks/test_nowindow.py

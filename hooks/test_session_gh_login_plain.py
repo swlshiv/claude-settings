@@ -7,7 +7,7 @@ Run it from the repository root:
 
 WHY. The PowerShell tool reads the SessionStart env file only when every line is a plain `export NAME=value`, and
 reads no value that holds `/` or `\\`. One non-plain line, such as today's `export GH_TOKEN="$(... gh auth token ...)"`,
-makes it ignore the whole file (measured 2026-12-22 11:36 CST: `claude -p --setting-sources local`, throwaway plugin).
+makes it ignore the whole file (measured with `claude -p --setting-sources local` and a throwaway plugin; the debt `gh-login-shared-by-sessions` holds the measures).
 So today's line covers Bash only. The form tested here: the hook runs `gh auth token -u <login>` itself, once, and
 writes the token as plain lines, so both tools carry it. A token on disk is allowed (owner, 11:03 CST Dec 22).
 
@@ -21,8 +21,8 @@ OPEN FOR THE BUILDER (not pinned here): how the hook finds its own lines again o
 comment on the line is itself non-plain; whether a lone comment line keeps PowerShell reading is unmeasured. These
 cases identify the hook's lines by the two variable names only.
 
-HOW A RED READS. Against the hook as it is on origin/main (commit 5a8b9969 and later, until the plain form lands),
-the env file holds the `$(...)` block, so the plain-line cases fail with their named cause. When the hook file is
+HOW A RED READS. Against the hook before the plain form, the env file holds the `$(...)` block, so the plain-line
+cases fail with their named cause. When the hook file is
 absent every case reports that one cause.
 """
 import functools
