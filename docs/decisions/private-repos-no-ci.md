@@ -7,13 +7,9 @@ slug: private-repos-no-ci
 
 ## The ruling
 
-This record says how CI works in a private (paid) repo, under the owner's 2026-12-03 ruling, which replaces the Nov 16 and Nov 28 rulings on hosted CI. The title takes its wording from the 14:46 CST words below. Owner ruling, 2026-12-03, word for word:
+This record says how CI works in a private (paid) repo. It replaces the Nov 16 and Nov 28 rulings on hosted CI, which barred CI in paid repos. The owner's 2026-12-03 14:46 CST restructure set this scope.
 
-- 14:34 CST, typed in the OFCI session and relayed by it: "oh tell sim manager this is so stale now why does it still exist"
-- 14:39 CST, in Sim Manager's chat: "id say maybe we just delete the ruling?"
-- 14:46 CST, in Sim Manager's chat: "okay maybe just entirely restructure the ruling then to no longer say no ci in paid repos and just be instead thhe ruling on how ci works in paid repos?"
-
-Ruling `own-all-jobs-passed-removed` (owner, 2026-11-15 19:08 CST) removed the one status check from `main`. Decision `main-branch-protection` holds the rule: `main` requires no status check.
+- owner, 2026-11-15 19:08 CST: removed the one status check from `main` (ruling `own-all-jobs-passed-removed`). Decision `main-branch-protection` holds the rule: `main` requires no status check.
 
 ## The value
 
@@ -39,8 +35,9 @@ Under `"none"`, no CI run: the tool reads no workflow run, finished, red or pend
 
 ## Owner rulings on hosted CI
 
-- Who turns hosted CI on: the owner rules on each private repo before it turns on hosted CI. Owner, 17:04 CST, Dec 3 2026, typed in the Mac lane's chat, answering option 75b ("you rule on each repo"): "yes me". Relayed by mail 57148fbf65b3 to Sim Manager, 17:06 CST.
-- What stops hosted CI spend: the org's Actions budget is the one spend stop. There is no per-repo minutes cap. Owner, 17:04 CST, Dec 3 2026, typed in the Mac lane's chat, answering option 76a ("the org budget is the one stop"): "correct". Relayed by mail 57148fbf65b3 to Sim Manager, 17:06 CST.
+- owner, 2026-12-03 17:04 CST: the owner rules on each private repo before it turns on hosted CI. Typed in the Mac lane's chat, answering option 75b ("you rule on each repo"): "yes me". Relayed by mail 57148fbf65b3 to Sim Manager, 17:06 CST. The 2026-12-21 21:18 CST ruling below gives a compliant repo that yes already. Any other private repo still needs it.
+- owner, 2026-12-21 21:18 CST: a private repo brought to compliance may run hosted CI. The owner's grant, word for word: "private repos that are since brought to compliance cna now run ci". The bulk turn-off was because private repos were and still are not all optimized. The words do not define "brought to compliance": not defined. The grant covers no repo not yet in compliance.
+- owner, 2026-12-03 17:04 CST: the org's Actions budget is the one spend stop, and there is no per-repo minutes cap. Confirmed in the Mac lane's chat, answering option 76a. Relayed by mail 57148fbf65b3 to Sim Manager, 17:06 CST. Still in force under the 2026-12-21 21:18 CST ruling.
 
 Kind: build
 Plan: docs/decisions/private-repos-no-ci.md#the-value (all)
