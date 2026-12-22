@@ -823,5 +823,120 @@ class HangStopCall(unittest.TestCase):
                              "with no VERDICT_HANG_SECONDS the hang stop is not the default %d s" % self.h.HANG_SECONDS_DEFAULT)
 
 
+SILENT = "import time; time.sleep(20)"  # no output and no CPU; exit 0 if it is left to end
+
+
+@contextlib.contextmanager
+def silent_starts(nowindow, hit=lambda argv: True):
+    """The one stand-in for a caller's silent child (decision hang-stop). Each start through `nowindow.run` that `hit(argv)` picks runs
+    SILENT in its place, with its `hang` or, with no `hang`, its `timeout` cut to 1 s. Every other start, and the process table reads of
+    the stop itself, run as given. -> the list of how each picked start ended: the exception's type name, or "returned"."""
+    real, ends = nowindow.run, []
+
+    def run(argv, *args, **kwargs):
+        if os.path.basename(str(argv[0])) in ("ps", "taskkill") or not hit(argv):
+            return real(argv, *args, **kwargs)
+        kwargs["hang" if kwargs.get("hang") else "timeout"] = 1
+        try:
+            done = real([sys.executable, "-c", SILENT], *args, **kwargs)
+        except BaseException as exc:
+            ends.append(type(exc).__name__)
+            raise
+        ends.append("returned")
+        return done
+
+    with mock.patch.object(nowindow, "run", run):
+        yield ends
+
+
+def assert_stopped_as_hung(case, ends):
+    case.assertTrue(ends, "scope: the caller started no child that the stand-in picked")
+    for end in ends:
+        case.assertIn("hung", end.lower(), "the silent child was not ended by the hang stop: the call ended as %r" % end)
+
+
+class HangStopRun(unittest.TestCase):
+    """run(..., hang=N) (decision hang-stop): a child with no output and no CPU for N seconds is stopped with its tree."""
+
+    def setUp(self):
+        self.h = load_helper()
+        self.tmp = tempfile.mkdtemp(prefix="nowindow-hang-", dir=_test_temp.run_folder())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def outcome(self, code, **kwargs):
+        """(result, None) or (None, the exception) of one run of the Python `code` through the helper."""
+        try:
+            return self.h.run([sys.executable, "-c", code], **kwargs), None
+        except Exception as exc:
+            return None, exc
+
+    def done(self, code, **kwargs):
+        result, exc = self.outcome(code, **kwargs)
+        if exc is not None:
+            self.fail("run(..., %s) raised %r, want a finished child" % (", ".join(sorted(kwargs)), exc))
+        return result
+
+    def assert_hung(self, exc):
+        self.assertIsInstance(exc, subprocess.TimeoutExpired, "a silent idle child did not end as a TimeoutExpired: %r" % (exc,))
+        self.assertIn("hung", type(exc).__name__.lower(), "the exception's type name does not say hung: %s" % type(exc).__name__)
+
+    def test_a_silent_idle_child_raises_a_hung_timeout(self):
+        # control: with no hang=, a timeout is still the plain TimeoutExpired of today
+        _, plain = self.outcome(SILENT, capture_output=True, timeout=0.5)
+        self.assertIs(type(plain), subprocess.TimeoutExpired, "control: a timeout with no hang= did not raise plain TimeoutExpired: %r" % (plain,))
+        _, exc = self.outcome(SILENT, capture_output=True, hang=1)
+        self.assert_hung(exc)
+
+    def test_a_hung_stop_ends_the_grandchild_too(self):
+        note = os.path.join(self.tmp, "grandchild.pid")
+        code = ("import subprocess, sys, time\n"
+                "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)'], stdin=subprocess.DEVNULL,\n"
+                "                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                "open(%r, 'w').write(str(child.pid))\n"
+                "time.sleep(20)\n" % note)
+        _, exc = self.outcome(code, capture_output=True, hang=1)
+        self.assert_hung(exc)
+        with open(note) as handle:
+            grandchild = int(handle.read())
+        self.assertTrue(wait_for(lambda: not pid_alive(grandchild), 10), "the hung child's own child was left running")
+
+    def test_a_busy_silent_child_is_not_cut(self):
+        code = "import time\nt = time.monotonic()\nwhile time.monotonic() - t < 4: pass\nprint('done')"
+        self.assertEqual(self.done(code, capture_output=True, text=True, hang=1).stdout, "done\n", "the busy child did not finish")
+
+    def test_an_idle_child_that_keeps_printing_is_not_cut(self):
+        for stream in ("stdout", "stderr"):
+            with self.subTest(prints_on=stream):
+                code = "import sys, time\nfor i in range(16):\n    print(i, file=sys.%s, flush=True)\n    time.sleep(0.25)" % stream
+                result = self.done(code, capture_output=True, text=True, hang=1)
+                self.assertEqual(getattr(result, stream).split(), [str(i) for i in range(16)], "the printing child lost lines")
+
+    def test_hang_takes_the_place_of_timeout(self):
+        result = self.done("import time; time.sleep(2); print('done')", capture_output=True, text=True, hang=30, timeout=0.5)
+        self.assertEqual(result.stdout, "done\n", "timeout= still cut a call that gave hang=")
+
+    def test_hang_keeps_the_other_arguments_as_run_has_them(self):
+        code = ("import os, sys\n"
+                "sys.stdout.buffer.write(b'out %s %s ' % (os.path.basename(os.getcwd()).encode(), os.environ['HANG_PIN'].encode()))\n"
+                "sys.stdout.buffer.write(sys.stdin.buffer.read() + b'\\r\\n\\xc3\\xa9')\n"
+                "sys.stderr.write('err'); sys.exit(3)")
+        env = dict(os.environ, HANG_PIN="pinned")
+        forms = {"bytes": {"input": b"in"}, "text": {"input": "in", "text": True, "errors": "replace"},
+                 "encoding": {"input": "in", "encoding": "utf-8"}}
+        for name, form in forms.items():
+            with self.subTest(form=name):
+                kwargs = dict(form, capture_output=True, env=env, cwd=self.tmp)
+                today = self.done(code, **kwargs)
+                self.assertEqual(today.returncode, 3, "control: the child did not run: %r" % (today,))
+                got = self.done(code, hang=30, **kwargs)
+                self.assertEqual((got.returncode, got.stdout, got.stderr), (today.returncode, today.stdout, today.stderr))
+                _, exc = self.outcome(code, hang=30, check=True, **kwargs)
+                self.assertIsInstance(exc, subprocess.CalledProcessError, "check=True did not raise on exit 3: %r" % (exc,))
+                self.assertEqual((exc.returncode, exc.output, exc.stderr), (3, today.stdout, today.stderr))
+        with self.subTest(form="no capture"):
+            got = self.done("pass", hang=30)
+            self.assertEqual((got.returncode, got.stdout, got.stderr), (0, None, None))
+
+
 if __name__ == "__main__":
     unittest.main()

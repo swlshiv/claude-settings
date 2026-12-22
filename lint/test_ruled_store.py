@@ -1577,6 +1577,18 @@ class ReadStoreAtCommitTests(RepoCase):
                              % (len(fetches), fetches))
 
 
+class SilentStoreFetch(RepoCase):
+    def test_a_silent_store_fetch_is_stopped_as_a_hang_and_the_commit_reads_absent(self):
+        repo = self.make_repo("silent")
+        err = io.StringIO()
+        with mock.patch.object(ruled_store, "_fetched", False), contextlib.redirect_stderr(err), \
+                test_nowindow.silent_starts(ruled_store._nowindow, lambda argv: "fetch" in argv) as ends:
+            answer = ruled_store.read_store_at_commit(repo, "1" * 40)
+        test_nowindow.assert_stopped_as_hung(self, ends)
+        self.assertEqual(answer, ([], "absent"), "a stopped fetch changed the read")
+        self.assertIn("did not run", err.getvalue(), "a stopped fetch was not reported")
+
+
 class FilesAtCommitStates(RepoCase):
     """files_at_commit's three states, which the reads of the concept pages depend on: an absent path is left out and the
     state is ok; a path whose blob is lost reads unreadable beside the paths that came back; a lost root tree reads

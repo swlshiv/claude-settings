@@ -52,6 +52,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import test_nowindow  # noqa: E402  silent_starts, the one silent-child stand-in (hooks/test_nowindow.py)
 import guard  # noqa: E402
 import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import sweep  # noqa: E402
@@ -5458,7 +5459,7 @@ class AgentEndLogReadTests(unittest.TestCase):
     def scoped_log_path(self):
         """A run folder, and the payload log path that CLAUDE_CONFIG_DIR gives under it. The path is
         checked to sit inside the folder before any test probes it."""
-        folder = _test_temp.run_folder()
+        folder = tempfile.mkdtemp(dir=_test_temp.run_folder())
         self.addCleanup(shutil.rmtree, folder, True)
         env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": folder})
         env.start()
@@ -13854,6 +13855,18 @@ class DraftIdlePassTests(unittest.TestCase):
         self.assertEqual(preview.calls, [], "a preview started the merge tool: %s" % preview.calls)
         self.assertIn("WOULD run merge --draft-idle in %s" % github, out.getvalue(),
                       "a preview did not print WOULD run for the github root: " + out.getvalue())
+
+
+class DraftIdleSilentTests(unittest.TestCase):
+    def test_a_silent_draft_idle_run_is_stopped_as_a_hang_and_reads_unknown(self):
+        folder = tempfile.mkdtemp(dir=_test_temp.run_folder())
+        self.addCleanup(shutil.rmtree, folder, True)
+        github = draft_fixture(os.path.join(folder, "silent"), "https://github.com/example/fixture.git")
+        out = io.StringIO()
+        with test_nowindow.silent_starts(sweep._nowindow, lambda argv: "--draft-idle" in argv) as ends, contextlib.redirect_stdout(out):
+            sweep.draft_idle_pass([{"root": github}], True)
+        test_nowindow.assert_stopped_as_hung(self, ends)
+        self.assertIn("unknown, exit 1", out.getvalue(), "a stopped run did not read as unknown: " + out.getvalue())
 
 
 # ----------------------------------------------------------- the dirty-tree archive
