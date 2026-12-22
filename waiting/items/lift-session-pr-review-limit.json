@@ -7,7 +7,8 @@
  "n": 1252,
  "steps": [
   "Open settings.json in claude-settings and find the allow list under autoMode.",
-  "In the entry that starts Owner PR Housekeeping, in the sentence that starts Never covers a merge, delete the words: an approval, a review,",
+  "In the entry that starts Owner PR Housekeeping, delete only the words \"an approval, a review, \" from this sentence. Leave every other character. It reads now: Never covers a merge, an approval, a review, a title or body edit, a change of a pull request's base branch, a branch or ref delete (including gh pr close --delete-branch, which deletes the branch), marking ready a lane pull request that joins a batch or any pull request with auto-merge on (that merges it), a force push, a pull request nobody named, or a repo of another owner (outside the swlshiv org).",
+  "Check that the sentence then reads: Never covers a merge, a title or body edit, a change of a pull request's base branch, a branch or ref delete (including gh pr close --delete-branch, which deletes the branch), marking ready a lane pull request that joins a batch or any pull request with auto-merge on (that merges it), a force push, a pull request nobody named, or a repo of another owner (outside the swlshiv org).",
   "Add this entry to the same allow list, with its quotes: \"Session PR Review: A session may review or approve a pull request in the owner's own repositories, with the gh pr review command or the GitHub connector's review tool. Never covers a merge or a pull request in another owner's repository.\"",
   "Save, and tell the grants-list chat it is done."
  ],
