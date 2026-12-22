@@ -2003,6 +2003,10 @@ jobs:
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_holds_head.py
 
+      - name: After-merge pace lines fixture suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_merge_pace.py
+
       - name: Combine-train tool fixture suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_combine_train.py

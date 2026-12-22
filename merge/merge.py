@@ -4319,7 +4319,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             drop_worktree(root, tmp, wt)
         if token is not None:  # None: the late-draft path released it before the draft step
             lock.release(base, token)
-    return after_lock(root, cfg, n, host, info, commit, judge, where_else, code)
+    return after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=(sha, plan_base))
 
 def confirm_merged(root, cfg, n, host, info):
     """`merge N --confirm` on a pull request the merge queue already merged (merge_commit is the queue's commit): the after-merge steps and nothing else, through after_landed and
@@ -4351,7 +4351,7 @@ def confirm_merged(root, cfg, n, host, info):
     finally:
         if wt:
             drop_worktree(root, tmp, wt)
-    return after_lock(root, cfg, n, host, info, commit, judge, where_else, code)
+    return after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=(sha, plan_base))
 
 def finish_after_merge(root, base, cmds):
     """The one command that does what a skipped after-merge run left: the configured afterMerge, run from the clone root as after_merge runs it. merge/install_from_main.sh fast-forwards the
@@ -4444,15 +4444,17 @@ def save_judge_flags(host, n, report):
     except (Stop, subprocess.TimeoutExpired, OSError) as e:
         say(f"merge: #{n} judge flags not saved: {' '.join(str(e).split())[:200]}")
 
-def after_lock(root, cfg, n, host, info, commit, judge, where_else, code):
-    """The steps after the merge lock is released, for a pull request merged as `commit`: close an integration PR's lanes, the judges' model calls, the safe sweep. -> the exit code.
-    confirm and confirm_merged call it, so the PUT path and the queue's merge end the same way."""
+def after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=None):
+    """The steps after the merge lock is released, for a pull request merged as `commit`: close an integration PR's lanes, the judges' model calls, the four pace lines, the safe sweep. -> the exit code.
+    confirm and confirm_merged call it, so the PUT path and the queue's merge end the same way. `pace` is (the head that merged, the base tip before the merge or None)."""
     if is_integration_pr(info):  # lock released; the merge has landed, so a refused comment or close prints and exits non-zero, and never undoes it
         code = close_members_landed(host, n, info, commit) or code
     report = prose_judge_run(judge, n) + where_else_run(where_else, n)  # the prose judge's calls run at once, each up to PROSE_JUDGE_TIMEOUT; the where-else call then waits up to MODEL_TIMEOUT; both run with the lock released
     if report:
         say(*report)
         save_judge_flags(host, n, report)
+    if pace is not None:  # report-only: the session copies these lines into its after-merge report (decision pace-numbers-reader). Never moves the exit code
+        say(*pace_lines(root, commit, pace[0], pace[1]))
     run_safe_sweep(root)  # last: the lint worktree and the lock are gone, so the sweep cannot take a tree this merge still reads. A failed sweep never changes the exit code
     return code
 
@@ -5886,6 +5888,8 @@ enqueue_step = _q.enqueue_step
 queue_merged = _q.queue_merged
 
 _rp = load_family("merge_ready_pass.py")  # the ready pass family: `merge N --ready`, its checks and the code only they call; each name stays readable as merge.<name>
+_pc = load_family("merge_pace.py")  # the pace family: the four pace numbers after a merge lands (decision pace-numbers-reader); pace_lines stays readable as merge.pace_lines
+pace_lines = _pc.pace_lines
 DRAFT_CITE = _rp.DRAFT_CITE
 PRE_READY_CLASH_SCOPE = _rp.PRE_READY_CLASH_SCOPE
 PRE_READY_REPORT_LINES = _rp.PRE_READY_REPORT_LINES
