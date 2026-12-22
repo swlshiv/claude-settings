@@ -9,13 +9,13 @@ cannot be read or parsed is UNKNOWN, never a pass. Cases: lint/test_one_utf8_hom
 Incident: bin/red-run crashed on Windows' cp1252 pipe because five bin tools each carried their own
 `reconfigure(encoding=...)` and red-run carried none (decision `one-utf8-stream-function`).
 
-Scope: git-tracked product Python under bin, hooks, lint and merge (.py, and extensionless bin files with a python shebang).
-Test files (test_*, *_test.py) are not product.
+Scope: every git-tracked Python file (.py, or extensionless with a python shebang), in any folder. Test files (test_*, *_test.py,
+conftest.py) are not product.
 Rule 1: no call `<stream>.reconfigure(...)` that passes `encoding=`, `errors=` or a `**` splat. The helper's own file is the one
 exception. Its name comes from the helper module, never from a copy here.
-Rule 2: every bin entry point, and every merge/ file with a `__main__` guard, calls the helper, so a tool that prints a child's or a file's text cannot forget it.
-Exception to rule 2: a comment line `# utf8-home: <reason>` in the file. A standalone shim that imports no repo code
-needs it. A marker with no reason excuses nothing. Rule 1 has no exception.
+Rule 2: every bin file, and every other file with a top-level `__main__` guard, calls the helper, so a tool that prints a child's or a file's text cannot forget it.
+Exception to rule 2: a comment line `# utf8-home: <reason>` in the file. A file that runs with no repo beside it (a
+standalone shim that imports no repo code, a tool a test copies alone) needs it. A marker with no reason excuses nothing. Rule 1 has no exception.
 Ceilings, not scanned: a reconfigure through a variable's alias, and a stream wrapped by `io.TextIOWrapper`.
 """
 import ast
@@ -32,8 +32,8 @@ import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hook
 
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 HELPER_FN = utf8_streams.force_utf8_streams.__name__
+HELPER_NAMES = (HELPER_FN, "_" + HELPER_FN)  # hooks/guard_core.py re-exports the helper as `_force_utf8_streams`, its old private name (decision `one-utf8-stream-function`)
 HELPER_FILE = "hooks/" + os.path.basename(utf8_streams.__file__).replace(".pyc", ".py")
-DIRS = ("bin", "hooks", "lint", "merge")
 SHEBANG = re.compile(rb"^#!.*python")
 MARKER = re.compile(r"^#\s*utf8-home:[ \t]*\S")
 
@@ -44,14 +44,13 @@ def is_test(rel):
 
 
 def product_kind(rel, head):
-    """'bin' for a bin entry point, 'py' for other product Python, else None. A merge/ file is 'py' here: scan() makes it an entry point when it has a `__main__` guard."""
+    """'bin' for a bin entry point, 'py' for other product Python, else None. A 'py' file is an entry point too when it has a `__main__` guard: scan() makes it 'bin'."""
     top = rel.split("/", 1)[0]
-    if top not in DIRS or is_test(rel) or rel == HELPER_FILE:
+    if is_test(rel) or rel == HELPER_FILE:
         return None
-    if rel.endswith(".py"):
+    extensionless = "." not in os.path.basename(rel) and SHEBANG.match(head)
+    if rel.endswith(".py") or extensionless:
         return "bin" if top == "bin" else "py"
-    if top == "bin" and "." not in os.path.basename(rel) and SHEBANG.match(head):
-        return "bin"
     return None
 
 
@@ -75,14 +74,14 @@ def scan(rel, kind, data):
     except (SyntaxError, ValueError, UnicodeDecodeError) as exc:
         return None, "%s: not parsed: %s" % (rel, exc)
     hits, calls_helper = [], False
-    if kind == "py" and rel.startswith("merge/") and any(is_main_guard(n) for n in tree.body):
+    if kind == "py" and any(is_main_guard(n) for n in tree.body):
         kind = "bin"
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         fn = node.func
         name = fn.attr if isinstance(fn, ast.Attribute) else fn.id if isinstance(fn, ast.Name) else None
-        if name == HELPER_FN:
+        if name in HELPER_NAMES:
             calls_helper = True
         if name == "reconfigure" and any(k.arg in ("encoding", "errors", None) for k in node.keywords):
             hits.append("%s:%d: own reconfigure(encoding/errors); call %s from %s" % (rel, node.lineno, HELPER_FN, HELPER_FILE))
@@ -92,7 +91,7 @@ def scan(rel, kind, data):
 
 
 def scan_repo(root):
-    listed = _nowindow.run(["git", "-C", root, "ls-files", "--", *DIRS], capture_output=True, text=True, encoding="utf-8")
+    listed = _nowindow.run(["git", "-C", root, "ls-files"], capture_output=True, text=True, encoding="utf-8")
     if listed.returncode != 0:
         return None, [], "git could not list %s: %s" % (root, listed.stderr.strip())
     hits, unknown, scanned = [], [], 0
@@ -142,4 +141,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

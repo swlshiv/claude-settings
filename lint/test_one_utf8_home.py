@@ -60,17 +60,32 @@ class Rules(unittest.TestCase):
     def test_non_bin_file_needs_no_call(self):
         self.assertEqual(hits("print('x')\n", kind="py"), [])
 
+    FOLDERS = ("merge/tool.py", "janitor/tool.py", "skills/waiting-page/tool.py", "actions/code-check/tool.py", ".github/scripts/tool.py", "testing/tool.py")
+
     def test_a_merge_file_with_a_main_guard_needs_the_call(self):
-        self.assertEqual(len(hits("print(1)\nif __name__ == '__main__':\n    main()\n", kind="py", rel="merge/tool.py")), 1)
-        self.assertEqual(hits("import utf8_streams\nif __name__ == '__main__':\n    utf8_streams.%s()\n" % CALL, kind="py", rel="merge/tool.py"), [])
+        for rel in self.FOLDERS:  # the scope is every file with a guard, wherever it sits
+            with self.subTest(rel=rel):
+                self.assertEqual(len(hits("print(1)\nif __name__ == '__main__':\n    main()\n", kind="py", rel=rel)), 1)
+                self.assertEqual(hits("import utf8_streams\nif __name__ == '__main__':\n    utf8_streams.%s()\n" % CALL, kind="py", rel=rel), [])
+                self.assertEqual(hits("# utf8-home: a copy with no repo beside it\nif __name__ == '__main__':\n    main()\n", kind="py", rel=rel), [])
+
+    def test_the_guard_core_alias_is_the_helper(self):
+        self.assertEqual(hits("def main():\n    guard._%s()\nif __name__ == '__main__':\n    main()\n" % CALL, kind="py", rel="hooks/tool.py"), [])
 
     def test_a_merge_file_without_a_main_guard_needs_no_call(self):
-        self.assertEqual(hits("print(1)\ns = '__main__'\n", kind="py", rel="merge/lib.py"), [])
-        self.assertEqual(hits("def f():\n    if __name__ == '__main__':\n        pass\n", kind="py", rel="merge/lib.py"), [])
+        for rel in self.FOLDERS:
+            with self.subTest(rel=rel):
+                self.assertEqual(hits("print(1)\ns = '__main__'\n", kind="py", rel=rel), [])
+                self.assertEqual(hits("def f():\n    if __name__ == '__main__':\n        pass\n", kind="py", rel=rel), [])
 
     def test_merge_is_in_scope(self):
-        self.assertEqual(chk.product_kind("merge/merge.py", b""), "py")
+        for rel in self.FOLDERS:
+            with self.subTest(rel=rel):
+                self.assertEqual(chk.product_kind(rel, b""), "py")
+        self.assertEqual(chk.product_kind(".github/scripts/ci-run", b"#!/usr/bin/env python3\n"), "py")
+        self.assertIsNone(chk.product_kind(".github/scripts/ci-scope.sh", b"#!/bin/bash\n"))
         self.assertIsNone(chk.product_kind("merge/test_merge.py", b""))
+        self.assertIsNone(chk.product_kind("janitor/test_sweep.py", b""))
 
     def test_unparsable_file_is_unknown(self):
         self.assertIsNotNone(chk.scan("bin/x", "bin", b"def (:\n")[1])
