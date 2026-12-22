@@ -75,7 +75,7 @@ The bodies, each the JSON text of one object (this section is their one home):
 
 Rules:
 
-- An answer's time is the newest of `at` and `messages[].at`, compared as times. One that is not newer than the stored answer, or than the item's `lastAnswer`, writes nothing and the mail is taken. Cite: `skills/waiting-page/store_write.py` `newest_time` and `captured_writes` (the answer branch: `sent <= found` writes nothing); `bin/mail` `take` then moves the mail.
+- An answer's time is the newest of `at` and `messages[].at`, compared as times. One that is not newer than the stored answer, or than the item's `lastAnswer`, writes nothing and the mail is taken. Cite: `skills/waiting-page/store_write.py` `newest_time`, `not_newer` and `captured_writes` (the answer branch writes nothing on `not_newer`); `bin/mail` `take` then moves the mail.
 - The mail's address must be `repo/` plus the checkout's repo slug (`mail.repo_slug`), so another repo's mail never reaches this store. Cite: `store_write.py` `capture` (the `address` refusal) and `hooks/mail.py` `repo_slug`.
 - The phone sends a new mail id per answer; a failed send keeps its id until a 200 (`skills/waiting-page/host/core.mjs` `formPage`; test "a submit after a 200 carries a new id (control)" in `core.test.mjs`). A rerun is told by the id, so a second send under a captured id would write nothing (`store_write.py` `capture`, its `build` checks the `Mail:` line).
 - An ask is created only. An existing one is never overwritten, and the mail is taken. Cite: `store_write.py` `captured_writes` (an ask the store holds is not written).
@@ -83,6 +83,7 @@ Rules:
 - An Undo or a Withdraw writes only while the stored record's newest time equals `of`, compared as times. A newer record, or no record, writes nothing and the mail is taken. Cite: `store_write.py` `undo_writes` (the `newest_time` comparison).
 - An Undo puts `prior` back, or deletes the record when `prior` is null. A Withdraw always deletes. The behaviour ported is `page.html` `undoSend` and `withdrawAll`. Cite: `store_write.py` `undo_writes`.
 - An Undo that deletes an answer also deletes the item's receipt. It keeps the receipt when the answer is a close, or a message added over a kept answer (a message newer than `at`). A Withdraw keeps it. Cite: `store_write.py` `undo_writes` (the `added` and `close` tests).
+- A `prior` that is not newer than the item's `lastAnswer` was used by the writer, and it is not stored again: an Undo then deletes the record that matches `of` and keeps the receipt, and `unwithdraw` writes nothing. One exception: an Undo puts it back when the stored record's `at` equals `lastAnswer.at` (a kept follow-up). Cite: `store_write.py` `undo_writes` (`used` and `kept`) and `not_newer`.
 - `unwithdraw` puts `prior` back only when no answer is stored and the target is open: an item whose status is not `closed`, or a parked line. Else it writes nothing and the mail is taken. Cite: `store_write.py` `undo_writes` (`is_open`) and `parked_line`.
 - The commit message holds `Mail: <id>`. A rerun that finds the line only takes the mail. Cite: `store_write.py` `MAIL_LINE` and `capture`'s `build`.
 - A refusal prints `refused: <code>`, exits 1, moves no branch and leaves the mail open. Codes: `store-branch` (no flag), `sender` (not from `page/`), `address` (not this repo's), `body`, and the writer's `shape`, `unknown`, `live-branch`, `missing`, `private`, `lease`, `tip`, `view`, `push`, `collision`. Cite: `bin/mail` `capture` prints `refused:`; `store_write.py` `Refused`, with its module docstring listing every code.
@@ -92,7 +93,7 @@ Rules:
 Due before cutover:
 
 - The page and the Worker send no `undo` mail. After a capture, `POST /undo` gets 409, because the mail has left `mail/`. Cite: `skills/waiting-page/host/core.mjs` `SEND_KINDS` and `undo`.
-- The page writer takes page mail only after its 10-second wait in skill waiting-page (`SKILL.md`), and in send order. An undo taken before its answer writes nothing, and the answer then lands. Capture enforces neither: `store_write.py` `capture` takes the one mail it is given.
+- The page writer must take page mail only after a 10-second wait, and in send order. Skill waiting-page (`SKILL.md`) does not state either for page mail yet. An undo taken before its answer writes nothing, and the answer then lands. Capture enforces neither: `store_write.py` `capture` takes the one mail it is given.
 
 ### Slices
 

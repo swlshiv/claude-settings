@@ -310,6 +310,12 @@ def newest_time(answer):
     return max((found for found in times if found is not None), default=None)
 
 
+def not_newer(record, held):
+    """True when `held` has a time and `record`, which has one, is not newer."""
+    found = newest_time(held)
+    return found is not None and newest_time(record) <= found
+
+
 def parked_line(docs, target):
     """True when `target` is `park.<id>` of a line that meta/page holds parked."""
     parked = (docs["meta"].get("page") or {}).get("parked") or []
@@ -339,18 +345,22 @@ def undo_writes(docs, target, body):
     coll, act, prior = body["coll"], body.get("act"), body["prior"]
     stored = docs[coll].get(target)
     restore = {"op": "set", "collection": coll, "doc_id": target, "data": prior}
+    item = docs[question_form.WAITING_ITEMS].get(target)
+    last = (item or {}).get("lastAnswer")
+    used = prior is not None and not_newer(prior, last)  # the writer read it, so it is not stored again
     if act == "unwithdraw":
-        item = docs[question_form.WAITING_ITEMS].get(target)
         is_open = parked_line(docs, target) if target.startswith("park.") else (
             item is not None and item.get("status") != "closed")
-        return [restore] if stored is None and is_open else []
+        return [restore] if stored is None and is_open and not used else []
     if stored is None or newest_time(stored) != stale_pages.parse_utc(body["of"]):
         return []
     delete = {"op": "delete", "collection": coll, "doc_id": target}
     if act == "withdraw":
         return [delete]
     if prior is not None:
-        return [restore]
+        # A kept follow-up stays stored beside the `lastAnswer` of the same `at`, so its earlier form is put back.
+        kept = used and newest_time({"at": stored.get("at")}) == newest_time({"at": last.get("at")})
+        return [restore] if kept or not used else [delete]
     # A message newer than `at` was added over a kept answer, and that answer's receipt still holds.
     added = newest_time({"at": stored.get("at")}) != newest_time(stored)
     if coll == ANSWERS and not added and stored.get("act") != "close" and target in docs["receipts"]:
@@ -370,9 +380,7 @@ def captured_writes(docs, kind, target, body):
                 raise missing
         elif item is None:
             raise missing
-        sent = newest_time(body)
-        held = [newest_time(docs[ANSWERS].get(target)), newest_time((item or {}).get("lastAnswer"))]
-        if any(found is not None and sent <= found for found in held):
+        if any(not_newer(body, held) for held in (docs[ANSWERS].get(target), (item or {}).get("lastAnswer"))):
             return []
         return [{"op": "set", "collection": ANSWERS, "doc_id": target, "data": body}]
     if kind == "ask":
