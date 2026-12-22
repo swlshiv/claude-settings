@@ -1,15 +1,15 @@
 {
  "id": "review-carries-live-head",
  "title": "A review carry reads the live PR head",
- "status": "doing",
+ "status": "done",
  "repo": "shivinate7/claude-settings",
  "phase": "now",
  "lane": "local_9c1db8db-532d-4abe-a2d5-377944ef2fcc",
  "owner": "triage",
  "blockedBy": [],
- "why": "12:43 CST Nov 15 (coordinator, relayed; its pick, none owner-typed, undoable; triage read no lane): NEW step, lane session_013NEJKzVWixDqQgAjMzTCgV started, doing now. PR #3519. Guard or check: yes. Triage's reading: it changes the review-carry check's verdict (reading from the name; unverified).\n\nOlder note text (moved Dec 21): A review carry reads the live PR head. Guard or check: yes. Lane session_013NEJKzVWixDqQgAjMzTCgV. PR #3519.",
- "note": "21:39 CST Dec 21: lane:merge-split (the owner asked it at 21:36 to look at PR 3519 and probably take it over, relayed) rebuilds what is left of PR 3519 on a new branch from main: the lane lint carries a claim or page commit made after a clean merge (own-868-a-lift-carry-limit). This step's title reads differently (unchecked).",
+ "why": "12:43 CST Nov 15 (coordinator, relayed; its pick, none owner-typed, undoable; triage read no lane): NEW step, lane session_013NEJKzVWixDqQgAjMzTCgV started, doing now. PR #3519. Guard or check: yes. Triage's reading: it changes the review-carry check's verdict (reading from the name; unverified).\n\nOlder note text (moved Dec 21): A review carry reads the live PR head. Guard or check: yes. Lane session_013NEJKzVWixDqQgAjMzTCgV. PR #3519. Older note text (moved Dec 22): 21:39 CST Dec 21: lane:merge-split (the owner asked it at 21:36 to look at PR 3519 and probably take it over, relayed) rebuilds what is left of PR 3519 on a new branch from main: the lane lint carries a claim or page commit made after a clean merge (own-868-a-lift-carry-limit). This step's title reads differently (unchecked).",
+ "note": "Landed as PR 5313, merged 02:35 CST Dec 22 (read on GitHub). PR 3519 is superseded and was still an open draft; the lane did not close it.",
  "order": -300,
  "pr": 3519,
- "updatedAt": "2026-12-21T21:39:58-06:00"
+ "updatedAt": "2026-12-22T07:42:49-06:00"
 }
