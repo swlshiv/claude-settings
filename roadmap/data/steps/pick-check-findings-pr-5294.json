@@ -5,8 +5,8 @@
  "phase": "later",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-22T02:42:19-06:00",
+ "updatedAt": "2026-12-22T02:43:19-06:00",
  "why": "The first runs of the test-pick check from PR 5294 on claude-settings found gaps (that session's report, not checked by triage).",
- "note": "(1) 7 changed paths no picker rule covers, read 10 commits behind main: skills/waiting-page/tests/page.test.mjs and tests/guard/s29666-rule9.py, s40805-role-model.py, s43100-lane-title-slug.py, s43500-lane-start-pass.py, s43517-relay-grant-words.py, s43720-owner-model-word.py. (2) One run of skills/ci-hygiene/pick_check.py took 20 minutes on a loaded Mac, one select per changed file. No lane.",
+ "note": "(1) 7 changed paths no picker rule covers, read 10 commits behind main: skills/waiting-page/tests/page.test.mjs and tests/guard/s29666-rule9.py, s40805-role-model.py, s43100-lane-title-slug.py, s43500-lane-start-pass.py, s43517-relay-grant-words.py, s43720-owner-model-word.py. (2) One run of skills/ci-hygiene/pick_check.py took 20 minutes on a loaded Mac, one select per changed file. No lane. (3) After the merge, git fetch origin failed with 'cannot lock ref refs/remotes/origin/pages', so local main did not move; the replay agent hit the same lock on Dec 21. (4) The merge prose judge names 3 unbacked sentences in skills/ci-hygiene/SKILL.md lines 269-272 (--root, --profile-file, missing-test); the session says the script on main holds all three.",
  "source": "Windows-sharding session local_d8ecd140 message to triage, 02:42 CST Dec 22."
 }
