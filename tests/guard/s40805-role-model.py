@@ -2359,8 +2359,6 @@ add("prior-work: a builder spawn whose blind tag cannot be read is refused, not 
     raw=pw_raw_spawn("builder", "sonnet", "Blind: owner asked a blind build\n" + PW_BUILD))
 pw_add("prior-work: a reviewer spawn on the copy whose blind reader is missing is allowed with no Prior work line", "allow",
     config=ROLE_REAL_CFG, tool="Agent", guard=BLIND_GONE_GUARD, raw=pw_raw_spawn("reviewer", "sonnet", "Round 2 of 3. Review the diff."))
-# A blind tag reads the same on a Task spawn and on a Workflow agent() call as on an Agent spawn: a real reason exempts, and a
-# bare `-` names nothing. The payloads are raw, so decide() adds no default Prior work line that would pass the spawn anyway.
 # An Agent or Task call needs no line and no run (owner, 15:02 CST Dec 21, 2026: own words first, then retire). Sent raw, so
 # decide() adds no default line. A Workflow agent() call with the same brief is still refused, below and in section 42910.
 for tool in ("Agent", "Task"):
@@ -2368,6 +2366,8 @@ for tool in ("Agent", "Task"):
         config=ROLE_REAL_CFG, tool=tool, raw=pw_raw_spawn("builder", "sonnet", PW_BUILD, tool=tool))
     add("prior-work: a %s builder spawn whose none found rests on no search is allowed" % tool, "allow",
         config=ROLE_REAL_CFG, tool=tool, raw=pw_raw_spawn("builder", "sonnet", PW_BUILD + "\n" + PW_NONE, tool=tool))
+# A blind tag on a Workflow agent() call: a real reason exempts, and a bare `-` names nothing. The payloads are raw, so
+# decide() adds no default Prior work line that would pass the spawn anyway.
 PW_WF_BLIND = 'await agent({agentType: "builder", model: "sonnet", prompt: `Blind: owner asked a blind build\nRound 1 of 3. Start the fix.`})'
 PW_WF_BLANK = 'await agent({agentType: "builder", model: "sonnet", prompt: `Blind: -\nRound 1 of 3. Start the fix.`})'
 pw_add("prior-work: a Workflow builder agent() call whose first line is a Blind tag with a reason is allowed with no Prior work line",
