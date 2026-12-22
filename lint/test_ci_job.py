@@ -1085,7 +1085,7 @@ class LintBase(Job):
 
     def lane_adds_narration(self, origin=True):
         for rel in ("lint/check_comment_narration.py", "lint/layout.py", "lint/layout.json", "lint/diff_moves.py",
-                    "hooks/_nowindow.py", "lint/code_check_standard.json"):
+                    "hooks/_nowindow.py", "hooks/utf8_streams.py", "lint/code_check_standard.json"):
             os.makedirs(os.path.join(self.root, os.path.dirname(rel)), exist_ok=True)
             shutil.copy(os.path.join(HERE, "..", rel), os.path.join(self.root, rel))
         self.git("add", ".")
@@ -3139,6 +3139,8 @@ class LintTools(Job):
         shutil.copyfile(os.path.join(CHECKOUT, "lint", "code_check_standard.json"),
                         os.path.join(self.root, "lint", "code_check_standard.json"))
         shutil.copyfile(os.path.join(CHECKOUT, "ruff.toml"), os.path.join(self.root, "ruff.toml"))
+        os.makedirs(os.path.join(self.root, "hooks"), exist_ok=True)  # code_check.py switches its streams through hooks/utf8_streams.py, beside actions/ in a pinned checkout
+        shutil.copyfile(os.path.join(CHECKOUT, "hooks", "utf8_streams.py"), os.path.join(self.root, "hooks", "utf8_streams.py"))
 
     def git(self, *a):
         subprocess.run(["git", "-C", self.root, *a], check=True, env=ENV, capture_output=True)
