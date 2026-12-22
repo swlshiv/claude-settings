@@ -944,5 +944,112 @@ class HangStopRun(unittest.TestCase):
             self.assertEqual((got.returncode, got.stdout, got.stderr), (0, None, None))
 
 
+READ_ROW = "hook-read-silence-seconds"  # the row of hooks/limits.json that holds the silence window of a read inside a hook
+
+# A stand-in for git. STAND_MODE is "silent" (idle, no output), "busy" (CPU, no output) or "printing" (idle, one line each 0.25 s).
+# Left alone it runs STAND_SECONDS, then answers STAND_OUT with exit STAND_EXIT. The shallow probe is answered at once.
+STAND_GIT = """
+import os, sys, time
+if "--is-shallow-repository" in sys.argv:
+    print("false")
+    sys.exit(0)
+mode, seconds = os.environ["STAND_MODE"], float(os.environ["STAND_SECONDS"])
+end = time.monotonic() + seconds
+while time.monotonic() < end:
+    if mode == "busy":
+        continue
+    time.sleep(0.25 if mode == "printing" else seconds)
+    if mode == "printing":
+        print(flush=True)
+sys.stdout.write(os.environ.get("STAND_OUT", ""))
+sys.exit(int(os.environ.get("STAND_EXIT", "0")))
+"""
+
+
+class HookReadHang(unittest.TestCase):
+    """A git_reads read inside a hook is stopped on silence, at the window of READ_ROW, never on total time (decision hang-stop)."""
+
+    SILENT_SECONDS = 7  # well past the patched window, and under the 10 s total-time cap, so an uncut read still answers
+    SHA = "a" * 40
+
+    def setUp(self):
+        import git_reads
+        import guard_merge
+        import limits
+        self.reads, self.guard, self.limits = git_reads, guard_merge, limits
+        self.tmp = tempfile.mkdtemp(prefix="hook-read-", dir=_test_temp.run_folder())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.stand = os.path.join(self.tmp, "stand_git.py")
+        with open(self.stand, "w") as handle:
+            handle.write(STAND_GIT)
+
+    @contextlib.contextmanager
+    def git_is(self, mode, seconds, code=0, out="", window=1):
+        """Each `git` start runs the stand-in, and READ_ROW holds `window` seconds."""
+        with open(self.limits.limits_path(), encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["rows"] = [r for r in data["rows"] if r["id"] != READ_ROW] + [{
+            "id": READ_ROW, "value": window, "unit": "s", "imposer": "owner", "owner_picked": True,
+            "source": "owner, 20:10 CST Dec 21 2026: test row", "date": "2026-12-21", "source_kind": "owner-ruling"}]
+        patched = os.path.join(self.tmp, "limits.json")
+        with open(patched, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        stand = self.stand
+
+        class StandIn(subprocess.Popen):
+            def __init__(self, args, *rest, **kwargs):
+                if isinstance(args, list) and args[:1] == ["git"]:
+                    args = [sys.executable, stand, *args[1:]]
+                super().__init__(args, *rest, **kwargs)
+
+        env = {"STAND_MODE": mode, "STAND_SECONDS": str(seconds), "STAND_EXIT": str(code), "STAND_OUT": out}
+        with mock.patch.dict(os.environ, env), mock.patch.object(subprocess, "Popen", StandIn), \
+                mock.patch.object(self.limits, "limits_path", lambda: patched):
+            yield
+
+    def rewritten(self):
+        return self.guard._rewritten(self.tmp, "origin/lane", "origin/lane", "HEAD")
+
+    def landed(self):
+        return self.guard._desktop_branch_landed({"branch": "lane", "cwd": self.tmp})
+
+    def test_the_window_is_the_owners_60_seconds(self):
+        row = next((r for r in self.limits.rows() if r["id"] == READ_ROW), None)
+        self.assertIsNotNone(row, "hooks/limits.json holds no row %s" % READ_ROW)
+        self.assertEqual((row["value"], row["unit"], row["source_kind"]), (60, "s", "owner-ruling"))
+        self.assertIn("20:10", row["source"], "the row's source does not cite the owner's ruling")
+
+    def test_a_silent_git_reads_as_unknown_at_the_guards_two_ancestry_reads(self):
+        # exit 1 is "not an ancestor" and exit 0 is "ancestor": an uncut read answers True at both sites, an unknown one False
+        for name, site, code in (("rewritten", self.rewritten, 1), ("desktop landed", self.landed, 0)):
+            with self.subTest(site=name), self.git_is("silent", self.SILENT_SECONDS, code=code):
+                self.assertIs(site(), False, "the silent read was waited out, not stopped as unknown")
+
+    def test_a_silent_git_is_stopped_in_each_form_of_read(self):
+        line = "%s commit 1\n" % self.SHA
+        with self.subTest(read="plain"), self.git_is("silent", self.SILENT_SECONDS, out="x\n"):
+            self.assertIsNone(self.reads._git(self.tmp, "status"), "the silent read was waited out")
+        with self.subTest(read="stdin"), self.git_is("silent", self.SILENT_SECONDS, out=line):
+            self.assertEqual(self.reads.held_commits(self.tmp, [self.SHA]), [], "the silent --stdin read was waited out")
+        with self.subTest(read="env"), self.git_is("silent", self.SILENT_SECONDS, out="%s\trefs/heads/x\n" % self.SHA):
+            self.assertIsNone(self.reads.ls_remote_heads(self.tmp, "origin"), "the silent ls-remote was waited out")
+        with self.subTest(read="ancestry cause"), self.git_is("silent", self.SILENT_SECONDS):
+            answer, cause = self.reads.branch_ancestry(self.tmp, "base", "tip")
+            self.assertIsNone(answer, "the silent ancestry read was waited out")
+            self.assertIn("1 s", cause, "the cause does not name the window that stopped the read")
+
+    def test_a_busy_or_printing_git_is_not_cut(self):
+        for mode in ("busy", "printing"):
+            for name, site, code in (("rewritten", self.rewritten, 1), ("desktop landed", self.landed, 0)):
+                with self.subTest(git=mode, site=name), self.git_is(mode, 4, code=code):
+                    self.assertIs(site(), True, "a %s git was cut before it answered" % mode)
+
+    def test_a_caller_that_passes_its_own_hang_keeps_it(self):
+        helper = load_helper()
+        with self.git_is("silent", 4):
+            got = self.reads.branch_ancestry(self.tmp, "base", "tip", hang=helper.hang_seconds_default())
+        self.assertEqual(got, (True, ""), "the hook window cut a caller that gave its own hang=")
+
+
 if __name__ == "__main__":
     unittest.main()
