@@ -1,5 +1,6 @@
 {
   "added": "2026-12-22T06:56:18-06:00",
+  "closed": "2026-12-22T15:07:07-06:00",
   "context": "Goal: every repo merges the same way claude-settings does.\nProblem (rule): may a child repo with a merge queue require the all-jobs-passed check again, though you removed it and the standing grant covers only rules with no required check?\nBased on (read): the Nov 15 removal of the required check still applies to the other repos, at docs/decisions/main-branch-protection.md:6.\nBased on (ruling): you kept the required check for claude-settings only, on Dec 21, may be stale: you asked for child repos to copy its practices.\nDeparts from: main has child repos merge with no required check \u2014 option a adds a queue that requires it.\nWaiting on: nothing stopped; the compliance session acts next.",
   "home": "step child-merge-queue-required-check",
   "id": "child-merge-queue-required-check",
@@ -28,6 +29,8 @@
   "rank": 95,
   "rankWhy": "No lane is stopped on it.",
   "recommended": "a",
+  "replied": "2026-12-22T15:07:07-06:00",
+  "reply": "You answered in the compliance session chat: \"all repos are to get merge queues yes\". That session is filing the ruling.",
   "repo": "swlshiv/claude-settings",
   "short": "Child repo queue check",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May child repos with a merge queue require the all-jobs-passed check again?",
   "why": "The compliance session's lean: child repos then merge as claude-settings does."
 }

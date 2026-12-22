@@ -988,54 +988,6 @@
       "title": "Should a lane days behind main be told so at a prompt, without moving its work?",
       "why": "The lane's plan: the line already exists at start, so a once-per-head repeat is cheap and moves nothing."
     },
-    "child-merge-queue-required-check": {
-      "added": "2026-12-22T06:56:18-06:00",
-      "context": "Goal: every repo merges the same way claude-settings does.\nProblem (rule): may a child repo with a merge queue require the all-jobs-passed check again, though you removed it and the standing grant covers only rules with no required check?\nBased on (read): the Nov 15 removal of the required check still applies to the other repos, at docs/decisions/main-branch-protection.md:6.\nBased on (ruling): you kept the required check for claude-settings only, on Dec 21, may be stale: you asked for child repos to copy its practices.\nDeparts from: main has child repos merge with no required check \u2014 option a adds a queue that requires it.\nWaiting on: nothing stopped; the compliance session acts next.",
-      "home": "step child-merge-queue-required-check",
-      "id": "child-merge-queue-required-check",
-      "kind": "decision",
-      "n": 1259,
-      "options": [
-        {
-          "gain": "The queue tests every merge.",
-          "how": "A child repo with a merge queue requires the all-jobs-passed check, banchi first, and a session may write that rule.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "A stuck check holds your merges, a passed lane lint stops counting, and merging takes a second confirm."
-        },
-        {
-          "gain": "Merging stays as fast as now.",
-          "how": "Child repos keep merging with no required check.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "Your child repos get no merge queue."
-        }
-      ],
-      "owner": "local_c98bb4e3-e17b-4125-b8f8-d27634d4fc6e",
-      "port": false,
-      "rank": 95,
-      "rankWhy": "No lane is stopped on it.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Child repo queue check",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "May child repos with a merge queue require the all-jobs-passed check again?",
-      "why": "The compliance session's lean: child repos then merge as claude-settings does."
-    },
     "ci-alarm-plan-sign-off": {
       "added": "2026-12-11T13:51:49-06:00",
       "context": "Goal: a red or capped CI run on main reaches the session or the coordinator who can act on it, with nothing new to keep running.\nProblem (goal): you chose that a red run on main wakes the merging session and the coordinator, with a plan to sign off before any build; the messaging lane's plan, revised at 14:14 CST Dec 11 to need no job time cap, has two parts, and part B needs your pick between a new mailing workflow that departs from nothing but needs a secret, and no new wake that departs from your coordinator ruling.\nBased on (ruling): own-1096-c-wake-merger-plan-first (2026-12-11), may be stale: it asks for the merging session and the coordinator, and option b below drops the coordinator for runs with no merge behind them.\nBased on (notes): the messaging lane's plan at 13:51 CST Dec 11, written by a Plan agent and revised by a refuter, read on main at 516c04b1bc; I did not read the code.\nBased on (ruling): ruled:r3 (2026-11-10) and decisions/time-limits-end-hangs-only (date unread), may be stale: it says time limits that feel arbitrary make little sense, and your Dec 11 ruling bans static numbers unless a named exception cites why, which this revised plan now follows.\nDeparts from: main \u2014 a job on main that ends cancelled or timed out is not counted red, and no wake follows a main run that no merge caused; this counts such a job as red whenever it stops, with no cap number read, and adds a wake for such a run.\nWaiting on: draft pull request #4611 stays unready until you sign; the messaging lane builds only after your answer.",
