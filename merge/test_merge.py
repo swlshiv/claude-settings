@@ -30307,7 +30307,7 @@ class AppTokenReads(Env):
 
 
 RUNS_CREATED = "2026-10-01T23:00:00Z"  # the createdAt of every run these cases read: the fake gh's default, which RunsViaApp.setUp also sets
-# copy-of: merge/merge.py: a test pins the row shape on its own, so a change of the shape in Host.runs shows red here (RunsViaApp)
+# copy-of: merge/merge_host.py: a test pins the row shape on its own, so a change of the shape in Host.runs shows red here (RunsViaApp)
 OLD_RUN_FIELDS = ("status", "conclusion", "name", "workflowDatabaseId", "databaseId", "createdAt", "event")  # what `gh run list --json` asked for: the row shape Host.runs keeps
 
 def rest_runs_page(rows):
@@ -30319,7 +30319,7 @@ def rest_runs_page(rows):
 
 def old_run_rows(rows):
     """-> the row dicts Host.runs must return for the same rows, as `gh run list` gave them: REST's names mapped to the old fields."""
-    # copy-of: merge/merge.py: a test pins the row shape on its own, so a change of the shape in Host.runs shows red here (RunsViaApp)
+    # copy-of: merge/merge_host.py: a test pins the row shape on its own, so a change of the shape in Host.runs shows red here (RunsViaApp)
     return [{"status": st, "conclusion": c, "name": n, "workflowDatabaseId": wf, "databaseId": rid, "createdAt": RUNS_CREATED, "event": "pull_request"}
             for n, st, c, rid, wf in rows]
 
