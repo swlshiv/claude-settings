@@ -997,8 +997,9 @@ export const intercomClock = (t, now, offsetMin) => {
   return clockText(t, offsetMin) + (day ? ' ' + day : '')
 }
 
-// How many sessions took the message more than one beat past its due time. Any makes it late.
-export const intercomLate = (msg, acks) => [...acks.values()].filter(a => a && typeof a.at === 'number' && a.at - msg.due > HEARTBEAT_MS).length
+// How many sessions took the message more than one beat past its due time. Any makes it late. A refused or unfinished
+// submit is not a session that took it.
+export const intercomLate = (msg, acks) => [...acks.values()].filter(a => a && a.state === 'queued' && typeof a.at === 'number' && a.at - msg.due > HEARTBEAT_MS).length
 
 // The rows a filter that matches no open session refuses with.
 export function intercomNoMatch(rows, dropped, noAct, stays, missing = []) {
@@ -1042,8 +1043,8 @@ export function intercomList(items, infoOf, now, offsetMin) {
     for (const id of msg.recipients) { const i = infoOf(id); if (i) open.push({ ...i, id }); else closed.push(id) }
     rows.push(...groupRows(open, now, '    ', (i, s) => sessionRow(i, s, now, intercomState(msg, acks.get(s.id), now))))
     if (closed.length) rows.push(`    Closed (${closed.length})`, ...closed.map(id => `      ${id.slice(0, 4)}`))
-    // On a late message that time has passed, so the row would promise nothing.
-    if (msg.due > msg.at && (msg.filter || !late)) rows.push(msg.filter ? `  ${LATER_FILTERED}` : `  Sessions open at ${clockText(msg.due, offsetMin)} get it.`)
+    // Past the due time the row would promise nothing.
+    if (msg.due > msg.at && (msg.filter || now < msg.due)) rows.push(msg.filter ? `  ${LATER_FILTERED}` : `  Sessions open at ${clockText(msg.due, offsetMin)} get it.`)
   }
   return intercomText(rows)
 }

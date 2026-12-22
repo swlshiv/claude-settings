@@ -693,7 +693,7 @@ async function intercomPaneTree($, Box, Text, Button) {
       const label = `${clean(repo, 40)} (${list.length})`
       const head = repos.length > 1
         ? box({ gap: 'sm' },
-          Button({ key: 'repo:' + repo, label: (shut ? '▸ ' : '▾ ') + label, plain: true, onPress: () => { if (!intercomShut.delete(repo)) intercomShut.add(repo); redraw() } }),
+          Button({ key: 'repo:' + repo, children: [bold((shut ? '▸ ' : '▾ ') + label)], plain: true, onPress: () => { if (!intercomShut.delete(repo)) intercomShut.add(repo); redraw() } }),
           shut && markFor ? list.map(s => glyph(markFor(s))) : null)
         : bold(label)
       return column({}, head, shut ? null : column({ paddingLeft: 'md' }, list.map(row)))
@@ -709,7 +709,14 @@ async function intercomPaneTree($, Box, Text, Button) {
     const to = target.to
     const refused = target.refuse ? target.refuse.slice(1).filter(Boolean) : null // the reply's rows, less Nothing was saved.
     const counts = filtered && !refused ? matchCounts(target.dropped, target.noAct, target.missing) : []
-    const typed = (lead, command, o) => column({}, dim(lead), text(command, o))
+    const typed = (lead, command, o) => column({}, dim(lead), text(command, { bold: true, ...o }))
+    // The draft's due time as words to type. `at` names the next such clock time, so it holds only under a day ahead.
+    const when = () => {
+      if (draft.due - (draft.due % 60_000) <= now) return ''
+      if (draft.due - now < 86_400_000) return `at ${clockText(draft.due, offset)} `
+      const min = Math.round((draft.due - now) / 60_000)
+      return min <= 9999 ? `in ${min}m ` : `in ${Math.round(min / 60)}h `
+    }
     return column({ gap: 'md' },
       column({}, views.length > 1 ? null : bold('Draft'), dim('Nothing goes out until you confirm.')), // the picker already says Draft
       prompt(later ? 'Each session gets this prompt at the due time:' : 'Each session gets this prompt:', draft.text, draft.action === 'wind down'),
@@ -725,8 +732,8 @@ async function intercomPaneTree($, Box, Text, Button) {
           later ? text(filtered ? LATER_FILTERED : to.length ? 'Sessions open at the due time will get it too.' : 'Sessions open at the due time will get it.') : null),
       column({ gap: 'md', borderStyle: 'round', borderColor: 'suggestion', padding: 'md' },
         refused
-          ? typed('To change the filter, type:', '/intercom to <filter> <text>') // the same filter would be refused again
-          : typed('To send it, type:', '/intercom confirm', { color: 'suggestion', bold: true }),
+          ? typed('To change the filter, type:', `/intercom ${when()}to <filter> ${draft.action === 'wind down' ? 'wind down ' : ''}<text>`) // the same filter would be refused again
+          : typed('To send it, type:', '/intercom confirm', { color: 'suggestion' }),
         typed('To drop it, type:', '/intercom cancel')))
   }
 
@@ -756,7 +763,7 @@ async function intercomPaneTree($, Box, Text, Button) {
           groups(open, s => stateOf(item, s.id)),
           closed.length ? column({}, text(`Closed (${closed.length})`, { bold: true, dimColor: true }), column({ paddingLeft: 'md' }, closed.map(id => dim(id.slice(0, 4))))) : null)
         : dim('No session was open when you wrote it.'),
-      msg.due > msg.at && (msg.filter || !late) ? text(msg.filter ? LATER_FILTERED : `Sessions open at ${clockText(msg.due, offset)} get it.`) : null)
+      msg.due > msg.at && (msg.filter || now < msg.due) ? text(msg.filter ? LATER_FILTERED : `Sessions open at ${clockText(msg.due, offset)} get it.`) : null)
   }
 
   // Each message Button leads with the glyph of its worst state, so a refusal shows before its view opens. The chosen

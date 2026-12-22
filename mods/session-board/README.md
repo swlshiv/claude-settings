@@ -302,7 +302,7 @@ To see each session, type:
 /intercom
 ```
 
-The list. Its first four rows say what the list is. Then one block per message, each with its own "From" row. The "Due" row reads "late" when any session took the message more than one beat past its due time. A late unfiltered message has no "Sessions open at" row. "Says:" shows the text, cut at 52 characters. "Sessions:" lists each session, grouped by repo with a count per repo. Each session row holds its short id, its state for that message, its activity and its branch. The activity reads `active now`, `active <N>m ago`, `active <N>h ago`, `active <N>d ago` or `active unknown`. A session with no entry left is listed by its id under "Closed (n)". The day word is "yesterday", "tomorrow", "in <n> days" or "<n> days ago". This sample has three messages: one due now, one due in 30 minutes, and one filtered:
+The list. Its first four rows say what the list is. Then one block per message, each with its own "From" row. The "Due" row reads "late" when any session's `queued` state was written more than one beat past the due time. An unfiltered message has its "Sessions open at" row only before its due time. "Says:" shows the text, cut at 52 characters. "Sessions:" lists each session, grouped by repo with a count per repo. Each session row holds its short id, its state for that message, its activity and its branch. The activity reads `active now`, `active <N>m ago`, `active <N>h ago`, `active <N>d ago` or `active unknown`. A session with no entry left is listed by its id under "Closed (n)". The day word is "yesterday", "tomorrow", "in <n> days" or "<n> days ago". This sample has three messages: one due now, one due in 30 minutes, and one filtered:
 
 ```
 Intercom reaches local sessions only.
@@ -437,8 +437,8 @@ The pane only reads. A press carries no origin, so no Button writes, sends, conf
 
 What it draws, for one item at a time:
 
-- **Draft:** the bare text in a box, the due time and filter rows, the sessions by repo, then the lines to type. A filter that now matches no session shows `/intercom to <filter> <text>` to change the filter, and `/intercom cancel`.
-- **Message:** the sender and saved time, the text in a box, the due time, the sessions by repo with one mark per state, a key row with each state's word and count, and the closed sessions under "Closed (n)". A late message says how many sessions took it late, and drops the "Sessions open at" line.
+- **Draft:** the bare text in a box, the due time and filter rows, the sessions by repo, then the lines to type. A filter that now matches no session shows `/intercom to <filter> <text>` to change the filter, and `/intercom cancel`. That line keeps the draft's due time, while it is ahead, and its `wind down`.
+- **Message:** the sender and saved time, the text in a box, the due time, the sessions by repo with one mark per state, a key row with each state's word and count, and the closed sessions under "Closed (n)". A late message says how many sessions took it late. An unfiltered message has its "Sessions open at" line only before its due time.
 - **Other states:** no messages yet, a failed read (not an empty list), and a cloud session.
 
 The pane reads the store once and keeps that in memory. A command, "Read again", and each 30 s beat while a message's state can still change drop it, so the next draw reads again. An ack that still reads `sending` a beat after its claim no longer counts as able to change. A message that another session saves does not redraw a pane in which every state is final.
