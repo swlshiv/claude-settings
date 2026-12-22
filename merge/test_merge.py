@@ -14721,15 +14721,15 @@ class RecordsRebuild(RecordsEnv):
         # The merge tool's own write of the records page runs the records-only mode, RECORDS_ONLY, and no other argument, in a detached merge-wt-
         # tree that is not the checkout. On the merge path the only other generator runs are page proofs (pages_generated): the plain run or
         # --concepts, in their own merge-wt- trees. No other caller runs the generator there, so the spy names each run's caller.
-        # Phase one is a draft's ready pass, which runs the three generated-page writes in order: the plain run for the catalog, then --concepts,
-        # then the records-only write last (decision records-index-at-merge), so the records page is the tool's render even when the head's plain
-        # run wrote it first. Phase two is the merge path on the head that pass pushed.
+        # Phase one is a draft's ready pass, which runs the two generated-page writes in order: the plain run for the catalog, then the records-only
+        # write last (decision records-index-at-merge), so the records page is the tool's render even when the head's plain run wrote it first. It
+        # writes no concept page, though the head tracks one. Phase two is the merge path on the head that pass pushed.
         self.host.draft = True
         self.on("feat", {"debts/gap-one.md": DEBT_TEXT, "hooks/guard.sh": "echo guard\n", "docs/catalog.md": "stale catalog\n", CONCEPT_PAGE: concept_page_text()})
         rc, out = self.run_merge("7", "--confirm")
         self.assertEqual(rc, 0, out)
         shape = ["concepts" if "--concepts" in args else "records-only" if RECORDS_ONLY in args else "catalog" for args in self.generator_calls()]
-        self.assertEqual(shape, ["catalog", "concepts", "records-only"], "the draft ready pass did not run the three generated-page writes in order: %s" % shape)
+        self.assertEqual(shape, ["catalog", "records-only"], "the draft ready pass did not run the catalog write, then the records write, and no other: %s" % shape)
         rc, out = self.run_merge("7", "--confirm")  # marks the draft ready on the head phase one pushed; merges nothing
         self.assertEqual(rc, 0, out)
         before = self.generator_runs()
@@ -18706,6 +18706,61 @@ DAY_SECONDS = 86400
 def iso_at(epoch):
     """-> the UTC time `epoch` as a GitHub timestamp: the form the comment window's cut and the comments' times are compared in."""
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
+
+class BatchVerdictQueueWait(unittest.TestCase):
+    """Decision session-tiers, the batch test (owner, 19:56 CST Dec 16, 2026): a batch must beat the merge queue's wait and must not add runs.
+    Under a merge_queue rule the verdict also compares the queue's wait for the members alone with the batch's, and the queue runs of each. One queue
+    run is timed by the rebuild median (a stand-in: no queue run is timed)."""
+
+    @staticmethod
+    def values(window, ahead, clash=0.1, rebuild=600.0):
+        """measures with a merge queue of `window` builds at once and `ahead` entries that are no member."""
+        return {"lint_seconds": 550.0, "clash_rate": clash, "rebuild_seconds": rebuild, "load": 0.1, "carried": {},
+                "queue": {"window": window, "order": list(range(900, 900 + ahead)), "batches": []}}
+
+    @staticmethod
+    def members(count):
+        return [{"number": n, "proof": False} for n in range(1, count + 1)]
+
+    def test_the_batch_that_would_not_beat_the_queue_wait_goes_alone(self):
+        # Three members, window 5, two entries ahead: the queue builds all five at once (1 run time), the batch needs a draft run then a queue run (2).
+        v = combine_train.batch_verdict(self.members(3), self.values(window=5, ahead=2))
+        self.assertFalse(v.fold, "scope-control: the lint terms alone fold this backlog, so the queue's wait is the only reason to go alone; the verdict folds: %s" % v.reason)
+        self.assertIn("queue", v.reason, "the reason does not name the queue's wait: %s" % v.reason)
+
+    def test_the_batch_that_adds_a_run_goes_alone(self):
+        # Two members, a queue with room: alone two queue runs; the batch is a draft run, a queue run and the expected rebuild: more than two.
+        v = combine_train.batch_verdict(self.members(2), self.values(window=5, ahead=0))
+        self.assertFalse(v.fold, "a batch of two that adds a run folds: %s" % v.reason)
+        self.assertIn("run", v.reason, "the reason does not name the runs: %s" % v.reason)
+
+    def test_control_the_batch_that_beats_the_queue_wait_folds(self):
+        # Six members, window 2, four entries ahead: alone ceil(10/2) = 5 run times, batch 1 + ceil(5/2) = 4 plus the expected rebuild 0.1, and 2.1 runs against 6.
+        v = combine_train.batch_verdict(self.members(6), self.values(window=2, ahead=4))
+        self.assertTrue(v.fold, "a batch that beats the queue's wait and adds no run goes alone: %s" % v.reason)
+
+    def test_no_merge_queue_leaves_the_verdict_to_the_lint_terms(self):
+        values = self.values(window=5, ahead=0)
+        del values["queue"]
+        v = combine_train.batch_verdict(self.members(3), values)
+        self.assertTrue(v.fold, "with no merge queue the verdict adds a queue test: %s" % v.reason)
+
+    def test_a_clean_history_still_tests_the_queue_wait(self):
+        # Clash rate 0 leaves no rebuild time, and the one run time cancels out of the comparison, so the ruling still holds.
+        v = combine_train.batch_verdict(self.members(3), self.values(window=5, ahead=2, clash=0, rebuild=None))
+        self.assertFalse(v.fold, "a clash rate of 0 skips the queue's wait: %s" % v.reason)
+
+    def test_control_a_clean_history_folds_a_batch_that_beats_the_wait(self):
+        v = combine_train.batch_verdict(self.members(6), self.values(window=2, ahead=4, clash=0, rebuild=None))
+        self.assertTrue(v.fold, "a batch that beats the wait goes alone on a clean history: %s" % v.reason)
+
+    def test_entries_behind_queued_members_do_not_delay_them_alone(self):
+        # The members are queued at positions 1 to 6 with six more behind: alone they end in 3 run times at window 2, not 6.
+        values = self.values(window=2, ahead=0)
+        values["queue"]["order"] = [1, 2, 3, 4, 5, 6] + list(range(900, 906))
+        waited = combine_train.queue_wait(self.members(6), values)
+        self.assertIn("6 alone end in about 30.00 min", waited["text"])
+
 
 class QueueHintReads(Env):
     """What the queue hint reads, through combine_hint (its own call), on the real reader: merge.reviewed_read served by a PullsHost whose clock is
@@ -28562,7 +28617,7 @@ class DraftReady(CloudSession):
         load_stand_in(self, per_cpu=0.5, limit=4.0, reads=reads)
 
         def real_wait(caller, **kwargs):  # the brake's own wait, not cpu_wait's quiet stand-in; a sleep fails the case, and a time cap bounds it
-            return REAL_CPU_WAIT(caller, sleep=no_sleep, limit_s=60)
+            return REAL_CPU_WAIT(caller, sleep=no_sleep, limit_s=60, platform="darwin")  # load_stand_in's limit is darwin's: Windows would read the busy share instead
         with unittest.mock.patch.object(guard_load_brake, "wait_for_cpu", real_wait), self.ready_check_answers("pass"):
             rc, out = self.ready_text()
         self.assertEqual(reads.count("load"), 2, "a --ready run read the load %d times, want two (ready_load_word for the rows, then the CPU wait's first poll): %r\n%s" % (reads.count("load"), reads, out))
@@ -29036,144 +29091,30 @@ class DraftReady(CloudSession):
         self.assertEqual(self.host.readies, [101], "the head's own concept check did not let the draft go ready once: " + out)
         self.assertEqual(rc, 0, "the draft with the head's own concept page exited %s, not 0: %s" % (rc, out))
 
-    def test_a_ready_pass_does_not_write_a_concept_page_back_to_an_older_store_commit(self):  # new: none covers a roadmap ref behind the commit a page records
-        older = concept_store(self, "Keep the merge pilot small.")
-        newer = concept_store(self, "Keep the merge pilot small, and say why.")
-        self.hook_catalog_check_on_main()
-        filled = concept_page_text(records=("first",), block="Built from store commit %s\n" % newer)  # a block that holds text, as a page the store filled holds
-        built = self.lane(101, files={CONCEPT_PAGE: filled})  # the lane's head carries the filled page, which records the newer store commit
-        sh(self.co, "git", "fetch", "-q", "origin")  # the lane's head must be in this clone before page_at reads it
-        sh(self.co, "git", "update-ref", "refs/remotes/origin/roadmap", older)  # this clone's roadmap ref now sits behind the commit the page records
-        self.assertIn(f"Built from store commit {newer}", self.page_at(built, CONCEPT_PAGE), "fixture: the page does not record the newer store commit")
-        self.assertEqual(sh(self.co, "git", "rev-parse", "origin/roadmap"), older, "fixture: this clone's roadmap ref is not the older commit")
+    def test_a_ready_pass_whose_head_tracks_a_concept_page_runs_no_concept_write_and_fetches_no_store(self):
+        concept_store(self, "Keep the merge pilot small.")  # origin holds a store, so a fetch of it would succeed
+        self.use_fake_generator(concept="fresh block\n")  # a concept write would change the page below
+        head = self.lane(101, files={"hooks/guard.sh": "echo guard\n", "docs/catalog.md": "stale catalog\n", CONCEPT_PAGE: concept_page_text()})
+        self.assertIn(CONCEPT_PAGE, self.tracked_names(head), "scope: the head tracks no concept page, so the case probes nothing")
         self.host.batch_pulls[101]["draft"] = True
-        fixture_pushes = self.lane_pushes(101)  # the pushes on record before the ready pass: only pushes after this count
-        with self.ready_check_answers("pass", generator=True) as ran:
-            rc, out = self.run_merge("101", "--confirm")
-        self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
-        self.assertEqual(self.checked_page(CONCEPT_PAGE), self.page_at(built, CONCEPT_PAGE),
-                         "the ready pass checked the concept page's lines written back from a store commit older than the one the page records: " + out)
-        self.assertEqual(self.lane_pushes(101), fixture_pushes, "the ready pass pushed a commit for a concept page that holds text, so it wrote the page back: " + out)
-        self.assertNotEqual(rc, 0, "the ready pass let a concept page that holds block text go ready, though the block is not empty: " + out)
-        self.assertEqual(self.host.readies, [], "the draft went ready with a concept page whose block holds text: " + out)
+        real_git, fetched = merge.git, []
 
-    def base_generator(self, text):
-        """Commit `text` as lint/hook_catalog.py on origin's main and push it, as a base that carries the generator does. A lane cut after this call
-        starts with the base's copy."""
-        o = self.other
-        sh(o, "git", "fetch", "-q", "origin")
-        sh(o, "git", "checkout", "-q", "-B", "main", "origin/main")
-        put_lf(os.path.join(o, "lint", "hook_catalog.py"), text)
-        sh(o, "git", "add", "-A")
-        sh(o, "git", "commit", "-qm", "base: the generator")
-        sh(o, "git", "push", "-q", "origin", "main")
-
-    def test_a_ready_pass_names_a_concept_page_its_own_generator_shortens_in_a_drops_line(self):  # new: none covers a head generator that renders a concept page shorter than the old page
-        self.use_fake_generator(concept="tool block\n")
-        self.hook_catalog_check_on_main()
-        self.base_generator(fake_generator(concept="tool block\n"))  # the base's generator differs from the head's
-        self.lane(101, files={"docs/records.md": "records\n", CONCEPT_PAGE: concept_page_text(block="old line A\nold line B\n"),
-                              "lint/hook_catalog.py": fake_generator(concept="old line A\n")})
-        self.host.batch_pulls[101]["draft"] = True
-        with self.ready_check_answers("pass", generator=True) as ran:
-            rc, out = self.run_merge("101", "--confirm")
-        self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
-        pushed = self.lane_pushes(101)
-        self.assertTrue(pushed, "the ready pass pushed no commit for the concept page its own generator shortens: " + out)
-        self.assertIn(CONCEPT_PAGE, self.pushed_files(pushed[-1]), "the ready pass's commit does not touch the concept page: " + out)
-        self.assertNotIn("old line B", self.page_at(pushed[-1], CONCEPT_PAGE), "fixture: the ready pass's page keeps the line the head's generator drops: " + out)
-        message = self.commit_message(pushed[-1])
-        self.assertIn(f"Drops-lines: {CONCEPT_PAGE} -- ", message,
-                      "the ready pass's commit does not name the concept page whose line its own generator drops, so the silent-undo check refuses the tool's commit: " + message)
-        self.assertEqual(rc, 0, "the draft with a concept page its own generator shortens exited %s, not 0: %s" % (rc, out))
-        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
-
-    def test_a_ready_pass_names_no_concept_page_in_a_drops_line_when_its_generator_matches_the_bases(self):  # control: green on the old code
-        self.use_fake_generator(concept="old line A\n")
-        self.hook_catalog_check_on_main()
-        self.base_generator(fake_generator(concept="old line A\n"))  # the head's generator below is the same text, so the blobs match
-        self.lane(101, files={"docs/records.md": "records\n", CONCEPT_PAGE: concept_page_text(block="old line A\nold line B\n"),
-                              "lint/hook_catalog.py": fake_generator(concept="old line A\n")})
-        self.host.batch_pulls[101]["draft"] = True
-        with self.ready_check_answers("pass", generator=True) as ran:
-            rc, out = self.run_merge("101", "--confirm")
-        self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
-        pushed = self.lane_pushes(101)
-        self.assertTrue(pushed, "the ready pass pushed no commit for the concept page its generator shortens: " + out)
-        self.assertIn(CONCEPT_PAGE, self.pushed_files(pushed[-1]), "fixture: the ready pass's commit does not touch the concept page: " + out)
-        self.assertNotIn("old line B", self.page_at(pushed[-1], CONCEPT_PAGE), "fixture: the ready pass's page keeps the line the head's generator drops: " + out)
-        message = self.commit_message(pushed[-1])
-        self.assertNotIn(f"Drops-lines: {CONCEPT_PAGE}", message, "the ready pass names a concept page in a Drops-lines line though its generator matches the base's: " + message)
-        self.assertEqual(rc, 0, "the draft with a concept page its generator shortens exited %s, not 0: %s" % (rc, out))
-
-    def test_a_ready_pass_names_no_concept_page_in_a_drops_line_when_its_generator_differs_but_drops_no_line(self):  # new: none covers a head generator that differs from the base's and only adds a line to the page
-        self.use_fake_generator(concept="tool block\n")
-        self.hook_catalog_check_on_main()
-        self.base_generator(fake_generator(concept="tool block\n"))  # the head's generator below differs from the base's
-        self.lane(101, files={"docs/records.md": "records\n", CONCEPT_PAGE: concept_page_text(block="old line A\n"),
-                              "lint/hook_catalog.py": fake_generator(concept="old line A\nnew line C\n")})
-        self.host.batch_pulls[101]["draft"] = True
-        with self.ready_check_answers("pass", generator=True) as ran:
-            rc, out = self.run_merge("101", "--confirm")
-        self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
-        pushed = self.lane_pushes(101)
-        self.assertTrue(pushed, "the ready pass pushed no commit for the concept page its own generator adds a line to: " + out)
-        self.assertIn(CONCEPT_PAGE, self.pushed_files(pushed[-1]), "scope: the ready pass's commit does not touch the concept page: " + out)
-        self.assertIn("old line A\nnew line C\n", self.page_at(pushed[-1], CONCEPT_PAGE), "fixture: the ready pass's page does not hold the kept line and the added one: " + out)
-        message = self.commit_message(pushed[-1])
-        self.assertNotIn(f"Drops-lines: {CONCEPT_PAGE}", message, "the ready pass names a concept page in a Drops-lines line though its rewrite drops no line of it: " + message)
-        self.assertEqual(rc, 0, "the draft with a concept page its generator only adds to exited %s, not 0: %s" % (rc, out))
-        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready: " + out)
-
-    def test_a_ready_pass_refuses_a_held_roadmap_copy_it_cannot_refresh_and_pushes_nothing(self):  # new: none covers a failed refresh of a roadmap copy this checkout holds
-        concept_store(self, "Keep the merge pilot small.")
-        self.hook_catalog_check_on_main()
-        self.lane(101, files={CONCEPT_PAGE: concept_page_text()})
-        self.host.batch_pulls[101]["draft"] = True
-        real_git, reached = merge.git, []
-
-        def unfetchable_store(cwd, *a, input=None):
-            if a[:1] == ("fetch",) and "+refs/heads/roadmap:refs/remotes/origin/roadmap" in a:
-                reached.append(a)
-                return 128, "fatal: unable to access 'origin': could not resolve host"
+        def spy(cwd, *a, input=None):
+            if a[:1] == ("fetch",) and any("roadmap" in x for x in a):
+                fetched.append(a)
             return real_git(cwd, *a, input=input)
 
-        with unittest.mock.patch.object(merge, "git", side_effect=unfetchable_store), self.ready_check_answers("pass", generator=True):
+        with unittest.mock.patch.object(merge, "git", side_effect=spy):
             rc, out = self.run_merge("101", "--confirm")
-        self.assertTrue(reached, "fixture: the roadmap refresh never ran, so the refusal below tests nothing: " + out)
-        self.assertEqual(rc, 1, "a roadmap copy this checkout holds, which could not be refreshed, exited %s, not 1: %s" % (rc, out))
-        self.assertEqual(self.lane_pushes(101), [], "the ready pass pushed a commit after it could not refresh the roadmap copy it holds: " + out)
-        self.assertEqual(self.host.readies, [], "the ready pass marked the draft ready after it could not refresh the roadmap copy it holds: " + out)
-        self.assertIn("git fetch origin roadmap failed", out, "the ready pass does not name the roadmap refresh it could not make: " + out)
-
-    def test_a_ready_pass_goes_on_to_the_concept_write_when_origin_has_no_roadmap_branch(self):  # control: green on the old code
-        self.use_fake_generator(concept="fresh block\n")
-        self.hook_catalog_check_on_main()
-        self.assertNotEqual(subprocess.run(["git", "-C", self.bare, "rev-parse", "--verify", "-q", "refs/heads/roadmap"], capture_output=True).returncode, 0,
-                            "fixture: origin already holds a roadmap branch, so the refresh succeeds and the case tests nothing")
-        self.lane(101, files={"docs/records.md": "records\n", CONCEPT_PAGE: concept_page_text()})
-        self.host.batch_pulls[101]["draft"] = True
-        with self.ready_check_answers("pass", generator=True) as ran:
-            rc, out = self.run_merge("101", "--confirm")
-        self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
         concept = [args for args in RecordsEnv.generator_calls(self) if "--concepts" in args]
-        self.assertTrue(concept, "the ready pass stopped before the concept write when origin has no roadmap branch: " + out)
-        self.assertNotIn("git fetch origin roadmap failed", out, "the ready pass named a missing roadmap branch as a failure it stops on: " + out)
-        self.assertEqual(rc, 0, "a ready pass with no roadmap branch on origin exited %s, not 0: %s" % (rc, out))
-        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
-
-    def test_a_ready_pass_in_a_repo_with_no_concept_page_runs_no_concept_write(self):
-        self.use_fake_generator()
-        self.lane(101, files={"hooks/guard.sh": "echo guard\n", "docs/catalog.md": "stale catalog\n"})  # the catalog is tracked, so its rebuild stays; no concept page is
-        self.host.batch_pulls[101]["draft"] = True
-        rc, out = self.run_merge("101", "--confirm")
-        concept = [args for args in RecordsEnv.generator_calls(self) if "--concepts" in args]
-        self.assertEqual(concept, [], "the ready pass ran the concept write in a repo whose head tracks no concept page: %s" % out)
+        self.assertEqual(concept, [], "the ready pass ran a concept write for a head that tracks a concept page: %s" % out)
+        self.assertEqual(fetched, [], "the ready pass fetched the record branch, which only a concept write reads: %s" % out)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.host.readies, [], "the draft step pushed the catalog, so it did not mark the draft ready: %s" % out)
         pushed = self.lane_pushes(101)
         self.assertTrue(pushed, "control: the ready pass pushed no commit for the tracked catalog: %s" % out)
         self.assertIn("docs/catalog.md", self.pushed_files(pushed[-1]), "control: the ready pass did not rebuild the tracked catalog: %s" % out)
+        self.assertNotIn(CONCEPT_PAGE, self.pushed_files(pushed[-1]), "the ready pass's commit holds the concept page: %s" % out)
 
     def test_a_ready_pass_that_cannot_read_the_tracked_pages_stops_and_pushes_nothing(self):  # new: none covers a failed read of the tracked pages
         self.use_fake_generator()
@@ -29236,24 +29177,19 @@ class DraftReady(CloudSession):
         self.assertEqual(self.host.readies, [], "the ready pass marked #101 ready after git could not put back a page the base dropped: " + out)
         self.assertNotEqual(rc, 0, "the ready pass exited 0 after git could not put back a page the base dropped: " + out)
 
-    def test_a_ready_pass_whose_concept_page_the_rebuild_leaves_stale_refuses_on_the_hook_catalog_check(self):  # control: green on the old code
+    def test_a_ready_pass_over_a_concept_page_whose_block_holds_text_refuses_on_the_hook_catalog_check(self):
         concept_store(self, "Keep the merge pilot small.")
         self.hook_catalog_check_on_main()
         self.lane(101, files={CONCEPT_PAGE: concept_page_text()})
         self.host.batch_pulls[101]["draft"] = True
-        real_run = merge.run_records
-
-        def rebuild_without_concepts(wt, mode=("--records-only",), what="the records page"):
-            if "--concepts" not in mode:  # the records and catalog runs as they are; the concept write does nothing, so the page stays stale
-                real_run(wt, mode, what)
-        with unittest.mock.patch.object(merge, "run_records", side_effect=rebuild_without_concepts), self.ready_check_answers("pass", generator=True) as ran:
+        with self.ready_check_answers("pass", generator=True) as ran:
             rc, out = self.run_merge("101", "--confirm")
         self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
+        self.assertEqual(self.lane_pushes(101), [], "the ready pass pushed a commit for a concept page whose block holds text: " + out)
         self.assertIn("Hook catalog check", out, "the refusal does not name the Hook catalog check: " + out)
-        self.assertEqual(rc, 1, "a concept page the rebuild left stale exited %s, not 1: %s" % (rc, out))
-        self.assertEqual(self.host.readies, [], "a draft whose concept page stayed stale was marked ready: " + out)
-        self.assertTrue(self.host.batch_pulls[101]["draft"], "a draft whose concept page stayed stale left draft: " + out)
-        self.assertEqual(self.lane_pushes(101), [], "a pass that rebuilt no concept page pushed a commit: " + out)
+        self.assertEqual(rc, 1, "a concept page whose block holds text exited %s, not 1: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [], "a draft whose concept block holds text was marked ready: " + out)
+        self.assertTrue(self.host.batch_pulls[101]["draft"], "a draft whose concept block holds text left draft: " + out)
 
     # --ready by a standing cloud session. --confirm refuses a standing pull request whose body lacks the session's own link, so --ready
     # names the line to add, one line, and goes on. A warning only: a body edit after the ready mark still mends the gap.
