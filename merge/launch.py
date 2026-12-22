@@ -11,6 +11,7 @@ the checkout's own tree and nothing else. README: "The `merge` command".
 import os, shutil, stat, subprocess, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 from shared_names import MERGE_DEV_FLAG  # noqa: E402  the one home of the flag's name: the report guard reads a merge call as the launcher does
 
 def git(co, *a):
@@ -92,4 +93,5 @@ def main(co, args):
         git(co, "worktree", "prune")  # drop the registration once the directory is actually gone
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams(errors="replace")
     sys.exit(main(sys.argv[1], sys.argv[2:]))

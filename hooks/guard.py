@@ -926,6 +926,7 @@ while True:
             SCRATCH_MSG_REASON,
             _SCRATCH_EXPANSION,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             scratchpad_commit_file,
+            stdin_message_files,
             heredoc_offsets,
             message_texts,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             cited_record_path,
@@ -1725,15 +1726,16 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     number = 0
 
     def scratchpad_message_file(segment, where):   # the segment at `number`, read with its place in the command
-        return scratchpad_commit_file(segments, number, cwd, ends, stripped)
+        return scratchpad_commit_file(segments, number, cwd, ends, stripped, fed)
 
     for number, (segment, before) in enumerate(zip(segments, heredoc_offsets(segments, ends, stripped == raw))):
         if not segment.strip():
             continue
+        fed = stdin_message_files(segments, number, cwd, ends, stripped, raw, before)   # both rules below
         matched = agent and scratchpad_message_file(segment, cite_where)
         if matched:
             refuse(tool, "deny", "scratchpad-commit-msg-owner", SCRATCH_MSG_REASON, matched)
-        matched = cited_record_path(segment, raw, cite_where, before)
+        matched = cited_record_path(segment, raw, cite_where, before, fed)
         if matched.startswith(UNREAD_MARK):
             refuse(tool, "deny", "cite-by-id", UNREAD_REASON, matched[len(UNREAD_MARK):])
         if matched:

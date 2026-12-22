@@ -41,7 +41,7 @@ Reported, not read from a CI log or a run:
 - Version: the first dotted number in the output, or a bare number when none is dotted. A number inside a path token is never the version.
 - Precision: `lint/check_tool_pins.py` `matches` accepts a pin at the precision it states. `3.15` accepts 3.15.2. `3` accepts 3.2.1. `2.56` accepts 2.56.1. `2.105` rejects 2.10.5. A pre-release (3.15.0rc1) matches only a pin that states it.
 - `--local` prints a mismatch as a note and exits 0. A tool that is not found, whose command fails, or that prints no version reads `unknown` and exits 1, also with `--local`.
-- Cost: one version command per pin, per run, pinned by `test_one_process_per_pin_and_no_network` in `lint/test_check_tool_pins.py`. The case proves the process count, not the network. No file written. Runs only when invoked.
+- Cost: one version command per pin, per run, pinned by `test_one_process_per_pin_and_no_network` in `lint/test_check_tool_pins.py`. The case proves the process count, not the network. A version command has no time limit and is stopped only on a hang (decision `hang-stop`; the stop's temp files are removed). Runs only when invoked.
 
 ## State
 
