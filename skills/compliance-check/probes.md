@@ -292,7 +292,10 @@ For in shape and out, the first line after the verdict is `  trusts: clone (<roo
 `$PY $P/lint/compliance_probes.py ci .` grades the jobs that `all-jobs-passed` needs, by skill `ci-hygiene`. The
 `pull_request` types hold `opened`, `synchronize`, `reopened` and `ready_for_review`. A job that tests or builds on a
 draft, or runs a script on macOS there, is a gap. A job is light when each step it runs on a draft is a bookkeeping
-action or a cheap step that makes an output that gates other work. Any other job on a draft, such as a lint job, is
+action or a detect step: its script makes an output that gates other work, and each command in it is `git`, `echo`,
+`printf`, `test`, `[`, `grep`, `sed`, `awk`, `jq`, `cut`, `cat`, or `bash` or `python3` running a script under
+`.github/scripts/` (not read), beside shell control words. Any other command, an unreadable script, or a `uses:` step
+whose action is not in the bookkeeping list is not excused. Any other job on a draft, such as a lint job, is
 unknown, and so is an `if:` whose answer depends on an output's value. For the merge queue, each needed job runs on `merge_group` unless the
 rollup's `scope-skips` names it. The module docstring holds the exact rules and what is not read.
 

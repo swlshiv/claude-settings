@@ -149,8 +149,12 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   .claude/layout-extras.json and `merge.requiredChecks` "none" is a known gap that waits for compliance.
   draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. A job that runs
   on a draft is light when each step of it that runs on a draft is a CI_LIGHT_USES action or a detect step: a step
-  whose id the job's `outputs:` reads, in a job not on macOS whose outputs an `if:` or `runs-on:` reads, and its
-  script has no cpu_heavy_hits hit. A step is heavy when its `run:` script tests or builds: a hit of the CPU brake's cpu_heavy_hits that
+  whose id the job's `outputs:` reads, in a job not on macOS whose outputs an `if:` or `runs-on:` reads, with a
+  `run:` script that has no cpu_heavy_hits hit and only known light commands: a CI_LIGHT_COMMANDS word, or `bash` or
+  `python3` with a script under .github/scripts/ (trusted, not read), beside the shell words if, then, elif, else, fi,
+  for, while, until, do, done, `!`, braces and parentheses. Any other command (`set`, `exit`, `case`, `[[`), a `shell:`
+  that is not bash or sh, and a script not read in full (a folded `>` script, a value over several lines, an open
+  quote) leave the step unexcused. A `uses:` step is excused only by CI_LIGHT_USES. A step is heavy when its `run:` script tests or builds: a hit of the CPU brake's cpu_heavy_hits that
   CI_NOT_HEAVY does not match. A job is a gap when such a step runs, or when it is on macOS and another step that
   runs has a `run:` script or an action not in that list. Another `run:` step (a lint, an install, an unsure
   command), another unknown action, a reusable workflow or an unread step `if:` is unknown. queue-ready: a merge_group
@@ -189,9 +193,10 @@ import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cu
 from ui_suffixes import UI_SUFFIXES, SCREEN_SUFFIXES  # noqa: E402  the files ste_lint reads as front-end copy, and the screen files beyond them
 from shared_names import SETTINGS_REPO, config_dir  # noqa: E402  the one home of the repo name and the live config folder
 from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
-from guard_core import split_segments, strip_heredoc_bodies  # noqa: E402
+from guard_core import ASSIGNMENT, LOOP_KEYWORDS, split_segments, strip_heredoc_bodies  # noqa: E402
 from guard_stream import FG_INTERPRETERS, SCRIPT_INTERPRETER, _script_operand  # noqa: E402  the one home of an interpreter's script
 from guard_stream import cpu_heavy_hits  # noqa: E402  the one home of a heavy command (the CPU brake's read)
+from guard_env import _ampersand_split, _substitutions  # noqa: E402  the one home of a lone `&` and of a `$(...)`
 from ci_wake import shell_segments  # noqa: E402  the one home of a command line's simple commands
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
@@ -2057,6 +2062,10 @@ CI_BASE_KEY = re.compile(r"^(?:(?:diff|merge)[_-])?base(?:[_-](?:sha|ref|branch|
 CI_BASE_VAR = re.compile(r"\$(?:GITHUB_BASE_REF\b|\{GITHUB_BASE_REF\})")  # a `${GITHUB_BASE_REF:-x}` fallback is not one
 CI_EXPR = re.compile(r"\$\{\{(.*?)\}\}")
 CI_MAX_OUTPUTS = 5  # time-pinned-ok: a count of outputs one `if:` reads, no time
+# The only commands that leave a detect step light, each matched as the exact word, so `./test` is not `test`.
+CI_LIGHT_COMMANDS = frozenset(("git", "echo", "printf", "test", "[", "grep", "sed", "awk", "jq", "cut", "cat"))
+CI_SHELL_WORDS = LOOP_KEYWORDS | {"fi", "done", "!", "}", ")"}  # words that stand before a command and run nothing
+CI_FD_AMP = re.compile(r"(?<=[<>])&(?=[\d-])|&(?=>)")  # the `&` of `2>&1` and `&>`, which backgrounds nothing
 
 
 def ci_block(text, key):
@@ -2155,14 +2164,63 @@ def ci_eval(expr, event, draft=False, results=None):
     return answers.pop()
 
 
-def ci_heavy_hits(step):
-    """The CPU brake's heavy hits of the step's `run:` script. A quoted one-line script is read without its quotes."""
+def ci_script(step):
+    """The step's `run:` script, "" when it has none. A quoted one-line script is read without its quotes."""
     from all_jobs_passed_rules import step_key, yaml_scalar
     from workflow_steps import run_body
     body = run_body(step) or ""
-    if body == step_key(step, "run"):
-        body = yaml_scalar(body)
-    return cpu_heavy_hits(split_segments(strip_heredoc_bodies(body)))
+    return yaml_scalar(body) if body == step_key(step, "run") else body
+
+
+def ci_heavy_hits(step):
+    """The CPU brake's heavy hits of the step's `run:` script."""
+    return cpu_heavy_hits(split_segments(strip_heredoc_bodies(ci_script(step))))
+
+
+def ci_whole_script(step):
+    """The step's script when all of it is read as a POSIX shell script, else None."""
+    from all_jobs_passed_rules import step_key
+    header = step_key(step, "run")
+    if header is None or step_key(step, "shell") not in (None, "bash", "sh"):
+        return None
+    if not re.fullmatch(r"\|[+-]?", header):
+        quote = header[:1] if header[:1] in ("'", '"') else ""
+        if quote:  # yaml_scalar stops at the first closing quote and decodes no escape
+            if header[-1:] != quote or quote in header[1:-1] or (quote == '"' and "\\" in header):
+                return None
+        elif header[:1] in ("|", ">", "&", "*", "!"):  # a folded script, a header not read, an anchor, alias or tag
+            return None
+        after = re.split(r"^(?:      - |        )run:.*$", step, maxsplit=1, flags=re.M)[1]
+        deeper = next((line for line in after.split("\n") if line.strip()), "")
+        if deeper.startswith(" " * 9):  # the value goes on past its line
+            return None
+    return ci_script(step).strip() or None
+
+
+def ci_light(step):
+    """True when each command of the step's script is known light: a CI_LIGHT_COMMANDS word, or `bash` or `python3` with
+    a script under .github/scripts/, which is not read. A script that cannot be read in full is not light."""
+    script = ci_whole_script(step)
+    if script is None:
+        return False
+    texts, too_deep = _substitutions(strip_heredoc_bodies(script), arithmetic=False)
+    for text, _ in texts:
+        for segment in split_segments(text):
+            for part in _ampersand_split(CI_FD_AMP.sub("", segment)):
+                words = segment_tokens(strip_redirections(part))
+                if words is None:
+                    return False
+                while words and (words[0] in CI_SHELL_WORDS or ASSIGNMENT.match(words[0])):
+                    words = words[1:]
+                if not words or words[0] == "for":  # a `for` header runs nothing; its body is in later segments
+                    continue
+                command = GLUED_OPEN.sub("", words[0])
+                if command in CI_LIGHT_COMMANDS:
+                    continue
+                path = words[1] if command in ("bash", "python3") and len(words) > 1 else ""
+                if "$" in path or not posixpath.normpath(path).startswith(".github/scripts/"):
+                    return False
+    return not too_deep
 
 
 def ci_heavy(step):
@@ -2259,7 +2317,7 @@ class CiWorkflow:
             detects = set()
         heavy, hidden = False, None
         for step, answer in running:
-            if step_key(step, "id") in detects and not ci_heavy_hits(step):
+            if step_key(step, "id") in detects and not ci_heavy_hits(step) and ci_light(step):
                 continue
             uses = yaml_scalar(step_key(step, "uses") or "")
             script = step_key(step, "run") is not None
