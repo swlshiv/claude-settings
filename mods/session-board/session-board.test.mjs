@@ -1277,7 +1277,7 @@ async function receive(h, text, kind = 'task-notification') {
   return hook.fn(h.$, { origin: { kind }, text }, async e => e)
 }
 const PYOK = () => ({ exitCode: 0, stdout: '', stderr: '' })
-const guardLines = h => h.pythonCalls.filter(a => a.some(x => String(x).includes('guard_core')))
+const guardLines = h => h.pythonCalls.filter(a => a.includes(lib.QUESTION_RULE)) // the question box's own guard.log starts
 
 await test('question box: a live agent refuses it, and the refusal says what to do instead', async () => {
   const h = await start({ liveAgents: [{ id: 'ag1', type: 'Explore', status: 'running', description: 'x' }], python: PYOK, env: { HOME: '/home/u' } })
@@ -1898,8 +1898,9 @@ await test('usage brake override: an override for usage-brake lifts a refusal; n
   expectRuns(await attempt(h, 'Bash', { command: 'ls' }), 'Bash at 84%')
   expectRuns(await attempt(h, 'Read', { file_path: '/r/a.ts' }), 'Read at 84%')
   expectRuns(await attempt(h, 'Agent', { subagent_type: 'general-purpose', prompt: 'build it' }), 'Agent general-purpose at 84%')
-  expectRuns(await attempt(h, lib.SESSION_START_TOOLS[0], {}), 'session start at 84%')
   same(h.pythonCalls.length - quiet, 0, 'python starts at 84%, nothing refused')
+  expectRuns(await attempt(h, lib.SESSION_START_TOOLS[0], {}), 'session start at 84%')
+  same(h.pythonCalls.length - quiet, 1, 'python starts for a session start at 84%: the load check alone')
   await measure(h, [win('seven_day', 82)])
   const before = h.pythonCalls.length
   for (let i = 0; i < 3; i++) expectRefused(await attempt(h, 'Workflow', { script: 'x' }), `Workflow at 82%, refusal ${i + 1}, no override`)
@@ -4640,6 +4641,130 @@ await test('intercom text: a very long text reaches the recipient whole, or cut 
   assert.ok(whole || cut, `the text is neither whole nor cut with a stated cut (${p.length} characters in the prompt)`)
 })
 
+// ---- the load brake at a session start (rule load-brake): start_session and start_lane are refused on a Full machine.
+// Each load check runs the real Python the mod passes, with the hooks folder's read_load() patched, so no case reads the
+// machine or assumes what the Python prints. Its guard.log goes to a temp config folder.
+const HOOKS_DIR = fileURLToPath(new URL('../../hooks', import.meta.url))
+const LOAD_TOOLS = ['mcp__ccd_session__start_session', LANE_START_TOOL]
+const reading = (memory, diskFree) => `b.read_load = lambda: {"brake_mode": "normal", "memory_pct": ${memory}, "disk_free_gb": ${diskFree}, "disk_total_gb": 1000.0}`
+const FULL = reading('100.0', '1.0') // over the memory point and under the disk floor
+const NOT_FULL = reading('1.0', '500.0')
+const boom = target => `def boom(*a, **k): raise RuntimeError("patched to fail")\n${target} = boom`
+const isLoadCheck = argv => argv.some(x => String(x).includes('load_hit'))
+const loadChecks = h => h.pythonCalls.filter(isLoadCheck)
+const interpreters = h => loadChecks(h).map(a => a[0])
+async function withLoad(fn) {
+  const { spawnSync } = await import('node:child_process')
+  const { existsSync, mkdtempSync, readFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const cfg = mkdtempSync(join(tmpdir(), 'sb-load-'))
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: cfg }
+  delete env.CLAUDE_CODE_REMOTE // a cloud session brakes no session start
+  // python(patch, other): the fake host's process runner. A load check runs for real under `patch`; any other call is `other`'s.
+  const said = [] // each load check's stderr
+  const python = (patch, other = PYOK) => argv => {
+    if (!isLoadCheck(argv)) return other(argv)
+    const at = argv.indexOf('-c')
+    // The patched modules are imported ahead, then the folder leaves sys.path: the mod's Python must put it back itself,
+    // or on a real run its imports fail with no marker. The mod's hooks argument is the fake home's, so it maps to the repo's.
+    const prelude = ['import sys, atexit', `HOOKS = ${JSON.stringify(HOOKS_DIR)}`, 'sys.path.append(HOOKS)', 'import guard_core as g, guard_load_brake as b, override', patch,
+      'sys.path[:] = [p for p in sys.path if p != HOOKS]', 'atexit.register(lambda: sys.stderr.write("hooks-on-path\\n" if HOOKS in sys.path else "hooks-not-on-path\\n"))'].join('\n')
+    const rest = argv.slice(at + 2).map(a => (a === '/home/u/.claude/hooks' ? HOOKS_DIR : a))
+    const r = spawnSync(process.platform === 'win32' ? 'python' : 'python3', ['-I', '-B', '-c', prelude + '\n' + argv[at + 1], ...rest], { cwd: cfg, env, encoding: 'utf8' })
+    said.push(r.stderr)
+    return { exitCode: r.status, stdout: r.stdout, stderr: r.stderr }
+  }
+  const log = () => (existsSync(join(cfg, 'guard.log')) ? readFileSync(join(cfg, 'guard.log'), 'utf8').trim().split('\n').map(l => l.split('\t')) : [])
+  const host = async (patch, opts = {}) => {
+    const h = await start({ python: python(patch), env: { HOME: '/home/u' }, ...opts })
+    await fire(h, 'session.start', {})
+    return h
+  }
+  try { await fn({ host, python, log, said }) } finally { rmSync(cfg, { recursive: true, force: true }) }
+}
+const expectLoadRefused = (r, why) => {
+  assert.ok(r.refused, `${why}: expected a refusal, the call ran`)
+  assert.match(r.why, /load-brake/, `${why}: the refusal does not name rule load-brake`)
+}
+
+await test('load brake: a Full machine refuses start_session and start_lane before they run, and checks no other tool', () => withLoad(async ({ host, log }) => {
+  const h = await host(FULL)
+  for (const tool of LOAD_TOOLS) {
+    const before = loadChecks(h).length
+    const r = await attempt(h, tool)
+    expectLoadRefused(r, tool)
+    assert.match(r.why, /machine is full/i, `${tool}: the refusal does not give the reason`)
+    assert.match(r.why, /override load-brake/, `${tool}: the refusal does not offer the override`)
+    same(loadChecks(h).length - before, 1, `${tool}: load checks`)
+    same(h.pythonOpts[h.pythonCalls.findLastIndex(isLoadCheck)].timeoutMs, 10_000, `${tool}: the load check's timeout`)
+    assert.ok(log().some(f => f[1] === tool && f[2] === 'deny' && f.includes('load-brake')), `${tool}: no load-brake deny line in guard.log under this tool name`)
+  }
+  const quiet = h.pythonCalls.length
+  for (const tool of ['mcp__claude-code-remote__create_session', 'Bash', 'Agent']) expectRuns(await attempt(h, tool, { command: 'ls' }), `${tool} on a Full machine`)
+  same(h.pythonCalls.length - quiet, 0, 'processes started for tools the load check does not cover')
+}))
+
+await test('load brake: the load check comes after the usage brake, and a start the usage-brake override lifts is still refused on a Full machine', () => withLoad(async ({ host, python }) => {
+  const h = await host(FULL, { python: python(FULL, brakePy(false)) })
+  await measure(h, [win('seven_day', 85)])
+  expectRefused(await attempt(h, LOAD_TOOLS[0]), 'start_session at 85% usage, not lifted')
+  same(loadChecks(h).length, 0, 'load checks for a start the usage brake refuses')
+  h.python = python(FULL, brakePy(true))
+  expectLoadRefused(await attempt(h, LOAD_TOOLS[0]), 'start_session at 85% usage, lifted, on a Full machine')
+}))
+
+await test('load brake: on a machine that is not Full each start runs after one load check', () => withLoad(async ({ host, said }) => {
+  const h = await host(NOT_FULL)
+  for (const tool of LOAD_TOOLS) expectRuns(await attempt(h, tool), tool)
+  same(interpreters(h), ['python3', 'python3'], 'load checks')
+  for (const err of said) assert.match(err, /hooks-on-path/, `the load check's Python does not add the hooks folder itself, or failed: ${err.slice(-200)}`)
+}))
+
+await test('load brake: the owner\'s load-brake override lifts a Full refusal', () => withLoad(async ({ host, log }) => {
+  const lift = `override.take = lambda sid, agent, at, rule=None, **k: override.LIFTED if sid == "${ID}" and rule == "load-brake" else None`
+  const h = await host(FULL + '\n' + lift)
+  expectRuns(await attempt(h, LOAD_TOOLS[0]), 'start_session under the override')
+  same(loadChecks(h).length, 1, 'load checks')
+  assert.ok(log().some(f => f[1] === LOAD_TOOLS[0] && f[2] !== 'deny' && f.includes('load-brake')), 'the lifted start has no guard.log line, or one that says deny')
+}))
+
+await test('load brake: a load read that fails lets the start run, with no second interpreter', () => withLoad(async ({ host }) => {
+  const h = await host(boom('b.read_load'))
+  expectRuns(await attempt(h, LOAD_TOOLS[0]), 'start_session with an unreadable load')
+  same(interpreters(h), ['python3'], 'load checks')
+}))
+
+await test('load brake: on a Full machine a failed override or log step still refuses', () => withLoad(async ({ host }) => {
+  const faults = [
+    ['the override read raises', boom('override.take')],
+    ['the log write raises', boom('g.record')],
+    // The process dies with nothing flushed after the fact: only a marker already flushed survives.
+    ['python dies in the override read', 'import os\noverride.take = lambda *a, **k: os._exit(1)'],
+  ]
+  for (const [why, fault] of faults) {
+    const h = await host(FULL + '\n' + fault)
+    expectLoadRefused(await attempt(h, LOAD_TOOLS[0]), why)
+    same(interpreters(h), ['python3'], `${why}: load checks`)
+  }
+}))
+
+await test('load brake: python is tried when python3 does not start or exits nonzero, and no answer lets the start run', () => withLoad(async ({ host, python }) => {
+  const real = python(FULL)
+  const noStart = () => { throw Object.assign(new Error('spawn python3 ENOENT'), { code: 'ENOENT' }) }
+  const nonzero = () => ({ exitCode: 9009, stdout: '', stderr: 'not found' })
+  const timedOut = () => { throw new Error('process timed out') }
+  for (const [why, python3] of [['python3 does not start', noStart], ['python3 exits nonzero', nonzero]]) {
+    const h = await host(FULL, { python: argv => (argv[0] === 'python3' && isLoadCheck(argv) ? python3() : real(argv)) })
+    expectLoadRefused(await attempt(h, LOAD_TOOLS[0]), why)
+    same(interpreters(h), ['python3', 'python'], `${why}: interpreters`)
+  }
+  for (const [why, dead] of [['neither interpreter starts', noStart], ['the load check times out', timedOut]]) {
+    const h = await host(FULL, { python: argv => (isLoadCheck(argv) ? dead() : PYOK()) })
+    expectRuns(await attempt(h, LOAD_TOOLS[0]), why)
+    assert.ok(loadChecks(h).length >= 1, `${why}: no load check was tried`)
+  }
+}))
 // ---- the /intercom pane (docs/design/intercom-pane-notes.md, direction Message first; mockup intercom-pane-a.html). The cases
 // read the words, colours and Buttons the pane draws, and name no Button key. The prompt box holds the bare text, not the
 // mockup's "Message from" line (decision intercom).

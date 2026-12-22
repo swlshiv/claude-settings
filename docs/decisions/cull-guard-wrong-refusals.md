@@ -21,7 +21,7 @@ Owner ruling, 2026-11-10 15:04 CST, relayed by the retrospective session. It is 
 
 ## What counts now
 
-A guard's wrong refusals are its `false-alarm` claim lines in guard.log. The session that was refused writes a claim with `guard-outcome RULE false-alarm|right [--why TEXT]` when it judges the refusal wrong or right. `hooks/guard_core.py` `log_line` and `append_log_line` give the line format, and `record` calls both. The why text is capped at 200 characters.
+A guard's wrong refusals are its `false-alarm` claim lines in guard.log. The session that was refused writes a claim with `guard-outcome RULE false-alarm|right [--why TEXT]` when it judges the refusal wrong or right. A `false-alarm` claim needs `--why`; a `right` claim does not. `hooks/guard_core.py` `log_line` and `append_log_line` give the line format, and `record` calls both. The why text is capped at 200 characters.
 
 A claim is unchecked. It stays the session's word until a person or a reviewer checks it before a cull.
 

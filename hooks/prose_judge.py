@@ -50,8 +50,7 @@ OK_SHAPE = {"ok": (True, False)}
 
 COMMON = (
     "Rule: speak-rewrite-superseded-in-place (superseded text is rewritten in place; no story, no old quote, "
-    "and no superseded ruling kept beside the new one). A record may state a current fact with its history in "
-    "one clause; that is not a breach. "
+    "and no superseded ruling kept beside the new one). "
 )
 TAIL = (
     "Block only on a clear breach; when unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or "

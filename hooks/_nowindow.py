@@ -19,6 +19,7 @@ output lands under the flag is unmeasured. A site that must show a child's outpu
 carries a `# nowindow: <reason>` marker and calls `subprocess` itself.
 """
 import contextlib
+import io
 import os
 import re
 import shutil
@@ -46,13 +47,15 @@ def hang_line(shown, rc, seconds, took, log, words=HANG_WORDS):
     return f"HANG {shown} rc={rc} {words} {seconds}s, stopped ({took}) log={log}"
 
 
+VERDICT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "bin", "verdict")
+
+
 def load_verdict():
     """bin/verdict as a module, loaded by path since it has no .py name: the one home of the hang check, for a caller that watches
     its own child under it (bin/hang-shell, merge/merge.py)."""
     import importlib.machinery
     import importlib.util
-    path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "bin", "verdict")
-    loader = importlib.machinery.SourceFileLoader("verdict", path)
+    loader = importlib.machinery.SourceFileLoader("verdict", VERDICT_PATH)
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader("verdict", loader))
     loader.exec_module(module)
     return module
@@ -183,10 +186,20 @@ def _run_is_patched():
     return getattr(subprocess.run, "__globals__", None) is not vars(subprocess)
 
 
-def run(*args, tree=False, **kwargs):
+def run(*args, tree=False, hang=None, **kwargs):
     """subprocess.run through the wrappers. `tree=True`, on Windows and with a timeout, ends the child's whole process tree when the timeout
     fires: subprocess.run kills the child alone, and its own children then point at a dead parent that taskkill /T can no longer walk from.
-    Elsewhere, with no timeout, and while `subprocess.run` is patched, `tree` changes nothing: a faked run sees every call."""
+    Elsewhere, with no timeout, and while `subprocess.run` is patched, `tree` changes nothing: a faked run sees every call.
+
+    `hang=N` (decision hang-stop): no time limit, and `timeout` is ignored. The child and its tree are stopped, raising ChildHung, after N seconds
+    with no new output and no CPU in the tree, or with output lines that keep arriving for N seconds with none new (CPU does not count then);
+    0 is no stop. Output is what stdout and stderr capture (capture_output or PIPE): output sent
+    elsewhere is not seen, so such a child is judged by its CPU alone. A copy of hooks/ with no bin/verdict has no hang check, and runs with no limit."""
+    if hang is not None:
+        kwargs.pop("timeout", None)
+        if _run_is_patched() or not os.path.isfile(VERDICT_PATH):
+            return subprocess.run(*args, **_flags(kwargs))
+        return _run_hang(hang, *args, **kwargs)
     if tree and os.name == "nt" and kwargs.get("timeout") is not None and not _run_is_patched():
         return _run_tree(*args, **kwargs)
     return subprocess.run(*args, **_flags(kwargs))
@@ -234,6 +247,60 @@ def _run_tree(*args, input=None, capture_output=False, check=False, timeout=None
     if check and proc.returncode:
         raise subprocess.CalledProcessError(proc.returncode, proc.args, output=out, stderr=err)
     return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
+
+
+class ChildHung(subprocess.TimeoutExpired):
+    """run(hang=N) stopped its child. `timeout` is N, `output` and `stderr` are the bytes read before the stop, and `words` is HANG_WORDS or REPEAT_WORDS."""
+
+    words = HANG_WORDS
+
+    def __str__(self):
+        return "stopped on a hang: %s %d s" % (self.words, self.timeout)
+
+
+def _run_hang(hang, *args, input=None, capture_output=False, check=False, **kwargs):
+    """run(hang=N): subprocess.run's arguments, result and errors. The child writes to temp files, not pipes, so the stop can read how far the
+    output has grown, and a grandchild that keeps a stream open holds nothing up."""
+    decode = {k: kwargs.get(k) for k in ("encoding", "errors")}
+    text = any(decode.values()) or kwargs.get("text") or kwargs.get("universal_newlines")
+    if input is not None and kwargs.get("stdin") is not None:
+        raise ValueError("stdin and input arguments may not both be used.")
+    if capture_output:
+        if kwargs.get("stdout") is not None or kwargs.get("stderr") is not None:
+            raise ValueError("stdout and stderr arguments may not be used with capture_output.")
+        kwargs["stdout"] = kwargs["stderr"] = subprocess.PIPE
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err, tempfile.TemporaryFile() as feed:
+        taken = {name: file for name, file in (("stdout", out), ("stderr", err)) if kwargs.get(name) == subprocess.PIPE}
+        kwargs.update(taken)
+        if input is not None:
+            if text:
+                writer = io.TextIOWrapper(feed, **decode)
+                writer.write(input)
+                writer.detach()  # flushes, and leaves `feed` open
+            else:
+                feed.write(input)
+            feed.seek(0)
+            kwargs["stdin"] = feed
+        elif kwargs.get("stdin") == subprocess.PIPE:
+            kwargs["stdin"] = subprocess.DEVNULL  # run() with a pipe and no input closes it at once
+        proc, code, stopped = _watch(hang, (out, err), *args, **kwargs)
+
+        def read(name):
+            if name not in taken:
+                return None
+            taken[name].seek(0)
+            return taken[name].read()
+
+        got = [read("stdout"), read("stderr")]
+    if stopped:
+        hung = ChildHung(proc.args, hang, output=got[0], stderr=got[1])
+        hung.words = stopped
+        raise hung
+    if text:
+        got = [None if data is None else io.TextIOWrapper(io.BytesIO(data), **decode).read() for data in got]
+    if check and code:
+        raise subprocess.CalledProcessError(code, proc.args, output=got[0], stderr=got[1])
+    return subprocess.CompletedProcess(proc.args, code, *got)
 
 
 def _has_console():
@@ -774,7 +841,7 @@ def forward_signals(proc, names=("SIGTERM", "SIGHUP"), grace=5, received=None):
 def hang_seconds_default():
     """N for a caller that watches its own child: $VERDICT_HANG_SECONDS when it is set (0 turns the stop off, a value that is no
     whole number turns it off and says so), else HANG_SECONDS_DEFAULT."""
-    if "VERDICT_HANG_SECONDS" in os.environ:
+    if "VERDICT_HANG_SECONDS" in os.environ and os.path.isfile(VERDICT_PATH):
         return load_verdict().hang_seconds()
     return HANG_SECONDS_DEFAULT
 
@@ -785,24 +852,31 @@ def run_until_hang(args, hang=None, cwd=None, env=None, stdin=None, stderr=None)
     (ours) or subprocess.STDOUT (into the same file, in order). -> (exit code, stdout text, HANG_WORDS or REPEAT_WORDS when the stop ended the run, else False). A hang ends the tree
     with exit HANG_EXIT. A SIGTERM or SIGHUP sent to the caller ends the child's tree first and then reaches the caller."""
     hang = hang_seconds_default() if hang is None else hang
-    watcher = load_verdict()
     with tempfile.TemporaryFile() as out:
-        warm_job_api()
-        proc = Popen(args, cwd=cwd, env=env, stdin=stdin, stdout=out, stderr=stderr)
-        put_in_job(proc)
-        received = []
-        try:
-            with forward_signals(proc, received=received):
-                code, stopped = watcher.hang_wait(proc, out, hang)
-        except BaseException:  # Ctrl-C to the caller alone leaves the child's tree running
-            kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
-            proc.kill()
-            raise
-        if received:
-            signal.raise_signal(received[0])
+        _, code, stopped = _watch(hang, out, args, cwd=cwd, env=env, stdin=stdin, stdout=out, stderr=stderr)
         out.seek(0)
-        words = stopped is not None and (stopped[2] if len(stopped) > 2 else HANG_WORDS)
-        return code, out.read().decode("utf-8", errors="replace"), words
+        return code, out.read().decode("utf-8", errors="replace"), stopped
+
+
+def _watch(hang, output, *args, **kwargs):
+    """Popen(*args, **kwargs) under the hang stop at N = `hang`, the child's output being the growth of `output` (an open file, or a tuple of them).
+    -> (proc, exit code, the stop's HANG words when it ended the run, else False)."""
+    watcher = load_verdict()
+    warm_job_api()
+    proc = Popen(*args, **kwargs)
+    put_in_job(proc)
+    received = []
+    try:
+        with forward_signals(proc, received=received):
+            code, stopped = watcher.hang_wait(proc, output, hang)
+    except BaseException:  # Ctrl-C to the caller alone leaves the child's tree running
+        kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
+        proc.kill()
+        raise
+    if received:
+        signal.raise_signal(received[0])
+    words = stopped is not None and (stopped[2] if len(stopped) > 2 else HANG_WORDS)  # a repeat stop's sample carries its words third
+    return proc, code, words
 
 
 if __name__ == "__main__":

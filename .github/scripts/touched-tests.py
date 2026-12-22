@@ -141,12 +141,14 @@ GUARD_MODULES = "hooks/guard*.py"
 FUZZED_MODULES = (
     "hooks/answered_claims.py",
     "hooks/ci_wait_cap.py",
+    "hooks/ci_wake.py",
     "hooks/cut_list.py",
     "hooks/git_reads.py",
     "hooks/lease.py",
     "hooks/local_time.py",
     "hooks/own_session.py",
     "hooks/reread_check.py",
+    "hooks/send_text.py",
     "hooks/shared_names.py",
     "hooks/swlshiv_precompaction.py",
 )

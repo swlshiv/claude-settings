@@ -9,6 +9,7 @@ reach test. Run with:
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,8 @@ CENSUS = os.path.join(HERE, "ruling_census.py")
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import ruling_census  # noqa: E402
+import test_nowindow  # noqa: E402  silent_starts, the one silent-child stand-in (hooks/test_nowindow.py)
+import _test_temp  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 import own_session  # noqa: E402  agent_transcript_dir, the one home of the agent folder (hooks/own_session.py)
 
@@ -669,6 +672,18 @@ class RulingCensusTests(unittest.TestCase):
                                               os.path.join(folder, "agent-ab12cd34ef56a7890.jsonl"))
                 self.assertEqual(ruling_census.agent_transcript_paths(project_dir, stem), [agent_file],
                                  "agent_transcript_paths reads a folder other than the home's")
+
+class SilentGit(unittest.TestCase):
+    def test_a_silent_git_is_stopped_as_a_hang_and_reads_as_not_present_and_unknown(self):
+        folder = tempfile.mkdtemp(dir=_test_temp.run_folder())
+        self.addCleanup(shutil.rmtree, folder, True)
+        timeouts = [0]
+        with test_nowindow.silent_starts(ruling_census._nowindow) as ends:
+            present = ruling_census.cwd_present(folder, {})
+            reached = ruling_census.reach_test(folder, "some words", timeouts)
+        test_nowindow.assert_stopped_as_hung(self, ends)
+        self.assertEqual((present, reached, timeouts), (False, "unknown", [1]), "a stopped git did not read as the safe answer")
+
 
 if __name__ == "__main__":
     unittest.main()

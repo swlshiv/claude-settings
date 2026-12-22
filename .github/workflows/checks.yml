@@ -496,6 +496,13 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_copied_lists.py --base "origin/$BASE_REF"
 
+      # Pull requests only, as above: hooks/guard.py gains no rule id over the merge base. Two git starts, so it reads no scope flag.
+      - name: Guard dispatcher rule check
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 lint/rule_audit.py --base "origin/$BASE_REF"
+
       - name: List lines fixture suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_list_lines.py ')) }}
         run: python3 lint/test_check_list_lines.py
@@ -574,6 +581,18 @@ jobs:
       - name: No-window spawn check
         if: ${{ !cancelled() }}
         run: python3 lint/check_no_window_spawn.py
+
+      - name: One-home UTF-8 check
+        if: ${{ !cancelled() }}
+        run: python3 lint/check_one_utf8_home.py
+
+      - name: UTF-8 stream function suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_utf8_streams.py ')) }}
+        run: python3 hooks/test_utf8_streams.py
+
+      - name: One-home UTF-8 fixture suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_one_utf8_home.py ')) }}
+        run: python3 lint/test_one_utf8_home.py
 
       - name: No-window spawn fixture suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_no_window_spawn.py ')) }}
@@ -730,6 +749,10 @@ jobs:
       - name: Stop-hook triage hold suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_stalled.py ')) }}
         run: python3 lint/test_report_guard_stalled.py
+
+      - name: Stop-hook refusal log suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_log.py ')) }}
+        run: python3 lint/test_report_guard_log.py
 
       - name: Stop-hook question route suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_route.py ')) }}
@@ -1729,6 +1752,10 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/waiting-page/test_splice.py ')) }}
         run: python3 skills/waiting-page/test_splice.py
 
+      - name: Waiting page view fixture suite
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/waiting-page/test_view.py ')) }}
+        run: python3 skills/waiting-page/test_view.py
+
       - name: Waiting page grant check suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/waiting-page/test_page_grant.py ')) }}
         run: python3 skills/waiting-page/test_page_grant.py
@@ -1760,6 +1787,10 @@ jobs:
       - name: project-ops runner state suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/project-ops/tests/test_runner_state.py ')) }}
         run: python3 skills/project-ops/tests/test_runner_state.py
+
+      - name: ci-hygiene test-pick check suite
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/ci-hygiene/tests/test_test_pick_check.py ')) }}
+        run: python3 skills/ci-hygiene/tests/test_test_pick_check.py
 
       - name: ios-apps skill starter suite
         if: ${{ ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/ios-apps/tests/test_new_app.py '))) || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}

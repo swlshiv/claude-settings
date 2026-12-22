@@ -2747,7 +2747,8 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
 ROLE_TIERS = ("batch-runner", "lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
 LEASE_BATCH = lease.BATCH_HAT  # the hat whose lease proves the batch merge (decision lease; hooks/lease.py, the one home of the hat names)
 ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by the checkout being on one of that step's lane branches (_lane_branch_proves)
-STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges its own pull request
+# copy-of: merge/merge.py: the guard loads the merge tool only on the paths that need it, never for one constant at import
+STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges through the merge tool
 STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/lease.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision
 LANE_BRANCH_PREFIX = lane_head_refs("")[1]  # `lane/`, from the one home of the head refs; a bare slug branch is no proof of a lane
 STEP_LEASE_PREFIX = step_lease_name("")  # the name prefix of a lane's step lease (hooks/shared_names.py, the one home)
@@ -3635,6 +3636,7 @@ PR_SESSION_LINK_REASON = (
     "Rule (Git, pr-create-session-link): this pull request's body has no line that names this session. Every pull request names its session, "
     "so the session can be found from any machine. Remedy: add this line to the body, on its own line, then retry: `%(line)s`. "
     "The body is read from text in the call, or from a file that exists before the call runs. "
+    "The merge tool reads that line to tell which session opened the pull request: without it, a standing session may not confirm its own draft. "
     "(decision pr-create-session-link, a pull request body names its session)"
 )
 
@@ -4850,7 +4852,8 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
     return None
 
 
-# ---- a spawn not on the exempt list names the prior work it searched (rule spawn-searches-existing-builds)
+# ---- a Workflow agent() call or a lane names the prior work it searched (rule spawn-searches-existing-builds)
+# An Agent or Task call needs no line: the guard adds the hits of its own search to the brief (hooks/guard_inject.py).
 # The line is `Prior work: #N (state) | <branch>` or `Prior work: none found for <words>`, on a line of its own, with some
 # text after the colon. A line that is only `n/a`, a dash, `tbd` or a placeholder names nothing and is refused. A line that
 # names something, and a none (`none found for <words>`), pass only when the session's transcript (or its agents') shows a
@@ -4869,7 +4872,8 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
 # spawn (PRIOR_WORK_BLIND_REASON), as the guard fails closed on a missing part.
 PRIOR_WORK_LINE = "Prior work:"
 PRIOR_WORK_REASON = (
-    "this is a spawn not on the exempt list, and it has no `Prior work:` line that names anything. Run "
+    "this is a Workflow agent() spawn not on the exempt list, or a lane start or brief, and it has no `Prior work:` "
+    "line that names anything. Run "
     "`bin/item-search --prior-work <words of the brief>` first: it searches the pull requests in every state, the branches, "
     "the commit messages, the decisions, debts, notes, concept pages, the glossary and the roadmap in one run. Then add one "
     "line to the brief: `Prior work: #N (state) | <branch>`, or `Prior work: none found for <words>`. A bare `Prior work:` "
@@ -5096,11 +5100,12 @@ def spawn_role_of(tool_input) -> str:
     return str(tool_input.get("subagent_type") or "").strip().lower().rsplit(":", 1)[-1]
 
 
-def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", session=""):
-    """Return (matched, reason) when an Agent or Task spawn (or one Workflow agent() call, shaped as one) to any role but an exempt one names no prior work or rests a
+def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", session="", line_checked=True):
+    """Return (matched, reason) when a Workflow agent() call (shaped as an Agent spawn) to any role but an exempt one names no prior work or rests a
     none on no search (rule spawn-searches-existing-builds), else None. `exempt_roles` is guard_core.PRIOR_WORK_EXEMPT_ROLES,
     the one home of the readers, passed in by guard.py. An empty role is the default role and is judged. The lane forms
-    are prior_work_lane_hit."""
+    are prior_work_lane_hit. `line_checked` is False for an Agent or Task call, which needs no Prior work line, since the
+    guard adds the hits block itself (hooks/guard_inject.py): it is then refused only when its blind tag cannot be read."""
     from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
     if tool not in SPAWN_TOOLS or not isinstance(tool_input, dict):
         return None
@@ -5112,7 +5117,7 @@ def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", ses
         blind = is_blind(tool_input.get("prompt"), role)
     except Exception:  # a stale or missing blind_brief: judge() fails open on a raise, which would skip every spawn rule
         return "spawn whose blind tag cannot be read", PRIOR_WORK_BLIND_REASON
-    if blind:
+    if blind or not line_checked:
         return None
     return _prior_work_verdict(tool_input.get("prompt"), "spawn not on the exempt list", transcript,
                                role == TEST_AUTHOR_ROLE, session)

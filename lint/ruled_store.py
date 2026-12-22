@@ -43,7 +43,7 @@ no process: it lists its folder once and reads each `*.json` file in it. has_ste
 start no git, so a call here with no ref reads that file first; record_lines and has_ruling start no process themselves (their caller's run starts the one git grep or git cat-file); step_path, step_slug and ruling_path read
 nothing. A missing ref, a missing folder or a failed git start
 gives [], never an error. store_commit starts one rev-parse; read_store reads the store at any ref, a commit included. read_store_at_commit adds, only when the recorded
-commit is missing, at most one `git fetch origin <record branch>` per process (timeout GIT_TIMEOUT, output kept on stderr).
+commit is missing, at most one `git fetch origin <record branch>` per process (stopped only on a hang, output kept on stderr).
 
 An unchecked entry (`supersedes_none` starts with "unread": triage has not read what it supersedes) informs a session
 and is marked "(unchecked, not law)" in the past-ruling search. It never governs a guard: ruling_for_guard and
@@ -87,6 +87,8 @@ SESSION_ENTRIES = 5  # entry lines after the header; with the header and the com
 RULING_CUT = 100
 REF_CUT = 80
 GIT_TIMEOUT = 30
+# The two step-read states that mean git gave no answer at all.
+TIMED_OUT, NOT_STARTED = "unreadable: git timed out", "unreadable: git did not start"
 # The row for the most characters one Windows command line holds, NUL included. It is read when a non-empty path list
 # is cut, never at import: a hook or a fixture tree whose limits file holds one row imports this module and cuts none.
 COMMAND_LINE_LIMIT_ROW = "windows-cmdline-chars"
@@ -384,7 +386,8 @@ def _fetch_store_ref(repo_dir):
     remote, _, branch = ref.partition("/")
     env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
     try:
-        done = _nowindow.run(["git", "-C", repo_dir, "fetch", remote, branch], capture_output=True, env=env, timeout=GIT_TIMEOUT)
+        done = _nowindow.run(["git", "-C", repo_dir, "fetch", remote, branch], capture_output=True, env=env,
+                              hang=_nowindow.hang_seconds_default())
     except (OSError, subprocess.SubprocessError, ValueError) as err:
         sys.stderr.write("ruled_store: git fetch %s %s did not run: %s\n" % (remote, branch, err))
         return False
@@ -927,7 +930,7 @@ def _read_step_bytes(repo_dir, timeout):
         proc = _nowindow.Popen(["git", "-C", repo_dir, "cat-file", "--batch"], stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     except OSError:
-        return {}, "unreadable: git did not start"
+        return {}, NOT_STARTED
     fired = threading.Event()
 
     def cut_off():
@@ -950,7 +953,7 @@ def _read_step_bytes(repo_dir, timeout):
                 pipe.close()
             except Exception:
                 pass
-    return ({}, "unreadable: git timed out") if fired.is_set() else result
+    return ({}, TIMED_OUT) if fired.is_set() else result
 
 
 def _read_step_files(proc, ref, timeout):
