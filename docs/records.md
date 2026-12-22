@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 144f9bf99739e2a04d5dfd31499b1fbe5d2d7edf
+Built from commit daa57425822e4ba9f2723e269ab0d96300064c0c
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -406,6 +406,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `verdict-pipe-refused` | The `verdict-pipe` rule in `hooks/guard.py` refuses a shell command (Bash or PowerShell) that pipes the output of `verdict` into another command, such as `verdict <cmd> \| tail`. | [`docs/decisions/verdict-pipe-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/verdict-pipe-refused.md) |
 | `verified-trailer` | Each non-merge, non-revert commit on a lane carries a Verified line in its message. | [`docs/decisions/verified-trailer.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/verified-trailer.md) |
 | `waiting-data-in-repo` | Git is each artifact's home. | [`docs/decisions/waiting-data-in-repo.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/waiting-data-in-repo.md) |
+| `waiting-raw-commit` | Owner, 2026-11-13 13:20 CST, typed "565 a": a guard refuses a session write to `waiting/answers/**`. | [`docs/decisions/waiting-raw-commit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/waiting-raw-commit.md) |
 | `watching-costs-less` | Owner, 2026-10-21. | [`docs/decisions/watching-costs-less.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/watching-costs-less.md) |
 | `when-a-worktree-may-be-removed` | Four idle limits. | [`docs/decisions/when-a-worktree-may-be-removed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/when-a-worktree-may-be-removed.md) |
 | `where-else-judge-prints-places` | When a pull request lands a ruling, rule or guard, the merge tool asks the model once where else in the repo the same mistake class or principle applies. | [`docs/decisions/where-else-judge-prints-places.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/where-else-judge-prints-places.md) |
@@ -491,7 +492,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `agent-session-tools` | On 2026-11-07 an agent called session tools by mistake. | [`docs/debts/agent-session-tools.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-session-tools.md) |
 | `agents-stall-on-cheap-lints` | Agents of roles builder, test-author and record-writer started `cheap-lints --diff origin/main` in the background, then stopped with "waiting on its own background work". | [`docs/debts/agents-stall-on-cheap-lints.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agents-stall-on-cheap-lints.md) |
 | `agents-wait-on-whole-cheap-lints` | On Dec 15-16 a test-author or record-writer waited on a whole `cheap-lints` run before its push four times, though its brief said not to wait. | [`docs/debts/agents-wait-on-whole-cheap-lints.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agents-wait-on-whole-cheap-lints.md) |
-| `aligned-skips-agents-skills` | Round 1 review found `agents/reviewer.md` lines 75-77 copy text of `hold-unsafe-after-round-3` and cite it. | [`docs/debts/aligned-skips-agents-skills.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/aligned-skips-agents-skills.md) |
+| `aligned-skips-agents-skills` | `agents/reviewer.md` copies text of `hold-unsafe-after-round-3` in the paragraphs that open "Rounds." and "Fix verifier.", and cites it there. | [`docs/debts/aligned-skips-agents-skills.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/aligned-skips-agents-skills.md) |
 | `amend-rewrites-pushed-commit` | No guard refuses `git commit --amend` when HEAD is already on its upstream. | [`docs/debts/amend-rewrites-pushed-commit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/amend-rewrites-pushed-commit.md) |
 | `answered-brief-paths` | The answered-claim check judges only the text fields of SendMessage, the remote send, and create_session. | [`docs/debts/answered-brief-paths.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/answered-brief-paths.md) |
 | `answered-mixed-sentence` | The answered-claim check judges every item number in a sentence against any claim word in that sentence. | [`docs/debts/answered-mixed-sentence.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/answered-mixed-sentence.md) |
