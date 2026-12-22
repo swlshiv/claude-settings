@@ -1,0 +1,1 @@
+- main-status-check-stale-refs: after PR 5286, these still state that claude-settings main requires no status check: .github/workflows/checks.yml:4969 (comment), skills/ci-hygiene/SKILL.md:286, 295 and 367, skills/ci-hygiene/snippets.md:88. Noted only; none changed.
