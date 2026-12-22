@@ -1,0 +1,11 @@
+{
+ "title": "Four slugs in the debt notes also have their own debt file",
+ "status": "todo",
+ "phase": "now",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T15:39:04-06:00",
+ "why": "Found by the design pass on the family-rule check. Lane report, not rechecked.",
+ "note": "docs/debts/notes.md holds sb-command-turn-unknown, archive-guard-child-repo-read, question-form-import-fails-open and layout-read-non-utf8, each with its own debt file too.",
+ "source": "message from the shrink-rules side session (local_9783a05e), 15:38 CST Dec 22 (relayed)"
+}

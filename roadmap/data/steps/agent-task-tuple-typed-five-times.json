@@ -1,0 +1,11 @@
+{
+ "title": "The (Agent, Task) tuple is typed five times and the copied-lists check misses it",
+ "status": "todo",
+ "phase": "now",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T15:39:04-06:00",
+ "why": "Found by the design pass on the family-rule check. Lane report, not rechecked.",
+ "note": "The tuple (\"Agent\", \"Task\") is typed five times in hooks/ and lint/, and the copied-lists check does not see it.",
+ "source": "message from the shrink-rules side session (local_9783a05e), 15:38 CST Dec 22 (relayed)"
+}
