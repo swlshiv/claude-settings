@@ -43,7 +43,7 @@ add("floor: Agent builder with model haiku names sonnet, and not opus", "deny", 
     tool="Agent", prompt="do it", model="haiku", subagent_type="builder")
 # An Explore on Opus is refused with or without the Audit: marker. The marker lifts an Explore to Sonnet only, not to
 # Opus (owner, Dec 13 2026). An owner override still lifts it (decision agent-model-cap).
-add("floor: Agent Explore with model opus and no Audit: marker is denied (item 137)", "deny",
+add("floor: Agent Explore with model opus and no Audit: marker is denied (item 137, narrowed 22:29 CST Dec 13 2026)", "deny",
     "agent-model-cap", tool="Agent", prompt="do it", model="opus", subagent_type="Explore")
 add("floor: Agent Explore with model opus and Audit: on line one is denied (the marker lifts only to sonnet)", "deny",
     "agent-model-cap", tool="Agent", prompt="Audit: check the glossary for meaning drift.", model="opus",

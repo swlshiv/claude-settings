@@ -651,7 +651,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertTrue(told, "no affirmative sentence says a session with no parent merges its own PR under the merge grant")
 
     # Ruling own-lanes-merge-claude-settings-prs (owner, 11:12 CST Nov 15, 2026) and roles-pick-mode-from-request: the session the owner
-    # starts with no parent is a coordinator for a standing build, else a lane. A lane merges only its own ready PR, and marks it ready once
+    # starts with no parent is a coordinator for a standing build, else a lane. A lane marks only its own draft PR ready, once,
     # in the role form (ruling Q2, decision draft-until-reviewed, owner, 12:58 CST Nov 16, 2026).
     def test_the_no_parent_sentence_names_the_coordinator_or_a_lane(self):
         told = [s for s in sentences(hook_role_line()) if "no parent_session_id" in s]
@@ -726,8 +726,9 @@ class SessionStartMergeRoleTests(unittest.TestCase):
                                           "runner and never merges."))
 
     # ---- the lane's own merge (ruling own-lanes-merge-claude-settings-prs, 11:12 CST Nov 15, 2026): a lane runs merge --role lane --step
-    # for its own step and merges only its own ready PR. It marks its own draft PR ready once, in the role form (ruling Q2, decision
-    # draft-until-reviewed, owner, 12:58 CST Nov 16, 2026).
+    # for its own step and may merge a ready PR of the claude-settings repo, whichever session opened it (owner, 13:01 CST Dec 17, 2026,
+    # "any PR, correct."). It marks only its own draft PR ready once, in the role form (ruling Q2, decision draft-until-reviewed, owner,
+    # 12:58 CST Nov 16, 2026).
     @staticmethod
     def get_session_before_lane_role(sentence):
         """True when get_session is named before the lane role command in the sentence."""
@@ -735,9 +736,16 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         return 0 <= get < role
 
     @staticmethod
-    def only_own_ready_pr(sentence):
-        """True when the sentence limits the lane's merge to its own ready pull request."""
-        return re.search(r"\bonly\b[^.;]*\bown\b[^.;]*\bready\b", sentence) is not None
+    def merge_clause(sentence):
+        """The sentence's words from `may merge` to the next `;`, or "" with none. The mark-ready words after it stay out."""
+        found = re.search(r"\bmay merge\b[^;]*", sentence)
+        return found.group(0) if found else ""
+
+    # the pins on the merge clause: what each names, and the words that hold it
+    MERGE_PINS = (("a ready PR", r"^may merge (?:a|any|only its own) ready PR\b"),
+                  ("the claude-settings repo", r" ready PR in the claude-settings repo,"),
+                  ("a PR of whichever session", r", whichever session opened it,"),
+                  ("merge <pr> --confirm --head <sha>", r"with `merge <pr> --confirm --head <sha>`$"))
 
     @staticmethod
     def lane_never_merges(sentence):
@@ -747,8 +755,9 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     @staticmethod
     def ready_form(sentence):
         """True when the sentence holds the lane's own ready mark in the role form, `merge --role lane --step <slug> <pr> --ready` (the slug and
-        the pr are one token each), and says the mark is once."""
-        return re.search(r"merge --role lane --step \S+ \S+ --ready", sentence) is not None and re.search(r"\bready once\b", sentence) is not None
+        the pr are one token each), and says the mark is of its own draft, once."""
+        return (re.search(r"merge --role lane --step \S+ \S+ --ready", sentence) is not None
+                and re.search(r"\bits own draft PR ready once\b", sentence) is not None)
 
     def lane_role_sentence(self):
         """The one sentence that names `merge --role lane --step`. Asserts that scope before any content."""
@@ -760,8 +769,10 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertTrue(self.get_session_before_lane_role(self.lane_role_sentence()),
                         "the lane role sentence does not run get_session before merge --role lane --step")
 
-    def test_the_lane_role_sentence_limits_the_merge_to_its_own_ready_pr(self):
-        self.assertTrue(self.only_own_ready_pr(self.lane_role_sentence()), "the lane role sentence does not limit the merge to its own ready PR")
+    def test_the_lane_role_sentence_merges_a_ready_pr_of_the_claude_settings_repo_by_any_session(self):
+        clause = self.merge_clause(self.lane_role_sentence())
+        for name, words in self.MERGE_PINS:
+            self.assertRegex(clause, words, "the lane role sentence's merge clause does not say %s: %r" % (name, clause))
 
     def test_the_lane_role_sentence_marks_its_own_draft_ready_once_in_the_role_form(self):
         sentence = self.lane_role_sentence()
@@ -775,13 +786,22 @@ class SessionStartMergeRoleTests(unittest.TestCase):
 
     # green controls (P2): the helpers pass a sentence built like the lane rule, and reject its wrong forms
     def test_the_lane_helpers_pass_the_rule_and_reject_its_wrong_forms(self):
-        rule = ("A lane runs get_session, then ~/.claude/bin/merge --role lane --step <slug>, and may merge only its own ready PR; "
+        rule = ("A lane runs get_session, then ~/.claude/bin/merge --role lane --step <slug>, and may merge a ready PR in the claude-settings repo, "
+                "whichever session opened it, with `merge <pr> --confirm --head <sha>`; "
                 "it marks its own draft PR ready once with merge --role lane --step <slug> <pr> --ready.")
         self.assertTrue(self.get_session_before_lane_role(rule), "the get_session order is not read")
         self.assertFalse(self.get_session_before_lane_role("A lane runs ~/.claude/bin/merge --role lane --step <slug>, then get_session."),
                          "a get_session after the role command is read as first")
-        self.assertTrue(self.only_own_ready_pr(rule), "the own ready PR limit is not read")
-        self.assertFalse(self.only_own_ready_pr("A lane may merge any ready PR; never --ready."), "a merge with no own-PR limit is read as limited")
+        def holds(sentence):
+            return [name for name, words in self.MERGE_PINS if re.search(words, self.merge_clause(sentence))]
+
+        self.assertEqual(holds(rule), [name for name, _ in self.MERGE_PINS], "the merge clause of the rule is not read")
+        for old, new, lost in (("a ready PR", "a PR", "a ready PR"), ("a ready PR", "a ready or draft PR", "a ready PR"),
+                               ("claude-settings repo,", "claude-settings repo or any repo,", "the claude-settings repo"),
+                               ("whichever session opened it", "if it opened it", "a PR of whichever session"),
+                               (" --head <sha>", "", "merge <pr> --confirm --head <sha>")):
+            self.assertNotIn(lost, holds(rule.replace(old, new)), "%r for %r is read as %s" % (new, old, lost))
+        self.assertFalse(self.ready_form(rule.replace("its own draft PR", "any draft PR")), "a mark of any draft is read as of its own")
         self.assertTrue(self.ready_form(rule), "the role form of the own ready mark is not read")
         self.assertFalse(self.ready_form("A lane runs merge --role lane --step <slug> <pr> --ready."), "a ready mark with no once is read as the once form")
         self.assertFalse(self.ready_form("A lane marks its own draft PR ready once with merge --confirm <pr>."),
