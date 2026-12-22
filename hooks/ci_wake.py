@@ -884,9 +884,13 @@ def git_read(args, cwd, what):
     exe = shutil.which("git")  # a bare "git" misses a .cmd launcher on Windows, as for gh
     if exe is None:
         raise Unknown("%s failed: git is not on PATH" % what)
+    if _nowindow is subprocess:
+        bound = {"timeout": READ_TIMEOUT}  # no hang stop to use
+    else:
+        import git_reads  # the one home of the hook's silence window
+        bound = {"hang": git_reads.silence_window()}
     try:
-        return _nowindow.run([exe, *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                             timeout=READ_TIMEOUT)
+        return _nowindow.run([exe, *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, **bound)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Unknown("%s failed: %s" % (what, type(e).__name__))
 

@@ -28,6 +28,7 @@ Cause: each repo moves its own files in its own roll-out (owner, Oct 17). The la
 Safe to import: it reads files only when a function is called. It needs the standard library and
 hooks/git_reads.py, which `repo_name` imports on first use.
 """
+import contextlib
 import json
 import ntpath
 import os
@@ -158,13 +159,28 @@ GITHUB = re.compile(
     r"(?:^|[/@])github\.com(?::\d+)?[:/]+[^/\s]+/[^/\s]+?(?:\.git)?/*$|/git/[^/\s]+/[^/\s]+?(?:\.git)?/*$")
 
 
-def _origin_slug(url):
-    """git_reads.origin_slug, the one origin parser; imported on first use so this module stays safe to import."""
+def _git_reads():
+    """hooks/git_reads.py, imported on first use so this module stays safe to import."""
     hooks = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks")
     if hooks not in sys.path:
         sys.path.append(hooks)
-    from git_reads import origin_slug
-    return origin_slug(url)
+    import git_reads
+    return git_reads
+
+
+def _origin_slug(url):
+    """git_reads.origin_slug, the one origin parser."""
+    return _git_reads().origin_slug(url)
+
+
+def _outside_hook():
+    """The bound of a session's own `layout.py` run, which is no hook: a read stops on a hang at the default. With no
+    hooks/ to read through, nothing to bound: the read itself answers."""
+    try:
+        reads = _git_reads()
+        return reads.reads_bounded(hang=reads._nowindow.hang_seconds_default())
+    except (ImportError, AttributeError):  # AttributeError: no _nowindow, so git_reads holds plain subprocess
+        return contextlib.nullcontext()
 
 
 def _nowindow_run(*args, **kwargs):
@@ -173,7 +189,7 @@ def _nowindow_run(*args, **kwargs):
     if hooks not in sys.path:
         sys.path.append(hooks)
     from _nowindow import run
-    return run(*args, **kwargs)
+    return run(*args, hang=_git_reads().silence_window(), **kwargs)
 
 
 def _common_dir(root):
@@ -441,23 +457,21 @@ def _registry(root, found, where):
     return out
 
 
-GIT_SHOW_TIMEOUT = 10  # seconds one `git show` may run
-
-
 def _default_branch_extras(root):
     """The extras file of `root` as read from the repo's default branch, (dict, "<ref>:<path>"), else None. For a
     checkout that holds no extras file of its own, such as a worktree on the record branch. It reads origin/HEAD's
     branch, else origin/main, from the ref alone: no checkout moves and no fetch runs. None for no extras path, no
-    such ref, a git error or a timeout, and for a file that does not parse.
+    such ref, a git error or a hang, and for a file that does not parse. Its `git show` stops on a hang
+    (hooks/git_reads.py `silence_window`: the hook's window unless the caller set one).
     Cost: at most two `git show` processes per call (the second only when origin/HEAD does not resolve), and
-    only when the checkout holds no extras file. No file is written."""
+    only when the checkout holds no extras file. The hang stop writes temp files per `git show`."""
     where = layout().get("extras")
     if not where:
         return None
     for ref in ("origin/HEAD", "origin/main"):
         try:
             done = _nowindow_run(["git", "-C", root, "show", "%s:%s" % (ref, where)], capture_output=True,
-                                 stdin=subprocess.DEVNULL, timeout=GIT_SHOW_TIMEOUT)
+                                 stdin=subprocess.DEVNULL)
             if done.returncode == 0:
                 return _parse(done.stdout.decode("utf-8"), "%s:%s" % (ref, where)), "%s:%s" % (ref, where)
         except (OSError, ValueError, subprocess.SubprocessError, LayoutError, ImportError):
@@ -976,7 +990,8 @@ if __name__ == "__main__":
                 raise LayoutError("no account label given, and this session's account has no label (run `account-label <label>`)")
             if set_waiting_page(here, sys.argv[3], account):
                 sys.exit(0)
-            print(waiting_page(here, account))
+            with _outside_hook():
+                print(waiting_page(here, account))
             sys.exit(1)
         except (LayoutError, OSError) as err:
             print("layout: %s" % err, file=sys.stderr)
@@ -994,7 +1009,8 @@ if __name__ == "__main__":
     try:
         here = os.path.abspath(sys.argv[2])
         if sys.argv[1] == WAITING_PAGE:
-            print(waiting_page(here))
+            with _outside_hook():
+                print(waiting_page(here))
         elif sys.argv[1] == "devices":
             print(describe_devices(here))
         elif sys.argv[1] == "caution":

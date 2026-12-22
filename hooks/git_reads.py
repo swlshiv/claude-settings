@@ -78,6 +78,15 @@ def _default_bound():
     return None, None
 
 
+def silence_window():
+    """The `hang=` for a read that a caller starts itself with `_nowindow.run`: what `reads_bounded` set, else the hook's
+    silence window, else (no hang check, or no row) the default stop. None, no stop, on an install with no _nowindow."""
+    if _nowindow is subprocess:
+        return None
+    hang = _default_bound()[1]
+    return _nowindow.hang_seconds_default() if hang is None else hang
+
+
 def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=None, capped=True):
     """One git read on `where`. `stdin` is text fed to git (a `--stdin` read); None leaves stdin alone. `env` is the child's
     environment; None inherits ours. `why` is a list: a read that raised appends the exception to it, so a caller can name
