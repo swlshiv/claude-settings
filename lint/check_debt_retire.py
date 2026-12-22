@@ -39,6 +39,7 @@ import check_record_slugs as records  # noqa: E402  the one home of the record m
 import check_silent_undo as undo  # noqa: E402  the one home of the PR body's key-line reading
 import layout  # noqa: E402  the one home of where the debts folder is
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py; check_record_slugs puts hooks on the path)
+from tree_export import link_dir  # noqa: E402  the one home of a folder link into a temp copy (hooks/tree_export.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py): on Windows PATH's bash can be the WSL launcher
 
 Unknown = records.Unknown  # a git read failed, so the closes are not known
@@ -132,7 +133,7 @@ def link_packages(wt, tree):
         src = next((s for s in (os.path.join(h, rel) for h in homes) if os.path.isdir(s)), None)
         if pkg and src and not os.path.lexists(dst):
             try:
-                os.symlink(src, dst, target_is_directory=True)
+                link_dir(src, dst)
             except OSError:
                 pass
 
