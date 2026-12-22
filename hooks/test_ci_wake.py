@@ -335,6 +335,13 @@ def view(r, listed, n=1):
         out["jobs"] = r["jobs"]
     return out
 
+def listed_view(r, args, n):
+    """A run as `run list` prints it: createdAt only when --json asks for it, as gh does."""
+    out = view(r, True, n)
+    if "createdAt" not in (args[args.index("--json") + 1].split(",") if "--json" in args else ()):
+        out.pop("createdAt", None)
+    return out
+
 def views_of(key):
     """How many `run view <key>` calls the log holds, this one too (log_call ran first). Each gh
     call is a new process, so the log is the only count that outlives one."""
@@ -500,7 +507,7 @@ def main(args):
         event = flag(args, "--event")
         hits = [r for r in fx["runs"] if here(r, args, fx) and (commit is None or r["headSha"].startswith(commit))
                 and (event is None or r["event"] == event) and r.get("appears_at_list", 1) <= n]
-        sys.stdout.write(json.dumps([view(r, True, n) for r in hits]) + "\n")
+        sys.stdout.write(json.dumps([listed_view(r, args, n) for r in hits]) + "\n")
         return 0
     if obj == "workflow" and verb == "list":
         if fx.get("workflow_list") == "error":
@@ -2271,7 +2278,7 @@ def runs_gh(runs, clock, calls, ends_at=None, routes=None):
         if args[:2] == ["run", "list"]:
             n = sum(1 for _, a in calls if a[:2] == ["run", "list"])
             event = args[args.index("--event") + 1] if "--event" in args else None
-            shown = [as_of_clock(r, GH.view(r, True, n)) for r in runs
+            shown = [as_of_clock(r, GH.listed_view(r, args, n)) for r in runs
                      if r.get("appears_at_list", 1) <= n and (event is None or r["event"] == event)]
             return 0, json.dumps(shown) + "\n", ""
         if args[:2] == ["run", "view"]:
