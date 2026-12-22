@@ -52,7 +52,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
-import test_nowindow  # noqa: E402  silent_starts, the one silent-child stand-in (hooks/test_nowindow.py)
+import test_nowindow  # noqa: E402  silent_starts: how a picked run call ended (hooks/test_nowindow.py)
 import guard  # noqa: E402
 import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import sweep  # noqa: E402
@@ -3756,8 +3756,8 @@ class WorktreePruneTests(unittest.TestCase):
         root, registration = self._stale("prune-fails")
         failed = subprocess.CompletedProcess([], 1, "", "fatal")
         real = sys.modules["git_reads"]._git
-        sys.modules["git_reads"]._git = lambda where, *a: (failed if a == ("worktree", "prune")
-                                        else real(where, *a))
+        sys.modules["git_reads"]._git = lambda where, *a, **read: (failed if a == ("worktree", "prune")
+                                        else real(where, *a, **read))
         try:
             result = sweep.sweep_repo(root, True, os.path.join(ROOT, "prune-fails.log"))
         finally:
