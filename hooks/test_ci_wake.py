@@ -2282,18 +2282,22 @@ def runs_gh(runs, clock, calls, ends_at=None, routes=None):
     return fake_gh
 
 
-def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399", ends_at=None, background=False, probe=None, events=None):
+def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399", ends_at=None, background=False, probe=None, events=None,
+                         refuse_events_once_at=None, events_page_size=100, refused=None):
     """Run watch_merge(number) in process on the fake clock and the fake gh. states: the PR as each REST read of it finds
     it (the last state repeats). runs: the fixture runs, read as runs_gh reads them. rules: the base's rules, read at
     repos/O/R/rules/branches/main. budget: seconds from the clock's start to the deadline. background: the hook was
     backgrounded, so the queue wait runs to the deadline. The folder is a checkout with its workflows. probe: see FakeTime.
     events: the PR's issue events, repos/O/R/issues/N/events: [(event, seconds from the clock's start)], oldest first. A
     read shows those whose time the clock has reached (a negative time is before the watch began). "refused": the read
-    fails with a 502. None: the fake knows no events read, so it fails too.
+    fails with a 502. None: the fake knows no events read, so it fails too. refuse_events_once_at: the first events read
+    at or after that many seconds fails with a 502, and no other; refused, a list, gets that read's time.
+    events_page_size: the events come in pages of this size; a read with no --paginate gets the first page only.
     -> (module, the line watch_merge returned or None, clock, gh calls [(time, args)], deadline)."""
     mod = ci_wake_module()
     clock, calls = FakeTime(probe), []
     deadline = clock.now + budget
+    refused = [] if refused is None else refused
 
     def pr_and_rules(args):
         if args[:1] != ["api"] or len(args) < 2:
@@ -2304,11 +2308,17 @@ def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399", e
             reads = sum(1 for _, a in calls if len(a) > 1 and a[0] == "api" and a[1].endswith("/pulls/" + number))
             return 0, json.dumps(GH.rest_pr(states[min(reads, len(states)) - 1])) + "\n", ""
         if events is not None and args[1].split("?")[0].endswith("/issues/%s/events" % number):
-            if events == "refused":
+            once = refuse_events_once_at is not None and not refused and clock.now - T0 >= refuse_events_once_at
+            if once:
+                refused.append(clock.now - T0)
+            if events == "refused" or once:
                 return 1, "", "HTTP 502: Bad Gateway"
             shown = [{"id": i + 1, "event": name, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T0 + at))}
                      for i, (name, at) in enumerate(events) if at <= clock.now - T0]
-            return 0, json.dumps([shown] if "--slurp" in args else shown) + "\n", ""
+            pages = [shown[i:i + events_page_size] for i in range(0, len(shown), events_page_size)] or [[]]
+            if "--paginate" not in args:
+                pages = pages[:1]
+            return 0, json.dumps(pages if "--slurp" in args else sum(pages, [])) + "\n", ""
         return None
 
     fake_gh = runs_gh(runs, clock, calls, ends_at, routes=pr_and_rules)
@@ -4325,19 +4335,21 @@ def check_no_drop(label, line):
     check("%s: no line says the PR was dropped or ejected" % label, not says_dropped(line), "line=%r" % (line,))
 
 
-def queued_watch(runs, events, states=None, background=False):
+def queued_watch(runs, events, states=None, background=False, **fake):
     """watch_merge of the queued PR on a base with a merge queue, on fakes, with its issue events.
-    -> (line, seconds spent)."""
+    fake: more of watch_merge_on_fakes' events options. -> (line, seconds spent)."""
     lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
     _, line, clock, _, _ = watch_merge_on_fakes(states or [pr(4399)], runs, MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir,
-                                               background=background, events=events)
+                                               background=background, events=events, **fake)
     return line, clock.now - T0
 
 
 def case_queued_pr_with_no_group_run_gives_up_before_the_deadline():
     """PR open on a base with a merge_queue rule, and no merge_group run for it: the watch lists the runs, then returns no
     line before the deadline. The window's length is the builder's choice; this asserts only that it ends early.
-    When the PR's events show it removed from the queue (a merge conflict makes no run), it wakes as dropped."""
+    When the PR's events show it removed from the queue (a merge conflict makes no run), it wakes as dropped, also when
+    the removal is on a later events page, or comes after one refused events read. An add and removal from long before
+    the confirm, with nothing since (it enqueued nothing), wakes no drop; a removal seconds before the watch does."""
     lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
     _, line, clock, calls, deadline = watch_merge_on_fakes([pr(4399)], [], MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir)
     lists = [a for _, a in calls if a[:2] == ["run", "list"]]
@@ -4352,6 +4364,17 @@ def case_queued_pr_with_no_group_run_gives_up_before_the_deadline():
     check_no_drop("queued PR, no group run, still queued by its events", line)
     line, _ = queued_watch([], "refused")
     check("queued PR, no group run, events read refused: returns no line, as before", line is None, "line=%r" % (line,))
+    line, _ = queued_watch([], [(ADDED, -600), (REMOVED, -300)])
+    check_no_drop("queued PR, foreground confirm, removed only long before the watch began", line)
+    line, _ = queued_watch([], [(ADDED, -60), (REMOVED, -3)])
+    check_dropped("queued PR, foreground confirm, removed seconds before the watch began", line)
+    line, _ = queued_watch([], [(ADDED, -5), (REMOVED, 20)], events_page_size=1)
+    check_dropped("queued PR, removal on the second events page", line)
+    refused = []
+    line, _ = queued_watch([], [(ADDED, -5), (REMOVED, 300)], refuse_events_once_at=120, refused=refused)
+    check("queued PR, one events read refused after 120 s: the fake refused one read before the removal",
+          len(refused) == 1 and refused[0] < 300, "refused at %r" % (refused,))
+    check_dropped("queued PR, shown queued, then one events read refused, then removed", line)
 
 
 def queued_confirm_on_fakes(background):
@@ -4462,7 +4485,8 @@ def case_queued_pr_watch_judges_the_newest_group_run_only():
     `run list` lists newest first, and the newer run is listed first here. The watch judges the newest run only, so it
     wakes on nothing before the deadline and wakes `still queued` there: the older run's red line and its failed job
     never appear. A newest run cancelled with the PR open and removed from the queue wakes as dropped at the poll that
-    shows the removal. A removal followed by a new add, or a refused events read, stays `still queued`."""
+    shows the removal. A removal followed by a new add, or a refused events read, stays `still queued`. A newest run
+    still going on a PR removed from the queue that then reads closed unmerged wakes as dropped."""
     newer = group_run(1602, 4399, None, [], status="in_progress")
     older = group_run(1601, 4399, "failure", [job("queue-unit", "failure")])
     lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
@@ -4477,6 +4501,11 @@ def case_queued_pr_watch_judges_the_newest_group_run_only():
     check_dropped("queued PR, newest group run cancelled, removed from the queue", line)
     check("queued PR, newest group run cancelled, removed at 90 s: the wake comes at that poll, not at the deadline",
           90 <= spent <= 120, "ended at %r s" % (spent,))
+    closing = [pr(4399), pr(4399), dict(pr(4399), state="CLOSED")]
+    line, _ = queued_watch([newer], [(ADDED, -5), (REMOVED, 0)], states=closing)
+    check_dropped("queued PR, running group run, removed from the queue, then closed unmerged", line)
+    line, _ = queued_watch([newer], [(ADDED, -5)], states=closing)
+    check_no_drop("queued PR, running group run, closed unmerged with no removal", line)
     for label, events in (("removed, then added again", [(ADDED, -5), (REMOVED, 20), (ADDED, 25)]),
                           ("events read refused", "refused")):
         line, _ = queued_watch([newer], events)
