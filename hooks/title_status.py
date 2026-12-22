@@ -5,6 +5,10 @@ A title is `<code> - <rest>`. `code_of` splits one. `reminder` is the printed li
 itself: `--pr-opened` (`rev`) and the merge tool (`mq`, `fin`) print it. `cleared_title` is the title
 hooks/local_time.py sets when the owner's typed message removes a `!!` or `??`.
 
+Modes:
+- --wrap-up: after the next-step box, prints the rename line when the title's code must change.
+- --pr-opened: after a shell call that opens a pull request, prints the `rev` line.
+
 `--wrap-up` is the PostToolUse hook of the next-step box (matcher mcp__ccd_turn__wrap_up). An ask that blocks wants
 `!!`, any other ask wants `??`, and no ask removes either. It prints a line only when the code differs from the one
 the title shows, and only in a desktop session.
