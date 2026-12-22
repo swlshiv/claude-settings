@@ -24,7 +24,7 @@ Without a project, each session holds one or more roles, and the owner acts as t
 - **Batching.** A PR merges alone on its own green run, or joins a batch by the situation. Rule `git-integration-branch-merge` (lanes join one integration branch) governs a batch (decision `all-repos-switch-together`; decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling).
   The model adds only a review record on each PR (`templates/operating-model.md`, record
   `pr-review-record`). Under a standing merge grant, the batch runner batches each PR whose review record
-  is done, as `merge --reviewed` finds it, and merges the integration PR on green (a PR merges on its own green run, alone or in a batch by the situation). The owner is not
+  is done and whose session handed it in (decision `pr-ledger`), reading the list with `merge --reviewed`, and merges the integration PR on green (a PR merges on its own green run, alone or in a batch by the situation). The owner is not
   asked.
 - **The record branch.** An orphan branch, `roadmap` by default, that holds the roadmap data,
   briefs and role handoff notes. It is never merged into main. A fork names its own record branch,
