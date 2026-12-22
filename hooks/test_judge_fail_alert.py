@@ -835,6 +835,33 @@ class ContextTests(unittest.TestCase):
             self.assertEqual((own.get("hookSpecificOutput") or {}).get("hookEventName"), "PreToolUse",
                              "the object's own hookEventName must win over the %r call's: %r" % (label, own))
 
+    def test_report_guard_rewrite_with_no_refusal_alerts_on_screen_only(self):
+        def rewrite(*extra):
+            def stdin(case):
+                hook = json.loads(_report_stdin(case))
+                reply = "\n".join((hook["last_assistant_message"],) + extra)
+                return _json_line(dict(json.loads(_stop_stdin(case, reply)), stop_hook_active=True))
+            return Row("report", "lint/report_guard.py", "report guard past-ruling check", stdin, fail_closed=True)
+
+        # The control: with no `Unvetted:` line the failed check refuses, so the block starts a turn and does tell Claude.
+        row = rewrite()
+        _code, stdout, stderr, calls = run_case(row, "timeout", "")
+        check_failure_alert(self, row, "timeout", stdout, stderr, calls)
+
+        # An `Unvetted:` line leaves no block reason. The failure must still show, and must not start another turn.
+        row = rewrite("Unvetted: the past-ruling check could not run")
+        code, stdout, stderr, calls = run_case(row, "timeout", "")
+        self.assertEqual(code, 0, stderr[-300:])
+        self.assertTrue(calls, "the case never reached the model call; stderr: %s" % stderr[-300:])
+        self.assertTrue(stdout.strip(), "a failed judge on a rewrite with no block reason printed nothing")
+        obj, why = one_object(stdout)
+        self.assertIsNotNone(obj, why)
+        self.assertIn("%s timeout" % row.judge, obj.get("systemMessage") or "", "systemMessage does not name the failure")
+        self.assertIn(ALERT_HEAD, obj.get("systemMessage") or "", "systemMessage lacks the shared alert head")
+        self.assertNotIn("additionalContext", obj.get("hookSpecificOutput") or {},
+                         "context on a Stop that does not block starts another turn, which loops during an outage")
+        self.assertNotIn("decision", obj, "a reply with its Unvetted line must not be blocked")
+
     def test_feedback_guard_withholds_context_only_when_its_state_write_fails(self):
         saved = Row("feedback", "hooks/feedback_guard.py", "feedback guard", _feedback_stdin_active, setup=_feedback_setup,
                     control_answer='{"repeats": []}')
