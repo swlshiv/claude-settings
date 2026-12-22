@@ -124,7 +124,7 @@ def judged_input(payload, tool_input):
 
 
 def reasons(payload):
-    """The flags a start earns, as short phrases: a lane start with Opus or Fable and no owner grant, and an unread handoff.
+    """The flags a start earns, as short phrases: a lane start with Opus or Fable and no owner grant, and an unread handoff.  (model-row-ok: says what the start checks flag, not a role's row)
     Empty for a start that passes."""
     from reread_check import unread_handoff
     found = []
