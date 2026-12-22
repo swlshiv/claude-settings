@@ -496,7 +496,7 @@ class HandOffTests(unittest.TestCase):
                 self.assert_refused(out, "a check-only Why yours line (landed %s)" % landed)
                 self.assertEqual(trg.closing_tag_ids(out["reason"]), ["hand-off"],
                                  "the closing tag does not name the hand-off check")
-                segment = out["reason"].split(" (check ids: ")[0]
+                segment = out["reason"].split(" (refused by: ")[0]
                 self.assertTrue(segment.endswith(TAIL_RULE),
                                 "the hand-off refusal does not end with %s: %r" % (TAIL_RULE, segment[-120:]))
                 self.assertNotIn("task-names-check", out["reason"], "the refusal still carries the waiting-page rule")

@@ -3350,8 +3350,8 @@ class UnstartedItemsTests(unittest.TestCase):
 
 
 # The closing tag of a report refusal: the guard.log rule id of each check that refused, in reason order, each once. It
-# stands last, or just before CORRECTION_TAIL.
-CLOSING_TAG_RE = re.compile(r" \(check ids: ([a-z0-9-]+(?:, [a-z0-9-]+)*)\)\Z")
+# stands last, or just before CORRECTION_TAIL. Its first word must be no order word of RG.session_wording ("check" is one).
+CLOSING_TAG_RE = re.compile(r" \(refused by: ([a-z0-9-]+(?:, [a-z0-9-]+)*)\)\Z")
 
 
 def closing_tag_ids(reason):
