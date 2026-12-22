@@ -59,6 +59,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
 # The name of the device each slot boots: the one home of the phone names (this table).
@@ -360,6 +361,7 @@ class OneLineParser(argparse.ArgumentParser):
 
 
 def main():
+    utf8_streams.force_utf8_streams()
     p = OneLineParser(prog="sim-lease", description="The Mac-wide simulator queue and lease.")
     sub = p.add_subparsers(dest="cmd", required=True)
     t = sub.add_parser("take")

@@ -20,6 +20,7 @@
 # Windows: bin\ste-changed.cmd. Needs bash (Git for Windows has it) and python3 on PATH.
 import os, re, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import git_reads  # noqa: E402  the one home of the ancestry read (hooks/git_reads.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
@@ -137,6 +138,7 @@ def find_bash():
 
 
 def main(argv):
+    utf8_streams.force_utf8_streams()
     if len(argv) != 1:
         sys.exit("usage: ste-changed <base>")
     base = re.sub(r"^origin/", "", argv[0])

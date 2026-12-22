@@ -72,6 +72,7 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
 # The variables that point git at a repo or an object folder: a caller's value would send each call elsewhere.
@@ -287,8 +288,7 @@ def main(argv):
                     help="count only merges of the base into a branch; adds one rev-list --first-parent")
     ap.add_argument("--list", action="store_true", help="after the file rows, one line per conflicted merge")
     args = ap.parse_args(argv)
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    utf8_streams.force_utf8_streams()
     try:
         lines, unknown = report(args.repo, args.since, args.base, args.top, args.exposure, args.into_branches, args.list)
     except Failure as e:

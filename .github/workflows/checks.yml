@@ -582,6 +582,18 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 lint/check_no_window_spawn.py
 
+      - name: One-home UTF-8 check
+        if: ${{ !cancelled() }}
+        run: python3 lint/check_one_utf8_home.py
+
+      - name: UTF-8 stream function suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_utf8_streams.py ')) }}
+        run: python3 hooks/test_utf8_streams.py
+
+      - name: One-home UTF-8 fixture suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_one_utf8_home.py ')) }}
+        run: python3 lint/test_one_utf8_home.py
+
       - name: No-window spawn fixture suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_no_window_spawn.py ')) }}
         run: python3 lint/test_no_window_spawn.py
