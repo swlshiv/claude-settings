@@ -34,7 +34,9 @@ only what it adds to the store ref's main line. A pure rename (same text, new na
 like an unreadable store; `check` then names the cause in its unknown line.
 
 Cost: this module keeps no process and writes no file. It keeps one timer thread only while step_records runs (cancelled when it ends). ruled_entries starts two read-only git processes
-(one ls-tree, one cat-file --batch). step_records starts one cat-file --batch and that one timer. open_entries starts one more cat-file --batch when an open entry names
+(one ls-tree, one cat-file --batch). ref_data_texts starts one ls-tree per folder and one cat-file --batch; blob_texts
+starts that one cat-file --batch, and none for no names. Neither batch has a timeout. tree_data_texts starts no process.
+step_records starts one cat-file --batch and that one timer. open_entries starts one more cat-file --batch when an open entry names
 `lands_in`, and one more when a kept entry names a step. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
 rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch and ruling_file_count
@@ -723,6 +725,59 @@ def data_names(repo_dir, ref, folder):
         return None
     names = set(filter(None, out.decode("utf-8", errors="replace").split("\0")))
     return sorted(n for n in names if n.endswith(".json") and "/" not in n[len(prefix):])
+
+
+def blob_texts(repo_dir, ref, names):
+    """{name: text} for each path in `names` that `ref` holds, from one cat-file --batch with no timeout. Bytes that are
+    not UTF-8 are replaced. When git stops early, what it answered is kept: a cut blob keeps its first part, and each
+    path after it is absent. {} when git cannot start."""
+    if not names:
+        return {}
+    try:
+        done = _nowindow.run(["git", "-C", str(repo_dir), "cat-file", "--batch"], capture_output=True,
+                             input="".join("%s:%s\n" % (ref, n) for n in names).encode("utf-8"))
+    except OSError:
+        return {}
+    raw, at, found = done.stdout, 0, {}
+    for name in names:
+        end = raw.find(b"\n", at)
+        if end < 0:  # cat-file stopped early; the rest reads as missing
+            break
+        head = raw[at:end]
+        at = end + 1
+        if head.endswith(b" missing"):
+            continue
+        size = int(head.rsplit(b" ", 1)[1])
+        found[name] = raw[at:at + size].decode("utf-8", errors="replace")
+        at += size + 1
+    return found
+
+
+def ref_data_texts(repo_dir, ref, folders):
+    """{folder: {path: text}} of the data_names files of each data folder in `folders` at git `ref`, in path order, all
+    read by one blob_texts. None when a listing fails."""
+    names = {}
+    for folder in folders:
+        names[folder] = data_names(repo_dir, ref, folder)
+        if names[folder] is None:
+            return None
+    texts = blob_texts(repo_dir, ref, [n for folder in folders for n in names[folder]])
+    return {folder: {n: texts[n] for n in names[folder] if n in texts} for folder in folders}
+
+
+def tree_data_texts(checkout_dir, folders):
+    """{folder: {path: text}} of the data_files of each data folder in `folders` of the checkout, in path order. A file
+    that cannot be read is absent. Bytes that are not UTF-8 are replaced."""
+    found = {}
+    for folder in folders:
+        found[folder] = {}
+        for name in data_files(checkout_dir, folder):
+            try:
+                with open(os.path.join(str(checkout_dir), name), encoding="utf-8", errors="replace") as handle:
+                    found[folder][name] = handle.read()
+            except OSError:
+                continue
+    return found
 
 
 def step_first_commits(repo_dir, ref):
