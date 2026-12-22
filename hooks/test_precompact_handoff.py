@@ -170,7 +170,7 @@ class Case(object):
         # it through extra_env, so no other case inherits the run's own id.
         for name in ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_CODE_REMOTE",
                      "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "CLAUDE_CODE_ENTRYPOINT",
-                     "CLAUDE_CODE_REMOTE_SESSION_ID"):
+                     "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"):
             env.pop(name, None)
         env["CLAUDE_CONFIG_DIR"] = self.cfg
         env["PATH"] = self.bin + os.pathsep + env.get("PATH", "")
@@ -724,6 +724,81 @@ def case_reorient_ok_names_prompt_and_digest():
               "stdout: %r" % out[:300])
         check("reorient-agent: an agent's SessionStart (compact) names no per-session handoff path",
               c.handoff_path() not in out, "stdout: %r" % out[:300])
+    finally:
+        c.cleanup()
+
+
+def held_lines(proc):
+    """The "you hold" lines a reorient printed."""
+    return [line.strip() for line in (proc.stdout or "").splitlines() if "you hold `" in line]
+
+
+held_line = lease_fixture.held_line
+
+
+def case_reorient_tells_a_hat_holder_to_take_again():
+    """After a compaction, a session that holds a hat lease reads one line that says to take it again, whether or not a
+    digest was written. A session that holds none reads none."""
+    for hat in ("coordinator", "triage", "consultant", "batch-runner"):
+        c = Case("held_%s" % hat)
+        try:
+            other = "triage" if hat != "triage" else "coordinator"
+            put_lease(c, hat, lease_fixture.lease_text(hat, c.session_id))
+            put_lease(c, other, lease_fixture.lease_text(other, "sess-other-holder"))
+            proc = c.run_reorient()  # no state file: the digest-missing message
+            check("held hat (%s, no digest): one take line for it" % hat,
+                  held_lines(proc) == [held_line(hat)] and proc.returncode == 0, "stdout: %r" % (proc.stdout or "")[-300:])
+            tpath = os.path.join(c.root, "transcript.jsonl")
+            write_transcript(tpath, [transcript_line("user", [{"type": "text", "text": "hello"}])])
+            c.run_precompact(tpath)
+            proc = c.run_reorient()
+            check("held hat (%s, digest): one take line for it" % hat,
+                  c.digest_path() in proc.stdout and held_lines(proc) == [held_line(hat)],
+                  "stdout: %r" % (proc.stdout or "")[-300:])
+        finally:
+            c.cleanup()
+    for name, label, text in (
+            ("held_other", "another session holds it", lease_fixture.lease_text("coordinator", "sess-other-holder")),
+            ("held_released", "the lease was given back", lease_fixture.released_text("coordinator")),
+            ("held_none", "no lease", None)):
+        c = Case(name)
+        try:
+            if text:
+                put_lease(c, "coordinator", text)
+            proc = c.run_reorient()
+            check("held hat (%s): no take line" % label,
+                  held_lines(proc) == [] and c.prompt_path() in proc.stdout, "stdout: %r" % (proc.stdout or "")[-300:])
+        finally:
+            c.cleanup()
+    c = Case("held_unreadable")
+    try:
+        put_lease(c, "coordinator", lease_fixture.lease_text("coordinator", c.session_id))
+        put(os.path.join(c.repo, ".git", "HEAD"), "not a ref\n")
+        check("held hat (unreadable): scope: the checkout's lease refs cannot be read",
+              own_session._lease_rows(c.repo, ("coordinator",)) is None, "the refs read")
+        proc = c.run_reorient()
+        check("held hat (unreadable): no take line, and the reorient message still prints",
+              held_lines(proc) == [] and proc.returncode == 0 and c.prompt_path() in proc.stdout,
+              "stdout: %r stderr: %r" % (proc.stdout, proc.stderr[-300:]))
+    finally:
+        c.cleanup()
+
+
+def case_reorient_held_hat_costs_one_lease_read():
+    """The take line costs one local git read of the lease refs per compaction, whatever the number of hats."""
+    c = Case("held_cost")
+    try:
+        put_lease(c, "coordinator", lease_fixture.lease_text("coordinator", c.session_id))
+        wrapper = os.path.join(c.root, "audit.py")
+        log = os.path.join(c.root, "audit.log")
+        put(wrapper, AUDIT_WRAPPER)
+        env = dict(c.env(), OWNER_WAITS_AUDIT_LOG=log)
+        proc = subprocess.run([sys.executable, wrapper, MODULE, "--reorient"], input=json.dumps(c.reorient_payload()),
+                              capture_output=True, text=True, env=env, cwd=c.repo)
+        check("held hat cost: scope: the audited run prints the take line", held_lines(proc) == [held_line("coordinator")],
+              "stdout: %r stderr: %r" % ((proc.stdout or "")[-300:], proc.stderr[-300:]))
+        reads = [line for line in (read_text(log) or "").splitlines() if "for-each-ref" in line and "origin/lease/" in line]
+        check("held hat cost: one git read of the lease refs", len(reads) == 1, "reads: %r" % reads)
     finally:
         c.cleanup()
 
@@ -5617,6 +5692,8 @@ def main() -> int:
     case_precompact_writes_digest_and_state()
     case_precompact_error_is_ok_false()
     case_reorient_ok_names_prompt_and_digest()
+    case_reorient_tells_a_hat_holder_to_take_again()
+    case_reorient_held_hat_costs_one_lease_read()
     case_reorient_no_state_says_digest_missing()
     case_reorient_failed_state_says_digest_missing()
     case_settings_json()
