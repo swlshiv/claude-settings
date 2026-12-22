@@ -7748,8 +7748,8 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 p.error(f"--grant: {said}")
         if a.fix_check and a.fix_check[0] == a.head:
             p.error("--fix-check: the reviewed head must differ from --head, or the fix diff is empty")
-        # The reviewer row (decision agent-model-cap): every fix verifier runs Sonnet, and every reviewer round after the first runs its row's model,
-        # Sonnet, a granted last round included. Checked here, never in parse_review, so a record posted before the rule still parses.
+        # Every fix verifier and every later reviewer round runs its round row (decision `agent-model-cap`),
+        # a granted last round included. Checked here, never in parse_review, so a record posted before the rule still parses.
         if a.fix_check:
             fix_model = review_round_model(REVIEW_FIX_ROW)
             if a.fix_check[2].lower() != fix_model:

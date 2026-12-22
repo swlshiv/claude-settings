@@ -184,7 +184,7 @@ ROLE_ABOVE_FILLED_REMEDY = "drop the model field"
 ROLE_ABOVE_UNFILLED_REMEDY = "drop the model field, or name the role's model"
 # A reviewer has a second way past its row, so only its refusal names it. Rounds come from the constant at call time.
 ROLE_REVIEWER_ROUND_REMEDY = ", or, when this brief is for review round %s, open its first line with a `Round N of 3` marker (%s)"
-ROLE_REVIEWER_FIX_VERIFIER_REMEDY = (", or, when this brief is a fix verifier, open its first line with the `%s` marker, "
+ROLE_REVIEWER_FIX_VERIFIER_REMEDY = (", or, when this brief is a fix verifier, open its first line with the `%s` marker, "  # glossary-ok: names the literal round form below
                                   "or with `Round N of 3 (fix check)` (N = %s)")
 # Last sentence of a reviewer's refusal. It says the role model applies only while no round row sits above the reviewer row.
 ROLE_REVIEWER_FIRST_ROUND_NOTE = "; review round 1 and the test-author run on their role's model"
