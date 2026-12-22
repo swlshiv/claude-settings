@@ -810,6 +810,13 @@ class HangStopCall(unittest.TestCase):
         self.assertTrue(stopped, "a child silent and idle for 1 s was not stopped as a hang")
         self.assertEqual(code, self.h.HANG_EXIT, "a hang stop ends the tree with exit %d, not %r" % (self.h.HANG_EXIT, code))
 
+    def test_a_child_whose_lines_only_repeat_past_its_hang_stop_is_stopped_as_a_hang(self):
+        child = "import time\nfor _ in range(40):\n    print('waiting', flush=True)\n    time.sleep(0.5)\nprint('END-MARK')"
+        code, out, stopped = self.h.run_until_hang([sys.executable, "-c", child], hang=4)
+        self.assertTrue(stopped, "a child that printed only one line for over 4 s was not stopped as a hang: %r" % out)
+        self.assertEqual(code, self.h.HANG_EXIT, "a hang stop ends the tree with exit %d, not %r" % (self.h.HANG_EXIT, code))
+        self.assertNotIn("END-MARK", out, "the child ran to its end before the stop")
+
     @unittest.skipUnless(hasattr(os, "killpg"), "POSIX only: Windows forwards no signal")
     def test_a_signal_sent_to_the_caller_during_the_call_still_ends_the_caller(self):
         # the call's own child sends the signal, so it cannot arrive before the call has started
@@ -885,6 +892,34 @@ class HangStopRun(unittest.TestCase):
     def assert_hung(self, exc):
         self.assertIsInstance(exc, subprocess.TimeoutExpired, "a silent idle child did not end as a TimeoutExpired: %r" % (exc,))
         self.assertIn("hung", type(exc).__name__.lower(), "the exception's type name does not say hung: %s" % type(exc).__name__)
+
+    def prints(self, body, rounds):
+        """run() with hang=4 and both streams captured, over `rounds` rounds of `body` half a second apart. In `body`, `word` is new
+        each round. N is 4: repeats must be at most N / 2 apart, seen at wakes 1 s apart. -> (result, None) or (None, the exception)."""
+        code = ("import sys, time\nfor i in range(%d):\n    word = chr(ord('g') + i // 10) + chr(ord('g') + i %% 10)\n"
+                "    %s\n    time.sleep(0.5)\nprint('END-MARK')" % (rounds, body))
+        return self.outcome(code, capture_output=True, text=True, hang=4)
+
+    def test_one_line_repeating_on_either_stream_is_stopped(self):
+        for stream in ("stdout", "stderr"):
+            with self.subTest(prints_on=stream):
+                result, exc = self.prints("print('waiting', file=sys.%s, flush=True)" % stream, 40)
+                self.assertIsNone(result, "a child repeating one line on %s ran to its end" % stream)
+                self.assert_hung(exc)
+                self.assertIn("repeated", exc.words, "the stop on %s is not the repeat stop: %r" % (stream, exc.words))
+
+    def test_new_lines_on_both_streams_in_turn_are_not_stopped(self):
+        result, exc = self.prints("print('step ' + word, file=sys.stdout if i % 2 else sys.stderr, flush=True)", 24)
+        self.assertIsNone(exc, "distinct lines across stdout and stderr were stopped: %r" % (exc,))
+        self.assertIn("END-MARK", result.stdout, "the child did not reach its end")
+
+    def test_repeats_on_one_stream_beside_new_lines_on_the_other_are_not_stopped(self):
+        for repeating, fresh in (("stdout", "stderr"), ("stderr", "stdout")):
+            with self.subTest(repeats_on=repeating):
+                body = "print('waiting', file=sys.%s, flush=True); print('step ' + word, file=sys.%s, flush=True)" % (repeating, fresh)
+                result, exc = self.prints(body, 24)
+                self.assertIsNone(exc, "new lines on %s did not keep a child repeating on %s: %r" % (fresh, repeating, exc))
+                self.assertIn("END-MARK", result.stdout, "the child did not reach its end")
 
     def test_a_silent_idle_child_raises_a_hung_timeout(self):
         # control: with no hang=, a timeout is still the plain TimeoutExpired of today

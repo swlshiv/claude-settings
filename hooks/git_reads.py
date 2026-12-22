@@ -36,7 +36,7 @@ def _until_hang(args, hang, env):
     with tempfile.TemporaryFile() as err:
         code, out, stopped = _nowindow.run_until_hang(args, hang, env=env, stdin=subprocess.DEVNULL, stderr=err)
         if stopped:
-            raise Hung("stopped on a hang: %s %d s" % (_nowindow.HANG_WORDS, hang))
+            raise Hung("stopped on a hang: %s %d s, or only repeated lines as long" % (_nowindow.HANG_WORDS, hang))
         err.seek(0)
         return subprocess.CompletedProcess(args, code, out, err.read().decode("utf-8", errors="replace"))
 

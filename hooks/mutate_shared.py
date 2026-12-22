@@ -31,6 +31,7 @@ functions, each shaped by its own file's `MUTATIONS`.
 import ast
 import glob
 import hashlib
+import itertools
 import json
 import os
 import queue
@@ -1233,6 +1234,9 @@ def _changed_files(repo: str, base: str, head: str):
     return {tokens[i + 1]: tokens[i][:1] for i in range(0, len(tokens) - 1, 2)}
 
 
+_PROGRESS_NAMES = itertools.count(1)  # one name per progress line, across every pull request of a run
+
+
 def _line_of(label: str) -> int:
     found = re.match(r"L(\d+)\b", label)
     return int(found.group(1)) if found else 0
@@ -1651,7 +1655,9 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                 verdict = ("killed" if "assert" in kinds else "timeout" if "timeout" in kinds
                            else "crashed" if kinds & NOT_RED_KINDS else "survived")
                 with progress_lock:
-                    progress("  #%d mutant %s  %s:%d %s" % (row["pr"], verdict, path, _line_of(label), label))
+                    # Each line carries a name in letters: the hang stop ignores numbers, so like mutants would read as one line repeating
+                    name = str(next(_PROGRESS_NAMES)).translate(str.maketrans("0123456789", "ghijklmnop"))
+                    progress("  #%d mutant %s %s  %s:%d %s" % (row["pr"], name, verdict, path, _line_of(label), label))
             return kinds
 
         timer = None
