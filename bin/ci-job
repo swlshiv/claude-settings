@@ -308,7 +308,7 @@ def select_suites(top, base):
         return None, str(e)
     if stopped:
         did = "printed %s" % _nowindow.REPEAT_WORDS if stopped == _nowindow.REPEAT_WORDS else "printed nothing and used no CPU for"
-            return None, "the selector %s %d s, so the hang stop ended it" % (did, hang)
+        return None, "the selector %s %d s, so the hang stop ended it" % (did, hang)
     if code == 0:
         return set(text.split()), None
     return None, ((text + errors).strip().splitlines() or ["exit %d with no message" % code])[-1]
