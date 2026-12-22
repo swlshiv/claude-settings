@@ -32,7 +32,7 @@ back to the strip as a new reply.
 | A kept pick that is back (`keptBack`), or a question that waits on triage (`withTriage`) | Adds a message with `writeAdd`, from the same draft as the card (`state.add`). | In the bar (`sentBlock`). |
 | A question still his to answer | Goes in as a comment, from the same draft as the card's box (`state.draft[id].note`), by `sendAll([it], it)`. If he picked an option on the card and did not send it, that pick goes too, and the hint says so: "Your pick B on its card goes with it." | In the bar. |
 | An answer in Sent | See choice 3. | In the bar. |
-| An item with `waits`, or one he parked | Goes as an ask about that item (`about`), because `superseded` and `asksBack` never bring such an item back. The hint reads: "Your reply goes to cs triage as an ask about No. 1214." | In the row. |
+| An item with `waits`, or one he parked | See choice 10. | In the row. |
 | A blocked item (`blocked`) | Reply is off, and its reason is the card's: "Cannot be sent." | None. |
 
 A closed item has no row in the strip, so it has no Reply.
@@ -50,8 +50,8 @@ A closed item has no row in the strip, so it has no Reply.
    Departs from: `keptBackEls`, whose item box has no hint and no Close. Pick: keep.
 3. **A reply to an answer in Sent (`f-item-sent`).** The item goes to Waiting on triage with its pick kept,
    then comes back to its tier with the answer. Today that item has only Change. The record keeps its `at`
-   and its pick, gains `followup: true`, and the reply joins `messages`, so the writer does not act on the
-   pick again. The writer already answers each later message of such a record (`SKILL.md`, "Kept pick").
+   and its pick, gains `followup: true`, and the reply joins `messages`. The writer must then answer the new
+   message only, and never act on the pick again. That needs a change in `SKILL.md` (see "Outside this folder").
    Gain: one thread per item, and an open question is never hidden in Sent. Loss: he must press That
    answers it on the card to close the item. Departs from: `writeAdd`, which refuses an answer that asked
    nothing (`asksBack`). Basis: his words of Dec 13 in `kept-pick-followup-notes.md`, "if there's a
@@ -66,17 +66,29 @@ A closed item has no row in the strip, so it has no Reply.
    reply to it. Gain: "Yes." makes sense with no trip to the card. Loss: two or three lines more.
    Departs from: `replyRow`, which shows only the pick (`pickLine`) on an item. An ask row shows his words
    today. Hide: Your words above the answer. Pick: keep.
-7. **Words not sent keep their row (`f-unsent`).** A row with typed words stays in the strip after a fold,
-   a Close or a reload, and its second line reads "Not sent:" with the words. Gain: a typed reply is never
-   lost from sight. Loss: Close does not remove that row until he sends or clears the words. Departs from:
-   the `replyRows` filter and `close` in `replyRow`. Hide: Not sent line. Pick: keep.
+7. **Words not sent keep their row (`f-unsent`).** A row whose words he typed in the strip stays there after
+   a fold, a Close or a reload. Its second line reads "Not sent:" with the words, and the strip's head adds
+   "unless a reply is not sent". Words typed on a card or in the Ask area bring no row back: the page keeps
+   the keys of the rows he typed in beside the drafts, in this browser. Gain: a typed reply is never lost
+   from sight. Loss: Close does not remove that row until he sends or clears the words. Departs from: the
+   `replyRows` filter and `close` in `replyRow`, and item 3 of `replies-and-settled-notes.md` (a row leaves
+   at Close), which he settled. Owner grant: yes. Hide: Not sent line. Pick: keep.
 8. **Weights of the presses.** Reply is outlined, Mark unread is quiet, Close is solid. On a kept pick, Go
    to its card stays outlined and Close stays quiet, as today. Departs from: `replyRow`, where Mark unread
    is outlined; `askReplyEnd` has it quiet beside Reply. Pick: keep.
 9. **A failed save (`f-failed`).** `syncReplyForm`'s words and its Copy reply, for items too. Departs from:
    `notAdded`, which gives an item no copy press. Pick: keep.
 
-No choice needs an owner grant. He asked for the reply, and choice 3 follows his ruling.
+10. **A reply on an item that waits on a run or a pull request, or that he parked (not drawn).** It goes as
+    an ask about that item (`about`), because `superseded` and `asksBack` never bring such an item back. The
+    hint reads: "Your reply goes to cs triage as an ask about No. 1214." The answer comes back as a "Your
+    ask" row. Gain: every row can be answered. Loss: the exchange sits in the Ask area, not on the item.
+    Departs from: `sendAsk`, which sends the whole ask list or a reply to an answered ask. This needs one
+    ask sent alone with `about`, and its Undo in the row, which puts the words back in the row's box. Pick:
+    keep.
+
+Only choice 7 needs an owner grant. Without it, Close removes the row and the words stay as a draft in the
+item's card or the Ask area. The rest can be built meanwhile.
 
 ## For the builder
 
@@ -90,6 +102,20 @@ No choice needs an owner grant. He asked for the reply, and choice 3 follows his
   draws an empty row.
 - `fitStrip` already keeps an open or focused row in view. A row with words not sent needs the same.
 
+## Outside this folder
+
+- `skills/waiting-page/page.html`: `replyRow`, `replyRows`, `renderStrip`, `writeAdd`, `pendingAdds`,
+  `messagesOf`, `sendAsk`, `undoAsk` and the Ctrl+Enter handler.
+- `skills/waiting-page/SKILL.md`:
+  - "Already routed" skips an answer whose item has `lane` and a `lastAnswer` with the same `at`. It must
+    never skip a `followup` record with a message newer than `lastAnswer`.
+  - "Kept pick" says to act on the pick at once. It must say: when the pick was acted on already, answer the
+    new message only.
+  - The `messages` text says the first entry is `note` and `at`. With no note, the first entry is the reply.
+- Decision `answered-returns-waiting`: its text says a pick sent with no text never returns on the page. It
+  must add: until he replies to it from the strip.
+- Page tests: a reply, its Undo and a refused save on each kind of row.
+
 ## Critique pass
 
 Run in one context: this designer has no agent tool. The repo has no PRODUCT.md or DESIGN.md.
@@ -97,6 +123,7 @@ Run in one context: this designer has no agent tool. The repo has no PRODUCT.md 
 - Fixed: the open count in the bar fell when he replied to a sent answer; it falls only for a comment.
 - Fixed: a row's first sentence stopped at "No."; it now follows `leadOf`.
 - Fixed: two mockup labels were cut or covered words.
+- Fixed: the strip's head said a row leaves at Close while a row with words not sent stayed.
 - Kept as today: "Message added." answers a press named Send reply. Those are main's receipt words
   (`WAIT_SENT`).
 - Detector: 48 "cramped padding" hits on the frame, header, bar and receipt, whose inner `.in` holds the
