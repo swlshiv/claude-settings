@@ -1,1 +1,1 @@
-- pruned-tree-test-stubs-reads: `PrunedTreeWatch` stubs `merge.Host.api` and `merge.Host.pages`, so a late import or file read added inside the real read path would pass it.
+- pruned-tree-test-stubs-reads: `PrunedTreeWatch` stubs `merge.Host.api` and `merge.Host.pages`, so a late import or file read added inside the real read path would pass it. Seen: 2026-12-22 x1
