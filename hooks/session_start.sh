@@ -373,7 +373,8 @@ fi
 # refs/remotes/origin/lease/<hat> refs that bounded_fetch fetched; no row prints one line that says so. Status is the
 # record's, not live: a hook cannot call list_sessions (see tier_line). The roster rows are cut to a share of the stdout
 # cap (hooks/own_session.py roster-lines).
-# Cost: once per SessionStart event, one python start and one local git read (for-each-ref of the hat refs) plus the origin url
+# Cost: once per SessionStart event, one python start and one local git read (for-each-ref of the hat refs; a resume reads them
+# once more, for the held-hat lines) plus the origin url
 # read; no network of its own beyond the fetch that ran before it (the hat refs ride the existing ls-remote and fetch), no file written, no process kept.
 # The hat lease refs the roster reads arrive with bounded_fetch's one ls-remote and fetch, so that refresh runs here, before the
 # roster. Its memo makes the later calls (the grants step and the freshness checks) cost nothing more. Not in $( ): the memo
