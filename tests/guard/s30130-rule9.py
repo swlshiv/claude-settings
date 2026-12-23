@@ -489,7 +489,7 @@ def merge_import_exits_case():
 
 def merge_hang_timeout_case():
     """A `gh` silent past the hook's silence window is stopped, and the merge is refused as unknown (git-wait-for-required-checks).
-    The guard copy's window is 1 s (section 16449) and the fake answers green after 60 s of silence, so a guard that waits
+    The guard copy's window is 1 s (section 16449) and the fake answers green after 12 s of silence, so a guard that waits
     for the answer allows the merge. The verdict carries the claim: no clock is read."""
     # copy-of: hooks/test_guard.py: add() builds this case and registers it; this check calls decide() on its own.
     got, reason = decide({
