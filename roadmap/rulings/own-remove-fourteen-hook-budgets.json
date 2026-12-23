@@ -1,0 +1,11 @@
+{
+ "id": "own-remove-fourteen-hook-budgets",
+ "at": "2026-12-23T03:38:00-06:00",
+ "title": "Remove all fourteen shared hook time budgets",
+ "ruling": "Owner, 03:38 CST Dec 23, typed in the hang-helper lane (relayed), on page card 1265 option b: \"B, remove all 14\" then \"approved\". No total budgets; only a stop after silence on each read. The lane builds it and writes the record.",
+ "quote": "B, remove all 14",
+ "source": "Message from local_79c7c475, 03:44 CST Dec 23; page card 1265.",
+ "status": "open",
+ "supersedes_none": "the fourteen budgets had no earlier ruling naming them as kept",
+ "step": "time-limits-end-hangs-only"
+}
