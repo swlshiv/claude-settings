@@ -222,6 +222,7 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             body["source"] = source
         payload = json.dumps(body, separators=(",", ":") if compact else None)
         env = dict(os.environ, CLAUDE_CONFIG_DIR=self.config, CLAUDE_SETTINGS_FETCH_TIMEOUT=fetch_timeout)
+        env.pop("CLAUDE_ENV_FILE", None)  # a cloud runner's own env file is never written by a case
         env.update(getattr(self, "pinned_env", {}))  # a case may pin git's config, such as an empty global file
         if path_dir is not None:
             env["PATH"] = path_dir + os.pathsep + env.get("PATH", "")
@@ -420,6 +421,93 @@ class SessionStartTierLineTests(SessionStartAgentWorktreeNoticeTests):
         lines = self.run_hook(remote_session_id="")
         self.assertTrue(lines and lines[0].startswith("checkout "), "no checkout line first: %r" % lines)
         self.assertEqual(self.role_lines(lines), [], "a tier line printed with an empty session id: %r" % lines)
+
+
+@unittest.skipIf(os.name == "nt", "a cloud session runs on Linux, and the case sources a POSIX env file")
+class SessionStartCloudPathTests(SessionStartAgentWorktreeNoticeTests):
+    """In a cloud session the Bash tool finds an installed tool by its short name. The tool runs CLAUDE_ENV_FILE's
+    lines before each command, in the same shell (Claude Code docs, env-vars), so the case sources that file in a
+    fresh non-interactive bash. The shell reads no rc file, so only the env file can put the tool on PATH."""
+
+    def start(self, remote, session_cwd=None, marker="checkout ", env_file=None):
+        """Runs the hook once with a throwaway HOME that holds an installed wait-pid. Returns (the bin folder, the
+        env file). marker: the start of a line that shows the hook ran to its report."""
+        home = os.path.join(self.root, "cloud-home")
+        bin_dir = os.path.join(home, ".claude", "bin")
+        os.makedirs(bin_dir)
+        tool = os.path.join(bin_dir, "wait-pid")
+        with open(tool, "w", encoding="utf-8") as out:
+            out.write("#!/bin/sh\nexit 0\n")
+        os.chmod(tool, 0o755)
+        env_file = env_file or os.path.join(self.root, "session-env.sh")
+        self.pinned_env = {"HOME": home, "CLAUDE_CONFIG_DIR": os.path.join(home, ".claude"),
+                           "CLAUDE_ENV_FILE": env_file}
+        self.start_lines = self.run_start(remote, session_cwd, marker)
+        return bin_dir, env_file
+
+    def run_start(self, remote, session_cwd=None, marker="checkout "):
+        lines = self.run_hook(remote=remote, source="startup", session_cwd=session_cwd)
+        # Control: the hook ran to its report, so an empty env file is its choice and not a run that stopped.
+        self.assertTrue(any(line.startswith(marker) for line in lines),
+                        "the hook printed no %r line: %r" % (marker, lines))
+        return lines
+
+    def env_lines(self, env_file):
+        if not os.path.exists(env_file):
+            return []
+        with open(env_file, encoding="utf-8") as src:
+            return [line for line in src.read().splitlines() if line.strip()]
+
+    def assert_fresh_bash_finds_the_tools(self, bin_dir, env_file):
+        shell = subprocess.run(
+            ["bash", "--noprofile", "--norc", "-c",
+             '[ ! -f "$1" ] || . "$1"; command -v wait-pid; printf "%s\\n" "${PATH%%:*}"', "bash", env_file],
+            capture_output=True, text=True, timeout=60,
+            env={"HOME": self.pinned_env["HOME"], "PATH": "/usr/bin:/bin"})
+        self.assertEqual(shell.stdout.splitlines(), [os.path.join(bin_dir, "wait-pid"), bin_dir],
+                         "after a cloud start a fresh bash does not find wait-pid first on PATH in the installed bin")
+
+    def test_cloud_start_puts_the_installed_tools_first_on_the_bash_tool_path(self):
+        self.assert_fresh_bash_finds_the_tools(*self.start("true"))
+
+    def test_cloud_start_outside_a_git_tree_puts_the_installed_tools_on_the_path(self):
+        # The hook leaves early outside a git tree, and a cloud session may start there.
+        self.assert_fresh_bash_finds_the_tools(
+            *self.start("true", session_cwd=self.outside_a_git_tree(), marker="session tier:"))
+
+    def test_local_start_writes_no_env_line_and_no_rc_file(self):
+        _, env_file = self.start(None)
+        self.assertEqual(self.env_lines(env_file), [], "a local start wrote to the env file")
+        written = [n for n in (".bashrc", ".zshrc", ".profile", ".bash_profile", ".zshenv")
+                   if os.path.exists(os.path.join(self.pinned_env["HOME"], n))]
+        self.assertEqual(written, [], "a local start wrote an rc file")
+
+    def test_second_cloud_start_adds_no_second_path_line(self):
+        _, env_file = self.start("true")
+        first = self.env_lines(env_file)
+        self.run_start("true")
+        self.assertEqual(self.env_lines(env_file), first, "a second cloud start changed the env file")
+
+    def test_unwritable_env_file_prints_one_plain_line_and_no_stderr(self):
+        env_file = os.path.join(self.root, "env-file-is-a-folder")
+        os.makedirs(env_file)  # a folder cannot be appended to, by any user
+        self.start("true", env_file=env_file)
+        told = [line for line in self.start_lines if "CLAUDE_ENV_FILE" in line]
+        self.assertEqual([line.split(":", 1)[0] for line in told], ["cloud PATH"],
+                         "want one cloud PATH line about the env file, got %r" % told)
+        self.assertEqual(self.last_stderr, "", "the failed write reached stderr")
+
+    def test_install_and_the_hook_hold_the_same_one_path_line(self):
+        found = []
+        for path in (os.path.join(HERE, "..", "install.sh"), HOOK):
+            with open(path, encoding="utf-8") as src:
+                lines = [line for line in src.read().splitlines()
+                         if "export PATH" in line and ".claude/bin" in line and not line.lstrip().startswith("#")]
+            self.assertEqual(len(lines), 1, "want one export PATH line naming .claude/bin in %s, got %r"
+                             % (os.path.basename(path), lines))
+            found.append(re.findall(r"'(export PATH=[^']*)'", lines[0]))
+        self.assertEqual(len(found[1]), 1, "the hook's PATH line is not one quoted export: %r" % found[1])
+        self.assertEqual(found[0], found[1], "install.sh and session_start.sh write different PATH lines")
 
 
 class SessionStartSelfLineTests(SessionStartAgentWorktreeNoticeTests):
@@ -771,7 +859,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     MERGE_PINS = (("a ready PR", r"^may merge (?:a|any|only its own) ready PR\b"),
                   ("the claude-settings repo", r" ready PR in the claude-settings repo,"),
                   ("a PR of whichever session", r", whichever session opened it,"),
-                  ("merge <pr> --confirm --head <sha>", r"with `merge <pr> --confirm --head <sha>`$"))
+                  ("merge <pr> --confirm --head <sha>", r"with `~/\.claude/bin/merge <pr> --confirm --head <sha>`$"))
 
     @staticmethod
     def lane_never_merges(sentence):
@@ -780,9 +868,9 @@ class SessionStartMergeRoleTests(unittest.TestCase):
 
     @staticmethod
     def ready_form(sentence):
-        """True when the sentence holds the lane's own ready mark in the role form, `merge --role lane --step <slug> <pr> --ready` (the slug and
+        """True when the sentence holds the lane's own ready mark in the role form, `~/.claude/bin/merge --role lane --step <slug> <pr> --ready` (the slug and
         the pr are one token each), and says the mark is of its own draft, once."""
-        return (re.search(r"merge --role lane --step \S+ \S+ --ready", sentence) is not None
+        return (re.search(r"~/\.claude/bin/merge --role lane --step \S+ \S+ --ready", sentence) is not None
                 and re.search(r"\bits own draft PR ready once\b", sentence) is not None)
 
     def lane_role_sentence(self):
@@ -813,8 +901,8 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     # green controls (P2): the helpers pass a sentence built like the lane rule, and reject its wrong forms
     def test_the_lane_helpers_pass_the_rule_and_reject_its_wrong_forms(self):
         rule = ("A lane runs get_session, then ~/.claude/bin/merge --role lane --step <slug>, and may merge a ready PR in the claude-settings repo, "
-                "whichever session opened it, with `merge <pr> --confirm --head <sha>`; "
-                "it marks its own draft PR ready once with merge --role lane --step <slug> <pr> --ready.")
+                "whichever session opened it, with `~/.claude/bin/merge <pr> --confirm --head <sha>`; "
+                "it marks its own draft PR ready once with ~/.claude/bin/merge --role lane --step <slug> <pr> --ready.")
         self.assertTrue(self.get_session_before_lane_role(rule), "the get_session order is not read")
         self.assertFalse(self.get_session_before_lane_role("A lane runs ~/.claude/bin/merge --role lane --step <slug>, then get_session."),
                          "a get_session after the role command is read as first")
@@ -825,11 +913,13 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         for old, new, lost in (("a ready PR", "a PR", "a ready PR"), ("a ready PR", "a ready or draft PR", "a ready PR"),
                                ("claude-settings repo,", "claude-settings repo or any repo,", "the claude-settings repo"),
                                ("whichever session opened it", "if it opened it", "a PR of whichever session"),
-                               (" --head <sha>", "", "merge <pr> --confirm --head <sha>")):
+                               (" --head <sha>", "", "merge <pr> --confirm --head <sha>"),
+                               ("`~/.claude/bin/merge <pr>", "`merge <pr>", "merge <pr> --confirm --head <sha>")):
             self.assertNotIn(lost, holds(rule.replace(old, new)), "%r for %r is read as %s" % (new, old, lost))
         self.assertFalse(self.ready_form(rule.replace("its own draft PR", "any draft PR")), "a mark of any draft is read as of its own")
         self.assertTrue(self.ready_form(rule), "the role form of the own ready mark is not read")
-        self.assertFalse(self.ready_form("A lane runs merge --role lane --step <slug> <pr> --ready."), "a ready mark with no once is read as the once form")
+        self.assertFalse(self.ready_form(rule.replace("once with ~/.claude/bin/merge", "once with merge")), "a bare ready mark is read as the role form")
+        self.assertFalse(self.ready_form("A lane runs ~/.claude/bin/merge --role lane --step <slug> <pr> --ready."), "a ready mark with no once is read as the once form")
         self.assertFalse(self.ready_form("A lane marks its own draft PR ready once with merge --confirm <pr>."),
                          "a ready once with no role form is read as the role form")
         self.assertTrue(self.binds("A lane may merge only its own ready PR; never --ready.", r"\b(?:never|not|no)\b", r"--ready"),
