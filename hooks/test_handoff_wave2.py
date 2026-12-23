@@ -96,6 +96,7 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from case_runner_test import named_cases  # noqa: E402  the one MUTATE_ONLY filter (hooks/case_runner_test.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import fake_claude  # noqa: E402  the one stub claude (testing/fake_claude.py), for a handoff write's model judge
 sys.path.insert(0, os.path.join(HERE, "..", "tests"))
@@ -5424,8 +5425,18 @@ def case_subdomain_host_marks_its_pr_foreign():
          "" if "#12" in foreign else "foreign: %r" % (foreign,))
 
 
+def held_back(case):
+    """True when MUTATE_ONLY names a case that `case` cannot print (case_runner_test.named_cases)."""
+    if not os.environ.get("MUTATE_ONLY"):
+        return False
+    return case not in named_cases([fn for name, fn in globals().items() if name.startswith("case_") and callable(fn)])
+
+
 def run_case(case):
-    """Print the case's name, flushed, before it runs, so a run that hangs leaves the name of the case it stopped in."""
+    """Print the case's name, flushed, before it runs, so a run that hangs leaves the name of the case it stopped in.
+    Under MUTATE_ONLY, a case that cannot print that name does not run."""
+    if held_back(case):
+        return
     print("case: %s" % case.__name__, flush=True)
     case()
 

@@ -921,7 +921,7 @@ class CleanLayoutControlTests(unittest.TestCase):
 
         # A target whose every mutation is skipped on this platform has no control, as run_controls leaves it out:
         # simlease's mutations are posix only, so a Windows run has none to ask about. Without this filter, Windows
-        # reaches control_case for simlease, which raises ValueError at hooks/mutate_guard.py:5698 (no simlease
+        # reaches control_cases for simlease, which raises ValueError (no simlease
         # mutation runs there), and this case errors instead of asserting.
         runnable = [e for e in mutate_guard.MUTATIONS if not mutate_shared.skip_reason(mutate_guard.mutation_parts(e)[5])]
         bad = []
