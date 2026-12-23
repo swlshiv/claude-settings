@@ -1,6 +1,6 @@
 # Concept: handoff-compaction
 
-Built from commit 49a1bb1865ff1473de139e701e9f61f27c4a7933
+Built from commit 603fcc8fd4412c44fd0b16476457371fb5857976
 
 Handoff-compaction covers handoffs, compaction, and what a session keeps across it. The subject is a session's handoff file or its compaction: when the handoff is written, read, checked and archived, when compaction fires, and what a session or role must recover afterward. Each ruling or record on that subject is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -27,7 +27,7 @@ Handoff-compaction covers handoffs, compaction, and what a session keeps across 
 <!-- concept-rulings:begin -->
 Built from store commit d80cf677448e18da9310747a0798921f11b5faf7
 
-Built from records commit 49a1bb1865ff1473de139e701e9f61f27c4a7933
+Built from records commit 603fcc8fd4412c44fd0b16476457371fb5857976
 
 - owner, 2026-11-13T22:58:00-06:00: `"i mean cant it just have a subagent doing the handoff write for it at the thresholds that remind it to edit its handoff? and currently as a stopgap dont i have it always run a sonnet agent to check its transcript vs its handoff just like for all of u rn given the model hooks rnt working well?"` — store own-810-subagent-writes-handoff, step handoff-written-by-hook
 - owner, 2026-11-13T22:48:38-06:00: `"the batch runner seems like it had amnesia post compaction im a little confused shudnt its handoff be resillient to tbis"` — store own-runner-handoff-resilient, step runner-queue-on-record
