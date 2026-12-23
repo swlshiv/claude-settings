@@ -52,7 +52,9 @@ Cost: a wake is a model turn, and no new prompt frees a second one. A Stop with 
 
 In the guard.log, keep-going findings were about one judge call in a hundred on the afternoon of Dec 22 2026, which bounds how often a session is woken.
 
-Review, proposed and not yet ruled: after thirty `woke:` lines in the guard.log, judge each by hand. More than one wrong in three turns the wake back into a note. The reader is the owner, who asks a session for that review. Each line names the long or short prompt.
+Review, the session's pick after a refuter: after ten `woke:` lines in the guard.log, judge each by hand. Four or more wrong turns the wake back into a note. Step `keep-going-wake-review` holds it. The reader is the owner, who asks a session for that review. Each line names the long or short prompt.
+
+Known before the merge: on past stops, about two flags in five were wrong, before any hold. No hold reads an owner's pause, so only the wake text covers a paused session.
 
 ## Sources
 
