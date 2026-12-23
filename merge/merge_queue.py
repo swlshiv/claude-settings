@@ -34,8 +34,8 @@ def queue_hint(root, host, n, info):
     _m.combine_hint(root, host, trigger=f"the CI queue holds {depth} queued run{'s' if depth != 1 else ''}", exclude={"number": n, "head": info["head"]})
 
 def take_out_refusal(info, h, repo_dir=None):
-    """-> why this session may not take `info`'s pull request out of the queue (it is not its own), or None. A lane: lane_own_pr_refusal. A session with a hat lease or a cloud
-    session id: the body holds its own link (own_session_link). A local session with neither is unjudged, as --confirm and --ready leave it."""
+    """-> why this session may not take `info`'s pull request out of the queue (it is not its own), or None. A lane: lane_own_pr_refusal. A session with a merge role or a cloud
+    session id: the body holds its own link (own_session_link). A local session with no cloud id is unjudged, as --confirm and --ready leave it."""
     from override import remote_session_id
     record = _m.read_merge_record(repo_dir)
     if record and record["role"] == _m.LANE_ROLE:

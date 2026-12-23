@@ -298,12 +298,6 @@ REASON_MAY_NAME = {
     # The refusal names the handoff the session must read: under the config folder, which is ROOT here
     # and ~/.claude in a session. That path is the remedy, so the rule may name its folder.
     "handoff-unread": (ROOT, slash(ROOT), ".claude"),
-    # The refusal names the now-central helper a session reads the time from, ~/.claude/bin/now-central. That path
-    # is the remedy, so the rule may name its folder, as handoff-unread does. The other fragments stay forbidden.
-    "message-time-matches-clock": (".claude",),
-    # The refusal names the lease helper a session runs to take the page-writer hat, ~/.claude/bin/lease. That path is the
-    # remedy, as the now-central path is for message-time-matches-clock, so the rule may name its folder. The other fragments stay forbidden.
-    "page-writer-only": (".claude",),
     # The two-worktrees-one-branch remedy names `git switch -c <new-branch> <start>`: a branch of the
     # caller's own. The forbidden target is the held branch's checkout, not that create form. The check
     # matches a fragment as text, so this one entry permits `git switch` as a whole in this rule's reason.
@@ -613,17 +607,36 @@ def carried(fragment, reason):
     return any(option in reason for option in options)
 
 
+# A remedy names an installed helper by this path, so the helper's path is never the forbidden target, whatever the
+# rule. Only this exact text comes out: any other `.claude` path is still matched.
+INSTALLED_TOOL_DIR = "~/.claude/bin/"
+
+
 def names_the_target(reason, rule=None):
     """Return the first forbidden fragment the printed reason carries, else ''.
 
     A fragment listed for the case's RULE in `REASON_MAY_NAME` is permitted. Every other fragment
-    is forbidden, whatever the rule.
+    is forbidden, whatever the rule. `INSTALLED_TOOL_DIR` comes out of the reason first.
     """
     permitted = REASON_MAY_NAME.get(rule or "", ())
+    reason = reason.replace(INSTALLED_TOOL_DIR, " ")
     for fragment in FORBIDDEN_IN_A_REASON:
         if fragment and fragment not in permitted and fragment in reason:
             return fragment
     return ""
+
+
+def installed_tool_path_case():
+    """An installed tool's path passes the forbidden-target check, and every other `.claude` path does not."""
+    for path, want in (("~/.claude/bin/wait-pid", ""), ("~/.claude/settings.json", "settings.json"),
+                       ("~/.claude/hooks/x", ".claude")):
+        got = names_the_target("Run `%s` instead." % path)
+        if got != want:
+            return False, "a reason naming %s: want the forbidden fragment %r, got %r" % (path, want, got)
+    return True, "the installed tool's path passes, settings.json and a hooks path are still named"
+
+
+FIXTURELESS_CHECKS.add(installed_tool_path_case)
 
 
 def stack_reason_hygiene_case():

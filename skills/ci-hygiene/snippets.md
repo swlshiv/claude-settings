@@ -9,6 +9,24 @@ gh run view <run-id> --json jobs --jq '
   | sort -rn | head
 ```
 
+Each job's queue seconds and end seconds (from the run's start), over several runs. Pass the run ids as
+arguments. Skipped jobs are left out. Each run prints its event. Compare runs of one event only, with the
+same heavy jobs started. One run is one sample, so compare the median and the range of each job across
+runs (SKILL step 1). A failed read exits non-zero.
+
+```sh
+for id in "$@"; do
+  meta=$(gh api "repos/<owner>/<repo>/actions/runs/$id" --jq '.event + "\t" + .run_started_at') || exit 1
+  event=${meta%%	*}
+  start=${meta#*	}
+  printf 'run %s event %s\n' "$id" "$event"
+  START="$start" gh api "repos/<owner>/<repo>/actions/runs/$id/jobs" --paginate --jq '
+    .jobs[] | select(.conclusion != "skipped" and .started_at and .completed_at)
+    | [.name, ((.started_at|fromdate)-(.created_at|fromdate)), ((.completed_at|fromdate)-(env.START|fromdate))] | @tsv' \
+    || exit 1
+done
+```
+
 Read the billed minutes each week. In this repo, the `user` scope worked for this endpoint. The
 docs name no scope. The endpoint works only for accounts on the enhanced billing platform:
 
@@ -401,3 +419,59 @@ The action reads your suite jobs from your own `.github/workflows/checks.yml`: t
 `all-jobs-passed` needs, except `scope`, `push-skip` and the rollup. Set the `workflow` input when
 the file has another name. A step that scope skips in a suite job does not stop the skip: a narrowed
 PR run that passed still skips the push. A `schedule` or manual run never skips on this action.
+
+## 21. Shard a suite
+
+Use the runner's own shard flag first. It puts each case in exactly one shard, so it needs no list and
+no guard of yours. Shards count from 1.
+
+| Runner | Shard 1 of 3 |
+|---|---|
+| [Playwright](https://playwright.dev/docs/test-sharding) | `npx playwright test --shard=1/3` |
+| [Vitest](https://vitest.dev/guide/cli) | `npx vitest run --shard=1/3` |
+| [Jest](https://jestjs.io/docs/cli) | `npx jest --shard=1/3` |
+| pytest, with [pytest-split](https://github.com/jerry-git/pytest-split) | `pytest --splits 3 --group 1` |
+
+Of these, only pytest-split balances by seconds. `pytest --store-durations` writes the times, and the repo
+keeps that file. The others split by file or by case count.
+
+`pr_full` and `tests` below are outputs of your own `scope` job (section 19). Use its names. Both tests
+read `!= 'false'`, so an output that is missing runs the suite and never skips it in silence.
+
+```yaml
+  suite:
+    needs: scope  # and your cheap static job (step 12)
+    if: ${{ needs.scope.outputs.pr_full != 'false' }}  # skips on a draft, section 19
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false  # one red shard does not cancel the others
+      matrix: {shard: [1, 2, 3]}  # the only axis: give a second system its own job
+    steps:
+      - uses: actions/checkout@<full-sha>  # v5.0.0
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@<full-sha>  # your runner's setup and install
+        with: {node-version-file: .nvmrc, cache: npm}
+      - run: npm ci
+      - name: Suite
+        if: ${{ needs.scope.outputs.tests != 'false' || github.event_name != 'pull_request' }}
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}  # jobs in the matrix, so a second axis would leave shards that never run
+        run: npx vitest run --shard="$SHARD/$SHARDS"
+```
+
+With no such flag, each shard lists the test files from the tree and takes every n-th one. All shards
+read the same list, so each file is in exactly one of them, and a new file needs no edit. Set the file
+pattern and the last line, and replace the `run:` above:
+
+```bash
+set -euo pipefail
+case "$SHARD" in ''|*[!0-9]*) echo "bad shard: $SHARD"; exit 1 ;; esac
+[ "$SHARD" -ge 1 ] && [ "$SHARD" -le "$SHARDS" ] || { echo "shard $SHARD is not in 1 to $SHARDS"; exit 1; }
+mine=$(find tests \( -name 'test_*.py' -o -name '*_test.py' \) | LC_ALL=C sort | awk -v i="$SHARD" -v n="$SHARDS" 'NR % n == i % n')
+[ -n "$mine" ] || { echo "shard $SHARD has no file"; exit 1; }
+printf '%s\n' "$mine" | tr '\n' '\0' | xargs -0 python3 -m pytest
+```
+
+Read each shard's time over several runs (section 1). When one stays long, split or move its slowest
+file, or use a runner that balances by seconds.

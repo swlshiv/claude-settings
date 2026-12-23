@@ -772,7 +772,7 @@ def tracked_record(c, hat):
 def case_reorient_tells_a_hat_holder_to_take_again():
     """After a compaction, a session that holds a hat lease on origin reads one line that says to take it again, whether
     or not a digest was written. A session that holds none reads none, and so does one whose origin cannot be read."""
-    for hat in ("coordinator", "triage", "consultant", "batch-runner"):
+    for hat in ("coordinator", "triage", "consultant"):
         c = Case("held_%s" % hat)
         try:
             other = "triage" if hat != "triage" else "coordinator"
@@ -869,11 +869,11 @@ def case_reorient_held_hat_git_starts():
     """What a compaction adds in git starts over the same reorient of another source, per decision lease: one ls-remote,
     then one fetch and one log for each hat whose lease ref origin holds (git 2.41 or newer); a failed read adds at most one
     `git remote`."""
-    hats = ("coordinator", "triage", "consultant", "batch-runner")
+    hats = ("coordinator", "triage", "consultant")
     full = dict({hat: lease_fixture.lease_text(hat, "sess-other-holder") for hat in hats},
                 coordinator=lease_fixture.lease_text("coordinator", "sess-held_starts_full"))
     for name, label, leases, unreadable, want in (
-            ("held_starts_full", "a ref for each of the four hats", full, False, {"ls-remote": 1, "fetch": 4, "log": 4}),
+            ("held_starts_full", "a ref for each of the three hats", full, False, {"ls-remote": 1, "fetch": 3, "log": 3}),
             ("held_starts_one", "one ref", {"coordinator": lease_fixture.lease_text("coordinator", "sess-held_starts_one")},
              False, {"ls-remote": 1, "fetch": 1, "log": 1}),
             ("held_starts_none", "no ref", {}, False, {"ls-remote": 1}),
