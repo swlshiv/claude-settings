@@ -394,8 +394,10 @@ class CloudQueueHost(unittest.TestCase):
         self.sent, self.head, self.armed, self.queued = [], self.PROVEN, False, {}  # queued: number -> head of each queue branch
         self.put, self.delete = (0, '{"enabled":true,"merge_method":"merge"}'), (0, "{}")
         self.arms, self.joins, self.moves, self.fail_reads = True, False, False, ()  # what the PUT does; fail_reads: route parts whose GET fails
+        self.merges = False  # True: the queue has merged the pull request by the read-back
         self.fail_after_put, self.build_window = False, tm.QUEUE_RULE["parameters"]["max_entries_to_build"]
         self.disarms = True  # False: the DELETE answers success and auto-merge stays armed
+        self.merged, self.late_branch = False, 0  # merged: the pull request reads merged after the PUT; late_branch: the branch reads that miss the new entry first
 
     def gh(self, args, cwd=None, **kw):
         self.sent.append(list(args))
@@ -408,6 +410,7 @@ class CloudQueueHost(unittest.TestCase):
             self.armed = self.arms
             if self.joins:
                 self.queued[7] = self.head
+            self.merged = self.merges
             if self.fail_after_put:
                 self.fail_reads = ("pulls/", "matching-refs")
             if isinstance(self.put, Exception):
@@ -420,18 +423,23 @@ class CloudQueueHost(unittest.TestCase):
         if any(part in route for part in self.fail_reads):
             return 1, "HTTP 502: read-marker"
         if "matching-refs/heads/gh-readonly-queue/main" in route:
-            return 0, json.dumps([{"ref": "refs/heads/gh-readonly-queue/main/pr-%d-%s" % (n, "c" * 40), "object": {"sha": "d" * 40}} for n in self.queued])
+            seen = self.queued
+            if self.late_branch and 7 in self.queued:
+                self.late_branch -= 1
+                seen = [n for n in self.queued if n != 7]
+            return 0, json.dumps([{"ref": "refs/heads/gh-readonly-queue/main/pr-%d-%s" % (n, "c" * 40), "object": {"sha": "d" * 40}} for n in seen])
         if "rules/branches/main" in route:
             rule = {"type": "merge_queue", "parameters": dict(tm.QUEUE_RULE["parameters"], max_entries_to_build=self.build_window)}
             return 0, json.dumps([rule])
         number = int(re.search(r"/pulls/(\d+)$", route).group(1))
         row = tm.REST.pull(number, self.head if number == 7 else self.queued[number], "feat", "main")
         row["auto_merge"] = {"merge_method": "merge"} if self.armed and number == 7 else None
+        row["merged"] = self.merged and number == 7
         return 0, json.dumps(row)
 
     @contextlib.contextmanager
     def cloud_host(self):
-        host = merge.Host(repo=tm.FAKE_REPO, cwd=os.getcwd())
+        host = merge.Host(repo=tm.FAKE_REPO, cwd=os.getcwd(), pause=lambda s: None)
         host.gh, host.base = self.gh, "main"
         with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}), unittest.mock.patch.object(merge, "APP_READS", False):
             yield host
@@ -496,9 +504,9 @@ class CloudQueueHost(unittest.TestCase):
 
     def test_a_read_back_with_nothing_armed_is_no_success(self):
         self.arms = False
-        for put, marker in (((0, '{"note": "put-marker"}'), "put-marker"), ((1, "HTTP 403: refusal-marker"), "refusal-marker")):
-            with self.subTest(put=put):
-                self.put = put
+        for answer, marker in (((0, '{"note": "put-marker"}'), "put-marker"), ((1, "HTTP 403: refusal-marker"), "refusal-marker")):
+            with self.subTest(put=answer):
+                self.put = answer
                 ok, why = self.enqueue()
                 self.assertIs(ok, False, "nothing is armed and no queue branch exists, but it reads as queued")
                 self.assertIn(marker, why, "GitHub's answer did not reach the caller: %r" % why)
@@ -508,6 +516,37 @@ class CloudQueueHost(unittest.TestCase):
         ok, why = self.enqueue()
         self.assertIs(ok, False, "a lost call with nothing armed reads as queued")
         self.assertIn("UNKNOWN", why, "a network error reads as a refusal, not as unknown: %r" % why)
+
+    def test_an_accepted_call_with_nothing_to_see_is_unknown_and_a_refused_one_is_refused(self):
+        # An entry past the build window has no branch and its auto-merge field reads empty, so an accepted call with nothing to see may have queued it.
+        # A refusal makes the caller revert its claim, so only a call that GitHub refused may read as one.
+        self.arms = False
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, why)
+        self.assertIn("UNKNOWN", why, "an accepted call with nothing to see is reported as a refusal: %r" % why)
+        self.setUp()
+        self.arms, self.put = False, (1, "HTTP 422: refusal-marker")
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, why)
+        self.assertNotIn("UNKNOWN", why, "a proven refusal is reported as unknown: %r" % why)
+
+    def test_a_queue_branch_that_shows_late_is_a_success_after_one_call(self):
+        self.arms, self.joins, self.late_branch = False, True, 1
+        ok, why = self.enqueue()
+        self.assertIs(ok, True, "a queue branch that shows on the second read is not read as queued: %r" % why)
+        self.assertEqual(self.writes(), [("PUT", self.ROUTE)], "the call was sent more than once: %r" % self.sent)
+
+    def test_a_pull_request_that_merged_before_the_read_back_is_unknown(self):
+        self.arms, self.merges = False, True
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, why)
+        self.assertIn("UNKNOWN", why, "a merged pull request is reported as a refused enqueue: %r" % why)
+
+    def test_a_lost_call_that_armed_is_unknown(self):
+        self.put = merge.Stop("network-marker")
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, "a lost call reads as queued")
+        self.assertIn("UNKNOWN", why, "a network error is not reported as unknown: %r" % why)
 
     def test_a_failed_read_back_is_unknown(self):
         self.fail_after_put = True

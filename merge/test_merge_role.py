@@ -1103,7 +1103,8 @@ class LaneOwnMerge(tm.CloudSession):
         rc, out, err = self.run_main("7", "--confirm", "--head", head)
         self.assertFalse(getattr(self.host, "merged", False), "a cloud confirm under a merge_queue rule sent the PUT:\n" + out + err)
         self.assertEqual(self.host.enqueued, [], "a cloud confirm enqueued by GraphQL, which a cloud session does not have")
-        self.assertEqual(self.host.cloud_enqueued, [(7, head)], "the cloud confirm did not join the queue by the cloud route at the proven head:\n" + out + err)
+        proven = self.head()  # the fixture owes a record claim: the first confirm pushes it, and the second enqueues that commit
+        self.assertEqual(self.host.cloud_enqueued, [(7, proven)], "the cloud confirm did not join the queue by the cloud route at the proven head:\n" + out + err)
         self.assertEqual(rc, 0, out + err)
         self.assertIn(merge.QUEUED_LINE, out + err, "the cloud enqueue was not reported with the queued line:\n" + out + err)
         self.assertNotIn("mcp__", out + err, "the cloud confirm still hands the enqueue to an MCP call:\n" + out + err)
