@@ -20,7 +20,7 @@ take    one force-with-lease push that names the sha it expects (empty when the 
         `--topic` records a `topic:` line. The holder taking again under a different topic is refused and nothing changes; with no topic, or onto a
         record that has none, it is `own`. One retake writes: a plain take by the holder of a live act lease (a record with `pid:`) that records no
         other topic rewrites it as a standing lease and is `taken`; the new record has the topic given, else the one recorded.
-        A take of a hat (`coordinator`, `triage`, `consultant`, `batch-runner`) that ends `taken` or `own` also prints the paths of the hat's
+        A take of a hat (`coordinator`, `triage`, `consultant`) that ends `taken` or `own` also prints the paths of the hat's
         role text (the operating model's bullet for it) and its brief template, then the bullet itself, so the session that took the hat reads it. It reads one
         file and starts no process. A read that fails prints no bullet and the take still exits 0.
         A take of `coordinator` or `triage` then prints one delegate-first line (`DELEGATE_FIRST`).
@@ -31,6 +31,11 @@ run     takes the lease with this process's pid, records the `child:` pid, runs 
         CMD starts behind a stand-in, after the record lands, on every platform: `child:` is CMD's pid on POSIX (the stand-in becomes CMD) and CMD's parent's pid on Windows
         (the stand-in runs CMD and exits with its code). A SIGINT or SIGTERM to the run goes to CMD (on Windows as a CTRL_BREAK to its process group). One that lands before
         CMD starts ends the stand-in: the run gives back, exits 128 plus the signal, and says CMD never ran.
+
+Tracking ref: after `take`, `give back` or `lift` of a hat on the remote `origin`, whatever the result and also after an UNKNOWN, the command
+(never the library calls, never `show` or `run`) fetches the hat's ref into refs/remotes/origin/lease/<hat>, which local readers of a hat read.
+A failed fetch, one of an absent ref included, prints one stderr line, keeps the exit code and leaves the tracking ref as it was. A take, give
+back or lift made from another clone, machine or cloud session stays unseen until the next fetch.
 
 Holder: --holder, else holder_id() of the caller's environment (`session_X` for the cloud id `cse_X`, else
 CLAUDE_CODE_SESSION_ID). A caller with no id cannot take or give back.
@@ -50,7 +55,8 @@ goes to the remote's URL, and a second remote of the same URL rides on the push 
 remote-tracking ref. A push by remote name (the fallback, when the push URL cannot be read) makes git write one: the clean-up deletes a new ref
 (by its full name and its new value), and a ref that was there before is left as git moved it, to the pushed record. Newer git is reported,
 unverified, to pair a bare push URL with the one configured remote of that URL; the second remote makes that pairing not unique. A snapshot that
-fails skips the clean-up. No timer, no process left running, no other file written.
+fails skips the clean-up. The command's take, give back or lift of a hat on origin adds one `fetch`, under READ_BUDGET_S of its own, which
+writes the hat's tracking ref and its objects. No timer, no process left running, no other file written.
 """
 import argparse
 import os
@@ -70,9 +76,8 @@ import override  # noqa: E402  the one home of the cloud session id (hooks/overr
 READ_BUDGET_S = 10  # all the git calls of one read, together: a read past it is UNKNOWN, so a guard never hangs on a dead remote
 PUSH_TIMEOUT_S = 30
 REF_PREFIX = "refs/heads/lease/"
-BATCH_HAT = "batch-runner"  # the hat whose lease makes a session a batch runner (merge/merge.py and hooks/guard_merge.py read it)
 STANDING_HATS = ("coordinator", "triage", "consultant")  # the hats whose lease makes a session the standing merge role (ruling own-993-a-standing-leases)
-HATS = (BATCH_HAT, *STANDING_HATS)  # the hats that name a session role: a take of one prints that role's text and brief paths
+HATS = STANDING_HATS  # the hats that name a session role: a take of one prints that role's text and brief paths
 TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "project-ops", "templates")  # the one home of role text and briefs
 ROLE_TEXT_FILE = "operating-model.md"
 DELEGATE_FIRST = "Delegate first: send independent reads and checks to agents, and a read-only sweep to Explore."
@@ -575,6 +580,30 @@ def _start_act(cmd):
     return child, go, lambda: os.close(wait_write), forward
 
 
+def _refresh_hat_ref(repo, remote, name):
+    """Fetch a hat's lease ref from origin into its tracking ref, which local readers of a hat read (own_session.LEASE_TRACKING).
+    No other name and no other remote writes one. It starts no auto maintenance, which would outlive the command. It never raises: a
+    failure is one stderr line."""
+    if name not in HATS or remote != "origin":
+        return
+    try:
+        code, out, err = _git(repo, ["fetch", "-q", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--refmap=", remote,
+                                     "+%s:%s%s" % (ref_of(name), own_session.LEASE_TRACKING, name)], READ_BUDGET_S)
+        why = (err or out or "git exited %d" % code) if code else ""
+    except Unknown as unknown:
+        why = str(unknown)
+    if why:
+        print("lease: the tracking ref of %s was not refreshed: %s" % (name, _line(why)), file=sys.stderr)
+
+
+def _then_refresh(act, repo, remote, name, *args, **kwargs):
+    """act(repo, remote, name, ...), then the hat's tracking ref is refreshed, also when `act` raised: its push may have landed."""
+    try:
+        return act(repo, remote, name, *args, **kwargs)
+    finally:
+        _refresh_hat_ref(repo, remote, name)
+
+
 def run_act(repo, remote, name, holder, cmd, roster=None):
     """Hold lease NAME for the length of one act. Take it with this process's pid, run `cmd`, and give it back when `cmd` ends, whatever its code.
     -> (exit code, message for stderr). A lease that is held refuses with 1 and never runs `cmd`, whoever holds it: a second run under the holder of a
@@ -709,7 +738,7 @@ def main(argv=None):
             print(_show(read(args.repo_dir, args.remote, args.name), args.name))
             return 0
         if args.verb == "lift":
-            print("lease %s: %s" % (args.name, lift(args.repo_dir, args.remote, args.name)))
+            print("lease %s: %s" % (args.name, _then_refresh(lift, args.repo_dir, args.remote, args.name)))
             return 0
         if not holder:
             print("lease: UNKNOWN: no holder id; pass --holder, or run in a session that has CLAUDE_CODE_SESSION_ID", file=sys.stderr)
@@ -720,12 +749,12 @@ def main(argv=None):
                 print(note, file=sys.stderr)
             return code
         if args.verb == "give":
-            got = give_result(args.repo_dir, args.remote, args.name, holder)
+            got = _then_refresh(give_result, args.repo_dir, args.remote, args.name, holder)
             if got.output:
                 print(got.output, file=sys.stderr)
             print("lease %s: %s" % (args.name, got.status))
             return 1 if got.status == "not-holder" else 0
-        got = take(args.repo_dir, args.remote, args.name, holder, args.roster, topic=args.topic)
+        got = _then_refresh(take, args.repo_dir, args.remote, args.name, holder, args.roster, topic=args.topic)
         if got.output:
             print(got.output, file=sys.stderr)
         if got.status == "held":
