@@ -80,7 +80,8 @@ merge_group runs (`watch_queue`: one PR read and one run list per `pauses` gap, 
 events per poll, none while the newest group run is still going except on a closed PR and before `still queued` (one API
 request per 100 events), and one more PR read, REMOVAL_SETTLE later, when they show a removal; wakes on a merge during the
 watch, on a red group run with its failed jobs (ejected, when the PR is closed unmerged), on a PR dropped from the queue unmerged (a removal from before
-the launch is ignored; a foreground confirm also counts one up to REMOVAL_LOOKBACK before it), and `still queued` at
+the launch is ignored, and so is a red group run created before it; a foreground confirm also counts either one up to
+REMOVAL_LOOKBACK before it), and `still queued` at
 the deadline; ends silent when QUEUE_WINDOW from launch passes with no group run and no events that show the PR queued,
 or, for a background confirm, when neither shows by the deadline; a foreground confirm takes the queue lock at once, a
 background one when a group run shows or it wakes on a drop). On that base a PR already MERGED at the watch's first read is the after-merge confirm: it starts the main watch below.
@@ -1056,13 +1057,25 @@ def queues(pr, repo, cwd):
     return isinstance(rules, list) and any(isinstance(r, dict) and r.get("type") == "merge_queue" for r in rules)
 
 
-def queue_runs(number, repo, cwd):
+def epoch(text):
+    """-> the epoch seconds of a GitHub timestamp."""
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+
+
+def red_run(run):
+    """True when a run completed red."""
+    return run["status"] == "completed" and run["conclusion"] not in GOOD + ("cancelled",)
+
+
+def queue_runs(number, repo, cwd, since=None):
     """-> the merge_group runs of PR `number`, newest first. The queue names each run's branch
-    gh-readonly-queue/<base>/pr-<n>-<sha>; the `-` after the number keeps pr-43990- out of pr-4399-."""
+    gh-readonly-queue/<base>/pr-<n>-<sha>; the `-` after the number keeps pr-43990- out of pr-4399-. since: a red run
+    created before this epoch second is from an earlier queueing, so it is left out."""
     listed = gh_json(["run", "list", "--event", "merge_group", "--limit", "100", *(["-R", repo] if repo else []),
-                      "--json", RUN_FIELDS + ",headBranch"], cwd)
+                      "--json", RUN_FIELDS + ",headBranch,createdAt"], cwd)
     mine = re.compile(r"^gh-readonly-queue/[^/]+/pr-%s-" % re.escape(number))
-    return [r for r in listed if mine.match(r.get("headBranch") or "")]
+    return [r for r in listed if mine.match(r.get("headBranch") or "")
+            and not (since is not None and red_run(r) and r.get("createdAt") and epoch(r["createdAt"]) < int(since))]
 
 
 def queue_removed(number, repo, cwd, since=None):
@@ -1077,7 +1090,7 @@ def queue_removed(number, repo, cwd, since=None):
             return None
         if last[0]["event"] == QUEUE_ADDED:
             return False
-        if since is not None and datetime.fromisoformat(last[0]["created_at"].replace("Z", "+00:00")).timestamp() < int(since):
+        if since is not None and epoch(last[0]["created_at"]) < int(since):
             return None
         return True
     except RateLimited:
@@ -1096,7 +1109,7 @@ def watch_queue(pr, number, repo, cwd, deadline, lock_dir, background=False, sin
     answer. Otherwise a closed PR, or an open one with no group run inside QUEUE_WINDOW whose events do not show it queued,
     ends silent. background: the confirm ran in the
     background, so its PR may not be queued yet: a run that never shows is waited on to the deadline, not QUEUE_WINDOW,
-    and then ends silent. since: see queue_removed.
+    and then ends silent. since: see queue_removed and queue_runs.
     The queue lock is taken at the first poll for a foreground confirm, and for a background one only when a group run
     shows or it wakes on a drop. The deadline wakes `still queued` once a group run or a queued event has shown."""
     gaps = pauses()
@@ -1111,13 +1124,13 @@ def watch_queue(pr, number, repo, cwd, deadline, lock_dir, background=False, sin
             if not lock_key("queue-%s-%s" % (repo or pr["url"], number), lock_dir):
                 return None
             locked = True
-        runs = queue_runs(number, repo, cwd)
+        runs = queue_runs(number, repo, cwd, since)
         if not locked and runs:   # background: nothing is held until a group run shows
             if not lock_key("queue-%s-%s" % (repo or pr["url"], number), lock_dir):
                 return None
             locked = True
         red = max(runs, key=lambda r: r["databaseId"], default=None)   # the newest run only: an older ejection's red run is stale
-        if red is not None and red["status"] == "completed" and red["conclusion"] not in GOOD + ("cancelled",):
+        if red is not None and red_run(red):
             viewed = [gh_json(["run", "view", str(red["databaseId"]), *(["-R", repo] if repo else []), "--json",
                                "databaseId,name,status,conclusion,jobs"], cwd)]
             line = verdict(red["headSha"], viewed)
