@@ -3731,7 +3731,7 @@ class RefusePrintTests(unittest.TestCase):
         self.assertEqual(status_of(src, "guard:main"), ["cited"])
 
 
-RULE_HOMES = ({"alpha"}, {"anchor-one", "reports-order-of-labels"})  # the rule anchor that report_guard's block reasons end with
+RULE_HOMES = ({"alpha"}, {"anchor-one", "reports-order-of-labels"})  # a rule anchor that a joined reason's tail may name
 UNCITED_BLOCK = '{"decision": "block", "reason": "held, see decision beta, don\'t # or /* or //"}'
 CITED_BLOCK = '{"decision": "block", "reason": "held, see decision alpha, don\'t # or /* or //"}'
 UNCITED_TERNARY = '{"decision": "block", "reason": "held, see decision beta"} if hold else None'
