@@ -582,6 +582,19 @@ def span_open(text):
     return bool(opener)
 
 
+def fence_after(fence, line):
+    """The opener of the code fence that is open after `line`, or None. `fence` is the one open before it."""
+    mark = FENCE.match(line)
+    if fence:
+        # A fence closes on a run of its own character, at least as long, with nothing after it.
+        closes = mark and mark.group(1)[0] == fence[0] and len(mark.group(1)) >= len(fence) and not mark.group(2).strip()
+        return None if closes else fence
+    # A backtick in the rest of the line means the ticks close on it ("```x``` is code."): no fence opens.
+    if mark and not (mark.group(1)[0] == "`" and "`" in mark.group(2)):
+        return mark.group(1)
+    return None
+
+
 def paragraph_rows(text, rel, span_continues=False):
     """(first line number, last line number, [(line number, stripped line)]) of each paragraph or list item outside a
     code fence. A blank line, a fence, a list item, a table row or a heading ends one; a table row and a heading are each one of their own.
@@ -596,15 +609,13 @@ def paragraph_rows(text, rel, span_continues=False):
             del lines[:]
 
     for number, line in enumerate(text.splitlines(), 1):
-        mark = FENCE.match(line)
+        opened = fence_after(fence and fence[0], line)
         if fence:
-            # A fence closes on a run of its own character, at least as long, with nothing after it.
-            if mark and mark.group(1)[0] == fence[0][0] and len(mark.group(1)) >= len(fence[0]) and not mark.group(2).strip():
+            if not opened:
                 fence = None
-        # A backtick in the rest of the line means the ticks close on it ("```x``` is code."): no fence opens.
-        elif mark and not (mark.group(1)[0] == "`" and "`" in mark.group(2)):
+        elif opened:
             flush()
-            fence = (mark.group(1), number)
+            fence = (opened, number)
         elif span_continues and lines and line.strip() and span_open(" ".join(t for _, t in lines)):
             last = number
             lines.append((number, line.strip()))
@@ -1385,24 +1396,41 @@ UI_GAP_ROW = ("STE lint on UI files", "partial", "UI text the lint does not read
               "lint/ui_suffixes.py")
 
 
+def closing(text, at):
+    """Index of the `)` that closes the `(` at `at`, not counting one the shell would read as quoted or escaped.
+    None: no such `)`, or a quote before it is not closed."""
+    depth = 0
+    for token in re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|[()'"]""").finditer(text, at):
+        if token.group() in ("'", '"'):
+            return None
+        depth += {"(": 1, ")": -1}.get(token.group(), 0)
+        if not depth:
+            return token.start()
+    return None
+
+
 def split_source(rest):
-    """(finding, source) of an item line's tail. The source is a final `(...)` after a space, matched to its own `(`,
-    so a command with parentheses stays whole. A `ran` source after a quote runs to the last `)`, since a command may
-    hold a lone parenthesis. No such group: (rest, None)."""
+    """(finding, source) of an item line's tail. The source is a final `(...)` after a space, matched to its own `(`.
+    A `ran` source after a quote is matched forward by `closing`, since a command may quote a lone parenthesis.
+    No such group: (rest, None)."""
+    split = rest, None
     if rest.endswith(")"):
-        split, depth = (rest, None), 0
+        depth = 0
         for at in range(len(rest) - 1, 0, -1):
             depth += {")": 1, "(": -1}.get(rest[at], 0)
             if not depth:
                 if rest[at - 1] == " ":
                     split = rest[:at - 1], rest[at + 1:-1]
                 break
-        ran = rest.find('" (ran ')
-        # A balanced group right after the quote is the source. Otherwise its `(` is inside a command, and the source opens at `(ran `.
-        if ran >= 0 and not (split[1] is not None and split[0].endswith('"')):
+    ran = rest.find('" (ran ')
+    if ran >= 0:
+        end = closing(rest, ran + 2)
+        if end == len(rest) - 1:
             return rest[:ran + 1], rest[ran + 3:-1]
-        return split
-    return rest, None
+        # A command that does not close, or text after it, leaves no `ran` source.
+        if end is None or (split[1] or "").startswith("ran "):
+            return rest, None
+    return split
 
 
 def scorecard(root):
@@ -2795,6 +2823,11 @@ QUOTE_MIN = 12  # characters of a quote from a cited line
 
 def hand_rows(text, heading, row):
     """{id: (its marker allows n/a, the row's words)} of the hand markers under `## heading`."""
+    lines, fence = [], None
+    for line in text.split("\n"):
+        lines.append(" " + line if fence else line)  # indented, a fenced line starts no heading and no item
+        fence = fence_after(fence, line)
+    text = "\n".join(lines)
     parts = re.split(r"(?m)^## %s[ \t\r]*$" % re.escape(heading), text, maxsplit=1)
     body = re.split(r"(?m)^## ", parts[1], maxsplit=1)[0] if len(parts) == 2 else ""
     return {name: (bool(na), " ".join(block.split()))
