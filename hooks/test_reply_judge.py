@@ -3912,6 +3912,9 @@ def case_keep_going_finding_wakes_an_idle_session():
     check("wake: exit 2", run.code == 2, (run.code, run.out, run.err))
     check("wake: the note is on stderr, marked, with the finding, and stdout is empty",
           "keep-going wake (reply judge)" in run.err and "WAKE-ME-91" in run.err and not run.out.strip(), run.err)
+    check("wake: a real wait that nothing will end gets a check-in first, and a wait on the owner gets none",
+          "If that wait is not for the owner and nothing will wake you when it ends, first set one one-time check-in."
+          in run.err, run.err)
     check("wake: the log line says woke", any("woke: " in line for line in finding_lines(run.config)), run.config)
 
 

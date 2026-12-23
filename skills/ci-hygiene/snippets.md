@@ -427,11 +427,12 @@ a step-level skip still starts a runner.
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
       - name: Shell suite
-        if: ${{ needs.scope.outputs.shell_suite == 'true' || github.event_name != 'pull_request' }}
+        if: ${{ needs.scope.outputs.shell_suite != 'false' || github.event_name != 'pull_request' }}
         run: echo "run the shell suite here"
 ```
 
-The scope flag comes from the scope job's outputs. The scope job runs on a draft PR too. A heavy job
+The scope flag comes from the scope job's outputs. Compare it with `!= 'false'`: a missing or empty
+output then runs the step, where `== 'true'` skips it silently. The scope job runs on a draft PR too. A heavy job
 that needs it carries `needs.scope.outputs.pr_full != 'false'` in its job-level `if`, so it skips on a
 draft (step 11). A job that runs only off pull requests skips at its CI steps the same way. A skipped job fails the rollup unless `scope-skips` names it. That input takes
 `{job: [scope flag, ...]}`, and passes a listed job only when the scope job succeeded and each

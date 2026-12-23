@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the repo owner, stdlib only
-from test_windows_split import (ALL_JOBS_PASSED_JOB, CHECKS_DEBT_JOB, CHECKS_JOB, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_JOBS, PUSH_SKIP_JOB, QUEUE_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, all_jobs, checks_if_problems, draft_guard_only, drop_condition, eval_if, eval_value, job_needs_of, queue_shard_ok,  # noqa: E402,F401  the one home of the scope condition and scalar parsers
+from test_windows_split import (ALL_JOBS_PASSED_JOB, CHECKS_DEBT_JOB, CHECKS_JOB, LINT_FAMILY, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_JOBS, PUSH_SKIP_JOB, QUEUE_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, all_jobs, checks_if_problems, draft_guard_only, drop_condition, eval_if, eval_value, job_needs_of, queue_shard_ok,  # noqa: E402,F401  the one home of the scope condition and scalar parsers
                                 job_if_without_records, push_guard_only, push_off_only, short_run_heavy_jobs, shard_base, shard_push_off, unwrap, yaml_scalar)  # NIGHTLY_SKIP_JOB and PUSH_SKIP_JOB are read from here by actions/push-skip/push-skip.py
 from workflow_steps import job_block, job_names, step_blocks, step_key  # noqa: E402,F401  the one home of the step parser, and of the map from a job id to its check name
 
@@ -40,15 +40,18 @@ PR_FULL_CLAUSE = f" && {PR_FULL_CONDITION}"
 # The one job the daily keeps on a proven head (mutation-report: the queue never runs its steps, so it proves nothing for it) ends its if in this form instead: a pull request, a push and a
 # merge group read the same as the plain clause, since github.event_name is not schedule there.
 PR_FULL_DAILY_CLAUSE = f" && ({PR_FULL_CONDITION} || github.event_name == 'schedule')"
-# The three install.sh checkout-detection jobs (checks-install-checkout, -2, -3) end their if in this form: on a queued base a ready pull request whose diff sets the `code` flag runs them
+# The four install.sh checkout-detection jobs (checks-install-checkout, -2, -3, -4) end their if in this form: on a queued base a ready pull request whose diff sets the `code` flag runs them
 # (scope's install_pr, ci-scope.sh). A pull request that sets no install_pr, a push and a merge group read the same as the plain clause.
 PR_FULL_INSTALL_CLAUSE = f" && ({PR_FULL_CONDITION} || needs.scope.outputs.install_pr == 'true')"
 # The clause each lint family job and the debt retire job carry last in their job-level if: none starts on the run of marking a draft ready once the draft run of that head is proven (scope's
 # draft_proven, written only on a queued base), since that run counts. Unproven, they run and decide. check.sh passes those skips on the same output. The other readers judge an if without it (without_ready).
 READY_CLAUSE = " && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true')"
 QUEUE_DEFERRED_JOB = "queue-deferred"  # the marker job: it runs only when pr_full is false; the merge tool reads its check row (merge/merge.py QUEUE_DEFERRED_JOB)
-DELTA_CLAUSES = {CHECKS_JOB: (COMMENT_DELTA_CLAUSE,), CHECKS_DEBT_JOB: (COMMENT_DELTA_CLAUSE,),
-                 "checks-2": (), "checks-3": (COMMENT_DELTA_CLAUSE,), "checks-4": (), "checks-5": ()}  # checks-3 carries the checks job-level if word for word; checks-2, checks-4 and checks-5 hold no comment lint, so they have no clause and skip on the records-only skip alone (the keys keep them among the run-condition jobs off_problems reads)
+# The lint jobs whose job-level if carries the delta clause: checks-3 carries the checks job-level if word for word. The other lint family
+# jobs hold no comment lint, so they have no clause and skip on the records-only skip alone. Their empty entries keep them among the
+# run-condition jobs off_problems reads.
+COMMENT_DELTA_JOBS = (CHECKS_JOB, CHECKS_DEBT_JOB, "checks-3")
+DELTA_CLAUSES = {job: (COMMENT_DELTA_CLAUSE,) if job in COMMENT_DELTA_JOBS else () for job in (*LINT_FAMILY, CHECKS_DEBT_JOB)}
 
 ALL_JOBS_PASSED_USES = "$/actions/all-jobs-passed"
 ALL_JOBS_PASSED_IF = "${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (!github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false'))) }}"
