@@ -155,10 +155,13 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
   // host (hostStore): the page as the Worker serves it, with its config block, no window.claude, and GET /state answered
   // and POST /send and /undo answered by the Worker's own route.
   const served = host && host.config ? `<script type="application/json" id="hostConfig">${JSON.stringify(host.config)}</script>\n${body}` : body;
+  // Every address the page asked for, from the load on.
+  page.requested = [];
   await page.route("**/*", (r) => {
     const url = r.request().url();
+    page.requested.push(url);
     if (url === ORIGIN) return r.fulfill({ contentType: "text/html; charset=utf-8", body: served });
-    if (host && /^(state|send|undo)\b/.test(url.slice(ORIGIN.length))) return host.answer(r);
+    if (host && /^(state|status|send|undo)\b/.test(url.slice(ORIGIN.length))) return host.answer(r);
     return r.abort();
   });
   await page.addInitScript(() => { new MutationObserver(() => { const w = document.querySelector(".dfitwrap"); if (w && window.__firstFit === undefined) window.__firstFit = w.getBoundingClientRect().height; }).observe(document, { childList: true, subtree: true }); });
@@ -12273,6 +12276,8 @@ test("saved answers survive a rebuild and republish", async (t) => {
   assert.match(await panel.textContent(), /Baked roadmap step zebra/, "the status panel does not show the baked roadmap");
   assert.equal(await shows(page, /Leaked database/), false, "the status panel shows database content");
   assert.deepEqual((await page.evaluate(() => window.__reads)).filter(statusRead), [], "the status part reads the live database");
+  // The artifact page (no hostConfig) reads its own block, so it asks the Worker route for nothing.
+  assert.deepEqual(page.requested.filter((u) => u.startsWith(ORIGIN + "status")), [], "the artifact page sent a request for /status");
   assert.equal(await page.evaluate(() => window.__uses.length), usesBefore, "opening Status calls window.claude.use");
   assert.deepEqual((await page.evaluate(() => window.__log)).filter((l) => l[1] === "answers"), [], "a document in answers/ was written or deleted");
   assert.deepEqual(await answers(page), SAVED_A);
@@ -16412,6 +16417,7 @@ test("a case that passes", () => {});
 //   GET /state?addr=<addr>              again every 30 s and on the window's focus event, with If-None-Match once an ETag came back
 //   POST /send {addr, id, re, kind, body}  one new id per send; body is the record as JSON; re is the doc id of an answer
 //   POST /undo {addr, id}               takes back one open mail
+//   GET /status?addr=<addr>             when the Status tab first opens; after a failed read, again at its next opening
 const HOST_ADDR = "repo/acme-widgets", HOST_KEY = "phone-key-7f3a", HOST_POLL_MS = 30000;
 const APP_KEY = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } }).privateKey;
 const HOST_ENV = { DEVICE_KEY_HASHES: "phone:" + createHash("sha256").update(HOST_KEY).digest("hex"), ALLOWED_ADDRS: HOST_ADDR,
@@ -16431,7 +16437,9 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } 
   // .writes lists each POST with its parsed input and status. .done holds taken mail. .lose "PUT" or "DELETE": the next such call on the
   // mailbox lands and its reply is lost. .refuse: every send is answered 400 with nothing written, or, as a function of (path, input), each POST it
   // is true for.
-  const store = { view, mail: [...mail], done: [], config, fail: "", lose: "", refuse: false, seen: [], writes: [] };
+  // .status is the status file: an object, raw text, or null for no file. .statusFail: "" | "502" | "offline" | "refused" (the
+  // Worker gets a wrong key). .statusHold: a promise the reply waits for. .statusSeen lists each /status request.
+  const store = { view, mail: [...mail], done: [], config, fail: "", lose: "", refuse: false, seen: [], writes: [], status: null, statusFail: "", statusHold: null, statusSeen: [] };
   const waiters = new Set();
   // Resolves true once pred() holds, after a request the store answered, or false at the cap.
   store.until = (pred) => new Promise((resolve) => {
@@ -16472,6 +16480,22 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } 
     if (store.fail === "502") throw new Error("down");
     return store.fail === "garbled" ? '{"items":' : JSON.stringify(store.view);
   };
+  const readStatus = async () => {
+    if (store.statusFail === "502" || store.status === null) throw new Error("no status file");
+    return typeof store.status === "string" ? store.status : JSON.stringify(store.status);
+  };
+  const answerStatus = async (r) => {
+    const req = r.request(), headers = await req.allHeaders();
+    const seen = { method: req.method(), addr: new URL(req.url()).searchParams.get("addr"), key: headers.authorization, status: 0 };
+    store.statusSeen.push(seen);
+    [...waiters].forEach((look) => look());
+    await store.statusHold;
+    if (store.statusFail === "offline") return r.abort();
+    if (store.statusFail === "refused") headers.authorization = "Bearer a-revoked-key";
+    const res = await route(new Request(req.url(), { method: req.method(), headers }), HOST_ENV, { fetch: github, readStatus });
+    seen.status = res.status;
+    return r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
+  };
   const write = async (r) => {
     const req = r.request(), headers = await req.allHeaders(), body = req.postData();
     const seen = { path: new URL(req.url()).pathname.slice(1), input: JSON.parse(body), status: 0 };
@@ -16485,6 +16509,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } 
   };
   store.answer = async (r) => {
     if (r.request().method() === "POST") return write(r);
+    if (new URL(r.request().url()).pathname === "/status") return answerStatus(r);
     const req = r.request(), headers = await req.allHeaders();
     const seen = { method: req.method(), addr: new URL(req.url()).searchParams.get("addr"), key: headers.authorization, match: headers["if-none-match"] || null, status: 0, etag: null };
     store.seen.push(seen);
@@ -17014,4 +17039,112 @@ test("hosted writes: a kept read mark is let go once another device marks the as
   store.view = view(null);
   assert.ok(await poll(page), "no poll of the unread view");
   assert.equal(await mark(), null, "the kept read mark hid the other device's Mark unread");
+});
+
+// ---------------------------------------------------------------- the hosted page: the Status tab reads GET /status
+
+const HOSTED_STEPS = {
+  steps: { heron: { title: "Hosted roadmap step heron", status: "todo", order: 0, note: "from the status file", updatedAt: "2026-10-26T00:00:00Z" } },
+  topics: {}, meta: {},
+};
+const STATUS_NOT_READ = /\bstatus\b[^.]{0,40}\bnot\b[^.]{0,20}\bread\b/i;
+// What a tab that read nothing must not say: that there is no roadmap, or that a list is empty.
+const FALSE_EMPTY = /has no roadmap|No roadmap has been built|No step is (stalled|open|in progress)|No open item matches|Open items\s*0(?!\d)|No merged pull request|No (thread|pull request) is open/i;
+const shown = (page, sel) => page.locator(sel).innerText();
+const questionsTab = (page) => page.getByRole("tab", { name: /^Questions/ });
+// Presses the tab, then waits for the nth /status request to end and for one more round trip, so the reply has landed. False when
+// the page sent no nth request.
+async function askStatus(page, store, n) {
+  const isStatus = (r) => r.url().startsWith(ORIGIN + "status");
+  const ended = (event) => page.waitForEvent(event, { predicate: isStatus, timeout: 3000 }).then(() => true, () => false);
+  const done = Promise.race([ended("requestfinished"), ended("requestfailed")]);
+  await statusTab(page).click();
+  const sent = await store.until(() => store.statusSeen.length >= n);
+  await done;
+  await page.evaluate(() => fetch("/turn").catch(() => {}));
+  await frameWait(page, 3);
+  return sent;
+}
+// The Open items list the artifact page draws from the same data, with no build info, as the status file carries none.
+async function artifactOpenItems(t, data) {
+  const block = `<!-- roadmap:data -->\n<script>window.ROADMAP_DATA = ${JSON.stringify(data)}; window.ROADMAP_BUILD = null;</script>`;
+  const page = await open(t, { pageHtml: html.replace("<!-- roadmap:data -->", () => block) });
+  await openStatus(page);
+  return shown(page, "#svOpen");
+}
+
+test("hosted page: the Status tab reads GET /status at its first opening, once, and draws it as the artifact page draws the same data", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  store.status = HOSTED_STEPS;
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  assert.ok(await poll(page), "setup: no second /state read");
+  assert.equal(store.statusSeen.length, 0, "the page read /status before the Status tab was opened");
+  assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status when it first opened");
+  const first = store.statusSeen[0];
+  assert.deepEqual([first.method, first.addr, first.key, first.status], ["GET", HOST_ADDR, "Bearer " + HOST_KEY, 200], "the status read is not a GET for the block's address with the stored key");
+  assert.ok(await holds(page, () => document.getElementById("svOpen")?.innerText.includes("heron")), "the tab does not draw the step the status file holds");
+  assert.equal(await shown(page, "#svOpen"), await artifactOpenItems(t, HOSTED_STEPS), "the hosted Open items list differs from the artifact page's list for the same data");
+  // The status file carries no build info, so the two other lists are not read, never empty.
+  for (const part of ["#svWip", "#svLanded"]) {
+    assert.match(await shown(page, part), /not read/i, part + " does not say it was not read");
+    assert.doesNotMatch(await shown(page, part), FALSE_EMPTY, part + " says a list is empty, though nothing read it");
+  }
+  // The artifact page reads its block once, at load, so an open page does not read again.
+  await questionsTab(page).click();
+  await poll(page, 600000);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await statusTab(page).click();
+  await page.evaluate(() => fetch("/turn").catch(() => {}));
+  assert.equal(store.statusSeen.length, 1, "the page read /status again after a good read");
+});
+
+test("hosted page: the Status tab says the status was not read while GET /status is in flight", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  let release;
+  store.status = HOSTED_STEPS;
+  store.statusHold = new Promise((resolve) => { release = resolve; });
+  const page = await openHost(t, store); if (!page) return;
+  await statusTab(page).click();
+  assert.ok(await store.until(() => store.statusSeen.length === 1), "the Status tab sent no GET /status when it first opened");
+  await frameWait(page, 3);
+  const waiting = await shown(page, "#sPanel");
+  assert.match(waiting, STATUS_NOT_READ, "while loading, the tab does not say the status was not read");
+  assert.doesNotMatch(waiting, FALSE_EMPTY, "while loading, the tab says a list is empty or there is no roadmap");
+  release();
+  assert.ok(await holds(page, () => document.getElementById("svOpen")?.innerText.includes("heron")), "the held reply was not drawn");
+});
+
+test("hosted page: a failed GET /status says the status was not read, and the tab's next opening reads again", async (t) => {
+  // A missing status file and any other failed read of it are one reply from the Worker: 502, "status read failed".
+  const cases = [
+    ["a missing status file", { status: null }, 502], ["a 502", { statusFail: "502" }, 502], ["offline", { statusFail: "offline" }, 0],
+    ["a refused key", { statusFail: "refused" }, 401], ["a body that is not JSON", { status: '{"steps":' }, 200],
+    ["a body of null", { status: "null" }, 200], ["a body that is a list", { status: "[]" }, 200], ["a body with no steps", { status: "{}" }, 200],
+    ["a body with null steps", { status: '{"steps":null,"topics":{},"meta":{}}' }, 200], ["a body with listed steps", { status: '{"steps":[],"topics":{},"meta":{}}' }, 200],
+  ];
+  for (const [name, bad, code] of cases) {
+    const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+    Object.assign(store, { status: HOSTED_STEPS }, bad);
+    const page = await openHost(t, store); if (!page) return;
+    assert.ok(await askStatus(page, store, 1), `${name}: the Status tab sent no GET /status`);
+    assert.equal(store.statusSeen[0].status, code, `setup, ${name}: the Worker route answered another status`);
+    const panel = await shown(page, "#sPanel");
+    assert.match(panel, STATUS_NOT_READ, `${name}: the tab does not say the status was not read`);
+    assert.doesNotMatch(panel, FALSE_EMPTY, `${name}: the tab says a list is empty or there is no roadmap`);
+    Object.assign(store, { status: HOSTED_STEPS, statusFail: "" });
+    await questionsTab(page).click();
+    assert.ok(await askStatus(page, store, 2), `${name}: opening the tab again sent no new GET /status`);
+    assert.ok(await holds(page, () => document.getElementById("svOpen")?.innerText.includes("heron")), `${name}: the good retry was not drawn`);
+    assert.doesNotMatch(await shown(page, "#sPanel"), STATUS_NOT_READ, `${name}: the tab still says not read after a good read`);
+    await page.close();
+  }
+});
+
+test("hosted page: a status file with no steps draws an empty Open items list, not a failed read", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  store.status = { steps: {}, topics: {}, meta: {} };
+  const page = await openHost(t, store); if (!page) return;
+  assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status");
+  assert.match(await shown(page, "#svOpen"), /No step is open\./, "a read status file with no steps does not draw an empty list");
+  assert.doesNotMatch(await shown(page, "#sPanel"), STATUS_NOT_READ, "a good read says the status was not read");
 });
