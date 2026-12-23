@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """PostToolUse audit of a desktop session start (docs/decisions/start-session-not-pretooluse.md).
 
-After a start_session call, flags a start that earns either of two reasons: the calling session's handoff unread
-(reread_check.unread_handoff, the guard's own read);
+After a start_session call, flags a start that earns any of three reasons: the calling session's handoff unread
+(reread_check.unread_handoff, the guard's own read); a cloud start in claude-settings whose brief makes the session a lane
+and gives no switch to a `lane/` branch (cloud_lane_without_branch);
 a lane start (a prompt whose first line after the Grant line is the Lane brief line, as guard_merge reads it) that
 names Opus when the calling session
 holds no Opus override (override._take_opus) and no live timed override (override.timed_live, which counts a timed grant
@@ -24,6 +25,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import own_session  # noqa: E402  the one home of the local id shape
+from shared_names import SETTINGS_REPO, lane_head_refs  # noqa: E402  the one home of the repo name and the lane branch names
 
 
 # A session id such as session_abc, or a local id (own_session._LOCAL_ID, the one home of that shape). The field name
@@ -70,6 +72,29 @@ def lane_from_prompt(tool_input):
     if lines and lines[0].startswith(LANE_GRANT_MARKER):
         lines = lines[1:]
     return bool(lines) and guard_merge._BRIEF_MARKER_LINE.match(lines[0]) is not None
+
+
+# A brief that makes its reader a lane in its own words, where no Lane brief line says it.
+NAMED_LANE = re.compile(r"\byou are (?:a|the) lane\b|^\W*role: *(?:a )?lane\b", re.IGNORECASE | re.MULTILINE)
+# The command that puts a checkout on a lane branch. A `lane/` name alone is no match: it may be another lane's branch.
+LANE_BRANCH_SWITCH = re.compile(r"\bgit (?:switch|checkout)(?: -\S+)* " + re.escape(lane_head_refs("")[1]) + r"\S")
+
+
+def cloud_lane_without_branch(payload, tool_input):
+    """True when a start makes a cloud lane in claude-settings and its brief gives no switch to a lane branch. Guard rule
+    merge-role-proof proves a cloud lane by that branch alone, so this lane could not mark its own pull request ready. The
+    call has no field for a cloud session's branch, so the brief is the only place to say it. The repo is the call's
+    `repository`, else the caller's own checkout; one that cannot be read is no flag."""
+    prompt = tool_input.get("prompt")
+    if tool_input.get("target") != "cloud" or not isinstance(prompt, str) or LANE_BRANCH_SWITCH.search(prompt):
+        return False
+    if not (lane_from_prompt(tool_input) or NAMED_LANE.search(prompt)):
+        return False
+    repo = tool_input.get("repository")
+    if not repo:
+        from git_reads import github_repo
+        repo = github_repo(payload.get("cwd") or os.getcwd())
+    return isinstance(repo, str) and repo.lower() == SETTINGS_REPO.lower()
 
 
 def lane_opus_without_grant(payload, model="opus"):
@@ -124,7 +149,7 @@ def judged_input(payload, tool_input):
 
 
 def reasons(payload):
-    """The flags a start earns, as short phrases: a lane start with Opus or Fable and no owner grant, and an unread handoff.  (model-row-ok: says what the start checks flag, not a role's row)
+    """The flags a start earns, as short phrases: a lane start with Opus or Fable and no owner grant, a cloud lane with no lane branch, and an unread handoff.  (model-row-ok: says what the start checks flag, not a role's row)
     Empty for a start that passes."""
     from reread_check import unread_handoff
     found = []
@@ -136,6 +161,9 @@ def reasons(payload):
         family = override._family(model)
         if family in override.ABOVE_SONNET and lane_opus_without_grant(payload, model):
             found.append("it is a lane start that names %s with no owner grant for %s" % (model, family.capitalize()))
+    if judged is not None and cloud_lane_without_branch(payload, judged):
+        found.append("its brief makes it a cloud lane and names no lane branch, so it cannot mark its own pull request ready: add "
+                     "`git switch -c lane/<step>` to the brief (when the start is still a card, withdraw it with dismiss_task)")
     unread = unread_handoff(payload)
     if unread:
         found.append("the calling session had not read its handoff (%s) after compaction" % unread)
