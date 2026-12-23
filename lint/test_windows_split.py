@@ -188,10 +188,14 @@ CODE_ARM = "needs.scope.outputs.code == 'true'"
 def doc_suite_scope(want_if, path):
     """The `if:` a suite step that runs the test file `path` carries, from `want_if`, its doc condition (a SCOPE_DOC_* constant). A doc
     suite's code arm takes the suite's own suites term (test_ci_scope.suites_term), so the doc flags run it on a queue run whatever the
-    suites list names (decision scope-queue-steps). A condition with no doc flag, or a path that is no test_*.py file, comes back as it is."""
+    suites list names (decision scope-queue-steps). A suite of RECORD_FREE_SUITES (the selector, hooks/mutate_guard.py) takes its term after
+    the whole doc condition, so a records-only queue run, whose list leaves it out, skips it (decision push-skip-on-proven-tree). A
+    condition with no doc flag, or a path that is no test_*.py file, comes back as it is."""
     if "doc_" not in (want_if or "") or not os.path.basename(path).startswith("test_"):
         return want_if
-    from test_ci_scope import suites_term  # lazy: test_ci_scope imports this module
+    from test_ci_scope import suites_term, whole_tree_suites  # lazy: test_ci_scope imports this module
+    if path in whole_tree_suites("RECORD_FREE_SUITES"):
+        return "(%s) && %s" % (want_if, suites_term(path))
     assert want_if.startswith(CODE_ARM), "a doc condition starts with the code arm: %r" % want_if
     return "(%s && %s)%s" % (CODE_ARM, suites_term(path), want_if[len(CODE_ARM):])
 
@@ -210,6 +214,7 @@ SCOPE_DOC_SKILLS_OTHER = doc_scope_condition(("skills", "other"))
 SCOPE_DOC_SKILLS_DECISIONS = doc_scope_condition(("skills", "decisions"))
 SCOPE_DOC_SKILLS_AGENTS = doc_scope_condition(("skills", "agents"))
 SCOPE_DOC_DECISIONS_RULES_SKILLS = doc_scope_condition(("decisions", "rules", "skills"))
+SCOPE_DOC_DECISIONS_AGENTS = doc_scope_condition(("decisions", "agents"))
 # copy-of: .github/workflows/checks.yml: lint/test_windows_split.py keeps this table equal to the workflow's run commands
 LINUX_SUITES = {
     "python3 actions/test_action_metadata.py": (LINUX_CODE, None),
@@ -255,7 +260,7 @@ LINUX_SUITES = {
     "python3 hooks/test_session_setup.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_guard_merge_imports.py": (None, None),
     "python3 lint/test_refusal_route.py": (None, None),
-    "python3 lint/test_report_guard.py": (SCOPE_DOC_ANY, None),
+    "python3 lint/test_report_guard.py": (SCOPE_DOC_DECISIONS_AGENTS, None),  # it opens one decision record and four agents files
     "python3 lint/test_report_guard_cannot.py": (SCOPE_DOC_DECISIONS_RULES, None),  # its slug check stats docs/decisions/<id>.md
     "python3 lint/test_ste_autofix.py": (LINUX_CODE, None),
     "python3 hooks/test_ruling_home.py": (NO_MD_SCOPE_CONDITION, None),
@@ -951,8 +956,13 @@ def drop_suites_term(expr):
 
 def drop_condition(expr):
     """An `if:` expression without the records-only condition: `(E) && RECORDS_ONLY_CONDITION` gives E, and `success() && RECORDS_ONLY_CONDITION` gives None, the
-    no-if: default. A suites term after the records-only condition is taken off first (drop_suites_term). Any other expression, or None, comes back as it is."""
+    no-if: default. A record-free doc suite writes its suites term between the two, `(E) && (suites term) && RECORDS_ONLY_CONDITION`
+    (doc_suite_scope), and gives `(E) && (suites term)`. A suites term after the records-only condition is taken off first
+    (drop_suites_term). Any other expression, or None, comes back as it is."""
     expr = drop_suites_term(expr)
+    listed = re.fullmatch(rf"(\(.+\) && {SUITES_TERM}) && {re.escape(RECORDS_ONLY_CONDITION)}", expr or "")
+    if listed:
+        return listed.group(1)
     if expr == f"success() && {RECORDS_ONLY_CONDITION}":
         return None
     m = re.fullmatch(rf"\((.+)\) && {re.escape(RECORDS_ONLY_CONDITION)}", expr or "")
