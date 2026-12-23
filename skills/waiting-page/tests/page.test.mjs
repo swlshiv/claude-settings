@@ -17420,7 +17420,7 @@ const HOSTED_STEPS = {
 const STATUS_NOT_READ = /\bstatus\b[^.]{0,40}\bnot\b[^.]{0,20}\bread\b/i;
 // What a tab that read nothing must not say: that there is no roadmap, or that a list is empty.
 const FALSE_EMPTY = /has no roadmap|No roadmap has been built|No step is (stalled|open|in progress)|No open item matches|Open items\s*0(?!\d)|No merged pull request|No (thread|pull request) is open/i;
-const shown = (page, sel) => page.locator(sel).innerText();
+const partText = (page, sel) => page.locator(sel).innerText();
 const questionsTab = (page) => page.getByRole("tab", { name: /^Questions/ });
 // Presses the tab, then waits for the nth /status request to end and for one more round trip, so the reply has landed. False when
 // the page sent no nth request.
@@ -17440,7 +17440,7 @@ async function artifactParts(t, data, build, parts) {
   const block = `<!-- roadmap:data -->\n<script>window.ROADMAP_DATA = ${JSON.stringify(data)}; window.ROADMAP_BUILD = ${JSON.stringify(build)};</script>`;
   const page = await open(t, { pageHtml: html.replace("<!-- roadmap:data -->", () => block) });
   await openStatus(page);
-  return Promise.all(parts.map((part) => shown(page, part)));
+  return Promise.all(parts.map((part) => partText(page, part)));
 }
 
 // The status file's `build` key: the fields of ROADMAP_BUILD the tab draws (skills/roadmap/test_build.py drawn_by_the_tab).
@@ -17465,14 +17465,14 @@ test("hosted page: a status file with the build key draws work in progress, rece
   const page = await openHost(t, store); if (!page) return;
   assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status");
   const parts = [".sv-head", "#svWip", "#svLanded", "#svOpen"];
-  const hosted = await Promise.all(parts.map((part) => shown(page, part)));
+  const hosted = await Promise.all(parts.map((part) => partText(page, part)));
   const artifact = await artifactParts(t, data, HOSTED_BUILD, parts);
   assert.match(artifact[1], /1 stalled[\s\S]*Stalled step wren/, "setup: the artifact page draws no stalled step");
   assert.match(artifact[2], /Merged pull plover/, "setup: the artifact page draws no landed pull");
   parts.forEach((part, i) => assert.equal(hosted[i], artifact[i], part + " differs from the artifact page's for the same data"));
   // Thread titles are not published, so the thread list is not read, never empty.
   await page.locator("#svWip details.live > summary").click();
-  const live = await shown(page, "#svWip details.live");
+  const live = await partText(page, "#svWip details.live");
   assert.match(live, /threads unknown/i, "the hosted tab does not say the threads are not known");
   assert.doesNotMatch(live, /No thread is open/, "the hosted tab says no thread is open, though none was read");
 });
@@ -17487,11 +17487,11 @@ test("hosted page: the Status tab reads GET /status at its first opening, once, 
   const first = store.statusSeen[0];
   assert.deepEqual([first.method, first.addr, first.key, first.status], ["GET", HOST_ADDR, "Bearer " + HOST_KEY, 200], "the status read is not a GET for the block's address with the stored key");
   assert.ok(await holds(page, () => document.getElementById("svOpen")?.innerText.includes("heron")), "the tab does not draw the step the status file holds");
-  assert.equal(await shown(page, "#svOpen"), (await artifactParts(t, HOSTED_STEPS, null, ["#svOpen"]))[0], "the hosted Open items list differs from the artifact page's list for the same data");
+  assert.equal(await partText(page, "#svOpen"), (await artifactParts(t, HOSTED_STEPS, null, ["#svOpen"]))[0], "the hosted Open items list differs from the artifact page's list for the same data");
   // A status file with no `build` key, as an older one, tells nothing about the two other lists, so they are not read, never empty.
   for (const part of ["#svWip", "#svLanded"]) {
-    assert.match(await shown(page, part), /not read/i, part + " does not say it was not read");
-    assert.doesNotMatch(await shown(page, part), FALSE_EMPTY, part + " says a list is empty, though nothing read it");
+    assert.match(await partText(page, part), /not read/i, part + " does not say it was not read");
+    assert.doesNotMatch(await partText(page, part), FALSE_EMPTY, part + " says a list is empty, though nothing read it");
   }
   // The artifact page reads its block once, at load, so an open page does not read again.
   await questionsTab(page).click();
@@ -17511,7 +17511,7 @@ test("hosted page: the Status tab says the status was not read while GET /status
   await statusTab(page).click();
   assert.ok(await store.until(() => store.statusSeen.length === 1), "the Status tab sent no GET /status when it first opened");
   await frameWait(page, 3);
-  const waiting = await shown(page, "#sPanel");
+  const waiting = await partText(page, "#sPanel");
   assert.match(waiting, STATUS_NOT_READ, "while loading, the tab does not say the status was not read");
   assert.doesNotMatch(waiting, FALSE_EMPTY, "while loading, the tab says a list is empty or there is no roadmap");
   release();
@@ -17533,14 +17533,14 @@ test("hosted page: a failed GET /status says the status was not read, and the ta
     const page = await openHost(t, store); if (!page) return;
     assert.ok(await askStatus(page, store, 1), `${name}: the Status tab sent no GET /status`);
     assert.equal(store.statusSeen[0].status, code, `setup, ${name}: the Worker route answered another status`);
-    const panel = await shown(page, "#sPanel");
+    const panel = await partText(page, "#sPanel");
     assert.match(panel, /Status not read\. Open this tab again to retry\./, `${name}: the tab does not show the not-read line`);
     assert.doesNotMatch(panel, FALSE_EMPTY, `${name}: the tab says a list is empty or there is no roadmap`);
     Object.assign(store, { status: HOSTED_STEPS, statusFail: "" });
     await questionsTab(page).click();
     assert.ok(await askStatus(page, store, 2), `${name}: opening the tab again sent no new GET /status`);
     assert.ok(await holds(page, () => document.getElementById("svOpen")?.innerText.includes("heron")), `${name}: the good retry was not drawn`);
-    assert.doesNotMatch(await shown(page, "#sPanel"), STATUS_NOT_READ, `${name}: the tab still says not read after a good read`);
+    assert.doesNotMatch(await partText(page, "#sPanel"), STATUS_NOT_READ, `${name}: the tab still says not read after a good read`);
     await page.close();
   }
 });
@@ -17553,7 +17553,7 @@ test("hosted page: a status file that could not name the repo says the GitHub na
   assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status");
   // innerText leaves out the closed disclosure that holds the build's own words, so this reads the tab's own sentence.
   for (const part of ["#svWip", "#svLanded"]) {
-    const said = await shown(page, part);
+    const said = await partText(page, part);
     assert.match(said, /GitHub name/i, `${part} does not say the repo's GitHub name is unknown`);
     assert.doesNotMatch(said, /could not read/i, `${part} says the build could not read the live file`);
   }
@@ -17564,8 +17564,9 @@ test("hosted page: a status file with no steps draws an empty Open items list, n
   store.status = { steps: {}, topics: {}, meta: {} };
   const page = await openHost(t, store); if (!page) return;
   assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status");
-  assert.match(await shown(page, "#svOpen"), /No step is open\./, "a read status file with no steps does not draw an empty list");
-  assert.doesNotMatch(await shown(page, "#sPanel"), STATUS_NOT_READ, "a good read says the status was not read");
+  assert.match(await partText(page, "#svOpen"), /No step is open\./, "a read status file with no steps does not draw an empty list");
+  assert.doesNotMatch(await partText(page, "#sPanel"), STATUS_NOT_READ, "a good read says the status was not read");
+});
 
 // ---------------------------------------------------------------- the hosted page as the Worker's GET / serves it, under its own policy
 
