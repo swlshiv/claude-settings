@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-22T18:55:46-06:00",
+  "context": "Goal: every rule sits in the right family file, held by a check and not a habit.\nProblem (rule): should each family file keep its own list of rules, since that changes the one written list you approved?\nBased on (assumed): ten guard family files already hold a rule index in their header, the lane's refuter's read.\nBased on (ruling): own-wrong-family-rule-fails (2026-12-22), may be stale: you approved one written list before a refuter looked at it.\nDeparts from: main's guard check reads only hooks/guard.py \u2014 option a fails a new rule that its family file does not list.\nWaiting on: the check's design; the shrink-rules side session acts next.",
+  "home": "step guard-rule-family-name-check",
+  "id": "family-file-rule-index-check",
+  "kind": "decision",
+  "n": 1277,
+  "options": [
+    {
+      "gain": "No renames and no shared list file for lanes to collide on.",
+      "how": "Each family file lists the rules it takes, and a check fails a new rule its file does not list.",
+      "id": "own-list",
+      "key": "a",
+      "label": "Yes",
+      "lose": "A brand-new rule listed in the wrong file still passes, and only review can catch it."
+    },
+    {
+      "gain": "There is nothing new to keep.",
+      "how": "Nothing new is added.",
+      "id": "none",
+      "key": "b",
+      "label": "No",
+      "lose": "Placement in family files stays a habit."
+    }
+  ],
+  "owner": "local_9783a05e-a83e-497f-8b5a-2ba4a43fcd3d",
+  "port": false,
+  "rank": 93,
+  "rankWhy": "The design pass waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Family file index",
+  "shown": [
+    {
+      "id": "own-list",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "none",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should each family file list the rules it takes, with a check on new rules?",
+  "why": "The lane's lean: the headers already hold the lists."
+}

@@ -1,5 +1,6 @@
 {
   "added": "2026-12-22T15:39:04-06:00",
+  "closed": "2026-12-22T18:55:46-06:00",
   "context": "Goal: every guard rule sits in the right file, held by a check.\nProblem (rule): should a new rule show its family in its name, since that changes the written list you approved?\nBased on (assumed): a list's rows would be written by the rule's own author, so a wrong new row passes, the lane's and its refuter's read.\nBased on (ruling): own-wrong-family-rule-fails (2026-12-22), may be stale: you approved the list before the refuter found that gap.\nDeparts from: main lets a rule id in a family file take any name \u2014 option a makes a new id start with the family's name.\nWaiting on: the check's design; the shrink-rules side session acts next.",
   "home": "step guard-rule-family-name-check",
   "id": "rule-name-shows-family",
@@ -28,6 +29,8 @@
   "rank": 93,
   "rankWhy": "The design pass waits on it.",
   "recommended": "a",
+  "replied": "2026-12-22T18:55:46-06:00",
+  "reply": "Withdrawn by the shrink-rules lane: you asked in chat for a more nuanced way, and card 1277 replaces this question.",
   "repo": "swlshiv/claude-settings",
   "short": "Family in rule name",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a new guard rule show its family in its name, in place of the written list?",
   "why": "The lane's lean: a name cannot drift from its own file."
 }
