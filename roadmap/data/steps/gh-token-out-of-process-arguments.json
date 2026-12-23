@@ -3,10 +3,10 @@
  "phase": "now",
  "blockedBy": [],
  "status": "doing",
- "updatedAt": "2026-12-23T08:00:13-06:00",
+ "updatedAt": "2026-12-23T08:02:22-06:00",
  "id": "gh-token-out-of-process-arguments",
  "title": "The owner's GitHub token is readable in process arguments on the Mac",
  "why": "Security: any process listing with arguments prints the live token of the shivinate7 account, and it reached six helper transcripts (lane report).",
- "note": "hooks/session_gh_login.py:139 writes \"export GH_TOKEN=<value>\" to the CLAUDE_ENV_FILE (read on main); the lane reports Claude Code puts that line in every shell command line. Fix: the line holds no value, for example it reads a mode 0600 file at run time. Guard process-args also let through ps ax piped, ps -Ao ...command, ps -o ...command -ax, pgrep -fl and the same in a background command. Only after this is on stable: the owner replaces the token (revoke GitHub CLI at github.com/settings/applications, then gh auth login), as a page task in a quiet moment. Never print or paste the value.",
+ "note": "hooks/session_gh_login.py:139 writes \"export GH_TOKEN=<value>\" to the CLAUDE_ENV_FILE (read on main); the lane reports Claude Code puts that line in every shell command line. Fix: the line holds no value, for example it reads a mode 0600 file at run time. Guard process-args also let through ps ax piped, ps -Ao ...command, ps -o ...command -ax, pgrep -fl and the same in a background command. Only after this is on stable: the owner replaces the token (revoke GitHub CLI at github.com/settings/applications, then gh auth login), as a page task in a quiet moment. Never print or paste the value. Second path (lane report 07:45): the hooks/stall_watch.py STALL report prints full command lines, so mask token values there too.",
  "source": "Banchi design pass lane (local_f59ea19b), 07:34 CST Dec 23; code line read by triage, the leak itself not re-run. A builder agent started by triage holds it (branch gh-token-out-of-args)."
 }
