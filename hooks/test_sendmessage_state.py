@@ -726,12 +726,14 @@ STORES = {}  # one fixture repo per kind, built on first use and shared by the c
 HAND_ROW_IDS = (("Coordinator", "session_0c01"), ("Triage", "session_0t01"), ("Consultant", "session_0k01"),
                 ("Batch runner", "session_0b01"), ("Resource manager", "session_0r01"))  # the rows the record still holds
 LOCAL_COORD = "local_1c0a2e4f-6b8d-4f10-9a2c-3e5f7a9b1d20"  # the coordinator's desktop id, in no hand row: its lease's local line names it
-ROLE_IDS = (("Coordinator", LOCAL_COORD), ("Triage", "session_0t01"), ("Batch runner", "session_0b02"))  # a hat lease holder's send id
-NO_LEASE_IDS = (("Consultant", "session_0k01"), ("Batch runner", "session_0b01"),
+ROLE_IDS = (("Coordinator", LOCAL_COORD), ("Triage", "session_0t01"), ("Consultant", "session_0k02"))  # a hat lease holder's send id
+# session_0b02 holds a lease of the removed batch-runner hat (ruling own-eliminate-batch-runner), which is no lease.
+NO_LEASE_IDS = (("Consultant", "session_0k01"), ("Batch runner", "session_0b01"), ("Batch runner", "session_0b02"),
                 ("Resource manager", "session_0r01"))  # a hand row's id: no lease names it, so the send is judged
 ROLE_SID = dict(ROLE_IDS)
 LEASES = {"coordinator": lease_fixture.lease_text("coordinator", LOCAL_COORD[len("local_"):], "coordinator", local=LOCAL_COORD),
           "triage": lease_fixture.lease_text("triage", "session_0t01", "triage"),
+          "consultant": lease_fixture.lease_text("consultant", "session_0k02", "consultant"),
           "batch-runner": lease_fixture.lease_text("batch-runner", "session_0b02", "batch runner 10")}
 ROSTER_MD = ("# Fixture record\n\n## Standing sessions\n\n"  # the stale row shape of the record, which no reader reads for a send
              + "".join('- %s (a standing session): "fixture %s", %s, since 2026-11-10 14:29 CST.\n'

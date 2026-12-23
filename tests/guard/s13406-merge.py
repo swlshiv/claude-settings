@@ -1212,12 +1212,12 @@ role_refuse("a batch runner that records coordinator is refused", MERGE_SHIM + "
           role_path("runner"))
 role_refuse("a coordinator that records batch-runner is refused", MERGE_SHIM + " --role batch-runner",
           role_path("coordinator"))
-# A lane is refused, and the reason steers it to hand off: its lane branch first (ruling own-998-b-lane-branch-proof), then list_sessions
-# for the runner, and tells the lane to message it (ruling own-sessions-hand-ready-prs-to-batch-runner).
-role_refuse("a lane that records batch-runner is refused, and the refusal steers it to hand off",
+# A lane is refused, and the reason names its lane branch (ruling own-998-b-lane-branch-proof), then leaves the merge to the session
+# that started it or a local one (ruling own-eliminate-batch-runner).
+role_refuse("a lane that records batch-runner is refused, and the refusal leaves the merge to its starter",
           MERGE_SHIM + " --role batch-runner", role_path("lane"),
-          carries=("list_sessions", "cs-build:batch-runner", "cs-repo", "branch", "message the active batch runner"),
-          lacks=("batch runner finds",))
+          carries=("branch", "Leave the merge to the session that started you, or to a local session."),
+          lacks=("batch runner",))
 # Only the own record's tags count. A title, a foreign record, a list, a near miss and a quote do not.
 role_refuse("a lane whose title holds cs-build:batch-runner is refused", MERGE_SHIM + " --role batch-runner",
           role_path("lane-title"))
