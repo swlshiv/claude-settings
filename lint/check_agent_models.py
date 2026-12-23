@@ -841,7 +841,6 @@ NO_POINTER_EXCEPTIONS = (
     ("settings.json", "CLAUDE_CODE_SUBAGENT_MODEL", "the app reads the env before any code runs", OWN_NAME, "call scan"),
     ("settings.json", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "the app reads the env before any code runs; a Workflow agent runs the agent model", "CLAUDE_CODE_SUBAGENT_MODEL", "call scan"),
     ("settings.json", "fallbackModel", SETTING_WHY, OWN_NAME, "call scan"),
-    ("settings.json", "advisorModel", SETTING_WHY, OWN_NAME, "call scan"),
     ("skills/ci-hygiene/SKILL.md", "reviewer:sonnet:", "the merge tool's `--fix-check` value requires the model word", "round:reviewer:fix verifier", "prose"),
     (".claude/CLAUDE.md", "on the owner's own login with model Haiku", "the owner's grant names the model", "measurement probe", "prose"),
 ) + _words("hooks/call_judge.py", "the Explore spawn judges test a spawn's model field against the models an audit Explore may run and the plain Explore's model",
