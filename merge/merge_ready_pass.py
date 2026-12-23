@@ -342,7 +342,8 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
     `covered` is {declared row: (verdict, link)} of the rows the draft run on GitHub already ran on this head (draft_ready_covered). A "pass" or "skip" row there is not run again; a "fail" row refuses, as a failed local row does,
     before any local run. The pass line still names every row of `checks`, and counts a covered skip. Every other row runs here, as when `covered` is empty.
     A clash that is not a pass refuses before any ci-job run: its row and the `not run` lines are the whole output. Otherwise every verdict line is printed before the refusal.
-    The first act is the disk floor (refuse_full_disk: a full disk refuses before the wait and before any ci-job run; owner, 22:58 CST Dec 6 2026), then the CPU wait (guard_load_brake.wait_for_cpu, caller `ready-checks`; owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"): no check starts while the CPU is over the brake's limit."""
+    The first act is the disk floor (refuse_full_disk: a full disk refuses before the wait and before any ci-job run; owner, 22:58 CST Dec 6 2026), then the CPU wait (guard_load_brake.wait_for_cpu, caller `ready-checks`; owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"): no local test run starts while the CPU is over the brake's limit.
+    There is no wait when no local test run follows: `covered` holds every row, and the run is not a pre-ready run of a head that closes a debt (closes_a_debt)."""
     short = named[:9] if named else _m.git(wt, "rev-parse", "--short=9", "HEAD")[1]
     if part != "debt":  # the second part is the debt lint alone: the floor and the wait were met by the first
         _m.refuse_full_disk(pre[0] if pre else wt, "the ready checks", "need room to run")
@@ -352,8 +353,10 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
         if red:  # a covered fail refuses before the CPU wait: no local run follows it
             raise _m.LintFail("\n".join([f"the ready checks of {short} against {base} FAIL in the draft run on GitHub:", *red,
                                       f"#{n} stays a draft and {pushed or 'nothing was pushed'}. {remedy} {READY_CHECKS_CITE}"]), red, [])
-        import guard_load_brake  # here, not at the top: it loads part of the guard set, as mutate_load_per_cpu does
-        guard_load_brake.wait_for_cpu("ready-checks")  # the brake's one CPU wait, before any ci-job run
+        # The wait is for a local test run: a ready row no draft run covered, or the Retire tests of a debt the pre-ready run sees closed.
+        if any(c not in covered for c in checks) or pre and closes_a_debt(wt, base, pre[2]):
+            import guard_load_brake  # here, not at the top: it loads part of the guard set, as mutate_load_per_cpu does
+            guard_load_brake.wait_for_cpu("ready-checks")  # the brake's one CPU wait, before any local test run
         if covered:
             _m.say(*[f"{v} {c}: read from the draft run on GitHub {link}".rstrip() for c, (v, link) in covered.items()])
     covered = covered or {}
@@ -415,7 +418,7 @@ def fast_checks(root, cfg, n, host, info):
     `pass NAME`, `fail NAME: why` or `unknown NAME: why`, and returns 0 only when every line is a pass, else 1. A clash that is not a pass prints its row and `not run NAME` lines instead (pre_ready_rows). Takes no lock, pushes nothing, marks nothing ready,
     posts no comment, and builds no records page. A repo with no merge.readyChecks prints one line `unknown pre-ready: no merge.readyChecks declared` and exits 1:
     a run that checked nothing is not a pass (the draft step keeps its "runs none" line). Works on a draft or a ready PR.
-    It waits for the CPU first, as every run of run_ready_checks does (caller `ready-checks`, no time cap). It keeps the wait and runs every row, with no `ready-rows` word and no read of the draft run: it is the run a person asks for to
+    It waits for the CPU first, as run_ready_checks does with a row left to run (caller `ready-checks`, no time cap). It keeps the wait and runs every row, with no `ready-rows` word and no read of the draft run: it is the run a person asks for to
     see a failure here before the push (the head may have no draft run yet), so it never leaves a row to GitHub.
     Cost, "read-only" meaning no push, no lock, no ready mark, no comment, no ref: the fetch writes refs/remotes/origin/* and FETCH_HEAD (fetch_pr_head, merge_reason, cross_measure),
     the dry merge adds merge-tree and commit-tree objects to the object store, and `git worktree add` writes .git/worktrees/<name> (removed at the end). Starts: one ci-job run per job,
@@ -476,9 +479,10 @@ def ready_load_word():
     return ReadyLoad(judged["action"], per_cpu, limit, judged["mode"])
 
 def ready_busy_text(load):
-    """The clause that names a busy Mac: the 5-minute load, the limit and the brake mode, as the brake's own lines give them."""
+    """The clause that names a busy host (a Mac, or a cloud session): the 5-minute load, the limit and the brake mode, as the brake's own lines give them."""
     import guard_load_brake
-    return f"the Mac is over the load brake's limit (5-minute load {load.per_cpu:.2f} per CPU, limit {load.limit if load.limit is not None else '?'}{guard_load_brake.mode_note(load.mode)})"
+    host = "this cloud session" if guard_load_brake.is_cloud() else "the Mac"
+    return f"{host} is over the load brake's limit (5-minute load {load.per_cpu:.2f} per CPU, limit {load.limit if load.limit is not None else '?'}{guard_load_brake.mode_note(load.mode)})"
 
 def records_body_covered(host, info):
     """-> (verdict, link) for the records row from the body-edit workflow's commit status on the head, or None (the row runs here). Covered only when the status is by RECORDS_BODY_CREATOR and its

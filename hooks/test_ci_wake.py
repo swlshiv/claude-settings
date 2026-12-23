@@ -1541,7 +1541,11 @@ def case_draft_era_runs_are_never_green():
     its all-jobs-passed job skipped, and a green lane-touched-tests run is no CI result either. The wait keeps listing
     until its deadline, so the line is not green and the wait ends at the deadline. Fake clock: the verdict depends on
     the deadline. The checkout defines the all-jobs-passed job, so the rollup rule applies, and a lane-touched-tests run
-    alone is never green. Control: the draft-era run beside a completed checks run whose all-jobs-passed job passed is green."""
+    alone is never green. Control: the draft-era run beside a completed checks run whose all-jobs-passed job passed is green.
+    The draft head watch (any_run) settles on any run, so there the verdict itself must see that a head with only the
+    dynamic run (a PR that conflicts with its base gets no checks run) has no checks: not green, and the line says so.
+    Control: the same dynamic run beside a passed checks run is green. A checkout with no workflow files (a repo whose
+    only CI is GitHub's default CodeQL setup) has no checks run to miss: there the passed dynamic run alone is green."""
     for label, runs in (("draft-era checks run alone", [DRAFT_RAN]),
                         ("green lane-touched-tests run alone", [LANE_GREEN]),
                         ("draft-era checks run beside a green lane-touched-tests run", [DRAFT_RAN, LANE_GREEN])):
@@ -1553,6 +1557,23 @@ def case_draft_era_runs_are_never_green():
     detail = wait_detail(raised, clock, calls, deadline) + " line=%r" % clock.line
     check("control: draft-era run beside a checks run with all-jobs-passed passed reads CI green",
           str(clock.line).startswith("CI green on"), detail)
+    dynamic = run(994, "Copilot code review", "success", [job("Agent", "success")], event="dynamic")
+    check("dynamic run alone: the run is not the checks workflow", dynamic["name"] != GREEN["name"], dynamic["name"])
+    for label, runs, green in (("dynamic run alone", [dynamic], False),
+                               ("control: dynamic run beside a passed checks run", [dynamic, GREEN], True)):
+        raised, clock, calls, deadline = wait_for_on_fakes(runs, 100, line=True, any_run=True, asked_only=True)
+        detail = wait_detail(raised, clock, calls, deadline) + " line=%r" % clock.line
+        got = str(clock.line)
+        if green:
+            check("%s, draft watch: CI green on the head" % label, got.startswith("CI green on %s" % SHA7), detail)
+        else:
+            check("%s, draft watch: the line is not CI green and says no checks ran" % label,
+                  not got.startswith("CI green") and re.search(r"(?i)\bno\b.*\bchecks\b", got) is not None, detail)
+    raised, clock, calls, deadline = wait_for_on_fakes([dynamic], 100, line=True, any_run=True, asked_only=True,
+                                                        checkout=CHECKOUT_NO_FOLDER)
+    detail = wait_detail(raised, clock, calls, deadline) + " line=%r" % clock.line
+    check("dynamic run alone, checkout with no workflow files, draft watch: CI green on the head",
+          str(clock.line).startswith("CI green on %s" % SHA7), detail)
 
 
 def no_rollup_scope(label, fixture):
@@ -2256,11 +2277,12 @@ def ci_wake_module():
     return mod
 
 
-def runs_gh(runs, clock, calls, ends_at=None, routes=None):
+def runs_gh(runs, clock, calls, ends_at=None, routes=None, asked_only=False):
     """The fake `gh` of the run reads, on the fake clock: `run list` (filtered by `--event` when it is given) and `run view`,
     each answered from `runs` as the stub answers them. calls: the list each call is appended to, as (time, args).
     ends_at: {run id: seconds from the clock's start}, as wait_for_on_fakes reads it. routes: answers any other call first
-    with a (rc, stdout, stderr), or None to fall through to the run reads."""
+    with a (rc, stdout, stderr), or None to fall through to the run reads. asked_only: `run view` prints only the
+    fields its --json names, as gh does."""
     def as_of_clock(r, out):
         end = (ends_at or {}).get(r["databaseId"])
         if end is not None and clock.now - T0 < end:
@@ -2287,6 +2309,9 @@ def runs_gh(runs, clock, calls, ends_at=None, routes=None):
                 if hits[0].get("refuse_jobs_read") and "databaseId" in " ".join(args):
                     return 1, "", "HTTP 403: Resource not accessible by integration"
                 out = as_of_clock(hits[0], GH.view(hits[0], False))
+                if asked_only:
+                    asked = args[args.index("--json") + 1].split(",")
+                    out = {k: v for k, v in out.items() if k in asked}
                 fields = args[args.index("--json") + 1].split(",") if "--json" in args else None
                 return 0, json.dumps({k: v for k, v in out.items() if not fields or k in fields}) + "\n", ""
         return 1, "", "stub gh: unsupported: %s" % " ".join(args)
@@ -2406,7 +2431,8 @@ def pair_on_fakes(number, pr_at, reads_ready, background_call, foreground_call, 
     return out.get("background"), out.get("foreground"), clock, probes
 
 
-def wait_for_on_fakes(runs, budget, ends_at=None, line=False, checkout=CHECKOUT_DEFINES, cwd=None, sha=SHA, push=False):
+def wait_for_on_fakes(runs, budget, ends_at=None, line=False, checkout=CHECKOUT_DEFINES, cwd=None, sha=SHA, push=False,
+                      any_run=False, asked_only=False):
     """Run wait_for(SHA, cwd, deadline) in process, with cwd a folder holding `checkout` (see CHECKOUT_DEFINES), or the
     `cwd` given (a subfolder of a checkout, for the checkout-root cases).
     budget: seconds from the clock's start to the deadline. -> (exception or None, clock, gh calls [(time, args)], deadline). shutil is a fake with
@@ -2414,17 +2440,18 @@ def wait_for_on_fakes(runs, budget, ends_at=None, line=False, checkout=CHECKOUT_
     ends_at: {run id: seconds from the clock's start}. Until then such a run lists and reads in progress
     with no conclusion; from then on it reads as its fixture says. line: also set clock.result (what
     wait_for returned) and clock.line (the line the hook prints for it). A run with refuse_jobs_read: its
-    `run view ... jobs` read exits 1 with HTTP 403. Its status read does not."""
+    `run view ... jobs` read exits 1 with HTTP 403. Its status read does not. any_run: passed to wait_for (the draft
+    head watch). asked_only: see runs_gh."""
     mod = ci_wake_module()
     clock, calls = FakeTime(), []
-    fake_gh = runs_gh(runs, clock, calls, ends_at)
+    fake_gh = runs_gh(runs, clock, calls, ends_at, asked_only=asked_only)
     fake_shutil = types.SimpleNamespace(which=lambda name, *a, **kw: None)
     deadline = clock.now + budget
     clock.result, clock.line = None, None
     with mock.patch.object(mod, "time", clock), mock.patch.object(mod, "gh", fake_gh), \
             mock.patch.object(mod, "shutil", fake_shutil), mock.patch.dict(os.environ, home_env()):
         try:
-            clock.result = mod.wait_for(sha, cwd or checkout_folder(checkout), deadline, push=push)
+            clock.result = mod.wait_for(sha, cwd or checkout_folder(checkout), deadline, push=push, any_run=any_run)
             raised = None
         except Exception as e:
             raised = e

@@ -17,6 +17,7 @@ cmdline_chunks.py
 cut_list.py
 decision_watch.py
 feedback_guard.py
+file_lock.py
 git_bash.py
 git_reads.py
 handoff_extract.py
@@ -44,6 +45,7 @@ shared_names.py
 stale_install.py
 stall_watch.py
 swlshiv_precompaction.py
+title_status.py
 tree_export.py
 utf8_streams.py
 wait_common.py

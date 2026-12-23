@@ -2,8 +2,9 @@
 Run: python3 merge/test_merge_pace.py
 
 THE CONTRACT THE CASES PIN (decision pace-numbers-reader):
-- The window runs from the committer time of the first commit in `plan_base..sha` to the committer time of the merge commit. A merge
-  of main into the lane brings in no earlier start.
+- The window runs from the committer time of the first commit in `plan_base..sha` to the time GitHub landed the pull request (`merged_at`),
+  which after_lock gets as pace=(head, base tip, merged_at). A merge of main into the lane brings in no earlier start. The merge commit's git
+  date is never the end: under a merge queue it is when the queue built the commit. No merged_at gives one unknown line for all four.
 - Number one prints the wall-clock span with both ends in US Central. Numbers two and three are lint/pace_numbers.py's lines over this
   session's transcript, found by CLAUDE_CODE_SESSION_ID. Number four counts the load-brake refusals in guard.log inside the window, with
   their readings; `n/a (cloud)` in a cloud session.
@@ -31,6 +32,7 @@ SID = "0f5c2d1e-aaaa-bbbb-cccc-000000000001"
 BASE_T, FIRST_T, MAINLATE_T, MIX_T, LAST_T, MERGE_T = (
     "2026-12-01T09:00:00-06:00", "2026-12-01T10:00:00-06:00", "2026-12-01T10:30:00-06:00",
     "2026-12-01T11:00:00-06:00", "2026-12-01T12:00:00-06:00", "2026-12-01T13:30:00-06:00")
+LANDED_AT = "2026-12-01T20:20:00Z"  # merged_at, as GitHub writes it: 14:20 CST, 50 min after the queue built the merge commit
 
 
 def git(cwd, *args, when=None):
@@ -82,25 +84,40 @@ class PaceEnv(unittest.TestCase):
         with open(os.path.join(self.config, "guard.log"), "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
 
-    def lines(self, plan_base="same"):
-        return merge.pace_lines(self.repo, self.commit, self.sha, self.plan_base if plan_base == "same" else plan_base)
+    def run_after_lock(self, pace):
+        said = []
+        with mock.patch.object(merge, "say", side_effect=lambda *a: said.extend(a)), \
+                mock.patch.object(merge, "run_safe_sweep"), \
+                mock.patch.object(merge, "prose_judge_run", return_value=[]), \
+                mock.patch.object(merge, "where_else_run", return_value=[]):
+            code = merge.after_lock(self.repo, {}, 7, mock.Mock(), {"base": "main"}, self.commit, None, None, 0, pace=pace)
+        return code, said
+
+    def lines(self, plan_base="same", merged_at=LANDED_AT):
+        said = self.run_after_lock((self.sha, self.plan_base if plan_base == "same" else plan_base, merged_at))[1]
+        return [x for x in said if x.startswith("pace: ")]
 
 
 class Window(PaceEnv):
     def test_wall_clock_from_first_lane_commit_to_merge(self):
-        # Catches: a start read from the main commit the lane merged in (10:30), or from the lane's last commit.
+        # Catches: a start read from the main commit the lane merged in (10:30), or from the lane's last commit; an end read from the
+        # merge commit's date (13:30) and not from merged_at.
         self.write_transcript([])
         self.write_log([])
         out = self.lines()
-        self.assertEqual(out[0], "pace: wall-clock: 3 h 30 min, from the first lane commit "
-                                 "(2026-12-01 10:00 CST) to the merge (2026-12-01 13:30 CST)")
-        self.assertTrue(all(x.startswith("pace: ") for x in out), out)
+        self.assertEqual(out[0], "pace: wall-clock: 4 h 20 min, from the first lane commit "
+                                 "(2026-12-01 10:00 CST) to the merge (2026-12-01 14:20 CST)")
 
     def test_no_base_tip_is_one_unknown_line(self):
-        # Catches: a guessed window when the base tip before the merge is not known.
-        out = self.lines(plan_base=None)
-        self.assertEqual(len(out), 1)
-        self.assertTrue(out[0].startswith("pace: unknown: the base tip before the merge is not known"), out)
+        # Catches: a guessed window when one of its ends is not known: no base tip before the merge, or no merged_at (where the merge
+        # commit's date would print as the landing time).
+        self.write_transcript([])
+        self.write_log([])
+        for given, why in (({"plan_base": None}, "the base tip before the merge is not known"), ({"merged_at": None}, "merged_at")):
+            with self.subTest(**given):
+                out = self.lines(**given)
+                self.assertEqual(len(out), 1, out)
+                self.assertTrue(out[0].startswith("pace: unknown: ") and why in out[0], out)
 
 
 class Agents(PaceEnv):
@@ -141,9 +158,11 @@ class Brake(PaceEnv):
             "2026-12-01T11:15:00-06:00\tAgent\tdeny\tload-brake\tmemory 95.2% in use\t" + SID,
             "2026-12-01T11:20:00-06:00\tAgent\tallow\tload-brake\tmemory 70.0% in use\t" + SID,
             "2026-12-01T11:25:00-06:00\tBash\tdeny\tother-rule\tsomething\t" + SID,
+            "2026-12-01T14:00:00-06:00\tAgent\tdeny\tload-brake\tmemory 93.0% in use\t" + SID,  # after the merge commit, before the landing
+            "2026-12-01T14:30:00-06:00\tAgent\tdeny\tload-brake\tmemory 92.0% in use\t" + SID,
         ])
         out = self.lines()
-        self.assertEqual(out[-1], "pace: load-brake refusals: 1 (11:15 CST memory 95.2% in use)")
+        self.assertEqual(out[-1], "pace: load-brake refusals: 2 (11:15 CST memory 95.2% in use; 14:00 CST memory 93.0% in use)")
 
     def test_cloud_reads_na(self):
         # Catches: a 0 in a cloud session, which claims a reading never taken.
@@ -159,20 +178,11 @@ class Brake(PaceEnv):
 
 
 class AfterLock(PaceEnv):
-    def run_after_lock(self, pace):
-        said = []
-        with mock.patch.object(merge, "say", side_effect=lambda *a: said.extend(a)), \
-                mock.patch.object(merge, "run_safe_sweep"), \
-                mock.patch.object(merge, "prose_judge_run", return_value=[]), \
-                mock.patch.object(merge, "where_else_run", return_value=[]):
-            code = merge.after_lock(self.repo, {}, 7, mock.Mock(), {"base": "main"}, self.commit, None, None, 0, pace=pace)
-        return code, said
-
     def test_prints_pace_once(self):
         # Catches: a landed merge that prints no pace lines, so the session writes "unknown".
         self.write_transcript([])
         self.write_log([])
-        code, said = self.run_after_lock((self.sha, self.plan_base))
+        code, said = self.run_after_lock((self.sha, self.plan_base, LANDED_AT))
         self.assertEqual(code, 0)
         self.assertEqual(sum(1 for x in said if x.startswith("pace: wall-clock:")), 1, said)
 
@@ -183,7 +193,7 @@ class AfterLock(PaceEnv):
     def test_reader_fault_never_raises_or_moves_exit_code(self):
         # Catches: a reader exception that breaks the after-merge steps of a merge that has already landed.
         with mock.patch.object(merge._pc, "pace_transcript_path", side_effect=RuntimeError("boom")):
-            code, said = self.run_after_lock((self.sha, self.plan_base))
+            code, said = self.run_after_lock((self.sha, self.plan_base, LANDED_AT))
         self.assertEqual(code, 0)
         self.assertIn("pace: unknown: the pace reader failed (RuntimeError: boom)", said)
 

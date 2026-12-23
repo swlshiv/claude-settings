@@ -187,7 +187,8 @@ class CloudAllow(unittest.TestCase):
                 self.assertIn(rule[len("Bash("):-1].split(" ", 1)[0], CLOUD_ALLOW_SHIMS + (LEASE_SHIM,))  # the merge shim, or the lease shim
 
     def test_no_rule_has_merge_or_bin_merge_as_its_command_word(self):
-        # `merge` is not on a cloud PATH (measured: `command -v merge` is empty); `bin/merge` is the cwd's file, any repo's own.
+        # A bare `merge` call in a cloud session matches no allow rule, so each rule names the installed path. `bin/merge` is the
+        # cwd's file, any repo's own.
         for rule in self.allow():
             with self.subTest(rule=rule):
                 self.assertNotIn(rule[len("Bash("):].split(" ", 1)[0], ("merge", "bin/merge"))

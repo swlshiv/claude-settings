@@ -118,6 +118,7 @@ NO_MD = [
     'Simulator boot-record fixture suite',
     'Start check suite',
     'Quiet child report suite',
+    'Session setup suite',
     'Directory before a segment suite',
     'Push closing paren suite',
     'Refusal settle fixture suite',
@@ -167,6 +168,7 @@ NO_MD = [
     'Hook platform exit fixture suite',
     'Hook dup-name fixture suite',
     'Stand-in signature fixture suite',
+    'Stand-in signature check',  # walks the repo and parses .py files only: no .md at run time
     'Test temp helper fixture suite',  # reads lint/_test_temp.py and lint/test_test_temp.py only: no .md at run time
     'Tests set config fixture suite',  # reads lint/check_tests_set_config.py and .py test files only: no .md at run time
     'Merge config layout fixture suite',  # reads .github/stamp.json and its own file only: no .md at run time
@@ -194,6 +196,7 @@ NO_MD = [
     'Unknown-read contract fixture suite',
     'Python 3.9 floor check',
     'Playwright setup action suite',
+    'Phone install action suite',
     'Mutant anchor census',
     'Mutant anchor census fixture suite',
 ]
@@ -455,6 +458,7 @@ MAIN_STEPS = [
     'Start check suite',
     'Quiet child report suite',
     'Lease file suite',
+    'Session setup suite',
     'Directory before a segment suite',
     'Push closing paren suite',
     'Refusal settle fixture suite',
@@ -530,6 +534,7 @@ MAIN_STEPS = [
     'Hook stub fixture suite',
     'Hook dup-name fixture suite',
     'Stand-in signature fixture suite',
+    'Stand-in signature check',
     'Test temp helper fixture suite',
     'Tests set config fixture suite',
     'Merge config layout fixture suite',
@@ -619,6 +624,7 @@ MAIN_STEPS = [
     'STE lint',
     'STE lint action fixture suite',
     'Playwright setup action suite',
+    'Phone install action suite',
     'Record stamp engine fixture suite',
     'Scanner trap suite',
     'Record stamp action fixture suite',

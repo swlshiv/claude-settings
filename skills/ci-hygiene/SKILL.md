@@ -1,6 +1,6 @@
 ---
 name: ci-hygiene
-description: Use when a session creates or edits CI config (GitHub Actions, workflow files, .github/workflows, other CI files), or when the user says CI is slow, queued, or flaky, or says "ci-hygiene", or when a session batches lane PRs into one integration branch, or a batch's integration run is red. Not for ordinary code edits. Keeps CI fast, cheap, and trusted.
+description: Use when a session creates or edits CI config (GitHub Actions, workflow files, .github/workflows, other CI files), or when the user says CI is slow, queued, or flaky, or when a session splits tests into shards or a matrix, or says "ci-hygiene", or when a session batches lane PRs into one integration branch, or a batch's integration run is red. Not for ordinary code edits. Keeps CI fast, cheap, and trusted.
 ---
 
 Written for GitHub Actions. The same ideas apply to other CI systems. Commands and YAML are in
@@ -15,14 +15,20 @@ when a session reads a file it matches, so read the repo's rule by hand before y
 0. **Read the visibility first.** Run `gh repo view --json visibility`. See `snippets.md`,
    section 11. Note which steps apply. Steps tagged **(private repos)** save billed minutes only.
    The **Public repos** section applies to a public repo. An internal repo counts as private.
-1. **Measure first.** Rank the CI step times of a finished run. Optimize the slowest CI step only.
+1. **Measure first.** Rank the CI step times of a finished run. Optimize only a step on the longest
+   `needs:` path (step 12).
    Never guess which CI step is slow. Measure wall time on the slowest job, not runner minutes
-   alone. A cut to a job that is not the slowest saves money, not waiting. **(private repos)**
+   alone. A cut to a job that is off the longest path saves money, not waiting. **(private repos)**
    Also read the billed minutes each week. Set a spending alarm in the billing settings. See
    `snippets.md`, section 1.
    Time the before and the after back to back, under the same machine load. Note the load beside
    each time: CPU use, and what else ran. A time taken under load does not compare with one taken
    on a quiet machine.
+   Measure draft, ready, merge-queue and daily runs apart, since each starts different jobs. Compare
+   like with like: one run kind, with the same heavy jobs started. Only a cut on the longest `needs:`
+   path, with queue time included, shortens the wait. Compare several finished runs on each side, by
+   median and range. One run is one sample. No fixed time target (decision `ci-speed-no-time-targets`).
+   Job times: `snippets.md`, section 1.
 2. **Check what exists.** Read the current workflow and the log before you build a speedup. The
    CI step may already run in parallel, or be cached. A `container:` or `services:` key on a Linux job earns its pull only by the container-pays test in decision `ci-container-earns-its-pull`.
 3. **Run slow checks only on their inputs.** Run a slow check after a change to the files it reads.
@@ -219,7 +225,8 @@ any, bumps them is set per repo.
     create. The merge tool refuses an all-skipped head. Incidents: claude-settings PR 352 (per-file checkout in a
     worktree) and claude-settings PR 360 (rm rules beside a redirect).
 12. **Cheap checks first.** Give each expensive job `needs:` the cheap static job. A red static check
-    then stops the shards from starting.
+    then stops the shards from starting. The static job's time adds to the longest path, since the
+    shards wait on it. Measure that job too (step 1).
 13. **Merge tiny jobs (private repos).** Each job bills its minutes rounded up, plus its setup
     (measured; GitHub does not document per-job rounding). Put checks under about a minute into one job. This saves money in private repos only. Standard
     hosted runners are free in public repos. Measure billed minutes and wall time before and after.
@@ -227,11 +234,28 @@ any, bumps them is set per repo.
 14. **Cache the install.** Cache the package install. For example, `actions/setup-node` with
     `cache: npm`. Measure the CI step before and after.
 15. **Split the slowest job for wall time.** Use it where minutes are free, as in a public repo.
-    Step 13 saves money, not time. Split the slowest serial job into parallel jobs.
-    A split check proves that each suite runs in exactly one job, for the Windows, Linux and macOS splits. The repo's CI rule names its check.
-16. **Pin every suite in a split-job guard.** The guard must pin each suite's CI step `if:`,
-    `shell:` and `!cancelled()`, with no env override. A repo that found such a gap records the case in its CI rule. A CI step's `if:` names only its own
-    scope flag, or a non-PR event (step 19).
+    Step 13 saves money, not time. Split the slowest serial job into parallel jobs. Try these in
+    order, and measure after each (step 1):
+    (1) Fix a case that is slow for no reason. Read the case times from the runner, such as
+    `pytest --durations=0`.
+    (2) Move a step off the longest job to a job with room. A move adds no setup.
+    (3) Add shards. Each shard repeats the checkout and the setup. Shards past the account's
+    concurrent-job limit queue, so count both first.
+    List when each job ends, not only the longest one. Jobs that end close together are one group.
+    Cut the whole group in one change, or none. When the group is too large to cut, stop, and skip the
+    tests the change does not touch instead (step 3). Use the runner's
+    own shard flag first (`snippets.md`, section 21). Then read each shard's seconds. When one stays
+    long, balance by seconds where the runner can, else split its slowest file. Measure again after the merge, and say so when no saving shows. A split check proves
+    that each suite runs in exactly one job, for the Windows, Linux and macOS splits. The repo's CI
+    rule names its check.
+16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
+    `!cancelled()`, and no env that overrides the scope. The rollup needs
+    every shard job. A split written by hand (named shards, or a list in a file) also needs a guard
+    that each case runs in exactly one shard, and that the shard total equals the number of jobs. A
+    runner's shard flag, or every n-th file of the tree, needs no such guard.
+    A bad or missing shard value fails. It never runs zero cases in silence. A repo that found such a
+    gap records the case in its CI rule. A CI step's `if:` names only its own scope flag, or a non-PR
+    event (step 19).
 17. **Slice tests on a slow platform.** On PRs, run a platform-specific test slice. Run the full suite
     in the daily run. A repo may name a platform as slice-only, or keep its slow jobs off push runs. A
     job kept off an event that way carries the guard in a job-level `if:`, because a step-level skip
@@ -272,7 +296,27 @@ any, bumps them is set per repo.
     `origin/HEAD`. For a repo with no profile, write one and pass `--profile-file <json>`. The run of
     the skill is not complete without its output. Fix each finding or record it. Wire the pick into CI
     only where it pays. A non-zero exit is never a pass. A `missing-test` line is a real finding.
-    Any other non-zero exit is unknown.
+    Any other non-zero exit is unknown. Fix each finding by its line:
+
+    | Line | Means | Fix |
+    | --- | --- | --- |
+    | `no-rule: <path>` | `select` printed no tracked test for the path, so a change to it counts as running every test | See the causes below |
+    | `shared: <path> n/m` | the path picks more than half of the tests | Split the shared file, so each test loads only the part it uses. A file every test reads stays: record it |
+    | `skip-any: K of N`, K low | few changes skip any test | Fix the `no-rule` and `shared` lines, the usual causes |
+    | `whole-tree: <suite>` | the suite runs on every change | Move each check that reads named files to a suite those files pick. Record the rest |
+    | `missing-test: <path>: <test>` | `select` names a test file that is not there | Re-point or drop the name. Build the list from the tree where you can |
+    | `select-failed: <path> <why>` | `select` crashed, hung or did not start | Run the printed command in that checkout. Install what it loads. It must exit 0 for a path that is gone |
+    | `ERROR no profile named <name>` | the repo has no profile | Pass `--profile-file` with `tests` (a pattern of test paths) and `select` (an argument list that holds `{path}`), or add the profile to `REPLAY_PROFILES` in `hooks/mutate_guard.py` |
+    | `ERROR ... stale` or `... shallow` | the checkout lacks commits | Run it on a checkout at `origin/HEAD` with full history |
+    | `ERROR no tracked file matches ...`, `ERROR the profile ...` | the profile is wrong | Correct its `tests`, `select` or `suite_filter` |
+    | any other `ERROR` | the report could not be read | Unknown. Fix what the line names |
+
+    Only a printed test clears `no-rule`. The check has no "needs no test" answer. Find the cause:
+
+    - A test reads the path and `select` cannot see it. Teach `select` that link.
+    - Every test reads it, such as a config file. Print every test. The line then shows as `shared`.
+    - No test covers it. A test-author extends or writes one, or you record the gap.
+    - Never print an unrelated test to clear the line.
 
 ## Public repos
 
@@ -418,4 +462,9 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     `grep -n -B4 "fetch-depth: 0" .github/workflows/*.yml`. A checkout with no reader named is a no
     (step 21).
 17. Did this run of the skill run `pick_check.py` on the repo (step 22), with each finding fixed or
-    recorded? A non-zero exit is unknown.
+    recorded? A `missing-test` line is a finding. Any other non-zero exit is unknown.
+18. Does each sharded suite use its runner's shard flag, or every n-th file of the tree, or a guard
+    that proves each case runs in exactly one shard (step 16)? n/a with no shards.
+19. For each run kind (draft, ready, merge queue, daily), is the longest job measured over several
+    runs (step 1, `snippets.md`, section 1), and is it split (step 15) or explained? A longest job
+    with one run as its sample, or with no split and no reason, is a no.
