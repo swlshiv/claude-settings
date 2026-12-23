@@ -1546,7 +1546,7 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
                           f"Ask the owner of that head to push it to origin, or compare it with this head by hand. {LANE_LINT_CITE}"])
     elif unknown:
         stop = "\n".join([f"the cross-measure of {head[:9]} is unknown, not a pass:", *unknown,
-                          "Run again. Do not hand this head on to merge, or join it to a batch, without proof. " + PROOF_WAYS.format(n=own) + " " + LANE_LINT_CITE])
+                          "Run again. Do not hand this head on to merge, or join it to a batch, without proof. " + PROOF_WAYS.format(n=n) + " " + LANE_LINT_CITE])
     return fails, reports, stop
 
 def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, script=None):
