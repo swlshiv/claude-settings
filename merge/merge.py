@@ -4091,7 +4091,7 @@ def after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=N
         say(*report)
         save_judge_flags(host, n, report)
     if pace is not None:  # report-only: the session copies these lines into its after-merge report (decision pace-numbers-reader). Never moves the exit code
-        say(*pace_lines(root, commit, pace[0], pace[1]))
+        say(*pace_lines(root, commit, pace[0], pace[1], merged_at=info.get("merged_at")))  # a queue merge's commit is built at enqueue: GitHub's merge time is the real end
     run_safe_sweep(root)  # last: the lint worktree and the lock are gone, so the sweep cannot take a tree this merge still reads. A failed sweep never changes the exit code
     return code
 
@@ -5551,6 +5551,7 @@ PACE_BRAKE_ROWS_SHOWN = _pc.PACE_BRAKE_ROWS_SHOWN
 PACE_PREFIX = _pc.PACE_PREFIX
 pace_git_time = _pc.pace_git_time
 pace_window = _pc.pace_window
+pace_merged_at = _pc.pace_merged_at
 pace_duration_text = _pc.pace_duration_text
 pace_transcript_path = _pc.pace_transcript_path
 pace_agent_lines = _pc.pace_agent_lines

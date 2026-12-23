@@ -36,13 +36,29 @@ def pace_git_time(root, *args):
         return None, "git printed a time that is not ISO 8601: %s" % lines[0].strip()[:40]
 
 
-def pace_window(root, commit, sha, plan_base):
-    """(start, end, None) for the merge's window, or (None, None, why)."""
+def pace_merged_at(text):
+    """GitHub's `merged_at` (ISO 8601, a trailing Z is UTC) as an aware datetime, or None when it is absent or not a time."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    text = text.strip()
+    try:
+        moment = _m.datetime.datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else None
+
+
+def pace_window(root, commit, sha, plan_base, merged_at=None):
+    """(start, end, None) for the merge's window, or (None, None, why). The end is GitHub's `merged_at` when it reads: a merge
+    queue builds its commit at enqueue, so that commit's time is early. Else it is the merge commit's committer time."""
     if not plan_base:
         return None, None, "the base tip before the merge is not known, so the first lane commit cannot be read"
     first, why = pace_git_time(root, "--reverse", "%s..%s" % (plan_base, sha))
     if first is None:
         return None, None, why
+    end = pace_merged_at(merged_at)
+    if end is not None:
+        return first, end, None
     end, why = pace_git_time(root, "-1", commit)
     if end is None:
         return None, None, why
@@ -105,12 +121,13 @@ def pace_brake_line(start, end, log=None):
     return text
 
 
-def pace_lines(root, commit, sha, plan_base, env=None):
-    """The four pace lines for a merge landed as `commit` from head `sha`, each starting PACE_PREFIX. Never raises."""
+def pace_lines(root, commit, sha, plan_base, env=None, merged_at=None):
+    """The four pace lines for a merge landed as `commit` from head `sha`, each starting PACE_PREFIX. `merged_at` is GitHub's
+    merge time of the pull request, when the PR read has it. Never raises."""
     env = _m.os.environ if env is None else env
     try:
         import local_time  # hooks/local_time.py
-        start, end, why = pace_window(root, commit, sha, plan_base)
+        start, end, why = pace_window(root, commit, sha, plan_base, merged_at)
         if why:
             return [PACE_PREFIX + "unknown: %s (all four numbers need the window)" % why]
         out = [PACE_PREFIX + "wall-clock: %s, from the first lane commit (%s) to the merge (%s)"

@@ -337,6 +337,7 @@ class Host:
                 "draft": bool(d.get("draft")), "body": d.get("body") or "", "created": d.get("created_at"),
                 "labels": [x["name"] for x in d.get("labels") or []],  # the names the REST object already holds, a list row too: no extra call
                 "merge_commit": d.get("merge_commit_sha"),  # set on an open pull request too: it names the merge only when the state reads MERGED
+                "merged_at": d.get("merged_at"),  # GitHub's merge time, None while open; the pace lines end there (merge/merge_pace.py pace_window)
                 "changed_files": d.get("changed_files"),  # only --review-record reads the count; pr_files stops on a missing one
                 "head_repo": ((d["head"].get("repo") or {}).get("full_name")), "base_repo": ((d["base"].get("repo") or {}).get("full_name"))}  # owner/name; None when the repo is gone (a deleted fork)
 

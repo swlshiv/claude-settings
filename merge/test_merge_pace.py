@@ -159,14 +159,30 @@ class Brake(PaceEnv):
 
 
 class AfterLock(PaceEnv):
-    def run_after_lock(self, pace):
+    def run_after_lock(self, pace, info=None):
         said = []
         with mock.patch.object(merge, "say", side_effect=lambda *a: said.extend(a)), \
                 mock.patch.object(merge, "run_safe_sweep"), \
                 mock.patch.object(merge, "prose_judge_run", return_value=[]), \
                 mock.patch.object(merge, "where_else_run", return_value=[]):
-            code = merge.after_lock(self.repo, {}, 7, mock.Mock(), {"base": "main"}, self.commit, None, None, 0, pace=pace)
+            code = merge.after_lock(self.repo, {}, 7, mock.Mock(), info or {"base": "main"}, self.commit, None, None, 0, pace=pace)
         return code, said
+
+    def test_queue_merge_ends_at_github_merge_time(self):
+        # Catches: a queue merge whose window ends at the queue commit's time, built at enqueue, not when GitHub merged the PR
+        # (PR 5380: queue commit 19:01 CST, merged_at 20:03 CST, so wall-clock read an hour short).
+        self.write_transcript([])
+        self.write_log([])
+        code, said = self.run_after_lock((self.sha, self.plan_base), {"base": "main", "merged_at": "2026-12-01T20:30:00Z"})
+        self.assertEqual(code, 0)
+        self.assertIn("pace: wall-clock: 4 h 30 min, from the first lane commit (2026-12-01 10:00 CST) to the merge (2026-12-01 14:30 CST)", said)
+
+    def test_unreadable_merged_at_falls_back_to_the_commit_time(self):
+        # Catches: a merged_at that is not ISO 8601 breaking the window, when the merge commit's time still reads.
+        self.write_transcript([])
+        self.write_log([])
+        code, said = self.run_after_lock((self.sha, self.plan_base), {"base": "main", "merged_at": "not a time"})
+        self.assertIn("pace: wall-clock: 3 h 30 min, from the first lane commit (2026-12-01 10:00 CST) to the merge (2026-12-01 13:30 CST)", said)
 
     def test_prints_pace_once(self):
         # Catches: a landed merge that prints no pace lines, so the session writes "unknown".

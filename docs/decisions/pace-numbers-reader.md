@@ -23,7 +23,7 @@ The merge tool reads all four once the merge lands. It prints one line per numbe
 
 Owner, 13:16 CST Dec 22, 2026, on sessions that wrote "unknown, because I did not run the pace reader": "there needs to be some sorta hook/judge that's able to quickly allow math command to run and be inserted as the log". Approved at 13:19 CST: "yes approved fix this".
 
-- The window runs from the committer time of the first commit in `<base tip before the merge>..<head>` to the committer time of the merge commit. A merge of main into the lane adds no earlier start: main's commits sit under the base tip.
+- The window runs from the committer time of the first commit in `<base tip before the merge>..<head>` to the merge (`merge/merge_pace.py` `pace_window`). The merge time is GitHub's `merged_at` from the pull request read, when that read has it. Else it is the committer time of the merge commit. A merge queue builds its commit at enqueue, so that commit's time is early: on PR 5380 it read 19:01 CST, and GitHub merged at 20:03 CST. A merge of main into the lane adds no earlier start: main's commits sit under the base tip.
 - Number one: the wall-clock span, both ends in US Central.
 - Numbers two and three: `lint/pace_numbers.py` `main` over the session transcript. The session is `CLAUDE_CODE_SESSION_ID`, and the transcript is its one chat file (`hooks/override.py` `transcript_for`).
 - Number four: the `load-brake` refusals in guard.log inside the window, with their readings (`lint/guard_log_report.py` `window`). In a cloud session it reads `n/a (cloud)`, never 0. A 0 would claim a reading that was never taken.
