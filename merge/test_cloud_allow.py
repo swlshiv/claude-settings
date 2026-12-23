@@ -157,7 +157,7 @@ class CloudAllow(unittest.TestCase):
         self.assertNotIn("Bash(~/.claude/bin/merge --role standing)", allow)
         self.assertIn(LANE_STEP_RULE, allow)
 
-    def test_the_rules_file_holds_one_exact_take_and_give_back_rule_per_hat(self):  # take, give back and lift
+    def test_the_rules_file_holds_one_exact_take_give_back_and_lift_rule_per_hat(self):
         allow = self.allow()
         for hat in LEASE_HATS:
             for verb in ("take", "give back", "lift"):
