@@ -32,10 +32,11 @@ CLOUD_ALLOW_RULES = tuple(f"Bash({shim} * --confirm{tail})" for shim in CLOUD_AL
 LANE_ROLE = "lane"
 LANE_STEP_RULE = "Bash(~/.claude/bin/merge --role lane --step *)"
 # Ruling 992a (owner, 22:16 CST Dec 5, 2026): a cloud session takes its hat with `lease take <hat>` and gives it back with `lease give back <hat>`,
-# one exact rule each for the four hats. No star, no `lift`. The batch-runner and standing role rules go: the lease is the proof now.
+# one exact rule each for the four hats. No star. The batch-runner and standing role rules go: the lease is the proof now. The owner added
+# `lift` for cloud sessions (01:37 CST Dec 23, 2026, decision lease), so a session can take over a hat a dead session still holds.
 LEASE_SHIM = "~/.claude/bin/lease"
 LEASE_HATS = ("batch-runner", "triage", "coordinator", "consultant")  # the hats a cloud session holds with its lease (decision lease, session-tiers)
-LEASE_RULES = tuple(f"Bash({LEASE_SHIM} {verb} {hat})" for hat in LEASE_HATS for verb in ("take", "give back"))
+LEASE_RULES = tuple(f"Bash({LEASE_SHIM} {verb} {hat})" for hat in LEASE_HATS for verb in ("take", "give back", "lift"))
 CLOUD_ROLE_RULES = (LANE_STEP_RULE,) + LEASE_RULES
 # One left-to-right pass over a shell script: a quoted string, an escaped character, or a comment, whichever starts first. A `#` opens a
 # comment at a line start or after a space, `;`, `&`, `|` or `(`, never inside a string or in `$#` and `${#x}`.
@@ -147,25 +148,22 @@ class CloudAllow(unittest.TestCase):
 
     # decision session-tiers: a coordinator merges on its standing hat lease, so the rules file names no coordinator role. Ruling
     # own-lanes-merge-claude-settings-prs adds the lane's one step rule, so the file holds four rules.
-    # ruling 992a: the batch-runner and standing role rules go, and the eight lease rules come in: the rules file holds 11 rules
-    def test_the_rules_file_holds_the_eleven_rules_and_no_batch_runner_or_standing_role_rule(self):
+    # ruling 992a: the batch-runner and standing role rules go, and the lease rules come in. With the four lift rules the file holds 15 rules
+    def test_the_rules_file_holds_the_fifteen_rules_and_no_batch_runner_or_standing_role_rule(self):
         allow = self.allow()
-        self.assertEqual(len(allow), 11, allow)
+        self.assertEqual(len(allow), 15, allow)
         self.assertNotIn("Bash(~/.claude/bin/merge --role coordinator)", allow)
         self.assertNotIn("Bash(~/.claude/bin/merge --role batch-runner)", allow)
         self.assertNotIn("Bash(~/.claude/bin/merge --role standing)", allow)
         self.assertIn(LANE_STEP_RULE, allow)
 
-    def test_the_rules_file_holds_one_exact_take_and_give_back_rule_per_hat(self):
+    def test_the_rules_file_holds_one_exact_take_give_back_and_lift_rule_per_hat(self):
         allow = self.allow()
         for hat in LEASE_HATS:
-            for verb in ("take", "give back"):
+            for verb in ("take", "give back", "lift"):
                 with self.subTest(hat=hat, verb=verb):
                     self.assertIn(f"Bash(~/.claude/bin/lease {verb} {hat})", allow)
-        self.assertEqual(sorted(rule for rule in allow if LEASE_SHIM in rule), sorted(LEASE_RULES), "want the eight lease rules, no more")
-
-    def test_the_rules_file_holds_no_lease_lift_rule(self):
-        self.assertEqual([rule for rule in self.allow() if "lift" in rule], [], "a lift rule would let a cloud session take a hat from another")
+        self.assertEqual(sorted(rule for rule in allow if LEASE_SHIM in rule), sorted(LEASE_RULES), "want the twelve lease rules, no more")
 
     def test_the_rules_file_is_exactly_the_confirm_and_role_rules_of_the_home_shim(self):
         with open(CLOUD_ALLOW_FILE, encoding="utf-8") as f:
@@ -195,7 +193,7 @@ class CloudAllow(unittest.TestCase):
     def test_every_rule_is_a_confirm_shape_or_an_exact_role_command_and_none_is_broad(self):
         narrow = re.compile(r"Bash\(~/\.claude/bin/merge \* --confirm( \*)?\)")
         role = re.compile(r"Bash\(~/\.claude/bin/merge --role (\S+)\)")
-        lease = re.compile(r"Bash\(~/\.claude/bin/lease (take|give back) (\S+)\)")
+        lease = re.compile(r"Bash\(~/\.claude/bin/lease (take|give back|lift) (\S+)\)")
         for rule in self.allow():
             with self.subTest(rule=rule):
                 self.assertNotEqual(rule, "Bash(*)")
