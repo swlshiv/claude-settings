@@ -39,7 +39,7 @@ SHORT_RUN_CLAUSE = f" && {SHORT_RUN_CONDITION}"
 PR_FULL_FLAG = "pr_full"
 PR_FULL_CONDITION = f"needs.scope.outputs.{PR_FULL_FLAG} != 'false'"
 PR_FULL_CLAUSE = f" && {PR_FULL_CONDITION}"
-# The one job the daily keeps on a proven head (mutation-report: the queue never runs its steps, so it proves nothing for it) ends its if in this form instead: a pull request, a push and a
+# The one job the daily keeps on a proven head (mutation-report: a queue run does not prove its whole daily run, since the catch-share report stays off there) ends its if in this form instead: a pull request, a push and a
 # merge group read the same as the plain clause, since github.event_name is not schedule there.
 PR_FULL_DAILY_CLAUSE = f" && ({PR_FULL_CONDITION} || github.event_name == 'schedule')"
 # The three install.sh checkout-detection jobs (checks-install-checkout, -2, -3) end their if in this form: on a queued base a ready pull request whose diff sets the `code` flag runs them
