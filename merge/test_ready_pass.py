@@ -3,7 +3,7 @@
 Cases run merge.run_ready_checks, the draft step's entry, with merge.ci_job_run, the clash read and the debt read stubbed.
 Why a new suite: merge/test_merge.py cannot run on the machine that writes these cases, and a push to a branch starts no checks run,
 so this small suite is the one that runs alone and shows its red here. It shares no fixture with test_merge.py. The seam is
-merge.ci_job_run, not ReadyChecksRun's helper, because that helper lives in the file this machine must not run.
+merge.ci_job_run, not ReadyChecksRun's helper (merge/test_merge_ready_pass.py), because that file takes minutes to run.
 
 Cases:
 - ClashReadFirst.test_a_counted_clash_refuses_before_any_ci_job_run (red on the old code): a clash that fails or reads unknown refuses
