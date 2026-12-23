@@ -952,6 +952,8 @@ class SharedCpuWaitTest(CpuWaitHarness):
         self.assertTrue(slept, "scope: the wait did not sleep at 4.1 per CPU over 320 s")
         self.assertEqual(len(said), 2, "the wait said %d lines over 320 s of waiting, want the start line and the 5-minute line: %s"
                          % (len(said), said))
+        self.assertIn("so far", said[1], "the 5-minute line does not say how long the wait is so far: %s" % said[1])
+        self.assertRegex(said[1].split("so far")[0], r"\blint\b", "the 5-minute line does not name its caller, lint: %s" % said[1])
 
     def test_a_platform_with_no_row_never_waits(self):
         said, slept, _ = self.wait(lambda s: 9.0, platform="linux")
