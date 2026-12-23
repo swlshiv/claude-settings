@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 0a9393f81eda87a9189b2e5a2ceccf59fff3c8cb
+Built from commit 8b9efe6a6e35d62d47e662a12fe017e21bf23c37
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -248,7 +248,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `guards-never-ask` | Question: what does a hook guard do with an act it would have asked the owner about? | [`docs/decisions/guards-never-ask.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/guards-never-ask.md) |
 | `haiku-prompt-hooks` | **Prompt hooks judge rules that no script can parse.** Each refuses the call when it finds a breach (owner ruling 2026-10-07). | [`docs/decisions/haiku-prompt-hooks.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/haiku-prompt-hooks.md) |
 | `hang-stop` | Owner ruling R2, 2026-11-23 10:49 CST, typed in the consultant's chat, as the consultant recorded it: "no arbitrary time limits, only hangs". | [`docs/decisions/hang-stop.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/hang-stop.md) |
-| `hold-unsafe-after-round-3` | owner, 2026-12-22 14:55 CST: "approved" to option c, a fresh judge plus a refuter for the net-value test, where a part they disagree on does not land. | [`docs/decisions/hold-unsafe-after-round-3.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/hold-unsafe-after-round-3.md) |
+| `hold-unsafe-after-round-3` | owner, 2026-12-22 23:31 CST, relayed (ruling `own-no-fourth-review-round`, card 1256): "a) Remove them", to the option `a) Remove fourth rounds (my pick). Gain: a failed third round always goes the same way. Lose: a change needing one more try gets split.` There is no round 4, by grant or otherwise. | [`docs/decisions/hold-unsafe-after-round-3.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/hold-unsafe-after-round-3.md) |
 | `hook-if-filters` | Owner, 2026-10-21. | [`docs/decisions/hook-if-filters.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/hook-if-filters.md) |
 | `hook-inputs-carry-token-counts` | c151 is the plan item "compaction timing reads message tokens, not total context". | [`docs/decisions/hook-inputs-carry-token-counts.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/hook-inputs-carry-token-counts.md) |
 | `hooks-share-the-transcript-reader` | The Stop hooks read the transcript through one module, `lint/_transcript.py`. | [`docs/decisions/hooks-share-the-transcript-reader.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/hooks-share-the-transcript-reader.md) |
@@ -616,7 +616,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `gh-scan-misses-forms` | `bare_gh_starts` in the GhStartsResolve test does not see a `gh` start when the argv is held in a variable. | [`docs/debts/gh-scan-misses-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-scan-misses-forms.md) |
 | `gh-token-print-misses-forms` | Rule `gh-token-print` refuses session Bash and PowerShell calls that print the token or the environment. | [`docs/debts/gh-token-print-misses-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-token-print-misses-forms.md) |
 | `gh-version-unpinned` | Nothing pins or checks the gh version the merge tool reads. | [`docs/debts/gh-version-unpinned.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-version-unpinned.md) |
-| `grant-cite-format-only` | Only `--review-record` reads the ruled store, through `ruling_cite_unproven` in `merge/merge_review_read.py`. | [`docs/debts/grant-cite-format-only.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/grant-cite-format-only.md) |
 | `green-head-base-not-compared` | `green-head.sh` names the newest earlier green run of the pull request, with no base check. | [`docs/debts/green-head-base-not-compared.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/green-head-base-not-compared.md) |
 | `gripe-reword-counts-as-add` | The check-before-add guard takes a gripe's id as the words before the first colon of its bullet (`gripe_id` in `lint/search_claims.py`). | [`docs/debts/gripe-reword-counts-as-add.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gripe-reword-counts-as-add.md) |
 | `guard-history-read-slow-at-stop` | In a session with many background merges, the read of the whole history costs up to 23 s at a Stop. | [`docs/debts/guard-history-read-slow-at-stop.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-history-read-slow-at-stop.md) |
