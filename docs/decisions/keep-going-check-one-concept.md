@@ -32,7 +32,7 @@ Home: hooks/reply_judge.py
 
 A keep-going finding wakes an idle session. The judge's Stop entry is `asyncRewake`, so exit 2 wakes the session with the note on stderr. Every other finding stays a note. The wake is no refusal: the reply already stands, and the wake text says it is a model's note, not from the owner, and that the report is not sent again.
 
-The wake text also asks for a check-in. A session whose wait is not for the owner, with nothing set to wake it, first sets one one-time check-in. This answers "forced check ins" in the owner's words above. He did not say what he meant, so the reading is the session's pick after a refuter, Dec 23 2026. A check-in that code forces needs a new long-lived process, a word list beside the judge, or a second wake path. In a transcript count of about 1,500 stops on Dec 23 2026, at most 28 waits had nothing set to end them, and none stayed stuck. That saving pays for one sentence and no more.
+The wake text also asks for a check-in. A session whose wait is not for the owner, with nothing set to wake it, first sets one one-time check-in. This answers "forced check ins" in the owner's words above. He did not say what he meant, so the reading is the session's pick after a refuter, Dec 23 2026. The Stop check `hooks/stall_watch.py --stop` already forces one for an unwatched CI run and a long agent. For a wait that only the reply's prose names, a check-in that code forces needs a new long-lived process, a word list beside the judge, or a second wake path. The session counted its own Mac's transcripts, 04:20 to about 09:00 CST Dec 23 2026, about 1,500 stops of 37 sessions. At most 28 waits had nothing set to end them, and none stayed stuck. With no stall seen, nothing larger than this sentence is built.
 
 A finding wakes only when all of these hold (`wake_hold` in `hooks/reply_judge.py`). Else it stays a note, and its guard.log line starts `held <why>:`. A wake's line starts `woke:`.
 
@@ -51,7 +51,7 @@ Limits:
 
 Measured, Claude Code 2.1.351, Haiku probe, Dec 22 2026: an `asyncRewake` Stop hook's exit 0 JSON is dropped, where an `async` hook's is delivered; exit 2 wakes; `stop_hook_active` is true on the woken turn's Stop.
 
-Cost: a wake is a model turn, and no new prompt frees a second one. A Stop with a keep-going finding reads the transcript; a Stop with any finding writes a note file that the next prompt reads and removes. No new process or timer.
+Cost: a wake is a model turn, and no new prompt frees a second one. A check-in that the wake asks for is one more turn when it fires. A Stop with a keep-going finding reads the transcript; a Stop with any finding writes a note file that the next prompt reads and removes. No new process or timer.
 
 In the guard.log, keep-going findings were about one judge call in a hundred on the afternoon of Dec 22 2026, which bounds how often a session is woken.
 
