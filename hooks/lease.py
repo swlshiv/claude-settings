@@ -57,7 +57,7 @@ goes to the remote's URL, and a second remote of the same URL rides on the push 
 remote-tracking ref. A push by remote name (the fallback, when the push URL cannot be read) makes git write one: the clean-up deletes a new ref
 (by its full name and its new value), and a ref that was there before is left as git moved it, to the pushed record. Newer git is reported,
 unverified, to pair a bare push URL with the one configured remote of that URL; the second remote makes that pairing not unique. A snapshot that
-fails skips the clean-up. The command's take, give back or lift of a hat on origin adds one `fetch`, under READ_BUDGET_S of its own, which
+fails skips the clean-up. The command's take, give back or lift of a hat on origin adds one `fetch`, which stops only on a hang, as a read does, and
 writes the hat's tracking ref and its objects. No timer, no process left running, no other file written.
 """
 import argparse
@@ -587,7 +587,7 @@ def _refresh_hat_ref(repo, remote, name):
         return
     try:
         code, out, err = _git(repo, ["fetch", "-q", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--refmap=", remote,
-                                     "+%s:%s%s" % (ref_of(name), own_session.LEASE_TRACKING, name)], READ_BUDGET_S)
+                                     "+%s:%s%s" % (ref_of(name), own_session.LEASE_TRACKING, name)])
         why = (err or out or "git exited %d" % code) if code else ""
     except Unknown as unknown:
         why = str(unknown)
