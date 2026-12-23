@@ -1,5 +1,6 @@
 {
   "added": "2026-12-23T10:41:57-06:00",
+  "closed": "2026-12-23T10:47:02-06:00",
   "context": "Goal: no batch runner anywhere.\nProblem (rule): degen, home, banchi, mailaudit and q_max still tell sessions to hand merges to a batch runner, and changing another repo's rules needs your word, so should they change now?\nBased on (ruling): own-eliminate-batch-runner (2026-12-22), you said to eliminate the batch runner; that does not name the other repos.\nBased on (ruling): ruled:own-everyone-merges (2026-11-16), may be stale: you said everyone merges their own, but private repos waited for a setup change each.\nBased on (ruling): decisions/session-tiers (2026-10-28), may be stale: it gives merging to a batch runner, which you have since said to eliminate.\nDeparts from: main of those five repos \u2014 a batch runner merges for sessions; yes makes each session merge its own pull request.\nWaiting on: nothing stopped; the removal lane acts next.",
   "home": "step batch-runner-out-of-child-repos",
   "id": "batch-runner-out-of-child-repos",
@@ -28,6 +29,8 @@
   "rank": 110,
   "rankWhy": "A lane asks it now; nothing is stopped yet.",
   "recommended": "a",
+  "replied": "2026-12-23T10:47:02-06:00",
+  "reply": "Withdrawn by the lane that asked: your standing ruling on child repos (Nov 2) already covers this, so no pick is needed. It is filed as work for a coordinator.",
   "repo": "swlshiv/claude-settings",
   "short": "Batch runner, other repos",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "As each is worked"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Remove the batch runner role from your other five repos now?",
   "why": "The text sends sessions to a role nobody holds."
 }
