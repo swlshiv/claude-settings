@@ -17050,7 +17050,7 @@ test("served page: GET / loads and draws an item, and its policy blocks none of 
   assert.equal(await page.locator("#mark.icon img").count(), 1, "the repo's data: icon is not shown");
   const styled = await page.evaluate(() => { const d = document.createElement("div"); d.innerHTML = '<i style="padding-left:7px"></i>'; document.body.append(d); return getComputedStyle(d.firstChild).paddingLeft; });
   assert.equal(styled, "7px", "a style attribute the page writes does not apply");
-  // Only these three kinds: page.html has an inline onsubmit, which a nonce-only script-src refuses.
+  // Only these three kinds are this case's claim: the markup scan in host/core.test.mjs covers inline handlers.
   assert.deepEqual((await page.evaluate(() => window.__blocked)).filter((b) => /^(style|font|img)-/.test(b)), [], "the policy blocked a style, font or image the page asks for");
 });
 

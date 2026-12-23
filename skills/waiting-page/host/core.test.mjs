@@ -812,7 +812,7 @@ for (const status of [401, 403]) {
   });
 }
 
-/* ---------- GET /: the waiting page ---------- */
+/* ---------- GET /: the page ---------- */
 
 const CONFIG_BLOCK = /<script type="application\/json" id="hostConfig"[^>]*>([^<]*)<\/script>\n?/;
 const cspOf = (res) => Object.fromEntries((res.headers.get("content-security-policy") || "").split(";").map((d) => d.trim().split(/\s+/)).map(([name, ...rest]) => [name, rest]));
