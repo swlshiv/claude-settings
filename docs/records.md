@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 48f6f61be9ab3aa2e082782fc78a7bee9ea250da
+Built from commit 24989f93169a1aebacc4e0adc0029d8c7e181b3a
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -478,6 +478,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `start-checks-after-call` | Every started session runs two checks on itself. | [`docs/decisions/start-checks-after-call.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/start-checks-after-call.md) |
 | `start-lane-mod` | Owner ruling, 16:41 CST Dec 10, 2026 (ruling `own-4481-start-lane-open-to-any-session`), typed in chat to the remote-control-start lane. | [`docs/decisions/start-lane-mod.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/start-lane-mod.md) |
 | `start-session-not-pretooluse` | Owner, typed in the triage chat 00:12 CST Nov 14, 2026 (ruling `own-809-reopen-hook-card`, item 809 reopened): "Reopen 809." No PreToolUse matcher in `settings.json` lists `mcp__ccd_session__start_session`, and none is a regex or `*` that matches it. | [`docs/decisions/start-session-not-pretooluse.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/start-session-not-pretooluse.md) |
+| `strict-run` | What a strict run checks, and what it may excuse | [`docs/decisions/strict-run.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/strict-run.md) |
 | `two-worktrees-one-branch` | Coordinator, 2026-11-07 14:29 CST, under lane override-plain-ask: the incident below gets its guard now. | [`docs/decisions/two-worktrees-one-branch.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/two-worktrees-one-branch.md) |
 | `usage-brake` | Owner, 2026-12-13 21:47 CST: "Yes, build them", the five lines: 82, 85, 88, 92 and 96. | [`docs/decisions/usage-brake.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/usage-brake.md) |
 | `verdict-claim-on-send` | Coordinator pick, 2026-12-17 05:27 CST, process-only, reversible: the send rule for a verdict forecast has its own record, this one, and cites `claims-carry-backing`. | [`docs/decisions/verdict-claim-on-send.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/verdict-claim-on-send.md) |
@@ -543,7 +544,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `ci-hygiene-snippet-no-push-base` | The push snippet in `skills/ci-hygiene/snippets.md` (section 20) runs the push-skip action but never reads its `base=` output or passes it to the scope step. | [`docs/debts/ci-hygiene-snippet-no-push-base.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-hygiene-snippet-no-push-base.md) |
 | `ci-job-pass-cache-ignores-index` | The pass cache key in the CI job runner `bin/ci-job` is `tree_key`, a `git add -A` on a temp copy of the index. | [`docs/debts/ci-job-pass-cache-ignores-index.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-job-pass-cache-ignores-index.md) |
 | `ci-job-writes-pip-cache` | A full run of `lint/test_ci_job.py` rewrites an entry in `~/.cache/pip/http-v2`. | [`docs/debts/ci-job-writes-pip-cache.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-job-writes-pip-cache.md) |
-| `ci-probe-unknown-grades` | The compliance `ci` probe in PR #5353 (open) reads a detect step as unknown when the step uses `set -euo pipefail`, `\|\| true` or `while read`. | [`docs/debts/ci-probe-unknown-grades.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-probe-unknown-grades.md) |
+| `ci-probe-unknown-grades` | The compliance `ci` probe, as merged in PR #5353 (commit 4849b180bc7), reads a detect step as unknown when the step uses `set -euo pipefail`, `\|\| true` or `while read`. | [`docs/debts/ci-probe-unknown-grades.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-probe-unknown-grades.md) |
 | `ci-wait-cap-misses-timers` | The guard refuses a CI check-in past the 55-minute cap only when it is `send_later`. | [`docs/debts/ci-wait-cap-misses-timers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wait-cap-misses-timers.md) |
 | `ci-wait-checkin-wrong-pr` | The Stop hook's CI-wait message named PR 4126's check-ins (commits b7e24be2 and cc2089f9) as PR 4136's CI wait. | [`docs/debts/ci-wait-checkin-wrong-pr.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wait-checkin-wrong-pr.md) |
 | `ci-wait-closes-on-failed-merge` | `scan_ci_wait` closes a CI wait when a merge or close call is made, before its result is read. | [`docs/debts/ci-wait-closes-on-failed-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wait-closes-on-failed-merge.md) |
