@@ -1,0 +1,109 @@
+# Throwaway: proves a guard change on CI. Never merged.
+name: probe-doc-flag-2
+
+on:
+  push:
+    branches: [probe-doc-flag-2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GIT_CONFIG_COUNT: "2"
+  GIT_CONFIG_KEY_0: gc.auto
+  GIT_CONFIG_VALUE_0: "0"
+  GIT_CONFIG_KEY_1: maintenance.auto
+  GIT_CONFIG_VALUE_1: "false"
+
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+
+jobs:
+
+  cases-red:
+    name: "cases, red expected"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: 9147e6c5e62ebf9454708eb29e27ddea96a5f5f4
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: "Cases 1"
+        if: ${{ !cancelled() }}
+        run: python3 lint/test_checks_step_scope.py
+
+      - name: "Cases 2"
+        if: ${{ !cancelled() }}
+        run: python3 lint/test_windows_split.py
+
+      - name: "Cases 3"
+        if: ${{ !cancelled() }}
+        run: python3 lint/test_ci_scope.py
+
+  cases-green:
+    name: "cases, green expected"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: 8031a851e2e7e403d6825f182cf66c05bf94bfb7
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: "Cases 1"
+        if: ${{ !cancelled() }}
+        run: python3 lint/test_checks_step_scope.py
+
+      - name: "Cases 2"
+        if: ${{ !cancelled() }}
+        run: python3 lint/test_windows_split.py
+
+      - name: "Cases 3"
+        if: ${{ !cancelled() }}
+        run: python3 lint/test_ci_scope.py
+
+  control-mutant:
+    name: "the new control on a mutant, red expected"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: 8031a851e2e7e403d6825f182cf66c05bf94bfb7
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: "Mutant: the Rule audit step takes the suites list beside doc_rules"
+        run: |
+          python3 - <<'PY'
+          p = ".github/workflows/checks.yml"
+          t = open(p, encoding="utf-8").read()
+          i = t.index("- name: Rule audit fixture suite")
+          j = t.index("run:", i)
+          part = t[i:j]
+          was = " || needs.scope.outputs.doc_rules == 'true'"
+          assert part.count(was) == 1
+          t = t[:i] + part.replace(was, " || (needs.scope.outputs.doc_rules == 'true' && contains(needs.scope.outputs.suites, ' lint/test_rule_audit.py '))") + t[j:]
+          open(p, "w", encoding="utf-8").write(t)
+          PY
+
+      - name: "The control"
+        run: python3 lint/test_checks_step_scope.py DocsOnlyQueueRunSteps.test_each_doc_flag_alone_starts_each_step_that_reads_it_unless_its_suite_is_record_free
