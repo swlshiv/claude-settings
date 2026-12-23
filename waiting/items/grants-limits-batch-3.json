@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-23T01:14:53-06:00",
+  "context": "Goal: every grant and limit is one you have said yes to.\nProblem (rule): should these ten stay, since none has had your say?\nBased on (assumed): an audit sorted them against main, from the grants-list session's report.\nGrants: a computer session may set the main ruleset, remove old protection and delete a kept branch; delete a branch once its tip is archived or merged; lease-push its own branch.\nLimits: no destructive git; no killing another's process; no ruleset on stable yet; no GitHub pull request labels until you open that; the 15 old drafts are tagged, not closed; no override lifts the hard safety fences; override and model grants come only from your typed words or a full quote.\nDeparts from: the ten on main \u2014 option b changes or drops the ones you name.\nWaiting on: the grants interview; the grants-list session acts next.",
+  "home": "step grants-list-rulings-dec21",
+  "id": "grants-limits-batch-3",
+  "kind": "decision",
+  "n": 1288,
+  "options": [
+    {
+      "gain": "Settled in one word.",
+      "how": "All ten stay as they are.",
+      "id": "keep-all",
+      "key": "a",
+      "label": "Keep all ten",
+      "lose": "None is looked at alone."
+    },
+    {
+      "gain": "Each doubt gets its own question.",
+      "how": "You name the ones to change or drop, and each gets its own question.",
+      "id": "change-some",
+      "key": "b",
+      "label": "Change some",
+      "lose": "More back and forth."
+    }
+  ],
+  "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+  "port": false,
+  "rank": 104,
+  "rankWhy": "The grants interview is asking it now.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Ten git grants",
+  "shown": [
+    {
+      "id": "keep-all",
+      "key": "a",
+      "label": "Keep all ten"
+    },
+    {
+      "id": "change-some",
+      "key": "b",
+      "label": "Change some"
+    }
+  ],
+  "status": "open",
+  "title": "Should these ten branch and git grants and limits stay as they are?",
+  "why": "They match how you have worked so far."
+}

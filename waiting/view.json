@@ -1835,6 +1835,54 @@
       "title": "Should these nine merge limits stay as they are?",
       "why": "The grants-list session's lean: keep them."
     },
+    "grants-limits-batch-3": {
+      "added": "2026-12-23T01:14:53-06:00",
+      "context": "Goal: every grant and limit is one you have said yes to.\nProblem (rule): should these ten stay, since none has had your say?\nBased on (assumed): an audit sorted them against main, from the grants-list session's report.\nGrants: a computer session may set the main ruleset, remove old protection and delete a kept branch; delete a branch once its tip is archived or merged; lease-push its own branch.\nLimits: no destructive git; no killing another's process; no ruleset on stable yet; no GitHub pull request labels until you open that; the 15 old drafts are tagged, not closed; no override lifts the hard safety fences; override and model grants come only from your typed words or a full quote.\nDeparts from: the ten on main \u2014 option b changes or drops the ones you name.\nWaiting on: the grants interview; the grants-list session acts next.",
+      "home": "step grants-list-rulings-dec21",
+      "id": "grants-limits-batch-3",
+      "kind": "decision",
+      "n": 1288,
+      "options": [
+        {
+          "gain": "Settled in one word.",
+          "how": "All ten stay as they are.",
+          "id": "keep-all",
+          "key": "a",
+          "label": "Keep all ten",
+          "lose": "None is looked at alone."
+        },
+        {
+          "gain": "Each doubt gets its own question.",
+          "how": "You name the ones to change or drop, and each gets its own question.",
+          "id": "change-some",
+          "key": "b",
+          "label": "Change some",
+          "lose": "More back and forth."
+        }
+      ],
+      "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+      "port": false,
+      "rank": 104,
+      "rankWhy": "The grants interview is asking it now.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Ten git grants",
+      "shown": [
+        {
+          "id": "keep-all",
+          "key": "a",
+          "label": "Keep all ten"
+        },
+        {
+          "id": "change-some",
+          "key": "b",
+          "label": "Change some"
+        }
+      ],
+      "status": "open",
+      "title": "Should these ten branch and git grants and limits stay as they are?",
+      "why": "They match how you have worked so far."
+    },
     "hang-reads-hung-or-red": {
       "added": "2026-12-06T18:48:17-06:00",
       "context": "Goal: one rule for what a hung run reads as, so the roles lane can write its decision on time limits and hangs.\nProblem (rule): three records disagree. R3 part 2 (your ruling, 14:09 CST Nov 10, form confirmed 14:10 CST) says a hang stop reads hung and is never red. Your ruling 557a says a second hang turns the check that rolls up every CI job red. the hang-stop decision says the tests that cover the changed files stay red on a hang. Only you can say which stands.\nBased on (ruling): ruled:r3 (2026-11-10), may be stale: your newer Nov 12 ruling 557a says a second hang turns the roll-up check red, which narrows it.\nBased on (notes): Windows' roles lane read of those three records (its 18:46 CST Dec 6 read); I have not read them. Until you answer, job caps stay as nets until a hang stop covers the job.\nDeparts from: main \u2014 the three records above disagree; each option makes one of them the rule.\nWaiting on: nothing stopped; the roles lane writes the decision after your answer.\nTwo questions you asked at 20:40 CST, answered from a fresh agent read of main at the stable pin (not re-read by me): does a hung run pass under A, and under B would the red say it was a hang? Under A a hung run does not pass. It reads 'hung', which is neither a pass nor a fail: it is retried once, then reported, and by A's own wording it never refuses a merge. So yes, inconclusive. That is looser than main today: a hung CI job already reads red and the merge refuses, and the merge tool's own lint run reads a hang as unknown, which also refuses the merge. Under B the red would not say why. On the pull request the check reads 'failed' and the red-job comment says 'CI job X failed'; the word HANG appears only inside that job's log. The 'labelled hung' part of B exists only as ruling text, and no code writes it. So B is easy to read only if the build adds the label to the check line and to the pull-request comment. Today a found hang is recorded in three places only: the job log, the merge tool's lint output, and one hand-kept note, so nothing yet makes the hang get addressed.",
