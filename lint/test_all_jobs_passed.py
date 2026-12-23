@@ -31,7 +31,7 @@ from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, D
                                    child_problems, ci_done_problems, needs_of, needs_problems, off_problems, scope_if_problems,
                                    scope_skips_map, scope_skips_problems, shape_problems, short_run_jobs, split_jobs, step_with, steps_problems,
                                    steps_part, without_short_run)
-from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the job parser
+from workflow_steps import LINUX_HOOK_JOBS, job_block, step_blocks, step_key  # noqa: E402  the one home of the job parser and the hook job list
 from test_windows_split import MERGE_CONFIG  # noqa: E402  the one home of the merge config path (.github/stamp.json)
 from all_jobs_passed_rules import FAN_IN, job_key  # noqa: E402  the one home of the comment job's name (ci-done), and of a job-level key's value
 from test_windows_split import NIGHTLY_SKIP_JOB, PUSH_SKIP_JOB, check_row_name  # noqa: E402  the one home of the bookkeeping job names, and of the map from a job id to its check name
@@ -350,18 +350,18 @@ class DeltaClausesOnTheRealWorkflow(unittest.TestCase):
                 form = " || ".join((RECORDS_ONLY_CONDITION, *clauses))
                 self.assertIn(form, unwrap(jobs[name]["if"]) or "", f"{name}'s job-level if does not name its delta clauses: {jobs[name]['if']}")
 
-    # Named failure: checks-hooks or checks-rest reads a delta clause, so a decision, notes or debts file starts it on the record-folder
+    # Named failure: a hook job or checks-rest reads a delta clause, so a decision, notes or debts file starts it on the record-folder
     # skip. Their job-level if is main's form: the records-only skip alone, then the short-run clause (ruling MQa), which comes off here.
     def test_checks_hooks_and_checks_rest_take_the_records_only_skip_alone(self):
         with open(CHECKS, encoding="utf-8") as f:
             jobs = all_jobs(f.read())
-        for name in ("checks-hooks", "checks-rest"):
+        for name in (*LINUX_HOOK_JOBS, "checks-rest"):
             with self.subTest(job=name):
                 self.assertIn(name, jobs, f"{name} is not a job of checks.yml")
                 self.assertEqual(unwrap(without_short_run(jobs[name]["if"])), RECORDS_ONLY_CONDITION,
                                  f"{name}'s job-level if is not the records-only skip alone: {jobs[name]['if']}")
 
-    # Own-830-c claim: a CLAUDE.md change keeps checks-hooks and checks-rest running. The test above peels the short-run clause off, so
+    # Own-830-c claim: a CLAUDE.md change keeps the hook jobs and checks-rest running. The test above peels the short-run clause off, so
     # it never reads the clause's value. This reads the script's own output for a CLAUDE.md pull request. Scope first: no test flag is
     # on, the case the short run must not take. Then each job's if must run on that output.
     def test_a_claude_md_change_keeps_checks_hooks_and_checks_rest(self):
@@ -369,19 +369,19 @@ class DeltaClausesOnTheRealWorkflow(unittest.TestCase):
             jobs = all_jobs(f.read())
         outs = scope_outputs(["CLAUDE.md"])
         self.assertEqual(scope.flags_on(outs), [], f"scope: CLAUDE.md turns a test flag on, so the case proves nothing: {outs}")
-        for name in ("checks-hooks", "checks-rest"):
+        for name in (*LINUX_HOOK_JOBS, "checks-rest"):
             with self.subTest(job=name):
                 self.assertTrue(eval_with(jobs[name]["if"], "pull_request", outs),
                                 f"{name} skips on a CLAUDE.md pull request: records_only_short_run is {outs.get(SHORT_RUN_OUTPUT)!r}, "
                                 f"so its job-level if {jobs[name]['if']} reads false")
 
-    # Control, green on the old code: a debts-only pull request is a short run, so the same two ifs skip both jobs. Scope first.
+    # Control, green on the old code: a debts-only pull request is a short run, so the same ifs skip each of those jobs. Scope first.
     def test_a_debts_only_pr_skips_checks_hooks_and_checks_rest_on_the_short_run(self):
         with open(CHECKS, encoding="utf-8") as f:
             jobs = all_jobs(f.read())
         outs = scope_outputs(["docs/debts/x.md"])
         self.assertEqual(outs.get(SHORT_RUN_OUTPUT), "true", f"scope: a debts-only pull request reads as no short run: {outs}")
-        for name in ("checks-hooks", "checks-rest"):
+        for name in (*LINUX_HOOK_JOBS, "checks-rest"):
             with self.subTest(job=name):
                 self.assertFalse(eval_with(jobs[name]["if"], "pull_request", outs),
                                  f"{name} runs on a debts-only short run: {jobs[name]['if']}")
