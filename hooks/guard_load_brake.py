@@ -725,9 +725,9 @@ def load_full(reading, disk_only=False) -> list:
 # foreground long list, read by cpu_heavy_hit: a test run, a build, an installer) is refused while the CPU is at or over the Busy
 # limit, whoever runs it and in the foreground or the background: the orchestrator, a lane or an agent. Recovery commands are
 # never refused (cpu_heavy_hit), so the load can always be brought down. `compile-queue run` waits for the CPU itself, with no time limit unless the caller passes `--wait` or sets `COMPILE_QUEUE_WAIT_S`, and then runs the
-# command, so it is the remedy. A foreground call ends at the tool's own limit, so the reason says to start the queued run in the background. The load is read only for a heavy command: any other call reads nothing.
+# command, so it is the remedy (a lint or an idle sim hold runs at once: `needs_no_slot`). A foreground call ends at the tool's own limit, so the reason says to start the queued run in the background. The load is read only for a heavy command: any other call reads nothing.
 LOAD_CPU_SHELL_REASON = ("the CPU is busy (%s) and this command is heavy (%s). Push and let GitHub CI run it, or wait for the load to drop, then retry. Or run it through "
-                         "`compile-queue run -- <command>`, which waits for the CPU to fall for as long as it needs and then runs it; a foreground call ends at the tool's own limit, so a run that may wait long belongs in the background (run_in_background). "
+                         "`compile-queue run -- <command>`, which waits for the CPU to fall for as long as it needs and then runs it (a lint, or a sim hold with no build or test after `--`, runs at once); a foreground call ends at the tool's own limit, so a run that may wait long belongs in the background (run_in_background). "
                          "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
 
 

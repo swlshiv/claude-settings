@@ -28,7 +28,7 @@ Liveness: a holder is live when its pid is alive and its start time is the one i
 while a handle to its pid stays open). A read that cannot tell counts as live. A slot whose holder is dead is taken over, and the log says so.
 SIGKILL is recovered at the next take.
 Nested: COMPILE_SLOT_HELD set, the run takes and gives nothing and runs CMD at once.
-No slot: a CMD that is no compile (`needs_no_slot`: `cheap-lints`, or `sim-test --hold`, after an optional `verdict`) runs at once, with no CPU
+No slot: a CMD that is no compile (`needs_no_slot`: `cheap-lints`, or `sim-test --hold` with no build or test after its `--`, after an optional `verdict`) runs at once, with no CPU
 wait, no slot and no hang stop, and logs slot=- kind=noslot; `waits` leaves it out of the wait counts. The disk floor still refuses it and the disk stop still ends it.
 No-op: CI or GITHUB_ACTIONS is `true`, or the host is neither a Mac nor Windows (`uname -s`), or Windows with COMPILE_SLOTS unset or not a positive
 integer (`queue_off` and `compile_slots`). Also a cloud session (CLAUDE_CODE_REMOTE is `true`). CMD runs at once, nothing is taken, no store is
@@ -1348,9 +1348,9 @@ def boots_a_simulator(cmd):
 
 def needs_no_slot(cmd):
     """True when CMD, after an optional `verdict` wrapper, is no compile: `cheap-lints`, a lint (`--diff` answers at once, the full form
-    waits for the CPU itself), or `sim-test --hold`, which runs no xcodebuild. --hold counts only among sim-test's own flags: they are
-    double-dash, come first, end at `--`, and a bare word after one is its value (bin/sim-test's header). Only CMD's own argv is read,
-    never `-c` text."""
+    waits for the CPU itself), or `sim-test --hold`, which itself runs no xcodebuild. --hold counts only among sim-test's own flags: they are
+    double-dash, come first, end at `--`, and a bare word after one is its value (bin/sim-test's header). A hold whose command after
+    `--` is heavy or queue-required (a build or a test, `-c` text included) is a compile and queues."""
     text = " ".join(cmd).lower()
     if "cheap-lints" not in text and "sim-test" not in text:  # the cheap first pass, so other runs load no guard_stream
         return False
@@ -1365,14 +1365,19 @@ def needs_no_slot(cmd):
         return True
     if program != "sim-test":
         return False
-    flagged = False
-    for word in cmd[at + 1:]:
+    hold, flagged = False, False
+    for i in range(at + 1, len(cmd)):
+        word = cmd[i]
+        if word == "--":
+            after = shlex.join(cmd[i + 1:])
+            return hold and not (guard_stream.cpu_heavy_hits([after]) or guard_stream.queue_required_hits([after]))
         if word == "--hold":
-            return True
-        if word == "--" or not (word.startswith("--") or flagged):
-            return False
-        flagged = word.startswith("--")
-    return False
+            hold, flagged = True, False
+        elif word.startswith("--") or flagged:
+            flagged = word.startswith("--")
+        else:
+            break
+    return hold
 
 
 def cmd_run(args):
