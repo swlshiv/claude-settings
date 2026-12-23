@@ -4436,6 +4436,7 @@ def report_main(argv) -> int:
 # helper without CHECKS is none). Its runner loads harness/tests/t7_store_and_seams.py and calls its `run()` with
 # an `order` that keeps only that group's checks, so they run in T7's order, each inside T7's hermetic().
 # A failed or missing select runs every changed suite.
+# t7_box_map has CHECKS and no run(), so it runs as a group does. The runner prints a Result's skips, as run.py does.
 # mailaudit: suites are plain node scripts. check-docs, check-records, ci-wiring, milestone-due and send-key print
 # FAIL on red; rules, golden, view-rules, worker/core, photoget and app print only a cross mark, so they cannot kill
 # until mailaudit prints FAIL. app.test runs past the suite timeout, so it reads unusable.
@@ -4453,7 +4454,7 @@ import importlib, os, sys
 sys.path.insert(0, os.getcwd())
 from harness.tests.home import isolated_home
 name = sys.argv[1][:-3].replace('/', '.')
-group = name.startswith('harness.tests.t7.')
+group = name.startswith('harness.tests.t7.') or name == 'harness.tests.t7_box_map'
 with isolated_home():
     if group:
         t7 = importlib.import_module('harness.tests.t7_store_and_seams')
@@ -4464,6 +4465,8 @@ with isolated_home():
 passed = getattr(result, 'passed', None)
 if passed is not True and passed is not False:
     raise TypeError('run() returned no Result with a bool passed: %r' % (result,))
+for skip, reason in getattr(result, 'skips', ()):
+    print('%s: SKIPPED \u2014 %s' % (skip, reason))
 if not passed:
     print('FAIL: ' + name)
     print(result.detail)
@@ -5343,7 +5346,8 @@ WHOLE_TREE_SUITES = (
     "lint/test_retired_names.py", "lint/test_retired_repos.py", "lint/test_ruled_store.py",
     "lint/test_scope_differential.py", "lint/test_stale_cites.py", "lint/test_touched_tests.py", "lint/test_windows_split.py",
     "merge/test_combine_train.py", "merge/test_lane_lint.py", "merge/test_launch.py", "merge/test_ledger_out.py",
-    "merge/test_lost_work.py", "merge/test_merge.py", "merge/test_merge_beat.py", "merge/test_merge_lane_ready_checks.py",
+    "merge/test_lost_work.py", "merge/test_merge.py", "merge/test_merge_beat.py", "merge/test_merge_lane_mutate.py",
+    "merge/test_merge_lane_pass.py", "merge/test_merge_lane_ready_checks.py", "merge/test_merge_lane_resume.py",
     "merge/test_merge_lane_touched.py", "merge/test_merge_lane_tree.py", "merge/test_review_tally.py",
     "skills/ios-apps/tests/test_new_app.py", "skills/project-ops/tests/test_brief_from_step.py",
     "skills/project-ops/tests/test_scaffold.py",
@@ -5863,6 +5867,7 @@ GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "mer
                     os.path.join("merge", "merge_net.py"),
                     os.path.join("merge", "merge_config.py"),
                     os.path.join("merge", "merge_freeze.py"),
+                    os.path.join("merge", "merge_role.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),

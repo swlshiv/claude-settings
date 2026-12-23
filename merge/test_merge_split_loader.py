@@ -26,8 +26,8 @@ purpose, since reading them from their family file would check that file against
   (k) every name a family file binds, other than its view `_m`, is rebound on merge as `name = <handle>.name`, so merge.<name> exists;
   (l) merge.py binds each name it rebinds from the main-run handle `_mr` only that way, so no main-run name has a second bind.
   (m) merge.py loads the queue family through its handle `_q`, and binds each queue name only from `_q`.
-  (n) merge.py loads the ready pass family, merge/merge_ready_pass.py, as `_rp`; that file defines each of its 60 names; merge.py rebinds
-      exactly those 60 from `_rp` and binds none of them any other way.
+  (n) merge.py loads the ready pass family, merge/merge_ready_pass.py, as `_rp`; that file defines each of its 59 names; merge.py rebinds
+      exactly those 59 from `_rp` and binds none of them any other way.
   (o) merge.py loads the review log parser family as `_rl`, rebinds exactly its 18 names from it, and binds none of them any other way.
   (p) merge.py loads the review log reader family, merge/merge_review_read.py, as `_rr`, rebinds exactly its 34 names from it, and binds none
       of them any other way.
@@ -88,7 +88,7 @@ QUEUE_MOVED = ("queue_hint", "take_out_refusal", "take_out", "queue_section_clas
                "QUEUED_LINE", "AUTO_MERGE_LINE", "AUTO_MERGE_CALL")  # the names that family takes from merge.py: the move set is the claim kept here
 READY_PASS_FAMILY = "merge/merge_ready_pass.py"  # the seventh family: the ready pass, `merge N --ready` and the code only it calls (decision merge-split-by-family)
 READY_PASS_HANDLE = "_rp"  # the handle merge.py binds that family to: `_rp = load_family("merge_ready_pass.py")`
-READY_PASS_MOVE_SET = (  # the 60 names of the ready pass family: the 58 its cut moved out of merge.py (decision merge-split-by-family) and 2 added in the family file, in merge.py's rebind order
+READY_PASS_MOVE_SET = (  # the 59 names of the ready pass family: 57 of the 58 its cut moved out of merge.py (decision merge-split-by-family) and 2 added in the family file, in merge.py's rebind order
     "DRAFT_CITE", "PRE_READY_CLASH_SCOPE", "PRE_READY_REPORT_LINES", "READY_CHECKS_CITE", "READY_PASS_FMT",
     "READY_PASS_SKIPPED_FMT", "READY_NO_CHECKS_LINE", "READY_DRY_FMT", "READY_UNCHECKED_FMT", "READY_RECORDS_CURRENT_FMT",
     "READY_RECORDS_PUSHED_FMT", "READY_PAGE_FIRST_FMT", "READY_MERGED_FMT", "READY_CLAIM_STOP_FMT", "READY_LINE_FIELDS",
@@ -97,7 +97,7 @@ READY_PASS_MOVE_SET = (  # the 60 names of the ready pass family: the 58 its cut
     "debt_verdict", "CLASH_ROW_NAME", "clash_verdict", "ready_job_groups", "ready_diff_rows", "ready_list_at_head",
     "base_read_phrases", "pre_ready_rows", "run_ready_checks", "close_replaced", "open_merge_worktree", "fast_checks",
     "draft_run_verdict", "DRAFT_READY_NOT_READ", "bare_row", "ReadyLoad", "ready_load_word", "ready_busy_text",
-    "records_body_covered", "draft_ready_read", "draft_ready_covered", "head_has_draft_workflow", "closes_a_debt",
+    "records_body_covered", "draft_ready_read", "head_has_draft_workflow", "closes_a_debt",
     "queue_judges_close", "READY_CLOSE_QUEUED_LINE",
     "READY_WAITING_REMEDY", "READY_WAITING_PASS_FMT", "READY_BUSY_WAITING_FMT", "READY_BUSY_UNFINISHED_FMT",
     "ready_checks_while_waiting", "draft_step", "READY_PAGE_CLEANUP_SECONDS", "ready_page_state",
@@ -542,7 +542,7 @@ class MainRunFamilyBinds(unittest.TestCase):
 
 
 class ReadyPassFamilyMoveSet(unittest.TestCase):
-    # The 60 names are pinned here, not derived: the family file and merge.py cannot say which names belong to it.
+    # The 59 names are pinned here, not derived: the family file and merge.py cannot say which names belong to it.
     def test_merge_py_loads_the_ready_pass_family_as_rp(self):
         bound = family_handles(parse(MERGE_PY)).get(READY_PASS_HANDLE)
         self.assertEqual(bound, READY_PASS_FAMILY,
@@ -557,9 +557,9 @@ class ReadyPassFamilyMoveSet(unittest.TestCase):
 
     def test_merge_py_rebinds_exactly_the_moved_names_from_rp(self):
         # Exact equality, not a subset: a name merge.py rebinds that the cut did not move, or a moved name it drops, both fail here.
-        self.assertEqual(len(READY_PASS_MOVE_SET), 60, "the pinned set holds %d names, not the 60 of the ready pass family" % len(READY_PASS_MOVE_SET))
+        self.assertEqual(len(READY_PASS_MOVE_SET), 59, "the pinned set holds %d names, not the 59 of the ready pass family" % len(READY_PASS_MOVE_SET))
         self.assertEqual(sorted(rebound(parse(MERGE_PY), READY_PASS_HANDLE)), sorted(READY_PASS_MOVE_SET),
-                         "merge.py does not rebind exactly the 60 ready pass names from %s" % READY_PASS_HANDLE)
+                         "merge.py does not rebind exactly the 59 ready pass names from %s" % READY_PASS_HANDLE)
 
     def test_merge_py_binds_each_moved_name_only_from_rp(self):
         # Named failure: merge.py binds a ready pass name itself as well as from _rp, so the name has two binds and a patch reaches only one.
@@ -597,10 +597,10 @@ class ReviewLogFamilyMoveSet(unittest.TestCase):
 
 REVIEW_READ_FAMILY = "merge/merge_review_read.py"  # the ninth family: the review log readers (decision merge-split-by-family)
 REVIEW_READ_HANDLE = "_rr"
-REVIEW_READ_MOVE_SET = (  # the 33 names the review log reader cut moves out of merge.py: lint comment, review state, carry, lint verdict
+REVIEW_READ_MOVE_SET = (  # the 32 names the review log reader cut moves out of merge.py: lint comment, review state, carry, lint verdict
     "lint_body", "lint_state", "lint_heads", "lint_passed", "LINT_NOT_READY",
     "review_round_model", "review_policy", "review_state", "older_start_record", "pr_had_head",
-    "restart_remedies", "ruling_cite_unproven", "REVIEW_SURVIVAL_UNKNOWN", "live_review_state", "own_records",
+    "restart_remedies", "REVIEW_SURVIVAL_UNKNOWN", "live_review_state", "own_records",
     "REVIEW_MERGE_WALK", "merge_state", "clean_merges_after", "REPLACES_LINE", "replaces_source",
     "tree_of", "same_tree", "CARRY_BY_TREE", "CARRY_BY_MERGE", "fetch_main_once", "carries_by_tree", "carry_source",
     "lint_carried", "lint_carrying_head", "source_lint_passed", "lint_check", "lint_verdict", "lint_proves_head",
@@ -608,7 +608,7 @@ REVIEW_READ_MOVE_SET = (  # the 33 names the review log reader cut moves out of 
 
 
 class ReviewReadFamilyMoveSet(unittest.TestCase):
-    # The 33 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
+    # The 32 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
     def test_merge_py_loads_the_review_read_family_as_rr(self):
         bound = family_handles(parse(MERGE_PY)).get(REVIEW_READ_HANDLE)
         self.assertEqual(bound, REVIEW_READ_FAMILY,
@@ -616,9 +616,9 @@ class ReviewReadFamilyMoveSet(unittest.TestCase):
                          % (REVIEW_READ_FAMILY, REVIEW_READ_HANDLE))
 
     def test_merge_py_rebinds_exactly_the_moved_names_from_rr(self):
-        self.assertEqual(len(REVIEW_READ_MOVE_SET), 33, "the pinned move set holds %d names, not the 33 the cut leaves" % len(REVIEW_READ_MOVE_SET))
+        self.assertEqual(len(REVIEW_READ_MOVE_SET), 32, "the pinned move set holds %d names, not the 32 the cut leaves" % len(REVIEW_READ_MOVE_SET))
         self.assertEqual(sorted(rebound(parse(MERGE_PY), REVIEW_READ_HANDLE)), sorted(REVIEW_READ_MOVE_SET),
-                         "merge.py does not rebind exactly the 33 review log reader names from %s" % REVIEW_READ_HANDLE)
+                         "merge.py does not rebind exactly the 32 review log reader names from %s" % REVIEW_READ_HANDLE)
 
     def test_merge_py_binds_each_moved_name_only_from_rr(self):
         # Named failure: merge.py binds a moved name itself as well as from _rr, so the name has two binds and a patch reaches only one.
@@ -743,6 +743,11 @@ LATER_MOVE_SETS = {
     "_fz": ("merge/merge_freeze.py", (
         "BATCH_PREFIX", "integration_branch", "is_integration_pr", "freeze_markers", "parse_freeze", "freeze_lines",
         "NAMED_REPLACED_LINE", "replaced_names", "BATCH_BEGIN", "BATCH_END",
+    )),
+    "_ro": ("merge/merge_role.py", (
+        "LANE_ROLE", "STANDING_ROLE", "MERGE_ROLES", "LANE_MERGE_REPO", "LOCAL_LEASE_REMOTE", "role_path", "read_merge_record",
+        "lane_role_record", "read_merge_role", "own_lane_head", "lane_on_another_head", "lane_own_pr_refusal", "write_merge_role",
+        "standing_draft_refusal", "draft_records_refusal", "standing_refusal",
     )),
 }
 

@@ -170,7 +170,7 @@ any, bumps them is set per repo.
       <merge head> -- <path>` and the same with `^2`. `git show --cc` prints nothing for a conflict that
       took one side whole, and `git diff origin/main...<merge head>` holds the lane's whole diff.
    3. Post the log with `~/.claude/bin/merge <pr> --review-record --head <merge head>`, then the
-      earlier `--round` lines, and `--net-value` and `--grant` when the earlier log has them, copied in,
+      earlier `--round` lines, and `--net-value` when the earlier log has them, copied in,
       then `--fix-check <reviewed head>:reviewer:sonnet:<PASS|FAIL>`, then `--post`. The tool posts the
       log as a PR comment. The tool refuses a chain it cannot prove (record
       `pr-review-record`, the fix verifier order).
