@@ -3027,7 +3027,7 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
 # ---- merge --role: the role is read from this session's own get_session record
 ROLE_TIERS = ("lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
 ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by the checkout being on one of that step's lane branches (_lane_branch_proves)
-# copy-of: merge/merge.py: the guard loads the merge tool only on the paths that need it, never for one constant at import
+# copy-of: merge/merge_role.py: the guard loads the merge tool only on the paths that need it, never for one constant at import
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session merges through the merge tool
 STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/lease.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision
 LANE_BRANCH_PREFIX = lane_head_refs("")[1]  # `lane/`, from the one home of the head refs; a bare slug branch is no proof of a lane

@@ -14,7 +14,7 @@ LANE_MERGE_REPO = _m.SETTINGS_REPO  # the one repo whose pull requests a lane me
 LOCAL_LEASE_REMOTE = "origin"  # the remote a hat lease lives on (hooks/lease.py)
 
 def role_path():
-    from shared_names import merge_role_file  # hooks/shared_names.py, the one home of the path, on sys.path from the top of this file
+    from shared_names import merge_role_file  # hooks/shared_names.py, the one home of the path, on sys.path from the top of merge.py
     return _m.pathlib.Path(merge_role_file())
 
 def read_merge_record(repo_dir=None):
@@ -56,7 +56,7 @@ def read_merge_role(repo_dir=None):
 
 def own_lane_head(info, record):
     """-> whether the pull request is the lane's own: its head ref is one of lane_head_refs of the step the lane's role record names."""
-    from shared_names import lane_head_refs  # hooks/shared_names.py, the one home of a lane's head refs, on sys.path from the top of this file
+    from shared_names import lane_head_refs  # hooks/shared_names.py, the one home of a lane's head refs, on sys.path from the top of merge.py
     return info["branch"] in lane_head_refs(record["step"])
 
 def lane_on_another_head(info, repo_dir=None):
