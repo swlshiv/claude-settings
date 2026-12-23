@@ -781,8 +781,7 @@ LOAD_CPU_CI_JOB_REASON = ("the CPU is busy (%s) and this command is heavy (%s). 
 # THE REQUIRED COMPILE QUEUE (decision machine-load-brake, "The compile queue is required, and its wait has no cap"). Where the queue
 # is on, a build or test shell is refused at any load, and no load is read for it.
 LOAD_QUEUE_REQUIRED_REASON = ("this command builds or runs tests (%s), and on this machine such a run goes through the compile queue. Run it as "
-                              "`compile-queue run -- <command>`, which waits for its turn with no time limit and then runs it (on a busy CPU it refuses a whole "
-                              "test file that the draft pull request's run takes: commit and push); start it in the "
+                              "`compile-queue run -- <command>`, which waits for its turn with no time limit and then runs it; start it in the "
                               "background (run_in_background), as a foreground call ends at the tool's own limit. A simulator test runs "
                               "through `sim-test`. (decision machine-load-brake, the compile queue is required)")
 
