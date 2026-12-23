@@ -7,7 +7,7 @@ The hooks under `hooks/`. The pilot map covers five files here. What each hook d
 - `hooks/_nowindow.py` — The one home of a child process start with no console window. Each wrapper is a drop-in for the `subprocess` function of the same name.
 - `hooks/prose_judge.py` — Judges an edit of a prose file under a `decisions` folder, with one model call. A model error, a timeout or an odd answer lets the edit through.
   - The judge waits at most as long as the command-hook-timeout row allows for its model call. — `hooks/limits.py: COMMAND_HOOK_ROW = "command-hook-timeout"`
-- `hooks/decision_watch.py` — Watches each turn for a change to a decision, a guard or a settings file, and it holds `invoke_model`, the one model call of the judges.
+- `hooks/decision_watch.py` — Judges a turn's change to a decision, a guard or a settings file, though no hook row or mod runs that judgment now, and it holds `invoke_model`, the one model call of the judges.
   - A model call waits at most 120 seconds, unless the caller passes its own wait. — `MODEL_TIMEOUT = 120`
   - A model call takes its model from its row of the model table, and a call that names no row takes the decision watch row, unless the caller passes its own model. — `DECISION_WATCH_ROW = "decision watch"`
   - A judge call that times out or fails adds one shared alert to the hook's systemMessage, led by the words Judge call failed, and a judge line to its additionalContext that asks Claude to report the failure in its reply. — `JUDGE_ALERT_HEAD = "Judge call failed"`
