@@ -69,6 +69,17 @@ Step 1, partial (2026-12-23, `select` alone, an agent's figures from main at `e7
 
 So the build covers every language, and the languages of the repos with live CI come first.
 
+## Child repos copy this repo's split
+
+Owner, 2026-12-23 01:56 CST: "child repos should just copy what claude-settings has divied up tests as between draft/ready/merge queue run". So a child repo gets no split of its own. The split here (decisions `draft-until-reviewed` and `push-skip-on-proven-tree`):
+
+- Draft: the lint checks, and the tests the change itself edits.
+- Ready: nothing the draft run already passed.
+- Merge queue: the picked tests, plus the ones that always run.
+- Once a day: every test.
+
+The ready part rests on a merge queue. Of the eight child repos, only banchi has one (GitHub rules, read 2026-12-23). mailaudit is public and has none. The other six are private and have none. In a repo with no queue, the ready run does the queue's job. When a ruling changes the split here, the child repos take the change through the same shared action.
+
 ## Design
 
 One shared reader, with a part for each language, works out the map on each run and stores nothing. PR #5256 (data files pick their tests) is part of this build, not a separate change.
@@ -128,11 +139,11 @@ Nothing runs fewer tests until step 7 passes. After step 3, stop and read the nu
 5. **JS and TS** (banchi, mailaudit and the `.mjs` tests here), then **shell**, then **Swift**, one pull request each. Each new reader file joins the list in `ci-scope.sh` that makes a change to the picker run everything.
 6. **Test discovery and the replay of red runs** in `pick_check.py`.
 7. **Use it here** for the push and queue runs, and start no job with an empty pick (`actions/all-jobs-passed` has to accept that skip). It needs 20 real red runs replayed with no miss, one planted miss per language that goes red, and a real saving in seconds.
-8. **Child repos**, one pull request each on the owner's yes, through one shared action pinned by SHA. A repo moves only with live CI, a daily full run, real red runs replayed with no miss, and a real saving. Until then its own selector stays.
+8. **Child repos**, one pull request each on the owner's yes, through one shared action pinned by SHA that carries the split above. A repo moves only with live CI, a daily full run, real red runs replayed with no miss, and a real saving. Until then its own selector stays.
 
 ## Choices for the owner
 
 None blocks steps 1 to 6.
 
-1. After step 7: may a draft run here use the new map? This changes the Dec 13 and Dec 14 rulings on what a draft runs. Gain: an earlier red. Lose: draft runs run more tests.
+1. After step 7: may a draft run use the new map? The answer here holds for the child repos too. This changes the Dec 13 and Dec 14 rulings on what a draft runs. Gain: an earlier red. Lose: draft runs run more tests.
 2. Per child repo, once step 8 allows it: may its files and CI take the shared pick? Gain: fewer runner-seconds. Lose: a miss reaches main before the daily run shows it.
