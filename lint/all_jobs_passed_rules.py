@@ -391,7 +391,7 @@ def scope_skips_problems(text, required=True):
     if block is None:
         return [f"no {ALL_JOBS_PASSED_JOB} job in checks.yml"]
     raw = scope_skips_raw(text)
-    if raw is None and not required:
+    if not raw and not required:
         raw = "{}"
     if raw is None:
         return ["all-jobs-passed has no scope-skips input, so a records-only run reads red; set it to '{}'"]
@@ -452,12 +452,15 @@ def all_problems(text):
 
 
 def queue_triggered(text):
-    """True when the workflow has a merge_group trigger. An `on:` of a shape ci_triggers cannot read counts when the text names
-    merge_group outside a comment."""
-    from compliance_probes import ci_triggers, uncommented  # lazy: the one home of the trigger reader, a large module
+    """True when the workflow has a merge_group trigger. An `on:` of a shape ci_triggers cannot read counts when that block names
+    merge_group."""
+    from compliance_probes import ci_block, ci_triggers, uncommented  # lazy: the one home of the trigger reader, a large module
     bare = "\n".join(uncommented(text))
     events = ci_triggers(bare)
-    return "merge_group" in (bare if events is None else events)
+    if events is not None:
+        return "merge_group" in events
+    inline, body = ci_block(bare, "on") or ("", [])
+    return bool(re.search(r"\bmerge_group\b", "\n".join([inline, *body])))
 
 
 def child_if_problems(block, queued=False):
@@ -474,9 +477,9 @@ def child_if_problems(block, queued=False):
     try:
         if not eval_if(expr, "pull_request", "true", draft=False):
             problems.append(f"{ALL_JOBS_PASSED_JOB} if is false on a ready pull_request")
-        # Each other scope output is tried at every value, so no output but draft_unqueued can start the rollup on a draft.
-        if any(eval_value(expr, "pull_request", flag, draft=True, values={"draft_unqueued": "true", PR_FULL_FLAG: flag})
-               for flag in ("true", "false", "")):
+        # draft_unqueued is tried at "true" and at empty (scope failed), with the other scope outputs all true, all false or all empty.
+        if any(eval_value(expr, "pull_request", flag, draft=True, values={"draft_unqueued": unqueued, PR_FULL_FLAG: flag})
+               for unqueued in ("true", "") for flag in ("true", "false", "")):
             problems.append(f"{ALL_JOBS_PASSED_JOB} if is true on a draft pull_request "
                             "(only needs.scope.outputs.draft_unqueued == 'false' may start it on one)")
         if eval_if(expr, "push", "false"):
