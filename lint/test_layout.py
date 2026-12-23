@@ -241,7 +241,7 @@ class LayoutFile(Tree):
 
     def test_extras_repeat_that_legacy_repos_keeps_is_still_accepted(self):
         for url, path, want in (("https://github.com/swlshiv/home", "records", "docs/todo.md"),
-                                ("https://github.com/swlshiv/q_max", "specs/todo.md", "docs/todo.md")):
+                                ("https://github.com/compassdc/q_max", "specs/todo.md", "docs/todo.md")):
             with self.subTest(url=url):
                 self.setUp()
                 self.origin(url)
@@ -271,14 +271,14 @@ class LayoutFile(Tree):
         self.assertEqual(self.layout.path(self.tree, "todo"), "docs/todo.md")
 
     def test_a_repo_entry_keeps_its_todo_where_it_is(self):
-        for url in ("https://github.com/swlshiv/q_max", "git@github.com:swlshiv/q_max.git"):
+        for url in ("https://github.com/compassdc/q_max", "git@github.com:compassdc/q_max.git"):
             with self.subTest(url=url):
                 self.origin(url)
                 self.assertEqual(self.layout.path(self.tree, "todo"), "specs/todo.md")
                 self.assertEqual(self.layout.candidates(self.tree, "todo"), ("specs/todo.md", "docs/todo.md"))
 
     def test_a_repo_entry_holds_in_a_linked_worktree(self):
-        self.origin("https://github.com/swlshiv/q_max", worktree=True)
+        self.origin("https://github.com/compassdc/q_max", worktree=True)
         self.assertEqual(self.layout.path(self.tree, "todo"), "specs/todo.md")
 
     def test_a_repo_entry_holds_after_roll_out_and_its_extras_may_repeat_it(self):
