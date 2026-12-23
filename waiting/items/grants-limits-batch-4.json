@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-23T03:40:48-06:00",
+  "context": "Goal: every grant and limit is one you have said yes to.\nProblem (rule): should these ten stay, since none has had your say in this pass?\nSource: an audit sorted them against main and left out what you had already ruled on, from the grants-list session's report.\nBased on (ruling): decisions/when-a-worktree-may-be-removed (2026-10-27 12:51), may be stale: it sets idle limits, and you have not been asked whether to keep these cleanup acts as grants.\nBased on (ruling): decisions/lanes-run-no-full-ci-job (2026-10-27), may be stale: it says which tests a lane runs, and you have not been asked about it as a limit on your list.\nBased on (ruling): decisions/agent-model-cap (2026-10-26), may be stale: it sets the model for each role, and you have not been asked about it as a limit on your list.\nCleanup: it may remove a finished, merged or idle pushed worktree; the full sweep saves a changed worktree to an archive branch, then removes it.\nTesting: a lane runs no full test job on this computer; no manual test run on an open pull request and no sitting watching one; builders write no tests.\nAgents: none runs a bigger model than its role allows without your grant; an agent starts no session and no further agents; an Opus grant expires.\nSafety: no message to a person, spending, unrecoverable delete or live change without your grant; no reading secret .env files.\nDeparts from: the ten on main \u2014 option b changes or drops the ones you name.\nWaiting on: the grants interview; the grants-list session acts next.",
+  "home": "step grants-list-rulings-dec21",
+  "id": "grants-limits-batch-4",
+  "kind": "decision",
+  "n": 1292,
+  "options": [
+    {
+      "gain": "Settled in one word.",
+      "how": "All ten stay as they are.",
+      "id": "keep-all",
+      "key": "a",
+      "label": "Keep all ten",
+      "lose": "None is looked at alone."
+    },
+    {
+      "gain": "Each doubt gets its own question.",
+      "how": "You name the ones to change or drop, and each gets its own question.",
+      "id": "change-some",
+      "key": "b",
+      "label": "Change some",
+      "lose": "More back and forth."
+    }
+  ],
+  "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+  "port": false,
+  "rank": 108,
+  "rankWhy": "The grants interview is asking it now.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Ten more grants",
+  "shown": [
+    {
+      "id": "keep-all",
+      "key": "a",
+      "label": "Keep all ten"
+    },
+    {
+      "id": "change-some",
+      "key": "b",
+      "label": "Change some"
+    }
+  ],
+  "status": "open",
+  "title": "Should these ten grants and limits on cleanup, testing and agents stay as they are?",
+  "why": "They match how you have worked so far."
+}
