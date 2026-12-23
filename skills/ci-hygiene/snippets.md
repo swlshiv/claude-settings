@@ -118,7 +118,7 @@ python3 ~/.claude/skills/project-ops/scripts/protect.py --repo <owner>/<repo> --
 With no ruleset on the branch, the script creates one (POST): the one check (the removed form, until the code changes), deletion and force-push
 blocked, and the Admin role able to bypass on pull requests only. A ruleset that differs from that
 form is updated in place (PUT): its other rules, its conditions and its strict value stay. The PUT sets the bypass list to the Admin role alone, so any other bypass actor is dropped. A ruleset
-already in the form is left alone. The script never reads or writes classic protection.
+already in the form is left alone. A ruleset that holds a merge queue is never updated: the shared ruleset is updated or created beside it. With no shared ruleset, and a queue ruleset already in the ruled form, nothing is written. The script never reads or writes classic protection.
 `merge.requiredChecks` in `.github/stamp.json` needs no edit for this write. It says `"protection"` for a repo that names its checks there, and `"none"` on claude-settings `main`, which names none. A repo that
 pins a list there edits it too. The write needs an admin login. Push rights are not enough on the
 classic write, and the ruleset write is unmeasured (decision `main-branch-protection`). Do not write
