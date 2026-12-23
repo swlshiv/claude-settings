@@ -140,7 +140,7 @@ def has_file(rel):
 
 def gitignore_lists(text, rel):
     """True when root .gitignore text `text` has an exact line for the path `rel` and no later `!` line for it. The one
-    reader of that rule: page_listed_off_tree and the records-page guard (hooks/guard_merge.py) both call it."""
+    reader of that rule: page_listed_off_tree and merge.py off_main_pages both call it."""
     listed = False
     for line in text.lstrip("\ufeff").replace("\r\n", "\n").split("\n"):
         line = line.rstrip(" \r")

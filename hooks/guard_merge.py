@@ -553,6 +553,8 @@ def ready_read_cause(error: Exception, seconds: float) -> str:
 
 
 READY_PAGE_MCP_TOOL = "mcp__github__update_pull_request"
+
+
 def merge_tool_behind_followed_ref() -> str:
     """The name of the ref (stale_install.followed_ref's) when the checkout that holds the loaded merge tool is behind it
     (its HEAD is an ancestor of that ref's local tip and not equal to it), else "". The ref is the install record's ref,

@@ -42,7 +42,7 @@ SELF = "lint/check_retired_names.py"
 GLOSSARY = "GLOSSARY.md"
 TABLE_HEADING = "## Retired names"
 TABLE_HEAD = ("Old name", "New name", "Old name may stay in")
-RECORDS_PAGE = "docs/records.md"  # generated; the merge tool rebuilds it from the renamed sources (records-index-at-merge)
+RECORDS_PAGE = "docs/records.md"  # generated; CI writes it from the renamed sources (records-index-at-merge)
 DECISIONS = layout.layout()["kinds"]["decisions"]["path"] + "/"  # the decision records' folder, as the layout names it
 LISTED_CAP = 10  # lines of detail printed under one name  # time-pinned-ok: a print length, no wait or outsider limit
 

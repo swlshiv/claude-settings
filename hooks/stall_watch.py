@@ -1221,7 +1221,7 @@ CI_SEPARATOR = re.compile("(%s)" % CI_SEGMENT.pattern)  # the same split, the op
 CI_WAKE_READY = re.compile(r"[gG][hH].{0,16}pr.{0,16}ready|--confirm|--ready")
 CI_WAKE_DRAFT = re.compile(r"git.{0,200} push|[gG][hH].{0,16}pr.{0,16}create")
 # What `merge N --ready` prints (merge/merge_ready_pass.py draft_step): the mark it made or found, the mark it did not make, and the sha of
-# a page commit it pushed (READY_RECORDS_PUSHED_FMT, READY_PAGE_FIRST_FMT), which bin/verdict keeps.
+# a page commit it pushed (READY_RECORDS_PUSHED_FMT), which bin/verdict keeps.
 TOOL_PUSHED_PAGE = re.compile(r"records page (?:pushed|was pushed,) to (\S+) at ([0-9a-f]{7,40})")
 TOOL_CURRENT_PAGE = re.compile(r"records page on (\S+) at ([0-9a-f]{7,40}) is current")
 TOOL_MARKED_READY = re.compile(r"#[0-9]+ is ready (?:now|already)")

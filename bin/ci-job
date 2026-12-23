@@ -34,11 +34,11 @@
 # line starts with FAIL or unknown or moves the exit code: merge.py's lane lint reads those two words.
 # A picked CI step whose every run: line is a suite line, and whose exact pass is not saved (the head or the tree is new), prints PASS (carried) and runs
 # nothing when its pass saved at an earlier head still serves (run_step, carry_served): that head is an ancestor of HEAD, the base commit is the same, and the
-# delta between the two saved trees picks none of the step's suites (carry_delta). A delta of docs/records.md alone carries; a delta that touches the selector,
+# delta between the two saved trees picks none of the step's suites (carry_delta). An empty delta carries; a delta that touches the selector,
 # bin/ci-job or .github/stamp.json, or that sets every ci-scope.sh flag (an unmapped path), does not. Nor does a dirty tree, a pass saved from one, or a delta
 # that turns on a scope flag the step's `if:` reads. The carry key holds the exact key's environment. Any read that fails runs the step. A carried pass is saved
 # under the exact key marked carried, so a rerun at the head prints PASS (carried). Cost: per such step, one ancestor read and a git diff of the two saved trees;
-# per delta, when it holds more than the records file, also one ci-scope.sh run, one git diff of the added files of the range, and one selector run with its own
+# per delta, when it holds a file, also one ci-scope.sh run, one git diff of the added files of the range, and one selector run with its own
 # git diff of the range (three git diffs in all).
 # A repo may list suite steps in .github/stamp.json merge.lintSuites, in the form merge.readyChecks uses (`<job>:<step>`, a bare name is a step of
 # job `checks`; merge.ready_job_groups reads it, loaded from merge/merge.py beside bin/ only when a list is declared). Under --lint a listed step is run
