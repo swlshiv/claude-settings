@@ -343,7 +343,7 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
     before any local run. The pass line still names every row of `checks`, and counts a covered skip. Every other row runs here, as when `covered` is empty.
     A clash that is not a pass refuses before any ci-job run: its row and the `not run` lines are the whole output. Otherwise every verdict line is printed before the refusal.
     The first act is the disk floor (refuse_full_disk: a full disk refuses before the wait and before any ci-job run; owner, 22:58 CST Dec 6 2026), then the CPU wait (guard_load_brake.wait_for_cpu, caller `ready-checks`; owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"): no local test run starts while the CPU is over the brake's limit.
-    There is no wait when no local test run follows: `covered` holds every row, and the run is not a pre-ready run of a head that closes a debt (closes_a_debt)."""
+    There is no wait when no local test run follows: `covered` holds every row, and the call runs no debt-close lint of a head that closes a debt (closes_a_debt): `part` "checks" runs none."""
     short = named[:9] if named else _m.git(wt, "rev-parse", "--short=9", "HEAD")[1]
     if part != "debt":  # the second part is the debt lint alone: the floor and the wait were met by the first
         _m.refuse_full_disk(pre[0] if pre else wt, "the ready checks", "need room to run")
@@ -353,8 +353,8 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
         if red:  # a covered fail refuses before the CPU wait: no local run follows it
             raise _m.LintFail("\n".join([f"the ready checks of {short} against {base} FAIL in the draft run on GitHub:", *red,
                                       f"#{n} stays a draft and {pushed or 'nothing was pushed'}. {remedy} {READY_CHECKS_CITE}"]), red, [])
-        # The wait is for a local test run: a ready row no draft run covered, or the Retire tests of a debt the pre-ready run sees closed.
-        if any(c not in covered for c in checks) or pre and closes_a_debt(wt, base, pre[2]):
+        # The wait is for a local test run: a ready row no draft run covered, or the Retire tests of a debt-close lint this call runs.
+        if any(c not in covered for c in checks) or part != "checks" and pre and closes_a_debt(wt, base, pre[2]):
             import guard_load_brake  # here, not at the top: it loads part of the guard set, as mutate_load_per_cpu does
             guard_load_brake.wait_for_cpu("ready-checks")  # the brake's one CPU wait, before any local test run
         if covered:
@@ -548,6 +548,18 @@ def closes_a_debt(wt, base, info):
     except (debt.Unknown, OSError, _m.subprocess.SubprocessError):
         return False
 
+def queue_judges_close(host):
+    """True when the merge queue run judges a debt close, so the draft step runs no debt-close lint: the base has a merge queue and the repo is claude-settings, whose checks.yml runs the Debt retire check on that run
+    (decision debt-close-runs-retire). A read that fails is False, so the lint runs here. Cost: one rules read, and one repo read when the host names no repo and the base has a queue, each kept for the run."""
+    try:
+        if not getattr(host, "queue_rule", lambda: None)():
+            return False
+        return _m.repo_full_name(host).casefold() == _m.SETTINGS_REPO.casefold()
+    except (_m.Stop, _m.subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
+        return False
+
+READY_CLOSE_QUEUED_LINE = "merge: this head closes a debt, and the merge queue run judges the close. No Retire test ran here."
+
 READY_WAITING_REMEDY = "Fix it on the branch and push; nothing was changed by this run."
 
 READY_WAITING_PASS_FMT = "merge: the ready checks pass on {sha}, and the draft run is not finished: not a ready pass."  # no parenthesis: READY_PASS_FMT and READY_PASS_SKIPPED_FMT both need `(checks)`, so no pattern of the ready-mark guard matches it
@@ -598,6 +610,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     Takes no lock, claims no number and merges no pull request: a claim stays at the ready confirm.
     A repo that declares merge.readyChecks also runs them first, on the tree the step would push, before any push and before the
     ready mark, on every path (the ready checks, decision lanes-run-no-full-ci-job). One ci-job run per job, and a second for a job that lists a suite check, in one worktree; the no-suite checks run first.
+    A debt close is linted here (debt_check), except on the default base with no page-first push when the merge queue run judges it (queue_judges_close): then no Retire test runs here, and a head that closes a debt prints READY_CLOSE_QUEUED_LINE.
     On the default base, a head with no rebuilt page does not run again a row the draft run of `checks.yml` already ran on GitHub (draft_ready_covered, run_ready_checks `covered`); a row it did not run or could not read runs here.
     The load brake's word for the rows (ready_load_word, caller `ready-rows`, one read by this helper per run; the CPU wait reads again): over the limit ("ci"), a draft run (lane-touched-tests) that is not finished leaves the ready rows to the `checks` run (ready_checks_while_waiting runs none), and a `checks` run that is not finished refuses the step at once, on any base, before any tree, CPU wait or ci-job run
     (READY_BUSY_UNFINISHED_FMT). With that run finished, only the rows it did not cover wait for the CPU and run here. An idle Mac runs the rows here even while that run is unfinished: the duplicate is on purpose (decision machine-load-brake, who reads the CPU).
@@ -692,7 +705,12 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
                     _m.say(passed)
                 elif checks:  # a head with a rebuilt page runs every row here: a row may read a generated page, and the draft run saw the head without it
                     covered = {} if rebuilt else (read_rows[0] if read_rows else draft_ready_covered(host, info, checks))
-                    run_ready_checks(wt, n, base, checks, pre=pre, covered=covered)  # the ci-job steps read the final tree in wt; the debt-close lint (its diff and each Retire test's scratch worktree) and the open-PR clash read the head in info
+                    queued = queue_judges_close(host)
+                    passed = run_ready_checks(wt, n, base, checks, pre=pre, covered=covered, part="checks" if queued else None)  # the ci-job steps read the final tree in wt; the debt-close lint (its diff and each Retire test's scratch worktree) and the open-PR clash read the head in info
+                    if queued:
+                        _m.say(passed)
+                        if closes_a_debt(wt, base, info):
+                            _m.say(READY_CLOSE_QUEUED_LINE)
                 if rebuilt and not sent:
                     send()
                 elif not rebuilt:
