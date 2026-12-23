@@ -17,7 +17,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 ## Page rules
 
 - `GET /` reads `skills/waiting-page/page.html` of `swlshiv/claude-settings` at branch `stable` from `raw.githubusercontent.com`, with no token and no api.github.com call. So a page edit needs no deploy, and the page needs no App config. The route takes no key, so this keeps a stranger's loads off the App installation's API quota. GitHub limits downloads with no token and Workers share addresses, so a page load can get a 502 from others' traffic; unmeasured. Cost: one Worker request and one subrequest per load. Cite: core.mjs `PAGE_URL` and `servePage`.
-- The page can lag `stable`. The raw host sends `cache-control: max-age=300`, and the Worker's cache holds the reply by that header (`cf.cacheEverything`). The raw host has its own cache first, so the two can add up to about 10 minutes. Not measured on a deployed Worker.
+- The page can lag `stable`. The raw host sends `cache-control: max-age=300`, and the Worker's cache holds the reply by that header (`cf.cacheEverything`). The raw host has its own cache first, so the two can add up to about 10 minutes. Not measured on a deployed Worker. Cite: core.mjs `servePage`, the `cf` option of its fetch; no test covers it.
 - It takes no key, and the HTML holds none.
 - `?addr=` picks the address, else the first of `ALLOWED_ADDRS`. One not listed gets 400 before any read. A 404, 429, 5xx or other non-200, a thrown read, an empty body or a file with no script that runs gets a plain 502.
 - The reply is a doctype, the viewport meta, the artifact host's base style, then the file, with the `hostConfig` block before its first script and a new nonce on each script tag that runs. Cite: core.mjs `addNonce`; core.test.mjs "GET / puts the CSP's nonce on the page's two real script tags, and on no script tag inside a string or comment".
@@ -30,9 +30,9 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 | `style-src https://fonts.googleapis.com` | the font stylesheet |
 | `font-src https://fonts.gstatic.com` | the font files |
 | `img-src data:` | the repo's icon |
-| `connect-src 'self'` | `/state`, `/mail`, `/send`, `/undo` |
+| `connect-src 'self'` | `/state`, `/status`, `/mail`, `/send`, `/undo` |
 
-- Objects, framing, `base-uri` and `form-action` are `'none'`.
+- Objects, framing, `base-uri` and `form-action` are `'none'`. Cite, for the table and this line: core.mjs `servePage`; no test covers objects; core.test.mjs "GET / sends a policy that lets only nonce'd scripts run and keeps the key on this origin, with a new nonce each load".
 
 ## Send rules
 
@@ -64,7 +64,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
   id and saying "not sent".
 - A GitHub write that was lost in flight, or answered 502 or 504, gets 502 naming the id and saying the send may have
   gone through: send the same id again to find out.
-- The bare form (`GET /form`) keeps one id per answer until a 200, so a retry of a failed send reuses its id.
+- The bare form (`GET /form`) keeps one id per answer until a 200, so a retry of a failed send reuses its id. Cite: core.mjs `formPage`, the submit handler; core.test.mjs "a submit after a failed send (<failure>) carries the id of that send, not a new one".
 
 ## Undo rules
 
