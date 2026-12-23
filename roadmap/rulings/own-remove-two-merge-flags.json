@@ -1,0 +1,15 @@
+{
+ "id": "own-remove-two-merge-flags",
+ "at": "2026-12-23T00:36:00-06:00",
+ "title": "The merge tool loses --undo-check-unknown-ok and --express",
+ "ruling": "Owner, 00:36 CST Dec 23, in the grants-list chat (relayed), on card 1287, to option \"a) Remove both (my pick). Gain: two fewer options to explain. Lose: a computer with very old git couldn't merge until git is updated.\": \"a) Remove both\". Covers --undo-check-unknown-ok, --express and the express batch record.",
+ "quote": "a) Remove both",
+ "source": "Message from the grants-list session (local_4a1b912b), 00:36 CST Dec 23; page card 1287.",
+ "status": "open",
+ "supersedes": [
+  {
+   "kind": "decision",
+   "ref": "express-batch"
+  }
+ ]
+}
