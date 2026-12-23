@@ -1,0 +1,10 @@
+{
+ "id": "own-strict-run-named-exceptions",
+ "at": "2026-12-23T00:43:00-06:00",
+ "title": "Rows the check cannot grade do not block, as named exceptions",
+ "ruling": "Owner, 00:43 CST Dec 23, typed in the compliance chat (relayed), on card 1286 (whether rows the check cannot grade block a repo in the \"strict run\"): \"ah i see they dont block then but that's after a strict like named exception items\". Ungraded rows do not block once the run is strict and each is a named exception.",
+ "quote": "ah i see they dont block then but that's after a strict like named exception items",
+ "source": "Message from the compliance lane (local_c98bb4e3), 00:44 CST Dec 23; page card 1286.",
+ "status": "open",
+ "supersedes_none": "defines a term the earlier ruling left open"
+}
