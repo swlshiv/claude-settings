@@ -11,7 +11,7 @@ unknown the rule allows.
   in nothing that is not already under `plan_base`), and ends at the pull request's `merged_at`, when GitHub landed it. The merge
   commit's git date is never the end: under a merge queue it is when the queue built the commit.
 - Numbers two and three: lint/pace_numbers.py over the session transcript. The session is `CLAUDE_CODE_SESSION_ID` (hooks/proc_env.py
-  TAG_NAME), the transcript its one chat file (hooks/override.py transcript_for).
+  TAG_NAME), the transcript its newest-written chat file (hooks/swlshiv_precompaction.py find_transcript).
 - Number four: the load-brake rows of guard.log in the window (lint/guard_log_report.py window); `n/a (cloud)` in a cloud session.
 
 Cost per landed merge: one local git read through merge.git (which stops a hung git), one read of the transcript and one of guard.log,
@@ -65,8 +65,9 @@ def pace_transcript_path(env):
     sid = env.get(TAG_NAME, "")
     if not sid:
         return None, "%s is not set, so this run has no session transcript" % TAG_NAME
-    import override  # hooks/override.py: the strict reader of a chat file by its id
-    path = override.transcript_for(sid)
+    from swlshiv_precompaction import find_transcript
+    # A session that moved into a worktree has a copy in each project folder; the newest holds the older one's records.
+    path = find_transcript(sid)
     if not path:
         return None, "no single transcript file for session %s" % sid
     return path, None
