@@ -1346,7 +1346,7 @@ TIME_PINNED_STEP = "Time-pinned new-finding check"
 # the hooks folder its imports read; and ci-scope.sh with the lists it reads. A missing list stops the script under CI's `bash -eo pipefail`
 # with no message, so ci-job reads no flag and every scope-gated step runs: the docs-only case would then pass for the wrong reason.
 TIME_PINNED_FILES = ("lint/find_time_pinned.py", "lint/check_comment_narration.py", "lint/layout.py", "lint/layout.json", "lint/diff_moves.py",
-                     "hooks/_nowindow.py", ".github/scripts/ci-scope.sh", ".github/guard-inputs.txt", "hooks/guard-set.txt", "landed-dirs.txt")
+                     "hooks/_nowindow.py", "hooks/utf8_streams.py", ".github/scripts/ci-scope.sh", ".github/guard-inputs.txt", "hooks/guard-set.txt", "landed-dirs.txt")
 TIME_PINNED_FIXED = "hooks/compile_queue.py"  # the file that CI's run failed on for fixed numbers in the incident
 TIME_PINNED_LINE = "timeout = 30\n"  # a number bound to a name with a time word: a fixed number (find_time_pinned.py, Fixed numbers)
 
