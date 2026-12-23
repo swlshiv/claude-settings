@@ -7,18 +7,20 @@ The names touched_tests.py provides, which these cases use:
 - Environment it reads: GITHUB_HEAD_REF and GITHUB_STEP_SUMMARY.
 - Lines it prints, each from column 0: `PASS <path>` or `FAIL <path>` for each picked file, and
   `not run here: <path>, <path>` for the changed files it did not run."""
-import json, os, re, shutil, subprocess, sys, unittest, uuid
+import json, os, re, subprocess, sys, unittest, uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(HERE, "..", "..", "hooks"))
+import mutate_guard  # noqa: E402  REPLAY_PROFILES, the one home of a profile's keys
 
 RUN_FOLDER = _test_temp.run_folder()
 SCRIPT = os.path.join(HERE, "touched_tests.py")
 ACTION = os.path.join(HERE, "action.yml")
 DRIVER = ("import json, sys; sys.path.insert(0, sys.argv[1]); import touched_tests; "
-          "sys.exit(touched_tests.main(['--profile', 'fake'], profiles={'fake': json.loads(sys.argv[2])}))")
+          "sys.exit(touched_tests.main(['--profile', sys.argv[3]], profiles={'fake': json.loads(sys.argv[2])}))")
 
 PASSES = "print('ran')\n"
 FAILS = "import sys\nprint('FAIL: the band is wrong')\nsys.exit(1)\n"
@@ -29,9 +31,9 @@ SKIP_LINE = "live-store: SKIPPED - no store on this machine"
 
 
 def profile(**over):
-    """A profile with the keys of a REPLAY_PROFILES entry, over tests/test_*.py and no install."""
-    base = {"code": r"^src/.*\.py$", "tests": r"^tests/test_[^/]*\.py$", "argv": [sys.executable, "{suite}"],
-            "classify": "fail_line", "install": None, "sparse_skip": []}
+    """A real REPLAY_PROFILES entry, pointed at tests/ and this Python."""
+    base = dict(mutate_guard.REPLAY_PROFILES["claude_settings"], code=r"^src/.*\.py$", tests=r"^tests/test_[^/]*\.py$",
+                argv=[sys.executable, "{suite}"])
     return dict(base, **over)
 
 
@@ -99,11 +101,11 @@ def shallow(repo, depth):
 
 
 class ActionCase(unittest.TestCase):
-    def run_action(self, repo, fake=None, env=None):
+    def run_action(self, repo, fake=None, env=None, name="fake"):
         """(exit code, output, job summary) of one run of the action in checkout `repo`."""
         self.assertTrue(os.path.isfile(SCRIPT), "actions/touched-tests/touched_tests.py is missing")
         summary = os.path.join(fresh(), "summary.md")
-        done = subprocess.run([sys.executable, "-c", DRIVER, HERE, json.dumps(fake or profile())], cwd=repo,
+        done = subprocess.run([sys.executable, "-c", DRIVER, HERE, json.dumps(fake or profile()), name], cwd=repo,
                               env=environment(dict({"GITHUB_STEP_SUMMARY": summary}, **(env or {}))),
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
                               timeout=300)
@@ -170,6 +172,33 @@ class PickCases(ActionCase):
             code, output, _ = self.run_action(checkout)
             self.assertEqual(code, 1, "%s read as an empty pick\n%s" % (name, output))
             self.assertIn("fetch-depth: 2", output, name)
+
+
+    def test_a_checkout_that_is_not_the_run_s_commit_is_red(self):
+        """A checkout of the pull request's own head, whose tip is a merge of main: HEAD^1..HEAD is main's change."""
+        repo = merge_checkout({}, {"tests/test_a.py": FAILS})
+        git(repo, "checkout", "-q", "-b", "other", "main~1")
+        put(repo, {"src/main.py": "x = 1\n"})
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "main moves")
+        git(repo, "checkout", "-q", "topic")
+        git(repo, "merge", "-q", "--no-ff", "-m", "merge main", "other")
+        code, output, _ = self.run_action(shallow(repo, 2), env={"GITHUB_SHA": "1" * 40})
+        self.assertEqual(code, 1, "the wrong checkout read as green, and the edited test never ran\n" + output)
+        self.assertIn("fetch-depth: 2", output)
+        self.assertIn("merge commit", output)
+        right = merge_checkout({}, {"tests/test_a.py": PASSES})
+        head = subprocess.run(["git", "-C", right, "rev-parse", "HEAD"], check=True, capture_output=True, text=True,
+                              env=environment()).stdout.strip()
+        for name, env in (("GITHUB_SHA is HEAD", {"GITHUB_SHA": head}), ("GITHUB_SHA is not set", {})):
+            code, output, _ = self.run_action(right, env=env)
+            self.assertEqual((code, self.ran(output)), (0, {"tests/test_a.py": "PASS"}), "%s\n%s" % (name, output))
+
+    def test_an_unknown_profile_is_red_and_lists_the_known_names(self):
+        repo = merge_checkout({}, {"tests/test_a.py": PASSES})
+        code, output, _ = self.run_action(repo, name="nosuch")
+        self.assertEqual(code, 1, output)
+        self.assertRegex(output, r"nosuch.*known: fake")
 
 
 class RunCases(ActionCase):
