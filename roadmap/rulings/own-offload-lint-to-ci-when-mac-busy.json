@@ -1,0 +1,10 @@
+{
+ "id": "own-offload-lint-to-ci-when-mac-busy",
+ "at": "2026-12-23T01:52:00-06:00",
+ "title": "When the Mac is busy, a session waiting on a local lint sends it to CI",
+ "ruling": "Owner, 01:52 CST Dec 23, typed in the triage chat: \"THIS IS A HEADS UP TO SESSIONS THAT MAY BE WAITING ON THEIR LOCAL LINTS, PLEASE REMEMBER THAT YOU ARE SUPPOSED TO AND ARE MORE THAN ENCOURAGED TO OFFLOAD TO CI IN INSTANCES LIKE THIS WHERE THE MAC IS BUSY.\"",
+ "quote": "THIS IS A HEADS UP TO SESSIONS THAT MAY BE WAITING ON THEIR LOCAL LINTS, PLEASE REMEMBER THAT YOU ARE SUPPOSED TO AND ARE MORE THAN ENCOURAGED TO OFFLOAD TO CI IN INSTANCES LIKE THIS WHERE THE MAC IS BUSY.",
+ "source": "Triage chat, session 0c24f383.",
+ "status": "open",
+ "supersedes_none": "restates and widens the cloud-lint-to-CI ruling to a busy Mac"
+}
