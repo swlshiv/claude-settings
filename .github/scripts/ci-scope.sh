@@ -324,8 +324,8 @@ if [ -n "$files" ]; then
     esac
     # The selector maps a .py path to the suites that test it. It also picks a suite that names a changed file's basename in a path it opens,
     # copies or runs, or that matches it by a glob read. It can miss a data file that product code reads and no suite names, so a code run that
-    # changes any other path runs every suite, but for a .md record under docs/: a suite that lists a folder is in WHOLE_TREE_SUITES, and a doc
-    # step also runs on its doc flag. The first arm (this script and the workflow) runs every suite. The second arm's records run every suite too: a suite reads each under a name it builds at run time, or
+    # changes any other path runs every suite, but for a .md record under docs/: a suite that lists a folder is in WHOLE_TREE_SUITES (a records-only
+    # queue run keeps each one that a record can turn red, see the suites block below), and a doc step also runs on its doc flag. The first arm (this script and the workflow) runs every suite. The second arm's records run every suite too: a suite reads each under a name it builds at run time, or
     # product code reads it with no proof that each reader is picked.
     case "$f" in
       .github/scripts/ci-scope.sh|.github/workflows/checks.yml) unmapped=1 ;;
@@ -439,10 +439,12 @@ checks_guard_rule
 # (checks.yml: the term names the step's own suite). A push or a merge queue run with a proven base picks, and so does a draft pull request
 # (DRAFT=true, whose diff is BASE_SHA...HEAD): the selector (hooks/mutate_guard.py --lint-suites, found by this script's own path) lists the
 # suites that test the changed paths, and the list adds WHOLE_TREE_SUITES, the suites that list the repo's own files (tree and folder
-# readers). Every other case is `all`: a code run whose diff holds a path the selector cannot map (the last case above), a ready pull request, a schedule, a dispatch, SCOPE_FILES mode
+# readers). A push or merge queue run whose every changed path is a record (a .md under docs/decisions/, docs/debts/, docs/notes/ or
+# docs/plans/), none of them a record the last case above names, leaves out of those the suites of RECORD_FREE_SUITES, which no record
+# can turn red (testing/record_free.py). A pick stays in. Every other case is `all`: a code run whose diff holds a path the selector cannot map (the last case above), a ready pull request, a schedule, a dispatch, SCOPE_FILES mode
 # (bin/ci-job makes no picks of its own for this), a run with no readable range, a run whose every flag is on (a path the table does not name, green-head.sh, queue-scope.sh,
 # .gitattributes), a change to this script or the workflow (a narrowed run still adds the flags its picks need), a change to the selector or its imports, and a selector that exits non-zero or is ended by the hang stop
-# (decision hang-stop; no time limit). The wrapper's own python reads WHOLE_TREE_SUITES by `ast`, so it runs no code of the selector.
+# (decision hang-stop; no time limit). The wrapper's own python reads both tuples by `ast`, so it runs no code of the selector.
 suites=all
 code_unmapped=0
 [ "$unmapped" = 0 ] || case "$on" in *" code "*) code_unmapped=1 ;; esac
@@ -451,7 +453,15 @@ if [ -z "${SCOPE_FILES:-}" ] && [ -n "$range" ] && [ -n "$files" ] && [ "$select
   all_on=1
   for n in $ALL; do case "$on" in *" $n "*) ;; *) all_on=0 ;; esac; done
   if [ "$all_on" = 0 ]; then
-    # The wrapper prints two lines: the flags the picks add, then the padded list. It exits 3 when the selector fails (an unreadable
+    # records_only: 1 when this run may leave the record-free suites out of the whole-tree ones.
+    records_only=0
+    if [ "$unmapped" = 0 ] && { [ "${EVENT:-}" = push ] || [ "${EVENT:-}" = merge_group ]; }; then
+      records_only=1
+      while IFS= read -r f; do
+        case "$f" in docs/decisions/*.md|docs/debts/*.md|docs/notes/*.md|docs/plans/*.md) ;; *) records_only=0 ;; esac
+      done <<< "$files"
+    fi
+    # The wrapper prints three lines: the flags the picks add, the count of suites left out, then the padded list. It exits 3 when the selector fails (an unreadable
     # selector, a non-zero exit, a hang): then `added=all` turns every flag on, with no suite list printed. On a docs-only diff the deriver
     # does not run, so a selector failure adds no flag and `suites` stays `all` (decision push-skip-on-proven-tree). It runs the selector and the deriver under the hang stop
     # (hooks/_nowindow.py run_until_hang), as bin/ci-job select_suites does.
@@ -465,7 +475,7 @@ if [ -z "${SCOPE_FILES:-}" ] && [ -n "$range" ] && [ -n "$files" ] && [ "$select
     grep -qv '^docs/' <<< "$files" || deriver=""
     if picked=$(python3 -I -c '
 import ast, os, subprocess, sys
-hooks, base, deriver, workflow, event, names, on = sys.argv[1:]
+hooks, base, deriver, workflow, event, names, on, records_only = sys.argv[1:]
 selector = os.path.join(hooks, "mutate_guard.py")
 try:
     sys.dont_write_bytecode = True
@@ -473,10 +483,18 @@ try:
     import _nowindow
     with open(selector, encoding="utf-8") as f:
         tree = ast.parse(f.read())
-    whole = []
+    whole, free = [], ()
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "WHOLE_TREE_SUITES" for t in node.targets):
             whole = list(ast.literal_eval(node.value))
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "RECORD_FREE_SUITES" for t in node.targets):
+            # Anything but a plain tuple of strings leaves no suite out.
+            try:
+                free = ast.literal_eval(node.value)
+            except Exception:
+                free = ()
+            if not (isinstance(free, tuple) and all(isinstance(s, str) for s in free)):
+                free = ()
     code, picks, stopped = _nowindow.run_until_hang([sys.executable, selector, "--lint-suites", base],
                                                     _nowindow.hang_seconds_default(), stdin=subprocess.DEVNULL)
 except Exception:
@@ -495,11 +513,16 @@ if deriver and picks.split():
     else:
         added = " ".join(found.split())
 sys.stdout.reconfigure(newline=chr(10))
+left = set(free) if records_only == "1" else set()
 print(added)
-print(" " + " ".join(sorted(set(picks.split()) | set(whole))) + " ")
-' "$root/hooks" "$BASE_SHA" "$deriver" "$root/.github/workflows/checks.yml" "${EVENT:-}" "$ALL windows_guard" "$on" 2>/dev/null); then
+print(len((set(whole) & left) - set(picks.split())))
+print(" " + " ".join(sorted(set(picks.split()) | (set(whole) - left))) + " ")
+' "$root/hooks" "$BASE_SHA" "$deriver" "$root/.github/workflows/checks.yml" "${EVENT:-}" "$ALL windows_guard" "$on" "$records_only" 2>/dev/null); then
       added=${picked%%$'\n'*}
-      [ "$code_unmapped" = 1 ] || suites=${picked#*$'\n'}
+      rest=${picked#*$'\n'}
+      left=${rest%%$'\n'*}
+      [ "$code_unmapped" = 1 ] || suites=${rest#*$'\n'}
+      [ "$left" = 0 ] || echo "CI scope: a records-only change, so $left record-free suites are left out"
     else
       added=all
     fi
