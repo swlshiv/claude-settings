@@ -245,23 +245,25 @@ any, bumps them is set per repo.
     Cut the whole group in one change, or none. When the group is too large to cut, stop, and skip the
     tests the change does not touch instead (step 3). Use the runner's
     own shard flag first (`snippets.md`, section 21). Then read each shard's seconds. When one stays
-    long, balance by seconds where the runner can, else split its slowest file. Before the split, name the job that ends last and read its time. After
-    the merge, read that job again. A split of a job that does not end last saves no wait. Example:
-    the install suite went from three to four shards, and its slowest job fell from a 689 s median
-    (12 queue runs) to 514 s (run 51384060230). Another job still ended last, at 2432 s. Say so when
-    no saving shows. A split check proves that each suite runs in exactly one job, for the Windows,
+    long, balance by seconds where the runner can, else split its slowest file. Before the split, name the job that ends last and read its time. Splitting only jobs outside the
+    group that ends last saves no wait. After the merge, find the job that ends last again and read
+    its time. Example: the install suite went from three to four shards, and its slowest job fell from
+    a 689 s median (12 queue runs) to 514 s in one run (51384060230). The job that ended last in that
+    run was another, which took 2432 s. Say so when no saving shows. A split check proves that each suite runs in exactly one job, for the Windows,
     Linux and macOS splits. The repo's CI rule names its check.
-    Steps can run side by side in one job (`background: true`). Do not turn it on yet. It needs a
-    limiter, an order guard and parser changes first, and it brings new flaky tests. Its gain is
-    unproven in claude-settings. Add jobs instead.
+    Steps can run side by side in one job (`background: true`). claude-settings has not proven the
+    gain: a trial brought new flaky tests, and actionlint 1.7.12 refuses the key. Where minutes are
+    free, add jobs instead. Where paid minutes or job capacity are the limit, try groups of 3 or 4
+    steps, each closed by `wait-all`, and measure.
 16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
     `!cancelled()`, and no env that overrides the scope. The rollup needs
     every shard job. A split written by hand (named shards, or a list in a file) also needs a guard
     that each case runs in exactly one shard, and that the shard total equals the number of jobs. A
     test that counts a shard variable matches its whole name: `GUARD_SHARD` is part of
     `REPORT_GUARD_SHARD`. A runner's shard flag, or every n-th file of the tree, needs no such guard.
-    A bad or missing shard value fails. A shard, filter or case name that selects no case must exit
-    non-zero (decision `zero-cases-fail`: a run of zero cases is a failure). A repo that found such a
+    A bad or missing shard value fails. A filter, case name or hand-written shard that selects no case must exit
+    non-zero (decision `zero-cases-fail`: a run of zero cases is a failure). A runner's own shard flag
+    is not in that list: it can pass an empty shard, and the other shards run its cases. A repo that found such a
     gap records the case in its CI rule. A CI step's `if:` names only its own scope flag, or a non-PR
     event (step 19).
 17. **Slice tests on a slow platform.** On PRs, run a platform-specific test slice. Run the full suite

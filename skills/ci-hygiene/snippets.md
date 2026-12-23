@@ -510,7 +510,7 @@ so a missing output runs the suite.
     steps:
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
-      - uses: actions/setup-node@<full-sha>  # v4.x.x
+      - uses: actions/setup-node@<full-sha>  # v4.x.x; this and npm ci are Node's: use your language's setup and install
         with: {node-version-file: .nvmrc, cache: npm}
       - run: npm ci
       - name: Suite
@@ -522,8 +522,8 @@ so a missing output runs the suite.
 ```
 
 With no such flag, each shard lists the test files from the tree and takes every n-th one. All shards
-read the same list, so each file is in exactly one of them, and a new file needs no edit. Set the file
-pattern and the last line, and replace the `run:` above:
+read the same list, so each file is in exactly one of them, and a new file needs no edit. Set the test folder,
+the file pattern and the last line, and replace the setup step, the install step and the `run:` above:
 
 ```bash
 set -euo pipefail
