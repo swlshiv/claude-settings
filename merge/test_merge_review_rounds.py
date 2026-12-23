@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Review record cases of the merge tool (decision merge-split-by-family): the flags of `merge <pr> --reviewed`, the review record it
+"""Review round cases of the merge tool (decision merge-split-by-family): the flags of `merge <pr> --reviewed`, the review log it
 writes and judges, and the merge flow end to end, moved out of merge/test_merge.py. Their bodies are unchanged.
 
-Run: python3 merge/test_merge_review_record.py
-One class: python3 merge/test_merge_review_record.py ReviewArgs
+Run: python3 merge/test_merge_review_rounds.py
+One class: python3 merge/test_merge_review_rounds.py ReviewArgs
 
 ReviewEnv and the record helpers stay in merge/test_merge.py, the one home. A TestCase there is read here as `tm.<name>` and never bound
 by name, so this file collects only the classes below. setUpModule stands in what test_merge's own setUpModule stands in, so a case here
@@ -292,7 +292,7 @@ class MergeFlow(tm.CloudSession):
         self.assertEqual((branch, sha9), ("feat", head[:9]), "the #7 row names another branch or head:\n" + out)
         self.assertEqual(state, "stale", "a record for an older head did not read as stale:\n" + out)
 
-class ReviewRecordWrite(tm.ReviewEnv):
+class ReviewRecordWrite(tm.ReviewEnv):  # glossary-ok: a class name moved from test_merge.py
     """`merge <pr> --review-record` prints the record for the pull request's live head. Without --post it posts nothing and pushes nothing:
     the lane posts it by hand, or --post posts it."""
 
@@ -2427,7 +2427,7 @@ class ReviewFixSonnet(tm.ReviewEnv):
     REFUSED_MODELS = (OTHER_MODEL, LOOKALIKE_MODEL)  # each is refused on every record
     MODEL_REFUSAL = f"the fix verifier must run on {merge.REVIEW_FIX_GUARD_MODEL}"  # the phrase review_state gives as the why of a model refusal
     ROUND_SETS = (("Round 1: reviewer, sonnet, FAIL",), ("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL"),
-                  tm.REVIEW_PASS, tm.REVIEW_FAILED_THREE)  # the record shapes a fix check can follow, each with net value not owed
+                  tm.REVIEW_PASS, tm.REVIEW_FAILED_THREE)  # the record shapes a fix verifier can follow, each with net value not owed
 
     def fix_verdict(self, rounds, fix_model, net="not owed"):
         return tm.record_verdict(self, tm.record_text(rounds=rounds, net=net, fix=(tm.fix_verifier_line(model=fix_model),)))
