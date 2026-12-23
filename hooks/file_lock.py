@@ -5,8 +5,8 @@ On POSIX a child that inherits the descriptor (`pass_fds`) holds the lock too, u
 unlock in any holder would drop it for all, so no caller unlocks. On Windows the lock belongs to the process that took
 it: a child that inherits the handle does not keep it.
 """
+import errno
 import os
-import time
 
 
 def try_lock(path):
@@ -31,12 +31,17 @@ def wait_lock(path):
     fd = try_lock(path)
     if fd is not None:
         return fd
+    fd = os.open(path, os.O_CREAT | os.O_RDWR)
     if os.name != "nt":
         import fcntl
-        fd = os.open(path, os.O_CREAT | os.O_RDWR)
         fcntl.flock(fd, fcntl.LOCK_EX)
         return fd
-    while fd is None:  # msvcrt's own blocking mode gives up after 10 s
-        time.sleep(0.2)
-        fd = try_lock(path)
-    return fd
+    import msvcrt
+    while True:
+        try:
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            return fd
+        except OSError as error:
+            if error.errno != errno.EDEADLK:  # LK_LOCK tries for 10 s, then gives up with this one: ask again
+                os.close(fd)
+                raise
