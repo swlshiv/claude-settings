@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 10ab00dd4be006e6e5e2201cf72efbd828f68bab
+Built from commit b04fe4fdce67206e8bc7ce7e0b25fd35578a0e85
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -575,6 +575,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `cost-pins-line-range-suffix` | `LINE_SUFFIX` drops only a trailing `:digits`. | [`docs/debts/cost-pins-line-range-suffix.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cost-pins-line-range-suffix.md) |
 | `cost-pins-time-noun-missing` | `COST_NOUN` has `times` but not `time`, so a count before the singular noun passes unflagged. | [`docs/debts/cost-pins-time-noun-missing.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cost-pins-time-noun-missing.md) |
 | `cost-pins-verb-past-tense` | `WORK_VERB` has no past tense, so a count after a past verb passes unflagged. | [`docs/debts/cost-pins-verb-past-tense.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cost-pins-verb-past-tense.md) |
+| `count-misses-subshell-calls` | `count_handoffs.py` does not count a commit, push or GitHub call written as `s=$(gh api ...)`, `echo "$(gh pr view 1)"`, `(cd r && git push)` or `(git push)`, so a role's share of those calls reads low. | [`docs/debts/count-misses-subshell-calls.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/count-misses-subshell-calls.md) |
 | `crash-texts-not-compared` | The guard holds the guard-crash refusal text twice, by the owner's go. | [`docs/debts/crash-texts-not-compared.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/crash-texts-not-compared.md) |
 | `cut-lists-lack-totals` | `merge/merge.py` and `merge/merge_main_run.py` cut lists for a reader by hand: a file list "and more" (`files[:5]`), a failing-test list (`RED_TESTS_SHOWN`), a path list (`EXPRESS_PATHS_SHOWN`), a shared-file list (`PRE_READY_REPORT_FILES`), a clash list (`PRE_READY_REPORT_LINES` in `merge/merge_ready_pass.py`), a no-patch file list and a train's clash files. | [`docs/debts/cut-lists-lack-totals.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cut-lists-lack-totals.md) |
 | `decision-claims-unchecked` | A decision can say what `merge/merge.py` does ("enforces", "refuses", "prints") with no check that runs the named function. | [`docs/debts/decision-claims-unchecked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/decision-claims-unchecked.md) |
@@ -812,7 +813,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `reply-pass-agent-payload-unread` | The reply pass reads the payload's `transcript_path`. | [`docs/debts/reply-pass-agent-payload-unread.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/reply-pass-agent-payload-unread.md) |
 | `repo-item-bypasses-stop` | A repo item can clear the repo-send Stop block in two ways. | [`docs/debts/repo-item-bypasses-stop.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/repo-item-bypasses-stop.md) |
 | `report-guard-carried-review` | After PR #3388 (the merge tool carries a review log and a lane-lint PASS to a replacement PR by tree sha), the lane Stop hook still reads only a PR's own issue comments. | [`docs/debts/report-guard-carried-review.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/report-guard-carried-review.md) |
-| `report-refusal-tag-not-check-id` | Each refusal of `lint/report_guard.py` ends with ` (rule reports-order-of-labels)`. | [`docs/debts/report-refusal-tag-not-check-id.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/report-refusal-tag-not-check-id.md) |
 | `reset-branch-not-created-here` | The guard does not read who created a local branch. | [`docs/debts/reset-branch-not-created-here.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/reset-branch-not-created-here.md) |
 | `retire-cite-off-pr-head` | Claude cited CI runs that were not on the PR head in a `Retire-run:` line. | [`docs/debts/retire-cite-off-pr-head.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/retire-cite-off-pr-head.md) |
 | `retire-narrowed-to-passing-case` | A pull request can rewrite a debt's `Retire` to name a test case that already passes on main. | [`docs/debts/retire-narrowed-to-passing-case.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/retire-narrowed-to-passing-case.md) |
