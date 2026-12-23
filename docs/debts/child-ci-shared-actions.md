@@ -6,4 +6,6 @@
 
 **Decision.** `shared-savings-mandate` (one shared home for each job across the owner's repos).
 
+**Record.** `child-ci-split` (how a child splits its CI between draft, ready and merge queue runs; its four pull requests A to D build this debt's shared action).
+
 **Retire.** Closed when the `queue-scope` action is in `actions/` and banchi calls it. No test file yet.
