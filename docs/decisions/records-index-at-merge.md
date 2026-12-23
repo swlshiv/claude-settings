@@ -32,7 +32,7 @@ cleanly is kept, and the green draft run stands (owner, 21:53 CST Dec 7, 2026; d
 `own-840-a-ready-merges-main-skip-page-commits` and its override). Any stale page commit goes out in one plain push. Neither command merges a pull request.
 The batch runner readies a PR only with `merge <pr> --ready`, never by a bare MCP or `gh` mark.
 A mark that skips the step leaves the page unrebuilt. `--confirm` then refuses it and costs a second CI run (PR 3255 and PR 3472, 2026-11-15).
-`--ready` makes the mark itself (`Host.ready`): on a computer with `gh pr ready`, in the cloud by REST, unmeasured (route pr-ready-gh-api-cloud). A run that does not mark exits 0 and prints "stays a draft (".
+`--ready` makes the mark itself (`Host.ready`): on a computer with `gh pr ready`, in the cloud by REST, unmeasured (route pr-ready-gh-api-cloud). When the mark is refused or the pull request still reads as a draft, the run exits 0 and prints "stays a draft (" with the reason. A ready pull request at an unchecked head, or a failed read-back, stops the run.
 So the ready route has three steps, in this order. One: `merge <pr> --ready`, which does what its help text says (merge main into no head: a clean head that lacks the tip is kept, and the green draft run stands; rebuild the generated pages, run the declared ready checks, push when anything changed). Two: a run that pushed a page commit marks nothing, so after the draft run of the new head shows, the runner runs `merge <pr> --ready` again. Three: `merge <pr> --confirm`. The tool's printed hint gives steps two and three (skill
 ci-hygiene). So the branch is final at ready, and the run on that head is the merge run. The step claims no
 record numbers. It takes no merge lock. A PR that turns draft after the first read is the one case: the step runs
@@ -78,7 +78,7 @@ Each walk makes the page proof again for a commit that touches the catalog or a 
 Take a ready PR on the default branch with no record number to claim or resume. Unless the base sets requiredChecks "none" (below), when its rebuilt page would
 change the tree, `--confirm` refuses before any wait, claim or push. The refusal and the preview name
 the remedy: return the PR to draft (route pr-draft-mcp-cloud), after its draft run shows run
-`merge <n> --ready` on the draft (on a stale page that run pushes the rebuilt page and stays a draft), after the draft run of the new head shows run `merge <n> --ready` again (when that run says `stays a draft (`, do what the words in those brackets say), then run `merge <n> --confirm`. A head that holds a
+`merge <n> --ready` on the draft (on a stale page that run pushes the rebuilt page and stays a draft), after the draft run of the new head shows run `merge <n> --ready` again (when that run says `stays a draft (`, do what the reason after it says), then run `merge <n> --confirm`. A head that holds a
 Record-claim on a base with no stamp kinds first reverts that claim commit, since the draft step refuses a
 claim head. A push that changes only docs/records.md after a head whose run was fully green starts no
 second full run of the jobs. CI scope turns off the job and suite flags for that push (`.github/scripts/ci-scope.sh`,
