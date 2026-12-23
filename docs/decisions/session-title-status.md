@@ -61,7 +61,8 @@ No rules file carries the codes. A printed line does, at the moments a code chan
 - The lines work only in a desktop session. A cloud or command-line session has no next-step box.
 - An agent cannot rename the session it runs in, so the hooks send it no line.
 - A check-in the session set, with a text under 20 characters, can still remove `!!` or `??`: it is too short to match.
+- When the hook is given no title and the transcript's last 1 MiB holds none, the code stays.
 
 ## Cost
 
-Per owner message: no new process (the message hook that runs already reads the title it is given) and no file written (`hooks/test_title_status.py`). Under a `!!` or `??` it also reads back through the transcript, for a check-in the session set and for the code underneath. Per shell call whose text holds `create`: one hook process and no child process, in every kind of session; it speaks only when the call opened a pull request in a desktop session (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per code change: at most one rename call by the session.
+Per owner message: no new process and no file written (`hooks/test_title_status.py`), and no further read of the transcript: the title is the one the hook is given, else the one in the transcript's end that the message hook already reads (`hooks/test_feedback_inbox.py`). Under a `!!` or `??` it also reads back through the transcript, for a check-in the session set and for the code underneath. Per shell call whose text holds `create`: one hook process and no child process, in every kind of session; it speaks only when the call opened a pull request in a desktop session (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per code change: at most one rename call by the session.

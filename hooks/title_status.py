@@ -80,12 +80,14 @@ def _title_without_ask(rest, transcript):
     return rest
 
 
-def cleared_title(hook):
-    """The title an owner's message leaves, or None when it changes none. `hook` is the UserPromptSubmit payload."""
+def cleared_title(hook, tail_titles=()):
+    """The title an owner's message leaves, or None when it changes none. `hook` is the UserPromptSubmit payload, and
+    `tail_titles` the custom titles of the transcript tail the message hook already read, oldest first: a title with no
+    code costs no further read."""
     transcript = hook.get("transcript_path")
     title = hook.get("session_title")
     if not isinstance(title, str):
-        title = next(_titles(transcript), "")
+        title = tail_titles[-1] if tail_titles else ""
     code, rest = code_of(title)
     if code not in OWNER_CLEARS:
         return None

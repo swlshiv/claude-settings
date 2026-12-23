@@ -354,15 +354,15 @@ def is_bash_input_echo(prompt):
     return _only_blocks("bash-input|bash-stdout|bash-stderr", prompt)
 
 
-def own_prompt_record(prompt, transcript):
+def own_prompt_record(prompt, transcript, titles=None):
     """(the prompt's own record, whether it is the last user or assistant record in the transcript's tail), or
     (None, False) when none is found. The record is the last one in the transcript's tail whose words equal the prompt
     (override._own_record). Unknown is (None, False): no path, an unreadable transcript, no matching record, or any error.
     Cost: one read of the transcript's last MiB (override._tail_scan gives the records and the last conversation offset
-    from that one read)."""
+    from that one read, and a `titles` list takes the tail's custom titles)."""
     try:
         import override  # imported here, as grant_override does: the module loads only for an ordinary prompt
-        found, last = override._tail_scan(transcript)
+        found, last = override._tail_scan(transcript, titles)
         at = override._own_record(found, override._typed(prompt))
         rec = next((r for pos, r in found if pos == at), None) if at is not None else None
         return rec, rec is not None and last == at
@@ -428,9 +428,10 @@ def _past_app_blocks(prompt):
         return prompt, None
 
 
-def capture(raw, stamp):
+def capture(raw, stamp, titles=None):
     """Saves one owner prompt to the inbox. `raw` is the hook's stdin as bytes. -> True when a person typed the
-    prompt: it passed the inbox's skips and no app frame (shared_names.BEHIND_BLOCK_HEADS) is at its head."""
+    prompt: it passed the inbox's skips and no app frame (shared_names.BEHIND_BLOCK_HEADS) is at its head. A `titles`
+    list takes the custom titles of the transcript tail that the capture reads."""
     hook = json.loads(raw.decode("utf-8"))
     prompt = hook.get("prompt")
     paths = inbox_paths(hook.get("session_id"))
@@ -451,7 +452,7 @@ def capture(raw, stamp):
         return  # a notice is not an owner message
     if is_bash_input_echo(words):
         return
-    rec, is_last = own_prompt_record(prompt, hook.get("transcript_path"))
+    rec, is_last = own_prompt_record(prompt, hook.get("transcript_path"), titles)
     if is_harness_record(rec, is_last):
         return  # a session's own timed check-in is no owner message
     try:
@@ -472,11 +473,11 @@ def capture(raw, stamp):
     return typed
 
 
-def cleared_title(raw):
+def cleared_title(raw, titles=()):
     """The session title an owner's typed message sets (hooks/title_status.py), or None."""
     try:
         import title_status
-        return title_status.cleared_title(json.loads(raw.decode("utf-8")))
+        return title_status.cleared_title(json.loads(raw.decode("utf-8")), titles)
     except Exception:  # advisory and quiet: the title keeps its code
         return None
 
@@ -811,8 +812,9 @@ def main(argv):
         if not agent:
             raw = sys.stdin.buffer.read()
             try:
-                if capture(raw, stamp[len("Local time: "):]):
-                    seen.title = cleared_title(raw)
+                titles = []
+                if capture(raw, stamp[len("Local time: "):], titles):
+                    seen.title = cleared_title(raw, titles)
             except Exception as e:  # a capture error never stops the grant
                 print("local_time: capture: %s" % e, file=sys.stderr)
             try:
