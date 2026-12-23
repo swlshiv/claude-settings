@@ -2124,10 +2124,11 @@ class ChildCi(unittest.TestCase):
             with self.subTest(case=case):
                 self.judge(self.repo(text), 0, "in shape", queue_ready="pass")
 
-    def shell_base(self, script, more=""):
+    def shell_base(self, script, more="", step_id=None):
         """A step of `lint` that runs `script` with the pull request base in BASE and the event in EVENT. `more` is
-        further steps after it."""
-        step = ("      - env:\n          EVENT: ${{ github.event_name }}\n          BASE: ${{ github.event.pull_request.base.sha }}\n"
+        further steps after it. `step_id` is the step's `id`, for a later step that reads its outputs."""
+        first = "      - id: %s\n        env:\n" % step_id if step_id else "      - env:\n"
+        step = (first + "          EVENT: ${{ github.event_name }}\n          BASE: ${{ github.event.pull_request.base.sha }}\n"
                 "          OTHER: x\n        run: |\n" + "".join("          %s\n" % line for line in script.split("\n")))
         return self.repo(self.step(self.green(), step + more))
 
@@ -2141,17 +2142,14 @@ class ChildCi(unittest.TestCase):
             repo = self.shell_base('if [ "$EVENT" = pull_request ]; then git diff "$BASE" HEAD; fi',
                                    more="      - run: npm test\n")
             self.judge(repo, 0, "in shape", queue_ready="pass")
-        with self.subTest(case="an else that runs the same test in full"):
-            repo = self.shell_base('if [ -n "$BASE" ]; then npx jest --changedSince="$BASE"; else npx jest; fi')
-            self.judge(repo, 0, "in shape", queue_ready="pass")
         with self.subTest(case="GITHUB_BASE_REF only when set"):
             run = ('      - run: |\n          if [ -n "$GITHUB_BASE_REF" ]; then\n'
                    '            git diff "origin/$GITHUB_BASE_REF...HEAD"\n          fi\n')
             self.judge(self.repo(self.step(self.green(), run)), 0, "in shape", queue_ready="pass")
 
     def test_a_guard_that_does_not_cover_the_base_is_no_pass(self):
-        for case, script in (
-                ("guards another variable", 'if [ -n "$OTHER" ]; then git diff "$BASE" HEAD; fi'),
+        for case, script, *later_if in (
+                ("guards another variable",'if [ -n "$OTHER" ]; then git diff "$BASE" HEAD; fi'),
                 ("used before the guard", 'git diff "$BASE" HEAD\nif [ -n "$BASE" ]; then echo ok; fi'),
                 ("used after the guard", 'if [ -n "$BASE" ]; then echo ok; fi\ngit diff "$BASE" HEAD'),
                 ("used in the else", 'if [ -n "$BASE" ]; then echo ok; else git diff "$BASE" HEAD; fi'),
@@ -2161,13 +2159,27 @@ class ChildCi(unittest.TestCase):
                  'if [ "$EVENT" = pull_request ]; then npx jest --changedSince="$BASE"; fi'),
                 # No command in the guard reads the base, so this one is expected to read unknown already.
                 ("the guard wraps a test that names no base", 'if [ -n "$BASE" ]; then npm test; fi'),
-                # The probe cannot know that `npm test` runs all that the guarded command would.
+                # A guard that is not light is no pass: the probe cannot prove that an `else` runs the same tests in full.
+                ("an else that runs the same test in full",
+                 'if [ -n "$BASE" ]; then npx jest --changedSince="$BASE"; else npx jest; fi'),
                 ("an else that runs another test command",
                  'if [ -n "$BASE" ]; then npx jest --changedSince="$BASE"; else npm test; fi'),
                 ("a variable made from the base, read outside the guard",
-                 '[ -n "$BASE" ] && RANGE="$BASE...HEAD"\ngit diff --name-only $RANGE')):
+                 '[ -n "$BASE" ] && RANGE="$BASE...HEAD"\ngit diff --name-only $RANGE'),
+                ("a variable printf makes from the base, read outside the guard",
+                 '[ -n "$BASE" ] && printf -v RANGE %s "$BASE"\ngit diff --name-only $RANGE'),
+                ("a step output made from the base, which gates the test",
+                 'if [ -n "$BASE" ]; then echo "files=$(git diff --name-only $BASE)" >> $GITHUB_OUTPUT; fi',
+                 "steps.d.outputs.files != ''"),
+                ("a quoted step output made from the base, which gates the test",
+                 'if [ -n "$BASE" ]; then echo "files=$(git diff --name-only $BASE)" >> "$GITHUB_OUTPUT"; fi',
+                 "steps.d.outputs.files != ''"),
+                ("a job variable made from the base, which gates the test",
+                 'if [ -n "$BASE" ]; then echo "files=$(git diff --name-only $BASE)" >> $GITHUB_ENV; fi',
+                 "env.files != ''")):
             with self.subTest(case=case):
-                code, out = self.shell_base(script).run("ci")
+                more = "".join("      - if: %s\n        run: npm test\n" % cond for cond in later_if)
+                code, out = self.shell_base(script, more, step_id="d").run("ci")
                 self.assertIn("  queue-ready: ", out)
                 self.assertIn("queue-ready: unknown", out, "an empty base read as guarded")
                 self.assertIn(code, (1, 2), out)
