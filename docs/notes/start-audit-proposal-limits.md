@@ -1,1 +1,17 @@
-- start-audit-proposal-limits: (decision `start-session-not-pretooluse`, PR 5024 round 3) the proposal read in `hooks/start_session_audit.py` has two limits: an odd-byte `proposal_id` (a lone surrogate) or `transcript_path` (a NUL byte) raises inside the reason read, the hook fails open with one stderr line, and the unread-handoff flag is lost with it; and an unread proposal (made in another session, or more than `START_CALLS_READ` start calls back) judges only the start's own keys, so it is silent where main flagged it, while the proposal call itself is still flagged at proposal time; both only on an odd payload or a long caller transcript, unmeasured how often. Seen: 2026-12-17 x1
+zz hostile junk, no title here	 
+
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

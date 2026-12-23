@@ -1,8 +1,17 @@
-# The selector maps no test to some scripts that tests run
+zz hostile junk, no title here	 
 
-- **What.** `candidates()` maps no test to some scripts that a test runs, where neither the test's name nor the selector's read of Python tests finds the link, such as some extensionless files and shell scripts. So a draft PR that edits only `bin/duo-fold` runs no test, though `lint/test_duo_fold.sh` runs that script. The same holds for `actions/ci-alarm/alarm.sh`, `actions/all-jobs-passed/wiring.sh`, `actions/stamp/suite_watchdog.mjs` and `testing/SharedRead.ps1` (each read as no pick on the draft-run-skip branch, 2026-12-09). Claude meets it when a fix edits one such script alone.
-- **Where.** `candidates` in `.github/scripts/touched-tests.py`.
-- **Decision.** `draft-until-reviewed`, the draft-PR decision whose draft run takes the selector's pick.
-- **Retire.** Closes when a diff that edits only `bin/duo-fold` selects `lint/test_duo_fold.sh`. Runnable test, not yet written: a case in `lint/test_touched_tests.py` for that diff.
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
 
-Seen: 2026-12-09 x1
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

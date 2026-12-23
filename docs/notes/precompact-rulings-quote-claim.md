@@ -1,1 +1,0 @@
-- precompact-rulings-quote-claim: Decision precompact-handoff, item 21, says its quoted words are the owner's own. Its Dec 9 to 11 bullets carry no quotes. The owner ruling of 2026-12-09 20:17 CST says it was recorded from the session's scratch summary and not checked against the chat. Seen: 2026-12-13 x1

@@ -1,1 +1,0 @@
-- pr4449-bare-except-silent: PR 4449 (mid-task loosening): the reply scan in reply_target ends in a silent `except Exception: pass`, so any error in the read gives no line (hooks/sendmessage_state.py:142-143). Seen: 2026-12-10 x1

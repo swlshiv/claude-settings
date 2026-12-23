@@ -1,1 +1,0 @@
-- brake-hang-refusal-unpinned: `hookEnvHangs` in `mods/session-board/session-board.test.mjs` is never set to true, so the path where a hung hook env refuses the load write is unpinned. Seen: 2026-12-13 x1

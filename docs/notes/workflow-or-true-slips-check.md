@@ -1,1 +1,17 @@
-- workflow-or-true-slips-check: `workflow_builder_refused` (hooks/guard_paths.py) misses these, for a builder and for a test-author in a conflicted workflow of a test-conflict merge: `|| true` or `|| exit 0` after a test run line (a failing test passes its step), a change to `on:` (the workflow stops running), an `if:` that never runs (not the literal `false`), a quoted `if: "false"` or `continue-on-error: "true"`, `; true` after a test run line, `timeout-minutes: 0`, and a kept `continue-on-error: true` on a step whose runner the check does not recognise (it passes for `npm test`, `yarn test`, `dotnet test` and `make test`, and is refused for `cargo test`, `go test`, `pytest` and `npx jest`). Cases pin `|| true` as allowed. Fixing the check also changes builder verdicts, which the owner's ruling "ok go B" (19:48 CST Dec 16, 2026) does not cover. For a test-author this is a new loosening: its old check allowed no shell operator (`workflow_test_steps_only`). A resolution to main's side when main deleted a test step the lane left alone stays refused (`workflow_drops_tests`; for a builder too). A test-author has two passing writes for a plain test step: keep the lane's step, or remove the step whole. The stall is a step with a key outside `WORKFLOW_STEP_KEYS` or a run line that is no plain test run. At commit the drop is only logged. Decision: builders-cannot-edit-tests. Seen: 2026-12-16 x1
+zz hostile junk, no title here	 
+
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

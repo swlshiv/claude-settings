@@ -1,1 +1,0 @@
-- bash-home-check-any-warn-line: The bash-home check, test_python_script_prefixes_match_their_bash_homes in hooks/test_reinstall_stale.py (lines 2173 to 2175), tests the whole installer file with a substring check. One WARN line that starts with the prefix is enough to pass. From review nit F13 in lane L2. Seen: 2026-12-18 x1

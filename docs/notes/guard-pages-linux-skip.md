@@ -1,1 +1,17 @@
-- guard-pages-linux-skip: The four page-item-design deny cases in tests/guard/s25798-page-item-design.py skip on the draft run's Linux leg, because the skip key `PD_NEEDS_NODE = PD_NODE or PD_MARKER` is false: the leg sets no GUARD_CHROMIUM marker and installs no Playwright (touched-tests.py, its header; the leg's guard env is GUARD_SECTIONS only). The leg runs that file only when the draft edits it (GUARD_SUITE under GUARD_SECTIONS). A change to hooks/guard_pages.py alone runs no section of hooks/test_guard.py on the draft run, since the GUARD_TRIGGERS shards are dormant. It does list hooks/test_checks_never_raise.py on the Linux leg (REACHED_SUITES), which runs none of the four cases. So they first run in the merge queue's run, where the checks-guard shards install Playwright and set GUARD_CHROMIUM=1. The allow cases in that file still run on a draft that edits it. Commit bb70a7263b keyed the cases on that marker. Decision draft-until-reviewed (ruling 106a) accepted the gap for its three files and says nothing about the six added paths. Options, effect only: (1) Accept the skip. Nothing changes. (2) Give the Linux leg the marker and a Playwright install. The four cases run on a draft that edits the file. The marker alone fails the run by name (pd_chromium_missing). The change is in lane-touched-tests.yml and touched-tests.py; cost unmeasured. (3) Drop guard_pages.py from GUARD_TRIGGERS. For these four cases this is already the effect: the draft run runs no section of hooks/test_guard.py for a reached change. Ruling asked: 1 or 2. Seen: 2026-12-09 x1
+zz hostile junk, no title here	 
+
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

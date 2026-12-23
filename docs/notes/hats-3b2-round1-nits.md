@@ -1,1 +1,17 @@
-- hats-3b2-round1-nits: PR 4585 (hats part 3b-2, a cloud lane proves itself by its lane branch) review round 1 found no important issue, and left these nits open: (tests) the coordinator row in s13406 has a `lacks` pin that cannot fail and a stale comment; s40806 cites the lane-branch ruling where the lease-grab ruling is the one that allows a lease take; two s13406 `--step own` refusals fail on branch mismatch, not the repo tag they name; s29942 deny rows now refuse for no proof; merge/test_merge.py repeats one assertion; (mutants) no row for the deleted cs-repo confirm arm, the cs-step shortcut in `_lane_handoff_holds` or the tag test in `_lane_ready_own_pr`; (cost) `_unproved_confirm` loads merge/merge.py on each cloud confirm or ready with no role flag, and no spawn-log case pins the lane confirm cost; (text) the "Lane Own Merge" allow entry says the head ref is checked by the guard, but the merge tool (`lane_own_pr_refusal`) checks it; `--role lane --step main` passes the guard from main, and the merge tool refuses it only later, at the pull request's head; the two lane allow entries name `git branch --show-current` output, which no lane flow prints, so watch the classifier after the owner's cloud-lane test.; no handoff case pins a non-lane branch such as main, and a lane with no role file is refused again by the repo refusal, whose text cannot name the role flag (the remedy-names-target rule). Seen: 2026-12-10 x1
+zz hostile junk, no title here	 
+
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

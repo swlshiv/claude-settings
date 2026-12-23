@@ -1,6 +1,17 @@
-# The green head's base is never compared with the current base
+zz hostile junk, no title here	 
 
-- **What.** `green-head.sh` names the newest earlier green run of the pull request, with no base check. `ci-scope.sh` takes the delta from that head to the pull request head, which holds only the PR's own commits, and checks only that the head is an ancestor. So a comment-only or records-only commit on a PR whose base moved skips the suites on the merge commit, which holds base code that the green run never ran with. The records-only skip has the same gap. Unmeasured: whether main's push run covers it. Claude meets it when main moves after a PR's green run and the next commit on that PR is a comment or docs edit. The draft run has the same hole. Its green-head step (`lane-touched-tests.yml`) takes its earlier green head from the base's `green-head.sh`, with no base check. So a chain of doc-only pushes can carry one test run while main moves on. Unmeasured: how often.
-- **Where.** `.github/scripts/green-head.sh` (lines 30-35, the run pick). `.github/scripts/ci-scope.sh` (the `delta_ok` block, the delta skip). `.github/workflows/lane-touched-tests.yml` (the draft run's green-head step).
-- **Decision.** `push-skip-on-proven-tree` (a push skips on a proven tree; its deltas that run no suite).
-- **Retire.** A fix that compares the green run's base with the current base, or takes the delta from that base, closes it. Closed by `lint/test_ci_scope.py`, with a case where the base moved after the green run. The draft run needs the same fix and a case of its own.
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

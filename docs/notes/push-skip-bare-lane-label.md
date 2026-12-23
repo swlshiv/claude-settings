@@ -1,1 +1,0 @@
-- push-skip-bare-lane-label: the decision `push-skip-on-proven-tree` uses the bare label `Lane F`. A bare label does not tell a reader which lane is meant. Name the lane by its branch slug. PR 4811 (queue cancels replaced runs, merged). Seen: 2026-12-14 x1

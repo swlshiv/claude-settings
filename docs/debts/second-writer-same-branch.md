@@ -1,6 +1,17 @@
-# A spawn does not refuse a second writer on a held branch
+zz hostile junk, no title here	 
 
-- **What.** On 2026-12-19 a session spawned two record-writers on one branch, `consult-guard-followups`, with near-identical briefs. It had misread which of two Agent results was refused. The spawn hook did not refuse the second spawn, so the second writer started. Read on origin/main 4db1098a379, the commit this session read, the spawn checks read prior work, brief claims and destructive orders (`hooks/guard.py` rule 9e1; `spawn_search_check` in `hooks/guard_brief.py`). None reads which branch a running agent holds. The two-worktree check refuses a local checkout of a branch another worktree holds (`hooks/guard_branch_worktree.py`). A writer that checks out detached and pushes HEAD to the branch takes no local branch, so that check does not stop it. Not measured by a live spawn. The 2026-12-12 duplicate-builder incident is in debt `refused-spawn-read-as-launched`; that debt's Retire covers the misread, not this missing check.
-- **Where.** `hooks/guard.py` spawn checks (rule 9e1) and `spawn_search_check` in `hooks/guard_brief.py`. `hooks/guard_branch_worktree.py` covers the local checkout only.
-- **Decision.** `two-worktrees-one-branch` (two worktrees never hold one branch).
-- **Retire.** A case in `hooks/test_guard.py`: a second spawn whose brief names a branch that a running agent holds is refused, red then green. Open: which record names a running agent's branch. The owner or the builder chooses.
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

@@ -1,6 +1,17 @@
-# Consult cite lines count only in plain form
+zz hostile junk, no title here	 
 
-- **What.** The consult check reads an `Owner-only:` line and a `Refuter:` cite only when the words stand bare. Measured on origin/main 4db1098a379, the commit this session read, with `question_form.owner_only_reason` and `refuter_cites`: `**Owner-only: meaning.**` and `Owner-only: meaning.` read `meaning`. `**Owner-only: meaning**` (a closing bold mark straight after the word) and `**Owner-only:** meaning` (bold around the label) read nothing. A backtick before a cite's id reads no id. A plan-style cite, `Refuter: refuter opus, 2026-12-19, HOLDS`, reads the id `refuter`, which is no finished run. A question with one of these forms stays unbacked, unless another path backs it: a finished refuter run whose brief holds every option label, or a delivered consultant send.
-- **Where.** `hooks/question_form.py`: `OWNER_ONLY_LINE` and `REFUTER_CITE`. `consult_gap` in `hooks/guard_search_claim.py` reads both. The plan-style cite appears in eleven plan records, so a question that copies it hits this form.
-- **Decision.** `plan-refuter`: a question with two or more options needs a refuter run or a consultant send. Its exempt line (`Owner-only`) and its cite (`Refuter`) are the two parts these forms change.
-- **Retire.** Give each form a row in `hooks/test_call_judge.py`, which already holds the plain `Owner-only` rows. Red, then green, after the fix. The fix is open: accept these forms, or name them in the refusal text. The owner chooses.
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux
