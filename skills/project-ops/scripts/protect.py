@@ -11,7 +11,7 @@ It sets no strict policy of its own and no pull-request rule: those are planned,
 Without --confirm it only reads the repo's rulesets and prints what it would set. With --confirm it writes: a branch with no ruleset gets one
 (POST); a branch whose ruleset differs from the ruled form is updated in place (PUT, its other rules, its conditions and its strict setting kept);
 a ruleset already in the form is left alone. The classic branch protection is never read or written here: its removal is a later act.
---queue switches the branch's merge queue on: the same ruleset also holds the merge_queue rule (QUEUE_PARAMS, read from swlshiv/claude-settings ruleset 29362865)
+--queue switches the branch's merge queue on: the same ruleset also holds the merge_queue rule (QUEUE_PARAMS, read from claude-settings ruleset 29362865)
 and pins the check to GitHub Actions. Before any preview or write it reads the workflows of the default branch, and refuses unless one of them has a
 merge_group trigger and an all-jobs-passed job that runs on it. A workflow it cannot read is a refusal. --queue takes only the default branch.
 Under merge.requiredChecks "protection", merge/merge.py reads the required checks from the ruleset first, so this is their one home. Under "none" or "first-proof" it reads none.
@@ -36,7 +36,8 @@ ADMIN_ROLE_ID = 5
 BYPASS = {"actor_type": "RepositoryRole", "actor_id": ADMIN_ROLE_ID, "bypass_mode": "pull_request"}
 OWNED_RULES = ("required_status_checks", "deletion", "non_fast_forward")  # the rule types the ruled form names; any other rule on a ruleset is kept
 PAGE = 100
-# The queue settings of swlshiv/claude-settings ruleset 29362865 (decision `merge-needs-current-base` holds the rulings behind them).
+# The queue settings of claude-settings ruleset 29362865 (decision `merge-needs-current-base` holds the rulings behind them).
+# copy-of: merge/test_merge.py: GitHub's merge_queue parameter names; the older list is a test fixture, which this shipped script cannot import
 QUEUE_PARAMS = {"merge_method": "MERGE", "max_entries_to_build": 6, "min_entries_to_merge": 1, "max_entries_to_merge": 100,
                 "min_entries_to_merge_wait_minutes": 0, "grouping_strategy": "ALLGREEN", "check_response_timeout_minutes": 360}
 ACTIONS_APP_ID = 15368  # GitHub Actions: the queue's required check is pinned to it, as that ruleset pins it
@@ -103,7 +104,7 @@ def queue_refusal(repo, branch, gh):
             events = ci_triggers(text)
             if events is None:
                 unread.append(f"the `on:` of {path} cannot be read")
-            elif "merge_group" not in events or "checks_requested" not in (events["merge_group"] or ["checks_requested"]):
+            elif "merge_group" not in events or (events["merge_group"] is not None and "checks_requested" not in events["merge_group"]):
                 why.append(f"{path} has no merge_group trigger")
             elif job_name(text, REQUIRED_CHECK) != REQUIRED_CHECK:
                 why.append(f"the {REQUIRED_CHECK} job of {path} reports under another name")
