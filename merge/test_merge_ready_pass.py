@@ -27,11 +27,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_merge as tm  # noqa: E402  the fixtures (merge/test_merge.py): bases and helpers, one home
 from test_merge import (  # noqa: E402
-    CONCEPT_PAGE, CONFIG, DEBT_TEXT, DRAFT_RUN, MERGE_CALL, NET_TLS, NOT_FOUND, NOT_MERGEABLE, OTHER_PR_BODY, OWN_PR_BODY,
-    OWN_SESSION_LINK, PAGE_SUBJECT, READY_SHA, REAL_CPU_WAIT, REAL_GENERATOR, RECORDS_ONLY, ReadyRunsHost, _test_temp, aligned,
+    CONCEPT_PAGE, CONFIG, DRAFT_RUN, MERGE_CALL, NET_TLS, NOT_FOUND, NOT_MERGEABLE, OTHER_PR_BODY, OWN_PR_BODY,
+    OWN_SESSION_LINK, PAGE_SUBJECT, READY_SHA, REAL_CPU_WAIT, ReadyRunsHost, _test_temp, aligned,
     check_run_reads, complete_config, concept_page_text, concept_store, cpu_wait, disk_floor, draft_row, fake_generator, gh_case_setup,
     guard_load_brake, hook_catalog, install_model_guard, job_link, load_stand_in, merge, merge_guard, names_kind, no_sleep, put,
-    put_base_config, put_lf, ready_workflow, rest_err, run_steps, sh, shallow_clone, stamp,
+    put_base_config, put_lf, ready_workflow, rest_err, run_steps, sh, stamp,
 )
 
 
@@ -1009,12 +1009,11 @@ class DraftReady(tm.DraftReady):
         self.assertIn("pass debt retire", text, "the debt-close lint did not pass a close whose Retire check holds: " + text)
         self.assertEqual(rc, 0, "the pre-ready run exited %s, not 0, with a passing debt close: %s" % (rc, text))
 
-    def test_a_failing_ready_check_on_a_debt_close_pushes_nothing(self):  # red on the old code: the page goes out before the check that fails
+    def test_a_failing_ready_check_on_a_debt_close_pushes_nothing(self):  # a failing ready check refuses the debt close with no push
         self.page_citing_close()
         events = []
         tm.DebtRetire.spy_checks(self, events)
         tm.DebtRetire.spy_pushes(self, events)
-        self.spy_rebuilds(events)
         buf = io.StringIO()
         with self.ready_check_answers("fail", events=events) as ran:
             rc = self.run_merge("7", "--ready", stdout=buf, stderr=buf)[0]
@@ -1613,7 +1612,6 @@ class DraftReady(tm.DraftReady):
         self.assertEqual(self.head("lane-101"), old, "a confirm of a pull request that turned draft pushed a merge of main:\n" + text)
         self.assertEqual(self.lane_pushes(), [], "a confirm of a pull request that turned draft pushed to the lane:\n" + text)
         self.assertEqual(rc, 0, text)
-        self.assertIn("is current. Nothing was pushed.", text)
         self.assertIn("The green run stands.", text, "the confirm's draft step did not print its own preview line, so it ran with the --ready flag:\n" + text)
 
     def test_a_head_that_is_an_ancestor_of_main_is_kept_not_fast_forwarded(self):

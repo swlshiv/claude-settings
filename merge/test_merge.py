@@ -11992,7 +11992,7 @@ class RecordsRebuild(RecordsEnv):
         told = [l for l in out.splitlines() if "mark" in l.lower() and "ready" in l.lower()]
         self.assertEqual(len(told), 1, out)
         self.assertEqual(self.head(), before, "the draft step pushed a commit:\n" + out)
-        self.assertEqual(self.host.readies, [], "the refused ready is recorded as a mark")
+        self.assertEqual(self.host.readies, [7], "the draft step did not ask the host once to mark the draft ready:\n" + out)
         self.assertTrue(self.host.draft, "the refused ready cleared the draft flag")
         self.assertFalse(getattr(self.host, "merged", False), out)
 
@@ -12128,7 +12128,7 @@ class RecordsRebuildReal(RecordsEnv):
         self.assertIn("conflicts in notes.txt", out)
         self.assertIn("reverted", out)
         self.assertFalse(getattr(self.host, "merged", False), out)
-        self.assertEqual(sh(self.co, "git", "diff", "--stat", before, "origin/feat"), "")
+        self.assertEqual(sh(self.co, "git", "diff", "--stat", f"{before}^", "origin/feat"), "")  # the resumed claim is the head commit, so the revert leaves its parent's tree
         self.assertFalse(self.lock_ref())
         self.assertEqual(self.worktrees(), 1)
 

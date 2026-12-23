@@ -3934,7 +3934,8 @@ SNAPSHOT_DIFFS = [
     (["docs/x.md"], {}, ["doc_any", "doc_other"]),
     (["README.md"], {}, ["doc_any", "doc_glossary"]),
     (["lib/delta.py"], {"green": ["hooks/guard.py", "lib/delta.py"], "contents": {"lib/delta.py": "X = 1  # new\n"}, "green_contents": {"lib/delta.py": "X = 1  # old\n"}},
-     ["doc_any", "doc_other", "lint_comment_narration", "lint_plan_refuter", "lint_red_run", "records_only_skip"]),
+     ["doc_agents", "doc_any", "doc_decisions", "doc_glossary", "doc_map", "doc_other", "doc_rules", "doc_skills",  # the whole PR diff holds a guard file
+      "lint_comment_narration", "lint_plan_refuter", "lint_red_run", "lint_ruling_kind", "records_only_skip", "skip_comment_delta"]),
     (["hooks/guard.py"], {}, ["checks_guard", "checks_macos", "checks_windows", "checks_windows_rest", "checks_windows_rest_2",
                               "checks_windows_sweep", "code", "guard", "lint_comment_narration", "lint_plan_refuter",
                               "lint_red_run", "shell_macos", "shoot", "sweep"]),
