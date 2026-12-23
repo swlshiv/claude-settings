@@ -52,7 +52,7 @@ from test_ci_scope import DOC_CASES, DOC_FLAGS, doc_groups, step_runs, suite_ste
 from test_windows_split import (  # noqa: E402  the one home of the `if:` evaluator, the scope conditions and the doc condition builder
     NO_MD_SCOPE_CONDITION, SCOPE_DOC_ANY, SCOPE_DOC_DECISIONS, SCOPE_DOC_DECISIONS_MAP_OTHER, SCOPE_DOC_DECISIONS_OTHER,
     SCOPE_DOC_DECISIONS_RULES, SCOPE_DOC_DECISIONS_RULES_OTHER, SCOPE_DOC_DECISIONS_RULES_SKILLS, SCOPE_DOC_RULES, SCOPE_DOC_RULES_AGENTS, SCOPE_DOC_SKILLS,
-    SCOPE_DOC_SKILLS_AGENTS, SCOPE_DOC_DECISIONS_AGENTS,
+    SCOPE_DOC_SKILLS_AGENTS,
     SCOPE_DOC_SKILLS_DECISIONS, SCOPE_DOC_SKILLS_OTHER, doc_scope_condition, drop_condition, eval_if, job_if_without_records, keep_running_off,
     run_lines, suite_names, unwrap, LINUX_SUITES, RECORDS_ONLY_CONDITION, eval_value)
 from test_windows_split import PUSH_RULING, top_level_conjuncts, top_level_disjuncts, yaml_scalar  # noqa: E402  the one home of the splitters, the scalar reader and the ruling
@@ -271,9 +271,6 @@ DOC_STEPS = {
     'ios-apps skill starter suite': ("skills",),
     'Lease file suite': ("skills",),  # hooks/test_lease.py reads skills/project-ops/templates/operating-model.md
     # Several groups.
-    # Its children stand in an empty folder; the .md files it opens in the checkout are docs/decisions/agent-model-cap.md and four
-    # files of agents/ (job report-guard-reads, run 51337270184). The selector does not pick it for that record, so doc_decisions stays.
-    'Stop-hook guard fixture suite': ("decisions", "agents"),
     'Agent brief fixture suite': ("rules", "agents"),
     'Blind brief fixture suite': ("skills", "agents"),
     'Git mailbox wait suite': ("skills", "decisions"),
@@ -288,6 +285,9 @@ DOC_STEPS = {
     # Reads the three Markdown copies of the widening definition and the decision question-form (lint/test_widening_copies.py).
     'Widening copies suite': ("decisions", "rules", "skills"),
     # Any .md: the read is wider than the groups above, or not verified.
+    # After PR 5509 its children stand in an empty folder, and it opens docs/decisions/agent-model-cap.md and four files of agents/
+    # (job report-guard-reads, run 51337270184). The step still runs on every .md path, so that a draft keeps what it runs today.
+    'Stop-hook guard fixture suite': ("any",),
     'Glossary homes and avoided names': ("any",),  # reads every home (decisions, rule anchors, agents, debts) and any .md path
     'Glossary fixture suite': ("any",),
     'STE lint': ("any",),
@@ -325,7 +325,6 @@ SCOPE_OF = {
     frozenset(["rules"]): SCOPE_DOC_RULES,
     frozenset(["skills"]): SCOPE_DOC_SKILLS,
     frozenset(["rules", "agents"]): SCOPE_DOC_RULES_AGENTS,
-    frozenset(["decisions", "agents"]): SCOPE_DOC_DECISIONS_AGENTS,
     frozenset(["skills", "agents"]): SCOPE_DOC_SKILLS_AGENTS,
     frozenset(["decisions", "rules"]): SCOPE_DOC_DECISIONS_RULES,
     frozenset(["decisions", "rules", "other"]): SCOPE_DOC_DECISIONS_RULES_OTHER,
@@ -674,7 +673,6 @@ ALLOWED = {
     ], "written into the temp tree by make_parent"),
     "lint/test_item_search.py": (["GLOSSARY.md", "docs/todo.md"], "fixture repo files written into temp repos (GLOSSARY.md is one, a --prior-work run reads it there), and the expected output lines; the suite never reads the repo's GLOSSARY.md or docs/todo.md"),
     "lint/test_notes_union_merge.py": (["docs/catalog.md", "docs/debts/notes.md", "docs/records.md"], "merge fixtures in temp repos"),
-    "lint/test_report_guard.py": (["CLAUDE.md", "README.md", "skills/waiting-page/SKILL.md"], "fixture text; its children stand in an empty folder and open none of the three (job report-guard-reads, run 51337270184)"),
     "lint/test_report_guard_stalled.py": (["skills/roadmap/SKILL.md"], "a command in a fixture transcript"),
     "lint/test_ruled_store.py": (["README.md"], "a fixture file in make_repo"),
     "lint/test_sim_lease.py": (["decisions/test-temp-standard.md"], "named in the module docstring"),
@@ -1502,8 +1500,6 @@ class DocsOnlyQueueRunSteps(ChecksStepBase):
                     self.assert_steps(path, event, kw, free)
 
     # README.md, CLAUDE.md, a map page, a skill page and an agents file are DOC_CASES paths, and no records-only change.
-    # The Stop-hook guard step on docs/decisions/agent-model-cap.md starts through doc_decisions: the record is `unmapped`, and the
-    # selector does not pick its suite for it, so no suites term would start the step.
     def test_a_queue_run_or_push_on_any_other_doc_or_an_unmapped_record_runs_each_doc_step_of_its_groups(self):
         paths = [path for path, _ in DOC_CASES if not self.records_only(path)] + list(UNMAPPED_RECORDS)
         for event, kw in self.RUNS:
@@ -1511,17 +1507,30 @@ class DocsOnlyQueueRunSteps(ChecksStepBase):
                 with self.subTest(event=event, path=path):
                     self.assert_steps(path, event, kw, set())
 
-    def test_a_draft_schedule_or_dispatch_run_on_a_record_runs_each_doc_step_of_its_groups(self):
+    def test_a_draft_schedule_or_dispatch_run_on_a_doc_runs_each_doc_step_of_its_groups(self):
         for event, kw in (("pull_request", {"draft": True}), ("schedule", {}), ("workflow_dispatch", {})):
-            for path, _ in DOC_CASES:
-                if not self.records_only(path):
-                    continue
+            # README.md is no record: a draft runs each step of its groups there too.
+            for path in [p for p, _ in DOC_CASES if self.records_only(p)] + ["README.md"]:
                 with self.subTest(event=event, path=path):
                     got = scope_run([path], existing=[path], event=event, base="auto", **kw)
                     steps = self.steps()
                     ran = {name for name in DOC_STEPS if step_runs(if_of(self.named(steps, name)), got, event, draft=kw.get("draft", False))}
                     want = {name for name, groups in DOC_STEPS.items() if set(groups) & doc_groups(path)}
                     self.assertEqual(sorted(want - ran), [], f"{path} on {event}: a doc step of its groups is skipped: {got}")
+
+    # Named failure: a doc step whose suite is not record-free takes the suites list as a condition, so a queue run that does not
+    # pick its suite skips its doc change. A doc step may lose a run only through RECORD_FREE_SUITES.
+    def test_each_doc_flag_alone_starts_each_step_that_reads_it_unless_its_suite_is_record_free(self):
+        free = set(whole_tree_suites("RECORD_FREE_SUITES"))
+        steps = [st for st in self.steps() if doc_flags_of(if_of(st)) and not free & set(suite_paths(st))]
+        self.assertTrue(steps, "no step of the lint jobs reads a doc flag, so this case would pass on nothing")
+        base = scope_run(["README.md"], existing=["README.md"], event="merge_group", base="auto")
+        off = dict(base, code="false", suites=" ", records_only_skip="false", **{f: "false" for f in DOC_FLAGS})
+        for st in steps:
+            for group in sorted(doc_flags_of(if_of(st))):
+                with self.subTest(step=identity(st), flag=group):
+                    got = dict(off, **{"doc_" + group: "true"})
+                    self.assertTrue(step_runs(if_of(st), got, "merge_group"), f"doc_{group} alone does not start it: {if_of(st)!r}")
 
 
 # A failed step does not stop the later steps of the `checks` job. Every test and lint step runs, and the job ends red when any step

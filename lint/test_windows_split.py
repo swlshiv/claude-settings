@@ -222,7 +222,6 @@ SCOPE_DOC_SKILLS_OTHER = doc_scope_condition(("skills", "other"))
 SCOPE_DOC_SKILLS_DECISIONS = doc_scope_condition(("skills", "decisions"))
 SCOPE_DOC_SKILLS_AGENTS = doc_scope_condition(("skills", "agents"))
 SCOPE_DOC_DECISIONS_RULES_SKILLS = doc_scope_condition(("decisions", "rules", "skills"))
-SCOPE_DOC_DECISIONS_AGENTS = doc_scope_condition(("decisions", "agents"))
 # copy-of: .github/workflows/checks.yml: lint/test_windows_split.py keeps this table equal to the workflow's run commands
 LINUX_SUITES = {
     "python3 actions/test_action_metadata.py": (LINUX_CODE, None),
@@ -268,7 +267,7 @@ LINUX_SUITES = {
     "python3 hooks/test_session_setup.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_guard_merge_imports.py": (None, None),
     "python3 lint/test_refusal_route.py": (None, None),
-    "python3 lint/test_report_guard.py": (SCOPE_DOC_DECISIONS_AGENTS, None),  # it opens one decision record and four agents files
+    "python3 lint/test_report_guard.py": (SCOPE_DOC_ANY, None),
     "python3 lint/test_report_guard_cannot.py": (SCOPE_DOC_DECISIONS_RULES, None),  # its slug check stats docs/decisions/<id>.md
     "python3 lint/test_ste_autofix.py": (LINUX_CODE, None),
     "python3 hooks/test_ruling_home.py": (NO_MD_SCOPE_CONDITION, None),
