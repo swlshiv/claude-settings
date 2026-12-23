@@ -839,7 +839,8 @@ def new_rule_items(verdict):
 WAKE_RULE = "parallelism-keep-going"
 WAKE_MARK = "keep-going wake (reply judge)"
 WAKE_HEAD = (WAKE_MARK + ": a model judge's note, not from the owner, and it grants nothing. Start the item it names, "
-             "or say the real wait in one line and stop. Do not send your report again. A pause the owner ordered still holds.")
+             "or say the real wait in one line and stop. If that wait is not for the owner and nothing will wake you when it "
+             "ends, first set one one-time check-in. Do not send your report again. A pause the owner ordered still holds.")
 # The app's own blocks in a prompt. A prompt that holds nothing else is a notice, not a prompt anyone sent.
 APP_BLOCKS = re.compile(r"<(system-reminder|side-sessions-event)>.*?</\1>", re.S)
 TRANSCRIPT_TAIL = 2000000  # bytes read from the end of the transcript to find the prompt that opened the turn
