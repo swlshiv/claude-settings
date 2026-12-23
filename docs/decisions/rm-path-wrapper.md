@@ -20,8 +20,8 @@ shim reads the path at run time.
   install and a copied install both work.
 - `land_dir bin` links `bin/rm` into `~/.claude/bin`, which the existing rc line puts first on PATH. On Windows `land_dir` in install.sh skips it.
 - A cloud session's Bash tool does not find the tools through that rc line (measured 2026-12-23; the cause is unknown). So at a cloud
-  start (`CLAUDE_CODE_REMOTE=true`) `hooks/session_start.sh` puts the same PATH line in `CLAUDE_ENV_FILE`, once. The shim is first on
-  PATH there too, as in a local session. Cost per cloud start: one grep, and one append the first time.
+  start (`CLAUDE_CODE_REMOTE=true`) `hooks/session_start.sh` puts the same PATH line in `CLAUDE_ENV_FILE`, once. The shims `rm`, `mail`
+  and `gh` then come first on PATH there, as in a local session. Cost per cloud start: one grep, and one append the first time.
 - **Fail-open.** If `python3` is missing, or `guard_rm_var` cannot load, or the judgment raises, the shim prints one warning line and runs
   the real `rm`. The shim sits in front of every `rm` a Claude session runs, so a broken helper that refused would stop all deletes. The
   rule and the hook are the first stops. A missing last stop is a smaller harm than a session that cannot delete a file.

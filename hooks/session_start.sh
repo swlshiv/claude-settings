@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin refresh per git store. Grant lines print first, so a killed hook delivers them. On resume it says if the recorded worktree is gone, and tells a hat holder to retake its hat. Names the clone to cd to from the live pin. Warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; over 50 agent worktrees; a check or fetch that could not run; a page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level or says it is unknown.
 # In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch; it says so when the patch is not applied.
-# Outside a git tree or without git, prints only the tier line. Always exits 0, nothing on stderr.
+# Outside a git tree or without git, prints only the tier line. In cloud it also writes CLAUDE_ENV_FILE, in any folder, and prints one line if that write fails. Always exits 0, nothing on stderr.
 
 # A cloud install links this script through .cs-current. Run its real file, so each sibling read below belongs to the
 # generation this process started in (decision install-hooks-whole). The re-run sees its own real path, so it runs once.
@@ -56,12 +56,13 @@ tier_line() {
 }
 
 # A cloud Bash call does not get the PATH line install.sh writes to an rc file. Claude Code runs CLAUDE_ENV_FILE before
-# each Bash command, so the line goes there, before any exit below. First on PATH, as in a local session: bin/rm then
-# runs ahead of the system rm. The leading newline covers a file with no final one. Cost per cloud start: one grep, and
+# each Bash command, so the line goes there, before any exit below. First on PATH, as in a local session: the shims
+# bin/rm, bin/mail and bin/gh then run ahead of any system rm, mail and gh. The leading newline covers a file with no final one. Cost per cloud start: one grep, and
 # one append the first time. command printf: the write goes to a file, so the stdout count must not take it.
 if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && [ -n "${CLAUDE_ENV_FILE:-}" ]; then
   path_line='export PATH="$HOME/.claude/bin:$PATH"'
-  grep -qxF "$path_line" "$CLAUDE_ENV_FILE" 2>/dev/null || { command printf '\n%s\n' "$path_line" >>"$CLAUDE_ENV_FILE"; } 2>/dev/null
+  grep -qxF "$path_line" "$CLAUDE_ENV_FILE" 2>/dev/null || { command printf '\n%s\n' "$path_line" >>"$CLAUDE_ENV_FILE"; } 2>/dev/null \
+    || printf '%s\n' 'cloud PATH: could not write CLAUDE_ENV_FILE, so call an installed tool as ~/.claude/bin/<tool>'
 fi
 
 command -v git >/dev/null 2>&1 || { tier_line; exit 0; }
