@@ -2,7 +2,7 @@
 
 **What.** After retry-net-method-safe, a 5xx on the lock-release DELETE stops the unlock with a network stop, and the lock stays until it expires. Before, it was retried 3 times.
 
-**Where.** `merge/merge.py`, `GhLock.release` and `GhLock.unlock` (the DELETE of the lock ref).
+**Where.** `merge/merge_lock.py`, `GhLock.release` and `GhLock.unlock` (the DELETE of the lock ref).
 
 **Decision.** `standing-merge-grant`, the merge tool retries a lost write only after a check that it did not land (option c).
 
