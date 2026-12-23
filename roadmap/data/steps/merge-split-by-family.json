@@ -5,8 +5,8 @@
  "phase": "now",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-22T14:01:43-06:00",
+ "updatedAt": "2026-12-23T02:35:07-06:00",
  "why": "Lane merge-split (local_9c1db8db-532d-4abe-a2d5-377944ef2fcc), relayed 13:46 CST Dec 19; decision merge-split-by-family. Older note text (moved Dec 22): Read on GitHub: record PR 4911 and first family (lane lint) PR 4948 merged. Lane's report: second family (prose judge) pushed on branch merge-split-prose-judge, PR not open; then lost-work, audit labels, main-run verdict, queue code (which edits the functions PR 5015 landed). All edit the tail of merge.py, checks.yml, GUARD_READ_FILES and lint/test_windows_split.py, so they merge one at a time. Other merge.py work to come: step step-folder-readers-one-reader and generated-pages part F. Older note text (moved Dec 22, 14:01): 07:42 CST Dec 22 (lane merge-split): nine family files are on main; the last is PR 5345 (review log readers), merged 07:27 CST. Next is the Host class cut, in planning.",
- "note": "14:01 CST Dec 22 (lane merge-split): eleven families are on main, Host among them (PR 5357). The merge lock cut is next, after PR 5381 (PR list tests).",
+ "note": "02:34 CST Dec 23 (lane): merged: the merge lock family (PR 5417), review tests (PR 5432), ready-pass tests (PR 5434, 39b8412fa). Next: draft PR 5473 moves seven code families and nine test files. Then two PRs: role code and lane tests (after PR 5463, which retires the batch runner), then arguments, review-record tests and confirm code (after PR 5446, which removes the fourth review round).",
  "source": "message from lane merge-split, 13:46 CST Dec 19 2026 (relayed; PRs read on GitHub)"
 }
