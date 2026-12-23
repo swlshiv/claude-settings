@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-23T04:54:52-06:00",
+  "context": "Goal: every grant and limit has your say.\nProblem (rule): should these three stay, since each has either no word from you or two that disagree?\nBased on (ruling): ruled:refuters-all-sonnet-for-now (2026-11-06), may be stale: you said Sonnet for all, after picking Opus, and the model table on main still gives the challenger Opus.\nNo session may skip the git hooks, the checks on a commit, merge or push; your typed override lifts it.\nNo session may blank out a pull request description; your typed override lifts it.\nThe agent that challenges a plan or a pick runs on Opus.\nDeparts from: main \u2014 holds the three with no word from you; option a records your yes and closes the Sonnet ruling.\nWaiting on: the grants interview; the grants-list session acts next.",
+  "home": "step grants-list-rulings-dec21",
+  "id": "grants-limits-batch-5",
+  "kind": "decision",
+  "n": 1296,
+  "options": [
+    {
+      "gain": "Nothing changes, and your older Sonnet line is closed.",
+      "how": "All three stay as they are, and the plan challenger stays on Opus.",
+      "id": "keep-three",
+      "key": "a",
+      "label": "Keep all three",
+      "lose": "You pay for Opus on each challenge."
+    },
+    {
+      "gain": "You get your fix for the one you doubt.",
+      "how": "You name the ones to change, and each gets its own change.",
+      "id": "change-some",
+      "key": "b",
+      "label": "Change some",
+      "lose": "You spend a small rule change on each."
+    }
+  ],
+  "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+  "port": false,
+  "rank": 112,
+  "rankWhy": "It ends the grants interview.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Last three limits",
+  "shown": [
+    {
+      "id": "keep-three",
+      "key": "a",
+      "label": "Keep all three"
+    },
+    {
+      "id": "change-some",
+      "key": "b",
+      "label": "Change some"
+    }
+  ],
+  "status": "open",
+  "title": "Should these last three limits stay: git hooks, blank PR descriptions, and Opus for the plan challenger?",
+  "why": "Each has guarded against a real slip or follows your later practice."
+}
