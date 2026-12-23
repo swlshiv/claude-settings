@@ -587,15 +587,6 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         return re.search(r"archiv\w*[^,;.()]*\bafter\b[^,;.()]*get_session", sentence) is not None
 
     @staticmethod
-    def runner_subject_only(sentence):
-        """True when the words before the verb `runs` name the batch runner tag and no other session kind."""
-        verb = re.search(r"\bruns?\b", sentence)
-        if verb is None:
-            return False
-        subject = sentence[:verb.start()]
-        return "cs-build:batch-runner" in subject and len(SessionStartMergeRoleTests.SESSION_KIND.findall(subject)) == 1
-
-    @staticmethod
     def idle_lanes_sentences(line):
         """The tier line's sentences that name the idle-lanes command, by its verb and flag."""
         return [s for s in sentences(line) if "merge --idle-lanes" in s]
@@ -668,21 +659,21 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertFalse(self.says_coordinator_merges(sentence), "the no-parent sentence says a coordinator merges: %r" % sentence)
 
     def hand_off_sentence(self):
-        """The tier line's one sentence that hands a branch to the batch runner. Asserts that scope before any content."""
-        found = [s for s in sentences(hook_role_line()) if "hands" in s and "batch runner" in s]
+        """The tier line's one sentence that leaves a lane's merge to another session. Asserts that scope before any content."""
+        found = [s for s in sentences(hook_role_line()) if "leaves the merge" in s]
         self.assertEqual(len(found), 1, "expected one hand-off sentence, found %d: %r" % (len(found), found))
         return found[0]
 
-    # decision session-tiers: only a lane (a session with a parent_session_id) hands its branch to the batch runner
+    # decision session-tiers: only a lane (one with a parent_session_id) leaves its merge to another session
     def test_the_hand_off_sentence_names_a_parent_session_id(self):
         self.assertIn("parent_session_id", self.hand_off_sentence(), "the hand-off sentence names no parent_session_id")
 
-    # decision session-tiers: only a lane session hands its branch to the batch runner; a parent_session_id alone is not one
+    # decision session-tiers: only a lane leaves its merge to another session; a parent_session_id alone is not one
     def test_the_hand_off_sentence_names_the_lane_session(self):
         sentence = self.hand_off_sentence()
         self.assertTrue(self.names_a_lane(sentence), "the hand-off sentence names no cs-build:lane tag and no lane session: %r" % sentence)
 
-    # decision session-tiers: only a lane session hands its branch to the batch runner
+    # decision session-tiers: only a lane leaves its merge to another session
     def test_the_hand_off_sentence_does_not_say_any_other_session(self):
         self.assertNotIn("any other session", self.hand_off_sentence().lower(), "the hand-off sentence says any other session hands off")
 
@@ -723,10 +714,8 @@ class SessionStartMergeRoleTests(unittest.TestCase):
 
     # decision session-tiers: a hand-off that names no lane session does not scope to the lane (green control)
     def test_the_lane_predicate_rejects_a_hand_off_that_names_no_lane(self):
-        self.assertFalse(self.names_a_lane("A session with a parent_session_id hands its reviewed branch, head and PR to the batch "
-                                           "runner (list_sessions, tag cs-build:batch-runner, same repo) and never merges."))
-        self.assertTrue(self.names_a_lane("A lane session (tag cs-build:lane) hands its reviewed branch, head and PR to the batch "
-                                          "runner and never merges."))
+        self.assertFalse(self.names_a_lane("A session with a parent_session_id leaves the merge to the session that started it."))
+        self.assertTrue(self.names_a_lane("A lane session (tag cs-build:lane) leaves the merge to the session that started it."))
 
     # ---- the lane's own merge (ruling own-lanes-merge-claude-settings-prs, 11:12 CST Nov 15, 2026): a lane runs merge --role lane --step
     # for its own step and may merge a ready PR of the claude-settings repo, whichever session opened it (owner, 13:01 CST Dec 17, 2026,
@@ -821,13 +810,14 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         found = self.idle_lanes_sentences(hook_role_line())
         self.assertEqual(len(found), 1, "expected one sentence naming merge --idle-lanes, found %d: %r" % (len(found), found))
 
-    def test_the_idle_lanes_sentence_names_the_batch_runner_tag(self):
+    def test_the_idle_lanes_sentence_names_no_batch_runner_tag(self):
         sentence = self.idle_lanes_sentence()
-        self.assertIn("cs-build:batch-runner", sentence, "the idle-lanes sentence names no cs-build:batch-runner tag: %r" % sentence)
+        self.assertNotIn("batch-runner", sentence, "the idle-lanes sentence names the removed cs-build:batch-runner tag: %r" % sentence)
 
-    def test_the_idle_lanes_sentence_has_the_batch_runner_tag_as_its_only_subject(self):
+    def test_the_idle_lanes_sentence_has_the_merging_session_as_its_subject(self):
         sentence = self.idle_lanes_sentence()
-        self.assertTrue(self.runner_subject_only(sentence), "the words before `runs` do not name only the batch runner tag: %r" % sentence)
+        self.assertEqual(sentence.partition(" runs ")[0], "A session that merges or closes a pull request of a lane",
+                         "the words before `runs` are not the session that merges or closes a lane's pull request: %r" % sentence)
 
     def test_the_idle_lanes_sentence_does_not_name_the_coordinator(self):
         sentence = self.idle_lanes_sentence()
@@ -844,9 +834,9 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertTrue(told, "no sentence names ~/.claude/bin/merge --idle-lanes --live FILE")
 
     def test_the_idle_lanes_sentence_puts_get_session_not_the_command_after_each_merge(self):
-        # No merge runs or prints the list: after each merge the runner reads the merged lanes; the command is a hand run.
+        # No merge runs or prints the list: the session that merged reads the merged lane; the command is a hand run.
         sentence = self.idle_lanes_sentence()
-        self.assertRegex(sentence, r"runs get_session after each merge")
+        self.assertRegex(sentence, r"merges or closes a pull request of a lane runs get_session")
         self.assertNotRegex(sentence, r"after (?:each|every) merge[^(]*merge --idle-lanes")
         self.assertIn("A landed merge prints no lane list.", hook_role_line())
 
@@ -911,14 +901,6 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertFalse(self.archive_follows_get_session("archives each lane and runs get_session on it."),
                          "archive before get_session with no after is read as in order")
 
-    def test_the_runner_subject_helper_passes_one_runner_subject_and_rejects_a_second_one(self):
-        self.assertTrue(self.runner_subject_only("A session tagged cs-build:batch-runner, and no other, runs `x`."),
-                        "the one batch runner subject is rejected")
-        self.assertFalse(self.runner_subject_only("A session tagged cs-build:batch-runner, and any session, runs `x`."),
-                         "a second session subject is accepted")
-        self.assertFalse(self.runner_subject_only("A session tagged cs-build:batch-runner, and a solo session does too, runs `x`."),
-                         "a solo session subject is accepted")
-
 
 # The SessionStart roster block (decision lease). Its rows are the live hat leases on origin, refs/heads/lease/<hat>. The start
 # hook fetches each listed lease into refs/remotes/origin/lease/<hat> (hooks/session_start.sh), and the block reads those refs.
@@ -931,11 +913,11 @@ ROSTER_RUNNER_ID = "session_013RosterRunnerCc0003"
 ROSTER_LANE_ID = "session_01RosterLaneOutside9"  # a lane's id on a notes line, which is no row
 ROSTER_CONSULTANT_ID = "session_01RosterConsultantFf0006"  # the consultant: a hat with a live lease
 LOCAL_HOLDER = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a local session's holder: the bare uuid, as a lease records it
-# The hats in the order the block prints them. lease.HATS lists batch-runner first, so a case compares that as a set.
-LEASE_HAT_ORDER = ("coordinator", "triage", "consultant", "batch-runner")
+# The hats in the order the block prints them.
+LEASE_HAT_ORDER = ("coordinator", "triage", "consultant")
 # (role word the block must print, the row's id) for each of the three rows the default fixture holds.
 ROSTER_ROWS_ASSERTED = (("coordinator", ROSTER_COORD_ID), ("triage", ROSTER_TRIAGE_ID),
-                        ("batch runner 10", ROSTER_RUNNER_ID))
+                        ("consultant", ROSTER_CONSULTANT_ID))
 ROSTER_RECORD_HEAD = ("## Standing sessions\n\nThis roster is the one record of who holds each standing session.\n\n")
 
 
@@ -951,19 +933,20 @@ def roster_record(rows):
 
 DEFAULT_ROSTER_ROWS = [roster_row("Coordinator", "coordinator", ROSTER_COORD_ID),
                        roster_row("Triage", "triage", ROSTER_TRIAGE_ID),
-                       roster_row("Batch runner", "batch runner 10", ROSTER_RUNNER_ID)]
+                       roster_row("Consultant", "owner's voice", ROSTER_CONSULTANT_ID)]
 # The record writers are the shared helper's (testing/lease_fixture.py): one home for the lines the roster reads.
 lease_text = lease_fixture.lease_text
 released_text = lease_fixture.released_text
 
 
+# Full size: every hat holds a live lease.
 DEFAULT_LEASES = {"coordinator": lease_text("coordinator", ROSTER_COORD_ID, "coordinator"),
                   "triage": lease_text("triage", ROSTER_TRIAGE_ID, "triage"),
-                  "batch-runner": lease_text("batch-runner", ROSTER_RUNNER_ID, "batch runner 10")}
-# Full size: every hat holds a live lease.
-FULL_LEASES = dict(DEFAULT_LEASES, consultant=lease_text("consultant", ROSTER_CONSULTANT_ID, "owner's voice"))
+                  "consultant": lease_text("consultant", ROSTER_CONSULTANT_ID, "owner's voice")}
+# A lease of the removed hat that a session left on origin (ruling own-eliminate-batch-runner).
+STALE_LEASE = lease_text("batch-runner", ROSTER_RUNNER_ID, "batch runner 10")
 # The roster render's cut (hooks/own_session.py roster_session_lines, through hooks/hook_text.py fit): a fixture stdout cap.
-# A hat holds one lease, so there are at most four rows, and long titles make the cut bite. The rows' ids are numbered.
+# A hat holds one lease, so there are at most three rows, and long titles make the cut bite. The rows' ids are numbered.
 ROSTER_CAP = 1500
 ROSTER_CAP_ID = "session_01RosterCap%04dXy"
 # The worst case: every part that can grow, at its largest. Each hat's row carries a long title, and the caution level adds
@@ -1221,16 +1204,18 @@ class SessionStartRosterTests(LeaseOriginMixin, SessionStartAgentWorktreeNoticeT
         self.assertTrue(self.block_lines(lines), "the leases' rows are not printed when the roadmap record has no roster section")
 
     def test_a_full_roster_prints_one_line_per_hat_in_hat_order(self):
-        self.put_leases(FULL_LEASES)
+        self.put_leases(DEFAULT_LEASES)
+        self.put_lease("batch-runner", STALE_LEASE)
         lines = self.run_hook()
         self.assertEqual(self.last_stderr, "", "the hook printed on stderr: %r" % self.last_stderr)
+        self.assertEqual([line for line in lines if ROSTER_RUNNER_ID in line], [], "a lease of the removed batch-runner hat prints a row")
         at = []
-        for sid in (ROSTER_COORD_ID, ROSTER_TRIAGE_ID, ROSTER_CONSULTANT_ID, ROSTER_RUNNER_ID):
+        for sid in (ROSTER_COORD_ID, ROSTER_TRIAGE_ID, ROSTER_CONSULTANT_ID):
             with self.subTest(row=sid):
                 named = [index for index, line in enumerate(lines) if sid in line]
                 self.assertEqual(len(named), 1, "expected one line that names %s, got %r" % (sid, [lines[i] for i in named]))
                 at.append(named[0])
-        self.assertEqual(at, sorted(at), "the rows do not print in hat order coordinator, triage, consultant, batch-runner")
+        self.assertEqual(at, sorted(at), "the rows do not print in hat order coordinator, triage, consultant")
 
     def test_a_released_lease_prints_no_row(self):
         self.put_lease("coordinator", released_text("coordinator"))
@@ -1595,8 +1580,8 @@ class LeaseRowsTests(unittest.TestCase):
                          ("triage", ROSTER_TRIAGE_ID), ("coordinator", ROSTER_COORD_ID)):
             self.put(hat, lease_text(hat, sid, hat))
         self.assertEqual([row[0] for row in own_session.lease_roster_rows(self.repo)],
-                         ["Coordinator", "Triage", "Consultant", "Batch runner"],
-                         "the rows do not come in hat order coordinator, triage, consultant, batch-runner")
+                         ["Coordinator", "Triage", "Consultant"],
+                         "the rows are not coordinator, triage, consultant in hat order, with none for the removed batch-runner hat")
 
     def test_the_send_id_of_a_live_lease_is_its_local_line(self):
         self.scope("lease_send_id")

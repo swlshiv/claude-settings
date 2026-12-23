@@ -1069,7 +1069,7 @@ class LeaseCommandTest(LeaseCase):
 
     def test_a_take_of_another_hat_prints_no_delegate_first_line(self):
         self.need()
-        for hat in ("consultant", "batch-runner"):
+        for hat in ("consultant",):
             with self.subTest(hat=hat):
                 run = self.command("take", hat, "--holder", ALPHA)
                 self.assertEqual(run.returncode, 0, "a take of the free hat %s did not exit 0: %s%s" % (hat, run.stdout, run.stderr))
