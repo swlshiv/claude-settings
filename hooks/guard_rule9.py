@@ -24,7 +24,7 @@ from shared_names import (
 SPAWN_TOOLS = ("Agent", "Task")
 # The desktop start. No PreToolUse matcher in settings.json lists it: any hook on it makes the desktop app show the
 # "Allow Claude to start the session?" card on every start, even in Bypass (anthropics/claude-code#103832; decision
-# start-session-not-pretooluse). hooks/start_session_audit.py judges it after the call with unread_handoff only. The
+# start-session-not-pretooluse). hooks/start_session_audit.py judges it after the call (unread handoff, lane-start model). The
 # judge() branches below that name it run only if a matcher is added again, and the guard's cases call them directly.
 SESSION_TOOL = "mcp__ccd_session__start_session"
 AGENT_NO_REMOTE_REASON = (
@@ -329,7 +329,7 @@ def floor_call(tool: str, tool_input) -> tuple:
 # guards on a FLOOR"). A spawn the floor would refuse passes when the owner's last typed turn names that model. The word
 # lifts the floor only: the Opus ceiling (agent-model-cap) never reads it (consultant pick, same time). It covers a lane
 # start too (lane_start_hits). A started session cannot read the word, so start_check.py flags no Haiku start. The audit
-# (start_session_audit.py) can read it through transcript_path, yet flags none either: it stops a start only for an unread handoff.
+# (start_session_audit.py) can read it through transcript_path, yet flags none either: its reasons are an unread handoff and a lane start above Sonnet.  model-row-ok: says what the start checks flag, not a role's row
 def held_model(payload):
     """The session's live model hold (override.model_override: model, role, at, until, end, said), or None. It is read from
     the payload's session_id and transcript_path, on demand: one open of the session's pass file, and for a hold that ends
@@ -371,7 +371,7 @@ def lane_repo_tag_hit(tool: str, tool_input, cwd: str):
     if not is_lane_create_session(tool, tool_input):
         return "", None
     tags = lane_tags(tool_input)
-    repo = git_reads.github_repo(cwd) if isinstance(cwd, str) and cwd and os.path.isdir(cwd) else None
+    repo = git_reads.checkout_repo(cwd) if isinstance(cwd, str) and cwd and os.path.isdir(cwd) else None
     if not tags:
         named = lane_source_repo(tool_input)
         if named and (repo_tag_names(REPO_TAG + named, repo) if repo else FULL_REPO_TAG.fullmatch(named)):

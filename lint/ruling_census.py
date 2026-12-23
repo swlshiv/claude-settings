@@ -82,7 +82,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import own_session  # noqa: E402  the one home of the agent transcript folder (hooks/own_session.py)
 
-GIT_TIMEOUT_SECONDS = 10
 REACH_WORD_MIN = 8
 MEMORY_WRITE_NAMES = ("Write", "Edit", "MultiEdit")
 
@@ -298,7 +297,7 @@ def reach_test(cwd, text, timeouts):
     try:
         run = _nowindow.run(
             ["git", "-C", cwd, "log", "--all", "-S", collapsed, "-1", "--format=%h"],
-            capture_output=True, encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT_SECONDS,
+            capture_output=True, encoding="utf-8", errors="replace", hang=_nowindow.hang_seconds_default(),
         )
     except subprocess.TimeoutExpired:
         timeouts[0] += 1
@@ -460,7 +459,7 @@ def get_remote(cwd, cache):
     try:
         run = _nowindow.run(
             ["git", "-C", cwd, "remote", "get-url", "origin"],
-            capture_output=True, encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT_SECONDS,
+            capture_output=True, encoding="utf-8", errors="replace", hang=_nowindow.hang_seconds_default(),
         )
         if run.returncode == 0:
             remote = run.stdout.strip() or None
@@ -485,7 +484,7 @@ def cwd_present(cwd, cache):
         try:
             run = _nowindow.run(
                 ["git", "-C", cwd, "rev-parse", "--git-dir"],
-                capture_output=True, encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT_SECONDS,
+                capture_output=True, encoding="utf-8", errors="replace", hang=_nowindow.hang_seconds_default(),
             )
             present = run.returncode == 0
         except (subprocess.TimeoutExpired, OSError):
@@ -678,4 +677,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

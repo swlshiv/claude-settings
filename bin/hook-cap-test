@@ -22,6 +22,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import limits  # noqa: E402  hooks/limits.py, the one reader of the fixed limits
 import override  # noqa: E402  hooks/override.py, the one home of where a chat file is
@@ -317,6 +318,7 @@ def run(plan, cap):
 
 
 def main(argv):
+    utf8_streams.force_utf8_streams()
     if argv and argv[0] == "--hook":
         return hook_main(argv[1:])
     parser = argparse.ArgumentParser(description="One-call paid test of the app's hook-text caps. --run spends about one cent.")

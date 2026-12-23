@@ -19,21 +19,6 @@
                           marked ready, and no flag lifts it. A repo with no list runs no ready check, and one line says so.
                           Cost per draft-step ready: one ci-job run per job of the list, and one worktree; the run time is unmeasured for a step subset
                           (each ci-job step has only the hang stop, no time limit from merge), and a stale page adds one commit and one push (a head with a current page pushes none; any head pushes at most once; the step merges no base into the head). No new file but ci-job's own log.
-                          After a landed merge onto the default branch (never a refused one, never a merge onto another base) it fetches origin/roadmap and reads
-                          roadmap/live/live.json. A readAt later than the merge commit's time prints the `merge --idle-lanes` report. A report with a lane line
-                          (a lane to archive, a joint line, or a lane flagged HOLD) beside an unknown line, and a stale file (read before the merge) whose report holds a lane line, then print one line that
-                          says the idle-lanes pass is owed and names `merge --idle-lanes`; a stale file whose report is read in full and holds no lane line prints nothing. A read that fails (a missing or
-                          unreadable file, a file read over the roadmap build's STALE_LIVE_MINUTES before the merge, for which no report is built, a report that reads unknown, or an unknown line with no lane line,
-                          whose hold and unknown lines print without the count line) prints one `could not read` line that names what it could not read, never the owed line.
-                          A failed fetch of origin/roadmap prints that line and nothing after it.
-                          After each of these but a fully read fresh report and a failed fetch, the merged step's lane (its record's `lane`,
-                          else the session link at the foot of the PR body) prints as `check this lane`, never as a lane to archive. A lane still working prints
-                          no line (a step still doing under it holds it unless a Step trailer on main shows that step landed). The merged steps are those of
-                          `commit^1..commit` and of the base's tip before the merge to the merge, so a rebase merge names each lane. A session in the file's keepSessions, read at any age, prints a `hold (` line. With no roadmap branch on origin it prints nothing.
-                          None of this changes the exit code. Cost: one fetch, one git show of the live file and one of the merge commit's time. A fresh file, and a stale one within the limit, then
-                          run the full idle-lanes report (the roadmap build's record-branch and main reads, unmeasured); a file stale by its age alone runs none. The owed path instead reads the merge's log (a second log for the range since the base's tip), then the step
-                          records in three git ls-tree, one git cat-file and one git log of the default branch for the Step trailers, and one open-pulls read only for a lane no earlier test skipped. No file, timer or new process beyond those
-                          reads (merge/test_merge.py ConfirmIdleLanes pins that each git call is a read and that no file is made).
                           On a ready PR a stale records page with no claim to make or resume is healed by --confirm itself, on the default base (page item 926 a, 14:32 CST, for "none"): it merges the base in when the base gained a record, pushes one page commit, waits on no
                           check, and merges that head in the one run. Under merge.requiredChecks "none" no CI run gates the merge, and a lane-lint PASS on the live head is owed (decision private-repos-no-ci). Under "first-proof" CI is live on the base: confirm needs the proof a list needs, the green all-jobs-passed rollup of the proven head or a lane-lint PASS that names the live head, and every other reader reads it as "none" (decision merge-needs-current-base; needs_head_proof). Under a list or "protection" the proof is the green rollup of the proven head (proven_head): the head
                           under this tool's own page and clean base-merge commits, and the heal commit merges on that proof. A red or pending proven head refuses and names its own state; a lane commit or an edited merge above it is not carried.
@@ -62,7 +47,7 @@
                           has no Fix check line or a PASS one (owner item 741); after a PASS one, when SHA is a merge commit (a fix after a merge of main), that record reads done and HEAD is an ancestor of SHA
                           (the fix verifier reviews every commit since HEAD) and SHA's second parent is on the base or is the current head of another open pull request, or both of SHA's parents descend from HEAD (HEAD itself counts), with no edit beyond git's own merge (a merge that conflicts may edit its conflicted paths only). --post also posts the printed review log as a PR comment by REST (exit 1 when
                           the post fails), and skips the post when the newest review log on the PR already reads the same.
-                          The fix check's MODEL must be sonnet (exit 2 otherwise), and a reviewer's later rounds must equal their round row's model.
+                          The fix verifier's MODEL must be sonnet (exit 2 otherwise), and a reviewer's later rounds must equal their round row's model.
                           The first round takes its row's model, or `unknown`; a first-round model
                           below its row prints with a stderr flag and is not refused.
                           A review log stays done when the live head differs from its Head only by clean merges of main: each
@@ -72,12 +57,12 @@
                           the record stale and the line says unknown; the fix verifier then refuses. Any other difference keeps today's rules.
                           A negative Net value reads open and never done, and nothing lifts it: the part that makes main worse does not land, and the lane puts
                           it in a new pull request with its own three rounds (decision hold-unsafe-after-round-3).
-                          A replacement PR with no log of its own starts the fix check from its source's newest log when the trees match, or the live tree is
+                          A replacement PR with no log of its own starts the fix verifier from its source's newest log when the trees match, or the live tree is
                           a clean merge of main into the Head (see --reviewed).
                           The refusal of a restarting record offers, in order, carry by tree (this head holds the tree the earlier record reviewed: a new PR
-                          whose body says `Replaces #N`), a fix verifier on the delta (the trees differ and no fix check failed) or, after a failed fix check, the next round, then a new branch as the last resort.
+                          whose body says `Replaces #N`), a fix verifier on the delta (the trees differ and no fix verifier failed) or, after a failed fix verifier, the next round, then a new branch as the last resort.
   merge --reviewed        one line per open PR, with its review state (bad when the newest record does not parse; no record when it has none),
-                          its one next act, owner and age (`; next: ACT, owner OWNER, age Nh[, RED]`; ACT is batch, in #N (a done lane that open integration PR #N carries), lane round N, new pull request (an open record with no round left), fix check,
+                          its one next act, owner and age (`; next: ACT, owner OWNER, age Nh[, RED]`; ACT is batch, in #N (a done lane that open integration PR #N carries), lane round N, new pull request (an open record with no round left), fix verifier,
                           fresh full review, waits on debt:SLUG|page:ID, batch run, blocked on #N, lane lint or none; RED when the act is batch or batch run over its limit
                           in PR_STATE_AGE_HOURS, or none; a held, parked or replaced label with no valid Waits line reads none, even on a draft;
                           lane lint, owner lane, is a done record with no lane-lint PASS at its head; blocked on #N
@@ -90,8 +75,8 @@
                           of its Head equals the tree of the live head, or the live tree is git's clean merge of that Head and main's current tip
                           exactly (carry_source, carries_by_tree). #M's lane-lint PASS counts for it on the equal-tree test only (lint_carried, which the
                           join's lint check, `--reviewed` and `--release-check` call). Trees are compared, never head shas. The carried record reads as
-                          it reads at its own Head: a negative net value and a failed fix check stay open; its why says `carried from #M by tree`. #M may be
-                          closed. The record's carry (carry_source) is read the same way by `--reviewed`, `--release-check` and the fix check of `--review-record`.
+                          it reads at its own Head: a negative net value and a failed fix verifier stay open; its why says `carried from #M by tree`. #M may be
+                          closed. The record's carry (carry_source) is read the same way by `--reviewed`, `--release-check` and the fix verifier of `--review-record`.
                           Cost: for a PR that names a source and has no record or lint of its own, one paged read of issue M's comments (once a run)
                           and two commit reads; when the trees differ, also one `git fetch origin <main>` a run (at most one), then four git rev-parse
                           starts and one git merge-tree start per read, plus at most one fetch of all branch heads a run when a commit is missing.
@@ -280,8 +265,6 @@
                           when the run pushed no page commit: after a push, a later run marks it) and nothing more. A PR that is ready already is left as it is. It
                           merges no pull request, takes no lock and needs no merge role. A red head or a head that conflicts with the base is not marked ready.
                           The step also closes each open PR the body names as replaced, after the checks and the push and before the ready mark.
-                          A cloud session that records the standing role gets one warning line first when the body lacks its own `Session: https://claude.ai/code/<id>` link
-                          (session_link_note, the read --confirm refuses on); the ready mark goes ahead.
                           A repo with merge.readyChecks gets the pre-ready run: the checks, the debt-close lint and the open-PR clash (the head against every
                           other open PR on its base), each one line `pass NAME`, `fail NAME: why` or `unknown NAME: why`, before any push; a clash that is not a pass prints its row and `not run NAME` lines instead, and no check runs. A PR on a base
                           other than the default branch gets its ci-job steps run on the merge of its head with that base.
@@ -291,7 +274,7 @@
                           The open-PR clash reads the open PRs through the host's open_pulls (GitHub REST `GET pulls`, the read a lane or runner has),
                           and a failed list read prints `unknown open-PR clash`, never a pass. A clash counts only with a PR that is not a draft; a clash
                           with a draft is a report line `#N shares files: a, b`, read from the changed files alone, with no merge-tree (PRE_READY_CLASH_SCOPE: "ready", or "all" for every open PR).
-                          A conflict on the generated index alone (the records page and the catalog), or on a concept page only between its generated block's markers, is skipped with one note line, since CI and the merge tool rebuild them; a conflict on any other path, or on a concept page's hand text, is still a clash.
+                          A conflict on the generated index alone (the records page and the catalog) is skipped with one note line, since CI and the merge tool rebuild them; a conflict on any other path, a concept page included, is still a clash.
                           A repo with no readyChecks prints `unknown pre-ready: no merge.readyChecks declared` and exits 1.
                           Cost: see fast_checks, run_ready_checks, pre_ready_rows, cross_measure.
   merge <pr> --take-out   take this session's own pull request out of its base's merge queue (GraphQL dequeuePullRequest), under the merge lock. Merges nothing.
@@ -299,10 +282,11 @@
                           max_entries_to_build, a PR that is not queued, and a PR among the first max_entries_to_build entries, which are being built (take_out).
   merge --role lane --step SLUG  cloud only: record this session's lane merge role, with the cs-step slug of the session's own record. The role file records the lane
                           alone. A batch runner's or a standing session's role is the hat lease it holds (ruling 992a): lease/batch-runner makes a batch runner, and
-                          lease/coordinator, lease/triage or lease/consultant makes the standing role, a session that merges only its own pull request (see standing_refusal).
+                          lease/coordinator, lease/triage or lease/consultant makes the standing role, a session that may confirm another session's ready pull request, but no draft of
+                          another session (see standing_refusal).
                           The lease is read for the session's holder id (hooks/lease.py holder_id) by local_batch_runner_record, once per run. In a cloud session `--confirm`
-                          runs only when a role is read for the session (read_merge_role). A batch runner's confirm needs --head. A lane's confirm needs --head and runs only on its own ready pull request: a head ref of that step
-                          (lane_own_pr_refusal). A lane marks its own draft ready after its review, and again after any return to draft, with --role, --step and --ready in one call, on a pull request whose head is that step's lane branch.
+                          runs only when a role is read for the session (read_merge_role). A batch runner's confirm needs --head. A lane's confirm needs --head and runs on a ready pull request of the lane
+                          repo, whichever session opened it (lane_own_pr_refusal); on a pull request whose head is not that step's lane branch it also needs what standing_refusal asks. A lane marks its own draft ready after its review, and again after any return to draft, with --role, --step and --ready in one call, on a pull request whose head is that step's lane branch.
                           A local session is judged by lease/batch-runner alone: a session that holds it is a batch runner. A session that holds none is unjudged, whatever another session holds.
 
 Git half: the merge lock, the temporary worktree, the claim, the push, the revert, resume, the
@@ -319,7 +303,10 @@ Under a merge_queue rule on the base (Host.queue_rule, read under every merge.re
 `merge N --confirm` on a pull request the queue merged runs the after-merge steps alone (confirm_merged). It takes no merge lock; after_landed holds the clone's after-merge lock (after_merge_lock) around the local base and afterMerge, waiting for another run's turn at most AFTER_MERGE_LOCK_WAIT_SECONDS.
 An enqueue holds the merge lock for one span (confirm): the queue-entry read (Host.queue_entries), the `git merge-tree` of the head with each entry's head and the read of the guard test section numbers the head and each entry add (queue_clash) and the enqueue call; the fetch of the branch heads runs before the take. The record claim, its push, prove and every wait for a pushed head run unlocked: GitHub's queue orders the merges. A live lock is waited for at most ENQUEUE_LOCK_WAIT_SECONDS before the span (take_merge_lock, patient). confirm refuses on a conflict, naming the entry and files, on a section number that the head and an entry ahead both add, naming the number, both files, the entry and the next free number (SECTION_CLASH_CITE), and on a failed read: the queue, a head the clone lacks, a merge-tree with no answer or a section read (READ_CITE). A PUT merge (no queue rule) takes the merge lock and stops at once on a live one. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
 """
-import argparse, calendar, collections, concurrent.futures, contextlib, datetime, email.utils, fnmatch, functools, importlib.util,io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse, uuid
+import collections  # noqa: F401  read only by merge/merge_ready_pass.py, as _m.collections
+import argparse, concurrent.futures,contextlib,datetime, fnmatch, functools, importlib.util,io, json, math, os, pathlib, re, shlex, shutil, posixpath, subprocess, sys, tempfile, threading, time, uuid
+import signal, socket  # noqa: F401  the lock family reads both through its view of this copy (merge/merge_lock.py)
+import calendar, email.utils, urllib.parse  # noqa: F401 (only merge_host.py reads them, as _m.<name>)
 import ast, hashlib, inspect  # noqa: F401  read only by merge/merge_lane_lint.py, as _m.ast, _m.hashlib and _m.inspect: every name that file reads is read from here
 import heapq  # noqa: F401  read only by merge/merge_main_run.py, as _m.heapq
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
@@ -333,7 +320,7 @@ ALARM_EVENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "a
 RECORDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint", "hook_catalog.py")  # the records-page generator; the tool brings it, a repo adds nothing
 sys.path.insert(0, os.path.dirname(RECORDS))
 try:
-    from hook_catalog import RECORDS_PAGE, GENERATED_PAGES, CONCEPTS_DIR, PAGE as CATALOG_PAGE, is_generated_page, is_concept_page, concept_block_span, ConceptError, text_outside_block, gitignore_lists  # noqa: E402  the pages the generator writes; one home, so a conflict on the page is told from any other and page_only reads the generator's own list
+    from hook_catalog import RECORDS_PAGE, GENERATED_PAGES, CONCEPTS_DIR, PAGE as CATALOG_PAGE, is_generated_page, is_concept_page, text_outside_block, gitignore_lists  # noqa: E402  the pages the generator writes; one home, so a conflict on the page is told from any other and page_only reads the generator's own list
 except Exception as e:  # a missing or broken module: one line, no traceback when run; an ImportError when imported
     _why = "merge: cannot load the records generator, module hook_catalog (lint/hook_catalog.py): " + " ".join(f"{type(e).__name__}: {e}".split())
     if __name__ == "__main__":
@@ -344,6 +331,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO  # noqa: E402,F401  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py); the enqueue line is read by merge/merge_queue.py as _m.MERGE_ENQUEUED_LINE
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 from own_session import own_session_link  # noqa: E402  the one reader of a body's session line (hooks/own_session.py)
 import gh_app  # noqa: E402  the one home of the GitHub App code (hooks/gh_app.py); the gh shim reads it too
 from gh_app import APP_TOKEN_FLOOR, net_method  # noqa: E402,F401
@@ -451,9 +439,8 @@ def run_id(run):
     m = RUN_URL_ID.search(run)
     return m.group(1) if m else run
 
-IDLE_CITE = "(decision session-tiers, the batch runner reads the lanes to archive from the output of each merge)"
-# The one home of the fix an `unknown (` line of `merge --idle-lanes` names. It deliberately omits the command's name, so the owed line after a
-# merge stays the one line that names it. A line that already says to read the live file again keeps its own text.
+# The one home of the fix an `unknown (` line of `merge --idle-lanes` names. A line that already says to read the live
+# file again keeps its own text.
 IDLE_UNKNOWN_FIX = " Fix what it names, then read the live file again."
 IDLE_FIX_NAMED = re.compile(r"merge --idle-lanes|read (?:it|the live file|the file) again")
 UNKNOWN_CITE = "(rule verification-report-unknown-reads, a read that could not run is reported as unknown, never as clear)"
@@ -508,6 +495,17 @@ def unattended_git_env(env):
     Dec 17); with both it failed in 1 s."""
     return {**(os.environ if env is None else env), **UNATTENDED_GIT}
 
+def outside_hook_reads(fn):
+    """`fn` with its janitor reads stopped on a hang (decision hang-stop): the merge tool is no hook, so a read that names no
+    bound does not take the hook's silence window."""
+    @functools.wraps(fn)
+    def bounded(*args, **kwargs):
+        import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
+        with git_reads.reads_bounded(hang=_nowindow.hang_seconds_default()):
+            return fn(*args, **kwargs)
+    return bounded
+
+
 def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, raw=False, stdout_only=False, tree=False, hang=None):
     """-> (code, output): stdout and stderr joined. `stdout_only`: a call that exits 0 gives stdout alone, so a caller that parses the output never reads a
     stderr hint (gh 2.105 prints one with exit 0 in an agent session). A failed call keeps both streams, so a refusal shows the tool's own text.
@@ -533,8 +531,8 @@ def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, ra
     return r.returncode, (r.stdout + r.stderr).strip()
 
 def sh_until_hang(args, cwd, env, hang):
-    """A run with no time limit, stopped only on a hang: no new stdout and no CPU in its tree for `hang` seconds (_nowindow.run_until_hang, over bin/verdict's
-    check, the one home). stdout is read back from a temp file, and stderr goes straight to ours. -> (code, stdout); HANG_EXIT when the stop ended the run."""
+    """A run with no time limit, stopped only on a hang: no new stdout and no CPU in its tree for `hang` seconds, or stdout lines that keep arriving for `hang`
+    seconds with none new (_nowindow.run_until_hang, over bin/verdict's check, the one home). stdout is read back from a temp file, and stderr goes straight to ours. -> (code, stdout); HANG_EXIT when the stop ended the run."""
     code, text, _ = _nowindow.run_until_hang(args, hang, cwd=cwd, env=env)
     return code, text.strip()
 
@@ -780,7 +778,7 @@ def deepen_shallow(wt):
     import git_reads  # hooks/git_reads.py: the one shallow probe
     refs = ("-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
     for step in (*(f"--deepen={n}" for n in DEEPEN_STEPS), "--unshallow"):
-        if git_reads.is_shallow(wt) is not True:
+        if git_reads.is_shallow(wt, hang=_nowindow.hang_seconds_default()) is not True:
             return
         code, out = git_fetch_retry_lock(wt, step, *refs)
         if code:
@@ -875,12 +873,7 @@ def debt_check(wt, base_ref, host, info, n=None):
         raise Dropped(text)
 
 def say(*lines):
-    text = "\n".join(lines)  # one line each: the preview is a list of indented lines, never one long line
-    try:
-        print(text, flush=True)
-    except UnicodeEncodeError:  # a piped Windows stdout is cp1252, strict: escape what it cannot hold, so no name can stop the steps after a merge. stderr already escapes
-        enc = sys.stdout.encoding or "ascii"
-        print(text.encode(enc, "backslashreplace").decode(enc), flush=True)
+    print("\n".join(lines), flush=True)  # one line each: the preview is a list of indented lines, never one long line
 
 _PHASE = None  # the name of the timed_phase now running, or None outside one: Host.count_call files the owner's calls under it
 
@@ -952,75 +945,7 @@ def beating(fn):
     return run
 
 # ------------------------------------------------------------------ the merge lock
-# A lock is a commit that a ref points at. The commit message holds the expiry. The ref is
-# refs/heads/merge-lock/<defaultBranch>: a branch, because the cloud proxy refuses a push to any ref outside refs/heads.
-# Two backends, one interface: acquire, release, unlock. A Claude Code cloud session uses GitLock (default_lock).
-
-SESSION_MAX = 80  # characters of --session kept; the spec names no cap
-LOCK_MARGIN = 300  # seconds: before a rate wait of W s the lock's expiry moves to now + W + this
-LOCK_MAX_HOLD = 6 * 3600  # seconds: the bound on how far a rate wait extends the lock, counted from the take. It does not cap the take's own expiry (decision standing-merge-grant)
-
-def lock_ref(b):
-    """The one name of the lock ref. Mac and cloud runs must share it, or each would hold a lock the other cannot see."""
-    return f"refs/heads/merge-lock/{b}"
-
-def old_lock_ref(b):
-    """The lock name before c53. A Mac run of older merge.py still takes it, so a GitLock (cloud) take refuses while it is live.
-    One way only: an old run never reads the new name, so it can take the old name while a cloud run holds the new one. Only the Mac's
-    reinstall from main at each merge closes that. GhLock skips this read for the same reason. Delete this and its read once no install
-    runs a merge.py older than c53."""
-    return f"refs/merge-lock/{b}"
-
-def refuse_old_lock(b, old, now):
-    if old and old[1] > now:
-        raise Held(holder_text(b, old, now) + " It holds the lock under the old name: that run is on merge.py from before c53. " + LOCK_CITE)
-
-@functools.lru_cache(maxsize=None)
-def boot_stamp():
-    """One text per boot of this machine, or "" when it cannot be read. Cloud VMs share a hostname and each has its own pid numbers, so a pid
-    absent here proves a holder dead only on the machine that booted when the lock was taken. Linux: the boot id. macOS: kern.boottime
-    seconds. Windows: boot time from the tick count (seconds; same_boot allows the drift). Read once per process, so every read in a run agrees."""
-    try:
-        if sys.platform.startswith("linux"):
-            with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as f:
-                return f.read().strip() + ":" + os.readlink("/proc/self/ns/pid")  # a container's pid numbers are its own, on the same boot
-        if sys.platform == "darwin":
-            m = re.search(r"sec = (\d+)", sh(["sysctl", "-n", "kern.boottime"], timeout=10)[1])
-            return m.group(1) if m else ""
-        if os.name == "nt":
-            import ctypes
-            tick = ctypes.WinDLL("kernel32").GetTickCount64
-            tick.restype = ctypes.c_ulonglong  # the default c_int wraps after 24.9 days
-            return str(int(time.time() - tick() / 1000))
-    except (OSError, ValueError, subprocess.SubprocessError, AttributeError):
-        pass
-    return ""
-
-def same_boot(a, b):
-    """Both stamps read, and equal. Number stamps (macOS, Windows) may differ by two minutes of clock drift."""
-    if not a or not b:
-        return False
-    if a.isdigit() and b.isdigit():
-        return abs(int(a) - int(b)) <= 120
-    return a == b
-
-def lock_message(ttl, now, holder=None):
-    """`holder` holds pr, branch, session. The session is untrusted text: one line, capped, so it cannot add an `expires:` or `owner:` line."""
-    lines = [f"merge lock\nexpires: {int(now + ttl)}\nowner: {uuid.uuid4().hex}"]
-    if holder:
-        lines += [f"pr: {holder['pr']}", "branch: " + " ".join(str(holder["branch"]).split()), f"host: {socket.gethostname()}", f"platform: {sys.platform}",
-                  f"pid: {os.getpid()}", f"started: {int(now)}"]
-        boot = boot_stamp()
-        if boot:
-            lines.append("boot: " + boot)
-        session = " ".join(holder.get("session", "").split())[:SESSION_MAX]  # fold first, then test: a blank one writes no line
-        if session:
-            lines.append("session: " + session)
-    return "\n".join(lines)
-
-def expiry_of(message):
-    m = re.search(r"^expires: (\d+)$", message, re.M)
-    return int(m.group(1)) if m else float("inf")  # not ours: never expires, only --unlock removes it
+# The lock code is the family merge/merge_lock.py. pid_alive stays here: code on both sides of that split reads it, and tests patch it.
 
 def pid_alive(pid):
     """Windows never gets os.kill(pid, 0): signal 0 is CTRL_C_EVENT there."""
@@ -1041,301 +966,6 @@ def pid_alive(pid):
     except PermissionError:
         pass
     return True  # ponytail: a reused pid reads alive. That is the safe side. A start-time check would close it.
-
-def holder_text(b, held, now):
-    """The one description of a lock's holder. `held` is read()'s (sha, expiry, message)."""
-    f = dict(re.findall(r"^(\w+): (.*)$", held[2], re.M))
-    who = f"PR #{f['pr']}" if "pr" in f else "an unknown holder"
-    extra = [f"branch {f['branch']}"] if "branch" in f else []
-    if "session" in f:
-        extra.append(f'session "{f["session"]}"')
-    text = f"the merge lock on {b} is held by {who}" + (f" ({', '.join(extra)})" if extra else "")
-    if "pid" in f and "host" in f:
-        text += f", pid {f['pid']} on {f['host']}"
-    started_ok = re.fullmatch(r"[0-9]{1,10}", f.get("started", ""))  # a garbled field means a forged lock: trust none of it
-    if started_ok:
-        text += ", started " + time.strftime("%H:%M:%SZ", time.gmtime(int(f["started"])))
-    text += f", expires in {held[1] - now:.0f}s." if held[1] != float("inf") else ", never expires."
-    state = holder_state(held)
-    if state == "alive":
-        return text + " The holder is alive. Wait for it, or ask its session."
-    if state == "dead":
-        return text + " The holder is dead. The next merge run takes the lock over."
-    return text + " Cannot tell if the holder is alive. Ask its owner before: merge --unlock"
-
-def holder_state(held):
-    """-> "alive", "dead" or "unknown" for the holder of a lock `held` (read()'s (sha, expiry, message)). Dead only for a pid on this host, platform and boot:
-    a lock with no boot line, or one from another boot, reads unknown."""
-    f = dict(re.findall(r"^(\w+): (.*)$", held[2], re.M))
-    started_ok = re.fullmatch(r"[0-9]{1,10}", f.get("started", ""))  # a garbled field means a forged lock: trust none of it
-    pid = int(f["pid"]) if re.fullmatch(r"[0-9]{1,10}", f.get("pid", "")) else 0
-    if f.get("host") == socket.gethostname() and f.get("platform") == sys.platform and started_ok and 0 < pid < 2 ** 31:  # a pid from another OS reads nothing
-        if pid_alive(pid):
-            return "alive"
-        return "dead" if same_boot(f.get("boot", ""), boot_stamp()) else "unknown"
-    return "unknown"
-
-def refuse_or_take_over(b, held, now):
-    """A live lock stops the run (Held), unless its holder's pid is dead on this host: then one line says so and the take goes on, as for an expired lock."""
-    if holder_state(held) != "dead":
-        raise Held(holder_text(b, held, now) + " " + LOCK_CITE)
-    f = dict(re.findall(r"^(\w+): (.*)$", held[2], re.M))
-    say(f"merge: took over the merge lock on {b}: its holder, PR #{f.get('pr', '?')} (branch {f.get('branch', '?')}), pid {f['pid']} on {f['host']}, is dead.")
-
-@contextlib.contextmanager
-def release_on_signals():
-    """SIGTERM, SIGHUP and SIGINT end the run through its `finally`, which releases the merge lock. A second signal while it releases is ignored.
-    The launcher forwards a HUP and follows it with a KILL after a grace; a run the KILL stops mid-release leaves a lock that expires at its
-    published time and that the next run takes over once its pid is dead, so the lock never stays live.
-    Where signal handlers cannot be set (another thread), nothing changes."""
-    names = [getattr(signal, n) for n in ("SIGTERM", "SIGHUP", "SIGINT") if hasattr(signal, n)]  # Windows has no SIGHUP
-    def stop(sig, frame):
-        for n in names:
-            signal.signal(n, signal.SIG_IGN)
-        raise SystemExit(128 + sig)
-    try:
-        before = {n: signal.signal(n, stop) for n in names}
-    except ValueError:
-        yield
-        return
-    try:
-        yield
-    finally:
-        for n, h in before.items():
-            signal.signal(n, h)
-
-class Lock:
-    """What both backends share: a release that reports and never raises (it runs in a `finally`)."""
-    until = holder = began = tree = message = None  # holder: set by confirm before acquire; a dict of pr, branch, session. until: the published expiry, set once the lock is held
-    mine = frozenset()  # the lock commits this run made: the take, then one per extension, added before its push or PATCH
-
-    def _take(self, b, sha, tree, message, now):
-        """The one place a take is recorded. The expiry is read back from the published text, so `until` and the text cannot differ."""
-        self.base, self.sha, self.tree, self.message, self.began = b, sha, tree, message, now
-        self.mine, self.until = frozenset({sha}), expiry_of(message)
-
-    def extend_for(self, wait):
-        """Before a rate wait, or a debt or undo check, of `wait` s: publish an expiry that covers now + wait + LOCK_MARGIN, then return. NetStop when the lock cannot be
-        extended (rate limit, the ref moved) or the hard bound LOCK_MAX_HOLD would pass: the run never waits on a lock that could expire.
-        No-op while no lock is held."""
-        if self.until is None:
-            return
-        now = self.now()
-        if self.until <= now:  # expired: acquire frees a lock at expiry <= now, so a rival may hold it already. Never extend it
-            raise NetStop(f"the merge lock on {self.base} expired before a wait or check of {wait} s, so another run may hold it now {LOCK_CITE}. Run again.")
-        need = int(now + wait + LOCK_MARGIN)
-        if need <= self.until:
-            return
-        if need > self.began + LOCK_MAX_HOLD:
-            raise NetStop(f"the merge lock on {self.base} cannot be held past {LOCK_MAX_HOLD} s from the take {LOCK_CITE}. Run again.")
-        msg = re.sub(r"^expires: \d+$", f"expires: {need}", self.message, flags=re.M)
-        try:
-            sha = self.swap(self.base, msg)
-        except Stop as e:
-            raise NetStop(f"cannot extend the merge lock on {self.base} for a wait of {wait} s, so the run stops in place of waiting on a lock that could expire {LOCK_CITE}. Run again. {e}") from e
-        self.sha, self.message, self.until = sha, msg, expiry_of(msg)
-
-    def release(self, b, token):
-        left = f" It expires in {max(0, self.until - self.now()):.0f}s." if self.until else ""
-        try:
-            cur = self.read(b)
-            if not cur or (cur[0] != token and not {token, cur[0]} <= self.mine):  # owned: the ref holds the token, or a later commit of this run (an extension) and the token is this run's too
-                say(f"merge: the lock on {b} was not this run's any more. Someone removed it during the run. Left as is.")
-                return
-            c, why = self.delete(b, cur[0])
-            if not c:
-                return
-        except Exception as e:
-            why = str(e)
-        finally:
-            self.until = None  # no lock is held after this: a later rate wait extends nothing
-        say(f"merge: the lock release failed: {why}.{left} Run merge --unlock only if no run holds it.")
-
-class GitLock(Lock):
-    """Any git remote. Tests use a local bare origin. The create-only push is the one arbiter."""
-    def __init__(self, root, now=time.time, pause=time.sleep):
-        self.root, self.now, self.pause = root, now, pause
-
-    def read(self, b, ref=None):
-        ref = ref or lock_ref(b)
-        c, out, _ = retry_net(lambda: git(self.root, "ls-remote", "origin", ref), self.pause, what=f"the lock read {ref}")
-        if c:
-            raise (NetStop if is_net(c, out) else Stop)("cannot read the merge lock " + LOCK_CITE + ": " + out)
-        if not out:
-            return None
-        if git(self.root, "fetch", "-q", "origin", ref)[0]:
-            return out.split()[0], float("inf"), ""
-        msg = git(self.root, "log", "-1", "--format=%B", "FETCH_HEAD")[1]
-        return out.split()[0], expiry_of(msg), msg
-
-    def acquire(self, b, ttl):
-        ref = lock_ref(b)
-        cur = self.read(b)
-        if cur and cur[1] > self.now():
-            refuse_or_take_over(b, cur, self.now())
-        refuse_old_lock(b, self.read(b, old_lock_ref(b)), self.now())
-        tree = git(self.root, "mktree", input="")[1]
-        now = self.now()  # read once: the text and `until` come from this one value
-        msg = lock_message(ttl, now, self.holder)
-        c, sha = git(self.root, "-c", "user.name=merge", "-c", "user.email=merge@localhost", "commit-tree", tree, "-m", msg)
-        if c:
-            raise Stop("cannot make the lock commit " + LOCK_CITE + ": " + sha)
-        # --force-with-lease with an empty expect creates only. With a sha it swaps only that
-        # expired lock. So two runs that break one expired lock cannot both win.
-        lease = f"--force-with-lease={ref}:{cur[0] if cur else ''}"
-        c, out = git(self.root, "push", "-q", lease, "origin", f"{sha}:{ref}")
-        if c:
-            try:
-                now_cur = self.read(b)  # a moved ref is another run's take. An unchanged ref is a push the remote refused.
-            except Stop as e:  # keep the refusal text the failed push printed, and the error's class
-                raise type(e)(f"{e} (the lock push said: {out})") from e
-            if (now_cur[0] if now_cur else None) != (cur[0] if cur else None):
-                raise Held("another run took the merge lock first " + LOCK_CITE)
-            if is_net(c, out):  # the call never reached the remote: that is no refusal
-                raise NetStop("cannot take the merge lock " + LOCK_CITE + ": " + out)
-            raise Stop("the remote refused the push that takes the merge lock " + LOCK_CITE + ": " + out)
-        self._take(b, sha, tree, msg, now)
-        return sha
-
-    def swap(self, b, msg):
-        """A new lock commit with the text `msg`, swapped in only while the ref still holds this run's last commit. -> its sha, or Stop."""
-        ref = lock_ref(b)
-        c, sha = git(self.root, "-c", "user.name=merge", "-c", "user.email=merge@localhost", "commit-tree", self.tree, "-m", msg)
-        if c:
-            raise Stop("cannot make the lock commit " + LOCK_CITE + ": " + sha)
-        self.mine |= {sha}  # this run's before the push: a push that lands with a lost reply still leaves a lock release can delete
-        c, out = git(self.root, "push", "-q", f"--force-with-lease={ref}:{self.sha}", "origin", f"{sha}:{ref}")
-        if c:
-            raise Stop("the lock ref moved, or the push failed " + LOCK_CITE + ": " + out)
-        return sha
-
-    def released(self, b, lease):
-        """Push a lock commit that expired at 0, so any run may take it. The cloud proxy refuses every ref delete (HTTP 403, c53),
-        so there a release or an unlock leaves this commit in place of no ref. `lease` is the push's lease flag. -> (code, output)."""
-        ref = lock_ref(b)
-        c, sha = git(self.root, "-c", "user.name=merge", "-c", "user.email=merge@localhost", "commit-tree", git(self.root, "mktree", input="")[1],
-                     "-m", f"merge lock\nexpires: 0\nreleased: {int(self.now())}")
-        return (c, sha) if c else git(self.root, "push", "-q", lease, "origin", f"{sha}:{ref}")
-
-    def delete(self, b, token):
-        ref = lock_ref(b)
-        c, out = git(self.root, "push", "-q", f"--force-with-lease={ref}:{token}", "origin", f":{ref}")
-        if not c:
-            return c, out
-        c2, out2 = self.released(b, f"--force-with-lease={ref}:{token}")  # the same lease: a lock another run took is never touched
-        return (0, out2) if not c2 else (c, out + "\n" + out2)
-
-    def unlock(self, b):
-        """-> True when it removed or expired a lock, False when no lock was there."""
-        ref = lock_ref(b)
-        cur = self.read(b)
-        if not cur or cur[1] <= 0:  # no ref, or a lock already released to expires 0
-            return False
-        c, out = git(self.root, "push", "-q", "origin", f":{ref}")
-        if c and "does not exist" in out:  # gone since the read
-            return False
-        if c:
-            c2, out2 = self.released(b, f"--force-with-lease={ref}:{cur[0]}")
-            if c2:
-                raise Stop("unlock failed " + LOCK_CITE + ": " + out + "\n" + out2)
-        return True
-
-class GhLock(Lock):
-    """Real use: the GitHub API. The API refuses a ref that exists, so one run wins."""
-    def __init__(self, now=time.time, pause=time.sleep, cwd=None):
-        self.now, self.pause = now, pause
-        self.cwd = cwd  # where `gh` runs: {owner}/{repo} in a route names the repo of this directory
-
-    def api(self, *a, once=False, idempotent=False, landed=None):
-        """The one home of every lock `gh api` call. A rate limit, or a network error on a GET, an `idempotent` call or a write whose `landed` check says it did not land, is retried NET_RETRIES times with `self.pause`
-        (the ladder or GitHub's reset time on a rate limit), then the last (code, output) returns: the caller raises NetStop when is_net says so.
-        Every call asks for the headers (-i), and retry_net drops the block. Once this run holds the lock, extend_for pushes the expiry past each rate wait.
-        `once`: no retry and no wait at all. The extension calls and the delete of an expired lock use it: a retry could land after another run's take.
-        ponytail: no retry inside `shared_deadline`, as in Host.gh. Before the lock is held, a rate wait follows the ladder: 60 + 300 + 900 s = 21 minutes per call at most, and the lock is not yet ours to extend."""
-        path = next((x for x in a if x.startswith("repos/")), " ".join(a))
-        retries = NET_RETRIES if _READ_DEADLINE is None and not once else 0
-        c, out, _ = retry_net(lambda: sh(["gh", "api", "-i", *a], cwd=self.cwd, stdout_only=True), self.pause, retries, f"the lock call {path}", self.now, self.extend_for, net_method(a), idempotent, landed)
-        return c, out
-
-    def read(self, b):
-        c, sha = self.api(f"repos/{{owner}}/{{repo}}/git/ref/{lock_ref(b)[5:]}", "--jq", ".object.sha")
-        if c:
-            if is_net(c, sha):  # first: a 5xx reply whose url holds "404" is no proof the lock is gone
-                raise NetStop("cannot read the merge lock " + LOCK_CITE + ": " + sha)
-            if "404" in sha or "Not Found" in sha:
-                return None
-            raise Stop("cannot read the merge lock " + LOCK_CITE + ": " + sha)
-        c, out = self.api(f"repos/{{owner}}/{{repo}}/git/commits/{sha}", "--jq", ".message")
-        if is_net(c, out):  # an unread expiry is no lock that never expires
-            raise NetStop("cannot read the merge lock commit " + LOCK_CITE + ": " + out)
-        return (sha, expiry_of(out), out) if not c else (sha, float("inf"), "")
-
-    def acquire(self, b, ttl):
-        cur = self.read(b)
-        if cur and cur[1] > self.now():
-            refuse_or_take_over(b, cur, self.now())
-        if cur:  # ponytail: the API cannot delete "only if the ref is still X". Window: from this run's read of the expired lock (or of a live lock whose holder is dead) to its delete. If another run breaks the lock and creates a live one inside that window, this delete removes the live lock, and the create below then succeeds, so both runs hold it. The window is a few API calls. Close it with a lock backend that has compare-and-swap.
-            c, out = self.api("-X", "DELETE", f"repos/{{owner}}/{{repo}}/git/{lock_ref(b)}", once=True)  # never retried or waited: a late delete could remove another run's fresh lock
-            if c and not self.gone(out):
-                raise (NetStop if is_net(c, out) else Stop)("cannot remove the expired merge lock " + LOCK_CITE + ": " + out)
-        c, head = self.api(f"repos/{{owner}}/{{repo}}/git/ref/heads/{b}", "--jq", ".object.sha")
-        c2, tree = self.api(f"repos/{{owner}}/{{repo}}/git/commits/{head}", "--jq", ".tree.sha") if not c else (c, head)
-        if c2:
-            raise (NetStop if is_net(c2, tree) else Stop)("cannot read the base branch " + LOCK_CITE + ": " + tree)
-        now = self.now()  # read once: the text and `until` come from this one value
-        msg = lock_message(ttl, now, self.holder)
-        c, sha = self.api("-X", "POST", "repos/{owner}/{repo}/git/commits", "-f", f"message={msg}", "-f", f"tree={tree}", "--jq", ".sha", idempotent=True)  # idempotent by design: a commit object no ref names, so a resend leaves at most one orphan
-        if c:
-            raise (NetStop if is_net(c, sha) else Stop)("cannot make the lock commit " + LOCK_CITE + ": " + sha)
-        def took():  # a lost reply may still have made the ref: it is ours when it names our commit, not made when it is missing, and no answer when the read fails or another run holds it
-            c3, got = self.api(f"repos/{{owner}}/{{repo}}/git/ref/{lock_ref(b)[5:]}", "--jq", ".object.sha")
-            if not c3:
-                return True if got.strip() == sha.strip() else None
-            return False if not is_net(c3, got) and ("404" in got or "Not Found" in got) else None
-        c, out = self.api("-X", "POST", "repos/{owner}/{repo}/git/refs", "-f", f"ref={lock_ref(b)}", "-f", f"sha={sha}", landed=took)
-        if c:
-            if is_net(c, out):
-                raise NetStop("cannot take the merge lock " + LOCK_CITE + ": " + out)
-            if "already exists" not in out:  # 422 "Reference already exists" is the race; any other text is the refusal itself
-                raise Stop("cannot take the merge lock " + LOCK_CITE + ": " + out)
-            raise Held("another run took the merge lock first " + LOCK_CITE)
-        self._take(b, sha, tree, msg, now)
-        return sha
-
-    def swap(self, b, msg):
-        """A new lock commit with the text `msg`, then the ref moved to it. -> its sha, or Stop. No retry, no wait (api once).
-        ponytail: the ref update is not compare-and-swap. Window: the read of the ref to the PATCH. The API has no lease; a backend with compare-and-swap closes it."""
-        ref = f"repos/{{owner}}/{{repo}}/git/{lock_ref(b)}"
-        c, cur = self.api(f"repos/{{owner}}/{{repo}}/git/ref/{lock_ref(b)[5:]}", "--jq", ".object.sha", once=True)
-        if c or cur.strip() != self.sha:
-            raise Stop("the lock is not this run's any more " + LOCK_CITE if not c else "cannot read the lock " + LOCK_CITE + ": " + cur)
-        c, sha = self.api("-X", "POST", "repos/{owner}/{repo}/git/commits", "-f", f"message={msg}", "-f", f"tree={self.tree}", "--jq", ".sha", once=True)
-        if c:
-            raise Stop("cannot make the lock commit " + LOCK_CITE + ": " + sha)
-        self.mine |= {sha.strip()}  # this run's before the PATCH: a PATCH that lands with a lost reply still leaves a lock release can delete
-        c, out = self.api("-X", "PATCH", ref, "-f", f"sha={sha.strip()}", "-F", "force=true", once=True)
-        if c:
-            raise Stop("cannot move the lock " + LOCK_CITE + ": " + out)
-        return sha.strip()
-
-    @staticmethod
-    def gone(out):
-        """The ref is not there: a delete that finds this has nothing left to do.
-        A network error or rate limit is never "gone", though its text may hold "404" (a user id, a request id)."""
-        return not is_net(1, out) and ("404" in out or "Not Found" in out or "does not exist" in out)
-
-    def delete(self, b, token):
-        c, out = self.api("-X", "DELETE", f"repos/{{owner}}/{{repo}}/git/{lock_ref(b)}")
-        return (0, out) if c and self.gone(out) else (c, out)
-
-    def unlock(self, b):
-        """-> True when it removed the lock, False when no lock was there."""
-        c, out = self.api("-X", "DELETE", f"repos/{{owner}}/{{repo}}/git/{lock_ref(b)}")
-        if c and is_net(c, out):
-            raise NetStop("unlock failed " + LOCK_CITE + ", still failing. Run again: " + out)
-        if c and not self.gone(out):
-            raise Stop("unlock failed " + LOCK_CITE + ": " + out)
-        return not c
 
 # ------------------------------------------------------------------ the GitHub half (the seam)
 
@@ -1363,10 +993,11 @@ class RecordBody(str):
     cid = None
 
 def is_lane_lint_author(c):
-    """True when the comment `c` is the repo owner's: its association is OWNER, or MEMBER with one of the owner's two logins (in an org repo the
-    owner's own comments read MEMBER; the fallback login serves an org the default login cannot reach). Another member's does not count."""
+    """True when the comment `c` is the repo owner's: its association is OWNER, or MEMBER or COLLABORATOR with one of the owner's two logins (in an org
+    repo the owner's own comments read MEMBER, or COLLABORATOR when the login was added to the repo without joining the org; the fallback login serves
+    an org the default login cannot reach). Another member's or collaborator's does not count."""
     assoc = c.get("author_association")
-    return assoc == LANE_LINT_AUTHOR or (assoc == LANE_LINT_MEMBER and (c.get("user") or {}).get("login") in (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN))
+    return assoc == LANE_LINT_AUTHOR or (assoc in (LANE_LINT_MEMBER, LANE_LINT_COLLABORATOR) and (c.get("user") or {}).get("login") in (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN))
 
 def sort_comment(c, records, lints, number=None):
     """Sort the issue comment `c` into `records` ({PR number: [(body, created_at, updated_at)]}) or `lints` ({PR number: [bodies]}): a review record
@@ -1459,1342 +1090,6 @@ def drop_app_token(token):
         for folder, held in list(_APP_TOKENS.items()):
             if held and held[0] == token:
                 del _APP_TOKENS[folder]
-
-class Host:
-    """The GitHub half: `gh` for the pull request, the required checks, the wait and the merge.
-    Tests pass a fake with the same pr and merge, or a `gh` shim on PATH."""
-
-    def __init__(self, required="protection", base="main", minute=60, now=time.time, pause=time.sleep, ignore=None, repo=None, cwd=None):
-        self.required, self.base, self.minute, self.now, self.pause = required, base, minute, now, pause
-        self.repo = repo  # OWNER/NAME, or None for the repo of the working directory
-        self.take_base = None  # confirm sets it to the base it read under the lock; merge compares the base it reads just before the PUT with it
-        self.pending_lifted = False  # confirm sets it when a lane-lint PASS on the live head lifted a pending run: merge then sends the PUT past a BLOCKED read, and GitHub refuses it or not
-        self.cwd = cwd    # where `gh` runs, so it names the repo of that directory
-        self.ignore = ignore or {}  # check name -> reason, from ignore_checks()
-        self.warned = set()  # (check name, link) already warned about, so a poll loop prints each line once
-        self.heads_fetch = None  # (code, output) of this run's one fetch_branch_heads, made by merge_state only when a commit is missing; None before it
-        self.main_fetch = None  # (code, output) of this run's one fetch of main (fetch_main_once), made by the first carry that needs main's tip; None before it
-        self.pull_heads_fetch = None  # (code, output) of this run's one fetch of refs/pull/*/head (fetch_pull_heads); None before it
-        self.branches_fetched = {}  # branch -> (code, output) of its one fetch, which holds_head reads when `other` names a branch
-        self.heads_fetched = {}  # sha -> (code, output) of the one fetch of a head the clone still lacked after the pull refs
-        self.lost_work_fetch = None  # (code, output) of this run's one fetch of every branch into LOST_WORK_REFS (fetch_lost_work_refs); None before it
-        self.server_time = None  # GitHub's clock, epoch seconds, from the Date header of the newest reply that had a header block; None when unread (server_now)
-        self.budget = {}  # remaining, limit, reset (epoch seconds) from the newest reply that had a header block; None for each one the reply lacks or garbles, so an unknown budget never refuses
-        self.app_budget = {}  # the same three from the newest reply to the App's token: the App has a budget of its own
-        self.origin_name = None  # OWNER/NAME of the origin of cwd, read once by named_repo; "" when it names none
-        self.memo = {}  # (route, query, flags) -> the reply of this run's GET, kept until any write (api)
-        self.route_counts = {}  # (method, route template) -> gh calls made, retries included (route_template)
-        self.app_calls = 0  # of those, the calls sent with the App's token
-        self.phase_counts = {}  # phase name -> the owner's calls made inside that timed_phase; an owner call outside any phase is in no entry (route_cost_line reads it as none)
-        HOSTS_MADE.append(self)
-        self.rules_read = None  # (base, the base's rules list) from the newest read of rules/branches/<base>: ruleset_names and queue_rule share it
-        self.head_rows = {}  # head sha -> the check rows of head_state's newest read of it, so confirm reads whether a job ran without a second read (ran_job)
-
-    commit_message = None  # set by confirm just before the merge: one line per reason flag that lifted a check. None leaves GitHub's default message
-    branch = "<branch>"  # the head branch of the last pr() read: the remedy of a "no check ran" red names it
-    before_wait = None  # lock.extend_for, set by confirm once the lock is held: runs before each rate wait. No gh call has one before
-
-    def gh(self, args, cwd=None, idempotent=False, landed=None, token=None, app=False):
-        """-> (code, output). The one home of every Host `gh` call. `token`, when given, is that one call's GH_TOKEN, set in the child's environment and nowhere else. A network error on a GET, or on a call marked `idempotent`, is retried NET_RETRIES times with
-        `self.pause`; after that NetStop. Any other write is sent once on a 5xx or network error, unless the caller gives `landed` (retry_net checks it first); a rate limit retries any method. Any other failure returns at once. `self.net_retries` counts the retries
-        of the last call. A call that passes `-i` gets the reply with its header block, for a caller that reads a header. ponytail: no retry inside `shared_deadline` (the guard's hard hook budget has no room for a pause).
-        `app`: `token` is the App's, so the reply's budget is the App's, and a 401, 403 or 429 returns at once, with no rate wait and no NetStop: api sends the read again as the owner."""
-        raw = []
-        env = {**os.environ, "GH_TOKEN": token} if token else None
-
-        def call():
-            c, out = sh(["gh", *args], cwd=cwd, stdout_only=True, env=env)
-            out = out.replace(token, "***") if token else out  # at the source, so no retry line, NetStop text or caller's output can carry the token
-            raw[:] = [out]
-            return c, out
-
-        def app_refused():
-            return app and bool(APP_REFUSED.match(raw[0]))
-        c, out, self.net_retries = retry_net(call, self.pause, NET_RETRIES if _READ_DEADLINE is None else 0, f"`gh {' '.join(args[:2])}`", self.now, self.before_wait, net_method(args), idempotent, landed, app_refused)
-        self.count_call(args, 1 + self.net_retries, app)
-        if "-i" in args:
-            self.note_budget(split_headers(raw[0])[0], app)  # the reply's own header block: no call is made to read the budget
-        if is_net(c, out) and not app_refused():
-            raise NetStop(f"network error from `gh {' '.join(args[:2])}`, still failing after {self.net_retries} retries. Nothing was reverted. Run again.\n{out}")
-        return c, raw[0] if "-i" in args else out
-
-    def count_call(self, args, calls, app=False):
-        """Add `calls` to the count of the route `args` names: the audit's reader (`merge --audit-prs`) prints the counts. A `gh api` call counts under its method and route
-        template, any other gh call under its first two words. `app`: the calls were the App's, counted in app_calls; the owner's go under the phase now running (_PHASE), if any."""
-        key = (net_method(args), route_template(args[1])) if args[:1] == ["api"] and len(args) > 1 else ("gh", " ".join(args[:2]))
-        self.route_counts[key] = self.route_counts.get(key, 0) + calls
-        if app:
-            self.app_calls += calls
-        elif _PHASE is not None:
-            self.phase_counts[_PHASE] = self.phase_counts.get(_PHASE, 0) + calls
-
-    def note_budget(self, headers, app=False):
-        """Keep the budget a reply's headers name. A reply with no header block (a transport error) leaves the last one in place; a header that is missing
-        or not a number is None, so refuse_bulk never reads it."""
-        if headers:
-            budget = {k: _seconds(headers.get("x-ratelimit-" + k)) for k in ("remaining", "limit", "reset")}
-            if app:
-                self.app_budget = budget
-            else:
-                self.budget = budget
-            try:
-                # parsedate_tz keeps the offset (a `-0000` Date too), so timegm gives the UTC instant whatever the local zone
-                parsed = email.utils.parsedate_tz(headers["date"])
-                self.server_time = None if parsed is None else calendar.timegm(parsed[:9]) - (parsed[9] or 0)
-            except (KeyError, TypeError, ValueError, OverflowError):
-                self.server_time = None
-
-    def server_now(self):
-        """-> GitHub's clock in epoch seconds: the Date header of the newest GitHub reply this host read (no extra call), or None when none was read or its Date does not parse.
-        Never the local clock: the idle red rule judges a 2 h age on this one, and an unread clock leaves the PR ready."""
-        return self.server_time
-
-    use_memo = True  # confirm turns it off: a merge under the lock reads every state fresh, and a rate wait or a rival can change it between two reads
-    bulk_mode = False  # bulk_reads sets it: every GET of the block is a bulk read
-
-    def refuse_bulk(self, rel, app=False):
-        """Stop a bulk read when the newest reply to the identity that sends it (`app`: the App, else the owner) left under a tenth of the limit. A budget not read (no header, not a number) never refuses. The reset prints as Central time.
-        Merge-path reads and writes never call this."""
-        left, limit, reset = ((self.app_budget if app else self.budget).get(k) for k in ("remaining", "limit", "reset"))
-        if left is None or not limit or limit <= 0 or left * 10 >= limit:
-            return
-        when = "unknown"
-        if reset is not None:
-            try:
-                import local_time  # hooks/local_time.py, the one home of the Central clock; on sys.path from the top of this file
-                when = local_time.central_hhmm(datetime.datetime.fromtimestamp(reset, datetime.timezone.utc)) or when
-            except (ImportError, OverflowError, OSError, ValueError):
-                pass
-        raise Stop(f"the GitHub API budget is {left} of {limit} calls left, under a tenth, so this bulk read of {rel} is not sent. The budget resets at {when}. "
-                   f"Run it again then. {BUDGET_CITE}")
-
-    def _repo_args(self):
-        return ["-R", self.repo] if self.repo else []
-
-    def named_repo(self):
-        """-> OWNER/NAME of the repo a route of this host reads: self.repo, else the origin of self.cwd (one git start a Host), or None.
-        With GH_REPO set, gh fills the route from it and not from the origin, so None."""
-        if self.repo:
-            return self.repo
-        if os.environ.get("GH_REPO"):
-            return None
-        if self.origin_name is None:
-            import git_reads  # hooks/git_reads.py: the one reader of an origin URL
-            c, url = sh(["git", "remote", "get-url", "origin"], cwd=self.cwd, stdout_only=True)
-            self.origin_name = (None if c else git_reads.origin_slug(url)) or ""
-        return self.origin_name or None
-
-    def api(self, rel, *extra, method="GET", fields=None, body=None, idempotent=False, landed=None, bulk=False, memo=True, token=None):
-        """-> (code, output) of one REST call, through Host.gh so its retries hold. `token` is that one call's GH_TOKEN (Host.gh). The repo is Host.repo, else the repo of the working directory.
-        `fields` go out as -f fields: a GET must say -X GET, or gh sends them as a POST body. A query value never goes in the route, because the
-        Windows .cmd shim of gh lets cmd.exe split an argument at '&'.
-        `body` (a dict) goes out as JSON through `--input <tempfile>`, for a value that can hold a newline: the same shim cuts an argument there.
-        The file is in the system temp dir, never the repo, and is removed after the call, also when it raises.
-        Every call goes out with `-i`, so its reply's budget headers are recorded (Host.budget); the output has no header block unless the caller passes `-i` itself.
-        A GET is kept for the run, keyed on its route and query, and a repeat is no call: `memo=False` always reads (a poll that waits for a change). Any other method
-        clears the memo. A bulk read (`bulk`, or inside bulk_reads) is refused below a tenth of the budget (refuse_bulk); it is always sent and never kept, so it
-        reads fresh. A write is never refused.
-        A GET of an App route with no `token` goes with the App's token (app_token). A 401, 403 or 429 to it is sent again as the owner, with one line;
-        a 401 also drops the token (drop_app_token)."""
-        route = f"repos/{self.repo}" if self.repo else "repos/{owner}/{repo}"
-        wants_headers = "-i" in extra
-        extra = extra if wants_headers else (*extra, "-i")
-        args = ["api", f"{route}/{rel}" if rel else route, "-X", method]
-        for key, value in (fields or {}).items():
-            args += ["-f", f"{key}={value}"]
-        keep = method == "GET" and body is None
-        key = (rel, tuple((k, str(v)) for k, v in (fields or {}).items()), extra)
-        bulk = bulk or self.bulk_mode
-        memo = memo and self.use_memo
-        if keep and memo and not bulk and key in self.memo:
-            c, out = self.memo[key]
-            return c, out if wants_headers else split_headers(out)[1]
-        app = app_token(self, rel) if keep and token is None and net_method([*args, *extra]) == "GET" else None
-        if keep and bulk:
-            self.refuse_bulk(rel or "(repo)", app=bool(app))
-        opts = {k: v for k, v in (("idempotent", idempotent), ("landed", landed), ("token", app or token), ("app", bool(app))) if v}
-        if body is None:
-            c, out = self.gh([*args, *extra], self.cwd, **opts)
-        else:
-            fd, tmp = tempfile.mkstemp(prefix="merge-body-", suffix=".json")
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    json.dump(body, f)
-                c, out = self.gh([*args, "--input", tmp, *extra], self.cwd, **opts)
-            finally:
-                with contextlib.suppress(OSError):
-                    os.unlink(tmp)
-        refused = APP_REFUSED.match(out) if app and c else None
-        if refused:
-            if refused.group(1) == "401":
-                drop_app_token(app)
-            print(f"merge: GitHub refused the App's read of {rel} (HTTP {refused.group(1)}), so it is sent again with the owner's login {APP_CITE}.", file=sys.stderr)
-            if bulk:
-                self.refuse_bulk(rel)
-            c, out = self.gh([*args, *extra], self.cwd)
-        if not keep:
-            self.memo.clear()
-        elif memo and not bulk and not c:
-            self.memo[key] = (c, out)
-        return c, out if wants_headers else split_headers(out)[1]
-
-    def pages(self, rel, key=None, fields=None, bulk=False, memo=True):
-        """-> every item of a list read, all pages. `key` names the field that holds the page in an object reply (check_runs, statuses); None is an array reply.
-        Each page is asked for by number (`page=n`) with -i, and the read goes on to page n+1 only while its `Link` header has rel="next". The last page has none,
-        so a read costs one call per page, each page asked for once a run (api's memo; `memo=False` reads again). `bulk` refuses a page when the budget is under a tenth (api). gh's own paging and the Link URL are not used: that URL is a numeric `repositories/<id>/...` route, which the cloud agent proxy refuses with 403.
-        A failed read is a Stop: never an empty list, which would read as no checks or no pull requests. More than PAGE_CEILING pages is a Stop too."""
-        items = []
-        for n in range(1, PAGE_CEILING + 1):
-            c, out = self.api(rel, "-i", fields={**(fields or {}), "per_page": 100, "page": n}, bulk=bulk, memo=memo)
-            headers, out = split_headers(out)
-            try:
-                if c:
-                    raise ValueError(out)
-                page = json.loads(out)
-                page = page[key] if key else page
-                if not isinstance(page, list):
-                    raise TypeError(f"expected a list, got {type(page).__name__}")
-            except (ValueError, KeyError, TypeError) as e:
-                why = f" on page {n}: {e}"
-                break
-            items += page
-            if not has_next_link(headers.get("link")):
-                return items
-        else:
-            why = f": more than {PAGE_CEILING} pages of 100"
-        raise Stop(f"reading {rel} from GitHub failed{why}")
-
-    def pull_files(self, n):
-        """-> the changed files of pull request n, every page of pulls/N/files: dicts with `filename` and, for a text file, `patch`."""
-        return self.pages(f"pulls/{n}/files")
-
-    def failed_lines(self, run_id, jobs=None):
-        """-> the failing lines (see failing_line) of the log of each failed job of run RUN_ID: the jobs read (its pages; `jobs`, when a caller holds them, saves that read), then one log read per
-        failed job. Each job is accounted for on its own. The rollup job (ROLLUP_JOB) is skipped, with no log read. A job with a fine conclusion
-        (FINE_CONCLUSIONS) needs no log. A failed job must give at least one case or file from its own log lines; an empty log gives none. Any other
-        conclusion, a job still running included, is unread. A failed read is a Stop. A job not accounted for raises UnreadJobs once every job is
-        read, carrying the lines read, so the caller can still use them and say the rest is unknown."""
-        lines, unread = [], []
-        for job in (jobs if jobs is not None else self.pages(f"actions/runs/{run_id}/jobs", "jobs")):
-            name, conclusion = job.get("name") or job.get("id"), job.get("conclusion")
-            if job.get("name") == ROLLUP_JOB or conclusion in FINE_CONCLUSIONS:
-                continue
-            if conclusion != "failure":
-                unread.append(f"{name} {conclusion or 'still running'}")
-                continue
-            c, out = self.api(f"actions/jobs/{job['id']}/logs")
-            if c:
-                raise Stop(f"reading the log of job {job['id']} of run {run_id} failed: {out} " + UNKNOWN_CITE)
-            found = failing_log_lines(out)
-            if not any(file or case for _t, (file, case) in found):
-                unread.append(f"{name} failure, its log gave no case or file")
-            elif any(not (file or case) and not UNITTEST_SUMMARY.fullmatch(LOG_PREFIX.sub("", t, count=1).rstrip()) for t, (file, case) in found):
-                unread.append(f"{name} failure, a failing line in its log names no case or file")  # its own case may be the one the parsed lines hide
-            lines += [t for t, _p in found]
-        if unread:
-            raise UnreadJobs(f"unknown: run {run_id} has a job whose log was not read or gave no case or file ({'; '.join(unread)}) "
-                             + UNKNOWN_CITE, lines)
-        return lines
-
-    # The old GraphQL values the rest of the tool reads, from the REST fields.
-    MERGEABLE = {True: "MERGEABLE", False: "CONFLICTING", None: "UNKNOWN"}  # mergeable is null while GitHub works it out
-
-    def pr_number(self, selector):
-        """The pull request number of a selector: a number, a .../pull/<n> URL, a branch name, or none (the current branch).
-        A branch resolves through the open pull request list on head.ref; no open pull request, or two, is a Stop. A URL also names its repo."""
-        s = "" if selector is None else str(selector).strip()
-        if s.isdigit():
-            return int(s)
-        m = re.search(r"github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)", s)
-        if m:
-            self.repo = m.group(1)
-            return int(m.group(2))
-        m = re.search(r"/pull/(\d+)", s)
-        if m:
-            return int(m.group(1))
-        branch = s
-        if not branch:
-            c, out = sh(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=self.cwd)
-            if c or not out.strip() or out.strip() == "HEAD":
-                raise Stop("no pull request is named, and the branch of the working directory cannot be read: " + out)
-            branch = out.strip()
-        hits = [d["number"] for d in self.pages("pulls", fields={"state": "open"}) if d["head"]["ref"] == branch]
-        if len(hits) != 1:
-            raise Stop(f"{len(hits)} open pull requests have the head {branch}: name the pull request by its number")
-        return hits[0]
-
-    def open_pulls(self):
-        """-> the open pull requests (drafts too), every page, as `GET pulls` lists them. A failed read is a Stop, never an empty list."""
-        return self.pages("pulls", fields={"state": "open"})
-
-    def queued_runs(self):
-        """-> the count of the repo's queued CI runs (`GET actions/runs`, status queued, one run a page, reading total_count): one call, the queue depth queue_hint prints. A failed read is a Stop."""
-        c, out = self.api("actions/runs", fields={"status": "queued", "per_page": 1}, memo=False)
-        if c:
-            raise Stop("reading the queued CI runs failed " + READ_CITE + ": " + out)
-        return int(json.loads(out)["total_count"])
-
-    def unfinished_runs(self):
-        """-> the merge queue runs not yet completed, as queue_runs.py reads them: one list per status in UNFINISHED_STATUSES, every page, never the memo. A failed read is a Stop."""
-        rows = {}
-        for status in UNFINISHED_STATUSES:
-            for r in self.pages("actions/runs", "workflow_runs", fields={"event": queue_runs_module().RUN_EVENT, "status": status}, memo=False):
-                try:
-                    # copy-of: hooks/test_ci_wake.py: the run row keys queue_runs.py reads, which run() there stubs
-                    rows[r["id"]] = {"databaseId": r["id"], "name": r["name"], "event": r["event"], "headBranch": r["head_branch"], "status": r["status"], "headSha": r["head_sha"]}
-                except (KeyError, TypeError):
-                    raise Stop(f"a run of the unfinished runs list cannot be read {READ_CITE}: {r}") from None
-        return list(rows.values())
-
-    def queue_branches(self):
-        """-> the names of the live queue branches (gh-readonly-queue/...), every page, never the memo. A failed read is a Stop. So is a list that names none: queue_runs.py asks only when a queue
-        run is unfinished, and an empty answer then cannot be told from a wrong one, so a live group's run is never cancelled on it."""
-        refs = self.pages("git/matching-refs/heads/gh-readonly-queue", memo=False)
-        try:
-            names = [r["ref"].removeprefix("refs/heads/") for r in refs if r["ref"].startswith("refs/heads/gh-readonly-queue/")]
-        except (KeyError, TypeError, AttributeError):
-            raise Stop(f"the queue branch list cannot be read {READ_CITE}: {refs}") from None
-        if not names:
-            raise Stop("GitHub listed no gh-readonly-queue branch while a queue run is unfinished (decision run-cancel)")
-        return names
-
-    def on_base(self, base, sha):
-        """True when the branch `base` contains the commit `sha` (holds_head_gh, one compare read). A failed read is a Stop."""
-        return self.holds_head_gh(sha, base)
-
-    def cancel_run(self, run_id):
-        """Cancel one workflow run. -> (True, "") or (False, why)."""
-        c, out = self.api(f"actions/runs/{run_id}/cancel", method="POST")
-        return (False, out) if c else (True, "")
-
-    def read_pr(self, n):
-        """-> the pr() fields of pull request n, one read, with no change to this Host. A failed read is a Stop."""
-        c, out = self.api(f"pulls/{self.pr_number(n)}", memo=False)  # a poll waits for the head to move after a push, so it never reads the memo
-        if c:
-            raise Stop("reading the pull request failed " + READ_CITE + ": " + out)
-        return self.info(json.loads(out))
-
-    def pr(self, n):
-        """-> {head, branch, base, state, mergeable, merge_state, draft, body, created, changed_files, head_repo, base_repo}"""
-        info = self.read_pr(n)
-        self.base = info["base"]  # the PR's own base drives required_names
-        self.branch = info["branch"]
-        return info
-
-    @classmethod
-    def info(cls, d):
-        """-> the pr() fields of one REST pull request object: a single read, or a row of the list read (which has no mergeable fields: UNKNOWN)."""
-        return {"head": d["head"]["sha"], "branch": d["head"]["ref"], "base": d["base"]["ref"],
-                "state": "MERGED" if d.get("merged") else d["state"].upper(),
-                "mergeable": cls.MERGEABLE[d.get("mergeable")], "merge_state": (d.get("mergeable_state") or "unknown").upper(),
-                "draft": bool(d.get("draft")), "body": d.get("body") or "", "created": d.get("created_at"),
-                "labels": [x["name"] for x in d.get("labels") or []],  # the names the REST object already holds, a list row too: no extra call
-                "merge_commit": d.get("merge_commit_sha"),  # set on an open pull request too: it names the merge only when the state reads MERGED
-                "changed_files": d.get("changed_files"),  # only --review-record reads the count; pr_files stops on a missing one
-                "head_repo": ((d["head"].get("repo") or {}).get("full_name")), "base_repo": ((d["base"].get("repo") or {}).get("full_name"))}  # owner/name; None when the repo is gone (a deleted fork)
-
-    def open_prs(self):
-        """-> [(number, pr() fields)] of every open pull request, all pages. A failed read is a Stop, never an empty list."""
-        return [(d["number"], self.info(d)) for d in self.pages("pulls", fields={"state": "open"})]
-
-    def batch_pr(self, branch):
-        """-> (number, pr() fields) of the open pull request whose head is `branch`, or None. Two of them is a Stop: the batch is not told apart."""
-        hits = [row for row in self.open_prs() if row[1]["branch"] == branch]
-        if len(hits) > 1:
-            raise Stop(f"{len(hits)} open pull requests have the head {branch}: close all but one {FREEZE_CITE}")
-        return hits[0] if hits else None
-
-    def open_pr_of_head(self, sha):
-        """-> the pr() fields of the open pull request whose head is commit `sha`, or None when no open one has it (a commit not pushed yet, or one only a merged or closed pull request holds). One read, `GET commits/<sha>/pulls`,
-        matched on the head's sha, never on a branch name: a lane's checkout is often on a branch that is not the pushed one. A failed or unreadable read is a Stop. bin/cheap-lints reads the description of the PR it checks through it."""
-        c, out = self.api(f"commits/{sha}/pulls", memo=False)
-        if c:
-            raise Stop("reading the pull requests of commit " + sha + " failed " + READ_CITE + ": " + out)
-        try:
-            return next((self.info(d) for d in json.loads(out) if d.get("state") == "open" and d["head"]["sha"] == sha), None)
-        except (ValueError, KeyError, TypeError, AttributeError):
-            raise Stop("the pull requests of commit " + sha + " could not be read " + READ_CITE)
-
-    def cited_run(self, url):
-        """-> (conclusion, head sha) of the workflow run at `url`, one read. A failed read is a Stop, never a green run."""
-        import check_debt_retire as debt  # the one home of the run read's route and reply (lint/check_debt_retire.py); the lint dir is on sys.path from the records import
-        try:
-            route = debt.run_route(url)
-        except ValueError:
-            raise Stop(f"{url} is not a workflow run URL {DEBT_CITE}")
-        c, out = self.api(route)
-        try:
-            if c:
-                raise ValueError(out)
-            return debt.parse_run(out)
-        except (ValueError, KeyError, TypeError) as e:
-            raise Stop(f"reading the run {url} from GitHub failed: {e} {DEBT_CITE}")
-
-    def issue_comments(self, since, status=None):
-        """-> (records, lints, pointers, waits): one list read of the repo's issue comments updated since `since`. The number comes from the comment's issue_url.
-        `status`, when a dict is given, gains the status pointers (sort_status_pointer's `notes`) from the same read; the return value is the same four parts.
-        records is {PR number: [(body, created_at, updated_at) of each review record comment, oldest first]}: a body counts only when the review record
-        marker is its whole first line. A timestamp the read did not give is None.
-        lints is {PR number: [lane-lint comment bodies, oldest first]}: the lint marker is the whole first line and the author is the repo's owner.
-        pointers is {PR number: [pointer comment bodies, oldest first]}: the replaced-pointer marker (REPLACED_MARKER) is the whole first line. Any author
-        counts, since the tool posts as whichever account runs it; only the tool writes the marker.
-        waits is {PR number: [(body, created_at) of each comment that has a line starting `Waits on:`, oldest first]}: the held PR's hold line (pr_waits_item reads it).
-        A failed read is a Stop. The one home of the comment read: review_records, review_comments, the lane-lint check, reopen_dropped and the PR ledger each take their part."""
-        records, lints, pointers, waits = {}, {}, {}, {}
-        for c in self.pages("issues/comments", fields={"since": since, "sort": "created", "direction": "asc"}):
-            sort_comment(c, records, lints)
-            sort_pointer(c, pointers)
-            sort_waits(c, waits)
-            if status is not None:
-                sort_status_pointer(c, status)
-        return records, lints, pointers, waits
-
-    def source_comments(self, m):
-        """-> (records, lints) of issue `m`, in issue_comments' shapes ({m: [...]}, so each holds the list for `m`, oldest first): the comments a
-        replacement pull request carries from its source (step review-carries-by-tree). Always one paged read of issues/<m>/comments, once a run per
-        `m`: the repo-wide issue_comments read is windowed by `since`, so what it holds of `m` is a part of `m`'s list and never the whole. A failed
-        read is a Stop: the caller reads it as unknown, never as no carry. Cost: one paged read per named source."""
-        cache = self.__dict__.setdefault("source_rows", {})
-        if m not in cache:
-            records, lints = {}, {}
-            for c in self.pages(f"issues/{m}/comments"):
-                sort_comment(c, records, lints, m)
-            cache[m] = (records, lints)
-        return cache[m]
-
-    def review_records(self, since):
-        """-> {PR number: [(body, created_at, updated_at) of each review record comment, oldest first]}: the records half of issue_comments."""
-        return self.issue_comments(since)[0]
-
-    post_as = None  # a login: the next post_comment goes out with that login's token. lane_lint sets it around the PASS post alone, so no other post carries one
-
-    def login_token(self, login):
-        """-> `login`'s token from gh's own store (`gh auth token --user <login>`), or None when it cannot be read. It is read per post and held in no file, log or printed line; the active account is never switched.
-        The call's environment drops GH_TOKEN and GITHUB_TOKEN: gh reads one of them in place of its store, which would hand back the parent's token and not the login's."""
-        env = {k: v for k, v in os.environ.items() if k.upper() not in ("GH_TOKEN", "GITHUB_TOKEN")}
-        try:
-            c, out = sh(["gh", "auth", "token", "--user", login], cwd=self.cwd, stdout_only=True, env=env)
-        except (OSError, subprocess.SubprocessError):
-            return None
-        tok = out.strip()
-        return tok if c == 0 and tok and len(tok.split()) == 1 else None
-
-    def active_login(self):
-        """-> the login gh posts as with no token, or None when it cannot be read."""
-        try:
-            c, out = self.gh(["api", "user", "--jq", ".login"], self.cwd)
-        except Stop:
-            return None
-        return out.strip() if c == 0 and out.strip() and len(out.split()) == 1 else None
-
-    def say_will_not_count(self, n, why):
-        """Say a post under the active login is no lane-lint PASS, unless that login is `post_as` or one of the owner's two logins: then it counts,
-        and nothing is said."""
-        if self.active_login() not in (self.post_as, GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN):
-            say(f"merge: {why}, so the comment on #{n} posts under the active login. "
-                f"A lane-lint PASS posted that way will not count; only {self.post_as}'s comment does.")
-
-    def post_comment(self, n, body):
-        """Post `body` as a comment on pull request n (REST POST issues/n/comments, through gh). A failed post is a Stop.
-        With `post_as` set, the post carries that login's token in its own environment alone. A token that cannot be read, or that GitHub rejects (HTTP 401),
-        posts once under the active login and says so: only the owner's two logins count as a lane-lint PASS (LANE_LINT_MEMBER). A 404 under the default
-        login, which cannot see an org it is not in, posts once more as the fallback login. Nothing new refuses."""
-        token = None
-        if self.post_as:
-            token = self.login_token(self.post_as)
-            if token is None:
-                self.say_will_not_count(n, f"no token for {self.post_as} could be read (`gh auth token --user {self.post_as}`)")
-        c, out = self.api(f"issues/{n}/comments", method="POST", body={"body": body}, token=token)
-        if c and token and self.post_as == GH_DEFAULT_LOGIN and NOT_FOUND.search(out):
-            # The default login cannot see this repo (an org it is not in), so the owner's fallback login posts instead; its comment counts.
-            fallback = self.login_token(GH_FALLBACK_LOGIN)
-            if fallback is None:
-                say(f"merge: {GH_DEFAULT_LOGIN} got 404 on #{n}, and no token for {GH_FALLBACK_LOGIN} could be read, so no second post is made.")
-            else:
-                say(f"merge: {GH_DEFAULT_LOGIN} got 404 on #{n}, so the comment posts once more as {GH_FALLBACK_LOGIN}.")
-                c, out = self.api(f"issues/{n}/comments", method="POST", body={"body": body}, token=fallback)
-        elif c and token and AUTH_REJECTED.search(out):
-            self.say_will_not_count(n, f"GitHub rejected the token of {self.post_as} for the post on #{n}")
-            c, out = self.api(f"issues/{n}/comments", method="POST", body={"body": body})
-        if c:
-            raise Stop(f"posting the comment on #{n} failed {LANE_LINT_CITE}: {out}")  # Host.gh already hid the token in `out`
-
-    def set_pr_state(self, m, state, by, merged=False):
-        """Set pull request m to `state` (REST PATCH state=<state>): "closed" as replaced by pull request `by` (as merged in `by` when `merged`), or "open" as dropped from the batch of `by`.
-        The branch stays. A failed call is a Stop."""
-        c, out = self.api(f"pulls/{m}", method="PATCH", fields={"state": state}, idempotent=True)
-        if c:
-            act = (f"closing #{m} as merged in #{by}" if merged else f"closing #{m} as replaced by #{by}") if state == "closed" else f"reopening #{m}, dropped from the batch of #{by},"
-            raise Stop(f"{act} failed {REPLACED_CITE}: {out}")
-
-    def review_comments(self, since):
-        """-> {PR number: [review record bodies, oldest first]}: review_records without the timestamps."""
-        return {n: [row[0] for row in rows] for n, rows in self.review_records(since).items()}
-
-    def pr_files(self, n, changed):
-        """-> [(path, status, additions)] of the pull request's changed files, one paged read of pulls/<n>/files; a missing additions counts 0. A rename also gives its old path as removed, with 0.
-        A failed read is a Stop, never an empty list, which would read as a clean diff. So is a list shorter than `changed`, the pull request's
-        changed_files count: GitHub lists at most 3000 files, and a diff not read in full cannot clear a guard."""
-        out = []
-        for f in self.diff_files(n, changed):
-            out.append((f["filename"], f["status"], int(f.get("additions") or 0)))
-            if f.get("previous_filename"):
-                out.append((f["previous_filename"], "removed", 0))
-        return out
-
-    def pr_paths(self, n, changed):
-        """-> the new path of each changed file of pull request n (a rename gives its new path only), from the same read and the same count check as pr_files. The type labels read it."""
-        return [f["filename"] for f in self.diff_files(n, changed)]
-
-    def diff_files(self, n, changed):
-        """-> the file rows of pulls/<n>/files, all pages, checked against the pull request's changed_files count `changed`: a missing count or a short list is a Stop."""
-        rows = self.pages(f"pulls/{n}/files")
-        if not isinstance(changed, int):
-            raise Stop("the pull request read gave no changed-file count, so the diff cannot be checked in full. " + REVIEW_CITE)
-        if len(rows) < changed:
-            raise Stop(f"the pull request reports {changed} changed files, but {len(rows)} were read (GitHub lists at most 3000), so the diff cannot be checked in full. " + REVIEW_CITE)
-        return rows
-
-    def add_labels(self, n, names):
-        """Add the labels `names` to pull request n in one write (REST POST issues/n/labels; a label that does not exist yet is created by it). A failed write is a Stop."""
-        c, out = self.api(f"issues/{n}/labels", method="POST", body={"labels": list(names)})
-        if c:
-            raise Stop(f"adding the labels {', '.join(names)} to #{n} failed {TYPE_LABEL_CITE}: {out}")
-
-    def remove_label(self, n, name):
-        """Remove the label `name` from pull request n (REST DELETE issues/n/labels/<name>, the name percent-encoded). A failed write is a Stop."""
-        c, out = self.api(f"issues/{n}/labels/{urllib.parse.quote(name, safe='')}", method="DELETE")
-        if c:
-            raise Stop(f"removing the label {name} from #{n} failed {TYPE_LABEL_CITE}: {out}")
-
-    def holds_head_gh(self, head, other):
-        """True when the commit or branch `other` contains `head`: GitHub's compare of head...other reads ahead or identical. Any failed read raises Stop.
-        One gh call per read, and it never touches the clone, so the callers that must not fetch use it: the lane Stop hook (lint/report_guard.py reads
-        clean_merges_after), the join and the fix verifier. The lost-work rows read holds_head, which is local git."""
-        c, out = self.api(f"compare/{head}...{other}")
-        try:
-            if c:
-                raise ValueError(out)
-            return json.loads(out)["status"] in ("ahead", "identical")
-        except (ValueError, KeyError, TypeError) as e:
-            raise Stop(f"cannot read whether {other[:9]} holds {head[:9]} {READ_CITE}: {e}")
-
-    def fetch_pull_heads(self, why):
-        """One `git fetch` of refs/pull/*/head per run, the home of that fetch: holds_head and the ledger's reads of a pull request head both call it.
-        A failed fetch raises Stop(`why`: ...)."""
-        if self.pull_heads_fetch is None:
-            self.pull_heads_fetch = git(self.cwd or ".", "fetch", "-q", "origin", "+refs/pull/*/head:refs/remotes/origin/pull/*")
-        if self.pull_heads_fetch[0]:
-            raise Stop(f"{why} {READ_CITE}: git fetch of the pull request heads failed: {' '.join(self.pull_heads_fetch[1].split())[:300]}")
-
-    def fetch_commit(self, sha):
-        """-> None when the commit `sha` is in this clone, after one fetch of it from origin when it was not (kept in heads_fetched: once a run). Else what the fetch said, one line of at most 300
-        characters, empty when it said nothing. The one home of a head the clone still lacks after the pull refs: holds_head and the audit's type read call it."""
-        root = self.cwd or "."
-        if not git(root, "cat-file", "-e", f"{sha}^{{commit}}")[0]:
-            return None
-        if sha not in self.heads_fetched:
-            self.heads_fetched[sha] = git(root, "fetch", "-q", "origin", sha)
-        if self.heads_fetched[sha][0] or git(root, "cat-file", "-e", f"{sha}^{{commit}}")[0]:
-            return " ".join(self.heads_fetched[sha][1].split())[:300]
-        return None
-
-    def fetch_lost_work_refs(self):
-        """-> (code, output) of this run's one fetch of every branch of origin into LOST_WORK_REFS, pruned, so a branch deleted on origin leaves no ref. The
-        branch list of lost_work_branches and the ledger's reads against the base both read those refs. Cost: one `git fetch`, no gh call, once per run."""
-        if self.lost_work_fetch is None:
-            self.lost_work_fetch = git(self.cwd or ".", "fetch", "-q", "--prune", "origin", f"+refs/heads/*:{LOST_WORK_REFS}*")
-        return self.lost_work_fetch
-
-    def holds_head(self, head, other):
-        """True when the commit or branch `other` contains `head`: `git merge-base --is-ancestor head other`, so ahead or identical holds (what GitHub's
-        compare of head...other reads as ahead or identical). A branch name reads as origin's. Runs in the checkout Host.cwd names (else the working
-        directory). Cost: no gh call. One `git fetch` of refs/pull/*/head on the first read of a run, one fetch of each branch named as `other`, and
-        one fetch of a head the clone still lacks after those; then one git process per read, where a compare was one gh call per pair.
-        Any failed fetch or read, a head no remote holds and a shallow clone that cuts the history raise Stop: unknown, never clear."""
-        root = self.cwd or "."
-        what = f"cannot read whether {other[:9]} holds {head[:9]}"
-        why = f"{what} {READ_CITE}"
-        try:
-            self.fetch_pull_heads(what)
-            refs = []
-            for x in (head, other):
-                if re.fullmatch(r"[0-9a-f]{40}", x):
-                    lacking = self.fetch_commit(x)
-                    if lacking is not None:
-                        raise Stop(f"{why}: the commit {x[:9]} is not in this clone and no remote gave it: {lacking}")
-                    refs.append(x)
-                    continue
-                if x not in self.branches_fetched:
-                    self.branches_fetched[x] = git(root, "fetch", "-q", "origin", branch_refspec(x))
-                if self.branches_fetched[x][0]:
-                    raise Stop(f"{why}: git fetch of {x} failed: {' '.join(self.branches_fetched[x][1].split())[:300]}")
-                refs.append(f"refs/remotes/origin/{x}")
-            got = ancestor(root, refs[0], refs[1])
-        except (OSError, subprocess.TimeoutExpired) as e:
-            raise Stop(f"{why}: {e}")
-        if got is None:
-            raise Stop(f"{why}: git could not tell (a shallow clone or a missing object)")
-        return got
-
-    def commit_read(self, sha):
-        """-> (parents, tree) of the commit `sha`: its parent shas in order (first parent first) and its tree sha, None when the read names none.
-        One read of commits/<sha>. Any failed read raises Stop."""
-        c, out = self.api(f"commits/{sha}")
-        try:
-            if c:
-                raise ValueError(out)
-            got = json.loads(out)
-            return [p["sha"] for p in got["parents"]], got.get("commit", {}).get("tree", {}).get("sha")
-        except (ValueError, KeyError, TypeError, AttributeError) as e:
-            raise Stop(f"cannot read the parents of {sha[:9]} {READ_CITE}: {e}")
-
-    def commit_parents(self, sha):
-        """-> the parent shas of the commit `sha`, in order (first parent first): one read of commits/<sha> (commit_read). Any failed read raises Stop."""
-        return self.commit_read(sha)[0]
-
-    def ruleset_names(self):
-        """-> the check names that the base's ruleset requires: every context of every required_status_checks rule that applies to the base,
-        in order, once each. None when no rule requires a check, which hands the names to the classic protection. Reads rules/branches/<base>, every page
-        (pages: one call when one page holds them), which answers [] when no ruleset applies. Any failed read, of any page, raises Stop (a NetStop stays a NetStop), an HTTP 404 included:
-        the classic list is no stand-in for an unread ruleset, and a check rule on a page not read would be a check not required."""
-        remedy = f"cannot read the rules of {self.base} {PIN_CITE}. Set merge.requiredChecks to a list of check names."
-        try:
-            rules = self.pages(f"rules/branches/{self.base}")
-        except NetStop:
-            raise  # a network error is no unreadable ruleset: the pinned check and the caller stop on it
-        except Stop as e:
-            raise Stop(f"{remedy}\n{e}")
-        self.rules_read = (self.base, rules)  # queue_rule reads the same list, so a run reads the base's rules once
-        try:
-            names = [s["context"] for r in rules if isinstance(r, dict) and r.get("type") == "required_status_checks" for s in r["parameters"]["required_status_checks"]]
-        except (KeyError, TypeError):
-            raise Stop(f"{remedy}\n{rules}")
-        return list(dict.fromkeys(names)) or None
-
-    def queue_rule(self):
-        """-> the base's merge_queue rule (the rule entry of rules/branches/<base>), or None when the base has none. Read under every merge.requiredChecks value, kept for the run
-        (confirm turns the read memo off, so the list is kept here). Any failed read raises Stop: a queue that cannot be read must not fall back to the PUT."""
-        if self.rules_read is None or self.rules_read[0] != self.base:
-            try:
-                rules = self.pages(f"rules/branches/{self.base}")
-            except NetStop:
-                raise
-            except Stop as e:
-                raise Stop(f"cannot read the rules of {self.base}, so whether it has a merge queue is unknown {QUEUE_CITE}. Nothing was claimed or pushed.\n{e}")
-            self.rules_read = (self.base, rules)
-        return next((r for r in self.rules_read[1] if isinstance(r, dict) and r.get("type") == "merge_queue"), None)
-
-    def queue_order(self):
-        """-> the PR numbers in the base's merge queue, every session's, in position order (GraphQL mergeQueue entries: REST has no read of them). The first 100 entries are read,
-        which is GitHub's most for max_entries_to_build, so a PR past them is past every window. Any failed read raises Stop: a cloud session answers GraphQL with HTTP 403
-        (route graphql-gh-api-cloud), and an unreadable queue frees nothing."""
-        query = ("query($owner: String!, $name: String!, $branch: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $branch) "
-                 "{ entries(first: 100) { nodes { position pullRequest { number } } } } } }")
-        owner_name = self.repo.split("/", 1) if self.repo else ["{owner}", "{repo}"]  # gh fills the two placeholders from the repo of the working directory
-        flag = "-f" if self.repo else "-F"
-        c, out = self.gh(["api", "graphql", "-f", f"query={query}", flag, f"owner={owner_name[0]}", flag, f"name={owner_name[1]}", "-f", f"branch={self.base}"], self.cwd)
-        if c:
-            raise Stop(f"cannot read the merge queue of {self.base} {QUEUE_CITE}: {out}")
-        try:
-            nodes = json.loads(out)["data"]["repository"]["mergeQueue"]["entries"]["nodes"]
-            return [n["pullRequest"]["number"] for n in sorted(nodes, key=lambda n: n["position"])]
-        except (ValueError, KeyError, TypeError):
-            raise Stop(f"cannot read the merge queue of {self.base} {QUEUE_CITE}: the reply holds no entries ({out[:200]})")
-
-    def enqueue(self, n, sha):
-        """Put pull request n in the base's merge queue at head `sha` (GraphQL enqueuePullRequest, expectedHeadOid: GitHub refuses a head that moved). -> (True, "") or (False, why).
-        Arms nothing else. A network error raises NetStop, never a refusal: the entry may exist."""
-        return self.queue_write(n, ENQUEUE_MUTATION, "-f", f"oid={sha}")
-
-    def dequeue(self, n):
-        """Take pull request n out of its base's merge queue (GraphQL dequeuePullRequest). -> (True, "") or (False, why). A network error raises NetStop, never a refusal: the entry may be gone."""
-        return self.queue_write(n, DEQUEUE_MUTATION)
-
-    def queue_write(self, n, mutation, *fields):
-        """Send one merge-queue mutation for pull request n, whose node id is its `id` variable. -> (True, "") or (False, why)."""
-        c, out = self.api(f"pulls/{n}", memo=False)
-        try:
-            node = json.loads(out)["node_id"] if not c else None
-        except (ValueError, KeyError, TypeError):
-            node = None
-        if not node:
-            return False, f"cannot read the node id of #{n}: {out}"
-        c, out = self.gh(["api", "graphql", "-f", f"query={mutation}", "-f", f"id={node}", *fields], self.cwd)
-        return (False, out) if c else (True, "")
-
-    def queue_entries(self):
-        """-> [(number, head sha)] of the base's merge-queue entries in queue order, an entry GitHub marks UNMERGEABLE (QUEUE_ENTRY_GONE) left out; [] when the base has no queue. One GraphQL read
-        (a cloud session has none: HTTP 403, so confirm never calls it there). A failed read, or a queue of more than 100 entries, raises Stop."""
-        owner, _, name = (self.repo or "").partition("/")
-        who = ["-F", f"owner={owner}", "-F", f"name={name}"] if name else ["-F", "owner={owner}", "-F", "name={repo}"]  # gh fills {owner} and {repo} from the working directory's repository
-        c, out = self.gh(["api", "graphql", *who, "-F", f"branch={self.base}", "-f", f"query={QUEUE_ENTRIES_QUERY}"], self.cwd)
-        try:
-            queue = json.loads(out)["data"]["repository"]["mergeQueue"] if not c else None
-            if queue is None and not c:
-                return []
-            entries = queue["entries"]
-            if entries["pageInfo"]["hasNextPage"]:
-                raise Stop(f"the merge queue of {self.base} holds more than 100 entries, and the read takes the first 100 {QUEUE_CITE}")
-            return [(e["pullRequest"]["number"], e["pullRequest"]["headRefOid"]) for e in sorted(entries["nodes"], key=lambda e: e["position"]) if e["state"] != QUEUE_ENTRY_GONE]
-        except (ValueError, KeyError, TypeError):
-            raise Stop(f"cannot read the merge queue of {self.base} {READ_CITE}: {out}") from None
-
-    def fast_only(self, sha):
-        """True when the head's run held the fast-PR form: its QUEUE_DEFERRED_JOB marker job ran (build D skips the suite jobs then, and only a merge group runs them). Reads the check rows of
-        head_state's newest read of `sha` (ran_job), so it makes no call; a head that was not read is False."""
-        return ran_job(self, sha, QUEUE_DEFERRED_JOB)
-
-    def protection_names(self):
-        """-> the required check names of the base: its ruleset's first (ruleset_names), else its classic branch protection's. None when neither names any
-        (the classic read is an HTTP 404 that is not a network error). Through api, so the guard's -R repo and its cwd name the repo. Any other failed read
-        raises Stop."""
-        key = ("protection_names", self.base)
-        if self.use_memo and key in self.memo:  # one read of the names a run, a 404 included: the base's protection does not change inside a run, and any write clears it
-            held = self.memo[key]
-            return list(held) if held else held
-        names = self.ruleset_names()
-        if names:
-            self.memo[key] = names
-            return names
-        c, out = self.api(f"branches/{self.base}/protection/required_status_checks", "--jq", ".contexts")
-        if c and not is_net(c, out) and re.search(r"\bHTTP 404\b", out):
-            self.memo[key] = None
-            return None
-        try:
-            names = json.loads(out) if not c else None
-            if not isinstance(names, list):
-                raise ValueError
-        except ValueError:
-            raise Stop(f"cannot read the required checks of {self.base} {PIN_CITE}. Set merge.requiredChecks to a list of check names.\n{out}")
-        self.memo[key] = names
-        return names
-
-    def required_names(self):
-        """The required check names. Never empty, except for merge.requiredChecks "none" and "first-proof", which names no check and reads neither the ruleset nor the protection:
-        GitHub's own merge call refuses a check that is still required."""
-        if waits_on_no_check(self.required):
-            return []
-        if isinstance(self.required, list):
-            names = self.required
-        else:
-            names = self.protection_names()
-            if names is None:
-                raise Stop(f"{self.base} has no branch protection and no ruleset that requires checks, so it names no required checks. "
-                           f"Set merge.requiredChecks to a list of check names. {BATCH_CITE}")
-        clash = [k for k in names if k in self.ignore]
-        if clash:
-            raise Stop("merge.ignoreChecks names a required check: " + ", ".join(clash) + ". A required check is never ignored.")
-        if not names:
-            raise Stop(f"no required checks are named for {self.base} (merge.requiredChecks, the ruleset and the branch protection all name none). "
-                       f"The tool never merges with nothing to wait for. Name the checks. {BATCH_CITE}")
-        return names
-
-    def refuse_pinned_mismatch(self):
-        """A pinned merge.requiredChecks list must equal a non-empty ruleset or branch protection list: a copy that drifted waits on checks no run reports (#746).
-        An empty or unreadable protection leaves the pinned list in force; an unreadable one says so."""
-        if not isinstance(self.required, list):  # "protection" has no copy to compare, and "none" reads no protection
-            return
-        try:
-            held = self.protection_names()
-        except NetStop:
-            raise
-        except Stop:
-            held = None
-        if held is None:
-            say(f"merge: cannot read the ruleset or the branch protection of {self.base}, so the pinned merge.requiredChecks list is not compared with it.")
-        elif held and set(held) != set(self.required):
-            raise Stop(f"merge.requiredChecks pins {', '.join(self.required)}, but the ruleset or branch protection of {self.base} requires {', '.join(held)} {PIN_CITE}. "
-                       'Set merge.requiredChecks to "protection" so the protection list is the one source.')
-
-    # A check run's conclusion (clear_rule.CONCLUSION_BUCKET), and a commit status's state, to the bucket the tool judges. A run that is not completed is pending. Any other value is a fail.
-    STATE_BUCKET = {"success": "pass", "pending": "pending"}
-
-    def checks(self, n, warn=True, sha=None):
-        """-> {check name: [(bucket, link), ...]}, every entry kept: the check runs of the head AND its commit statuses, all pages of each. A check that
-        exists only as a status counts. The combined status is never read: its state says "pending" for a commit with no statuses.
-        `sha` is the head the caller already read; with none, the head of the pull request `n` is read. The same read judges time against each job's cap (`job_caps`, from the workflow files of this checkout). This repo's workflows set no cap, so there it finds none and warns of none; the read is for a repo that sets `timeout-minutes`. With `warn`, a job over 70% of its cap prints one line.
-        A read that must print nothing passes warn=False: the guard's `head_read` shares stdout with the guard's JSON, and the preview builds its lines first.
-        Where a cap is set, a cancelled check that ran its full cap gets the bucket "timed out ... re-cap or split", so it reads red and apart from a test failure. A pending job has no end time and is skipped.
-        Per check name the newest run of a workflow is judged: an older run's red row drops when the newest run of that workflow passed or is pending on that name (`superseded`); statuses and rows with no run link stay."""
-        sha = sha or self.pr(n)["head"]
-        rows = []
-        for r in self.pages(f"commits/{sha}/check-runs", "check_runs"):
-            rows.append(self.run_row(r, r.get("details_url")))
-        for s in self.pages(f"commits/{sha}/status", "statuses"):
-            rows.append({"name": s["context"], "bucket": self.STATE_BUCKET.get(s["state"], "fail"), "status": True, "link": s.get("target_url")})
-        return self.buckets(rows, warn, sha)
-
-    def failed_attempts(self, sha):
-        """-> the entries "name: fail link" of every failed attempt of every job on `sha`, from the check runs read with filter=all (the older attempts of a re-run too; `checks` reads the latest attempt of each job only). Only confirm's live-head gate reads it, for a proof whose latest rows are all cancels. A failed read is a Stop, never an empty list."""
-        rows = [self.run_row(r, r.get("details_url")) for r in self.pages(f"commits/{sha}/check-runs", "check_runs", fields={"filter": "all"})]
-        return [f"{d['name']}: {d['bucket']} {d['link'] or ''}".strip() for d in rows if d["bucket"] == "fail"]
-
-    DRAFT_WORKFLOW = ".github/workflows/lane-touched-tests.yml"  # the workflow whose rows the judge reads; a head without it has no draft run to wait for
-    DRAFT_TOUCHED = "touched"  # the job of lane-touched-tests.yml that selects the touched tests; it runs none
-    DRAFT_TEST_JOB = re.compile(r"run \((windows|macos|ubuntu)")  # its test jobs, one per system: Windows, macOS and Linux
-    DRAFT_OK = ("success", "skipped", "neutral")
-
-    def draft_run_state(self, sha):
-        """-> (state, lines): the verdict of the draft's lane-touched-tests run on the head `sha`, from ONE read of its check runs (no statuses).
-        "fail": the `touched` job or a test job (Windows, macOS or Linux) finished with a conclusion other than success, skipped or neutral; `lines` name each job and its link.
-        "wait": one of those jobs has not finished. "unknown": no `touched` job is on `sha`, so no run was judged for this head (a run of an older head is never read),
-        or `touched` was skipped, as a never-drafted or ready lane's is: no touched test ran, so there is no proof.
-        "pass": `touched` succeeded and every test job that ran succeeded or was skipped. Of rows that share a name (a re-run), the newest id counts: a re-run that passed clears the old failure."""
-        newest = {}
-        for r in self.pages(f"commits/{sha}/check-runs", "check_runs"):
-            name = r.get("name") or ""
-            if name == self.DRAFT_TOUCHED or self.DRAFT_TEST_JOB.match(name):
-                if name not in newest or (r.get("id") or 0) > (newest[name].get("id") or 0):
-                    newest[name] = r
-        failed = [f"{n}: {r.get('conclusion')} {r.get('html_url') or r.get('details_url') or '(no link)'}"
-                  for n, r in sorted(newest.items()) if r.get("status") == "completed" and r.get("conclusion") not in self.DRAFT_OK]
-        if failed:
-            return "fail", failed
-        waiting = [f"{n}: not finished {r.get('html_url') or r.get('details_url') or '(no link)'}" for n, r in sorted(newest.items()) if r.get("status") != "completed"]
-        if waiting:
-            return "wait", waiting
-        if self.DRAFT_TOUCHED not in newest:
-            return "unknown", [f"no `{self.DRAFT_TOUCHED}` job (lane-touched-tests) has run on {sha[:9]}"]
-        if newest[self.DRAFT_TOUCHED].get("conclusion") == "skipped":
-            return "unknown", [f"the `{self.DRAFT_TOUCHED}` job (lane-touched-tests) was skipped on {sha[:9]}, so no touched test ran: {newest[self.DRAFT_TOUCHED].get('html_url') or newest[self.DRAFT_TOUCHED].get('details_url') or '(no link)'}"]
-        return "pass", []
-
-    READY_FLOW = "checks"  # the `name:` of .github/workflows/checks.yml: its lint jobs hold the ready rows, and a draft run runs them (ci-scope.sh: pr_full false on a draft)
-
-    def draft_ready_rows(self, sha, groups):
-        """-> {declared row: (verdict, link)} for the ready rows the newest checks run of the head `sha` ran, from one runs read and one jobs read, or None when that run is not finished
-        (a head with no run reads {}: the busy Mac refuses the one and runs the rows for the other, draft_step). `groups` is ready_job_groups of the
-        rows asked for. A row is read when its job finished with success or failure and holds a step of the row's bare name: step success is "pass", failure is "fail", and skipped
-        is "skip" only in a job that succeeded (CI's scope job skipped the step for the diff, as `ci-job --scoped` does here). Any other row is left out, so the caller runs it here:
-        no run of the head, a run not finished, a job skipped, cancelled or missing, a step missing or cancelled, a skipped step in a failed job. A failed read is a Stop, never an empty answer.
-        Limit: a step that exits 2 shows `failure` on GitHub, so a row read here reads `fail` where a local run reads `unknown`, and the job log holds the step's UNKNOWN line."""
-        runs = [r for r in self.runs(sha) if r.get("name") == self.READY_FLOW and r.get("event") == "pull_request"]
-        if not runs:
-            return {}
-        run = max(runs, key=lambda r: r.get("databaseId") or 0)
-        if run.get("status") != "completed":
-            return None
-        jobs = {}
-        for j in self.pages(f"actions/runs/{run['databaseId']}/jobs", "jobs"):  # a re-run's newest attempt counts, as in draft_run_state
-            if j.get("name") not in jobs or (j.get("id") or 0) > (jobs[j["name"]].get("id") or 0):
-                jobs[j["name"]] = j
-        read, names = {}, check_names(getattr(self, "cwd", None))
-        for job, group in groups.items():
-            j = row_of(jobs, names, job)  # the ready rows name a job by its id
-            if not j or j.get("conclusion") not in ("success", "failure"):
-                continue
-            steps = {st.get("name"): st for st in j.get("steps") or []}
-            for declared, bare in group:
-                got = (steps.get(bare) or {}).get("conclusion")
-                verdict = "pass" if got == "success" else "fail" if got == "failure" else "skip" if got == "skipped" and j["conclusion"] == "success" else None
-                if verdict:
-                    read[declared] = (verdict, j.get("html_url") or run.get("url") or "")
-        return read
-
-    RECORDS_BODY_CONTEXT = "records-body"  # the commit status the body-edit workflow (.github/workflows/pr-body-records.yml) posts on the PR head: its description is `body-sha256:<hex>`
-    RECORDS_BODY_CREATOR = "github-actions[bot]"  # who posts it with the job's GITHUB_TOKEN; unverified against a live reply, and a wrong login only leaves the row to run here
-    RECORDS_BODY_HASH = "body-sha256:"
-
-    def records_body_status(self, sha):
-        """-> (state, description, link) of the newest commit status of context RECORDS_BODY_CONTEXT on `sha`, or None when it has none or its creator is not RECORDS_BODY_CREATOR. One read of the statuses list
-        (newest first, which carries `creator`; the combined status the other reads use does not). A newer status of that context from another author hides an older one of ours: the row then runs here. A failed read is a Stop."""
-        for s in self.pages(f"commits/{sha}/statuses"):
-            if s.get("context") == self.RECORDS_BODY_CONTEXT:
-                if (s.get("creator") or {}).get("login") != self.RECORDS_BODY_CREATOR:
-                    return None
-                return s.get("state"), s.get("description") or "", s.get("target_url") or ""
-        return None
-
-    def superseded(self, items, sha):
-        """`items` ((row, bucket) pairs) less the rows of an older workflow run, judged per check name against the newest run (largest id) of the same workflow on `sha`.
-        A red row (fail or timeout) of ANY older run drops when the newest run of that workflow has a pass row of the same check name, or a pending one (it holds the wait,
-        then judges). The older run may have failed, timed out or been cancelled: a re-run or a new push that passes clears it, as the Checks tab shows. The newest run's red row
-        stays red; a skipped or absent row there never clears an older red; a different workflow never clears it. A cancelled older run also drops its cancel, skip and pending
-        rows, which a concurrency group leaves beside its failing always() fan-in job. A row's run is the id in its link; a status has none and stays. The runs are read only when the
-        rows link more than one run. A failed runs read drops nothing: no run is known to be older, so red stays red, never green-washed."""
-        run_of = [(m.group(1) if (m := re.search(r"/actions/runs/(\d+)/", d.get("link") or "")) and not d.get("status") else None) for d, _ in items]
-        if len(set(run_of) - {None}) < 2:
-            return items
-        try:
-            runs = self.runs(sha)
-        except NetStop:
-            raise
-        except Stop:
-            return items
-        runs = [r for r in runs if r.get("databaseId") and r.get("workflowDatabaseId")]
-        newest = {}
-        for r in runs:
-            newest[r["workflowDatabaseId"]] = max(newest.get(r["workflowDatabaseId"], 0), r["databaseId"])
-        flow = {str(r["databaseId"]): r["workflowDatabaseId"] for r in runs}
-        gone = {str(r["databaseId"]) for r in runs if r.get("conclusion") == "cancelled" and newest[r["workflowDatabaseId"]] > r["databaseId"]}
-        cleared = {(rid, d["name"]) for (d, bucket), rid in zip(items, run_of) if bucket in ("pass", "pending") and rid}
-        keep = []
-        for (d, bucket), rid in zip(items, run_of):
-            red = bucket == "fail" or bucket.startswith("timed out")
-            if rid in gone and not red and bucket != "pass":
-                continue
-            if red and rid in flow and newest[flow[rid]] > int(rid) and (str(newest[flow[rid]]), d["name"]) in cleared:
-                continue
-            keep.append((d, bucket))
-        return keep
-
-    def run_row(self, r, link):
-        """A check run, or an Actions job (the same fields), as the row `buckets` judges (clear_rule.run_row, the one home)."""
-        return load_clear_rule().run_row(r, link)
-
-    def cap_minutes(self):
-        """-> {job id or name: timeout-minutes} from the workflow files of this checkout, for the cap a job is judged against. {} when none is readable: the cap is advice, never a stop."""
-        try:
-            flow = workflow_dir(self.cwd)
-            return job_caps(p.read_text(encoding="utf-8") for p in sorted(flow.glob("*.y*ml"))) if flow else {}
-        except (OSError, ValueError):
-            return {}
-
-    def buckets(self, rows, warn=True, sha=None):
-        """-> {name: [(bucket, link), ...]} of check rows, a cancel that ran its full cap turned into the timeout bucket. See checks.
-        With `sha`, the red rows an older run left behind are dropped after that judgment (see `superseded`), so a timeout is told from a cancel."""
-        caps, clear_rule = self.cap_minutes(), load_clear_rule()
-        items = []
-        for d in rows:
-            link, cap, used = d.get("link") or "", caps.get(d["name"]), clear_rule.job_minutes(d)
-            bucket = clear_rule.capped(d["bucket"], cap, used)
-            if bucket == d["bucket"] and warn and cap and used is not None and used > 0.7 * cap and (d["name"], link) not in self.warned:
-                self.warned.add((d["name"], link))
-                say(f"job {d['name']}: {round(used)} of {cap} min; raise the cap from measured runs, or split its slowest suite")
-            items.append((d, bucket))
-        got = {}
-        for d, bucket in (self.superseded(items, sha) if sha else items):
-            got.setdefault(d["name"], []).append((bucket, d.get("link") or ""))
-        return got
-
-    def required_only(self, pending, names):
-        """-> (held, dropped) from the pending list of the checks read. Held: a pending check named in `names`, and every `workflow <name>` run
-        not shown to be a workflow without a required job. A run is dropped only when its name is the top-level `name:` of a local workflow
-        file that was read, whose line scan found jobs, and that defines none of `names`. An unknown run name, an empty or unreadable folder
-        and a file whose scan finds no job all hold: a failed read never loosens the wait. Dropped: every other pending check or run."""
-        runs = [x for x in pending if x.startswith("workflow ") and x not in names]
-        by_name = {}
-        if runs:
-            try:
-                flow = workflow_dir(self.cwd)
-                for p in sorted(flow.glob("*.y*ml")) if flow else ():
-                    run_name, jobs = workflow_name(p.name, p.read_text(encoding="utf-8"))
-                    by_name.setdefault(run_name, []).append(jobs)
-            except (OSError, ValueError):
-                by_name = {}
-        wanted = set(names)
-        dropped = {x for x in runs if (found := by_name.get(x[len("workflow "):])) and all(jobs and not jobs & wanted for jobs in found)}
-        held = [x for x in pending if x in names or (x in runs and x not in dropped)]
-        return held, [x for x in pending if x not in held]
-
-    def runs(self, sha):
-        """The workflow runs of `sha`, less the ignored ones. Kept in the GET memo for the run, so superseded, head_state and run_state read a head's
-        list once; any write through api clears it, and a merge under the lock (use_memo off) reads it fresh. A failed read is never kept.
-        One REST read, `GET actions/runs` with head_sha and per_page 100, through api: the App's token carries it (APP_ROUTES), a refusal goes again as the owner. REST's names
-        are mapped to the fields `gh run list` gave, which the callers read (a run in progress has a null conclusion in REST, and "" from gh run list); created_at and event are for the idle red rule (idle_prs.py)."""
-        key = ("runs", sha)
-        if self.use_memo and key in self.memo:
-            return list(self.memo[key])
-        c, out = self.api("actions/runs", fields={"head_sha": sha, "per_page": 100}, memo=False)
-        try:
-            if c:
-                raise ValueError(out)
-            # copy-of: merge/test_idle_prs.py: the tests build the same row shape by hand, so a change of the shape here shows red there (RunsViaApp pins it)
-            runs = [{"status": r["status"], "conclusion": r["conclusion"] or "", "name": r["name"], "workflowDatabaseId": r["workflow_id"],
-                     "databaseId": r["id"], "createdAt": r["created_at"], "event": r["event"]} for r in json.loads(out)["workflow_runs"]]
-        except (ValueError, KeyError, TypeError):
-            raise Stop("GET actions/runs failed " + READ_CITE + ": " + out)
-        runs = [r for r in runs if r["name"] not in self.ignore]
-        if self.use_memo and not c:
-            self.memo[key] = runs
-        return list(runs)
-
-    def run_state(self, sha):
-        """-> (red, pending) from the workflow runs of `sha`. A run that is not completed holds the wait even
-        when its jobs are not listed as checks yet. Success, skipped and neutral pass, but see judge_runs."""
-        return self.judge_runs(self.runs(sha))
-
-    @staticmethod
-    def judge_runs(runs):
-        """-> (red, pending) from a list of workflow runs, newest first. Pending: any run not completed, even an
-        older one. Red: judged on the newest run per workflow name, after a skipped run is dropped when another run
-        of that name is not skipped (a skip never outranks a run that ran), and after a cancelled run is dropped when another run
-        of that name ran, completed or in progress (concurrency cancels one of two same-second runs; a cancelled run alone stays red). Success, skipped and neutral pass, but when
-        every run is completed/skipped and none is pending, no job ran on this head: red (GitHub counts a
-        skipped job as passing, so required checks miss it)."""
-        pending = [f"workflow {r['name']}" for r in runs if r["status"] != "completed"]
-        ran = {r["name"] for r in runs if r["conclusion"] != "skipped"}
-        runs = [r for r in runs if not (r["conclusion"] == "skipped" and r["name"] in ran)]
-        live = {r["name"] for r in runs if r["conclusion"] not in ("skipped", "cancelled")}
-        runs = [r for r in runs if not (r["conclusion"] == "cancelled" and r["name"] in live)]
-        runs = list({r["name"]: r for r in reversed(runs)}.values())[::-1]
-        red = [f"workflow {r['name']}: {r['conclusion']}" for r in runs if r["status"] == "completed" and r["conclusion"] not in ("success", "skipped", "neutral")]
-        if runs and not pending and all(r["conclusion"] == "skipped" for r in runs):
-            red = [f"workflow {r['name']}{NO_JOB_RAN}" for r in runs]
-        return red, pending
-
-    BASE_EVENTS = json.loads(pathlib.Path(ALARM_EVENTS).read_text())  # event -> group; the runs of the base's own commits, a dispatch being the tool's own remedy. The groups judge apart, except for the cross-group clears in base_state (a failed run, a cancelled run). The CI alarm reads the same file and the failed-run clear; a cancelled run never alarms
-
-    def base_state(self, base, flows):
-        """-> (verdict, detail) for the red-main check (decision no-merge-onto-red-main): green, red, or unknown.
-        The judgment is clear_rule.judge, the one home of the selection (which runs of the base decide, what clears a red run, what makes a job red, which run broke the base, what an
-        empty run is); the CI alarm calls the same file. Here: the base's runs read from GitHub (base_runs: one page for each judged event; `flows` are the workflow paths on the base), the jobs and the workflow file
-        at a run's head read when the judgment asks (one read each; a failed read is unknown, with GitHub's own words), and the verdict's words. One page for each event, never every page: the
-        base's history is long. A run that did not succeed costs one jobs read, and a clear candidate one more; so does a cancelled run that a newer run of its group is above (superseded_run). A newest-first walk of the push group's green runs costs one jobs read each,
-        down to the first that is not empty.
-        A cancelled run with no red job that nothing clears keeps its line, in the unknown detail and beside a red verdict. It is named with `gh run rerun <id> --failed` (the passed jobs stay), or with the plain `gh run rerun <id>` when no job of it failed or was cancelled, only when its
-        `head_sha` is the head_sha of the newest run on the page read (any status, any event in BASE_EVENTS, among the lists `base_runs` reads): runs on the base start at its head, and a re-run tests the run's own commit. Never named for a run with a red job or a re-run in flight.
-        A red verdict's detail also holds breaking_line's segment for each red run judged (one per file and group), the head group's first: the first red run with a green parent, as a re-run to try (a first red) or as the breaking merge (red again on its re-run).
-        A red verdict also leaves `self.base_facts` for revert_proven, as data the prose cannot carry: `blamed` (the full head shas of the breaking merges, each with the heads of the replaced runs between it and its green parent), `red` (red runs judged),
-        `others` (red entries without a run, cancelled runs and re-runs in flight beside the red), `head` (the head sha of the newest run read) and `red_heads` (the head sha of each red run judged), `red_ids` (the id of each red run judged), `red_jobs` (per red run, the names of its red jobs; empty for a run that ended red with no red job) and `cancelled` (the segment of each cancelled run, with its re-run; red_base prints them on the merge line). Every other verdict leaves it None."""
-        self.base_facts = None  # a red verdict sets it below; any other verdict, and any stop, leaves it None
-        if waits_on_no_check(self.required):  # a repo with "none" runs no CI, so the base's runs are not read, whatever they hold (decision private-repos-no-ci); "first-proof" reads no run of the base either
-            return "green", ""
-        failed = []  # the stop of the first failed read: the judgment sees None and ends unknown, and the detail is that stop's words
-        read = {}  # run id -> its jobs, kept so a cancelled run's segment counts them without a second read
-
-        def jobs_of(r):
-            if r["id"] in read:
-                return read[r["id"]]
-            try:
-                read[r["id"]] = self.pages(f"actions/runs/{r['id']}/jobs", "jobs")
-                return read[r["id"]]
-            except Stop as e:
-                failed.append(e)
-
-        def ran(r):  # -> what the cancelled run's jobs did, from the read the judgment made; "" when that read is not kept
-            jobs = read.get(r["id"])
-            if jobs is None:
-                return ""
-            passed = sum(1 for j in jobs if j.get("conclusion") == "success")
-            stopped = [j["name"] for j in jobs if j.get("conclusion") == "cancelled"]
-            return f": {passed} {'job' if passed == 1 else 'jobs'} passed" + (f", cancelled: {', '.join(stopped)}" if stopped else "")
-
-        def text_of(n):  # the workflow file at n's head; a failed or empty read is a stop, never a text
-            path, ref = n["path"].split("@")[0], n.get("head_sha")
-            try:
-                c, out = self.api(f"contents/{path}", "-H", "Accept: application/vnd.github.raw+json", fields={"ref": ref})
-            except Stop as e:
-                failed.append(e)
-                return None
-            if c or not out:
-                failed.append(Stop(f"reading {path} at {str(ref)[:9]} from GitHub failed, so the clear is unknown (decision no-merge-onto-red-main): {out}"))
-                return None
-            return out
-
-        def where(r):
-            return f"run {r['id']} of {r['name']} at {str(r.get('head_sha'))[:9]} ({r.get('html_url')})"
-
-        def rerun_of(r):  # -> the sentence naming a cancelled run's re-run on the base's head (owner, 16:11 CST Dec 1, 2026, ruling 27c): failed-only only beside a red run in the same verdict and when a job of the run failed, timed out or was cancelled; else the plain re-run (a lone cancelled run, a run with no such job, a run whose jobs were not read)
-            jobs = read.get(r["id"])
-            if judgment.red and jobs is not None and any(j.get("conclusion") in ("cancelled", "failure", "timed_out") for j in jobs):
-                return f". `{RERUN_REMEDY} {r['id']} {RERUN_FAILED_ONLY}` re-runs that run's failed and cancelled jobs on its own commit, which is the base's head"
-            return f". `{RERUN_REMEDY} {r['id']}` re-runs every job of that run on its own commit, which is the base's head (a failed-only re-run is named only for a cancelled run beside a red run in the same verdict)"
-        try:
-            clear_rule = load_clear_rule()
-            c, out = base_runs(self, base)
-            if c:
-                raise Stop(out)
-            judgment = clear_rule.judge(out, flows, self.ignore, self.cap_minutes(), jobs_of, text_of)
-            if failed:
-                raise failed[0]
-            if judgment.verdict == "unknown" and not (judgment.unknown or judgment.cancelled):  # a read gave None with no stop recorded: never a green
-                raise Stop("a read of the base's jobs or workflow file failed, so the verdict is unknown (decision no-merge-onto-red-main)")
-            red = [f"{where(e.run)}: " + "; ".join(e.lines) if e.lines else f"{where(e.run)} ended {e.run['conclusion']} with no red job" for e in judgment.red]
-            unknown = [f"run {r['id']} of {r['name']} {RERUN_IN_FLIGHT} (attempt {r['run_attempt']}, {r['status']}) at {str(r.get('head_sha'))[:9]} ({r.get('html_url')})" for r in judgment.unknown]
-            cancelled = [f"{where(r)} {CANCELLED_NO_RED}{ran(r)}" + (rerun_of(r) if r.get("head_sha") and r["head_sha"] == judgment.base_head else "") for r in judgment.cancelled]
-            blame = [s for s in (self.breaking_line(judgment.judged, r, judgment.replaced.get(r["id"], ())) for r in judgment.order) if s]
-        except (Stop, ValueError, KeyError, TypeError, AttributeError, ImportError) as e:
-            return "unknown", " ".join(str(e).split())
-        if red:
-            self.base_facts = {"blamed": judgment.blamed, "red": len(red), "others": len(cancelled) + len(unknown), "head": judgment.base_head,
-                               "red_heads": [e.run.get("head_sha") for e in judgment.red], "red_ids": [e.run["id"] for e in judgment.red], "red_jobs": [e.names for e in judgment.red], "cancelled": cancelled}
-            return "red", " | ".join(red + blame + cancelled)
-        return ("unknown", " | ".join(unknown + cancelled)) if unknown or cancelled else ("green", "")
-
-    def red_jobs(self, job_rows):
-        """-> (got, red, names) for the jobs of one finished run, as clear_rule.red_jobs judges them against this checkout's caps and ignore list: `got` is the buckets' {job: [(bucket, link)]}; `red` the lines of its red jobs; `names` the red jobs' names, sorted.
-        The one home of what makes a job of a main run red is clear_rule: base_state and main_run_verdict both read it."""
-        return load_clear_rule().red_jobs(job_rows, self.cap_minutes(), self.ignore)
-
-    def breaking_line(self, judged, newest_red, replaced=()):
-        """The breaking merge of a red base (decision no-merge-onto-red-main, the revert route), read from the page base_state already read: -> a detail
-        segment, or None. `judged` is newest first. The first red run with a green parent is clear_rule.breaking_run's walk from `newest_red`; a run not completed (a re-run in flight)
-        stops the walk with a segment that says the breaking run is unknown. With no green parent on the page (a lone red run, or a page that is red to its end) nothing is named.
-        A first red (`run_attempt` 1) is not blamed: its segment names `gh run rerun <id> --failed`, and red_base puts that before the reason flag, because a
-        flaky run is the likelier cause. Red again on a re-run (`run_attempt` above 1), the segment names the run's commit and its pull request, read from
-        the number in the head commit's first line: `Merge pull request #N` for a merge commit, `(#N)` last for a squash. A schedule run names neither, and its first-red text promises no blame: it tests the head at run time.
-        `replaced` is the runs replaced inside the breaking merge's span (clear_rule.replaced_in_span, from the judgment); a blamed segment names each one's commit (replaced_note)."""
-        clear_rule = load_clear_rule()
-        first, going = clear_rule.breaking_run(judged, newest_red)
-        if going:
-            return f"the run that broke the base is unknown: run {going['id']} (attempt {going.get('run_attempt')}) is still going, so the walk to the first red run after a green one stops there. Run again once it ends"
-        if first is None:
-            return None
-        sha = str(first.get("head_sha"))[:9]
-        if not clear_rule.blames(first):
-            if (first.get("run_attempt") or 1) <= 1:
-                return (f"run {first['id']} is the first red run after a green one, at {sha}: `{RERUN_REMEDY} {first['id']} {RERUN_FAILED_ONLY}` re-runs its failed jobs, "
-                        + ("and as a schedule run it is never blamed on a commit, even if that re-run is red again" if first["event"] == "schedule"
-                           else "and it is blamed on its pull request only if that re-run is red again"))
-            return (f"run {first['id']} is a schedule run, red again on its re-run: it tested the base's head when it ran, so no commit or pull request is named for it")
-        head = (first.get("head_commit") or {}).get("message") or first.get("display_title") or ""
-        n = pull_number_in_title(head.splitlines()[0] if head else "")
-        return f"{BREAKING_MERGE} commit {sha} (run {first['id']}, red again on its re-run), " + (f"pull request #{n}" if n else "no pull request number in its message") + replaced_note(replaced)
-
-    @staticmethod
-    def settle(red, pending, r_red, r_pending):
-        """Join the checks' and the runs' (red, pending). Anything still pending holds the wait, so a
-        "no check ran" or "no job ran" red is dropped: the run the remedy just started is not refused."""
-        red, pending = red + r_red, pending + r_pending
-        return ([x for x in red if "no check ran" not in x and "no job ran" not in x] if pending else red), pending
-
-    @staticmethod
-    def classify(got, names, ignore=None, branch="<branch>"):
-        """-> (red, pending, ignored). Every check on the head counts, required or not. Red: any bucket
-        that is not pass, skipping or pending (fail, cancel, and any bucket gh adds later: closed).
-        A cancel entry is dropped when another entry of that name is pass or pending (another run ran; concurrency cancels one of two
-        same-head runs; a cancel beside only a skip or alone stays red; a fail or timeout is never dropped).
-        Also red: a head with entries where none is pass or pending (all skipping): no check ran on it,
-        unless something is pending. `branch` names the PR branch the remedy says not to dispatch on. A dispatch run skips DRAFT_SKIP_CHECK, so when it is
-        required the remedy names `gh pr ready` or a new push, not a dispatch. A workflow with no `ready_for_review` trigger starts no run at ready, so the remedy says so.
-        Pending: a pending entry, or a required name with no entry, or, when nothing is red, a required DRAFT_SKIP_CHECK whose
-        entries are all skipping (a draft run on the same head skipped it; no run has passed it yet). Any other required
-        name that only skipped reads green. `ignore` maps a name to its reason:
-        those checks are left out of red and pending, and named in `ignored`."""
-        ignore = ignore or {}
-        live = {k: rows for k, rows in got.items() if k not in ignore or k in names}
-        live = {k: ([r for r in rows if r[0] != "cancel"] if any(r[0] in ("pass", "pending") for r in rows) else rows) for k, rows in live.items()}
-        red = [f"{k}: {b} {l}".strip() for k, rows in live.items() for b, l in rows if b not in ("pass", "skipping", "pending")]
-        pending = sorted({k for k, rows in live.items() if any(b == "pending" for b, _ in rows)} | {k for k in names if not got.get(k)})
-        if live and not red and not pending and not any(b == "pass" for rows in live.values() for b, _ in rows):
-            fix = ("Mark the PR ready, or push anew if the PR is ready. If marking it ready starts no run (a workflow with no `ready_for_review` trigger), push anew, or close and reopen the PR" if DRAFT_SKIP_CHECK in names
-                   else f"Do not dispatch on `{branch}`. Either push anew after you mark the PR ready, or {EMPTY_COMMIT_ROUTE}")
-            fix += f". {READY_ROUTES}"
-            red = [f"{NO_CHECK_RAN}. {fix}"]
-        if not red and DRAFT_SKIP_CHECK in names and live.get(DRAFT_SKIP_CHECK) and all(b == "skipping" for b, _ in live[DRAFT_SKIP_CHECK]):
-            pending = sorted(set(pending) | {DRAFT_SKIP_CHECK})
-        ignored = [f"{k} ({ignore[k]}): " + "/".join(sorted({b for b, _ in rows})) for k, rows in got.items() if k in ignore]
-        return red, pending, ignored
-
-    def head_state(self, n, sha=None, needs_proof=False):
-        """One read of the head's own checks and workflow runs, for the preview and for rule M3: green, pending: <what still holds>, or red: <name>. Reads only, never waits.
-        The judgment is the wait's: any red check or run, required or not, is red; a pending check holds only when it is required, and a pending run holds
-        unless `required_only` shows its workflow has no required job (so a failed run is refused, an ignored workflow does not block, and a pending run of the required
-        workflow is not green). A required check with no row yet reads pending.
-        `sha` is a head the caller already read (the review list has it from the pull request list); with none, the pull request is read.
-        A failed read, a network fault included, is "unknown (...)": the caller never reads it as green.
-        Under merge.requiredChecks "none" or "first-proof" it reads no check and no run, and is green, unless `needs_proof`: a repo with "none" runs no CI (decision private-repos-no-ci).
-        `needs_proof` (confirm, from needs_head_proof): the one required check is the ROLLUP_JOB rollup, and the read is made whatever the host holds."""
-        if waits_on_no_check(self.required) and not needs_proof:
-            return "green"
-        try:
-            sha = sha or self.pr(n)["head"]
-            got = self.checks(n, warn=False, sha=sha)
-            names = [ROLLUP_JOB] if needs_proof else self.required_names()
-            self.head_rows[sha] = got
-            red, pending, ignored = self.classify(got, names, self.ignore, self.branch)
-            r_red, r_pending = self.run_state(sha)
-        except Stop as e:
-            return f"unknown ({e})"
-        held = self.required_only(pending + r_pending, names)[0]
-        red = self.settle(red, held, r_red, [])[0]  # a held pending read drops "no check ran": the run the remedy just started is not refused
-        s = "red: " + "; ".join(red) if red else "pending: " + ", ".join(held) if held else "green"
-        return s + (" (ignored: " + "; ".join(ignored) + ")" if ignored else "")
-
-    def batch_member_runs(self, members, heads):
-        """-> (kept, left): `members` split by the runs of the queued head `heads[n]` of each one (the head the review list read; no live pull is re-read). The one home of that decision: `combine_train.py --build` (with or without a queue file) and combine_hint both call it.
-        left is [(n, line, unknown)] in member order. A member whose head has a failed job leaves, named by that job's entry ("name: fail link"). A job that merge.ignoreChecks names is no failure, the reading `merge` itself makes (ignore_checks). A cancelled job is not named, and a head whose only
-        red is cancels stays in, as head_check_failed reads a head. A head with green, pending or no runs stays. A failed read of a head's runs leaves it too, as unknown (`unknown` True), never green or red.
-        Under merge.requiredChecks "none", read from the base's stamp in self.cwd, no run is read and no member leaves (decision private-repos-no-ci). "first-proof" has CI live on the base, so its members' runs are read (decision merge-needs-current-base). A stamp that cannot be read raises Stop.
-        Cost: one fetch of the base (load_config); then per member the reads of `checks`: two gh calls (the head's check runs and its commit statuses, one page each), and one more (actions/runs) when its rows link more than one workflow run. Nothing is kept."""
-        with contextlib.redirect_stdout(io.StringIO()):  # load_config says its defaults; only requiredChecks and ignoreChecks are read here
-            cfg = load_config(self.cwd, self.base, DEFAULT_CONFIG, " " + BATCH_CITE)
-        if cfg["merge"].get("requiredChecks") == "none":  # not waits_on_no_check: "first-proof" has CI live, so its members' runs are read
-            return list(members), []
-        ignore = ignore_checks(cfg)  # the config's own list, as the merge tool reads it: the build's Host is made with none
-        kept, left = [], []
-        for n in members:
-            try:
-                red, _pending, _ignored = self.classify(self.checks(n, warn=False, sha=heads[n]), [], ignore, self.branch)
-            except (Stop, subprocess.TimeoutExpired, OSError) as e:
-                left.append((n, f"unknown (the runs of its head {heads[n][:9]} could not be read: {' '.join(str(e).split())[:120]})", True))
-                continue
-            failed = [e for e in red if NO_CHECK_RAN not in e and not cancel_entry().fullmatch(e)]
-            if failed:
-                left.append((n, f"its head {heads[n][:9]} has a failed job: {'; '.join(failed)}", False))
-            else:
-                kept.append(n)
-        return kept, left
-
-    def check_state(self, n, sha, name):
-        """-> the state of the one check `name` on head `sha`: "pass", "fail", "pending", or None when the head has no row for it that ran (absent, or skipped
-        only). The per-check read: head_state is green when every row is, and a check that never runs on pull
-        request heads has no row, which head_state cannot tell from a pass. A cancel beside a pass or pending row of the name is dropped, as classify drops it. A failed read is a Stop."""
-        rows = self.checks(n, warn=False, sha=sha).get(name) or []
-        rows = [b for b, _ in rows]
-        if any(b in ("pass", "pending") for b in rows):
-            rows = [b for b in rows if b != "cancel"]
-        if any(b not in ("pass", "skipping", "pending") for b in rows):
-            return "fail"
-        if "pending" in rows:
-            return "pending"
-        return "pass" if "pass" in rows else None
-
-    def head_read(self, n, nothing_is_green=False):
-        """One read, no wait, of every check and workflow run on the head, required or not.
-        -> (verdict, detail): green, pending, red, or unknown when any read could not run. The guard's
-        home for "has this head settled", so it shares classify and runs with the wait.
-        No check and no run reads as pending, not green: right after a push GitHub has not created
-        them yet (the checks read settles for the same reason). `nothing_is_green` is for a repo with no workflows. Under merge.requiredChecks "none", on the base or on a setup head's own stamp, it reads no run at all: green.
-        Under "first-proof" (needs_head_proof) it reads as a list does, with the ROLLUP_JOB rollup the one check that must pass: a head with no rollup row is pending, never green.
-        Another ready PR's running CI holds no merge (per-lane merge), and the branch protection feeds no verdict here, so neither is read.
-        Its `gh` calls (the pull request, the check runs, the commit statuses, the workflow runs; a branch name adds the open pull request list;
-        a head whose check runs link more than one run adds one more workflow runs read) share one deadline (SH_TIMEOUT, the guard's one budget for this whole
-        read) instead of each getting it afresh, so a hung gh holds the whole read for one deadline,
-        not one per call."""
-        try:
-            with shared_deadline(SH_TIMEOUT):
-                num = self.pr_number(n)  # a number: pr() of a number reads nothing more
-                info = self.pr(num)
-                first = needs_head_proof(self.required)
-                if self.required == "none" or head_none_stamp(self.cwd or ".", info["head"], DEFAULT_CONFIG, base=info["base"]) is not None:
-                    return "green", ""  # no CI run is read: the base's stamp says none, or a setup head's own stamp does (decision private-repos-no-ci)
-                got = self.checks(num, warn=False, sha=info["head"])
-                red, pending, _ = self.classify(got, [ROLLUP_JOB] if first else [], self.ignore, info["branch"])
-                runs = self.runs(info["head"])
-                red, pending = self.settle(red, pending, *self.judge_runs(runs))
-                unseen = not got and not runs and not nothing_is_green
-        except subprocess.TimeoutExpired:  # its text names the resolved program path
-            return "unknown", "a gh call timed out"
-        except Exception as e:  # Stop, a missing gh, malformed JSON: all unread
-            return "unknown", str(e)
-        if red:
-            return "red","; ".join(red)
-        if pending:
-            return "pending", ", ".join(pending)
-        if unseen:
-            return "pending", "no check and no workflow run is reported on the head yet"
-        return "green", ""
-
-    def block(self, pending, got):
-        """Pause for something to change. A check with an Actions run pauses 30 s, else a minute. Neither makes a gh call."""
-        ids = [m.group(1) for k in pending for _, l in got.get(k, []) for m in [re.search(r"/actions/runs/(\d+)", l)] if m]
-        if not ids:  # ponytail: a check outside Actions has no run link, so this is a plain pause. Fine while the loop exits at the deadline.
-            self.pause(self.minute)
-            return
-        self.pause(30)  # no gh call: the next pass reads the checks (decision ci-wait-reads-run-status)
-
-    def ready(self, n):
-        """Mark a draft ready after the records step. -> (ok, why). Locally `gh pr ready <n>`. A cloud session gets HTTP 403 on that GraphQL call, so
-        it sends nothing and answers (False, the routes): the caller prints them. The REST route is unmeasured (route pr-ready-gh-api-cloud). A failed call is (False, its output)."""
-        if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-            return False, f"a cloud session has no GraphQL. {READY_ROUTES}"
-        c, out = self.gh(["pr", "ready", str(n), *self._repo_args()], self.cwd, idempotent=True)
-        return (False, out) if c else (True, "")
-
-    def to_draft(self, n):
-        """Return pull request n to draft. -> (ok, why). Locally `gh pr ready <n> --undo`. A cloud session gets HTTP 403 on that GraphQL call, so
-        it sends nothing and answers (False, DRAFT_ROUTES): the caller prints the route. A failed call is (False, its output)."""
-        if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-            return False, DRAFT_ROUTES
-        c, out = self.gh(["pr", "ready", str(n), "--undo", *self._repo_args()], self.cwd, idempotent=True)
-        return (False, out) if c else (True, "")
-
-    def main_merge_of(self, base, head):
-        """-> the oid of the merge commit on `base` whose second parent is `head` (this run's merge landed), False when `base` holds none, None when the read failed.
-        A full window with no match is None too when main holds the head (or the read cannot tell): the head's merge may lie older than the window. A lost or refused merge reply with the pull request still OPEN may have landed (the Nov 25 2026 outage: HTTP 405 and 502, merge commit on main). The one home of that read.
-        A first read with no merge is read once more after one NET_PAUSE through self.pause: a merge in progress reaches main a moment after the reply, so a single read of main is no proof of a refusal.
-        Cost: one `git fetch` of `base`, then one `git rev-list` of its newest MAIN_MERGE_WINDOW (50) first-parent merges, plus two git reads when the window is full with no match; a read that finds no merge repeats once after the pause. No gh call, once per call; never cached, since `base` moves. A failed fetch or read is None: unknown, never merged."""
-        held = self._read_main_merge(base, head)
-        if held is not False:
-            return held
-        self.pause(NET_PAUSE)
-        return self._read_main_merge(base, head)
-
-    def _read_main_merge(self, base, head):
-        """One read of `base` for main_merge_of: the same three answers."""
-        root = self.cwd or "."
-        ref = f"refs/remotes/origin/{base}"
-        c, out = git(root, "fetch", "-q", "origin", branch_refspec(base))
-        if c:
-            return None
-        c, out = git(root, "rev-list", "--parents", "--merges", "--first-parent", f"--max-count={MAIN_MERGE_WINDOW}", ref)
-        if c:
-            return None
-        lines = out.splitlines()
-        for line in lines:
-            oid, *parents = line.split()
-            if len(parents) > 1 and parents[1] == head:
-                return oid
-        if len(lines) < MAIN_MERGE_WINDOW:
-            return False
-        # A full window may cut off the head's merge. Main cannot hold it when this clone lacks the head, or when the head is no ancestor of main: False. Held or unread: None.
-        if git(root, "cat-file", "-e", f"{head}^{{commit}}")[0] or ancestor(root, head, ref) is False:
-            return False
-        return None
-
-    def merge(self, n, method, sha):
-        """`PUT pulls/<n>/merge` with `sha`, so GitHub refuses (409) a head that moved. `self.commit_message`, when set, is the merge commit's message. Never --admin, never --delete-branch (cut_branch does that).
-        -> (merge commit oid or None, message). The reply is never trusted: after any reply the PR state is read.
-        MERGED at head `sha` is this run's merge. merge_commit_sha proves nothing alone: GitHub sets it on an open pull request too. MERGED at another head is not: Stop, no revert. OPEN with a merge commit on the base whose second parent is `sha` is this run's merge too (main_merge_of). An unreadable state,
-        or OPEN after a reply lost to the network, or OPEN with the base unread, is a NetStop (no revert). Only a proven refusal returns None (revert)."""
-        say(f"merge: merging #{n} ...")  # the merge call can block
-        # The old `gh pr merge` (no --admin) refused a BLOCKED or BEHIND pull request itself. The REST PUT does not: a token that may bypass branch
-        # protection merges it. So read the pull request right before the PUT; blocked or behind is a proven refusal, and no PUT is sent. Clean, unstable and the rest go on.
-        taken = self.take_base or self.base  # confirm sets take_base to the base it read under the lock; with none, the last pr() read. The PUT lands on whatever base the PR has now
-        p = self.pr(n)
-        if p["base"] != taken:
-            return None, f"#{n} base changed from {taken} to {p['base']} after the take, so its checks and lock were for the old base. No merge call was sent."
-        state_now = p["merge_state"]
-        if state_now == "BEHIND" or (state_now == "BLOCKED" and not self.pending_lifted):  # GitHub reads a pending required check as BLOCKED: that one cause goes on to the PUT, and GitHub refuses it or not
-            return None, (f"#{n} reads {state_now}: its base rules are not met or its branch is behind the base {GRANT_CITE}. gh's merge refuses it the same way, so no merge call was sent."
-                          + (" " + HEAL_BLOCKED if state_now == "BLOCKED" and waits_on_no_check(self.required) else ""))  # under none the tool read no protection, so the text names the cause itself
-        def merged_at_sha():  # a lost reply may still have merged: True when the PR reads merged at this run's head or reads open while main holds its merge, False when it reads open and main does not, None when unread or merged elsewhere
-            c4, v = self.api(f"pulls/{n}", memo=False)
-            try:
-                d = json.loads(v) if not c4 else None
-                if d["merged"]:
-                    return True if d["head"]["sha"] == sha else None  # merged at another head is not this run's merge: no resend
-                if d["state"].upper() != "OPEN":
-                    return None
-                held = self.main_merge_of(taken, sha)  # the PR reads OPEN, yet the merge may sit on main: resend only when it does not
-                return None if held is None else bool(held)
-            except (ValueError, KeyError, TypeError, AttributeError):
-                return None
-        lost = False
-        try:
-            c, out = self.api(f"pulls/{n}/merge", method="PUT", landed=merged_at_sha, body={"merge_method": method, "sha": sha, **({"commit_message": self.commit_message} if self.commit_message else {})})
-        except NetStop as e:
-            lost, c, out = True, 1, str(e)
-        try:
-            c2, view = self.api(f"pulls/{n}", memo=False)
-            d = json.loads(view) if not c2 else None
-            state, head, oid = "MERGED" if d["merged"] else d["state"].upper(), d["head"]["sha"], d["merged"] and d["merge_commit_sha"]
-            if state == "MERGED" and not oid:
-                raise ValueError("MERGED with no merge commit")
-        except (NetStop, ValueError, KeyError, TypeError) as e:
-            raise NetStop(f"the merge of #{n} may have landed, and its state cannot be read. Nothing was reverted. Check the pull request #{n} on GitHub. "
-                          f"If it is merged, do the after-merge steps by hand (move the local {self.base}, run merge.afterMerge, cut the branch). If it is open, run again {REFUSED_CITE}.\n{out}\n{e if isinstance(e, NetStop) else view}")
-        if state == "MERGED":
-            if head == sha:
-                return oid, ""
-            raise Stop(f"#{n} is merged at {str(head)[:9]}, not at the proven head {sha[:9]}: not this run's merge. Nothing was reverted {REFUSED_CITE}.\n{out}")
-        if state == "OPEN":
-            held = self.main_merge_of(taken, sha)
-            if held:
-                return held, ""  # main holds this head's merge though the pull request still reads OPEN: merged, no claim revert
-            if held is None:
-                raise NetStop(f"the merge call of #{n} did not merge it by the pull request's read, and main cannot be read to tell whether the merge landed. Nothing was reverted. Check {taken} for the merge of #{n}: "
-                              f"if it is there, do the after-merge steps by hand; if not, run again {REFUSED_CITE}.\n{out}")
-        if lost:
-            raise NetStop(f"network error on the merge call of #{n}, and the pull request is not merged. Nothing was reverted. Run again {REFUSED_CITE}.\n{out}")
-        if not c:  # exit 0 and still OPEN: not a refusal (a queued merge, or a lagging read). The claim stays.
-            raise NetStop(f"the merge call of #{n} exited 0, but the pull request still reads OPEN. Nothing was reverted. Check the pull request #{n} on GitHub: "
-                          f"if it merged, do the after-merge steps by hand; if it is open, run again {REFUSED_CITE}.\n{view}")
-        # A refusal reply with the PR still OPEN is proven: gh answered and the merge did not happen. The caller reverts the claim. Only a proven refusal reverts (standing-merge-grant).
-        return None, out
 
 # ------------------------------------------------------------------ git steps
 
@@ -2891,7 +1186,6 @@ _CLAIM_COMMAND = "node actions/stamp/" + os.path.basename(STAMP) + " --claim"  #
 VERIFIED_CLAIM = f"Verified: {_CLAIM_COMMAND}; {_GENERATOR} -> both exited 0"  # do_claim and rebuild_records ran before the commit, and each raises Stop on a nonzero exit
 VERIFIED_PAGE = f"Verified: {_GENERATOR} -> exited 0 and changed the records page"  # a page-only commit exists only when rebuild_records changed the tree
 _CATALOG_GENERATOR = "python3 " + GENERATOR_REL  # the plain run rebuild_pages starts for the catalog
-_CONCEPT_GENERATOR = _CATALOG_GENERATOR + " --concepts"  # the concept write rebuild_pages starts for the concept pages
 VERIFIED_PAGES = "Verified: {ran} -> each exited 0 and the tree changed"  # the ready pass's commit exists only when rebuild_pages changed the tree; {ran} lists the generator runs of that pass
 VERIFIED_BASE_PAGE = "Verified: git show {ref}:" + RECORDS_PAGE + " -> the page was taken from the base byte for byte"  # take_base_page's commit: the page is the base's, not the generator's; {ref} is the base ref
 
@@ -3091,33 +1385,15 @@ def do_claim(wt, cfgrel, base):
 def identity(wt):
     return [] if git(wt, "config", "user.email")[1] and git(wt, "config", "user.name")[1] else ["-c", "user.name=merge", "-c", "user.email=merge@localhost"]  # a runner has no identity
 
-def head_render_differs(wt, base_ref):
-    """True when the head's own generator (head_generator) is a different file from the one the silent-undo check reads a concept page with: `base_ref`'s lint/hook_catalog.py, or the tool's
-    copy when the base has none. The blobs are compared by id, so a checkout's line ends change nothing. A read that fails counts as different."""
-    if not head_generator(wt):
-        return False
-    c, mine = git(wt, "rev-parse", f"HEAD:{GENERATOR_REL}")
-    c2, theirs = git(wt, "rev-parse", f"{base_ref}:{GENERATOR_REL}")
-    if c2:
-        c2, theirs = git(wt, "hash-object", RECORDS)
-    return bool(c or c2) or mine != theirs
-
-def commit_claim(wt, trailer, verified=None, pages=None, ran=None, base_ref=None, dropped=None, env=None):
+def commit_claim(wt, trailer, verified=None, pages=None, ran=None, env=None):
     """One commit for the claim and the rebuilt records page. No trailer: the page alone. `verified`: the Verified line of a page-only commit whose page is not
     the generator's output (take_base_page), so the commit keeps PAGE_SUBJECT, which page_only reads, and carries no Drops-lines line: the rebuilt page that follows it has one.
     `pages`: the paths rebuild_pages changed, for the ready pass's one commit. It carries a Drops-lines line for the records page and for the catalog when it holds them,
-    and the pass's own Verified line, which names the generator commands `ran` (rebuild_pages' second result) and no other. A concept page needs none while the silent-undo check
-    reads it through concept_regenerated, which renders with the base's generator. It gets one only when it is in `dropped` (rebuild_pages' third result: the concept pages whose
-    lines the concept write itself dropped) and `base_ref` is given and the head's own generator differs from that one (head_render_differs), since a page rendered by another
-    copy may drop lines the base's render keeps. The trailer excuses the page's path for the whole PR range, so it cannot tell a line the write dropped from a line the lane
-    dropped earlier on the same page. None, or the records page alone: the line of old.
+    and the pass's own Verified line, which names the generator commands `ran` (rebuild_pages' second result) and no other. None, or the records page alone: the line of old.
     `env`: the environment of the commit, for a caller whose commit must repeat (merge_dates); None takes the clock."""
     git(wt, "add", "-A")
     # One last paragraph holds each trailer, so git reads Record-claim and Drops-lines beside the Verified line (lint/check_red_run.py).
     drops = [f"Drops-lines: {p} -- a generated page, rebuilt by the generator" for p in (pages or [RECORDS_PAGE]) if p in GENERATED_PAGES]  # the silent-undo check reads a rebuilt whole page as generated
-    concepts = [p for p in dropped or () if p in (pages or ()) and is_concept_page(p)]
-    if concepts and base_ref and head_render_differs(wt, base_ref):
-        drops += [f"Drops-lines: {p} -- a concept page, rebuilt by the head's own generator" for p in concepts]
     verified_pages = VERIFIED_PAGE if pages in (None, [RECORDS_PAGE]) else VERIFIED_PAGES.format(ran="; ".join(ran or [_GENERATOR]))
     msg = ["-m", "Claim record numbers", "-m", trailer + "\n" + VERIFIED_CLAIM] if trailer else ["-m", PAGE_SUBJECT, "-m", verified] if verified else ["-m", PAGE_SUBJECT,
            "-m", "\n".join(drops + [verified_pages])]
@@ -3164,43 +1440,21 @@ def pages_dropped_by_base(wt, base):
 
 def head_generator(wt):
     """-> the path of the head's own lint/hook_catalog.py in the worktree `wt`, or None when the head has none, so the tool's copy writes. The ready check
-    "Hook catalog check" runs the head's copy, so the catalog and concept pages must be written by it. The head's script runs here as it already runs in the ready checks."""
+    "Hook catalog check" runs the head's copy, so the catalog must be written by it. The head's script runs here as it already runs in the ready checks."""
     own = os.path.join(wt, *GENERATOR_REL.split("/"))
     return own if os.path.isfile(own) else None
 
-def fetch_store(wt):
-    """Fetch origin's record branch, the ruled store a concept write reads. A checkout whose copy is behind would write older ruling lines back over a page that
-    records a newer store commit. A failed fetch raises Stop when this checkout holds a copy of the ref, which may be behind; with no copy the write itself stops on the absent store.
-    A record branch key that cannot be read raises Stop: no branch to fetch is named."""
-    ref, why = ruled_store.store_ref(wt)
-    if why:
-        raise Stop(f"the record branch of this checkout cannot be read ({why}), so the ruled store a concept page is written from was not fetched, and nothing was pushed {RECORDS_CITE}")
-    try:
-        fetch_branch(wt, ref.partition("/")[2], f"so a concept page would be written from an older copy of the store, and nothing was pushed {RECORDS_CITE}")
-    except Stop:
-        if ruled_store.store_commit(wt):
-            raise
-
-def page_lines(wt, rel):
-    """-> how often each line occurs in the file `rel` of the worktree `wt`: a Counter, empty when the file is absent. A Counter difference names the lines one read of a page lost against another."""
-    try:
-        with open(os.path.join(wt, *rel.split("/")), encoding="utf-8", errors="replace", newline="") as f:
-            return collections.Counter(f.read().splitlines())
-    except OSError:
-        return collections.Counter()
-
 def rebuild_pages(wt, base=None):
-    """The ready pass's rebuild: the catalog generator (the plain run) when the head tracks docs/catalog.md, then the concept write when it tracks a concept page, then the records
-    generator, on the worktree, and nothing else (decision records-index-at-merge, owner 01:38 CST Dec 4, 2026). The catalog and concept pages are written by the head's own
+    """The ready pass's rebuild: the catalog generator (the plain run) when the head tracks docs/catalog.md, then the records
+    generator, on the worktree, and nothing else (decision records-index-at-merge, owner 01:38 CST Dec 4, 2026). The catalog is written by the head's own
     lint/hook_catalog.py when it has one, else by the tool's copy (head_generator), so the head's own "Hook catalog check" reads what the pass wrote. The records step is last and is always the tool's copy,
-    so the records page is the tool's render even when the plain catalog run wrote it first. A kind the head does not track is skipped with no generator start: the pass never creates a repo's first catalog or concept page.
-    The concept write first fetches origin's record branch (fetch_store). -> (the paths the runs changed; the commands that ran as the Verified line lists them: `_GENERATOR` first and always, though its step runs last, then the catalog and concept
-    commands only for a kind that ran; the concept pages whose lines the concept write itself dropped, each page as it stood just before that write against the page after it), ([], ran, []) when no run changed a file.
-    The tree hash before and after is the proof, as in rebuild_records. The concept write passes `--concepts` with no `--out`, which renders each concept page
-    and writes none of them (lint/hook_catalog.py _run_concepts), so it changes no page. Called from draft_step alone: not heal_page, not the ready confirm.
-    `base`: a page the base dropped (pages_dropped_by_base) is not rebuilt: nothing is written or committed for it, and one line each says so. The generators write every page they find, a dropped one included
-    (the plain run writes the records page too, the concept write every concept page), so each dropped page is put back as the head has it before the records step and the tree compare. A tree that cannot be read, or a page that cannot be put back, raises Stop.
-    Cost: the records run, the catalog run (about 15 s on the PC, Dec 3, 2026) and the concept run (about 14 s), the last two only for a kind the head tracks, and one `git fetch` of origin's record branch before the concept run; with `base`, the reads of pages_dropped_by_base, and one `git checkout` per dropped page."""
+    so the records page is the tool's render even when the plain catalog run wrote it first. A kind the head does not track is skipped with no generator start: the pass never creates a repo's first catalog. It writes no concept page.
+    -> (the paths the runs changed; the commands that ran as the Verified line lists them: `_GENERATOR` first and always, though its step runs last, then the catalog
+    command only when it ran), ([], ran) when no run changed a file.
+    The tree hash before and after is the proof, as in rebuild_records. Called from draft_step and ready_checks_while_waiting: not heal_page, not the ready confirm.
+    `base`: a page the base dropped (pages_dropped_by_base) is not rebuilt: nothing is written or committed for it, and one line each says so. The plain run writes the records page too,
+    a dropped one included, so each dropped page is put back as the head has it before the records step and the tree compare. A tree that cannot be read, or a page that cannot be put back, raises Stop.
+    Cost: the records run and the catalog run (about 15 s on the PC, Dec 3, 2026), the last only when the head tracks it; with `base`, the reads of pages_dropped_by_base, and one `git checkout` per dropped page."""
     def tree():
         git(wt, "add", "-A")
         return git(wt, "write-tree")[1]
@@ -3211,21 +1465,13 @@ def rebuild_pages(wt, base=None):
     ran = [] if RECORDS_PAGE in base_dropped else [_GENERATOR]
     tracked = [f for f in tracked_pages(wt) if f not in base_dropped]
     own = head_generator(wt)
-    lines_dropped = []
 
     def write(mode, what):
         run_records(wt, mode, what, **({"generator": own} if own else {}))  # the tool's copy is run_records's default: a head with no copy of its own passes nothing extra
     if CATALOG_PAGE in tracked:
         write((), "the catalog")
         ran.append(_CATALOG_GENERATOR)
-    concept_pages = [f for f in tracked if is_concept_page(f)]
-    if concept_pages:
-        fetch_store(wt)
-        held = {f: page_lines(wt, f) for f in concept_pages}  # each page as the write finds it
-        write(("--concepts",), "the concept pages")
-        ran.append(_CONCEPT_GENERATOR)
-        lines_dropped = [f for f in concept_pages if held[f] - page_lines(wt, f)]
-    for rel in base_dropped:  # a generator writes each page it finds, a dropped one too: it stays as the head has it
+    for rel in base_dropped:  # the plain run writes the records page, a dropped one too: it stays as the head has it
         c, out = git(wt, "checkout", "HEAD", "--", rel)
         if c:
             raise Stop(f"cannot put back {rel}, which origin/{base} dropped, so nothing was pushed {RECORDS_CITE}: {' '.join(out.split())[:200]}")
@@ -3233,16 +1479,16 @@ def rebuild_pages(wt, base=None):
         rebuild_records(wt)  # the records step is rebuild_records's own, so its call is still the one the draft step made
     after = tree()
     if after == before:
-        return [], ran, []
+        return [], ran
     c, out = git(wt, "diff-tree", "--name-only", "-r", before, after)
     if c:
         raise Stop(f"cannot tell which pages the rebuild changed, so nothing was pushed {RECORDS_CITE}: {out}")
-    return out.split(), ran, lines_dropped
+    return out.split(), ran
 
 def run_records(wt, mode=("--records-only",), what="the records page", generator=None):
     """Run the generator on the worktree in `mode`, nothing else: the records-only mode by default, the plain run `()` (the catalog, and the records page
-    with it), or `("--concepts",)`. A generator that cannot start or exits nonzero raises Stop, naming `what` it could not rebuild. `generator`: the script to run, the head's own copy
-    for the ready pass's catalog and concept writes (head_generator); None is the tool's copy, RECORDS, which every proof (pages_generated) uses. The one home of the run:
+    with it). A generator that cannot start or exits nonzero raises Stop, naming `what` it could not rebuild. `generator`: the script to run, the head's own copy
+    for the ready pass's catalog write (head_generator); None is the tool's copy, RECORDS, which every proof (pages_generated) uses. The one home of the run:
     rebuild_records and rebuild_pages (the tool's own rebuilds) and pages_generated (the proof of a page) all call it."""
     c, out = sh([sys.executable, generator or RECORDS, "--root", wt, *mode])
     if c:
@@ -3478,6 +1724,7 @@ def _keep_words(reason):
         return "a read on it failed, so it is not judged removable."
     return reason + "."
 
+@outside_hook_reads
 def remove_held_tree(root, branch, held, merged):
     """Remove the one worktree `held` that holds `branch`, by the janitor sweep's fast path
     (janitor/sweep.py `decide_worktree`, `remove_worktree`): one home for what may go, no --force.
@@ -4319,7 +2566,7 @@ def combine_hint(root, host, trigger=None, exclude=None):
     `trigger` None: the trigger is another lane lint of this clone, running. Or `trigger` is the caller's own words for why it asks (queue_hint's CI
     queue depth) and `exclude` is the info row of the pull request under merge: its head is read against every other ready PR, a clash is named, and a clash
     read git could not make adds one sentence saying the clash read is unknown. On the confirm path (`exclude` set) only a batch runner gets the build command; any other
-    session is told only a batch runner session is shown the build command, and no session is named to take them (decision session-tiers: only the batch runner owns a batch). A member that can join no batch (combine_train.not_free: carried by an
+    session is shown the `--own` build command, which batches only its own pull requests, and no session is named to take them (decision session-tiers: only the batch runner owns a batch). A member that can join no batch (combine_train.not_free: carried by an
     open integration PR, a queued batch, or inside the queue's window) is left out by name, as a failed job's is. Cost: read_measures' reads but the open pull list, which is
     the one reviewed_read gave (four host reads, the base's rules and, under a merge_queue rule, one GraphQL read), and on a fold Host.batch_member_runs per ready member."""
     if trigger is None:
@@ -4381,7 +2628,7 @@ def combine_hint(root, host, trigger=None, exclude=None):
     elif not verdict.fold:
         say(f"merge: {who}. Ready PRs with passing records ({len(ready)}): {names}. They merge alone and no train is built: {verdict.reason}.{alone}{clash}")
     elif exclude and read_merge_role(root) != "batch-runner":
-        say(f"merge: {who}. {len(ready)} ready PRs with passing records ({names}) could merge as one train: {verdict.reason}. This hint shows the build command to a batch runner session only. A session may batch its own PRs by hand; the tool does not build that yet (decision session-tiers).{clash}")
+        say(f"merge: {who}. {len(ready)} ready PRs with passing records ({names}) could merge as one train: {verdict.reason}. The batch runner's build command is not shown to this session. To batch only the PRs this session opened, run: python3 {tool} --root {root} --build --name <name> --own <your PR numbers> (decision session-tiers).{clash}")
     else:
         say(f"merge: {who}. Combine the {len(ready)} ready PRs with passing records ({names}) instead of linting one by one ({verdict.reason}): "
             f"python3 {tool} --root {root} --build --name <name>{clash}")
@@ -4414,7 +2661,7 @@ def head_holds(root, tip, head):
     held = ancestor(root, tip, head)
     if held is None:
         import git_reads  # hooks/git_reads.py: the one shallow probe
-        if git_reads.is_shallow(root) is True:
+        if git_reads.is_shallow(root, hang=_nowindow.hang_seconds_default()) is True:
             git(root, "fetch", "-q", "--unshallow", "origin", "+refs/heads/*:refs/remotes/origin/*")  # a failed fetch leaves the read unknown
             held = ancestor(root, tip, head)
     return held
@@ -4472,40 +2719,6 @@ def merge_tree(root, ours, theirs):
         return "conflict", fields[0], [f for f in fields[1:] if f]
     return "unknown", None, [f"git merge-tree exited {c}: {' '.join(out.split())[:200]}"]
 
-CONFLICT_OPEN, CONFLICT_BASE, CONFLICT_MID, CONFLICT_CLOSE = "<<<<<<<", "|||||||", "=======", ">>>>>>>"  # the lines git writes round a conflicted hunk; the base line shows only in a diff3 style
-
-def block_only_conflict(text):
-    """True when `text`, a concept page as `git merge-tree` wrote it, holds one marker pair of the generated block and at least one whole conflict hunk, and every
-    hunk and every `<<<<<<<` or `>>>>>>>` line lies between the two block markers: the conflict is the block's alone, which the generator rewrites. A hunk is a
-    `<<<<<<<` line, then `=======`, then `>>>>>>>`, in that order (a diff3 `|||||||` base line inside the hunk is accepted); a `=======` line outside a hunk is plain text. False for no text (a failed read), a page that
-    concept_block_span rejects (not exactly one marker pair), no whole hunk (a file-level conflict keeps the text and writes no hunk), a `>>>>>>>` with no `<<<<<<<`
-    before it, an unclosed hunk, a nested `<<<<<<<`, or a `<<<<<<<` or `>>>>>>>` line outside the block. Pure; no git start."""
-    if text is None:
-        return False
-    try:
-        begin, end = concept_block_span(text)
-    except ConceptError:
-        return False
-    stage, hunks, pos = 0, 0, 0  # stage: 0 outside a hunk, 1 after `<<<<<<<`, 2 after its `=======`
-    for line in text.splitlines(keepends=True):
-        word = line[:7]
-        if word in (CONFLICT_OPEN, CONFLICT_CLOSE) and not begin < pos < end:
-            return False
-        if word == CONFLICT_OPEN:
-            if stage:
-                return False
-            stage = 1
-        elif word == CONFLICT_BASE and stage == 1:
-            pass
-        elif line.rstrip("\r\n") == CONFLICT_MID and stage == 1:
-            stage = 2
-        elif word == CONFLICT_CLOSE:
-            if stage != 2:
-                return False
-            stage, hunks = 0, hunks + 1
-        pos += len(line)
-    return stage == 0 and hunks > 0
-
 def conflicting_files(root, ours, theirs):
     """-> (state, files) of `git merge-tree --write-tree` on two commits: "clean" (exit 0), "conflict" with the conflicted paths (exit 1),
     or "unknown" with one line of why (merge_tree)."""
@@ -4550,10 +2763,10 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
     this head's (paths_meet) is skipped before any merge-tree: with hundreds open, only an overlap can clash. A diff git cannot read does not skip.
     `draft_idle` (scope "ready" only; the pre-ready run sets it, the read-only fast-checks run does not): a counted clash with a non-draft PR whose head is red and idle on GitHub's clock (idle_prs.draft_one) returns that PR to draft with one comment, then reads as a report line, not a fail. Any other read of it (keep, unknown, a cloud route that cannot draft, an unread GitHub clock) leaves the clash counted.
     Cost of that read per counted clash with a non-draft PR: head_state's 2 check page reads and 1 `actions/runs` read, plus the base's required names once a run (idle_prs.py); one draft call and one comment when it drafts.
-    In scope "all" or "ready" a pair whose conflicted paths are all rebuilt is no clash, and one line names the skipped pages. A path is rebuilt when it is in GENERATED_PAGES (the records page and the catalog, which CI and the merge tool rebuild whole), or a concept page whose conflict lies only inside its generated block (block_only_conflict, read from the merged tree `git merge-tree` wrote). A concept page with a `<<<<<<<` or `>>>>>>>` line outside the block, with no marker pair or more than one, with no whole conflict hunk (a file-level conflict, such as one side deleting the page, writes none), with an unclosed or unpaired hunk, or that cannot be read is not skipped: its hand text is real. A pair with any other conflicted path, or none named, is still a clash; a mixed one names only the paths that are not rebuilt. The lane scope skips nothing.
+    In scope "all" or "ready" a pair whose conflicted paths are all rebuilt is no clash, and one line names the skipped pages. A path is rebuilt when it is in GENERATED_PAGES (the records page and the catalog, which CI and the merge tool rebuild whole). A concept page is not one: its conflict is a clash. A pair with any other conflicted path, or none named, is still a clash; a mixed one names only the paths that are not rebuilt. The lane scope skips nothing.
     A PR whose `draft` field is not true or false is an unknown in scope "ready", never a pass. So is a draft whose changed files cannot be read (its head, or this one, not in the clone).
     Cost of scope "all" or "ready": one list read (a REST page per 100 PRs), one fetch of every branch head, then per other open PR on the base one `git diff`
-    start (PROBE_WORKERS at once), and for an overlap with a counted PR one merge-tree of the two heads (PROBE_WORKERS at once) and, for a clash only, merge_reason's, and one `git show` per conflicted concept page. No file or process is kept."""
+    start (PROBE_WORKERS at once), and for an overlap with a counted PR one merge-tree of the two heads (PROBE_WORKERS at once) and, for a clash only, merge_reason's. No file or process is kept."""
     lane = set(LANE_SESSION.findall(body or ""))
     rows = {d["number"]: d for d in host.open_pulls() if d["number"] != n}
     for m in with_prs:
@@ -4609,30 +2822,23 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
 
     def read_pair(m):
         """-> ((state, files), why) for PR `m`. why: merge_reason of #m's head, which the lint reads for a clean pair too; scope "all" reads it only for a clash,
-        since whether #m's own head conflicts with the base decides if the clash counts. The third value is the merged tree's id (None on unknown), which the wide scopes read a conflicted concept page from."""
+        since whether #m's own head conflicts with the base decides if the clash counts."""
         sha = rows[m]["head"]["sha"]
-        state, tree, files = merge_tree(root, head, sha)
-        return (state, files), (merge_reason(root, m, base, sha, fetched) if not wide or state == "conflict" else None), tree
+        state, _tree, files = merge_tree(root, head, sha)
+        return (state, files), (merge_reason(root, m, base, sha, fetched) if not wide or state == "conflict" else None)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=PROBE_WORKERS) as pool:  # each merge-tree is its own git process, and writes only objects
         read = dict(zip(todo, pool.map(read_pair, todo)))
     skipped_pages = set()
     for m in todo:
-        (state, files), why, tree = read[m]
+        (state, files), why = read[m]
         if state == "unknown":
             unknown.append(f"  #{m}: {files[0]}")
             continue
         if state == "clean":
             continue
-        if wide:  # CI and the merge tool rebuild the records page, the catalog and each concept page's block, so a conflict on them alone is no clash; a path of any other kind keeps the clash
-            def rebuilt(f):
-                if f in GENERATED_PAGES:
-                    return True
-                if not is_concept_page(f):
-                    return False
-                c, text = git(root, "show", f"{tree}:{f}")  # the page as merge-tree wrote it, conflict markers in; a failed read is a clash
-                return not c and block_only_conflict(text)
-            kept = [f for f in files if not rebuilt(f)]
+        if wide:  # CI and the merge tool rebuild the records page and the catalog, so a conflict on them alone is no clash; a path of any other kind keeps the clash
+            kept = [f for f in files if f not in GENERATED_PAGES]
             if files and not kept:  # a conflict that names no path is not skipped: it still reads as a clash with "(no file name read)"
                 skipped_pages.update(files)
                 continue
@@ -4725,6 +2931,7 @@ def landed_sweep():
     from shared_names import config_dir  # hooks/shared_names.py, the one home of the config dir, on sys.path from the top of this file
     return os.path.join(config_dir(), "janitor", "sweep.py")
 
+@outside_hook_reads
 def run_safe_sweep(root):
     """The one safe janitor sweep, run in this process on `root`: janitor/sweep.py sweep_repo in "fast" mode with confirm on and attended off. Fast
     mode judges worktrees only, with no fetch, and reaps only a clean, idle tree already in the default branch that no lock holds, so it asks
@@ -5412,8 +3619,9 @@ HEAD_MOVED = "the head of #{n} moved since the owner's yes was relayed, so that 
 
 BATCH_RUNNER_NEEDS_HEAD = "the merge needs the head the CI ran on, so pass it with the --head flag (decision auto-mode-owner-acts, a merge runs on the head its CI ran on). Nothing was claimed or pushed."
 
-def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=None, red_ok="", expected_head=None, linted_head=None, express=False, lint_proof=None):
-    """`lint_proof`: a callable(info) -> True when a lane-lint PASS holds for that live head (lint_proves_head), None for a host that reads no comments. It is asked
+def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=None, red_ok="", expected_head=None, linted_head=None, express=False, lint_proof=None, draft_refusal=None):
+    """`draft_refusal`: a callable(info) -> why this session may not run the records step on a draft seen after the first read, or None (draft_records_refusal).
+    `lint_proof`: a callable(info) -> True when a lane-lint PASS holds for that live head (lint_proves_head), None for a host that reads no comments. It is asked
     only when the head's own run is still pending: a PASS lifts a pending run, and main's run after the merge is the check
     (a red main's revert or fix is the top lane, and a PR may merge onto it: decision no-merge-onto-red-main). A finished red run and a PASS for another head are never lifted. A red main gates no PASS: it lifts a pending head as a green main does."""
     m = cfg.get("merge", {})
@@ -5454,6 +3662,9 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             if token is not None:
                 lock.release(base, token)  # the draft step takes no lock, and its ready checks wait on the CPU with no time cap, longer than LOCK_TTL_SECONDS: no wait runs under the lock
             token = host.before_wait = None
+            why = draft_refusal(info) if draft_refusal else None  # the step marks the pull request ready, so the draft rule is judged on this read too
+            if why:
+                raise Stop(why + " " + ROLE_CITE)
             return draft_step(root, cfg, n, host, info)
         with timed_phase("main-run"):  # the base reads sit inside it, so their owner calls file under it
             host.required_names()  # an empty or unreadable list stops here, before anything is pushed
@@ -5743,7 +3954,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             drop_worktree(root, tmp, wt)
         if token is not None:  # None: the late-draft path released it before the draft step
             lock.release(base, token)
-    return after_lock(root, cfg, n, host, info, commit, plan_base, judge, where_else, code)
+    return after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=(sha, plan_base))
 
 def confirm_merged(root, cfg, n, host, info):
     """`merge N --confirm` on a pull request the merge queue already merged (merge_commit is the queue's commit): the after-merge steps and nothing else, through after_landed and
@@ -5775,7 +3986,7 @@ def confirm_merged(root, cfg, n, host, info):
     finally:
         if wt:
             drop_worktree(root, tmp, wt)
-    return after_lock(root, cfg, n, host, info, commit, plan_base, judge, where_else, code)
+    return after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=(sha, plan_base))
 
 def finish_after_merge(root, base, cmds):
     """The one command that does what a skipped after-merge run left: the configured afterMerge, run from the clone root as after_merge runs it. merge/install_from_main.sh fast-forwards the
@@ -5868,18 +4079,17 @@ def save_judge_flags(host, n, report):
     except (Stop, subprocess.TimeoutExpired, OSError) as e:
         say(f"merge: #{n} judge flags not saved: {' '.join(str(e).split())[:200]}")
 
-def after_lock(root, cfg, n, host, info, commit, plan_base, judge, where_else, code):
-    """The steps after the merge lock is released, for a pull request merged as `commit`: close an integration PR's lanes, the idle-lane pass, the judges' model calls, the safe sweep. -> the exit code.
-    confirm and confirm_merged call it, so the PUT path and the queue's merge end the same way."""
-    base = info["base"]
+def after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=None):
+    """The steps after the merge lock is released, for a pull request merged as `commit`: close an integration PR's lanes, the judges' model calls, the four pace lines, the safe sweep. -> the exit code.
+    confirm and confirm_merged call it, so the PUT path and the queue's merge end the same way. `pace` is (the head that merged, the base tip before the merge or None)."""
     if is_integration_pr(info):  # lock released; the merge has landed, so a refused comment or close prints and exits non-zero, and never undoes it
         code = close_members_landed(host, n, info, commit) or code
-    if base == cfg["defaultBranch"]:  # a merge onto an integration branch owes no pass
-        idle_lanes_after_merge(root, commit, host, n, info.get("body", ""), plan_base)  # lock released: it fetches and reads; the merge has landed, so it never moves `code`
     report = prose_judge_run(judge, n) + where_else_run(where_else, n)  # the prose judge's calls run at once, each up to PROSE_JUDGE_TIMEOUT; the where-else call then waits up to MODEL_TIMEOUT; both run with the lock released
     if report:
         say(*report)
         save_judge_flags(host, n, report)
+    if pace is not None:  # report-only: the session copies these lines into its after-merge report (decision pace-numbers-reader). Never moves the exit code
+        say(*pace_lines(root, commit, pace[0], pace[1]))
     run_safe_sweep(root)  # last: the lint worktree and the lock are gone, so the sweep cannot take a tree this merge still reads. A failed sweep never changes the exit code
     return code
 
@@ -5888,81 +4098,20 @@ def default_lock(root):
     POST git/commits and git/refs, PATCH and DELETE git/refs; measured c53) and passes a push to refs/heads. Elsewhere GhLock, as before."""
     return GitLock(root) if os.environ.get("CLAUDE_CODE_REMOTE") == "true" else GhLock(cwd=root)
 
-# The review record: a comment on the pull request (decision pr-review-record). This is the one home of its form.
+# The review log: a comment on the pull request (decision pr-review-record). Its marker, roles, verdicts, head sha and last round are here; its parser and the rest of its form are in merge/merge_review_log.py, and the reads of its state at a head are in merge/merge_review_read.py.
 REVIEW_MARKER = "<!-- review-record -->"
 
-# The lane-lint comment (decision lanes-run-no-full-ci-job): `merge --lane-lint <pr>` posts it on a PASS, and `--reviewed` and the join read it. The one home of its form.
+# The lane-lint comment (decision lanes-run-no-full-ci-job): `merge --lane-lint <pr>` posts it on a PASS, and `--reviewed` and the join read it. Its form's one home is merge/merge_review_read.py (lint_body, lint_state).
 LANE_LINT_MARKER = "<!-- lane-lint -->"
 LANE_LINT_AUTHOR = "OWNER"  # the check trusts the comment's author, not its text
 LANE_LINT_MEMBER = "MEMBER"  # the association the owner's login reads in an org repo; only GH_DEFAULT_LOGIN or GH_FALLBACK_LOGIN counts
+LANE_LINT_COLLABORATOR = "COLLABORATOR"  # the association the owner's login reads in an org repo it was added to without joining the org; only GH_DEFAULT_LOGIN or GH_FALLBACK_LOGIN counts
 
-def lint_body(n, head, result="PASS"):
-    """-> the lane-lint comment text: the marker, the pull request, the head the lint read, and its result, one per line."""
-    return "\n".join([LANE_LINT_MARKER, f"PR: #{n}", f"Head: {head}", f"Result: {result}"]) + "\n"
-
-def lint_state(bodies, head):
-    """-> "pass", "fail", "unknown" or "none": what the newest lane-lint comment of `bodies` (oldest first) that names `head` says. A comment for
-    another head never counts. "unknown": that comment has no readable Result line. "none": no comment names `head`."""
-    for body in reversed(bodies):
-        lines = body.splitlines()
-        if f"Head: {head}" in lines:
-            got = [m.group(1) for m in (re.fullmatch(r"Result: (PASS|FAIL)", l) for l in lines) if m]
-            return got[0].lower() if got else "unknown"
-    return "none"
-
-def hand_off_pass(host, n, info, head):
-    """True when a lane-lint PASS comment on pull request `n` names `head`, read as the join reads it. A failed read, no comment, another head and a non-PASS result are False."""
-    try:
-        lints = host.issue_comments(info.get("created") or "1970-01-01T00:00:00Z")[1]
-    except Stop:
-        return False
-    return lint_state(lints.get(n, []), head) == "pass"
-
-def lint_heads(bodies):
-    """-> the distinct heads the lane-lint comments of `bodies` (oldest first) name, newest first."""
-    seen = []
-    for body in reversed(bodies):
-        seen += [m.group(1) for m in (re.fullmatch(rf"Head: ({REVIEW_SHA})", l) for l in body.splitlines()) if m and m.group(1) not in seen]
-    return seen
-
-def lint_passed(bodies):
-    """-> the heads of lint_heads(bodies) whose newest lane-lint comment is a PASS."""
-    return [x for x in lint_heads(bodies) if lint_state(bodies, x) == "pass"]
-
-LINT_NOT_READY ={"none": ("no lint", "no lane-lint PASS names this head"), "fail": ("lint fail", "the lane-lint at this head is FAIL"),
-                  "unknown": ("lint unknown", "the lane-lint comment for this head has no readable Result")}  # lint_state -> (state word, why)
-REVIEW_CI_LINE = "CI: read live by merge --reviewed"  # the comment never stores CI state
-REVIEW_KIND_READ = {"normal": "normal", "delete-only": "normal", "docs-only": "docs-only"}  # the Kind values a record may hold; a stale delete-only reads as normal
 REVIEW_ROLES, REVIEW_VERDICTS = ("reviewer", "design-reviewer"), ("PASS", "FAIL", "PARTIAL")
-REVIEW_NETS = ("not owed", "zero", "positive", "negative")
-REVIEW_MODEL = r"[A-Za-z0-9][A-Za-z0-9._-]*"
-REVIEW_ROUND_LINE = rf"Round (\d+): ({'|'.join(REVIEW_ROLES)}), ({REVIEW_MODEL}), ({'|'.join(REVIEW_VERDICTS)})"  # the one form of a Round line, read by parse_review and unparsed_cause
 REVIEW_LAST_ROUND = 3  # rule roles-review-cap-three: at most three rounds. The cap no review row may pass (the guard's REVIEW_POLICY_CAP; this file does not load the guard at import). A change's own last round is its review row's.
-REVIEW_GRANT = r"item \d+ [a-z], owner, \d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:CST|CDT)"  # the owner's grant of one round past REVIEW_LAST_ROUND
-REVIEW_GRANT_RULING = r"own-(\d+)-[a-z]+"  # the other form of a grant's cite: an open ruling of the pull request (grant_pr binds the number, ruling_cite_unproven reads the store)
 REVIEW_GRANTED_FLOOR = "haiku"  # the lowest model a granted round past REVIEW_LAST_ROUND may run beside its row's (ruling own-1043-haiku-fine-round-4-three-fresh-rounds)
 REVIEW_SHA = r"[0-9a-f]{40}"
-REVIEW_FIX_VERDICTS = REVIEW_VERDICTS[:2]  # a fix verifier is PASS or FAIL, never PARTIAL (decision hold-unsafe-after-round-3)
 REVIEW_FIX_ROW = "fix verifier"  # the round cell of a fix verifier's row in the model record's round rows (decision agent-model-cap)
-
-def review_round_model(n):
-    """-> the model word a reviewer's round `n` (a number, or REVIEW_FIX_ROW) runs: the model record's round row, read through the guard's
-    reader (hooks/guard_agent_spawn.py role_round_table), else the guard's fallback. A round past REVIEW_LAST_ROUND reads its own row when the record holds
-    one (the guard reads the same row for a `Round N of 3` brief), else the last round's row.
-    Reads the record once per call; the guard is imported here because it loads the whole guard set, and only the review record needs it."""
-    import guard as hook_guard
-    rounds = hook_guard.role_round_table(hook_guard.pointer_checkout())
-    if not isinstance(n, int):
-        return hook_guard.role_round_model(rounds, REVIEW_ROLES[0], n)
-    return (hook_guard.role_round_model(rounds, REVIEW_ROLES[0], str(n))
-            or hook_guard.role_round_model(rounds, REVIEW_ROLES[0], str(min(n, REVIEW_LAST_ROUND))))
-
-def review_policy():
-    """-> (owed, last, net) for any change: the model record's review row, read through the guard's reader
-    (hooks/guard_review_policy.py review_policy_table), else REVIEW_POLICY_FALLBACK. owed is the round a PASS must reach, last the final round, net true when
-    a failed final round still owes its net value. Reads the record once per call, like review_round_model."""
-    import guard as hook_guard
-    return hook_guard.review_policy(hook_guard.review_policy_table(hook_guard.pointer_checkout()))
 
 def __getattr__(name):
     """REVIEW_FIX_GUARD_MODEL, the model every fix verifier runs (owner item 444 a; decision pr-review-record): the round row's fallback in the
@@ -5977,231 +4126,6 @@ def __getattr__(name):
         import guard as hook_guard
         return hook_guard.REVIEW_POLICY_FALLBACK
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-def time_real(stamp):
-    """True when `stamp`, which ends in `YYYY-MM-DD HH:MM CST|CDT`, holds a real date and time; the patterns alone let a month 99 or an hour 25 through."""
-    try:
-        datetime.datetime.strptime(stamp[-len("YYYY-MM-DD HH:MM CST"):-4], "%Y-%m-%d %H:%M")
-    except ValueError:
-        return False
-    return True
-
-def grant_valid(cite):
-    """True when `cite` is a whole cite whose date and time are a real time."""
-    return bool(re.fullmatch(REVIEW_GRANT, cite, re.ASCII)) and time_real(cite)
-
-def grant_pr(text):
-    """-> (pr, cite) of a Grant text `#<pr>, <cite>` whose cite is one grant_valid accepts, or an own-<pr>-<letters> ruling id with the same pr, or
-    None. The PR binds the grant to one pull request. Whether the ruling id names an open ruling is a read of the store (ruling_cite_unproven), not of the text."""
-    m = re.fullmatch(r"#(\d+), (.*)", text, re.ASCII)
-    if not m:
-        return None
-    ruling = re.fullmatch(REVIEW_GRANT_RULING, m.group(2), re.ASCII)
-    if ruling:
-        return (int(m.group(1)), m.group(2)) if int(ruling.group(1)) == int(m.group(1)) else None
-    return (int(m.group(1)), m.group(2)) if grant_valid(m.group(2)) else None
-
-def review_body(n, head, rounds, net, fix=None, grant=None, kind="normal"):
-    """-> the record text, one field per line, in the order of the form. `rounds` is a list of (number, role, model, verdict). `kind` is printed as a
-    `Kind: docs-only` line directly after Head, and only for docs-only. `fix` is None or the
-    fix check (reviewed head, role, model, verdict), printed after the rounds and before Net value. `grant` is None or the Grant text
-    `#<pr>, <cite>`, printed directly after Head (after the Kind line)."""
-    return "\n".join([REVIEW_MARKER, f"PR: #{n}", f"Head: {head}",
-                      *(["Kind: docs-only"] if kind == "docs-only" else []),
-                      *([f"Grant: {grant}"] if grant else []),
-                      *(f"Round {i}: {role}, {model}, {verdict}" for i, role, model, verdict in rounds),
-                      *([f"Fix check: {', '.join(fix)}"] if fix else []),
-                      f"Net value: {net}", REVIEW_CI_LINE]) + "\n"
-
-def header_end(lines):
-    """-> (kind, index of the first line after the header) of the record `lines`. The header is the marker, PR and Head lines, then an optional
-    `Kind:` line and an optional stale `Guard or check:` line, which an old record carries and which is read and ignored. kind is the line's value read
-    through REVIEW_KIND_READ (a stale delete-only reads as normal), "normal" when there is no Kind line, and None for a value no record holds."""
-    i, kind = 3, "normal"
-    m = re.fullmatch(r"Kind: (\S+)", lines[i], re.ASCII) if len(lines) > i else None
-    if m:
-        kind, i = REVIEW_KIND_READ.get(m.group(1)), i + 1
-        if len(lines) > i and re.fullmatch(r"Guard or check: (\S+)", lines[i], re.ASCII):
-            i += 1
-    return kind, i
-
-def parse_review(text):
-    """-> {n, head, kind, rounds, net, fix, grant}, or None when `text` is not a well-formed record: the marker is not the exact first line, a field is
-    malformed or out of order, round numbers skip or open at neither 1 nor REVIEW_LAST_ROUND, or a round is above REVIEW_LAST_ROUND. `grant` is None, or the text of the one
-    optional `Grant: #<pr>, <REVIEW_GRANT>` line directly after Head (and its Kind line), whose PR is the record's own; with it the rounds must reach round REVIEW_LAST_ROUND + 1, and without it
-    they stop at REVIEW_LAST_ROUND. The rounds open at 1, or at REVIEW_LAST_ROUND. `fix` is None, or the one optional
-    `Fix check: <40-hex reviewed head>, reviewer, <model>, PASS|FAIL` line (after the rounds, before Net value) as a (head, role, model, verdict)
-    tuple; a malformed line, a second one, a round after it, or a reviewed head equal to Head is None. A line `Owner accepted: ...` (an old record's lift of a
-    negative net value, which nothing lifts now) is no line of the form, so the record is None. Trailing blank lines are allowed. The
-    record ends at the first line that is exactly `---`; it and everything after it (the GitHub attribution footer) are ignored."""
-    lines = text.splitlines()
-    if "---" in lines:
-        lines = lines[:lines.index("---")]
-    while lines and not lines[-1].strip():
-        lines.pop()
-    if len(lines) < 5 or lines[0] != REVIEW_MARKER or lines[-1] != REVIEW_CI_LINE:
-        return None
-    pats = (r"PR: #(\d+)", rf"Head: ({REVIEW_SHA})")
-    fields = [re.fullmatch(pat, line, re.ASCII) for pat, line in zip(pats, lines[1:3])]
-    net = re.fullmatch(r"Net value: (.+)", lines[-2])
-    if not all(fields) or not net:
-        return None
-    n, head = (m.group(1) for m in fields)
-    kind, start = header_end(lines)  # start: the first line after the header, where the Grant line or a round begins
-    if kind is None or net.group(1) not in REVIEW_NETS or start > len(lines) - 2:
-        return None
-    tail = 2  # the rounds stop before Net value and the CI line
-    g = re.fullmatch(r"Grant: (.*)", lines[start], re.ASCII) if len(lines) - tail > start else None
-    bound = grant_pr(g.group(1)) if g else None
-    grant = g.group(1) if bound and bound[0] == int(n) else None  # a malformed or foreign Grant line falls through to the round loop, which refuses it
-    ceiling = REVIEW_LAST_ROUND + bool(grant)
-    rounds, last, fix = [], 0, None
-    for line in lines[start + bool(grant):-tail]:
-        if fix:  # nothing follows the fix check line
-            return None
-        f = re.fullmatch(rf"Fix check: ({REVIEW_SHA}), ({REVIEW_ROLES[0]}), ({REVIEW_MODEL}), ({'|'.join(REVIEW_FIX_VERDICTS)})", line, re.ASCII)
-        if f:
-            if f.group(1) == head:  # the fix diff would be empty
-                return None
-            fix = f.group(1, 2, 3, 4)
-            continue
-        m = re.fullmatch(REVIEW_ROUND_LINE, line, re.ASCII)
-        if not m:
-            return None
-        i = int(m.group(1))
-        if (i not in (last, last + 1) and not (last == 0 and i == REVIEW_LAST_ROUND)) or i < 1 or i > ceiling:  # a record may open at REVIEW_LAST_ROUND when a failed second round stands behind it; the CLI reads that chain (round_three_refusal)
-            return None
-        rounds.append((i, *m.group(2, 3, 4)))
-        last = i
-    if grant and last != ceiling:  # a grant that holds no granted round is not a record
-        return None
-    return {"n": int(n), "head": head, "kind": kind, "rounds": rounds, "net": net.group(1), "fix": fix, "grant": grant}
-
-def unparsed_cause(text):
-    """-> why parse_review(text) is None, as one phrase naming the offending line or the missing field, for a comment that opens with the marker.
-    It names one real break, checking in this order: the marker, the PR and Head fields, text after or before the CI line, the values, then the first
-    line of the middle that is no Grant, Fix check or well-formed Round line. parse_review checks the CI line and the length
-    before the fields, so on a record with two breaks the two may name different ones.
-    A break it has no line for (rounds out of order, a skipped number, a misplaced optional line) gets the general phrase at the end."""
-    lines = text.splitlines()
-    if "---" in lines:
-        lines = lines[:lines.index("---")]
-    while lines and not lines[-1].strip():
-        lines.pop()
-    quote = lambda line: '"' + (line if len(line) <= 80 else line[:77] + "...") + '"'
-    if not lines or lines[0] != REVIEW_MARKER:
-        return "the marker is not the whole first line"
-    if len(lines) == 1:
-        return "the record holds the marker and no field after it: the PR: line is missing"
-    fields = (("PR", r"PR: #(\d+)"), ("Head", rf"Head: ({REVIEW_SHA})"))
-    for i, (label, pat) in enumerate(fields, 1):
-        if i >= len(lines):
-            return f"the {label}: line is missing"
-        if not re.fullmatch(pat, lines[i], re.ASCII):
-            return f"the {label}: line is missing or malformed (line {i + 1} reads {quote(lines[i])})"
-    if lines[-1] != REVIEW_CI_LINE:
-        if REVIEW_CI_LINE in lines:
-            return f"text after the CI line: {quote(lines[lines.index(REVIEW_CI_LINE) + 1])}"
-        return "the CI line is missing as the last line"
-    if len(lines) < 5 or not re.fullmatch(r"Net value: (.+)", lines[-2]):
-        return f"text before the CI line, where the Net value: line belongs: {quote(lines[-2])}"
-    kind, start = header_end(lines)
-    if kind is None:
-        return f"the Kind: value {quote(lines[3][6:])} is not one of {', '.join(sorted(REVIEW_KIND_READ))}"
-    if lines[-2][11:] not in REVIEW_NETS:
-        return f"the Net value: value {quote(lines[-2][11:])} is not one of {', '.join(sorted(REVIEW_NETS))}"
-    known = (r"Grant: .*", r"Fix check: .*", REVIEW_ROUND_LINE)
-    odd = next((l for l in lines[start:-2] if not any(re.fullmatch(k, l, re.ASCII) for k in known)), None)
-    if odd is not None:
-        return f"a line that is no Grant, Round or Fix check line: {quote(odd)}"
-    return "a Grant, Round or Fix check line is malformed, out of order, or breaks a rule of the form"
-
-def unparsed_note(body):
-    """-> `comment <id> does not parse: <cause>` for the review record comment `body` that parse_review refuses (unparsed_cause gives the cause).
-    The id is the one RecordBody carries; a body that carries none is named without it. The one home of the words, for merge --reviewed and the --confirm gate."""
-    cid = getattr(body, "cid", None)
-    return f"{'comment ' + str(cid) if cid is not None else 'a comment'} does not parse: {unparsed_cause(body)}"
-
-def last_design_line(recs):
-    """-> (round, verdict) of the last design-reviewer line, by position, in the newest of the parsed records `recs` (oldest first, None skipped) that holds
-    one, else None. The one home of the walk back through records with no design reviewer line, for review_state's reader and the --review-record refusal."""
-    for r in reversed([r for r in recs if r]):
-        line = next(((i, v) for i, role, _, v in reversed(r["rounds"]) if role == REVIEW_ROLES[1]), None)
-        if line:
-            return line
-    return None
-
-def review_next_round(rec, earlier, last):
-    """-> the round a record that is not done owes next: one past the highest round any of this pull request's records holds (`rec`, and `earlier`, the earlier
-    parsed records, None entries skipped), or None when no round is left: `last` is the review row's last round, and a granted round on `rec` is one past it.
-    The one home of "which round is next": review_state, pr_next_round and restart_remedies read it. A record with only a fix check line stands on the rounds of the earlier ones."""
-    seen = max([0, *(i for e in (rec, *earlier) if e for i, *_ in e["rounds"])])
-    return seen + 1 if seen < last + bool(rec.get("grant")) else None
-
-def review_state(rec, head, earlier=()):
-    """-> (state, why) of a parsed record against the PR's live `head`. States: bad (rec is None), stale, done, open.
-    `earlier` is this pull request's earlier parsed records, oldest first. A record with no round line carries the last design-reviewer line of the
-    newest earlier record that holds one (last_design_line), so a fix verifier alone cannot read done over a design reviewer FAIL or PARTIAL.
-    The done rules follow roles-review-cap-three and the decision pr-review-record: a passing round, or a passing sonnet fix verifier, ends
-    the review for every change, with no net value owed. The last round is all PASS, or a fix verifier PASS counts as
-    that round passing (every fix verifier runs on sonnet), and the last design-reviewer line (by position, across all rounds) is PASS
-    or absent; or the row owes no round and none is recorded. The rounds a pass must reach, the final round and whether net value is owed
-    come from the one review row (review_policy: the model record's second table, decision agent-model-cap); a docs-only record owes no round, and a failed last round owes the row's net value as for every change.
-    A Net value of negative is open and never done, whatever the rounds say, and nothing lifts it: a head that makes main worse on net does not land, and its fix is a new
-    pull request (decision hold-unsafe-after-round-3). A design-reviewer FAIL or PARTIAL as the last such line keeps the PASS path open, and the why of a final-round done names it.
-    A failed round is open. A failed final round (the row's last, or the granted one past it) is done when the row owes no net value, or
-    when Net value is zero or positive, and open while a row that owes its net value has none.
-    A fix check (rec["fix"], decision hold-unsafe-after-round-3) is not a round and is read after the negative net value rule. A FAIL is open, whatever the
-    rounds say, and its why names the next round (review_next_round), or none left after the final round. A non-sonnet fix check is open.
-    A PASS counts as the last recorded round passing, even when that round failed. With no round recorded it is done when the row owes a
-    round after a pass (the fix verifier is the first passing reviewer), and open when the row owes none."""
-    if rec is None:
-        return "bad", "the newest record does not parse"
-    if rec["head"] != head:
-        return "stale", f"the record is for head {rec['head'][:9]}"
-    if rec["net"] == "negative":
-        return "open", "net value is negative, so this head does not land: land the part that works and put the rest in a new pull request with its own three rounds"
-    rounds = rec["rounds"]
-    top = max((i for i, *_ in rounds), default=0)
-    design = last_design_line([*earlier, rec] if not rounds else [rec])  # the last design-reviewer line, by position; a record with no round line walks back
-    bad = design if design and design[1] != "PASS" else None
-    note = f"; the {REVIEW_ROLES[1].replace('-', ' ')} in round {bad[0]} is {bad[1]}" if bad else ""
-    fix = rec.get("fix")
-    owed, last, net_owed = review_policy()  # the model record's one review row
-    final = last + bool(rec.get("grant"))  # the row's last round, or a granted round after it, is the final round
-    if fix and fix[3] != "PASS":
-        nxt = review_next_round(rec, earlier, last)
-        return "open", (f"the fix verifier failed, so the next round is round {nxt}, a fresh review of the live head, which a clean merge of main does not replace"
-                        if nxt else f"the fix verifier failed after round {final}, the last round, so no round is left: land what works, and what still fails goes into a new pull request in a new lane at round 1")
-    fix_model = review_round_model(REVIEW_FIX_ROW) if fix else None
-    if fix and fix[2].lower() != fix_model:
-        return "open", f"the fix check must run on {fix_model}, not {fix[2]}"
-    if rec["kind"] == "docs-only":  # the exemption lives here, not in the row (owner page item 1065 asks whether it stays): it owes no round, but a failed last round owes its net value as for every change
-        owed = 0
-    if fix and not top and not owed:
-        return "open", "the fix check passed, but no round is recorded"
-    top_pass = all(v == "PASS" for i, _, _, v in rounds if i == top)
-    reached = top and (fix or top_pass)  # a fix PASS, read here, counts as round `top` passing
-    passed = (reached and top >= owed) or bool(fix and not top)  # a pass below the rounds the row owes does not end the review; a fix verifier PASS with no round is the first passing reviewer
-    # the why keeps a failed round in view, so a fix PASS never reads as a passed round
-    lead = "the fix verifier passed" if not top else f"round {top} is FAIL, and the fix check passed" if fix and not top_pass else f"round {top} passed"
-    if passed and not bad:  # a passing round or fix verifier ends the review (owner item 741)
-        return "done", lead
-    if top >= final:  # a passing final round is done above, so this reads a failed one
-        if not net_owed:
-            return "done", f"round {final} is done, no net value owed" + note
-        if rec["net"] in ("zero", "positive"):
-            return "done", f"round {final} is done, net value {rec['net']}" + note
-        if bad and (fix or all(v == "PASS" for i, role, _, v in rounds if i == top and role == REVIEW_ROLES[0])):  # the reviewer passed and the design reviewer did not
-            return "open", f"{lead}, but the {REVIEW_ROLES[1].replace('-', ' ')} in round {bad[0]} is {bad[1]}"
-        return "open", f"round {final} is done, and its net value is owed"
-    if passed:
-        return "open", f"{lead}, but the {REVIEW_ROLES[1].replace('-', ' ')} in round {bad[0]} is {bad[1]}"
-    if reached:
-        return "open", f"{lead}, but the review row owes {owed} rounds"
-    if not rounds and not owed:
-        return "done", "no round owed for a docs-only change"
-    return "open", f"round {top} is not passed" if top else "no round is recorded"
 
 def round_three_refusal(a, earlier):
     """-> the reason a new record's last round (REVIEW_LAST_ROUND) is refused, or "" (decision pr-review-record, the done rules: every change is done at
@@ -6229,60 +4153,6 @@ def round_three_refusal(a, earlier):
         return "round 3 follows a failed round 2, and a passed round or fix verifier after it ends the review."
     return ""
 
-def older_start_record(earlier, base, rounds):
-    """-> the newest parsed record in `earlier` (oldest first, None for an unparseable one) that names `base` as its Head, when `base` may start a fix
-    check although it is not the newest record's Head (decision pr-review-record, the --fix-check order), else None. It is None when no record names
-    `base`; when a later record is unparseable, does not read done (a failed round of another head counts), or holds a FAIL Fix check from any head;
-    or when `rounds` (the new record's) do not carry every round line of every record that names `base`. The caller has already refused an
-    unparseable newest record. Reads no host."""
-    named = [i for i, e in enumerate(earlier) if e and e["head"] == base]
-    if not named:
-        return None
-    i = named[-1]
-    if any(e is None or (e["fix"] and e["fix"][3] == "FAIL") or review_state(e, e["head"])[0] != "done" for e in earlier[i + 1:]):
-        return None
-    return earlier[i] if all(r in rounds for j in named for r in earlier[j]["rounds"]) else None
-
-def pr_had_head(h, head, live, base):
-    """True when `head` is a head the pull request had before its live head `live`: a commit on `live`'s first-parent line (a push, or a clean merge of
-    main, each leaves the earlier head first) that the base `base` does not hold. The walk reads each commit's parents (commit_read) and whether the base holds
-    it (holds_head_gh) and stops at the first commit the base holds, or after REVIEW_MERGE_WALK commits. A force-pushed head is on no such line, so it reads False.
-    A failed read raises Stop. Cost: two reads per commit walked."""
-    sha = live
-    for _ in range(REVIEW_MERGE_WALK):
-        if h.holds_head_gh(sha, base):
-            return False
-        if sha == head:
-            return True
-        parents, _tree = h.commit_read(sha)
-        if not parents:
-            return False
-        sha = parents[0]
-    return False
-
-REVIEW_MERGE_WALK = 50  # the most commits (clean merges of main) clean_merges_after walks between a record's head and the live head
-
-def merge_state(h, parents, tree, root=None):
-    """-> (state, why): how the merge commit whose parents are `parents` and whose tree is `tree` relates to git's own merge of them (merge_tree,
-    run in the host's checkout). States: "clean" (git's merge is clean and has exactly `tree`), "edited" (clean, and `tree` differs), "conflicted"
-    (git's merge conflicts, so a hand edit is expected) or "unknown" (a parent the checkout lacks after one fetch, a git that cannot run the merge,
-    or no tree named), never read as clean or conflicted. `why` is one line for "unknown", else "". When a parent is missing, the first call of a
-    run makes one fetch_branch_heads (a branch head that a main-only checkout lacks); a fork's head is on no branch of origin, so it stays unknown.
-    `root` is the checkout to read in, else the host's."""
-    root = root or h.cwd or "."
-    if missing_commits(root, *parents) and getattr(h, "heads_fetch", None) is None:
-        h.heads_fetch = fetch_branch_heads(root)
-    state, merged, files = merge_tree(root, *parents)
-    if state == "unknown":
-        fetched = getattr(h, "heads_fetch", None)
-        failed = f"; git fetch origin failed: {' '.join(fetched[1].split())[:200]}" if fetched and fetched[0] else ""
-        return "unknown", files[0] + failed
-    if state == "conflict":
-        return "conflicted", ""
-    if not tree:
-        return "unknown", f"the commit read names no tree for the merge of {', '.join(p[:9] for p in parents)}"
-    return ("clean" if merged == tree else "edited"), ""
-
 def edits_outside_conflict(root, parents, tree):
     """-> the paths where `tree` differs from git's own merge of `parents` (merge_tree) and that git did not report as conflicted: the edits a hand
     resolution of a conflicted merge makes beyond its conflict. A conflicted path may hold any resolution. A merge git can run clean, or a diff that
@@ -6294,217 +4164,6 @@ def edits_outside_conflict(root, parents, tree):
     if c:
         raise Stop(f"git diff-tree exited {c}: {' '.join(out.split())[:200]} " + REVIEW_CITE)
     return sorted(set(f for f in out.split("\0") if f) - set(files))
-
-def clean_merges_after(h, head, live, base=None, claims=None, root=None, merges_only=False):
-    """True when every commit after `head`, up to the live head `live`, is a clean merge of main. A clean merge of main has two
-    parents, a second parent main holds (Host.holds_head_gh, main being `base`, else the host's base), and git's clean merge of its parents as its tree
-    (merge_state). `claims`, the stamp config path: a one-parent claim commit also counts (claim_only, read in the host's checkout). A one-parent records-page
-    commit (page_only) counts on the walk, with or without `claims`, but only when the committed page is what the generator writes for its tree
-    (page_is_generated): the tool's own rebuild, never a hand edit. `root` is the checkout every git read runs in, else the host's (h.cwd).
-    `merges_only` (the lane lint's carry, lint_carried) drops both one-parent routes: any commit with one parent, a claim or a page commit too, ends the walk False. The walk reads the page commit itself, ahead of the claims route, because it must Stop on a
-    read it cannot make and must run with no stamp config; claim_only proves a page the same way for its other callers. Both count since the
-    merge tool's own claim and its page rebuild move the reviewed head by exactly that. The walk follows first parents from `live` and must reach `head` within
-    REVIEW_MERGE_WALK commits. A commit with one parent (an empty commit too), a merge of three, a merge of a branch main lacks, an edited or conflicted merge, a
-    longer walk and a head that is never reached are all False. A failed read, a commit read that names no tree, and a merge git cannot read
-    (merge_state "unknown") raise Stop: so do a page commit whose reads fail and a generator run that fails: unknown, never False and never True.
-    Cost: one commit read per commit walked (each sha read once); one holds_head_gh compare (one gh call) and one merge_state per merge commit (four rev-parse starts and one
-    merge-tree start); and at most one fetch_branch_heads a run (merge_state's, for a commit the checkout lacks), with or without `merges_only`. Without
-    `merges_only`, also per one-parent commit, page_only's git reads (one per commit, two only for a commit with the subject PAGE_SUBJECT), and for a page commit
-    one `git diff-tree`, one temporary worktree, one `git show` and one generator run (at most one per commit within this walk, never repeated for a sha here; measured median 0.56 s, n=5, on a real tool records-page commit).
-    A page commit that touches the catalog runs the plain generator, and one that touches a concept page the concept probe; the time of each proof is unmeasured (about 15 s, about 14 s and about 29 s for both
-    are one page-write timing each, the PC, Dec 3, 2026, not proof times). No cache spans walks: a relayed-yes confirm on the default base with a proof needed proves the same top catalog or concept commit at least four times
-    (the relayed-head check in `main`, `relayed_head_holds` in `confirm`, head_under_claims, proven_head), and three under `merge.requiredChecks` "none" or on a non-default base; this walk adds one more when it carries a review record
-    or a lint. The total is unmeasured."""
-    sha, read, root = live, {}, root or h.cwd or "."
-
-    def commit(s):
-        if s not in read:
-            read[s] = h.commit_read(s)
-        return read[s]
-
-    for _ in range(REVIEW_MERGE_WALK):
-        if sha == head:
-            return True
-        parents, tree = commit(sha)
-        if merges_only:
-            pass
-        elif len(parents) == 1 and page_only(root, sha, strict=True):
-            if page_is_generated(root, sha):
-                sha = parents[0]
-                continue
-            return False  # a page the generator did not write: a hand edit, which claim_only would not carry either
-        elif claims and len(parents) == 1 and claim_only(root, claims, base or h.base, parents[0], sha):
-            sha = parents[0]
-            continue
-        if len(parents) != 2 or not h.holds_head_gh(parents[1], base or h.base):  # a one-parent commit, even an empty one, is no merge of main
-            return False
-        state, why = merge_state(h, parents, tree, root)
-        if state == "unknown":
-            raise Stop(why + " " + REVIEW_CITE)
-        if state != "clean":
-            return False
-        sha = parents[0]
-    return sha == head  # the head after the last commit the walk may read: REVIEW_MERGE_WALK commits reach it, one more does not
-
-REPLACES_LINE = re.compile(r"(?im)^[ \t]*(?:Replaces|Carries)[ \t]+#(\d+)[ \t\r]*$")  # a body line that names the source of a replacement pull request
-
-def replaces_source(n, body):
-    """-> the number of the pull request that the body of pull request `n` names as its source, or None. The source is the one number on a
-    `Replaces #M` or `Carries #M` line (a line of its own, any case). None when no line names one, when the lines name two different numbers
-    (never a guess), and when the number is `n` itself."""
-    found = {int(m) for m in REPLACES_LINE.findall(body or "")}
-    return found.pop() if len(found) == 1 and n not in found else None
-
-def tree_of(h, sha):
-    """-> the tree id of the commit `sha`: one commit read (Host.commit_read, so the commits API, never a head sha compared). A commit read that names no
-    tree raises Stop, as a failed read does, so the caller reads unknown and never a match."""
-    tree = h.commit_read(sha)[1]
-    if not tree:
-        raise Stop(f"the commit read of {sha[:9]} names no tree {READ_CITE}")
-    return tree
-
-def same_tree(h, a, b):
-    """True when the commits `a` and `b` hold one tree: one commit read each (tree_of)."""
-    return tree_of(h, a) == tree_of(h, b)
-
-CARRY_BY_TREE, CARRY_BY_MERGE = "tree", "merge"  # how a record carried (carries_by_tree)
-
-def fetch_main_once(h, root, main):
-    """Bring refs/remotes/origin/<main> to the remote's current tip with one `git fetch origin <main>` a run, its (code, output) kept on h.main_fetch. A fetch
-    that exits non-zero raises Stop on this call and on every later call of the run, with no new fetch. A fetch that raises TimeoutExpired or OSError
-    passes that error to the caller and leaves h.main_fetch None, so the next call fetches again. Either way a stale local ref is never read as main's tip.
-    Cost: one fetch a run, or one more after each fetch that raised."""
-    if getattr(h, "main_fetch", None) is None:
-        h.main_fetch = git(root, "fetch", "-q", "origin", f"+refs/heads/{main}:refs/remotes/origin/{main}")
-    code, out = h.main_fetch
-    if code:
-        raise Stop(f"git fetch origin {main} failed, so main's tip is unknown: {' '.join(out.split())[:200]} {READ_CITE}")
-
-def carries_by_tree(h, rec_head, live, main):
-    """-> how a record at `rec_head` carries to the live head `live`, or None when it does not: CARRY_BY_TREE when the two hold one tree (same_tree),
-    else CARRY_BY_MERGE when the tree of `live` is exactly git's clean merge of `rec_head` and main's current tip (merge_state "clean", run against
-    refs/remotes/origin/<main> in the host's checkout after fetch_main_once; never the first parent of `live`). `main` is the branch name, or a function
-    that returns it: it is read only when the trees differ, so an equal tree carries with no default branch read. An edited or conflicted merge
-    carries nothing. A merge git cannot read (a commit the checkout lacks after merge_state's one fetch, a git without merge-tree --write-tree), a fetch
-    of main that exits non-zero, no `main` and a commit read that names no tree raise Stop, so the caller reads unknown, never None. A fetch of main
-    that times out or cannot start raises that error (fetch_main_once).
-    The one home of the carry; the lane lint stays equal-tree (lint_carried). Cost: two commit reads; when the trees differ also fetch_main_once's one
-    fetch a run, then merge_state's reads: four git rev-parse starts and one git merge-tree start per read, plus its one fetch_branch_heads a run when a
-    commit is missing."""
-    live_tree = tree_of(h, live)
-    if tree_of(h, rec_head) == live_tree:
-        return CARRY_BY_TREE
-    main = main() if callable(main) else main
-    if not main:
-        raise Stop(f"no default branch is read, so the tip of main is unknown {READ_CITE}")
-    root = h.cwd or "."
-    fetch_main_once(h, root, main)
-    state, why = merge_state(h, (rec_head, f"refs/remotes/origin/{main}"), live_tree)
-    if state == "unknown":
-        raise Stop(f"git's merge of {rec_head[:9]} and main cannot be read: {why} {READ_CITE}")
-    return CARRY_BY_MERGE if state == "clean" else None
-
-def carry_source(h, m, live, main):
-    """-> (rec, row, how) of the newest review record on pull request `m` when it carries to the live head `live` of the pull request that names `m` as its
-    source, else None: rec is the parsed record, row its (body, created_at, updated_at) and how what carries_by_tree answers (the tree of its Head equals
-    the tree of `live`, or `live` is git's clean merge of that Head and main's current tip). `main` is a branch name or a function that returns one
-    (carries_by_tree). A tree that is neither, an unparsable newest record and a record for another number carry nothing. The lane lint is not carried
-    here: lint_carried takes equal trees only. A failed read raises Stop. Cost: Host.source_comments, which reads issue `m` once a run, then carries_by_tree's."""
-    rows = h.source_comments(m)[0].get(m)
-    rec = parse_review(rows[-1][0]) if rows else None
-    how = carries_by_tree(h, rec["head"], live, main) if rec and rec["n"] == m else None
-    return (rec, rows[-1], how) if how else None
-
-def restart_remedies(h, n, last, head, earlier=()):
-    """-> the remedies the refusal of a restarting review record prints, in order. `last` is the newest earlier record on pull request `n`, parsed
-    (None when it does not parse, as the fix check reads it), `earlier` the parsed records before it (the next round stands on every round they hold, review_next_round) and `head` the head the new record reviews. Carry by tree comes first when the tree of that record's Head equals the tree
-    of `head`: a new pull request whose body says `Replaces #n` takes the record by tree (carry_source) and the lane lint by equal tree (lint_carried). When the trees differ and
-    that record has no failed fix check, a fix verifier on the delta comes next; when it has one, the next round does, unless the earlier records already hold the final round
-    (REVIEW_LAST_ROUND, or one past it with a grant): then no round is left and the remedy is the ruling of decision hold-unsafe-after-round-3 alone: land what works, and put what still fails in a
-    new pull request with its own three rounds, named in the report. Otherwise a new branch with a new PR is the last resort. A tree read that
-    cannot run offers neither, and says so. Cost: two commit reads (same_tree) when a record exists."""
-    steps, unknown = [], ""
-    try:
-        match = None if last is None else same_tree(h, last["head"], head)
-    except (Stop, subprocess.TimeoutExpired, OSError) as e:
-        match, unknown = None, f"Whether this head holds the tree the earlier record reviewed is unknown ({' '.join(str(e).split())[:300]}), so no tree-based remedy is offered. "
-    if match:
-        steps.append(f"First, carry by tree: this head holds the tree the earlier record reviewed, so open a new PR for it whose body has the line `Replaces #{n}`; the record and the lane lint carry to it.")
-    elif match is False and last["rounds"] and min(r[0] for r in last["rounds"]) >= REVIEW_LAST_ROUND and not (last["fix"] and last["fix"][3] != "PASS"):  # a fix form that reposts the last round alone is refused (round_three_refusal)
-        top = max(r[0] for r in last["rounds"])
-        if any(v != "PASS" for i, _, _, v in last["rounds"] if i == top):
-            return unknown + (f"Round {top} failed, so no round is left: land what works, put what still fails in a new pull request with its own three rounds, "
-                              "which starts at round 1, and name that pull request in the report.")
-        steps.append(f"First, the full form: after a fresh review of the whole diff, post rounds 1-{top} in one record with no Fix check line" + (" and the Grant line." if top > REVIEW_LAST_ROUND else "."))
-    elif match is False and not (last["fix"] and last["fix"][3] != "PASS"):
-        steps.append(f"First, a fix verifier on the delta: post the earlier rounds again, with --fix-check {last['head']}:reviewer:{review_round_model(REVIEW_FIX_ROW)}:PASS, after a reviewer has read only the diff since that head.")
-    elif match is False:  # the earlier fix check failed: the next round follows it, never a new lane first
-        row_last = review_policy()[1]
-        nxt = review_next_round(last, earlier, row_last)
-        if nxt is None:
-            return unknown + (f"The fix verifier failed after round {row_last + bool(last.get('grant'))}, the last round, so no round is left: land what works, put what still fails in a new pull request "
-                              "with its own three rounds, which starts at round 1, and name that pull request in the report.")
-        steps.append(f"First, the next round: after a fresh reviewer reads the whole diff of this head as round {nxt}, post the earlier rounds again with that round's line and no --fix-check.")
-    return unknown + " ".join(steps + ["A new branch with a new PR is the last resort."])
-
-def ruling_cite_unproven(cwd, n, rid):
-    """-> "" when `rid`, a ruling cited by pull request `n` (a grant), holds, else one line on why it does not. The
-    id must be `own-<N>-<letters>` with N the pull request's own number, so a ruling of another pull request or a bare slug lifts nothing. The
-    ruling is an entry of the one store reader (ruled_store) on origin's record branch of the checkout that holds `cwd`: its own id is the cited id, its status is open,
-    check_entry flags nothing and it is not unchecked. Cost: the reader's two git starts (ls-tree, cat-file --batch), no fetch: it reads the copy
-    this checkout last fetched."""
-    if not re.fullmatch(rf"own-{n}-[a-z]+", rid):
-        return f"ruling {rid} is not named own-{n}-<letters>, for this pull request"
-    import local_time  # hooks/local_time.py repo_root, a walk up to the checkout's root that starts no process
-    root = local_time.repo_root(cwd or ".") or cwd or "."  # the record branch key is read at the root
-    ref, why = ruled_store.store_ref(root)
-    if why:
-        return f"the ruling store cannot be read in this checkout, so ruling {rid} is unproven ({why})"
-    entries, state = ruled_store.read_store(root, ref)
-    if state != "ok":
-        return f"the ruling store at {ref} is {state} in this checkout (fetch origin {ref.partition('/')[2]}, then run again)"
-    entry = next((e for e in entries if e.get("id") == rid), None)
-    if entry is None:
-        return f"{ref} holds no ruling whose own id is {rid}"
-    if entry.get("status") != "open" or ruled_store.check_entry(entry) or ruled_store.is_unchecked(entry):
-        return f"ruling {rid} is not an open, checked entry of the store"
-    return ""
-
-REVIEW_SURVIVAL_UNKNOWN = "whether only clean merges of main follow the reviewed head is unknown"  # the why of a stale record whose clean-merge read could not run
-
-def live_review_state(h, rec, live, main, claims=None, earlier=(), source=None):
-    """-> (state, why) of the parsed record `rec` for the live head `live`: the one home of that read, for `merge --reviewed` (reviewed_read) and the
-    lane Stop hook (lint/report_guard.py). It is review_state, except that a stale record whose live head is its Head plus clean merges of main
-    (clean_merges_after) reads as it does at its Head (decision pr-review-record). A clean-merge read that cannot run keeps the state stale, and
-    the why says REVIEW_SURVIVAL_UNKNOWN and why. Cost: clean_merges_after's, only for a stale record. `main` is the repo's default branch, never the pull request's own base
-    (a merge of a stacked pull request's base is no merge of main): the caller names it, because Host.pr rewrites the host's base on every read. The record survives a clean merge of main only,
-    and with `claims` (the stamp config path, clean_merges_after's) a claim commit too.
-    `source` is the number a replacement pull request names as its source (replaces_source), given only when the pull request has no record of its own
-    (`rec` None). Then the newest record on the source carries when its Head and the live head hold one tree, or the live tree is git's clean merge of its
-    Head and the tip of `main` (carry_source, carries_by_tree), and reads as it reads at its own Head, so a negative net value and a failed fix check stay open:
-    a carry changes the head test only (step review-carries-by-tree). Its why says `carried from #M by tree`, and names a clean merge of main when that
-    carried it. -> "none" when nothing carries, and "unknown" when the read could not run, never done. Cost: carry_source's."""
-    if rec is None and source is not None:
-        try:
-            got = carry_source(h, source, live, main)
-            rows = h.source_comments(source)[0].get(source) or []  # cached by carry_source: the source's records, whose earlier ones the walk back reads
-        except (Stop, subprocess.TimeoutExpired, OSError) as e:
-            return "unknown", f"whether the record of #{source} carries by tree is unknown ({' '.join(str(e).split())[:300]})"
-        if got is None:
-            return "none", f"no record of #{source} carries to this head by tree"
-        state, why = review_state(got[0], got[0]["head"], own_records(source, [r[0] for r in rows[:-1]]))
-        how = "by tree, as a clean merge of main into its Head" if got[2] == CARRY_BY_MERGE else "by tree"
-        return state, f"carried from #{source} {how}; {why}"
-    state, why = review_state(rec, live, earlier)
-    if state != "stale":
-        return state, why
-    try:
-        if not clean_merges_after(h, rec["head"], live, main, claims):
-            return state, why
-    except (Stop, subprocess.TimeoutExpired, OSError) as e:
-        return state, f"{why}; {REVIEW_SURVIVAL_UNKNOWN} ({' '.join(str(e).split())[:300]})"
-    state, why = review_state(rec, rec["head"], earlier)
-    return state, why + "; the head is the reviewed head plus clean merges of main"
 
 def rollup_green(h, n, head):
     """True only when the ROLLUP_JOB rows of the newest run on `head` are all a pass and no older run's red row survives `superseded`. The newest run is the largest id in
@@ -6526,315 +4185,13 @@ def rollup_green(h, n, head):
 
     return bool(rows) and all(bucket == "pass" for (bucket, _), i in zip(rows, ids) if decides(bucket, i))
 
-def lint_carried(root, cfgrel, base, n, passed, live, h=None, source_passed=()):
-    """True when a lane-lint PASS on one of the heads `passed` holds for the live head `live` of pull request `n`: lint_carrying_head names a head."""
-    return lint_carrying_head(root, cfgrel, base, n, passed, live, h, source_passed) is not None
-
-def lint_carrying_head(root, cfgrel, base, n, passed, live, h=None, source_passed=()):
-    """-> the first head of `passed` (else of `source_passed`) whose lane-lint PASS holds for the live head `live` of pull request `n`, None when none does; lint_carried is its yes or no, and a reviewed draft's row
-    names the head (reviewed_read). Three forms carry it. Claim chain: every commit after the
-    PASS is a claim or a records-page commit the generator proves (claim_only, against `base`). Clean merge of main (a lane-lint PASS carries across one, since a clean merge adds no lane change to lint):
-    every commit after the PASS, up to `live`, is a clean merge of main, read by clean_merges_after with `merges_only`, through `h`: two parents, the second on main, and git's
-    own merge of the parents as the tree. A claim or a page commit after a merge, a merge with any other change, a conflict-resolved merge, a tree that differs from git's own
-    merge and a merge git cannot read are not carried. Main is the repo's default branch (default_branch), never `base`, the pull request's own base: a merge of a stacked pull
-    request's base is no merge of main. This form needs no stamp kinds, and without `h` it does not read. Equal tree: a PASS on a head of `source_passed` (the passes of the source a
-    replacement names, replaces_source) holds when its tree equals the tree of `live` (same_tree, through `h`; step review-carries-by-tree). The lane lint carries no other form.
-    The checkout `root` fetches the pull request's head first when it lacks `live`. A read that fails is False, a generator that cannot prove a page commit too: the carry reads
-    absent, so the lint reads not carried, never passed. The one home of that carry, for the join (lint_check), `--reviewed` and `--release-check`.
-    Cost: the claim chain's git reads (claim_only) for each head of `passed`. The clean-merge form adds, for each head of `passed`, the walk's reads (see clean_merges_after's Cost).
-    At most one default_branch read a call, and none when the first head carries by the claim chain, without `h`, or with `passed` empty: a failed read is kept
-    and read as no carry for each later head."""
-    if passed:
-        if git(root, "cat-file", "-e", f"{live}^{{commit}}")[0]:
-            git(root, "fetch", "-q", "origin", f"+refs/pull/{n}/head:refs/remotes/origin/pull/{n}")
-        main, main_failed = None, False
-        for x in passed:
-            try:
-                if claim_only(root, cfgrel, base, x, live):
-                    return x
-            except (Stop, subprocess.TimeoutExpired, OSError):  # claim_only raises Stop when the generator cannot prove a page commit: no carry by this form, and the others below still read
-                pass
-            if h is None or main_failed:
-                continue
-            try:
-                main = main or default_branch(root)
-            except (Stop, subprocess.TimeoutExpired, OSError):  # main unread: no merge of main can be proved
-                main_failed = True
-                continue
-            try:
-                if clean_merges_after(h, x, live, main, root=root, merges_only=True):
-                    return x
-            except (Stop, subprocess.TimeoutExpired, OSError):  # a read that cannot run proves no carry
-                pass
-    for x in source_passed if h is not None else ():
-        try:
-            if same_tree(h, x, live):
-                return x
-        except (Stop, subprocess.TimeoutExpired, OSError):
-            return None
-    return None
-
-def source_lint_passed(h, n, body):
-    """-> (source, passed): the source number that the body of pull request `n` names (replaces_source) and the heads that carry a lane-lint PASS on
-    it, newest first; (None, []) when it names none. A source read that cannot run gives no heads, which reads as no carry (lint_carried is False).
-    Cost: Host.source_comments, once per source a run."""
-    m = replaces_source(n, body)
-    if m is None:
-        return None, []
-    try:
-        return m, lint_passed(h.source_comments(m)[1].get(m, []))
-    except (Stop, subprocess.TimeoutExpired, OSError):
-        return m, []
-
-def lint_check(h, n, info, root, cfgrel):
-    """A join needs a lane-lint PASS at the live head unless CI proved the head (decision lanes-run-no-full-ci-job): read from the repo's comment list, the one read the
-    review record uses. No PASS that names the live head, a FAIL, an unreadable result, or a failed read is a Stop that names `merge --lane-lint <n>`; a failed read
-    is `lane lint unknown`, never a pass. It runs before the lock, so nothing is claimed, pushed or merged. The caller passes info["head"] to confirm as
-    linted_head, so a head pushed after this read is refused there. A PASS for an earlier head also counts when it carries to the
-    live head by a claim chain or clean merges of main only, and a PASS on the source a replacement names when its tree equals the live head's (lint_carried,
-    the one home); one that does not carry, an unreadable merge-tree too, refuses as `no lane-lint PASS names this head`.
-    The lint is skipped for any pull request, a lane PR or a batch integration PR, when the all-jobs-passed rollup (ROLLUP_JOB) is green on info["head"], the sha the
-    merge takes: CI proved that head (rule roles-each-layer-proves-once). Green is the verdict of the newest run on that head, and an older run's red row that no newer pass or pending row of the same name clears
-    still refuses (rollup_green), because an earlier run's skipped row stays on the head beside a later run's pass. A rollup that is absent, red, pending or skipped in its newest run, green only
-    on another sha, or unreadable keeps the need above, for either kind."""
-    if rollup_green(h, n, info["head"]):
-        say(f"merge: lane lint skipped for #{n}: {ROLLUP_JOB} is green on {info['head'][:9]}, so CI already proved this head.")
-        return
-    lint = lint_verdict(h, n, info, root, cfgrel)
-    if lint != "pass":
-        raise Stop(f"#{n} at {info['head'][:9]} is not ready to join: {LINT_NOT_READY[lint][1]}. Run `merge --lane-lint {n}`, then join again. {LANE_LINT_CITE}")
-
-def lint_verdict(h, n, info, root, cfgrel):
-    """-> "pass", "fail", "unknown" or "none": the lane lint of the live head info["head"], read from the repo's comment list. "pass" also when a PASS for an earlier
-    head is carried to it (lint_carried). The one home of that read, for the join (lint_check) and the pending-run lift (lint_proves_head). It does not read the rollup.
-    A failed comment read is a Stop that names `merge --lane-lint <n>`: `lane lint unknown`, never a pass."""
-    try:
-        lints = h.issue_comments(info.get("created") or "1970-01-01T00:00:00Z")[1]
-    except Stop as e:
-        raise Stop(f"lane lint unknown for #{n}: the comments could not be read ({' '.join(str(e).split())}). Run `merge --lane-lint {n}` when GitHub answers, then join again. {LANE_LINT_CITE}")
-    lint = lint_state(lints.get(n, []), info["head"])
-    if lint == "none":
-        older = lint_passed(lints.get(n, []))
-        if older and not git(root, "fetch", "-q", "origin", f"+refs/heads/{info['branch']}:refs/remotes/origin/{info['branch']}")[0]:
-            if lint_carried(root, cfgrel, info["base"], n, older, info["head"], h):
-                return "pass"
-        if lint_carried(root, cfgrel, info["base"], n, [], info["head"], h, source_lint_passed(h, n, info.get("body"))[1]):
-            return "pass"
-    return lint
-
-def lint_proves_head(h, n, info, root, cfgrel):
-    """True when a lane-lint PASS holds for the live head info["head"] (lint_verdict). Any other verdict, and a failed read, is False and never a Stop: confirm asks it only
-    when the head's own run is pending, in the cloud or on a computer, and a False leaves the pending run holding the merge."""
-    try:
-        return lint_verdict(h, n, info, root, cfgrel) == "pass"
-    except Stop:
-        return False
-
-# The PR ledger (decision pr-ledger, part 1): each open pull request gets one next act, read from GitHub alone.
-PR_STATE_AGE_HOURS = {"batch": 24, "batch run": 24}  # hours a next act may wait before it reads RED, by act. Only the batch acts have a limit, an unmeasured first guess at one batch cycle (decision pr-ledger). An act with no key has no limit: the lane acts, waits on, blocked on
-PR_HOLD_LABELS = ("held", "parked", "replaced")  # a label that holds a pull request when a `Waits on:` line names what it waits for
-PR_BATCH_LABEL = "batch"  # an integration pull request in a batch run
-PR_RECORD_STATES = ("done", "open", "stale")  # the review states that give a record act; bad gives none, so it falls to the label, blocked and draft rules
-PR_WAITS_LINE = re.compile(r"Waits on: ((?:debt|page):[A-Za-z0-9][A-Za-z0-9._-]*)(?: \([^()]*\))?")  # an optional trailing `(note)` is not part of the item
-
-def gh_epoch(ts):
-    """-> the epoch seconds of a GitHub timestamp, or None when `ts` is missing or unreadable."""
-    try:
-        return datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
-    except (AttributeError, ValueError):
-        return None
-
-def pr_waits_item(notes):
-    """-> `debt:<slug>` or `page:<item id>` from the newest comment of `notes` (issue_comments' waits part, oldest first) with a whole `Waits on:` line that names one; else None."""
-    for body, _created in reversed(notes or []):
-        for line in reversed(body.splitlines()):
-            m = PR_WAITS_LINE.fullmatch(line.strip())
-            if m:
-                return m.group(1)
-    return None
-
-def pr_next_round(rec, earlier=()):
-    """-> the round an open record owes next (review_next_round: also after a failed fix check), or None when no round is left, which pr_next_act reads as a new pull request.
-    `earlier` is the pull request's earlier parsed records: a record with only a fix check line stands on their rounds.
-    A record with a Grant line parses only with its granted round recorded, so review_next_round finds no round past it; its open act stays that granted round
-    (the row's last plus one), until a failed fix check says no round is left."""
-    last = review_policy()[1]
-    nxt = review_next_round(rec, earlier, last)
-    if nxt is None and rec.get("grant") and not (rec.get("fix") and rec["fix"][3] != "PASS"):
-        return last + 1
-    return nxt
-
-def pr_event_label(row):
-    """-> the label whose events date the act of `row`, or None when its act reads no label events: only a pull request that reaches the hold rule, with a
-    hold label and a valid `Waits on:` line, or with the batch label. The one home of that test: reviewed_read reads events for it, pr_next_act takes its act from it."""
-    if row["state"] in PR_RECORD_STATES:
-        return None
-    held = [x for x in PR_HOLD_LABELS if x in row["labels"]]
-    if held and row["waits"]:
-        return held[0]
-    return PR_BATCH_LABEL if PR_BATCH_LABEL in row["labels"] else None
-
-def pr_next_act(row, now):
-    """-> (act, owner, age_hours, red): the one next act of an open pull request, and whether it has waited past its limit (PR_STATE_AGE_HOURS). Pure; `now` is epoch seconds.
-    `row` holds: state (the newest record's review state at the live head, or None for no record), record_at (epoch the record was posted), next_round
-    (of an open record; None when no round is left, which reads act `new pull request`), fix (the record's Fix check tuple, or None), lint (a lane-lint PASS names the live head), labels, waits (`debt:..`/`page:..` or
-    None), label_at (epoch of the last `labeled` event of pr_event_label, or None), based_on (the open pull request this one stacks on: its head branch is
-    this one's base ref, or None), draft, touched (epoch of the last update), carried_by (optional: the open integration PR whose freeze block carries this lane).
-    The first match wins, in decision pr-ledger's order: a done record (act batch, owner batch runner; `in #N` when an open integration PR #N carries the lane, so no
-    front PR route merges it alone; with no lane-lint PASS at the live head, act lane
-    lint, owner lane: the join refuses it until the lane runs `merge --lane-lint`; on a draft, act `merge --ready`, owner lane, with or without a lint
-    PASS or an unreadable lint, the coordinator's reading of the owner's 13:06 CST Nov 20 ruling (after its last review a PR goes ready by `merge --ready` and merges on the first
-    proof of its head); a lint FAIL keeps the draft on act lane lint), an open record, a stale record, the hold label, the batch label, a
-    stacked pull request, a hold label with no valid `Waits on:` line (act none, red, even on a draft: no hold rule holds it), a draft with no record,
-    none. Blocked on #N is never red here: it is red while #N is red, which the caller resolves."""
-    state, hours = row["state"], lambda since: max(0.0, (now - since) / 3600)
-    if state in PR_RECORD_STATES:
-        since = row["record_at"] or row["touched"]
-        if state == "done" and row["draft"] and row["lint"]:  # a reviewed draft: the lane's one act is `merge --ready`. Only a lint FAIL clears row["lint"] for a draft (the lane lint act below); an unknown lint leaves it set, so the draft reads `merge --ready`
-            act, owner = "merge --ready", "lane"
-        elif state == "done":
-            act, owner = ("lane lint", "lane") if not row["lint"] else (f"in #{row['carried_by']}", "batch runner") if row.get("carried_by") else ("batch", "batch runner")
-        elif state == "open":
-            act, owner = (f"lane round {row['next_round']}" if row["next_round"] else "new pull request"), "lane"
-        else:
-            act, owner = ("fix check" if row["fix"] is None else "fresh full review"), "lane"
-    else:
-        label = pr_event_label(row)
-        since = row["label_at"] or row["touched"]
-        if label == PR_BATCH_LABEL:
-            act, owner = "batch run", "batch runner"
-        elif label:
-            act, owner = f"waits on {row['waits']}", ("owner" if row["waits"].startswith("page:") else "coordinator")
-        elif row["based_on"]:
-            act, owner, since = f"blocked on #{row['based_on']}", "lane", row["touched"]
-        elif any(x in row["labels"] for x in PR_HOLD_LABELS):  # label without a valid Waits line, else pr_event_label had named it
-            return "none", "triage", hours(row["touched"]), True
-        elif row["draft"]:
-            act, owner, since = "lane round 1", "lane", row["touched"]
-        else:
-            return "none", "triage", hours(row["touched"]), True
-    age, limit = hours(since), PR_STATE_AGE_HOURS.get(act)
-    return act, owner, age, limit is not None and age > limit
-
-def own_records(n, bodies):
-    """-> the parsed records among `bodies` that name pull request `n`, in order: the earlier records review_state walks back through."""
-    return [e for e in (parse_review(b) for b in bodies) if e and e["n"] == n]
-
-def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
-    """-> (lines, pulls, totals): the lines of `merge --reviewed`, built before any is printed so a failed read prints none; the open pull request rows; and
-    the two PR ledger number lines (decision pr-ledger). Each open pull request gets a line, `#<n> <branch> <sha9> <state>: <why>; next: <act>, owner <owner>,
-    age <H>h[, RED]; CI <ci>`; one with no record of its own and no carried one too reads state `no record`, CI not read, and the `no record:` line names it as
-    well. A pull request is stacked, and reads `blocked on #N`, when its base ref names the head branch of open pull request #N; a `Based on #N` body line
-    stacks nothing. A done record on a ready pull request with no lane-lint PASS at the live head (and no `lint skipped`) reads act `lane lint`, owner lane; else act `batch`. A done record on a draft reads state `ready`, act `merge --ready`, owner lane, with or without a lane-lint PASS, and with an unreadable lint too, which is no finding; only a lint FAIL keeps it on act `lane lint` (the coordinator's reading of the owner's 13:06 CST Nov 20 ruling). The
-    longest wait from a done record counts all three acts. On top of the reads below: one `issues/<n>/events` list for each pull request that pr_event_label names
-    (a batch label, or a hold label with a valid `Waits on:` line). Two list reads (the open pull requests, then the
-    repo's comments since the oldest one) and, for each ready pull request that has a record, three `gh` calls: the check runs, the commit statuses and the workflow run list (`head_state`'s `actions/runs` read) of its head,
-    read once (the lint step's rollup read and the CI state share them through the memo; Host.runs keeps the run list there, so a head whose check rows link two runs reads it once too), and the ruleset and the branch protection once a run (decision pr-review-record, the cost;
-    decision gh-api-budget). The two list reads are bulk reads: each stops when the budget is under a tenth. The comment list pages every comment of the repo since the oldest open pull request.
-    The same list holds the lane-lint comments: a done record counts as done only with a lane-lint PASS at the live head (lint_state), else its line
-    names `merge --lane-lint <n>`; no extra call. A ready pull request with no such PASS adds one rollup_green read (the check runs and the commit
-    statuses, the same two calls head_state reuses): a green all-jobs-passed on the live head reads `lint skipped`, as the join (lint_check) does, and the state stays done. Each record's clean-merge walk judges against the host's base at entry, the repo's default branch, never the pull
-    request's own base. A claim commit on the reviewed head carries the record (claim_only, with the stamp config `cfgrel`). The lint carries to the
-    live head by a claim chain, clean merges of main only, or an equal tree with the source a replacement names (lint_carried, the one home), as the join reads it; a lint that does not
-    carry, an unreadable merge-tree too, reads `no lint` unless the rollup is green. That reads git in the host's checkout, and fetches a pull request head it lacks.
-    `facts`, when a dict is given, gains {number: (the log's own state, never a lint state, created_at of its own newest review log)} for each open pull request, (None, None) for one with
-    no log of its own (a carried log is no log of its own here): what lost_work_rows reads, from the same two list reads, so it adds no gh call.
-    `ledger`, when a list is given, gains one row {number, act, owner, ageHours, red, blockedOn, lint, lintHead} for each open pull request, in number order (`lint` is the lint state, none, fail or unknown, of a done record held for its lint, else null; on a reviewed draft it is the lint state of the live head, pass too, and `lintHead` is the head that PASS names, else null; ready_batch_numbers reads both): the rows the text
-    lines print, built after the blocked-on red fix-up, so `merge --reviewed --json` (reviewed_json) and the lines read one source; it adds no gh call."""
-    main, cfgrel, root, now = h.base, cfgrel or DEFAULT_CONFIG, h.cwd or ".", h.now()
-    with bulk_reads(h):
-        pulls = h.pages("pulls", fields={"state": "open"})
-        if not pulls:
-            return ["no open pull requests."], [], ["longest wait from a done record: 0.0h", "open PRs with no next act: 0"]
-        rows, lints, _pointers, waits = h.issue_comments(comment_floor(h, pulls, now))
-    records = {n: [r[0] for r in rs] for n, rs in rows.items()}  # reviewed_read needs the bodies only
-    posted = {n: gh_epoch(rs[-1][1]) for n, rs in rows.items()}  # when each newest record was posted
-    heads = {}  # head branch -> the open pull requests that hold it, so a pull request whose base ref is one of them is stacked on it
-    carried = integration_carriers(pulls)  # lane number -> the lowest open integration PR that carries it (read from the bodies in hand: no call)
-    for d in sorted(pulls, key=lambda d: d["number"]):
-        heads.setdefault(d["head"]["ref"], []).append(d["number"])
-    lines, bare, acts, longest, lint_words, lint_heads_named = [], [], {}, 0.0, {}, {}
-    for d in sorted(pulls, key=lambda d: d["number"]):
-        n, sha, bodies = d["number"], d["head"]["sha"], records.get(d["number"])
-        if facts is not None:
-            facts[n] = (None, None)
-        based = min((x for x in heads.get(d["base"]["ref"], []) if x != n), default=None)  # a base ref that is no open pull request's head blocks nothing
-        row = {"state": None, "record_at": posted.get(n), "next_round": None, "fix": None, "lint": True, "draft": bool(d.get("draft")),
-               "labels": [x.get("name") for x in d.get("labels") or []], "waits": pr_waits_item(waits.get(n)), "label_at": None,
-               "based_on": based, "touched": gh_epoch(d.get("updated_at")) or gh_epoch(d["created_at"]) or now, "carried_by": carried.get(n)}
-        rec, source = None, None  # the record the act reads: the pull request's own newest one, else the one it carries from its source
-        if not bodies:
-            source = replaces_source(n, d.get("body"))
-            state, why = live_review_state(h, None, sha, main, cfgrel, source=source) if source else ("none", "")
-        else:
-            rec = parse_review(bodies[-1])
-            rec = rec if rec and rec["n"] == n else None
-            state, why = live_review_state(h, rec, sha, main, cfgrel, own_records(n, bodies[:-1]))
-            if parse_review(bodies[-1]) is None:  # unreadable, as against a record that names another pull request: name the comment and the cause
-                why += f" ({unparsed_note(bodies[-1])})"
-        if state == "none":
-            bare.append(f"#{n}")
-            state, why, ci = "no record", "no review record comment", "draft, no run" if d.get("draft") else "not read"
-        else:
-            if source and state in PR_RECORD_STATES:  # an unread source reads unknown above and holds no record rule, so only a read carry is read again
-                source_log = h.source_comments(source)[0].get(source) or []  # cached by live_review_state's carry read
-                rec = parse_review(source_log[-1][0]) if source_log else None
-            row["state"], row["fix"] = state, rec and rec.get("fix")
-            if state == "open":
-                row["next_round"] = pr_next_round(rec, own_records(n, bodies[:-1]) if bodies else ()) if rec else 1
-            log_state = state  # the log's own state, kept before a missing lane-lint turns the line's state into a lint state; lost_work_rows judges the log
-            if state == "done":
-                lint, lint_head = lint_state(lints.get(n, []), sha), sha
-                if lint == "none":
-                    carrying = lint_carrying_head(root, cfgrel, d["base"]["ref"], n, lint_passed(lints.get(n, [])), sha, h, source_lint_passed(h, n, d.get("body"))[1])
-                    if carrying:
-                        lint, lint_head = "pass", carrying
-                if d.get("draft"):
-                    lint_words[n] = lint  # a reviewed draft's row carries its lint state, so ready_batch_numbers can take a PASS on its current head (decision session-tiers, item 2)
-                    if lint == "pass":
-                        lint_heads_named[n] = lint_head
-                if d.get("draft") and lint != "fail":  # a reviewed draft goes ready by `merge --ready` with or without a lint PASS: the coordinator reads the owner's 13:06 CST Nov 20 ruling (after its last review a PR goes ready by `merge --ready` and merges on the first proof of its head) as holding the draft on a lint FAIL only, and an unreadable lint is no finding, so it reads ready
-                    state = "ready"
-                elif lint != "pass" and not d.get("draft") and rollup_green(h, n, sha):  # CI proved this head, so the join skips the lint (lint_check). A draft reads no head checks
-                    why = f"{why}; lint skipped: {ROLLUP_JOB} is green on {sha[:9]}, so CI already proved this head"
-                elif lint != "pass":  # a done record is not ready without the lane's lint at this head (decision lanes-run-no-full-ci-job)
-                    row["lint"], lint_words[n] = False, lint
-                    state, why = LINT_NOT_READY[lint][0], f"{LINT_NOT_READY[lint][1]}. Run `merge --lane-lint {n}`"
-            ci = "draft, no run" if d.get("draft") else "not read" if getattr(h, "hint_days", None) else h.head_state(n, sha=sha)  # the queue hint prints no line, so it reads no CI
-            if facts is not None and bodies:
-                facts[n] = (log_state, rows[n][-1][1])
-        label = pr_event_label(row)
-        if label and not getattr(h, "hint_days", None):  # a label act ages from the label's last `labeled` event; the queue hint reads no age
-            stamps = [gh_epoch(e.get("created_at")) for e in h.pages(f"issues/{n}/events")
-                      if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == label]
-            row["label_at"] = max((t for t in stamps if t is not None), default=None)
-        act, owner, age, red = pr_next_act(row, now)
-        acts[n] = [act, owner, age, red, based]
-        if act in ("batch", "lane lint", "merge --ready") or act.startswith("in #"):  # each waits from a done record
-            longest = max(longest, age)
-        lines.append((n, f"#{n} {d['head']['ref']} {sha[:9]} {state}: {why}", ci))
-    for n, got in acts.items():  # blocked on #N is red while #N is red; a loop of blocks has no one to move it
-        if got[0].startswith("blocked on"):
-            seen, at = {n}, got[4]
-            while acts[at][0].startswith("blocked on") and acts[at][4] not in seen:
-                seen.add(at)
-                at = acts[at][4]
-            got[3] = acts[at][0].startswith("blocked on") or acts[at][3]
-    rows_out = {n: {"number": n, "act": got[0], "owner": got[1], "ageHours": round(got[2], 1), "red": bool(got[3]),
-                    "blockedOn": got[4] if got[0].startswith("blocked on") else None, "lint": lint_words.get(n), "lintHead": lint_heads_named.get(n)} for n, got in acts.items()}  # after the fix-up above: the one source of the lines and the JSON
-    if ledger is not None:
-        ledger.extend(rows_out[n] for n in sorted(rows_out))
-    out = [f"{head}; next: {rows_out[n]['act']}, owner {rows_out[n]['owner']}, age {rows_out[n]['ageHours']:.1f}h{', RED' if rows_out[n]['red'] else ''}; CI {ci}" for n, head, ci in lines]
-    totals = [f"longest wait from a done record: {longest:.1f}h", f"open PRs with no next act: {sum(1 for a in acts.values() if a[0] == 'none')}"]
-    return out + ([f"no record: {', '.join(bare)}"] if bare else []), pulls, totals
-
 LOST_WORK_REFS = "refs/lost-work/"  # a private namespace for the branch list: --prune here cannot reach the refs/remotes/origin/pull/* that holds_head fetches
 
 LOG_PREFIX = re.compile(r"^﻿?(?:\d{4}-\d\d-\d\dT[\d:.]+Z\s+)?(?:\x1b\[[0-9;]*m)*")  # a log line's timestamp and colour codes, before its text
 FAILING_LINE = re.compile(r"(?:FAILED|FAIL|ERROR)\b[:\s]*(.*)")
 UNITTEST_CASE = re.compile(r"(\w+) \((\w+(?:\.\w+){2,})\)(?:\s.*)?")  # unittest: `name (dotted.module.Class.name)`, then maybe a subtest note
 PATCH_FILE_HEADER = re.compile(r"\+\+\+ ")  # a patch's `+++ <path>` file header: three pluses and a space. An added line that starts with `++` and no space is not one
-UNITTEST_SUMMARY = re.compile(r"FAILED \((?:\w+=\d+(?:, )?)+\)")  # unittest's last line, `FAILED (failures=2, errors=1)`: a count, not a failing case
+UNITTEST_SUMMARY = re.compile(r"FAILED \(\w+=\d+(?:, \w+=\d+)*\)")  # unittest's last line, `FAILED (failures=2, errors=1)`: a count, not a failing case
 GUARD_NOTE = re.compile(r"\s{2,}\(.*\)$")  # hooks/test_guard.py's suffix on a line that has a reason: `  (the reason ...)`
 TOUCH_NONE = "no open pull request touches them."
 TOUCH_UNKNOWN = "unknown: no failing case read from run {run}; pass --case or --file and run the query without --run (with --run kept, it still exits 1) "  # a --run alone: the cite follows
@@ -6987,13 +4344,9 @@ def reviewed_roots(roots, hosts, config, live=None):
     return lines, ok
 
 RELEASE_LINT_VERDICTS = ("PASS", "FAIL", "UNKNOWN-AT-CAP")  # the verdicts of `bin/ci-job checks --lint` a lane reports
-RELEASE_LINT_OK = ("PASS", "UNKNOWN-AT-CAP")  # an unknown at the lint cap is no defect found
-RELEASE_LINT_UNKNOWN_NOTE = " (lint unknown at cap)"  # the suffix of a PASS line whose lint is UNKNOWN-AT-CAP
 
 def unknown_reason(e):
     return f"unknown ({' '.join(str(e).split())})"
-
-RELEASE_READ_ERRORS = (Stop, ValueError, KeyError, TypeError, OSError, subprocess.TimeoutExpired)  # OSError: gh or git missing; TimeoutExpired: sh's cap on a slow call
 
 def merge_reason(root, n, base, head, fetched, tree_out=None):
     """-> None when merging `head` into origin/<base> is clean, else the reason. A clean merge appends the merged tree's OID, then the sha of the base tip
@@ -7031,112 +4384,6 @@ def merge_reason(root, n, base, head, fetched, tree_out=None):
     if c == 1 and "CONFLICT" in out:
         return f"the merge with {base} is not clean (merge conflict)"
     return unknown_reason(f"git merge-tree exited {c}: {out}")
-
-def release_check(root, h, numbers, lints, root_why=None, cfgrel=None):
-    """-> (lines, ok) of `merge --release-check`: one line per number in `numbers`, in order: `#N PASS`, or `#N FAIL: ` and the reasons joined by
-    `; `; a PASS whose lint is UNKNOWN-AT-CAP reads `#N PASS (lint unknown at cap)`. A check that cannot run is a reason (`unknown (...)`), and every
-    number gets a line, so a missing line cannot read as a pass. `lints` maps a number to the (sha, verdict) of the lint the caller reports. The checks:
-    the pull request is open; its newest review record is done at the live head
-    (live_review_state, as `--reviewed` reads it); that record is unedited (created_at equals updated_at); the lint ran on the live head and its verdict is PASS or UNKNOWN-AT-CAP;
-    the merge with the base tip is clean; and a base that is not the default branch is the head of a pull request in the call that passes.
-    `root_why` says why the checkout root could not be read; then no check runs, and each number's one reason is that unknown.
-    A claim commit on the reviewed head carries the record to the live head (claim_only, with the stamp config `cfgrel`, DEFAULT_CONFIG when None, as
-    main calls it). The lint carries by a claim chain, clean merges of main only, or, when the body names a source (replaces_source), an equal tree
-    (lint_carried, the one home), as `--reviewed` reads it; a lint that does not carry, an unreadable merge-tree too, reads
-    `the lint ran on <sha>, not the live head <sha>`.
-    Cost: one `pulls/N` read per number and one list read of the repo's comments since the oldest of them (every page), one fetch per distinct
-    base, one merge-tree per open number (it writes tree objects, never a ref), and a fetch of a pull request head the clone lacks. A number
-    that reads a record from its source (carries_by_tree) and whose tree differs from the source Head's adds one fetch of main a run, and
-    four git rev-parse starts and one git merge-tree start per carry read. No new process kept, file or timer."""
-    numbers = list(dict.fromkeys(numbers))  # a number given twice gets one line, at its first position
-    infos, own, fetched, cfgrel = {}, {}, {}, cfgrel or DEFAULT_CONFIG
-    for n in numbers if root_why is None else ():
-        try:
-            infos[n] = h.pr(n)
-        except RELEASE_READ_ERRORS as e:
-            own[n] = [unknown_reason(e)]
-    if root_why is not None:
-        own = {n: [unknown_reason(root_why)] for n in numbers}
-    live = {n: i for n, i in infos.items() if i["state"] == "OPEN"}
-    for n, i in infos.items():
-        if n not in live:
-            own[n] = [f"the pull request is {i['state'].lower()}, not open"]
-    records, records_why = {}, None
-    if live:
-        try:
-            records = h.review_records(min(i["created"] or "1970-01-01T00:00:00Z" for i in live.values()))
-        except RELEASE_READ_ERRORS as e:
-            records_why = unknown_reason(e)
-    try:
-        default, default_why = (default_branch(root) if live else None), None  # read only for an open number's base
-    except RELEASE_READ_ERRORS as e:
-        default, default_why = None, unknown_reason(e)
-    for n, i in live.items():
-        out = [records_why] if records_why else []
-        if not records_why:
-            rows = records.get(n)
-            source = replaces_source(n, i["body"]) if not rows else None
-            carried = live_review_state(h, None, i["head"], default, cfgrel, source=source) if source else ("none", "")
-            if not rows and carried[0] == "none":
-                out.append("no review record")
-            elif not rows:  # a record carried from the source by tree: it reads as at its Head, and must be unedited as any record
-                if carried[0] != "done":
-                    out.append(carried[1])
-                try:
-                    got = carry_source(h, source, i["head"], default)
-                except (Stop, subprocess.TimeoutExpired, OSError):
-                    got = None
-                created, updated = got[1][1:] if got else (None, None)
-                if created is None or updated is None:
-                    out.append(unknown_reason("the carried review record gave no timestamps"))
-                elif created != updated:
-                    out.append("the newest review record was edited after it was posted")
-            else:
-                body, created, updated = rows[-1]  # only the newest record counts
-                rec = parse_review(body)
-                rec = rec if rec and rec["n"] == n else None
-                before = own_records(n, [r[0] for r in rows[:-1]])
-                state, why = live_review_state(h, rec, i["head"], default, cfgrel, before) if default else review_state(rec, i["head"], before)  # no default branch read: no walk, the why of that read follows below
-                if state != "done":
-                    out.append(why)
-                if created is None or updated is None:
-                    out.append(unknown_reason("the newest review record gave no timestamps"))
-                elif created != updated:
-                    out.append("the newest review record was edited after it was posted")
-        if lints.get(n) is None:
-            out.append("no lint verdict was given")
-        elif lints[n][0] != i["head"] and not lint_carried(root, cfgrel, i["base"], n, [lints[n][0]], i["head"], h,
-                                                           [lints[n][0]] if replaces_source(n, i["body"]) else ()):
-            out.append(f"the lint ran on {lints[n][0][:9]}, not the live head {i['head'][:9]}")
-        elif lints[n][1] not in RELEASE_LINT_OK:
-            out.append(f"lint {lints[n][1]}")
-        try:
-            clash = merge_reason(root, n, i["base"], i["head"], fetched)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            clash = unknown_reason(e)
-        if clash:
-            out.append(clash)
-        own[n] = out
-
-    def reasons(n, trail=()):
-        out = list(own[n])
-        if n in live:
-            base = live[n]["base"]
-            if default_why:
-                out.append(default_why)
-            elif base != default:
-                owner = next((m for m, i in sorted(infos.items(), key=lambda kv: kv[0] not in live) if i["branch"] == base), None)  # an open pull request on that head, else a closed one
-                if owner is None:
-                    out.append(f"its base {base} is not the default branch, and no pull request with head {base} is in the call")
-                elif owner == n or owner in trail:
-                    out.append(f"its base pull request #{owner} stacks back on it")
-                elif reasons(owner, (*trail, n)):
-                    out.append(f"its base pull request #{owner} (head {base}) does not pass")
-        return out
-
-    verdicts = [(n, reasons(n)) for n in numbers]
-    return [f"#{n} FAIL: {'; '.join(why)}" if why else f"#{n} PASS" + (RELEASE_LINT_UNKNOWN_NOTE if lints[n][1] == "UNKNOWN-AT-CAP" else "")
-            for n, why in verdicts], not any(why for _, why in verdicts)
 
 def iso_time(text):
     """-> the aware datetime of a UTC time `YYYY-MM-DDTHH:MM:SSZ`, or None when `text` is not one (a timestamp the read did not give is None too)."""
@@ -7309,9 +4556,9 @@ def replaced_names(info, n):
     dropped = parse_freeze(info["body"])["dropped"] if is_integration_pr(info) else ()
     return [x for x in dict.fromkeys(names) if x != n and x not in dropped]
 
-LANE_ROLE = "lane"  # a lane's merge role: its role record also names its step, and it merges only its own pull request (ruling own-lanes-merge-claude-settings-prs)
-STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a coordinator, triage or the consultant merges its own pull request (decision session-tiers)
-MERGE_ROLES = {"batch-runner", LANE_ROLE, STANDING_ROLE}  # the tiers that may run `merge <pr> --confirm` in a cloud session; the standing one only past standing_refusal, the lane one only on its own pull request
+LANE_ROLE = "lane"  # a lane's merge role: its role record also names its step, which bounds its ready mark and take-out (lane_own_pr_refusal); a confirm off that step owes standing_refusal (lane_on_another_head)
+STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a coordinator, triage or the consultant merges through the tool (decision session-tiers)
+MERGE_ROLES = {"batch-runner", LANE_ROLE, STANDING_ROLE}  # the session roles that may run `merge <pr> --confirm` in a cloud session; the standing one only past standing_refusal, the lane one only past lane_own_pr_refusal, and past standing_refusal on another head (lane_on_another_head)
 LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose pull requests a lane merges itself; the lane role covers it alone
 LOCAL_LEASE_REMOTE = "origin"  # the remote a hat lease lives on (hooks/lease.py); a local session's batch-runner lease is read there
 
@@ -7386,11 +4633,21 @@ def read_merge_role(repo_dir=None):
     record = read_merge_record(repo_dir)
     return record["role"] if record else None
 
-def lane_own_pr_refusal(info, h, marking_ready=False, repo_dir=None):
-    """A lane's confirm or ready mark is refused unless the pull request is in LANE_MERGE_REPO (the repo read from `h`, repo_full_name; a read that fails refuses) and is its own: its head ref is one of lane_head_refs of the step its role record names.
-    A confirm also needs it ready, because a draft would take the records step, which marks it ready. With `marking_ready` the draft is the point, so the draft test is skipped. -> the refusal text without its cite (the raise adds it), or None (not a lane, or its own pull request).
-    The text names neither flag it refuses."""
+def own_lane_head(info, record):
+    """-> whether the pull request is the lane's own: its head ref is one of lane_head_refs of the step the lane's role record names."""
     from shared_names import lane_head_refs  # hooks/shared_names.py, the one home of a lane's head refs, on sys.path from the top of this file
+    return info["branch"] in lane_head_refs(record["step"])
+
+def lane_on_another_head(info, repo_dir=None):
+    """-> whether this session is a lane and the pull request is not its own (own_lane_head), so its confirm owes standing_refusal."""
+    record = read_merge_record(repo_dir)
+    return bool(record) and record["role"] == LANE_ROLE and not own_lane_head(info, record)
+
+def lane_own_pr_refusal(info, h, marking_ready=False, repo_dir=None):
+    """A lane's confirm or ready mark is refused unless the pull request is in LANE_MERGE_REPO (the repo read from `h`, repo_full_name; a read that fails refuses).
+    A confirm (`marking_ready` False) also needs it ready, because a draft would take the records step, which marks it ready. It reads no head ref, so another session's pull request passes it (owner, 13:01 CST Dec 17, 2026, "any PR, correct."); main() then holds that one to standing_refusal.
+    With `marking_ready` (the ready mark, and the take-out) the draft test is skipped, and the pull request must be the lane's own (own_lane_head).
+    -> the refusal text without its cite (the raise adds it), or None (not a lane, or nothing refuses). The text names neither flag it refuses."""
     record = read_merge_record(repo_dir)
     if not record or record["role"] != LANE_ROLE:
         return None
@@ -7399,11 +4656,11 @@ def lane_own_pr_refusal(info, h, marking_ready=False, repo_dir=None):
     except Exception:  # an unread repo is no proof of the one repo: fail closed
         in_repo = False
     if not in_repo:
-        return "a session with this merge role merges its own pull request in this repo only. Hand the pull request to the batch runner. Nothing was claimed or pushed."
-    if info["branch"] not in lane_head_refs(record["step"]):
-        return "this session may merge only the pull request its own step carries, and this one has another head. Hand it to the batch runner. Nothing was claimed or pushed."
+        return "a session with this merge role merges pull requests in this repo only. Hand the pull request to the batch runner. Nothing was claimed or pushed."
+    if marking_ready and not own_lane_head(info, record):
+        return "this session may act only on the pull request its own step carries, and this one has another head. Hand it to the batch runner. Nothing was claimed or pushed."
     if info["draft"] and not marking_ready:
-        return "this session may merge only its own ready pull request, and this one is a draft. Mark it ready first, with the ready flag of this tool. Nothing was claimed or pushed."
+        return "this session may merge only a ready pull request, and this one is a draft. Its own lane marks it ready, with the ready flag of this tool. Nothing was claimed or pushed."
     return None
 
 def write_merge_role(role, step=None):
@@ -7416,7 +4673,7 @@ def write_merge_role(role, step=None):
     if not sid:
         raise Stop("--role needs CLAUDE_CODE_REMOTE_SESSION_ID, and it is not set. " + ROLE_CITE)
     if role != LANE_ROLE or not step:  # a bare lane and any other role get the same hint-free refusal
-        raise Stop("this session may not record a merge role. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request; the batch runner finds it. " + ROLE_CITE)  # names no valid tier: a lane must not learn which to claim
+        raise Stop("this session may not record a merge role. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request. Once the review passes, message the active batch runner. " + ROLE_CITE)  # names no valid session role: a lane must not learn which to claim
     path = role_path()
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")  # replace, so a reader never sees half a file
     try:
@@ -7428,25 +4685,33 @@ def write_merge_role(role, step=None):
             tmp.unlink()
         raise Stop(f"cannot write the merge role to {path} {ROLE_CITE}: {e}.")
 
-def session_link_note(info):
-    """The one line `--ready` prints when a standing session's own link is missing from the pull request body, or None. It reads what --confirm reads (own_session_link),
-    for the same session (a cloud one that records the standing role), so the gap shows at the ready pass and not at the last step. A warning, not a refusal: --confirm
-    refuses, and a body edit after the ready mark still mends it. A session with no id has no line to name, so it gets no note."""
-    from override import remote_session_id
-    own = remote_session_id()
-    if not own or own_session_link(info.get("body")):
+def standing_draft_refusal(info):
+    """-> why a standing session may not run the records step on `info`'s draft, or "". That step marks the pull request ready, so only the session's own draft passes (own_session_link)."""
+    if info["draft"] and not own_session_link(info.get("body")):
+        return "this session did not open this pull request, so it may not merge it while it is a draft."
+    return ""
+
+def draft_records_refusal(info, h, repo_dir=None):
+    """-> why this cloud session may not run the records step on a draft that a confirm meets after its first read, or None. It is the first read's draft rule,
+    judged on the later read: a lane never may (lane_own_pr_refusal), a standing session only on its own (standing_draft_refusal). A batch runner and a computer may."""
+    if os.environ.get("CLAUDE_CODE_REMOTE") != "true":
         return None
-    return f"merge: this pull request's body lacks this session's link, so --confirm will refuse it. Add the line: Session: https://claude.ai/code/{own}"
+    if read_merge_role(repo_dir) == STANDING_ROLE:
+        why = standing_draft_refusal(info)
+        return why and why + " Nothing was claimed or pushed."
+    return lane_own_pr_refusal(info, h, repo_dir=repo_dir)
 
 def standing_refusal(h, n, info, head, main=None, claims=None):
-    """-> why a standing session may not merge pull request `n`, or "" when it may (ruling own-tiny-fixes-b). It must be the session's own,
-    and the head's own checks must be green. A pull request past docs needs one passing reviewer record, of any model, on the relayed head `head`,
+    """-> why a standing session, or a lane on a pull request not its own (lane_on_another_head), may not merge pull request `n`, or "" when it may (ruling own-tiny-fixes-b). A ready pull request may be any session's
+    (owner, 13:01 CST Dec 17, 2026, "any PR, correct."). A draft must be the session's own (standing_draft_refusal), because its confirm is the records step,
+    which marks it ready. The head's own checks must be green. A pull request past docs needs one passing reviewer record, of any model, on the relayed head `head`,
     read as `merge --reviewed` reads it (live_review_state): a record carries across a clean merge of `main` (the default branch; None reads the host's base) and, with `claims`
     (the stamp config path), a claim commit, never across a conflicted or edited merge (decision pr-review-record).
     No size bound (decision session-tiers). A docs-only one needs no record.
     The text names no tier and no flag, so a lane learns nothing from it (git-remedy-never-names-target)."""
-    if not own_session_link(info.get("body")):
-        return "this session did not open this pull request, so it may not merge it."
+    why = standing_draft_refusal(info)
+    if why:
+        return why
     files = h.pr_files(n, info.get("changed_files"))
     paths = [p for p, _, _ in files]
     if not paths:
@@ -7502,13 +4767,8 @@ def load_roadmap_build():
     return build
 
 def idle_lanes(live, repo_dir=None):
-    """merge --idle-lanes: the exit code of idle_lanes_read, whose docstring holds the report's form."""
-    return idle_lanes_read(live, repo_dir)[0]
-
-def idle_lanes_read(live, repo_dir=None):
-    """merge --idle-lanes -> (exit code, whether the printed report holds an `unknown (` line, the number of lane lines). A report with an unknown line beside a lane or
-    a hold exits 0 and is only partly read; idle_lanes_after_merge reads the flag and the lane count to print its owed line. The count includes a lane
-    flagged HOLD, which the summary's "N lanes to archive" leaves out.
+    """merge --idle-lanes: the report, and its exit code.
+    A lane flagged HOLD is left out of the summary count "N lanes to archive".
     The report prints lane lines (a lane to archive; a lane whose handoff is not on the record branch ends with
     HOLD and counts only in the summary's "M held", not in "N lanes to archive") and `hold (` lines (a lane not to archive
     now: no cs-step tag, a step off the record branch with no Step trailer on main, or a step still doing under the lane;
@@ -7518,25 +4778,25 @@ def idle_lanes_read(live, repo_dir=None):
     `joint (close #N ...; archive archive/<branch> ...; archive lane <id>)` line, counted among the lanes to archive.
     Exit 1 with no summary when the
     live file is not named or the roadmap build cannot be loaded or run, so an unread list never reads as an empty one.
-    `live` is the file's path, or the live file already parsed (a dict, as idle_lanes_after_merge passes it). A kept session (keepSessions)
+    `live` is the file's path, or the live file already parsed (a dict). A kept session (keepSessions)
     prints a `hold (kept: ...)` line. Each `unknown (` line ends with IDLE_UNKNOWN_FIX unless it already says to read the live file again. `repo_dir` is the -C checkout (None: the one the process stands in)."""
     if not live:
         print("merge: --idle-lanes needs --live FILE, the publisher's live-work file. No list was made.", file=sys.stderr)
-        return 1, False, 0
+        return 1
     try:
         build = load_roadmap_build()
     except Exception as e:
         print(f"merge: cannot load the roadmap build {IDLE_BUILD}: {type(e).__name__}: {e}. No list was made.", file=sys.stderr)
-        return 1, False, 0
+        return 1
     c, root = sh(["git", "rev-parse", "--show-toplevel"], cwd=repo_dir)
     if c:
         print("merge: not in a git checkout. No list was made.", file=sys.stderr)
-        return 1, False, 0
+        return 1
     try:
         entries = build.idle_lanes_report(root, live)
     except (Exception, SystemExit) as e:
         print(f"merge: the roadmap build could not read the lanes: {type(e).__name__}: {e}. No list was made.", file=sys.stderr)
-        return 1, False, 0
+        return 1
     holds = [x for x in entries if x.startswith("hold (")]
     lanes = [x for x in entries if not x.startswith("unknown (") and x not in holds]
     handoff_held = [x for x in lanes if build.IDLE_HOLD_MARK in x]  # lanes whose handoff is not on the record branch
@@ -7553,147 +4813,7 @@ def idle_lanes_read(live, repo_dir=None):
     # No unknown line ends bare: each names what to fix and to read the live file again, so a reader never meets a dead end. The checks above read the raw entries.
     entries = [x + IDLE_UNKNOWN_FIX if x.startswith("unknown (") and not IDLE_FIX_NAMED.search(x) else x for x in entries]
     say(*entries)
-    return (1 if unread else 0), any(x.startswith("unknown (") for x in entries), len(lanes)
-
-LIVE_PATH = "roadmap/live/live.json"  # triage commits the live file here on origin's roadmap branch at each batch merge
-# The owed line names the command. The could-not-read line deliberately does not (see IDLE_UNKNOWN_FIX) and never says "owed".
-IDLE_OWED = "merge: the idle-lanes pass is owed: the live file on origin/%(record)s is %(state)s. Run merge --idle-lanes --live FILE once triage has read it. " + IDLE_CITE
-IDLE_OWED_PARTLY = ("merge: the idle-lanes pass is owed: the live file on origin/%(record)s is fresh but its report holds an unknown line, so it is only partly read (above). "
-                    "Fix what the unknown line names in the live file, then run merge --idle-lanes --live FILE. " + IDLE_CITE)
-IDLE_UNREAD = "merge: could not read %s (%s). No lane list was made from it, so no idle lane is named here. Read the live file again. " + IDLE_CITE
-IDLE_LIST_UNREAD = "the idle lanes in the live file on origin/%(record)s"
-
-def idle_lanes_after_merge(root, commit, host, n, body, before=None):
-    """After a landed merge onto the default branch: read the live file on origin/roadmap and print by what its list of idle lanes holds
-    (decision session-tiers, the idle-lanes pass). The list is the one `merge --idle-lanes` builds, in memory, never written.
-    A failed fetch of origin/roadmap prints one could-not-read line and returns; a repo whose origin has no roadmap branch has no live file,
-    prints nothing and returns. Every other path then runs the checks after it (idle_lanes_to_check), except a fully read fresh report.
-    A file read after the merge commit's time prints the command's report, and nothing more follows a report read in full.
-    A file read before the merge (stale) prints one owed line when its list holds a lane line (a lane to archive, a joint line, or a lane
-    flagged HOLD; a hold line is no lane line), and nothing when it is read in full and holds none. A report read in part (an unknown line
-    beside a lane line) prints the owed line too. A report read in part with no lane line, fresh or stale, prints its hold and unknown lines
-    without the count line, then one could-not-read line. A read that fails prints one could-not-read line that names what it could not read,
-    never the owed line: the file, a readAt or merge time that gives no order, a file read over the build's STALE_LIVE_MINUTES before the merge
-    (no report is built for it), a file with no sessions list or any other report that reads unknown (the report's lines print above).
-    After every path but a fully read fresh report, the lanes to check from the merged step's record follow (idle_lanes_to_check); a kept
-    session's hold line may print there. `before` is the base's tip before the merge, or None. Never raises and never moves the exit code:
-    the merge has landed.
-    Cost: one fetch, one git show of the live file, one of the merge commit's time, then the full report's reads for a file within the limit,
-    a stale one's too (decision session-tiers holds the measure). A file stale by its age alone builds no report.
-    The checks after it: one log of the merge (a second only when its range cannot be read), the step records in three git ls-tree and one
-    git cat-file, and one open-pulls read only for a lane no earlier test skipped. One more `git ls-remote` only when the fetch fails."""
-    live_file = "the live file on the record branch"  # names the branch once it is read; the outer except below may fire first
-    try:
-        import layout  # lint/layout.py: the one home of the record branch's name
-        try:
-            record = layout.record_branch(root)
-        except layout.LayoutError as e:  # the pass never raises: an unreadable record-branch key reads as unreadable input
-            say(IDLE_UNREAD % ("the record branch's name", " ".join(str(e).split())[:300]))
-            return
-        live_file = f"the live file on origin/{record}"
-        list_unread = IDLE_LIST_UNREAD % {"record": record}
-        try:
-            fetch_branch(root, record, IDLE_CITE)
-        except Stop:
-            # A fetch of a missing branch and a failed fetch both exit non-zero; only a listing that works and is empty proves the branch is absent.
-            lc, listed = git(root, "ls-remote", "--heads", "origin", f"refs/heads/{record}")
-            if lc == 0 and not listed.strip():
-                return
-            say(IDLE_UNREAD % (live_file, f"the fetch of origin/{record} failed"))
-            return
-        c, text = git(root, "show", f"refs/remotes/origin/{record}:{LIVE_PATH}")
-        c2, merged_at = git(root, "show", "-s", "--format=%cI", commit)
-        raw = None  # the live file parsed, or None when it could not be read
-        if c:
-            why = "git shows no such file"
-        else:
-            try:
-                raw = json.loads(text)
-            except ValueError:
-                why = "the file is not JSON"
-            else:
-                why = None if isinstance(raw, dict) else "the file is not a JSON object"
-                raw = raw if isinstance(raw, dict) else None
-        fresh = False  # read after the merge commit's time
-        if raw is not None:
-            try:
-                read_at = datetime.datetime.fromisoformat(raw["readAt"].replace("Z", "+00:00"))
-                landed = datetime.datetime.fromisoformat(merged_at) if not c2 else None
-            except (ValueError, TypeError, KeyError, AttributeError):
-                read_at = landed = None
-                why = "its readAt or the merge commit's time is not an ISO time"
-            if why is None and landed is None:
-                why = "git gave no merge commit time"
-            elif why is None and read_at.tzinfo is None:
-                why = "its readAt has no time zone"
-            elif why is None:
-                fresh = read_at > landed
-                # The build calls a file stale past STALE_LIVE_MINUTES (whole minutes, as live_age_minutes counts them) and reads its list unknown. Say so
-                # here, before the report, which costs most of a run. The build counts from now, which is never before the merge's time, so this
-                # never calls a file stale that the build would read as fresh.
-                limit = load_roadmap_build().STALE_LIVE_MINUTES
-                minutes = int((landed - read_at).total_seconds() // 60)
-                if minutes > limit:
-                    why = f"it was read {minutes} minutes before this merge landed, past the roadmap build's {limit}-minute limit"
-        if why is not None:
-            say(IDLE_UNREAD % (live_file, why))
-        else:
-            # The report prints as the command prints it, caught so a stale file's report lines stay unprinted when its list is read in full.
-            report = io.StringIO()
-            with contextlib.redirect_stdout(report):
-                code, partial, lanes = idle_lanes_read(raw, root)  # its exit code is the report's own; the merge's code stays as it was
-            lines = report.getvalue().splitlines()
-            if partial and not lanes and not code and lines:
-                lines = lines[:-1]  # the summary is the report's last line; a "0 lanes to archive" count beside an unknown line would read as a clear list
-            if lines and (fresh or code or (partial and not lanes)):  # a line that says "above" has the report's unknown line above it
-                say(*lines)
-            if code:
-                say(IDLE_UNREAD % (list_unread, "its report reads unknown, above"))
-            elif lanes and not fresh:
-                say(IDLE_OWED % {"record": record, "state": "stale (read before this merge landed)"})
-            elif lanes and partial:
-                say(IDLE_OWED_PARTLY % {"record": record})
-            elif partial:
-                say(IDLE_UNREAD % (list_unread, "its report holds an unknown line, above"))
-            elif fresh:
-                return  # a fully read report is printed and nothing is owed
-        idle_lanes_to_check(root, commit, host, n, body, raw, before)
-    except Exception as e:
-        say(IDLE_UNREAD % (live_file, f"{type(e).__name__}: {e}"))
-
-def idle_lanes_to_check(root, commit, host, n, body, raw, before=None):
-    """The owed path's second source: each step the merge landed (Step trailers on the merge's commits) names a lane in its record on
-    origin/roadmap; the roadmap build (lanes_to_check) says which of those lanes to check by hand. `raw` is the live file parsed, or None.
-    The commits the merge landed are `commit^1..commit` plus `before..commit` (`before` is the base's tip before the merge): a rebase merge
-    makes one commit per pull commit and no merge commit, so `commit^1` alone holds only the last. For a merge or a squash the two agree."""
-    fmt = "--format=%(trailers:key=Step,valueonly,separator=%x2C)"
-    c, trailers = git(root, "log", fmt, f"{commit}^1..{commit}")
-    if c:  # the range is unreadable (a shallow clone cut at the first parent): the commit alone, with a line that the merged steps may be missing
-        say("unknown (the commits the merge landed could not be read, so a merged step's lane may not be named)")
-        c, trailers = git(root, "log", "-1", "--format=%(trailers:key=Step,valueonly,separator=%x2C)", commit)
-    if c:
-        say("unknown (the Step trailers of the merge could not be read, so its lane is not named)")
-        return
-    if before:
-        c, more = git(root, "log", fmt, f"{before}..{commit}")
-        if c:
-            say("unknown (the commits since the base's tip before the merge could not be read, so a rebased step's lane may not be named)")
-        else:
-            trailers += "\n" + more
-    slugs = {s.strip() for line in trailers.splitlines() for s in line.split(",") if s.strip()}
-    if not slugs:
-        return
-    try:
-        import layout  # lint/layout.py: the one home of the record branch's name
-        build = load_roadmap_build()
-        steps =build.load(build.Ref(pathlib.Path(root), f"origin/{layout.record_branch(root)}"))["steps"]  # raises SystemExit when git cannot read the record branch
-    except (Exception, SystemExit) as e:
-        say(f"unknown (the step records could not be read: {type(e).__name__}: {e}, so the merged lane is not named)")
-        return
-    landed_marks, _strays, landed_why = build.landed_marks(pathlib.Path(root), commit, "the default branch", steps)  # steps whose Step trailer is on main
-    lines = build.lanes_to_check(steps, slugs, body, raw, None if landed_why else set(landed_marks), lambda: {p["head"]["ref"] for p in host.open_pulls() if p.get("number") != n})
-    if lines:
-        say(*lines)
+    return 1 if unread else 0
 
 def build_parser():
     """The one home of merge's command line. The guard (hooks/guard_merge.py) parses a command with this, so its reading of -C and --repo-dir is the tool's own.
@@ -7708,7 +4828,7 @@ def build_parser():
     p.add_argument("--base", default="", metavar="BRANCH", help="with --lane-lint on a commit or ref: the base branch to lint against (default main)")
     p.add_argument("--lint-unknown-ok", default="", metavar="REASON", help="with --lane-lint: go on when a lint step is unknown (never when one FAILs); logged")
     p.add_argument("--with", dest="with_prs", default=None, metavar="PR,PR,...", help="with --lane-lint on a PR number: also check the head against each named open PR (a comma list), even one of another session")
-    p.add_argument("--touched-tests", action="store_true", help="with --lane-lint: after the lint passes, run the test files the diff touches in the lint worktree; HEAVY and needs-setup tests skip; a failing test refuses; a hung test (no output and no CPU for 600 s) is unknown and no --lint-unknown-ok reason lifts it, and a test whose path names `mutate` runs with no hang stop; merge sets no time limit")
+    p.add_argument("--touched-tests", action="store_true", help="with --lane-lint: after the lint passes, run the test files the diff touches in the lint worktree; HEAVY and needs-setup tests skip; a failing test refuses; a hung test (no output and no CPU, or only repeated lines, for 600 s) is unknown and no --lint-unknown-ok reason lifts it, and a test whose path names `mutate` runs with no hang stop; merge sets no time limit")
     p.add_argument("--role", metavar="TIER", help="cloud only: record this session's lane merge role (lane, with --step); a batch runner's or a standing session's role is its hat lease")  # glossary-ok: existing name
     p.add_argument("--step", metavar="SLUG", help="with --role lane: the cs-step slug of this session's own record; the lane's confirm runs only on a pull request whose head is that step's lane branch")
     p.add_argument("--ready", action="store_true", help="mark a lane's draft pull request ready (after its review, and again after any return to draft): on the default branch the records step and the repo's ready checks, then close each open pull request the body names as replaced, then the host's mark; a ready pull request is left as it is; merges no pull request, takes no lock")
@@ -7745,7 +4865,7 @@ def build_parser():
     p.add_argument("--round", action="append", type=round_arg, default=[], metavar="N:ROLE:MODEL:VERDICT", help="with --review-record: one reviewer line; repeat it")
     p.add_argument("--fix-check", type=fix_verifier_arg, metavar="HEAD:reviewer:MODEL:VERDICT", help="with --review-record: the `Fix check:` line, after the rounds; HEAD is the reviewed head the fix diff starts from; the review log that names HEAD (the newest, or an older one under older_start_record's guards) has no Fix check line or a PASS one; after a PASS one, a head that is a merge must have a second parent on the base or heading another open pull request, or two parents that both descend from that Head, with no edit beyond git's own merge")
     p.add_argument("--grant", type=grant_arg, metavar="TEXT", help="with --review-record: the owner's grant of round 4, `#PR, item N x, owner, YYYY-MM-DD HH:MM CST|CDT`, with PR the pull request's own number; the rounds must then reach round 4")
-    p.add_argument("--net-value", choices=REVIEW_NETS, default="not owed", help="with --review-record: the net value of a change after the final round (round 3, or 4 with --grant) when that round failed; a passing round, or a passing fix check after any round, owes none")
+    p.add_argument("--net-value", choices=REVIEW_NETS, default="not owed", help="with --review-record: the net value of a change after the final round (round 3, or 4 with --grant) when that round failed; a passing round, or a passing fix verifier after any round, owes none")
     p.add_argument("--touches", action="store_true", help="list the open pull requests that touch a failing case or a named file; takes no lock, merges and posts nothing")
     p.add_argument("--run", default=None, metavar="RUN", help="a workflow run, by its id or its Actions run URL. With --touches: the run whose failing log lines name the cases")
     p.add_argument("--main-run", type=main_run_arg, default=None, metavar="SHA", help="judge the push run of commit SHA on main against the push run before it and print one line, `main run <sha9>: <outcome>. <detail>`; stands alone; takes no lock, merges and writes nothing")
@@ -7770,6 +4890,7 @@ def reading_leases_once(fn):
 def main(argv, host=None, lock=None, hosts=None):
     """Run one merge command (run_main), then print the run's gh calls by route as one line on stderr (route_cost_line), whatever its exit; `--audit-prs` prints its own list."""
     global APP_READS
+    utf8_streams.force_utf8_streams(errors="replace")  # a piped Windows stdout is cp1252, strict: a rule-file name outside it raised after a merge landed (decision one-utf8-stream-function)
     HOSTS_MADE.clear()
     before, APP_READS = APP_READS, True  # the App reads for this run alone
     owner_before = os.environ.get(gh_app.OWNER_ENV)
@@ -7916,12 +5037,12 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 p.error(f"--grant: {said}")
         if a.fix_check and a.fix_check[0] == a.head:
             p.error("--fix-check: the reviewed head must differ from --head, or the fix diff is empty")
-        # The reviewer row (decision agent-model-cap): every fix check runs Sonnet, and every reviewer round after the first runs its row's model,
-        # Sonnet, a granted last round included. Checked here, never in parse_review, so a record posted before the rule still parses.
+        # The reviewer row (decision agent-model-cap): every fix verifier, and every reviewer round after the first, runs its row's model,
+        # a granted last round included. Checked here, never in parse_review, so a record posted before the rule still parses.
         if a.fix_check:
             fix_model = review_round_model(REVIEW_FIX_ROW)
             if a.fix_check[2].lower() != fix_model:
-                p.error(f"--fix-check: every fix check runs on {fix_model}, so give {fix_model} as MODEL, not {a.fix_check[2]}")
+                p.error(f"--fix-check: every fix verifier runs on {fix_model}, so give {fix_model} as MODEL, not {a.fix_check[2]}")
         for n, role, model, _verdict in a.round:  # parse_review below refuses any fourth round with no --grant
             if role == REVIEW_ROLES[0] and n >= 2:
                 want = review_round_model(n)
@@ -8007,7 +5128,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
             say(*lines)
             return 0 if ok else 1
         if a.confirm and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and not read_merge_role(a.repo_dir):  # before any host read or lock
-            raise Stop("this session may not merge. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request; the batch runner finds it. " + ROLE_CITE)
+            raise Stop("this session may not merge. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request. Once the review passes, message the active batch runner. " + ROLE_CITE)
         if a.confirm and not a.head and read_merge_role(a.repo_dir) in MERGE_ROLES - {STANDING_ROLE}:  # before the lock, a claim or any write
             raise Stop(BATCH_RUNNER_NEEDS_HEAD)
         if a.confirm and not a.head and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role(a.repo_dir) == STANDING_ROLE:
@@ -8042,7 +5163,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 raise Stop(f"Kind: the diff breaks --kind {a.kind} at " + ", ".join(misfits) + ". Write the record with no --kind, since the diff holds more than docs. " + REVIEW_CITE)
             earlier = [e for e in (parse_review(b) for b in h.review_comments(info.get("created") or "1970-01-01T00:00:00Z").get(a.pr, [])) if not (e and e["n"] != a.pr)]  # a record for another PR is no earlier record here, as --reviewed reads it
             body = review_body(a.pr, a.head, a.round, a.net_value, fix=a.fix_check, grant=a.grant, kind=a.kind or "normal")
-            if a.post and earlier and earlier[-1] and earlier[-1] == parse_review(body):  # before the refusals below: a re-run of a posted review log would read as a restarted review, or as a fix check from its own head
+            if a.post and earlier and earlier[-1] and earlier[-1] == parse_review(body):  # before the refusals below: a re-run of a posted review log would read as a restarted review, or as a fix verifier from its own head
                 say(body.rstrip("\n"))
                 print(f"merge: #{a.pr} already holds this review log as its newest, so nothing was posted.", file=sys.stderr)
                 return 0
@@ -8072,13 +5193,13 @@ def run_main(argv, host=None, lock=None, hosts=None):
                         print(f"merge: --fix-check: whether the log of #{source} carries by tree is unknown ({' '.join(str(e).split())[:300]}), so the fix verifier is refused. " + REVIEW_CITE, file=sys.stderr)
                         return 2
                     last = got[0] if got else None
-                if last and last["head"] != a.fix_check[0]:  # an older record's Head starts the fix check too, under older_start_record's guards
+                if last and last["head"] != a.fix_check[0]:  # an older record's Head starts the fix verifier too, under older_start_record's guards
                     last = older_start_record(earlier, a.fix_check[0], a.round)
                 if not last or last["head"] != a.fix_check[0]:
                     ok = False
                 elif not last["fix"]:
                     ok = True
-                else:  # a fix after a FAIL fix is refused. After a PASS fix, a plain commit takes a further fix check; a merge head qualifies only when the earlier record reads done on its own head (a sonnet PASS Fix check line, no hold) and the second parent is on the base or heads another open pull request, or both parents descend from that Head
+                else:  # a fix after a FAIL fix is refused. After a PASS fix, a plain commit takes a further fix verifier; a merge head qualifies only when the earlier record reads done on its own head (a sonnet PASS Fix check line, no hold) and the second parent is on the base or heads another open pull request, or both parents descend from that Head
                     parents, tree = h.commit_read(a.head) if last["fix"][3] == "PASS" else ([], None)
                     plain = last["fix"][3] == "PASS" and len(parents) != 2
                     if not plain and review_state(last, last["head"])[0] != "done":  # after a FAIL Fix check line, or any record that is not done, no merge qualifies
@@ -8086,7 +5207,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
                     ok = plain or (len(parents) == 2 and h.holds_head_gh(parents[1], info["base"]))
                     if not ok and len(parents) == 2:  # both parents built on the reviewed head, as a test branch merged back into its lane (unknown ancestry is no descent), or a lane's merge of another open pull request's current head: drafts count, an older head of that pull request does not. The tree rule below and the done gate above still apply
                         ok = all(ancestor(h.cwd or ".", a.fix_check[0], p) is True for p in parents) or any(d["number"] != a.pr and d["head"]["sha"] == parents[1] for d in h.open_pulls())
-                    if ok and plain and ancestor(h.cwd or ".", last["head"], a.head) is False:  # the verifier reads Head..head, so a head that git reads as not holding the Head is refused (real fix commits may lie between). Unknown keeps the rule that held before: a plain head takes the fix check
+                    if ok and plain and ancestor(h.cwd or ".", last["head"], a.head) is False:  # the verifier reads Head..head, so a head that git reads as not holding the Head is refused (real fix commits may lie between). Unknown keeps the rule that held before: a plain head takes the fix verifier
                         ok = False
                     if ok and not plain and parents[0] != a.fix_check[0]:  # the start may be the earlier reviewed Head with any commits after it (owner, page item 949 A): git's ancestry decides, and the fix diff reads every commit since that Head. When git cannot tell, the old walk over clean merges of main decides
                         try:
@@ -8130,7 +5251,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 return close_members_landed(h, a.pr, info, info["merge_commit"])
             if not merged_by_queue:  # a pull request the queue merged is left to confirm, which runs the after-merge steps only
                 refuse_bad_pr(info, lambda: not info["draft"] and (a.confirm or not (a.ready or a.fast_checks)) and heals_stale_page(root, info["base"], a.config))  # a closed PR stops before the config notice; a draft is previewed, or gets the records step under --confirm. A conflict passes on a ready --confirm or preview on the default base only: confirm and preview read its paths (page_repair)
-            if (a.confirm or a.ready) and os.environ.get("CLAUDE_CODE_REMOTE") == "true":  # a lane's own-PR proof: before the lock, a claim or any write
+            if (a.confirm or a.ready) and os.environ.get("CLAUDE_CODE_REMOTE") == "true":  # a lane's repo, draft and own-PR rules: before the lock, a claim or any write
                 why = lane_own_pr_refusal(info, h, marking_ready=a.ready, repo_dir=a.repo_dir)
                 if why:
                     raise Stop(why + " " + ROLE_CITE)
@@ -8168,17 +5289,13 @@ def run_main(argv, host=None, lock=None, hosts=None):
         if not host:
             h.required, h.ignore = cfg["merge"]["requiredChecks"], ignore
             h.refuse_pinned_mismatch()
-        if a.confirm and not a.reviewed and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role(a.repo_dir) == STANDING_ROLE:  # after the config sets h.required and h.ignore (head_state reads them), before the lock or any claim
+        if a.confirm and not a.reviewed and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and (read_merge_role(a.repo_dir) == STANDING_ROLE or lane_on_another_head(info, a.repo_dir)):  # after the config sets h.required and h.ignore (head_state reads them), before the lock or any claim
             why = standing_refusal(h, a.pr, info, a.head, cfg["defaultBranch"], a.config)
             if why:
                 raise Stop(why + " Nothing was claimed or pushed. " + ROLE_CITE)
         if a.fast_checks:  # before any lock: it reads a dry merge and writes nothing
             return fast_checks(root, cfg, a.pr, h, info)
         if a.ready:  # before any lock: a lane marks its own draft ready after its review and again after any return to draft, and a ready pull request is left as it is
-            if os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role(a.repo_dir) == STANDING_ROLE:  # the session --confirm reads the link for (standing_refusal)
-                note = session_link_note(info)
-                if note:
-                    say(note)
             if not info["draft"]:
                 say(f"merge: #{a.pr} is ready already. Nothing was changed.")
                 return 0
@@ -8192,7 +5309,8 @@ def run_main(argv, host=None, lock=None, hosts=None):
         if a.confirm:
             with release_on_signals():
                 proof = (lambda live: lint_proves_head(h, a.pr, live, root, a.config)) if hasattr(h, "issue_comments") else None  # read in the cloud and on a computer; a scripted host with no comment read reads no comments
-                return confirm(root, cfg, a.config, a.pr, h, lock, a.undo_check_unknown_ok, a.session, info, a.base_red_ok, a.head, checked, a.express, proof) or 0
+                records_rule = lambda live: draft_records_refusal(live, h, a.repo_dir)
+                return confirm(root, cfg, a.config, a.pr, h, lock, a.undo_check_unknown_ok, a.session, info, a.base_red_ok, a.head, checked, a.express, proof, records_rule) or 0
         return (preview(root, cfg, a.config, a.pr, h, lock, info, a.undo_check_unknown_ok)) or 0
     except Stop as e:
         print(f"merge: {e}" + ("" if isinstance(e, (Liftable, Unproven)) else " No override lifts this refusal, because this tool runs after the guard."), file=sys.stderr)
@@ -8211,6 +5329,9 @@ def load_family(filename):
     module._m = view
     spec.loader.exec_module(module)
     return module
+
+_ho = load_family("merge_host.py")  # the Host class family: the GitHub half; the class stays readable as merge.Host
+Host = _ho.Host
 
 _ll = load_family("merge_lane_lint.py")  # the lane lint family: lane_lint and the code only it calls; each name stays readable as merge.<name>
 lane_head_and_base = _ll.lane_head_and_base
@@ -8403,7 +5524,36 @@ queue_clash = _q.queue_clash
 enqueue_step = _q.enqueue_step
 queue_merged = _q.queue_merged
 
+_lk = load_family("merge_lock.py")  # the merge lock family: the lock ref, its holder and the GitLock and GhLock backends; each name stays readable as merge.<name>
+SESSION_MAX = _lk.SESSION_MAX
+LOCK_MARGIN = _lk.LOCK_MARGIN
+LOCK_MAX_HOLD = _lk.LOCK_MAX_HOLD
+lock_ref = _lk.lock_ref
+old_lock_ref = _lk.old_lock_ref
+refuse_old_lock = _lk.refuse_old_lock
+boot_stamp = _lk.boot_stamp  # glossary-ok: the machine's boot stamp, a name moved unchanged, not a Verified line
+same_boot = _lk.same_boot
+lock_message = _lk.lock_message
+expiry_of = _lk.expiry_of
+holder_text = _lk.holder_text
+holder_state = _lk.holder_state
+refuse_or_take_over = _lk.refuse_or_take_over
+release_on_signals = _lk.release_on_signals
+Lock = _lk.Lock
+GitLock = _lk.GitLock
+GhLock = _lk.GhLock
+
 _rp = load_family("merge_ready_pass.py")  # the ready pass family: `merge N --ready`, its checks and the code only they call; each name stays readable as merge.<name>
+_pc = load_family("merge_pace.py")  # the pace family: the four pace numbers after a merge lands (decision pace-numbers-reader); each name stays readable as merge.<name>
+PACE_BRAKE_ROWS_SHOWN = _pc.PACE_BRAKE_ROWS_SHOWN
+PACE_PREFIX = _pc.PACE_PREFIX
+pace_git_time = _pc.pace_git_time
+pace_window = _pc.pace_window
+pace_duration_text = _pc.pace_duration_text
+pace_transcript_path = _pc.pace_transcript_path
+pace_agent_lines = _pc.pace_agent_lines
+pace_brake_line = _pc.pace_brake_line
+pace_lines = _pc.pace_lines
 DRAFT_CITE = _rp.DRAFT_CITE
 PRE_READY_CLASH_SCOPE = _rp.PRE_READY_CLASH_SCOPE
 PRE_READY_REPORT_LINES = _rp.PRE_READY_REPORT_LINES
@@ -8462,6 +5612,79 @@ ready_checks_while_waiting = _rp.ready_checks_while_waiting
 draft_step = _rp.draft_step
 READY_PAGE_CLEANUP_SECONDS = _rp.READY_PAGE_CLEANUP_SECONDS
 ready_page_state = _rp.ready_page_state
+
+_rl = load_family("merge_review_log.py")  # the review log family: the parser of the review log comment and the lines of its form; each name stays readable as merge.<name>
+REVIEW_CI_LINE = _rl.REVIEW_CI_LINE
+REVIEW_KIND_READ = _rl.REVIEW_KIND_READ
+REVIEW_NETS = _rl.REVIEW_NETS
+REVIEW_MODEL = _rl.REVIEW_MODEL
+REVIEW_ROUND_LINE = _rl.REVIEW_ROUND_LINE
+REVIEW_GRANT = _rl.REVIEW_GRANT
+REVIEW_GRANT_RULING = _rl.REVIEW_GRANT_RULING
+REVIEW_FIX_VERDICTS = _rl.REVIEW_FIX_VERDICTS
+time_real = _rl.time_real
+grant_valid = _rl.grant_valid
+grant_pr = _rl.grant_pr
+review_body = _rl.review_body
+header_end = _rl.header_end
+parse_review = _rl.parse_review
+unparsed_cause = _rl.unparsed_cause
+unparsed_note = _rl.unparsed_note
+last_design_line = _rl.last_design_line
+review_next_round = _rl.review_next_round
+
+_rr = load_family("merge_review_read.py")  # the review log readers' family: the lane-lint verdict, the review state at the live head and the carry; each name stays readable as merge.<name>
+lint_body = _rr.lint_body
+lint_state = _rr.lint_state
+hand_off_pass = _rr.hand_off_pass
+lint_heads = _rr.lint_heads
+lint_passed = _rr.lint_passed
+LINT_NOT_READY = _rr.LINT_NOT_READY
+review_round_model = _rr.review_round_model
+review_policy = _rr.review_policy
+review_state = _rr.review_state
+older_start_record = _rr.older_start_record
+pr_had_head = _rr.pr_had_head
+REVIEW_MERGE_WALK = _rr.REVIEW_MERGE_WALK
+merge_state = _rr.merge_state
+clean_merges_after = _rr.clean_merges_after
+REPLACES_LINE = _rr.REPLACES_LINE
+replaces_source = _rr.replaces_source
+tree_of = _rr.tree_of
+same_tree = _rr.same_tree
+CARRY_BY_TREE = _rr.CARRY_BY_TREE
+CARRY_BY_MERGE = _rr.CARRY_BY_MERGE
+fetch_main_once = _rr.fetch_main_once
+carries_by_tree = _rr.carries_by_tree
+carry_source = _rr.carry_source
+restart_remedies = _rr.restart_remedies
+ruling_cite_unproven = _rr.ruling_cite_unproven
+REVIEW_SURVIVAL_UNKNOWN = _rr.REVIEW_SURVIVAL_UNKNOWN
+live_review_state = _rr.live_review_state
+lint_carried = _rr.lint_carried
+lint_carrying_head = _rr.lint_carrying_head
+source_lint_passed = _rr.source_lint_passed
+lint_check = _rr.lint_check
+lint_verdict = _rr.lint_verdict
+lint_proves_head = _rr.lint_proves_head
+own_records = _rr.own_records
+
+_pl = load_family("merge_pr_ledger.py")  # the PR ledger family: the next act of each open pull request and the release check; each name stays readable as merge.<name>
+PR_STATE_AGE_HOURS = _pl.PR_STATE_AGE_HOURS
+PR_HOLD_LABELS = _pl.PR_HOLD_LABELS
+PR_BATCH_LABEL = _pl.PR_BATCH_LABEL
+PR_RECORD_STATES = _pl.PR_RECORD_STATES
+PR_WAITS_LINE = _pl.PR_WAITS_LINE
+gh_epoch = _pl.gh_epoch
+pr_waits_item = _pl.pr_waits_item
+pr_next_round = _pl.pr_next_round
+pr_event_label = _pl.pr_event_label
+pr_next_act = _pl.pr_next_act
+reviewed_read = _pl.reviewed_read
+RELEASE_LINT_OK = _pl.RELEASE_LINT_OK
+RELEASE_LINT_UNKNOWN_NOTE = _pl.RELEASE_LINT_UNKNOWN_NOTE
+RELEASE_READ_ERRORS = _pl.RELEASE_READ_ERRORS
+release_check = _pl.release_check
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

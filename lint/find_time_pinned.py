@@ -993,11 +993,80 @@ def default_pairs(args):
     return pairs
 
 
+SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+
+
+def own_nodes(root):
+    """Every node of root's own scope. A nested function, class or lambda is yielded, but not entered."""
+    todo = list(ast.iter_child_nodes(root))
+    while todo:
+        node = todo.pop()
+        yield node
+        if not isinstance(node, SCOPES):
+            todo.extend(ast.iter_child_nodes(node))
+
+
+def bound_names(node):
+    """The names this one node binds in its scope: an assign target, a parameter, an import, a def or an except."""
+    if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+        return [node.id]
+    if isinstance(node, ast.arg):
+        return [node.arg]
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        return [(a.asname or a.name).split(".")[0] for a in node.names]
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler)) and node.name:
+        return [node.name]
+    return []
+
+
+def literal_bindings(tree):
+    """{name: the statements that bind it} for each module name whose every module-level binding is a fixed number.
+    A name bound any other way (a limits.limit(...) call, an import, a loop) or declared global is left out."""
+    literal, binds = {}, {}  # literal: target node -> its statement, or None for a bare annotation
+    for node in own_nodes(tree):
+        for name in bound_names(node):
+            binds.setdefault(name, []).append(node)
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+            continue
+        for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+            pairs = [(target, node.value)]
+            if (isinstance(target, ast.Tuple) and isinstance(node.value, ast.Tuple)
+                    and len(target.elts) == len(node.value.elts)):
+                pairs = list(zip(target.elts, node.value.elts))
+            for t, v in pairs:
+                if v is None:
+                    literal[t] = None
+                elif holds_literal(v):
+                    literal[t] = node
+    declared = {n for g in ast.walk(tree) if isinstance(g, ast.Global) for n in g.names}
+    found = {name: [literal[t] for t in nodes if literal[t]] for name, nodes in binds.items()
+             if name not in declared and all(t in literal for t in nodes)}
+    return {name: stmts for name, stmts in found.items() if stmts}
+
+
+def timeout_names(node, shadowed=frozenset(), in_class=frozenset()):
+    """The name node of each `timeout=NAME` whose NAME no enclosing scope binds itself. A class body's names reach
+    only the calls in that body: a method reads past them."""
+    if isinstance(node, ast.ClassDef):
+        in_class = {n for child in own_nodes(node) for n in bound_names(child)}
+    elif isinstance(node, SCOPES):
+        shadowed = shadowed | {n for child in own_nodes(node) for n in bound_names(child)}
+        in_class = frozenset()
+    if isinstance(node, ast.Call):
+        for kw in node.keywords:
+            if kw.arg == "timeout" and isinstance(kw.value, ast.Name) and kw.value.id not in shadowed | in_class:
+                yield kw.value
+    for child in ast.iter_child_nodes(node):
+        yield from timeout_names(child, shadowed, in_class)
+
+
 def scan_fixed_numbers(text):
     """(findings as (line, "fixed-number") pairs, lines whose statement or argument holds the keep marker).
     A finding is an assignment of a number to a name with a time or size word, a function default for such a name, a
-    `timeout=<number>` argument, or a bare number as the first argument of `.wait(`, `.settimeout(` or `sleep(`. A value
-    read from limits.limit(...) is a call, not a number, so it is never a finding."""
+    `timeout=<number>` argument, a `timeout=NAME` argument where the module binds NAME to a number and no inner scope
+    shadows it, or a bare number as the first argument of `.wait(`, `.settimeout(` or `sleep(`. A value read from
+    limits.limit(...) is a call, not a number, so it is never a finding. The keep marker on the statement that binds
+    NAME keeps the `timeout=NAME` line too."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # an odd escape in a string is a warning, not a reason to skip the file
         tree = ast.parse(text)
@@ -1024,6 +1093,12 @@ def scan_fixed_numbers(text):
                     add(kw.value.lineno, kw.value.lineno, kw.value.end_lineno or kw.value.lineno)
             if target_name(node.func) in FIXED_CALLS and node.args and fixed_value(node.args[0]):
                 add(node.args[0].lineno, node.args[0].lineno, node.args[0].end_lineno or node.args[0].lineno)
+    bindings = literal_bindings(tree)
+    for name in timeout_names(tree):
+        for stmt in bindings.get(name.id, ()):
+            add(name.lineno, name.lineno, name.end_lineno or name.lineno)
+            if any(stmt.lineno <= n <= (stmt.end_lineno or stmt.lineno) for n in marked):
+                kept.add(name.lineno)
     return found, kept
 
 
@@ -1702,4 +1777,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

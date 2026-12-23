@@ -44,6 +44,9 @@ The "cases selected to run" count and the "case N of M" beat count the cases lef
 GUARD_SHARD, that count is the shard's share of the named cases, and a shard that holds none of them fails with
 `ran 0 cases`.
 
+A named GUARD_FAMILY whose every check skips on this system (a POSIX-only family on Windows) exits 77, the code
+of a test that could not run here, and not 1.
+
 GUARD_SECTION_DIR=<folder> reads the section files from that folder instead of tests/guard/. A folder with no
 section file, or with a set that lint/_guard_sections.py faults (two files that share a `# section <n>` number,
 or a name whose number disagrees with its header), stops the run before any case.
@@ -129,6 +132,9 @@ VCS = "g" + "it"
 # The settings file sets the agent model to sonnet (decision agent-model-cap), and every guard run in
 # this suite inherits that. A case that tests the unset or empty default names its own `env`.
 os.environ["CLAUDE_CODE_SUBAGENT_MODEL"] = "sonnet"
+# A local Mac requires the compile queue for a build or test shell (rule load-brake), so a case of another family that expects such a
+# command to pass would read the host. The suite runs with the queue off, as in CI; the load-brake cases clear this in lb_run.
+os.environ["GITHUB_ACTIONS"] = "true"
 
 
 def _guard_constant(name, path=GUARD):
@@ -197,7 +203,7 @@ FAMILIES = {
     "lane-may-mark-ready": "a lane marks its own lane PR ready with --role lane --step <its step> <pr> --ready: allowed when the head is the step's branch, refused for another branch or an unreadable pull request; the --confirm rules pass or refuse as before",
     "lane-closes-after-records": "archive_session of a lane, on the remote tool and the desktop tool (mcp__ccd_session_mgmt__archive_session): refused while the lane's repo has an open pull request on its step slug, while a branch of the lane is ahead of its repo's default branch with no pull request, or when the lane's record cannot be read; session_id self is the calling session, and refused when it cannot be resolved",
     "lane-one-topic": "one lane, one topic: a send_message brief whose Topic differs from the lane's cs-topic, or names none, is refused; an older lane with no cs-topic is judged by its cs-step tags; a message without the marker passes unread",
-    "lane-step-dup":"one live session per step (part one): a create_session tagged cs-step:<slug>, or a send_message brief naming that step, is refused when another live session in the cs-repo carries the step, and names that session; a session an earlier create_session of the transcript started counts as live until an archive_session names it; an archived carrier, a near-miss step, a carrier in another repo, a target that carries the step, and a whole list read that finds none pass; a list read that is not whole, or cannot be read, is refused",
+    "lane-step-dup":"one live session per step (part one): a create_session tagged cs-step:<slug>, or a send_message brief naming that step, is refused when another live session in the cs-repo carries the step, and names that session; a session an earlier create_session of the transcript started counts as live until an archive_session names it; an archived carrier, a near-miss step, a carrier in another repo, and a whole list read that finds none pass; a brief to a target that carries the step passes unless the step lease refuses it, as it does while another session holds the lease; a list read that is not whole, or cannot be read, is refused",
     "lane-step-dup-pr": "one open lane pull request per step (part two): a create_session tagged cs-step:<slug>, or a brief naming it, is refused while an open pull request in the cs-repo has the slug as its head (lane/<slug> counts), and names that pull request; `continues #N` or `replaces #N` in the brief passes when #N is that open pull request; a closed or merged pull request, or one on another slug, passes; a pull request read that cannot run is refused; a lane start or lane brief with no `Prior work:` line is refused (rule spawn-searches-existing-builds)",
     "brief-ids-in-roster": "a lane start (a create_session that tags a lane, whatever its prompt opens with) or a send_message with a Grant or Lane brief line anywhere in it (after a markdown lead), or with a Brief, Triage brief or Batch runner brief line (the standing sessions), is refused when it names a bare session id, roster id or not, since a brief names a slug or a role and the lane looks the id up; an id with a backtick or a double quote on both sides passes. The check reads no roster, so a repo with none is judged the same",
     "target-id-in-roster": "a send_message whose target session_id is not in the sender's roster is refused: the roster is the live hat leases on origin (one ref per hat, each holding its lease record), plus the ids the sender's own transcript shows from list_sessions, get_session and create_session results tagged with its cs-repo; the refusal prints the lease rows. A target that a live lease names, or a listed id tagged with the sender's repo, passes. An override lifts it. With neither source readable it allows and prints one stderr line that says the roster is unknown",
@@ -215,7 +221,7 @@ FAMILIES = {
     "octopus-push": "a git push whose range adds a merge commit of more than two parents is refused, with a two-parent remedy; a push that writes main is denied by force-push; a push whose unsent range, or a message from the same call, holds a Drops-lines: line that git does not read as a trailer is refused (drops-lines-trailer), with the empty-commit remedy",
     "red-run": "a git push judged on the test commits it sends: a test commit with no valid Red-run trailer (missing, malformed, or a none trailer with no colon) is refused; a valid red-run or none trailer, a push of docs only, a merge or rebase onto main, an empty push and an unreadable range pass; the refusal names only commit and push, and the check runs one git log and no diff per push",
     "cite": "cite by id",
-    "scratchpad-message": "a git commit whose -F message file sits in a session scratchpad: an agent's call is refused in every flag form, through a link into the scratchpad, and an orchestrator's call, a heredoc, -m and a gh body file pass",
+    "scratchpad-message": "a git commit whose -F message file sits in a session scratchpad: an agent's call is refused in every flag form, through a link into the scratchpad, and when the file feeds stdin of -F - by a redirect, a cat pipe or a substitution, and an orchestrator's call, a heredoc, -m and a gh body file pass",
     "agent-tree-scratch": "an agent's write of a scratch file inside a git checkout: pr-body*.md at any depth, anything under .tmp/, tmp/*.sh at the worktree root, and anything under .claude/tmp/, by Write, Edit, a shell redirect, an append or a heredoc, is refused and names the session scratchpad; the same writes in the scratchpad, a top-level session's writes, a file whose name only holds tmp, a pr-body file that is not .md, a read, and a write outside every checkout pass",
     "frozen": "frozen paths",
     "model-cap": "the agent model cap",
@@ -265,7 +271,7 @@ FAMILIES = {
     "agent-browser-file-open": "an agent's call (a non-empty agent_id) that opens a file: URL through mcp__Claude_Browser__ or mcp__remote-devices__Claude_Browser__ navigate, preview_start, or a browser_batch item of navigate or preview_start is refused, naming `shoot --file <path>`; the main session's call, an empty agent_id, a localhost, https or back URL, and a batch of https items keep their verdict",
     "agent-no-mcp-tools": "an agent's call to an MCP tool that the settings.json allow list does not cover is refused by agent-no-mcp-tools, with the reason that an agent cannot answer a permission prompt; the session's own call, a covered tool, and an outward claude-code-remote tool keep their verdict",
     "agent-full-lint": "an agent's call that runs a full local check is refused by agent-full-lint: bin/cheap-lints with no --diff in any spelling (plain, relative, python, .cmd, chained, in the background, inside verdict), merge <N> --fast-checks, and a foreground bin/ci-job --lint; its remedy names --diff and never a refused flag. An agent's whole-file run of a HEAVY suite (any path the HEAVY dict of .github/scripts/touched-tests.py names) or of a LONG suite (a file the table lists in .github/scripts/suite-seconds.json, such as lint/test_ci_job.py) is refused unless its command segment names the narrowing (GUARD_FAMILY or MUTATE_ONLY, a class or test, a case or --list); a shard alone is no narrowing. The diff-scoped cheap-lints run, a test file run directly, one bin/ci-job checks --step check with --scoped and --base, and text that only names a command pass, and the session itself passes every form",
-    "start-session-audit": "the one PostToolUse command for start_session: a start with an unread handoff prints the stop line (interrupt_session or archive_session), a start that names no model is a reason to flag (a start with proposal_id by the model its proposal named), and a model name is not (a Haiku start included), and any other start prints nothing",
+    "start-session-audit": "the one PostToolUse command for start_session: a start with an unread handoff prints the stop line (interrupt_session or archive_session), a lane start that names Opus or Fable with no owner grant is flagged (a start with proposal_id by the prompt and model its proposal named), a start that names no model is not, nor is a model name on a plain start (a Haiku start included), and any other start prints nothing",
     "ci-wait-cap": "the CI-wait cap: a send_later whose message says it waits on CI (the word CI or checks, PR run or PR runs, workflow run or workflow runs, check run, pipeline, or GitHub Actions) is refused past the cap in cap_minutes(), by delay_minutes (a number or a digit string) or an at time (with or without an offset); a call that is not about CI, a CI call at the cap, and a copy whose data file moves the limit are judged against that cap",
     "workflow-args": "a Workflow call whose args is, or holds as an array or object value, a placeholder (an all-caps word with an underscore, or __X__) is refused, naming it and the fix; an absent, empty or real args passes, and so does a short all-caps word or a sentence with an env var name",
     "sections": "the section files: a set the loader refuses (no section file, two files with one number, a name whose number disagrees with its header, a log check appended after the LOG_CHECKS_EXTRA join) stops a run before any case",
@@ -281,6 +287,7 @@ FAMILIES = {
     "refuter-line-unread": "rule refuter-line-unread: a git commit that adds a `Refuter: <role> <model>, <date>, <verdict>` line to a plan in the plans home is refused unless one finished refuter run of the session gives that line's US Central date and verdict word; a plan moved with its line, a run from before a compaction, and an unreadable transcript pass",
     "hook-timeout": "the PreToolUse guard.py hook's timeout, and each judge hook's (the command hooks the model table names, except local_time on UserPromptSubmit), equal the command-hook-timeout row in hooks/limits.json (rulings 58b, 86e); the SubagentStop entry is not judged",
     "run-cancel": "a cancel of a CI run (gh run cancel, gh api POST to .../cancel or .../force-cancel, or the MCP cancel_workflow_run call) is refused while the run's jobs show it moving: a job in progress whose step finished within the last few minutes, a run on the default branch, or a run whose jobs are all completed; a job in progress whose last step finished 2 h before passes; a failed jobs read passes (rests on owner question 95); quoted or heredoc text passes; a cancel makes exactly one gh call",
+    "waiting-raw-commit": "a hand-made change to the record branch's waiting/ store: a Write or Edit whose path is under waiting/, and a Bash git add, git rm, git commit -a or git mv that names a path under it, is refused in a checkout that holds the store; a script run, a path outside waiting/, a read, a string or comment, and a checkout with no store pass",
     "shape-variants": "each rule's one canonical deny row, re-run as a mistake shape: a command wrapper, eval, a shell's -c or -Command, an env prefix, a chain; the shape words are read from guard_core's lists, and each variant must print the canonical's rule; ANSI-C and nested bash -c are pinned open (allowed) where the guard lets them through, and denied where its own rule refuses them; the real gaps stay failing for the builder",
     "verdict-claim-needs-run": "a send that forecasts a check's verdict (SendMessage, the two send_message tools, a Bash or PowerShell mail send) is refused unless this turn ran the file it names or the send carries a test or read cite that backs it; questions, past tense, quoted and fenced text, other subjects, a bare verb followed by a word, a read or cat that is no run, an earlier turn's run and a send with no forecast word pass; an unreadable transcript allows with one stderr line",
     "misc": "anything outside a tagged section",
@@ -291,6 +298,7 @@ if GUARD_FAMILY and GUARD_FAMILY not in FAMILIES:
              % (GUARD_FAMILY, ", ".join(sorted(FAMILIES))))
 # An opt-in family runs only when GUARD_FAMILY names it. An unfiltered run and every shard skip it, with one SKIP row
 # that gives the command which runs it, so its minutes of checks are never paid by a run that did not ask for them.
+CANNOT_RUN = 77  # the exit code of a test that could not run on this machine (lint/check_debt_retire.py reads it as unknown)
 OPT_IN = {"fixtureless": "GUARD_FAMILY=fixtureless python3 hooks/test_guard.py"}
 # Unset or exact: a deny or ask case passes only when its printed rule (the text before the reason's first ": ") is its
 # rule, and a case with no rule fails. report: the same report lines print, and no rule check fails a case.
@@ -1433,6 +1441,10 @@ def run_cases():
         say("GUARD_SECTIONS: every check of %s skips on this system (%d skipped, none ran), so this passes"
             % (", ".join(names), skipped))
         return 0
+    if fam and not ran and not failed and skipped:  # a named family whose every check skips here could not run here
+        say("test_guard: every check of GUARD_FAMILY=%s skips on this system (%d skipped, none ran): exit %d, could not run here"
+            % (fam, skipped, CANNOT_RUN))
+        return CANNOT_RUN
     if (mode or fam or only or GUARD_SHARD != (1, 1) or names is not None) and not ran:
         say("test_guard FAIL: ran 0 cases (GUARD_TESTS=%s, GUARD_FAMILY=%s, MUTATE_ONLY=%s, "
             "GUARD_SHARD=%d/%d matched none, or matched only skips: %d skipped)" % (

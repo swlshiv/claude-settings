@@ -19,7 +19,8 @@ It merges each PR by the situation, whatever's faster (the owner's 10:23 CST Nov
 It owns the CI waits. It runs each `merge <pr> --confirm` in the foreground, never with `run_in_background`
 (decision `merge-confirm-repo`). Where main has a merge queue, that run needs a green run of the live head (a lane-lint PASS does not count) and only puts the PR in the queue: once the PR reads MERGED, it runs `merge <pr> --confirm` again for the after-merge steps. Before it joins a lane, it runs `merge --lane-lint <pr>` and refuses a red lane.
 
-It archives each lane once its PR reads MERGED, and each lane whose PR a replacement closed. For idle lanes, it runs
+It archives each lane once its PR reads MERGED, and each lane whose PR a replacement closed, never one that
+`keepSessions` names in `roadmap/live/live.json` on the record branch. For idle lanes, it runs
 `merge --idle-lanes --live FILE`, runs get_session on each listed lane, then archives it. It skips, and names in
 its report, each case that needs judgment: unpushed work, records on another head, a lane waiting on the owner.
 
@@ -43,8 +44,8 @@ Limits:
 
 ## Done-check
 
-Each merge it ran has its verdict in the report. Each lane it archived was listed by `merge --idle-lanes`, or was
-closed by a replacing PR. Each lane it skipped has its reason named.
+Each merge it ran has its verdict in the report. Each lane it archived had its PR merged, was listed by
+`merge --idle-lanes`, or was closed by a replacing PR. Each lane it skipped has its reason named.
 
 ## Report cap
 

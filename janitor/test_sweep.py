@@ -52,6 +52,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import test_nowindow  # noqa: E402  silent_starts, the one silent-child stand-in (hooks/test_nowindow.py)
 import guard  # noqa: E402
 import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import sweep  # noqa: E402
@@ -4564,6 +4565,80 @@ class ParallelPreviewTests(unittest.TestCase):
         self.assertTrue(len(plain["branches"]) >= 5 and len(plain["worktrees"]) == 2)
         self.assertEqual(fast, plain)
 
+    def _two_lane_repo(self, name, racy_first):
+        """A repo with worktrees `<name>-one` (older index, 2 h idle) and `<name>-two` (1 h idle).
+        Both trees' files are old and their indexes are refreshed, so a status read leaves the
+        index alone. When RACY_FIRST, tree one's index is then aged to older than its file's
+        mtime: git sees the entry as racy and rewrites that index on the sweep's first status
+        read, so its idle falls to about zero while tree two's stays at 1 h."""
+        root = os.path.join(ROOT, name + "-repo")
+        make_repo(root, {"f.txt": "x\n"})
+        give_remote(root)
+        paths = {}
+        for lane, idle in (("one", 7200), ("two", 3600)):
+            path = os.path.join(ROOT, name + "-" + lane)
+            run_vcs(root, "worktree", "add", "-q", path, "-b", "lane-" + lane)
+            long_ago = time.time() - 2 * 86400
+            os.utime(os.path.join(path, "f.txt"), (long_ago, long_ago))
+            run_vcs(path, "status")  # refresh: the index now holds the old stat data
+            _age_admin_files(path, idle)
+            if lane == "one" and racy_first:
+                os.utime(os.path.join(path, "f.txt"), None)
+                run_vcs(path, "update-index", "--really-refresh")
+                _age_admin_files(path, idle)
+            paths[lane] = path
+        return root, paths
+
+    def _worktree_names(self, result):
+        return [os.path.basename(w["path"]) for w in result["worktrees"]]
+
+    def test_a_preview_pass_leaves_a_racy_index_unwritten(self):
+        # Scope: before any pass, tree one idles longer than tree two, and its index is racy, so
+        # a status read that may write would rewrite it. A preview must not write what it reads:
+        # tree one's index stays as it was, and so the plain and cached passes list the
+        # worktrees in the same order.
+        root, paths = self._two_lane_repo("preview-order", racy_first=True)
+        now = time.time()
+        self.assertGreater(sweep.worktree_idle_seconds(paths["one"], now=now),
+                           sweep.worktree_idle_seconds(paths["two"], now=now) + 3000,
+                           "scope: tree one is not the longer idle")
+        admin = run_vcs(paths["one"], "rev-parse", "--absolute-git-dir").stdout.strip()
+        index = os.path.join(admin, "index")
+        with open(index, "rb") as handle:
+            bytes_before = handle.read()
+        mtime_before = os.stat(index).st_mtime_ns
+        log = os.path.join(ROOT, "preview-order.log")
+        plain = sweep.sweep_repo(root, False, log)
+        with open(index, "rb") as handle:
+            bytes_after = handle.read()
+        self.assertEqual(os.stat(index).st_mtime_ns, mtime_before,
+                         "the preview pass rewrote tree one's index (its mtime moved)")
+        self.assertEqual(bytes_after, bytes_before,
+                         "the preview pass rewrote tree one's index (its bytes changed)")
+        undo = sweep._begin_preview_cache()
+        try:
+            fast = sweep.sweep_repo(root, False, log)
+        finally:
+            undo()
+        self.assertEqual(self._worktree_names(plain), ["preview-order-one", "preview-order-two"],
+                         "scope: the plain pass did not list the longer-idle tree first")
+        self.assertEqual(self._worktree_names(fast), self._worktree_names(plain),
+                         "the cached pass listed the worktrees in another order than the plain pass")
+
+    def test_control_the_worktree_order_holds_when_no_pass_rewrites_an_index(self):
+        root, paths = self._two_lane_repo("preview-order-ctl", racy_first=False)
+        log = os.path.join(ROOT, "preview-order-ctl.log")
+        plain = sweep.sweep_repo(root, False, log)
+        self.assertGreater(sweep.worktree_idle_seconds(paths["one"]), 3000,
+                           "scope: the plain pass rewrote tree one's index")
+        undo = sweep._begin_preview_cache()
+        try:
+            fast = sweep.sweep_repo(root, False, log)
+        finally:
+            undo()
+        self.assertEqual(self._worktree_names(fast), self._worktree_names(plain))
+        self.assertEqual(self._worktree_names(plain), ["preview-order-ctl-one", "preview-order-ctl-two"])
+
     def test_confirm_never_runs_decisions_side_by_side_even_with_the_pool_open(self):
         root = os.path.join(ROOT, "confirm-serial-repo")
         make_repo(root, {"f.txt": "x\n"})
@@ -5458,7 +5533,7 @@ class AgentEndLogReadTests(unittest.TestCase):
     def scoped_log_path(self):
         """A run folder, and the payload log path that CLAUDE_CONFIG_DIR gives under it. The path is
         checked to sit inside the folder before any test probes it."""
-        folder = _test_temp.run_folder()
+        folder = tempfile.mkdtemp(dir=_test_temp.run_folder())
         self.addCleanup(shutil.rmtree, folder, True)
         env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": folder})
         env.start()
@@ -6174,10 +6249,11 @@ class AgentEndReapTests(unittest.TestCase):
                              "the token line's at is %r" % record.get("at"))
 
     def test_the_round_field_follows_the_brief_marker(self):
-        """The round field is the round a brief names, `fix-verifier` for a fix check, and None for a builder's
+        """The round field is the round a brief names, `fix-verifier` for a fix verifier, and None for a builder's
         try."""
         arms = (
             ("Round N of 3 (fix check) brief", "Round 2 of 3 (fix check)\nreview the fix", "fix-verifier"),
+            ("bold first-line round marker", "**Round 2 of 3 (fix check)**\nreview the fix", 2),
             ("Fix check brief", "Fix check\nreview the fix", "fix-verifier"),
             ("Try N of 3 brief", "Try 2 of 3\nbuild the fix", None),
             ("Round N of 3 brief", "Round 2 of 3\nreview the diff", 2),
@@ -6492,6 +6568,28 @@ class _AgentEndFixture(unittest.TestCase):
     def age_control(self, path):
         _age_admin_files(path, 31 * 60)
         require(sweep.worktree_idle_seconds(path) >= 31 * 60 - 60, "control tree %s is not 31 min idle" % path)
+
+    def cut_short_remove(self, subject, injected, matches):
+        """A stand-in for `_nowindow.run`, the one start a hook git read goes through. The first bounded
+        `git worktree remove` whose argv `matches` accepts deletes one tracked file of `subject` and raises
+        what that bound raises: ChildHung for a hang stop, TimeoutExpired for a total limit. Bounded is a
+        `hang` above 0, or with no `hang` a finite `timeout`. Every other call runs for real."""
+        nowindow = sweep.git_reads._nowindow
+        real_run = nowindow.run
+
+        def cut_short(argv, *args, **kwargs):
+            timeout, hang = kwargs.get("timeout"), kwargs.get("hang")
+            bounded = hang > 0 if hang is not None else timeout is not None
+            if (not injected and isinstance(argv, list) and argv[3:5] == ["worktree", "remove"]
+                    and bounded and matches(argv)):
+                injected.append(argv)
+                os.remove(os.path.join(subject, "f.txt"))
+                if hang is not None:
+                    raise nowindow.ChildHung(argv, hang)
+                raise subprocess.TimeoutExpired(argv, timeout)
+            return real_run(argv, *args, **kwargs)
+
+        return cut_short
 
     def lock(self, path, reason):
         require(run_vcs(self.primary, "worktree", "lock", path, "--reason", reason).returncode == 0,
@@ -8210,29 +8308,20 @@ class AgentEndDeadHostLockTests(_AgentEndFixture):
         the lock back after a failed remove, so the half-removed tree stays locked by the dead host. The
         next agent end writes the deleted file back only when `_restore_cut_short` reads the finish proof,
         and then removes the tree. The fault is simulated the way the cut-short removal case in this file
-        simulates it: the first worktree remove with a finite timeout deletes one tracked file and raises
-        TimeoutExpired. Git calls without a timeout run for real."""
+        simulates it: the first bounded worktree remove deletes one tracked file and is stopped
+        (`cut_short_remove`). Every other git call runs for real."""
         ending = self.add("cutdeadend")
         subject = self.finished_tree("cutdead", lock=self.dead_ticks_lock("cutdead"))
         self.write_stop_row("cutdead", subject)
         self.age_agent_transcript("cutdead", 31)
-        real_run = subprocess.run
         injected = []
-
-        def cut_short(argv, *args, **kwargs):
-            timeout = kwargs.get("timeout")
-            if (not injected and isinstance(argv, list) and argv[3:5] == ["worktree", "remove"]
-                    and timeout is not None and any(_norm_path(str(part)) == _norm_path(subject) for part in argv)):
-                injected.append(argv)
-                os.remove(os.path.join(subject, "f.txt"))
-                raise subprocess.TimeoutExpired(argv, timeout)
-            return real_run(argv, *args, **kwargs)
+        cut_short = self.cut_short_remove(subject, injected, lambda argv: any(_norm_path(str(part)) == _norm_path(subject) for part in argv))
 
         self.age_control(subject)
-        with mock.patch.object(subprocess, "run", new=cut_short):
+        with mock.patch.object(sweep.git_reads._nowindow, "run", new=cut_short):
             self.run_in_process("cutdeadend", ending, extra=self.payload_extra(self.running_elsewhere()))
         with self.subTest(precondition="the removal was cut short, and the tree is still locked by its dead host"):
-            self.assertTrue(injected, "the fault never landed: no finite-timeout worktree remove ran for the subject")
+            self.assertTrue(injected, "the fault never landed: no bounded worktree remove ran for the subject")
             self.assertTrue(os.path.isdir(subject), "the cut-short removal finished the tree; nothing is left to restore")
             self.assertTrue(guard.worktree_locked(self.primary, subject), "the relock after the cut-short remove did not take")
         self.age_control(subject)
@@ -9008,32 +9097,23 @@ class AgentEndRulingTests(_AgentEndFixture):
             self.assertEqual(self.lock_reason(subject), live, "the live lock was cleared or replaced")
 
     def test_a_worktree_remove_cut_short_by_its_timeout_is_not_left_half_removed(self):
-        """guard._git kills `git worktree remove` at its timeout and returns None, so a removal
+        """git_reads._git stops `git worktree remove` at its bound and returns None, so a removal
         cut short can leave a half-removed tree. A tree left behind must say it was cut short,
-        not only "remove failed". The fault is SIMULATED: the first worktree remove with a
-        finite timeout deletes one tracked file and raises TimeoutExpired. Git calls without a
-        timeout run for real, so a change that drops the timeout, or moves the removal into a
-        detached child, is not faulted. The fault targets ANOTHER finished agent's idle tree
+        not only "remove failed". The fault is SIMULATED: the first bounded worktree remove
+        deletes one tracked file and is stopped (`cut_short_remove`). Every other git call runs
+        for real, so a change that drops the bound, or moves the removal into a detached child,
+        is not faulted. The fault targets ANOTHER finished agent's idle tree
         (the own tree is always kept), matched by name."""
         ending = self.add("cutend")
         subject = self.control_tree("cutshort")
         name = os.path.basename(subject)
-        real_run = subprocess.run
         injected = []
-
-        def cut_short(argv, *args, **kwargs):
-            timeout = kwargs.get("timeout")
-            if (not injected and isinstance(argv, list) and argv[3:5] == ["worktree", "remove"]
-                    and timeout is not None and any(name in str(part) for part in argv)):
-                injected.append(argv)
-                os.remove(os.path.join(subject, "f.txt"))
-                raise subprocess.TimeoutExpired(argv, timeout)
-            return real_run(argv, *args, **kwargs)
+        cut_short = self.cut_short_remove(subject, injected, lambda argv: any(name in str(part) for part in argv))
 
         self.age_control(subject)
-        with mock.patch.object(subprocess, "run", new=cut_short):
+        with mock.patch.object(sweep.git_reads._nowindow, "run", new=cut_short):
             first = self.run_in_process("cutend", ending)
-        self.assertTrue(injected, "the fault never landed: no finite-timeout worktree remove ran for the subject")
+        self.assertTrue(injected, "the fault never landed: no bounded worktree remove ran for the subject")
         if os.path.exists(subject):
             with self.subTest(arm="tree left behind by the cut-short remove"):
                 row = self.row_for(first, subject) or {}
@@ -13805,6 +13885,9 @@ class _DraftRunner:
         self.calls.append(list(args))
         return types.SimpleNamespace(returncode=self.returncode, stdout=self.stdout, stderr="")
 
+    def hang_seconds_default(self):
+        return 600
+
 
 def draft_fixture(where, origin):
     """A repository with one commit and its origin set to `origin`. -> its root."""
@@ -13854,6 +13937,18 @@ class DraftIdlePassTests(unittest.TestCase):
         self.assertEqual(preview.calls, [], "a preview started the merge tool: %s" % preview.calls)
         self.assertIn("WOULD run merge --draft-idle in %s" % github, out.getvalue(),
                       "a preview did not print WOULD run for the github root: " + out.getvalue())
+
+
+class DraftIdleSilentTests(unittest.TestCase):
+    def test_a_silent_draft_idle_run_is_stopped_as_a_hang_and_reads_unknown(self):
+        folder = tempfile.mkdtemp(dir=_test_temp.run_folder())
+        self.addCleanup(shutil.rmtree, folder, True)
+        github = draft_fixture(os.path.join(folder, "silent"), "https://github.com/example/fixture.git")
+        out = io.StringIO()
+        with test_nowindow.silent_starts(sweep._nowindow, lambda argv: "--draft-idle" in argv) as ends, contextlib.redirect_stdout(out):
+            sweep.draft_idle_pass([{"root": github}], True)
+        test_nowindow.assert_stopped_as_hung(self, ends)
+        self.assertIn("unknown, exit 1", out.getvalue(), "a stopped run did not read as unknown: " + out.getvalue())
 
 
 # ----------------------------------------------------------- the dirty-tree archive

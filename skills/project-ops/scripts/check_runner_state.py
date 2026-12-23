@@ -3,7 +3,7 @@
 
     python3 check_runner_state.py state <file>      # plans/runner-state.json, or a seed
     python3 check_runner_state.py message <file> <committed file>   # the text a runner sends triage; triage
-                                                    # passes `git show origin/roadmap:plans/runner-state.json`
+                                                    # passes `git show origin/<record branch>:plans/runner-state.json`
     python3 check_runner_state.py message <file> --first   # only when that file is absent: accepts version 1 only
     python3 check_runner_state.py handoff <file>    # a runner handoff: points to the file, copies no list
     python3 check_runner_state.py recover <handoff file> <state file>   # the state file is `git show <ref>` saved to a file
@@ -11,22 +11,23 @@
 A message with no committed file and no `--first` is unknown (exit 2), and so is a committed file with `--first`.
 
 The runner's merge queue, folds, gos, holds and archive pass live in one file on the record branch, so a
-compaction cannot drop them (decision runner-state-on-record). Triage is the one writer of that branch
+compaction cannot drop them (decision runner-state-on-record). The branch is the record branch, `roadmap` by default:
+`handoff` and `recover` read the record-branch key of the current folder's repo through lint/layout.py, and fetching
+that branch is the caller's job. Triage is the one writer of that branch
 (rule roadmap-one-writer), so the runner sends the whole file in one message per merge and triage commits it.
 Exit 0 ok, 1 a problem (each printed), 2 a bad argument or an unreadable file.
 """
 import datetime
 import json
+import os
 import re
 import string
 import sys
 
-HOME = "origin/roadmap:plans/runner-state.json"
+STATE_FILE = "plans/runner-state.json"
 FIELDS = ("schema", "repo", "version", "writtenAt", "runner", "afterMerge", "queue", "folds", "gos", "holds",
           "archivePass")
 HEADER = re.compile(r"^RUNNER-STATE (\S+/\S+) v(\d+) after merge #(\d+)[ \t]*$")
-POINTER = re.compile(r"^Runner state: ((?:origin/)?roadmap:plans/runner-state\.json), last sent version (\d+)\.?[ \t]*$",
-                     re.M)
 # A copy of the state is a list label that ends in a colon (after a bullet, bold or quote mark, with an
 # optional count), whose line or bullet block carries a PR ref; or a line that runs PR refs as a sequence.
 # Prose with no label and colon passes, so "Holds were reviewed at 23:10" or "Go merge the next PR first." is no copy.
@@ -47,6 +48,32 @@ class Unknown(Exception):
 
 class Stale(Exception):
     """The committed file is older than the last version the runner sent."""
+
+
+def _record_branch(root):
+    """The record branch of the repo at `root` (None: the repo of the current folder, or the folder itself when it
+    is in no repo). Raises Unknown when the shared modules or the key cannot be read: a guess would judge the
+    wrong file."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for name in ("hooks", "lint"):
+        sys.path.insert(0, os.path.join(here, "..", "..", "..", name))
+    try:
+        import layout
+        import local_time
+    except ImportError as e:
+        raise Unknown(f"the record branch cannot be derived: {e}")
+    try:
+        return layout.record_branch(root or local_time.repo_root(os.getcwd()) or os.getcwd())
+    except (layout.LayoutError, OSError, UnicodeDecodeError) as e:
+        raise Unknown(f"the record branch cannot be read: {e}")
+
+
+def _home_and_pointer(root):
+    """-> (the ref of the state file, the pattern of the handoff line that points to it)."""
+    branch = _record_branch(root)
+    pointer = re.compile(rf"^Runner state: ((?:origin/)?{re.escape(branch)}:{re.escape(STATE_FILE)}), "
+                         r"last sent version (\d+)\.?[ \t]*$", re.M)
+    return f"origin/{branch}:{STATE_FILE}", pointer
 
 
 def _zoned(value):
@@ -191,14 +218,16 @@ def message_problems(text, committed=None, first=None):
     return out
 
 
-def handoff_problems(text):
-    """-> the problems of a runner handoff: one pointer line to the file, and no copy of its lists."""
+def handoff_problems(text, root=None):
+    """-> the problems of a runner handoff: one pointer line to the file, and no copy of its lists.
+    Raises Unknown when the record branch of `root` cannot be derived."""
+    home, pointer = _home_and_pointer(root)
     out = []
-    if not POINTER.search(text):
-        out.append(f"No pointer line. Add `Runner state: {HOME}, last sent version <N>.`")
+    if not pointer.search(text):
+        out.append(f"No pointer line. Add `Runner state: {home}, last sent version <N>.`")
     lines = text.replace("\r\n", "\n").split("\n")
     for i, line in enumerate(lines):
-        if POINTER.match(line):
+        if pointer.match(line):
             continue
         m = LABEL.match(line)
         copied = False
@@ -213,14 +242,14 @@ def handoff_problems(text):
     return out
 
 
-def recover(handoff_text, read_ref):
+def recover(handoff_text, read_ref, root=None):
     """What a successor does after a compaction: find the pointer, read the file, check it. -> the state.
 
     read_ref(ref) -> the file's text, or None when it could not be read.
-    Raises Unknown when the pointer, the read or the file is bad, and Stale when the committed version is older
+    Raises Unknown when the record branch, the pointer, the read or the file is bad, and Stale when the committed version is older
     than the last one the runner sent (the runner then resends its state to triage).
     """
-    m = POINTER.search(handoff_text)
+    m = _home_and_pointer(root)[1].search(handoff_text)
     if not m:
         raise Unknown("the handoff holds no `Runner state:` pointer line")
     ref, sent = m.group(1), int(m.group(2))
@@ -295,11 +324,22 @@ def main(argv):
             print(f"unknown: {e}")
             return 2
     else:
-        problems = handoff_problems(text)
+        try:
+            problems = handoff_problems(text)
+        except Unknown as e:
+            print(f"unknown: {e}")
+            return 2
     for p in problems:
         print(p)
     return 1 if problems else 0
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "hooks"))
+    try:  # the script runs with no hooks/ folder beside it (state and message need none)
+        import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    except ImportError:
+        pass
+    else:
+        utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv))

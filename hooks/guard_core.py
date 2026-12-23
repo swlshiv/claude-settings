@@ -43,25 +43,10 @@ def is_cloud() -> bool:
 
 # ------------------------------------------------------------------ the stream encoding
 #
-# MEASURED 2026-09-09 in a Claude Code session on Windows: `sys.stderr.encoding` was `cp1252`, so
-# an em dash in a refusal was written as the single byte 0x97. Claude Code decodes the stream as
-# UTF-8, and 0x97 is not valid UTF-8, so it arrived as one replacement character.
-#
-# ONE replacement character per em dash is the whole measurement, and it names the direction. cp1252
-# bytes read as UTF-8 give exactly that. UTF-8 bytes read as cp1252 would have given three mojibake
-# characters instead. So the consumer was right and the writer was wrong.
-#
-# It is not cosmetic. A refusal exists to SAY what to do instead. A mangled dash is merely ugly, but
-# the same corruption on a path or a flag would destroy the remedy the message carries.
-#
-# It never raises. `reconfigure` landed in Python 3.7 and a stream can be something other than a
-# text wrapper, so a failure here leaves the old encoding rather than bricking the hook.
-def _force_utf8_streams() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8")
-        except Exception:
-            pass
+# The one home is hooks/utf8_streams.py. The guard keeps its old private name for it.
+# A refusal says what to do instead, so a stream that mangles a dash, path or flag destroys its remedy. Claude Code
+# decodes the stream as UTF-8, so the guard writes UTF-8 whatever the locale.
+from utf8_streams import force_utf8_streams as _force_utf8_streams  # noqa: E402,F401  re-exported: guard.py and tests read it
 
 
 SHELL_TOOLS = ("Bash", "PowerShell")
@@ -1436,6 +1421,33 @@ def _git_subcommand_index(tokens, index: int) -> int:
     return cursor
 
 
+def without_closers(args):
+    """`args` with a subshell's closing `)` cut off, as GLUED_OPEN cuts the opening one: a lone `)` word
+    is dropped and a `)` glued to a word's end is stripped. A `)` that closes a `(` opened earlier in
+    `args` stays (`$(printf origin)`, `a(b)`), so the `$( )` span that `_command_words` joins keeps its end.
+    One misread remains: a quoted ref name that really ends in `)` (`'feat)'`) loses it, because the
+    tokens no longer show the quotes. Git ref names may hold `)`, and no one names one so."""
+    out, depth = [], 0
+    for arg in args:
+        depth += arg.count("(")
+        trailing = len(arg) - len(arg.rstrip(")"))
+        closing = min(trailing, depth)   # closers of an open `(` stay; the rest close the subshell
+        depth -= closing
+        arg = arg[:len(arg) - (trailing - closing)]
+        if arg:
+            out.append(arg)
+    return out
+
+
+def subcommand_call(word: str, args):
+    """(subcommand, arguments) of one git call. A push's arguments end where its command does
+    (`without_closers`). Another verb keeps every word as written: `echo \\$(git reset --hard)` reaches
+    this reader with its `$` escape already dropped, and only the `)` left on `--hard)` keeps it from
+    reading as a reset."""
+    verb = word.lower()
+    return verb, without_closers(args) if verb == "push" else args
+
+
 def git_calls(segment: str):
     """Return (subcommand, arguments) for every `git` call in one segment."""
     text = REDIRECTION.sub(" ", segment)
@@ -1450,7 +1462,7 @@ def git_calls(segment: str):
         if basename(tokens[index]) in ("git", "git.exe"):
             cursor = _git_subcommand_index(tokens, index)
             if cursor < len(tokens):
-                calls.append((tokens[cursor].lower(), tokens[cursor + 1:]))
+                calls.append(subcommand_call(tokens[cursor], tokens[cursor + 1:]))
             index = cursor + 1
             continue
         index += 1

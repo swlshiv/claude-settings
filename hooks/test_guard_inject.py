@@ -426,6 +426,106 @@ def running(pid):
     return bool(state) and not state.startswith("Z")
 
 
+LANE_REPO = "octo/demo"
+LANE_BODY = "Build the widget pruning exporter so stale widgets leave the nightly ledger."
+
+
+def lane_prompt(body=LANE_BODY):
+    """A lane start's prompt as bin/lane-start builds it: Grant line, brief line, switch line, lease line, then `body`."""
+    import shared_names  # hooks/ is on sys.path
+    slug, topic = "zebra-slug", "quokka-topic"
+    return "\n".join(["Grant: none", shared_names.lane_brief_line(slug, topic), shared_names.lane_switch_line(slug),
+                      shared_names.lane_lease_line(shared_names.step_lease_name(slug), topic)] + ([body] if body else []))
+
+
+def lane_fields():
+    import guard_merge
+    import shared_names
+    return ((shared_names.CREATE_SESSION_TOOL, "prompt"), (guard_merge.BRIEF_TOOL, "message"))
+
+
+def lane_call(c, tool, text=None, repo=LANE_REPO):
+    """A PreToolUse payload for a lane start or a lane brief from this case's repo, whose origin is LANE_REPO."""
+    c.git("remote", "add", "origin", "https://github.com/%s.git" % LANE_REPO)
+    text = lane_prompt() if text is None else text
+    if tool == lane_fields()[0][0]:
+        tool_input = {"prompt": text, "source_url": "https://github.com/" + repo, "title": "lane"}
+    else:
+        tool_input = {"session_id": "session_1x", "message": text}
+    return hook_payload(tool, tool_input, c.transcript([]), c.repo)
+
+
+def refusal(payload):
+    """What spawn-searches-existing-builds says of `payload`, judged in this process: None when it lets the call through."""
+    import guard_brief
+    return guard_brief.spawn_search_check(payload["tool_name"], payload["tool_input"], payload["transcript_path"], SESSION,
+                                          cwd=payload["cwd"])
+
+
+@case
+def lane_start_and_lane_brief_get_the_block_and_need_no_line():
+    """L1. A lane start in this repo, and a lane brief, get the block on their own text field, searched on the brief's
+    body words and not on the lane boilerplate; neither is refused for a missing Prior work line."""
+    problems = []
+    for tool, field in lane_fields():
+        with Case() as c:
+            c.stub(RUN_OUT)
+            payload = lane_call(c, tool)
+            sent = c.inject(payload)
+            if sent is None:
+                problems.append("%s: the guard did not rewrite the call" % tool)
+                continue
+            problems += expect(sent[field].startswith(payload["tool_input"][field] + "\n\n" + MARK),
+                               "%s: %s does not hold the text then the block: %r" % (tool, field, sent[field][-200:]))
+            words = " ".join(c.starts()[0]) if c.starts() else ""
+            problems += expect("pruning" in words and "enterworktree" not in words and "lease" not in words,
+                               "%s: the words searched are not the body's: %r" % (tool, words))
+            problems += expect(refusal(payload) is None, "%s: still refused with no Prior work line" % tool)
+    return problems
+
+
+@case
+def lane_call_that_gets_no_block_keeps_the_refusal():
+    """L2. A lane start for another repo, and a lane brief whose body names no work, get no block, so each is still refused."""
+    start, brief = lane_fields()[0][0], lane_fields()[1][0]
+    problems = []
+    for tool, text, repo in ((start, None, "octo/other"), (brief, lane_prompt(""), LANE_REPO)):
+        with Case() as c:
+            c.stub(RUN_OUT)
+            payload = lane_call(c, tool, text, repo)
+            sent = c.inject(payload)
+            problems += expect(sent is None or MARK not in str(sent), "%s: a block was added" % tool)
+            problems += expect(refusal(payload) is not None, "%s: passed with no block and no Prior work line" % tool)
+    return problems
+
+
+@case
+def lane_brief_with_a_clock_mark_gets_no_block_and_keeps_the_refusal():
+    """L3. hooks/send_fill.py rewrites a send that holds a clock mark, and only one rewrite reaches a call, so such a
+    lane brief gets no block and still needs its line."""
+    tool = lane_fields()[1][0]
+    with Case() as c:
+        c.stub(RUN_OUT)
+        payload = lane_call(c, tool, lane_prompt() + "\nSent @@NOW@@.")
+        sent = c.inject(payload)
+        return expect(sent is None, "the guard rewrote a lane brief that holds a clock mark: %r" % (sent,)) \
+            + expect(refusal(payload) is not None, "passed with no block and no Prior work line")
+
+
+@case
+def templated_lane_brief_is_searched_on_its_task_section():
+    """L4. A brief made from the lane template is searched on the words under its Task heading, not on its preamble."""
+    tool = lane_fields()[1][0]
+    text = lane_prompt("The coordinator starts lanes and tags repositories.\n\n## Task\n\n" + LANE_BODY
+                       + "\n\n## Files\n\nledger/quarry.py")
+    with Case() as c:
+        c.stub(RUN_OUT)
+        c.inject(lane_call(c, tool, text))
+        words = " ".join(c.starts()[0]) if c.starts() else ""
+        return expect("pruning" in words and "coordinator" not in words and "quarry" not in words,
+                      "the words searched are not the Task section's: %r" % words)
+
+
 @case
 def prompt_kept_and_block_appended_after_a_blank_line():
     """I1. A builder spawn whose backing run names the search: the guard rewrites its prompt to keep the brief, then a
@@ -869,12 +969,19 @@ def marker_present_gets_no_second_block():
             + expect(c.starts() == [], "the spawn with a marker started a search: %r" % c.starts())
 
 
+def workflow_spawn(transcript, repo, prompt):
+    """A Workflow call whose one agent() call is a builder with `prompt`: the spawn that still needs a Prior work line."""
+    script = "agent({prompt: %s, agentType: 'builder', model: 'sonnet'});" % json.dumps(prompt)
+    return dict(spawn(transcript, repo, prompt), tool_name="Workflow", tool_input={"script": script})
+
+
 @case
 def no_backing_run_is_refused_and_gets_no_rewrite():
-    """C5. Control: a named line with no backing run is refused by the existing rule, and the guard adds no rewrite"""
+    """C5. Control: a Workflow agent() call whose named line has no backing run is refused, and the guard adds no rewrite.
+    An Agent call needs no line (owner, 15:02 CST Dec 21, 2026: own words first, then retire)"""
     with Case() as c:
         c.stub(RUN_OUT)
-        out, _ = c.run(spawn(c.transcript([]), c.repo, BRIEF))
+        out, _ = c.run(workflow_spawn(c.transcript([]), c.repo, BRIEF))
         hook = hook_of(out)
         return expect(denied(hook), "a named line with no run is not refused") \
             + expect("updatedInput" not in hook, "a refused spawn got a rewrite") \
@@ -883,13 +990,14 @@ def no_backing_run_is_refused_and_gets_no_rewrite():
 
 @case
 def block_backs_no_later_line():
-    """C6. Control: a block the guard wrote into an earlier spawn, copied into the transcript, backs no later spawn's
-    `none found` line: the later spawn is refused"""
+    """C6. Control: a block the guard wrote into an earlier spawn, copied into the transcript, backs no later Workflow
+    agent() call's `none found` line: the later spawn is refused"""
     with Case() as c:
         c.stub(RUN_OUT)
         earlier = BRIEF + "\n\n" + MARK + "\nwords searched: prune stale\nsources searched: 9/9\n" + STOP
         transcript = c.transcript([agent_pair("toolu_agent1", earlier)])
-        out, _ = c.run(spawn(transcript, c.repo, "Round 2 of 3. Prune the stale feed.\nPrior work: none found for prune stale"))
+        out, _ = c.run(workflow_spawn(transcript, c.repo,
+                                      "Round 2 of 3. Prune the stale feed.\nPrior work: none found for prune stale"))
         hook = hook_of(out)
         return expect(denied(hook), "a later none backed only by the block was not refused") \
             + expect("updatedInput" not in hook, "the later spawn was rewritten")
@@ -1177,6 +1285,26 @@ def unreadable_transcript_spawn_gets_the_block_through_the_hook():
         lines = block_lines(hook.get("updatedInput", {}).get("prompt", ""))
         return problems + expect(len(lines) > 2 and lines[2] == "words searched: " + WORDS,
                                  "block line 3 is %r, want 'words searched: %s'" % (lines[2:3], WORDS))
+
+
+@case
+def spawn_with_no_line_is_not_denied_and_gets_the_block():
+    """I32b. The whole hook on an Agent and a Task builder spawn with no Prior work line and no run: it is not denied, and
+    its prompt gets the block (owner, 15:02 CST Dec 21, 2026: own words first, then retire the line-and-run refusal)"""
+    problems = []
+    for tool in ("Agent", "Task"):
+        with Case() as c:
+            c.stub(RUN_OUT)
+            payload = spawn(c.transcript([]), c.repo, BRIEF_NO_LINE)
+            payload["tool_name"] = tool
+            out, _ = c.run(payload)
+            hook = hook_of(out)
+            problems += expect(not denied(hook), "the %s spawn is denied: %r"
+                               % (tool, str(hook.get("permissionDecisionReason", ""))[:160]))
+            lines = block_lines(hook.get("updatedInput", {}).get("prompt", ""))
+            problems += expect(len(lines) > 2 and lines[2] == "words searched: " + WORDS,
+                               "%s: block line 3 is %r, want 'words searched: %s'" % (tool, lines[2:3], WORDS))
+    return problems
 
 
 @case

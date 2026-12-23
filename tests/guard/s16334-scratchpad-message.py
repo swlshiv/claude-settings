@@ -120,6 +120,81 @@ scratch_refuse("scratchpad-message: an agent's commit -C . -F after cd into its 
 # The control for the pushd form: the same directory move, to a folder outside every scratchpad, allows.
 scratch_allow("scratchpad-message: an agent's commit -F of a relative file after pushd outside every scratchpad is allowed",
               "pushd " + slash(NOGIT) + " && " + VCS + " commit -F msg_nogit.txt")
+# The message from stdin (`-F -`, `-F-`, `--file=-`, `-F /dev/stdin`). The file that feeds stdin is the
+# message file, so it is judged as `-F <file>` judges it: by a redirect, a pipe from `cat`, or a
+# substitution that an unquoted heredoc or a here-string runs.
+SCRATCH_FED = slash(SCRATCH_MSG)
+CLEAN_FED = slash(MSG_NOGIT)
+for _name, _command in (
+    # each spelling of stdin
+    ("a redirect into -F -", STDIN + " < " + SCRATCH_FED),
+    ("a redirect into -F-", VCS + " commit -F- < " + SCRATCH_FED),
+    ("a redirect into --file=-", VCS + " commit --file=- < " + SCRATCH_FED),
+    ("a redirect into -F /dev/stdin", VCS + " commit -F /dev/stdin < " + SCRATCH_FED),
+    # each spelling of the redirect
+    ("a glued redirect <file", STDIN + " <" + SCRATCH_FED),
+    ("a redirect 0< file", STDIN + " 0< " + SCRATCH_FED),
+    ("a redirect placed before the command", "< " + SCRATCH_FED + " " + STDIN),
+    ("the last of two stdin redirects", STDIN + " < " + CLEAN_FED + " < " + SCRATCH_FED),
+    # a pipe from cat
+    ("a cat pipe", "cat " + SCRATCH_FED + " | " + STDIN),
+    ("a cat < file pipe", "cat < " + SCRATCH_FED + " | " + STDIN),
+    ("a cat |& pipe", "cat " + SCRATCH_FED + " |& " + STDIN),
+    ("the second file of a cat pipe", "cat " + CLEAN_FED + " " + SCRATCH_FED + " | " + STDIN),
+    ("a cat pipe through a filter", "cat " + SCRATCH_FED + " | sed s/a/b/ | " + STDIN),
+    # a substitution that runs
+    ("a $(cat file) in an unquoted heredoc", STDIN + " <<EOF\n$(cat " + SCRATCH_FED + ")\nEOF"),
+    ("a $(< file) in an unquoted heredoc", STDIN + " <<EOF\n$(< " + SCRATCH_FED + ")\nEOF"),
+    ("a $(cat file) in a here-string", STDIN + ' <<< "$(cat ' + SCRATCH_FED + ')"'),
+    ("a $(< file) in a here-string", STDIN + ' <<< "$(< ' + SCRATCH_FED + ')"'),
+    # a comment opener in a string, a multi-line string and a lone quote do not hide the redirect
+    ("a redirect after a comment opener in a string",
+     'echo "# not a comment" && ' + STDIN + " < " + SCRATCH_FED),
+    ("a redirect after a comment opener in a multi-line string",
+     'echo "first\n# second"\n' + STDIN + " < " + SCRATCH_FED),
+    ("a redirect after a lone quote in text", LONE_PAIR + STDIN + " < " + SCRATCH_FED),
+):
+    scratch_refuse("scratchpad-message: an agent's stdin message of a scratchpad file, " + _name + ", is refused",
+                   _command)
+
+for _name, _command in (
+    ("a clean file by redirect", STDIN + " < " + CLEAN_FED),
+    ("a clean file by pipe", "cat " + CLEAN_FED + " | " + STDIN),
+    ("a clean file by pipe through a filter", "cat " + CLEAN_FED + " | sed s/a/b/ | " + STDIN),
+    ("a clean redirect after a scratchpad one", STDIN + " < " + SCRATCH_FED + " < " + CLEAN_FED),
+    ("a redirect with -m, which reads no stdin", VCS + " commit -m x < " + SCRATCH_FED),
+    ("a quoted heredoc whose body names $(cat file)",
+     STDIN + " <<'EOF'\ntitle\n\nran $(cat " + SCRATCH_FED + ")\nEOF"),
+    ("an unrelated pipe before a heredoc commit",
+     "cat " + SCRATCH_FED + " | grep x; " + STDIN + " <<'EOF'\ntitle\nEOF"),
+    ("a printf of the path piped in", "printf 'see " + SCRATCH_FED + "' | " + STDIN),
+    ("a generator's output piped in", "python3 x.py | " + STDIN),
+    ("a cat before ||, which is no pipe", "cat " + SCRATCH_FED + " || " + STDIN),
+    ("a redirect named inside a string", 'echo "< ' + SCRATCH_FED + '" && ' + STDIN + " < " + CLEAN_FED),
+    ("a redirect named in a comment", STDIN + " < " + CLEAN_FED + " # < " + SCRATCH_FED),
+):
+    scratch_allow("scratchpad-message: an agent's " + _name + " is allowed", _command)
+scratch_allow("scratchpad-message: an orchestrator's redirect of the same scratchpad file is allowed",
+              STDIN + " < " + SCRATCH_FED, agent_id=None)
+
+# A relative redirect is read from the shell's directory, never from git's own -C.
+for _name, _command in (
+    ("after cd, with -C elsewhere",
+     "cd " + SCRATCH_DIR + " && " + VCS + " -C " + slash(NOGIT) + " commit -F - < commit_msg.txt"),
+    ("after pushd", "pushd " + SCRATCH_DIR + " && " + STDIN + " < commit_msg.txt"),
+):
+    scratch_refuse("scratchpad-message: an agent's relative stdin redirect " + _name + " is refused", _command)
+scratch_allow("scratchpad-message: an agent's relative stdin redirect outside every scratchpad, with -C into one, is allowed",
+              "cd " + slash(NOGIT) + " && " + VCS + " -C " + SCRATCH_DIR + " commit -F - < msg_nogit.txt")
+if "~" in SCRATCH_DIR:
+    skip_case("scratchpad-message: an agent's stdin redirect through a variable is refused",
+              "the temp folder holds ~ and has no long name here, so the variable case would test cite-by-id")
+else:
+    scratch_refuse("scratchpad-message: an agent's stdin redirect through a variable set in the same command is refused",
+                   "S=" + SCRATCH_DIR + "; " + STDIN + " < $S/commit_msg.txt")
+    scratch_refuse("scratchpad-message: an agent's cat pipe through a variable set in the same command is refused",
+                   "S=" + SCRATCH_DIR + "; cat $S/commit_msg.txt | " + STDIN)
+
 # A main session's payload as measured (docs/decisions/a-kill-by-pid-needs-an-owned-pid.md): agent_id and
 # agent_type both null. It is no agent call, so the same scratchpad file passes.
 add("scratchpad-message: an orchestrator payload with agent_id and agent_type null is allowed", "allow",

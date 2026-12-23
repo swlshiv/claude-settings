@@ -1325,7 +1325,7 @@ MUTATIONS = [
     ("role-model: the reviewer lift drops its rank test, so a reviewer on a model the table does not rank walks past with the marker",
      'any(role_model_rank(word) >= named\n',
      'any(True or role_model_rank(word) >= named\n', "guard",
-     'role-model: fix check: reviewer on claude-mystery-9 with the marker on line one is denied under agent-role-model, the lift does not reach an unranked model'),
+     'role-model: fix verifier: reviewer on claude-mystery-9 with the marker on line one is denied under agent-role-model, the lift does not reach an unranked model'),
     ("role-model: the step-up reads no round rows, so a round 1 reviewer on haiku under the owner's haiku hold walks past the record's round 1 row",
      '        rounds = role_round_table(pointer_checkout())\n    named = ',
      '        rounds = None\n    named = ', "guard",
@@ -3251,7 +3251,7 @@ MUTATIONS = [
     ("call judge: the question judge runs on Sonnet",
      'row="question reviewer", log_as=log_as)',
      'row="agent spawn judge", log_as=log_as)',
-     "calljudge", 'question: one model call, claude-opus-5-5'),
+     "calljudge", 'question: one model call, opus'),
     # THE SPAWN FILTER (hooks/call_judge.py names_page and spawn_judged, and the two guards in main that call them).
     # One mutant per clause: the three skips of names_page (claude-code-guide, resume, non-string), its 60-word floor
     # and the Explore exemption from it, its page guard (the words and the export script's name), the Explore-only,
@@ -3425,7 +3425,7 @@ MUTATIONS = [
      "guard", "floor lane: an upper-case lane tag on haiku gets the lane remedy"),
     # ---- lane_start_hits, the one collection. This drops lane-effort-pin from it. No other mutant touches its line, and a
     # dropped rule must show in the one-rule case, the count of six, or both.
-    ("lane-effort-pin: the rule is left out of the lane-start collection, so a lane start with effort medium alone is allowed",
+    ("lane-effort-pin: the rule is left out of the lane-start collection, so a lane start with effort high alone is allowed",
      '    if lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      '    if False and lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      "guard", "lane-start-pass: a lane start that breaks all six lane-start rules"),
@@ -3485,7 +3485,7 @@ MUTATIONS = [
     ("roadmap-one-writer: a glued ) is kept, so a subshell's push reads roadmap)",
      '        word = arg.rstrip(")&")',
      '        word = arg.rstrip("&")', "guard",
-     "a lane's push to roadmap in a subshell after a cd into the roadmap checkout is refused"),
+     "a lane marks its own lane PR ready inside a subshell is allowed"),
     ("roadmap-one-writer: a glued & is kept, so a background push reads roadmap&",
      '        word = arg.rstrip(")&")',
      '        word = arg.rstrip(")")', "guard",
@@ -3493,11 +3493,11 @@ MUTATIONS = [
     ("roadmap-one-writer: the push's words are not cut at the end of the command",
      '            yield _command_words(args), where, overrides',
      '            yield args, where, overrides', "guard",
-     "a lane's HEAD:roadmap push in a subshell after a cd, piped to tail, is refused"),
+     "main, a trailing background & denies force-push"),
     ("roadmap-one-writer: the word a glued ) or & ends keeps its mark",
      '            if word:\n                words.append(word)\n            break',
      '            if word:\n                words.append(arg)\n            break', "guard",
-     "a lane's push to roadmap in a subshell under bash -c after a cd is refused"),
+     "a lane marks its own lane PR ready inside a subshell is allowed"),
     ("roadmap-one-writer: the record branch is never read, so every checkout's record is roadmap",
      '        return layout.record_branch(root)',
      '        return DEFAULT_RECORD_BRANCH', "guard",
@@ -4200,6 +4200,10 @@ MUTATIONS = [
      'def lint_start_hit_of(tool: str, tool_input) -> str:',
      'def lint_start_hit_of(tool: str, tool_input) -> str:\n    return ""',
      "guard", 'bin/ci-job --lint, background, 3.1 GB free of 926 GB: full, refused'),
+    ('load-brake: a critical Mac pressure level reads as not critical',
+     '    return level.value >= MACOS_PRESSURE_CRITICAL',
+     '    return False',
+     "guard", 'Agent on darwin, memory 40%, pressure critical: full, refused, names the pressure'),
     # The drops-lines-trailer push refusal (decision silent-undo-check-design), read by octopus_push_hit in hooks/guard_merge.py.
     # Each row kills on the case that names its piece, so the case name is the proof of the cause.
     ('drops-lines-trailer: the push range is read without excluding the remote\'s refs, so a misplaced commit the remote holds is refused',
@@ -4367,6 +4371,7 @@ GUARD_MODULE_FAMILIES = {
     # meet the port-question section. The page-stale section holds the cases of page_stale_hit, and page-item-design holds
     # the cases of mockup_home_hit and page_design_hit. No mutant is anchored in those rules yet.
     "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design"],
+    "hooks/guard_waiting_raw.py": ["waiting-raw-commit"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
     # hooks/guard_send_verdict.py holds the verdict-claim rule: a send that forecasts a check's verdict needs its run this turn
@@ -4466,7 +4471,7 @@ if not passed:
 # banchi's per-file selector (scripts/tests-for.py), named by both parts. A commit that lacks the script has no
 # copy in its checkout, so a replay reads the clone's HEAD copy (`_select_suites`, hooks/mutate_shared.py).
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
-HOME_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
+HOME_SELECT = ["node", "tools/tests-for.mjs", "{path}"]
 IOS_ADBLOCK_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
 REPLAY_PROFILES = {
     # claude_settings: the CI report (`--changed`) reads this repository by it. A suite is a `test_*.py` file anywhere;
@@ -5840,10 +5845,16 @@ GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "mer
                     os.path.join("merge", "merge_lane_lint.py"),
                     os.path.join("merge", "merge_prose_judge.py"),
                     os.path.join("merge", "merge_main_run.py"),
+                    os.path.join("merge", "merge_lock.py"),
                     os.path.join("merge", "merge_audit_prs.py"),
                     os.path.join("merge", "merge_lost_work.py"),
                     os.path.join("merge", "merge_queue.py"),
                     os.path.join("merge", "merge_ready_pass.py"),
+                    os.path.join("merge", "merge_review_log.py"),
+                    os.path.join("merge", "merge_review_read.py"),
+                    os.path.join("merge", "merge_host.py"),
+                    os.path.join("merge", "merge_pr_ledger.py"),
+                    os.path.join("merge", "merge_pace.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),
@@ -6222,4 +6233,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(cli(sys.argv[1:]))

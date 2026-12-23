@@ -12,7 +12,7 @@ FAMILY = "owner-judge"   # the family the cases after this section have always r
 # reaches the guard unchanged, and the guard's reader decides it.
 # The lane reading is the guard's own (shared_names.is_lane_create_session), so the default follows the guard exactly.
 from shared_names import LANE_GRANT_MARKER, is_lane_create_session  # noqa: E402  the one reading of the lane tag and the Grant line
-from guard import SPAWN_TOOLS, role_key  # noqa: E402  the guard's own spawn tools and role reader
+from guard import role_key  # noqa: E402  the guard's own role reader
 from guard_core import PRIOR_WORK_EXEMPT_ROLES, SHELL_TOOLS, split_segments, strip_heredoc_bodies  # noqa: E402  the one home of the roles that make nothing and name no prior work, and the shell tools and the heredoc and segment splits the brake reads
 from guard_load_brake import RUNNING_AGENT_TOOLS, cpu_full_limit, cpu_limit  # noqa: E402  the brake's own agent and shell tools, and its CPU rows (one per platform, none on Linux)
 from guard_stream import cpu_heavy_hit  # noqa: E402  the one reader of a heavy shell command (cpu_shell_hit reads the same)
@@ -33,11 +33,8 @@ PRIOR_WORK_WORDS = re.compile(re.escape(PRIOR_WORK_LINE.rstrip(":")), re.IGNOREC
 
 
 def _is_build_spawn(tool, tool_input):
-    """True for an Agent or Task spawn of any role but a reader's (PRIOR_WORK_EXEMPT_ROLES), a lane start, and a lane
-    brief (its first line after any Grant line). Each reading is the guard's: its spawn tools, its role reader, its
-    exempt roles, its lane tag and its lane brief line."""
-    if tool in SPAWN_TOOLS:
-        return role_key(tool_input.get("subagent_type")) not in PRIOR_WORK_EXEMPT_ROLES
+    """True for a lane start and a lane brief (its first line after any Grant line), as the guard reads them. An Agent or
+    Task call needs no Prior work line; a Workflow script gets its lines from _workflow_with_default_lines."""
     if is_lane_create_session(tool, tool_input):
         return True
     if tool == BRIEF_TOOL:

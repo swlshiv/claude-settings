@@ -111,8 +111,9 @@
 # --scoped (only with --step and --base; else a usage error, exit 2) reads the same flags for the named steps: merge's ready pass passes it, so
 # a named step whose flag reads false is skipped as CI skips it, and merge reads that one skip as a pass. Without it a named step with a false if: is unknown.
 # !cancelled(), always() and success() read as true,
-# and github.event_name == 'pull_request' as true only with a base. ${{ github.base_ref }} is --base without
-# its remote; ${{ github.event.pull_request.head.sha }} is CI_JOB_HEAD_SHA when it is set and not blank (the lane lint sets it to the
+# and github.event_name == 'pull_request' as true only with a base. ${{ github.base_ref }} is the branch name of --base (git_reads.origin_base): main or a
+# branch of origin keeps its whole name, and any other base loses the part up to its first `/`. A --base that is a commit id on origin/main reads as
+# origin/main everywhere, with one line on stderr. Cost: none for a base of main, else at most four git reads per run with a base. ${{ github.event.pull_request.head.sha }} is CI_JOB_HEAD_SHA when it is set and not blank (the lane lint sets it to the
 # head the branch holds, since its HEAD is a merge commit), else HEAD; ${{ github.event.pull_request.base.sha }} is the commit of --base. No step's env gets
 # CI_JOB_HEAD_SHA. An `a || b` chain of these reads as its first term with a value, so a later term it never reaches needs none.
 # Any other expression makes the step unknown.
@@ -176,8 +177,8 @@
 # Rerun cache: a step that passed is saved under its name, its script, the whole environment it runs with (VOLATILE_ENV aside), shell, directory, base
 # commit, the head the branch holds (CI_JOB_HEAD_SHA, else HEAD) and HEAD's parents and message (an amend with a new message misses; a new lane lint merge of one branch head hits; the checkout's path is not keyed, so the same commit in another worktree hits), a hash
 # of the tree it tests as it stands when the step starts (the committed files plus uncommitted and untracked ones, minus ignored ones, so a step that
-# follows a writing step keys on what that step wrote) and a hash of the bin/, hooks/ and lint/ trees of this install plus, in this install and the
-# pointer checkout, the actions/ tree and the files bin/ste-changed names in LINT_FILES (never __pycache__ or .pyc). A rerun at the same key runs no
+# follows a writing step keys on what that step wrote) and a hash, in this install and the pointer checkout, of the actions/, bin/, hooks/ and lint/
+# trees and the files bin/ste-changed names in LINT_HAND (never __pycache__ or .pyc). A rerun at the same key runs no
 # such step and prints `PASS (cached)` for it. Never saved: an install step, or a step
 # that failed, read unknown or skipped. A saved file that cannot be read is a miss. A pass ages from its save time: a hit does not refresh it, and
 # it misses 7 days after the save. Cost: per step that may be cached, one set of git processes (a temp index, add, write-tree, rev-parse); per run, one
@@ -192,11 +193,13 @@ BIN = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(BIN), "hooks"))
 sys.path.insert(0, os.path.join(os.path.dirname(BIN), "lint"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import git_reads  # noqa: E402  the one home of a typed base's branch name (hooks/git_reads.py)
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 from tree_export import export_tree  # noqa: E402  the one home of the export of a commit's tree (hooks/tree_export.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (never the WSL launcher)
 from pin_note import ENV as PIN_NOTE_ENV, MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's names (hooks/pin_note.py)
 from action_pin import pin_regex  # noqa: E402  the one home of the sha pin's pattern (hooks/action_pin.py)
-import pin_files  # noqa: E402  the one home of the files the ste-lint pin hashes (hooks/pin_files.py)
+import pin_files  # noqa: E402  the one home of the read of bin/ste-changed's LINT_HAND (hooks/pin_files.py)
 from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 
 SELECTED = {}  # (top, base) -> (picked suites, why not): the one selector run of this process; the sibling passes read it
@@ -307,7 +310,8 @@ def select_suites(top, base):
     except OSError as e:
         return None, str(e)
     if stopped:
-        return None, "the selector printed nothing and used no CPU for %d s, so the hang stop ended it" % hang
+        did = "printed %s" % _nowindow.REPEAT_WORDS if stopped == _nowindow.REPEAT_WORDS else "printed nothing and used no CPU for"
+        return None, "the selector %s %d s, so the hang stop ended it" % (did, hang)
     if code == 0:
         return set(text.split()), None
     return None, ((text + errors).strip().splitlines() or ["exit %d with no message" % code])[-1]
@@ -371,7 +375,8 @@ def scope_flags(top, base_sha, head_ref, head_sha, files=None):
     try:
         code, text, stopped = _nowindow.run_until_hang(argv + [slashed(script)], cwd=top, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT)
         if stopped:
-            return None, "the script printed nothing and used no CPU for %d s, so the hang stop ended it" % _nowindow.hang_seconds_default()
+            did = "printed %s" % _nowindow.REPEAT_WORDS if stopped == _nowindow.REPEAT_WORDS else "printed nothing and used no CPU for"
+            return None, "the script %s %d s, so the hang stop ended it" % (did, _nowindow.hang_seconds_default())
         if code != 0:
             return None, (text.strip().splitlines() or ["exit %d with no message" % code])[-1]
         with open(out, encoding="utf-8") as f:
@@ -916,7 +921,7 @@ SCOPE_APART = {"install_pr", "windows_guard", "mutation_report", "records_only_s
 CACHE_DAYS = 7
 VOLATILE_ENV = {"GITHUB_WORKSPACE", "VERDICT_LOG", "CI_JOB_LINT_WORKERS", "CI_JOB_NO_CACHE", "PWD", "OLDPWD", "SHLVL", "_", "COLUMNS", "LINES",
                "CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "TRACEPARENT", "CCR_SPAWN_TIMESTAMP_MS", _nowindow.DISK_NEST_ENV}  # a variable that differs between runs and changes no step's result; GITHUB_WORKSPACE repeats the repo path, which the key holds once
-TOOL_TREES = ("bin", "hooks", "lint")  # the folders of this install that a step may run or import
+TOOL_TREES = ("actions", "bin", "hooks", "lint")  # the folders of a tool root that a step may run or import
 TOOL_KEYS, TOOL_LOCK = {}, threading.Lock()  # the install's hash, read once per run: no step of a run changes the tool
 
 
@@ -937,7 +942,7 @@ def tree_key(top):
         if real and os.path.isfile(real):
             shutil.copyfile(real, index)
         kw = dict(cwd=top, capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "GIT_INDEX_FILE": index},
-                  timeout=120, stdin=subprocess.DEVNULL)
+                  hang=_nowindow.hang_seconds_default(), stdin=subprocess.DEVNULL)
         if _nowindow.run(["git", "add", "-A"], **kw).returncode == 0:
             done = _nowindow.run(["git", "write-tree"], **kw)
             if done.returncode == 0 and re.fullmatch(r"[0-9a-f]{40,64}", done.stdout.strip()):
@@ -947,16 +952,6 @@ def tree_key(top):
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return None
-
-
-def lint_files():
-    """The files the ste-lint CI step runs: bin/ste-changed's LINT_HAND and the import walk from its LINT_ENTRIES, built by pin_files
-    (hooks/pin_files.py, the one home of both) from this install, never copied here.
-    () when that source cannot be read or holds no such tuples: those files are then not keyed, and bin/ itself still is."""
-    try:
-        return pin_files.from_source(os.path.join(BIN, "ste-changed"), os.path.dirname(BIN))
-    except (OSError, SyntaxError, ValueError):
-        return ()
 
 
 def tool_roots():
@@ -971,14 +966,17 @@ def tool_roots():
 
 
 def tool_key():
-    """A hash of every file a step may run or import, each named by its path (never __pycache__ or .pyc), or None when one cannot be read: the
-    bin/, hooks/ and lint/ folders of this install, then in this install and the pointer checkout the actions/ folder (a remote uses: step
-    runs its files from there) and the files bin/ste-changed names in LINT_FILES. A file that is absent is left out. Read once per run."""
+    """A hash of every file a step may run or import, each named by its path (never __pycache__ or .pyc), or None when one cannot be read: in
+    this install and the pointer checkout (a remote uses: step runs its files from there), the TOOL_TREES folders whole and the files this
+    install's bin/ste-changed names in LINT_HAND, one of which lies outside those folders. A file or folder that is absent is left out. No
+    import is followed: the folders already hold every module. A source that parses and assigns no LINT_HAND gives a key of the folders
+    alone. None too when it is missing, does not parse, or assigns LINT_HAND anything but a module-level literal tuple of strings.
+    Read once per run."""
     with TOOL_LOCK:
         if "key" not in TOOL_KEYS:
             digest = hashlib.sha256()
             try:
-                root = os.path.dirname(BIN)
+                hand = pin_files.hand_files(os.path.join(BIN, "ste-changed"))
 
                 def add(rel, base):
                     with open(os.path.join(base, rel), "rb") as f:
@@ -991,15 +989,14 @@ def tool_key():
                             if not fname.endswith(".pyc"):
                                 add(os.path.relpath(os.path.join(dirpath, fname), base), base)
 
-                for tree in TOOL_TREES:
-                    add_tree(tree, root)
                 for base in tool_roots():
-                    add_tree("actions", base)
-                    for rel in lint_files():
+                    for tree in TOOL_TREES:
+                        add_tree(tree, base)
+                    for rel in hand:
                         if os.path.isfile(os.path.join(base, rel)):
                             add(rel, base)
                 TOOL_KEYS["key"] = digest.hexdigest()
-            except OSError:
+            except (OSError, SyntaxError, ValueError):
                 TOOL_KEYS["key"] = None
         return TOOL_KEYS["key"]
 
@@ -1039,7 +1036,8 @@ def local_python_version():
         found = shutil.which("python3")
         if found:
             try:
-                done = _nowindow.run([found, "--version"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+                done = _nowindow.run([found, "--version"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                     hang=_nowindow.hang_seconds_default())
                 m = re.search(r"(\d+\.\d+(?:\.\d+)?)", done.stdout + done.stderr)
                 LOCAL_PYTHON["version"] = m.group(1) if m else None
             except (OSError, subprocess.SubprocessError):
@@ -1206,7 +1204,7 @@ def carry_delta(top, a_head, a_tree, b_tree):
 def carry_delta_read(top, a_head, a_tree, b_tree):
     """The memo entry of one delta: its picked suites (None: nothing may carry), its changed paths, and its scope flags once they are read."""
     entry = {"picked": None, "changed": None, "flags": None}
-    kw = dict(cwd=top, capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=120)
+    kw = dict(cwd=top, capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, hang=_nowindow.hang_seconds_default())
     try:
         if _nowindow.run(["git", "merge-base", "--is-ancestor", a_head, "HEAD"], **kw).returncode != 0:  # HEAD, not a sha: the ancestor read is no two-tree read
             return entry
@@ -1818,8 +1816,14 @@ def main(argv, sibling=False, ran_suites=None, family=None):
                 print("unknown         no base resolved (origin/main is absent; pass --base), so these pull-request "
                       "steps are skipped: %s" % ", ".join(unread))
                 no_base = True
+    branch = None
+    if base:
+        branch, said = git_reads.origin_base(top, base, hang=_nowindow.hang_seconds_default())
+        if branch and said:  # a commit id on origin/main: every read below, and each sibling pass, takes origin/main
+            base = "origin/main"
+            print(said, file=sys.stderr)  # not a verdict line
     base_sha = git("rev-parse", "--verify", "-q", base + "^{commit}", cwd=top) if base else None
-    values = {"base": base or "", "github.base_ref": base.split("/", 1)[1] if base and "/" in base else (base or ""),
+    values = {"base": base or "", "github.base_ref": branch or (base.split("/", 1)[1] if base and "/" in base else (base or "")),
               "github.event.pull_request.head.sha": os.environ.get(HEAD_SHA_ENV, "").strip() or git("rev-parse", "HEAD", cwd=top) or "",
               **({"github.event.pull_request.base.sha": base_sha} if base_sha else {}),  # a base that does not resolve leaves the expression unread
               "github.event.merge_group.base_ref": "",  # a local run is no merge group run
@@ -2101,7 +2105,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
 
 
 if __name__ == "__main__":
-    for stream in (sys.stdout, sys.stderr): stream.reconfigure(encoding="utf-8", errors="replace")  # a cp1252 pipe (Windows) cannot print a FAIL line that holds a step's non-ASCII output, and merge reads this stdout as utf-8
+    utf8_streams.force_utf8_streams(errors="replace")  # a cp1252 pipe (Windows) cannot print a FAIL line that holds a step's non-ASCII output, and merge reads this stdout as utf-8
     _nowindow.end_on_signals()  # TERM and HUP end the run through the `finally` below, so the log folder, the pin trees and the work folder go
     try:
         sys.exit(main(sys.argv[1:]))

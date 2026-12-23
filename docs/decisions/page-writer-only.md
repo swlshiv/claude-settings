@@ -35,7 +35,8 @@ Rule `page-writer-only` refuses an item write of this repo's waiting page unless
 ## Built and not built
 
 - Built in the page-writer check (PR 4765): `hooks/guard.py` (`judge`), `hooks/guard_pages.py` (`page_writer_hit`, `PAGE_WRITER_SESSION_REASON`).
-- Not built: the Stop-side page right. `_is_page_writer` in `lint/report_guard.py` still reads the tag (decision `session-tiers`).
+- Built after PR 4765: the Stop-side page right reads the lease beside the tag. `_is_page_writer(path, root)` in `lint/report_guard.py` is true for a session whose record carries `cs-build:triage`, or that holds the live `lease/triage` of the checkout `root` under its own id (`own_session.lease_held_by`, the `holder:` line). Departs from "refuse at least what the tag refuses" (decision `hold-unsafe-after-round-3`): a session that holds `lease/triage` and has no tag newly passes. It is the real page writer. A lease read that fails, or no `root`, leaves the tag read alone to decide, so the session is not a page writer when the tag is absent. Cost: the tag read, then one local `git for-each-ref` when the tag is absent; unmeasured. Known gap, for slice 7 of plan `step-lease-readers`: a coordinator's or triage session's own first run is invisible to the local lease refs until a resume (`lease take` and `lease give` delete the tracking refs they wrote), so the tag covers it until slice 7.
+- Out of scope: the other `_is_page_writer`, in `hooks/feedback_guard.py`, which reads no tag.
 
 Kind: build
 Plan: docs/decisions/page-writer-only.md#the-ruling (all)

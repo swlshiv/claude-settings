@@ -1542,6 +1542,491 @@ PROBES_MD = os.path.join(os.path.dirname(HERE), "skills", "compliance-check", "p
 SKILL_MD = os.path.join(os.path.dirname(HERE), "skills", "compliance-check", "SKILL.md")
 
 
+class HookPaths(unittest.TestCase):
+    """A hook command whose program is a repo script by a relative path fails from any other current folder."""
+
+    SETTINGS = ".claude/settings.json"
+    SCRIPTS = ("scripts/x.py", "scripts/x.sh", "scripts/guard-shell.py", "scripts/silent-write-guard.py")
+
+    def repo(self, *commands, settings=None):
+        """A child with the scripts tracked, and a tracked settings file: one PreToolUse hook per command, or `settings`."""
+        repo = Repo(self)
+        for rel in self.SCRIPTS:
+            repo.write(rel)
+        if settings is None:
+            settings = self.settings({"PreToolUse": commands})
+        return repo.write(self.SETTINGS, settings)
+
+    @staticmethod
+    def settings(events):
+        return json.dumps({"hooks": {event: [{"matcher": "Bash", "hooks": [{"type": "command", "command": c}]}
+                                             for c in commands] for event, commands in events.items()}})
+
+    def items(self, out):
+        return [line for line in out.splitlines()[1:] if line.startswith("  ") and ": " in line]
+
+    def check(self, repo, want_code, want_head):
+        code, out = repo.run("hookpaths")
+        self.assertEqual(code, want_code, out)
+        self.assertTrue(head(out).startswith(want_head), out)
+        return out
+
+    def test_a_relative_script_program_is_red(self):
+        for command, script in (
+                ("scripts/guard-shell.py --hook", "scripts/guard-shell.py"),
+                ("BANCHI_SILENT_WRITE_ONLY=file,bash-c scripts/silent-write-guard.py --hook",
+                 "scripts/silent-write-guard.py"),
+                ("./scripts/x.sh", "scripts/x.sh"),
+                ("python3 scripts/x.py", "scripts/x.py"),
+                ("python3 -u scripts/x.py --hook", "scripts/x.py"),
+                ("bash scripts/x.sh", "scripts/x.sh"),
+                ('A="a b" python3 scripts/x.py', "scripts/x.py"),
+                ("true && scripts/x.py", "scripts/x.py"),
+                ("echo ok; scripts/x.py", "scripts/x.py"),
+                ('scripts/x.py "$CLAUDE_PROJECT_DIR"', "scripts/x.py"),
+                ('ROOT="$CLAUDE_PROJECT_DIR" scripts/x.py', "scripts/x.py")):
+            with self.subTest(command=command):
+                out = self.check(self.repo(command), 1, "hookpaths: out - ")
+                self.assertEqual(len(self.items(out)), 1, out)
+                self.assertIn(script, self.items(out)[0], out)
+
+    def test_each_bad_hook_of_each_event_is_an_item(self):
+        settings = self.settings({"PreToolUse": ["git status", "scripts/guard-shell.py --hook"],
+                                  "Stop": ["scripts/x.sh"]})
+        out = self.check(self.repo(settings=settings), 1, "hookpaths: out - ")
+        items = self.items(out)
+        self.assertEqual(len(items), 2, out)
+        for script in ("scripts/guard-shell.py", "scripts/x.sh"):
+            self.assertTrue(any(script in item for item in items), out)
+
+    def test_an_anchored_or_path_command_is_in_shape(self):
+        for command in (
+                '"$CLAUDE_PROJECT_DIR"/scripts/x.py --hook',
+                '"$CLAUDE_PROJECT_DIR/scripts/x.py"',
+                "$CLAUDE_PROJECT_DIR/scripts/x.py",
+                '"${CLAUDE_PROJECT_DIR}/scripts/x.py"',
+                'python3 "$CLAUDE_PROJECT_DIR/scripts/x.py"',
+                'A=file,bash-c "$CLAUDE_PROJECT_DIR"/scripts/x.py',
+                "/opt/hooks/x.py --hook",
+                "git status",
+                "python3 -m json.tool scripts/x.json",
+                'cd "$CLAUDE_PROJECT_DIR" && scripts/x.py',
+                "jq . scripts/x.json",
+                "CFG=scripts/x.json mytool",
+                'echo "run a; scripts/x.py"',
+                'echo "# not a comment" scripts/x.py',
+                "true # && scripts/x.py"):
+            with self.subTest(command=command):
+                self.check(self.repo(command), 0, "hookpaths: in shape")
+
+    def test_no_tracked_hook_is_in_shape(self):
+        none = Repo(self).write("src/a.py")
+        empty = self.repo(settings="{}")
+        untracked = Repo(self).write("scripts/x.py")
+        os.makedirs(os.path.join(untracked.root, ".claude"))
+        with open(os.path.join(untracked.root, ".claude", "settings.json"), "w", encoding="utf-8") as handle:
+            handle.write(self.settings({"PreToolUse": ["scripts/x.py"]}))
+        for case, repo in (("no file", none), ("no hooks key", empty), ("untracked file", untracked)):
+            with self.subTest(case=case):
+                self.check(repo, 0, "hookpaths: in shape")
+
+    def test_an_unreadable_settings_file_is_unknown(self):
+        repos = [(text, self.repo(settings=text)) for text in ("{not json", "[]", '{"hooks": []}')]
+        latin = self.repo(settings="{}")
+        with open(os.path.join(latin.root, ".claude", "settings.json"), "wb") as handle:
+            handle.write(b'{"note": "\xff"}')
+        gone = self.repo(settings="{}")
+        os.remove(os.path.join(gone.root, ".claude", "settings.json"))
+        for case, repo in repos + [("not UTF-8", latin), ("tracked file gone", gone)]:
+            with self.subTest(case=case):
+                self.check(repo, 2, "hookpaths: unknown - ")
+
+    def test_probes_md_has_a_row_that_runs_the_hookpaths_group(self):
+        with open(PROBES_MD, encoding="utf-8") as handle:
+            rows = [line for line in handle.read().splitlines()
+                    if line.startswith("|") and "compliance_probes.py hookpaths" in line]
+        self.assertTrue(rows, "probes.md has no table row that runs `compliance_probes.py hookpaths`")
+
+
+class ChildCi(unittest.TestCase):
+    """`ci <child>` judges the workflow that holds all-jobs-passed, and only the jobs that job needs, from tracked files."""
+
+    WORKFLOW = ".github/workflows/checks.yml"
+    ON = "on:\n  pull_request:\n  push:\n"
+    ON_GOOD = ("on:\n  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n  merge_group:\n")
+    GROUP = "  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.pull_request.draft }}\n"
+    GUARD = "    if: ${{ !github.event.pull_request.draft }}\n"
+    ROLLUP = ("    if: ${{ always() && (github.event_name == 'merge_group' || "
+              "(github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}\n")
+    UNREADABLE = "    if: ${{ always() && contains(needs.*.result, 'failure') }}\n"
+    PRIVATE = '{"visibility": "private"}'
+    NONE = '{"merge": {"requiredChecks": "none"}}'
+    HEAVY = "npm ci && npm test && npm run build"
+    CHEAP_DETECT = 'echo "full=true" >> "$GITHUB_OUTPUT"'
+    OUTPUTS = "    outputs:\n      full: ${{ steps.d.outputs.full }}\n"
+
+    @staticmethod
+    def swap(text, old, new):
+        assert old in text, "the fixture lost the text a case changes: %r" % old
+        return text.replace(old, new, 1)
+
+    def green(self):
+        """The child workflow fixture of lint/test_all_jobs_passed.py (its one home), made ready for drafts and the queue."""
+        from test_all_jobs_passed import CHILD_GOOD, CHILD_IF
+        text = self.swap(CHILD_GOOD, CHILD_IF, self.ROLLUP)
+        text = self.swap(text, self.ON, self.ON_GOOD + "concurrency:\n" + self.GROUP + "  cancel-in-progress: true\n")
+        text = self.swap(text, "  lint:\n", "  lint:\n" + self.GUARD)
+        return self.swap(text, "    if: ${{ github.event_name == 'pull_request' }}\n", self.GUARD)
+
+    def job(self, text, name, body, needed=True, run=HEAVY, step_id=None, more=""):
+        first = "      - %srun: %s\n" % ("id: %s\n        " % step_id if step_id else "", run)
+        text = self.swap(text, "  all-jobs-passed:\n",
+                         "  %s:\n    runs-on: ubuntu-latest\n%s    steps:\n%s%s  all-jobs-passed:\n" % (name, body, first, more))
+        return self.swap(text, "      - lint\n", "      - lint\n      - %s\n" % name) if needed else text
+
+    def detect(self, text, run=CHEAP_DETECT, needed=True, more=""):
+        """A job `s` whose step `d` sets the output `full`."""
+        return self.job(text, "s", self.OUTPUTS, needed=needed, run=run, step_id="d", more=more)
+
+    def reader(self, text, expr, needed=True):
+        """A job `reads` behind `s`, with `expr` as its `if:`."""
+        return self.job(text, "reads", "    needs: s\n    if: ${{ %s }}\n" % expr, needed=needed)
+
+    def step(self, text, step):
+        """`step` as one more step of the needed job `lint`."""
+        return self.swap(text, "  test-mac:\n", step + "  test-mac:\n")
+
+    def base_step(self, expr, extra=""):
+        return self.step(self.green(), "      - uses: example/check@v1\n%s        with:\n          base: %s\n" % (extra, expr))
+
+    def repo(self, text, stamp=None, extras=None, path=WORKFLOW):
+        repo = Repo(self)
+        if text is not None:
+            repo.write(path, text)
+        if stamp is not None:
+            repo.write(".github/stamp.json", stamp)
+        if extras is not None:
+            repo.write(EXTRAS, extras)
+        return repo
+
+    def judge(self, repo, want_code, want_head, **grades):
+        """Run `ci`; the group line, then each named item's grade (`draft_skip="gap"`), then the exit code. Returns the item lines."""
+        code, out = repo.run("ci")
+        if want_head is not None:
+            self.assertEqual(head(out), "ci: " + want_head, out)
+        lines = {}
+        for key, want in grades.items():
+            name = key.replace("_", "-")
+            found = [line for line in out.splitlines() if line.startswith("  %s: " % name)]
+            self.assertTrue(found, "no `%s` item line: %r" % (name, out))
+            lines[name] = "\n".join(found)
+            got = {line.split(": ", 1)[1].split(" - ")[0] for line in found}
+            self.assertLessEqual(got, {"pass", "gap", "unknown"}, out)
+            worst = next((g for g in ("gap", "unknown") if g in got), "pass")
+            self.assertEqual(worst, want, out)
+        self.assertEqual(code, want_code, out)
+        return lines
+
+    def test_a_ready_child_is_in_shape(self):
+        for case, path in (("checks.yml", self.WORKFLOW), ("another file name", ".github/workflows/ci.yml")):
+            with self.subTest(case=case):
+                self.judge(self.repo(self.green(), path=path), 0, "in shape",
+                           pull_request="pass", draft_skip="pass", queue_ready="pass")
+
+    def test_a_pull_request_run_without_ready_for_review_is_a_gap(self):
+        trigger = "  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n"
+        green = self.green()
+        for case, text in (
+                ("no pull_request trigger", self.swap(green, trigger, "  workflow_dispatch:\n")),
+                ("no types: the default omits it", self.swap(green, trigger, "  pull_request:\n")),
+                ("types without it", self.swap(green, ", ready_for_review]", "]")),
+                ("types without opened", self.swap(green, "opened, ", "")),
+                ("types without synchronize", self.swap(green, "synchronize, ", "")),
+                ("types without reopened", self.swap(green, "reopened, ", "")),
+                ("ready_for_review alone", self.swap(green, "opened, synchronize, reopened, ", "")),
+                ("list form", self.swap(green, self.ON_GOOD, "on: [pull_request, merge_group]\n")),
+                ("only a comment names it", self.swap(green, trigger, "  # pull_request: {types: [ready_for_review]}\n")),
+                ("only a run block names it", self.step(
+                    self.swap(green, trigger, "  workflow_dispatch:\n"),
+                    "      - run: |\n          pull_request:\n            types: [ready_for_review]\n"))):
+            with self.subTest(case=case):
+                self.judge(self.repo(text), 1, "out", pull_request="gap")
+
+    def test_the_block_list_form_of_types_passes(self):
+        text = self.swap(self.green(), "types: [opened, synchronize, reopened, ready_for_review]\n",
+                         "types:\n      - reopened\n      - opened\n      - synchronize\n"
+                         "      - ready_for_review  # the queue's run\n")
+        self.judge(self.repo(text), 0, "in shape", pull_request="pass")
+
+    def test_a_trigger_of_another_or_an_untracked_workflow_does_not_count(self):
+        text = self.swap(self.green(), self.ON_GOOD, "on:\n  workflow_dispatch:\n  merge_group:\n")
+        repo = self.repo(text).write(".github/workflows/other.yml",
+                                     self.ON_GOOD + "jobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo x\n")
+        self.judge(repo, 1, "out", pull_request="gap")
+        untracked = Repo(self).write("src/a.py")
+        os.makedirs(os.path.join(untracked.root, ".github", "workflows"))
+        with open(os.path.join(untracked.root, *self.WORKFLOW.split("/")), "w", encoding="utf-8") as handle:
+            handle.write(self.green())
+        code, out = untracked.run("ci")
+        self.assertTrue(head(out).startswith("ci: "), "the group printed no verdict line: %r" % out)
+        self.assertNotEqual(head(out), "ci: in shape", out)
+
+    def test_a_private_repo_with_no_required_check_waits_for_compliance(self):
+        text = self.swap(self.green(), self.ON_GOOD, "on:\n  workflow_dispatch:\n  merge_group:\n")
+        code, out = self.repo(text, stamp=self.NONE, extras=self.PRIVATE).run("ci")
+        lines = [line for line in out.splitlines() if line.startswith("  pull-request: ")]
+        self.assertTrue(lines and "waits for compliance" in lines[0], "no `waits for compliance` pull-request line: %r" % out)
+        self.assertNotIn("pull-request: gap", out)
+        self.assertNotIn("pull-request: unknown", out)
+        self.assertEqual(code, 0, out)
+
+    def test_a_missing_pull_request_run_waits_only_when_both_are_declared(self):
+        text = self.swap(self.green(), self.ON_GOOD, "on:\n  workflow_dispatch:\n  merge_group:\n")
+        for case, stamp, extras in (
+                ("public", self.NONE, '{"visibility": "public"}'),
+                ("visibility undeclared", self.NONE, "{}"),
+                ("no extras file", self.NONE, None),
+                ("private with a required check", '{"merge": {"requiredChecks": "first-proof"}}', self.PRIVATE),
+                ("private with no stamp", None, self.PRIVATE)):
+            with self.subTest(case=case):
+                self.judge(self.repo(text, stamp=stamp, extras=extras), 1, "out", pull_request="gap")
+
+    def test_an_unreadable_waiting_declaration_is_unknown(self):
+        text = self.swap(self.green(), self.ON_GOOD, "on:\n  workflow_dispatch:\n  merge_group:\n")
+        for case, stamp, extras in (("stamp", "{not json", self.PRIVATE), ("extras", self.NONE, "{not json")):
+            with self.subTest(case=case):
+                self.judge(self.repo(text, stamp=stamp, extras=extras), 2, "unknown", pull_request="unknown")
+
+    def test_a_job_that_skips_through_needs_passes(self):
+        text = self.job(self.green(), "mac", "    needs: [lint]\n")
+        text = self.job(text, "report", "    needs:\n      - mac\n")  # two steps from the guard
+        self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
+
+    def test_a_needed_job_that_runs_on_a_draft_is_a_gap(self):
+        for case, text, name in (
+                ("no guard, no need", self.job(self.green(), "extra", ""), "extra"),
+                ("needs a job that runs", self.job(self.job(self.green(), "free", ""), "after", "    needs: free\n"), "after"),
+                ("always() past a skipped need", self.job(self.green(), "late", "    needs: lint\n    if: ${{ always() }}\n"), "late"),
+                ("!cancelled() past a skipped need", self.job(self.green(), "late", "    needs: lint\n    if: ${{ !cancelled() }}\n"), "late"),
+                ("the guard under ||", self.job(self.green(), "late",
+                                                "    if: ${{ !github.event.pull_request.draft || github.event_name == 'pull_request' }}\n"), "late")):
+            with self.subTest(case=case):
+                lines = self.judge(self.repo(text), 1, "out", draft_skip="gap")
+                self.assertIn(name, lines["draft-skip"])
+
+    def test_a_plain_lint_job_that_runs_on_a_draft_is_unknown(self):
+        for command in ("npm run lint", "ruff check ."):
+            with self.subTest(run=command):
+                text = self.job(self.green(), "style", "", run=command)
+                lines = self.judge(self.repo(text), 2, "unknown", draft_skip="unknown", queue_ready="pass")
+                self.assertIn("style", lines["draft-skip"])
+
+    def test_an_if_on_an_output_whose_values_disagree_is_unknown(self):
+        out = "needs.s.outputs.full"
+        for expr in (out + " != 'false'", out + " == 'true'"):
+            with self.subTest(expr=expr):
+                text = self.reader(self.detect(self.green()), expr)
+                lines = self.judge(self.repo(text), 2, "unknown", draft_skip="unknown", queue_ready="unknown")
+                self.assertIn("reads", lines["draft-skip"])
+                self.assertIn("reads", lines["queue-ready"])
+        for case, expr, code, head_line, draft, queue in (
+                ("every value agrees", out + " == 'false' || " + out + " != 'false'", 1, "out", "gap", "pass"),
+                ("the draft guard settles the draft", "!github.event.pull_request.draft && " + out + " != 'false'",
+                 2, "unknown", "pass", "unknown"),
+                ("the event settles the queue", "github.event_name == 'merge_group' || " + out + " != 'false'",
+                 2, "unknown", "unknown", "pass")):
+            with self.subTest(case=case):
+                self.judge(self.repo(self.reader(self.detect(self.green()), expr)), code, head_line,
+                           draft_skip=draft, queue_ready=queue)
+
+    def detect_step(self, step):
+        """A repo whose needed job `s` has `step` as the step `d` whose output `full` is read."""
+        text = self.swap(self.detect(self.green()), "run: %s\n" % self.CHEAP_DETECT, step + "\n")
+        return self.repo(self.reader(text, "needs.s.outputs.full == 'true'", needed=False))
+
+    def test_a_detect_job_excuses_its_cheap_detect_step(self):
+        block = ("run: |\n"
+                 "          if [ -n \"$BASE\" ] && test -f x; then\n"
+                 "            git diff --name-only | grep -v md | sed 's/a/b/' | awk '{print}' | cut -c1 | cat\n"
+                 "          else\n"
+                 "            printf '%s' \"$(jq -r .a x.json)\"\n"
+                 "          fi\n"
+                 "          echo \"full=true\" >> \"$GITHUB_OUTPUT\"")
+        for case, step in (
+                ("an echo to the output", "run: " + self.CHEAP_DETECT),
+                ("git diff", 'run: git diff --name-only HEAD^ >> "$GITHUB_OUTPUT"'),
+                ("a bash script under .github/scripts", "run: bash .github/scripts/ci-scope.sh"),
+                ("a python script under .github/scripts", "run: python3 .github/scripts/ci_scope.py"),
+                ("light commands and control words", block),
+                ("a bookkeeping action", "uses: actions/checkout@v4")):
+            with self.subTest(case=case):
+                self.judge(self.detect_step(step), 0, "in shape", draft_skip="pass")
+
+    def test_a_step_not_shown_light_is_not_a_detect_step(self):
+        for case, step in (
+                ("yarn jest", "run: yarn jest"),
+                ("bundle exec rspec", "run: bundle exec rspec"),
+                ("vite build", "run: vite build"),
+                ("maven wrapper", "run: ./mvnw verify"),
+                ("a light command, then an unknown one", "run: git diff --name-only && yarn jest"),
+                ("inside a substitution", 'run: echo "full=$(yarn jest)" >> "$GITHUB_OUTPUT"'),
+                ("inside shell control words", "run: if true; then vite build; fi"),
+                ("a script outside .github/scripts", "run: bash scripts/scope.sh"),
+                ("an action outside the bookkeeping list", "uses: example/detect@v1")):
+            with self.subTest(case=case):
+                self.judge(self.detect_step(step), 2, "unknown", draft_skip="unknown")
+        # A script shown to test may grade as a gap once it is read, so either grade holds it out.
+        for case, step in (("a heavy script", "run: " + self.HEAVY),
+                           ("indented block scalar", "run: |2\n          npm test")):
+            with self.subTest(case=case):
+                code, out = self.detect_step(step).run("ci")
+                self.assertIn("  draft-skip: ", out)
+                self.assertNotIn("draft-skip: pass", out, "the step was excused")
+                self.assertIn(code, (1, 2), out)
+
+    def test_a_detect_job_does_not_excuse_its_heavy_steps(self):
+        text = self.detect(self.green(), more="      - run: %s\n" % self.HEAVY)
+        text = self.reader(text, "needs.s.outputs.full == 'true'", needed=False)
+        lines = self.judge(self.repo(text), 1, "out", draft_skip="gap")
+        self.assertIn("job s ", lines["draft-skip"])
+
+    def test_a_quoted_job_if_reads_as_its_expression(self):
+        for quote in ('"', "'"):
+            with self.subTest(quote=quote):
+                body = "    if: %s${{ !github.event.pull_request.draft }}%s\n" % (quote, quote)
+                self.judge(self.repo(self.job(self.green(), "quoted", body)), 0, "in shape",
+                           draft_skip="pass", queue_ready="pass")
+
+    def test_a_needed_job_that_skips_on_merge_group_is_a_gap(self):
+        body = "    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}\n"
+        text = self.job(self.green(), "pr-only", body)
+        lines = self.judge(self.repo(text), 1, "out", queue_ready="gap")
+        self.assertIn("pr-only", lines["queue-ready"])
+        named = self.swap(text, "# every job above\n",
+                          "# every job above\n          scope-skips: '{\"pr-only\": [\"full\"]}'\n")
+        with self.subTest(case="scope-skips names it"):
+            self.judge(self.repo(named), 0, "in shape", queue_ready="pass")
+
+    def test_jobs_outside_the_rollups_needs_are_not_judged(self):
+        nightly = "    if: ${{ github.event_name == 'schedule' }}\n"
+        alarm = self.job(self.green(), "alarm", self.UNREADABLE, needed=False)
+        done = self.job(self.green(), "ci-done", "    needs: all-jobs-passed\n", needed=False)
+        for case, text in (("a nightly job", self.job(self.green(), "nightly", nightly, needed=False)),
+                           ("a comment job", done), ("an alarm the evaluator cannot read", alarm)):
+            with self.subTest(case=case):
+                self.judge(self.repo(text), 0, "in shape", pull_request="pass", draft_skip="pass", queue_ready="pass")
+
+    def test_a_needed_jobs_unreadable_if_is_unknown(self):
+        for case, body in (("contains", self.UNREADABLE),
+                           ("block scalar", "    if: >-\n      ${{ !github.event.pull_request.draft }}\n")):
+            with self.subTest(case=case):
+                lines = self.judge(self.repo(self.job(self.green(), "odd", body)), 2, "unknown", draft_skip="unknown")
+                self.assertIn("odd", lines["draft-skip"])
+
+    def test_a_gap_beside_an_unknown_is_out(self):
+        text = self.job(self.job(self.green(), "odd", self.UNREADABLE), "extra", "")
+        self.judge(self.repo(text), 1, "out", draft_skip="gap")
+
+    def test_the_draft_state_must_be_in_the_concurrency_group(self):
+        bare = "  group: ${{ github.workflow }}-${{ github.ref }}\n"
+        for case, group in (("left out", bare),
+                            ("only a comment names it", "  # the draft state: github.event.pull_request.draft\n" + bare),
+                            ("only a trailing comment", bare[:-1] + "  # github.event.pull_request.draft\n"),
+                            ("only another key names it", bare + "  cancel-in-progress: ${{ !github.event.pull_request.draft }}\n")):
+            with self.subTest(case=case):
+                text = self.swap(self.green(), self.GROUP, group)
+                if "cancel-in-progress: ${{" in group:
+                    text = self.swap(text, "  cancel-in-progress: true\n", "")
+                self.judge(self.repo(text), 1, "out", draft_skip="gap")
+
+    def test_a_group_with_a_hash_inside_a_string_still_reads_its_draft_state(self):
+        text = self.swap(self.green(), self.GROUP,
+                         "  group: ${{ format('{0} #{1}', github.ref, github.event.pull_request.draft) }}  # don't share\n")
+        self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
+
+    def test_no_merge_group_trigger_is_a_gap(self):
+        green = self.green()
+        for case, text in (
+                ("absent", self.swap(green, "  merge_group:\n", "")),
+                ("only a comment", self.swap(green, "  merge_group:\n", "  # merge_group:\n")),
+                ("only a quoted string", self.step(self.swap(green, "  merge_group:\n", ""),
+                                                   '      - name: "on: merge_group: # not a trigger"\n        run: echo x\n')),
+                ("only a run block", self.step(self.swap(green, "  merge_group:\n", ""),
+                                               "      - run: |\n          merge_group:\n"))):
+            with self.subTest(case=case):
+                self.judge(self.repo(text), 1, "out", queue_ready="gap")
+
+    def test_a_rollup_that_is_false_on_merge_group_is_a_gap(self):
+        rollup = ("    if: ${{ always() && (github.event_name == 'workflow_dispatch' || "
+                  "(github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}\n")
+        self.judge(self.repo(self.swap(self.green(), self.ROLLUP, rollup)), 1, "out", queue_ready="gap")
+
+    def test_an_unreadable_rollup_if_is_unknown(self):
+        self.judge(self.repo(self.swap(self.green(), self.ROLLUP, self.UNREADABLE)), 2, "unknown", queue_ready="unknown")
+
+    def test_a_diff_base_that_is_empty_on_merge_group_is_a_gap(self):
+        for expr in ("${{ github.event.pull_request.base.sha || github.event.before }}",
+                     "${{ github.event.pull_request.base.sha }}", "${{ github.base_ref }}"):
+            with self.subTest(base=expr):
+                self.judge(self.repo(self.base_step(expr)), 1, "out", queue_ready="gap")
+        with self.subTest(case="a step whose if the queue passes"):
+            text = self.base_step("${{ github.event.pull_request.base.sha || github.event.before }}",
+                                  "        if: ${{ !cancelled() }}\n")
+            self.judge(self.repo(text), 1, "out", queue_ready="gap")
+
+    def test_an_env_base_the_shell_reads_unguarded_is_not_a_pass(self):
+        step = ("      - env:\n          BASE: ${{ github.event.pull_request.base.sha }}\n"
+                "        run: git diff \"$BASE\" HEAD\n")
+        code, out = self.repo(self.step(self.green(), step)).run("ci")
+        grades = [line.split(": ", 1)[1].split(" - ")[0] for line in out.splitlines() if line.startswith("  queue-ready: ")]
+        self.assertTrue(grades, "no `queue-ready` item line: %r" % out)
+        self.assertTrue({"gap", "unknown"} & set(grades), out)
+        self.assertIn(code, (1, 2), out)
+
+    def test_a_diff_base_with_a_fallback_or_a_step_the_queue_skips_passes(self):
+        env = "      - env:\n          BASE_REF: ${{ github.base_ref || 'main' }}\n        run: git diff \"origin/$BASE_REF...HEAD\"\n"
+        url = '      - env:\n          BASE_URL: ${{ vars.SITE }}\n        run: curl "$BASE_URL"\n'
+        for case, text in (
+                ("a key that only holds the word base", self.step(self.green(), url)),
+                ("a GITHUB_BASE_REF with a fallback",
+                 self.step(self.green(), '      - run: git diff "origin/${GITHUB_BASE_REF:-main}...HEAD"\n')),
+                ("merge_group base", self.base_step("${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}")),
+                ("main", self.base_step("${{ github.event.pull_request.base.sha || 'main' }}")),
+                ("env falls back to main", self.step(self.green(), env)),
+                ("the step skips the queue", self.base_step("${{ github.event.pull_request.base.sha }}",
+                                                            "        if: ${{ github.event_name == 'pull_request' }}\n"))):
+            with self.subTest(case=case):
+                self.judge(self.repo(text), 0, "in shape", queue_ready="pass")
+
+    def test_a_base_the_shell_reads_only_on_a_pull_request_is_not_a_gap(self):
+        step = ("      - env:\n          EVENT: ${{ github.event_name }}\n          BASE: ${{ github.event.pull_request.base.sha }}\n"
+                "        run: |\n          if [ \"$EVENT\" = pull_request ]; then git diff \"$BASE\" HEAD; fi\n")
+        code, out = self.repo(self.step(self.green(), step)).run("ci")
+        self.assertIn("  queue-ready: ", out)
+        self.assertNotIn("queue-ready: gap", out)
+
+    def test_a_diff_base_it_cannot_read_is_unknown(self):
+        self.judge(self.repo(self.base_step("${{ steps.find.outputs.base }}")), 2, "unknown", queue_ready="unknown")
+        for name in ("$GITHUB_BASE_REF", "${GITHUB_BASE_REF}"):
+            with self.subTest(script=name):
+                text = self.step(self.green(), '      - run: git diff "origin/%s...HEAD"\n' % name)
+                self.judge(self.repo(text), 2, "unknown", queue_ready="unknown")
+
+    def test_an_unreadable_workflow_is_unknown(self):
+        repo = self.repo(self.green())
+        with open(os.path.join(repo.root, *self.WORKFLOW.split("/")), "wb") as handle:
+            handle.write(b"# \xff\n" + self.green().encode("utf-8"))
+        code, out = repo.run("ci")
+        self.assertTrue(head(out).startswith("ci: unknown"), out)
+        self.assertEqual(code, 2, out)
+
+    def test_probes_md_has_a_row_that_runs_the_ci_group(self):
+        with open(PROBES_MD, encoding="utf-8") as handle:
+            rows = [line for line in handle.read().splitlines()
+                    if line.startswith("|") and "compliance_probes.py ci " in line]
+        self.assertTrue(rows, "probes.md has no table row that runs `compliance_probes.py ci`")
+
+
 class Playwright(unittest.TestCase):
     WORKFLOW = ".github/workflows/ci.yml"
 
@@ -1655,6 +2140,9 @@ class Words(unittest.TestCase):
     def test_retired_word_in_a_rule_anchor_is_red(self):
         word = planted()
         repo = Repo(self).write("src/cap.py", "VALUE = 1\n# Keep to rule:%s-cap.\n" % word.replace(" ", "-"))
+        # The probe reads names, not prose: a comment and a guard case name of the child are not read
+        repo.write("src/note.py", "# the %s note\nVALUE = 1\n" % word)
+        repo.write("tests/guard/s1.py", 'add("the %s case", f)\n' % word)
         code, out = repo.run("words")
         self.assertEqual(code, 1, out)
         self.assertEqual(hits(out), [(word, "src/cap.py", "2")], out)
@@ -3698,6 +4186,7 @@ class XcodebuildRuns(unittest.TestCase):
 ALIGNED_ROUND = "hold-unsafe-after-round-3"  # the record slug a citing unit names in a code span
 ALIGNED_HOME = "roles-review-cap-three"  # the anchor that record's Home line names
 ALIGNED_RECORD = "docs/decisions/%s.md" % ALIGNED_ROUND
+ALIGNED_SKILL_FILES = ["skills/ci-hygiene/SKILL.md", "skills/ci-hygiene/snippets.md"]
 ALIGNED_DASH = "—"  # the em dash of the `Rules checked:` form
 ALIGNED_LINE38 = "- Owner ruling: a passing round ends review."
 ALIGNED_LINE38_NEW = "- Owner ruling: a passing round ends review, and so does a passing fix check after it."
@@ -3861,11 +4350,21 @@ class AlignedLocations(AlignedSteps, unittest.TestCase):
     def test_a_record_change_is_refused_for_a_citing_unit_in_each_rule_location(self):
         locations = ["CLAUDE.md", kind_path("rules") + "/review.md", "docs/rules/review.md"]
         locations += [rel.replace(os.sep, "/") for rel in rule_audit.RULE_FILES if rel != "CLAUDE.md"]
+        locations += ALIGNED_SKILL_FILES  # a skill sentence can keep a ruling its record has dropped
         for rel in dict.fromkeys(locations):
             with self.subTest(rel=rel):
                 base, where = self.cited(rel=rel)
                 repo = self.pr(base, {ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)})
                 self.assert_refused(repo, where, ALIGNED_ROUND)
+
+    def test_a_skill_with_a_changed_citing_sentence_or_no_cite_passes(self):  # green control
+        cited, uncited = ALIGNED_SKILL_FILES
+        other = "- Review rounds: this file names no record."
+        base = {cited: unit_file(ALIGNED_CITE)[0], uncited: unit_file(other)[0],
+                ALIGNED_RECORD: aligned_record(ALIGNED_LINE38)}
+        changed, _ = unit_file(ALIGNED_CITE.replace("the round rules.", "the round and fix rules."))
+        repo = self.pr(base, {cited: changed, ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)})
+        self.assert_clear(repo)
 
 
 class AlignedScanner(AlignedSteps, unittest.TestCase):
@@ -4084,6 +4583,70 @@ class AlignedUnits(AlignedSteps, unittest.TestCase):
         edited, _ = para_file(edited_lines)
         repo = self.pr(base, {"CLAUDE.md": edited, ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)})
         self.assert_refused(repo, "CLAUDE.md:%d" % cite, ALIGNED_ROUND, body=ALIGNED_OTHER_CHECKED)
+
+
+# A skill file holds no rule anchor, so in ALIGNED_SKILL_FILES a unit is one plain sentence. Each paragraph here is a
+# numbered step with no anchor, in the shape of the ci-hygiene skill's long steps.
+ALIGNED_SKILL_X = "8. Don't merge early: decision `%s` holds the round rules." % ALIGNED_ROUND
+ALIGNED_SKILL_X_EDITED = "8. Don't merge early: decision `%s` holds the round and fix rules." % ALIGNED_ROUND
+ALIGNED_SKILL_Y = "The batch waits for the run, as decision `%s` says." % ALIGNED_OTHER
+
+
+class AlignedSkillSentences(AlignedSteps, unittest.TestCase):
+    """In the ci-hygiene skill files a unit is one sentence: an end of sentence cuts it, one inside a code span does not.
+    Every other rule file keeps its units."""
+
+    def skill_pr(self, rel, unit, edited, record=ALIGNED_LINE38, other=ALIGNED_LINE38):
+        """(the PR, the unit's first line): `rel` holds `unit` and the PR writes `edited` there, with each record's
+        line 38 as `record` and `other`."""
+        text, line = unit_file(unit)
+        base = {rel: text, ALIGNED_RECORD: aligned_record(ALIGNED_LINE38),
+                ALIGNED_OTHER_RECORD: aligned_record(ALIGNED_LINE38, home="other-home")}
+        change = {rel: unit_file(edited)[0], ALIGNED_RECORD: aligned_record(record),
+                  ALIGNED_OTHER_RECORD: aligned_record(other, home="other-home")}
+        return self.pr(base, change), line
+
+    def owed(self, repo):
+        """The probe's output for a PR it refuses."""
+        code, out, err = self.probe_pr(repo)
+        self.assertEqual(code, 1, "the PR is not refused: %s%s" % (out, err))
+        return out
+
+    def test_an_edit_to_one_sentence_owes_only_that_sentences_record(self):
+        for rel in ALIGNED_SKILL_FILES:
+            with self.subTest(rel=rel):
+                repo, line = self.skill_pr(rel, ALIGNED_SKILL_X + " " + ALIGNED_SKILL_Y,
+                                           ALIGNED_SKILL_X_EDITED + " " + ALIGNED_SKILL_Y)
+                out = self.owed(repo)
+                self.assertIn("%s: %s:%d changed" % (ALIGNED_ROUND, rel, line), out, "the edited sentence owes nothing")
+                self.assertNotIn(ALIGNED_OTHER, out, "a sentence that did not change owes its record: %s" % out)
+
+    def test_a_changed_record_is_owed_when_only_a_sibling_sentence_is_edited(self):
+        rel = ALIGNED_SKILL_FILES[0]
+        repo, line = self.skill_pr(rel, ALIGNED_SKILL_X + "\n" + ALIGNED_SKILL_Y,
+                                   ALIGNED_SKILL_X_EDITED + "\n" + ALIGNED_SKILL_Y, other=ALIGNED_LINE38_NEW)
+        out = self.owed(repo)
+        where = "%s: %s:%d cites the record, the record changed and this sentence did not" % (ALIGNED_OTHER, rel, line + 1)
+        self.assertIn(where, out, "a sibling edit cleared the changed record of an unchanged sentence: %s" % out)
+
+    def test_a_period_inside_a_code_span_does_not_end_a_sentence(self):
+        # The edit sits before the span and the citation after it: a cut inside the span would part them.
+        spans = {"one line": "`merge. Then push`", "two lines, a comment opener": "`merge. // wait.\nThen push`"}
+        for trap, span in spans.items():
+            with self.subTest(trap=trap):
+                unit = "8. Run %s first, as decision `%s` says. " + ALIGNED_SKILL_Y
+                repo, _ = self.skill_pr(ALIGNED_SKILL_FILES[0], unit % (span, ALIGNED_ROUND),
+                                        unit.replace("Run", "Always run") % (span, ALIGNED_ROUND))
+                out = self.owed(repo)
+                self.assertIn(ALIGNED_ROUND, out, "the cut parted the edit from the citation after the span: %s" % out)
+                self.assertNotIn(ALIGNED_OTHER, out, "a sentence that did not change owes its record: %s" % out)
+
+    def test_an_unanchored_paragraph_of_claude_md_still_owes_every_record_it_cites(self):  # green control
+        repo, _ = self.skill_pr("CLAUDE.md", ALIGNED_SKILL_X + " " + ALIGNED_SKILL_Y,
+                                ALIGNED_SKILL_X_EDITED + " " + ALIGNED_SKILL_Y)
+        out = self.owed(repo)
+        self.assertIn(ALIGNED_ROUND, out, "the paragraph's first record is not owed: %s" % out)
+        self.assertIn(ALIGNED_OTHER, out, "the paragraph's second record is not owed: %s" % out)
 
 
 class AlignedFolders(AlignedSteps, unittest.TestCase):

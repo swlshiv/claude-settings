@@ -35,5 +35,8 @@ if not os.path.isfile(os.path.join(OWN, "lint", "search_claims.py")):
         pass
 sys.path.insert(0, os.path.join(OWN, "lint"))
 import search_claims  # noqa: E402  the one home of the matcher and the stores reader
+import utf8_streams  # noqa: E402,F401  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+
+utf8_streams.force_utf8_streams(errors="replace")
 
 sys.exit(search_claims.main(sys.argv[1:]))

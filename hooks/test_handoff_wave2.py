@@ -1085,6 +1085,7 @@ def sibling_dir(c, tag, sibling):
     `sibling` (text). `sibling` None leaves the sibling out. The one home of these copies."""
     d = c.dir("sib_" + tag)
     shutil.copy(READ_CHECK, os.path.join(d, "reread_check.py"))
+    shutil.copy(os.path.join(os.path.dirname(READ_CHECK), "utf8_streams.py"), d)  # its main block switches the streams first
     if sibling is not None:
         put(os.path.join(d, "swlshiv_precompaction.py"), sibling)
     return d
@@ -3584,7 +3585,8 @@ def flow_why(flow):
 
 def guard_verdict(proc):
     """(decision, reason, systemMessage) of one guard process result. An empty stdout is an allow. A systemMessage
-    with no decision is an allow that carries the message, as a warning does."""
+    with no decision is an allow that carries the message, as a warning does. So is a hookSpecificOutput that holds
+    additionalContext and no permissionDecision, as an allowed call with a failed judge prints."""
     out = (proc.stdout or "").strip()
     if proc.returncode != 0:
         return "exit %d" % proc.returncode, tail(proc.stderr), ""
@@ -3598,6 +3600,8 @@ def guard_verdict(proc):
         return "allow", "", msg
     block = obj.get("hookSpecificOutput")
     if isinstance(block, dict):
+        if "permissionDecision" not in block and block.get("additionalContext"):
+            return "allow", "", msg
         return str(block.get("permissionDecision", "unparsable")), str(block.get("permissionDecisionReason", "")), msg
     if msg:
         return "allow", "", msg

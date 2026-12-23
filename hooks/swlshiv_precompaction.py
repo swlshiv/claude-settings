@@ -1930,14 +1930,14 @@ def _transcript_has_tag(transcript_path):
         return any(COORDINATOR_TAG in line.casefold() for line in f)
 
 
-def owner_waits_scan(transcript_path, own_id):
-    """(coordinator, refused): whether the own session carries the coordinator tag, and the unanswered
+def owner_waits_scan(transcript_path, own_id, leased=False):
+    """(coordinator, refused): whether the own session carries the coordinator tag or `leased` (it holds lease/coordinator), and the unanswered
     refusals as [(identifier, label)], oldest first. The tags are the newest own get_session record,
     moved by each own set_session_tags add or remove after it. A refusal is answered by a later
     success of the same act (see _call_name); a success of another act does not answer it. A
     transcript that never holds the tag text is no coordinator's, and is not parsed."""
     import own_session  # the one reader of the own get_session record
-    if not _transcript_has_tag(transcript_path):
+    if not leased and not _transcript_has_tag(transcript_path):
         return False, []
     calls, uses, sets = {}, set(), {}
     tags, refused = set(), {}
@@ -1982,7 +1982,7 @@ def owner_waits_scan(transcript_path, own_id):
                         refused[key] = (ident, label)
                     elif not failed:
                         refused.pop(key, None)
-    return COORDINATOR_TAG in tags, list(refused.values())
+    return leased or COORDINATOR_TAG in tags, list(refused.values())
 
 
 def _owner_lines(text):
@@ -2017,6 +2017,17 @@ def _owner_entries(lines):
     return entries
 
 
+def _holds_coordinator_lease(payload, own_id):
+    """Whether this session holds lease/coordinator in the checkout the Stop payload's `cwd` names (a departure from the
+    tag alone: tag OR lease). False when the lease refs cannot be read, so a read that fails never holds a Stop. The holder
+    is compared as lease.holder_id forms it, beside the payload's and the scan's own id. Cost: one local `git for-each-ref`."""
+    import lease
+    import own_session
+    session_id = payload.get("session_id", "")
+    holders = (lease.holder_id(os.environ, session_id), session_id, own_id)
+    return own_session.lease_held_by(payload.get("cwd"), "coordinator", holders) is True
+
+
 def owner_waits_gap(payload):
     """The block reason when a coordinator's handoff does not keep what waits on the owner, else "".
     "" for an agent's call, a session that is not a coordinator, no handoff, and any read that fails."""
@@ -2031,7 +2042,7 @@ def owner_waits_gap(payload):
         # A cloud session's get_session record and set_session_tags calls name it session_<x>, not the
         # Stop payload's UUID (hooks/guard.py reads the same way).
         own_id = override.remote_session_id() or session_id
-        coordinator, refused = owner_waits_scan(payload.get("transcript_path", ""), own_id)
+        coordinator, refused = owner_waits_scan(payload.get("transcript_path", ""), own_id, _holds_coordinator_lease(payload, own_id))
         if not coordinator:
             return ""
         with open(path, "r", encoding="utf-8") as f:
@@ -2581,4 +2592,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

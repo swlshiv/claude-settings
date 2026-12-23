@@ -47,7 +47,9 @@ sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: no hook module sha
 import tracked_tree  # noqa: E402  copies the script under test into a scratch tree; rm_tree removes the run folder
 import test_nowindow  # noqa: E402  the one home of the whole-repo walk's skip list (SKIP_DIRS)
 import mutate_guard  # noqa: E402  the one home of the path-call names the selector reads (_PATH_NAMES, hooks/mutate_guard.py)
+from pin_files import import_closure, imported_names, repo_module  # noqa: E402,F401  the one import walk (hooks/pin_files.py); test_guard_inputs imports it from here
 import merge_tool_copy  # noqa: E402  the merge tool's source files: merge.py and each merge/merge_*.py (testing/merge_tool_copy.py)
+import workflow_steps  # noqa: E402  the module whose touched_step_flags a case below reads
 from workflow_steps import (  # noqa: E402  the one home of the step parser and of the if: reader
     SUITE_CMD, if_env, job_block, job_if, job_runs, job_workflow, starting_flags, step_blocks, step_commands, step_key,
     step_runs, suite_paths, picked_flags, _IfParser)
@@ -464,50 +466,7 @@ SIM_SUITE_FILES = ("bin/sim-test", "lint/test_sim_test.sh", "bin/sim-noise-servi
 SHELL_MACOS_SUITE_FILES = ("hooks/config_watch.py", "hooks/launch_guard.py")
 
 
-def imported_names(tree):
-    """Each module name the tree imports, at any depth: `import a.b`; `from a import b` (`a`, and `a.b` in case `b` is a
-    module); a string literal given to importlib.import_module or __import__."""
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            yield from (alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            yield node.module
-            yield from (node.module + "." + alias.name for alias in node.names)
-        elif isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant) \
-                and isinstance(node.args[0].value, str):
-            fn = node.func
-            if (isinstance(fn, ast.Name) and fn.id == "__import__") or \
-                    (isinstance(fn, ast.Attribute) and fn.attr == "import_module"
-                     and isinstance(fn.value, ast.Name) and fn.value.id == "importlib"):
-                yield node.args[0].value
-
-
 REPO = os.path.realpath(os.path.join(HERE, ".."))
-
-
-def repo_module(root, name, folders):
-    """The repo file a module name stands for in `folders`, or None: a/b.py, or a/b/__init__.py for a package."""
-    rel = name.replace(".", "/")
-    for folder in folders:
-        for cand in ("%s/%s.py" % (folder, rel), "%s/%s/__init__.py" % (folder, rel)):
-            if os.path.isfile(os.path.join(root, cand)):
-                return cand
-    return None
-
-
-def import_closure(root, roots, folders):
-    """-> the repo files the roots import, at any depth, the roots included. A module name counts only when it resolves under
-    `folders`, the folders the suite puts on sys.path; any other name (a stdlib module, a function) counts nothing."""
-    found, todo = set(roots), list(roots)
-    while todo:
-        with open(os.path.join(root, todo.pop()), encoding="utf-8") as f:
-            tree = ast.parse(f.read())
-        for name in imported_names(tree):
-            hit = repo_module(root, name, folders)
-            if hit and hit not in found:
-                found.add(hit)
-                todo.append(hit)
-    return found
 
 
 def export_suite_files():
@@ -792,12 +751,23 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertFlags(got, want_false=["pointer_windows", "shell_macos"])
 
     def test_workflow_or_scope_script_change_runs_everything(self):
-        for event in ("pull_request", "merge_group"):
-            for p in (".github/workflows/checks.yml", ".github/scripts/ci-scope.sh"):
-                with self.subTest(event=event, path=p):
-                    got = run([p], event=event)
-                    self.assertFlags(got, want_true=ALL)
-                    self.assertSuitesAll(got)  # fail-safe: a workflow or scope-script change runs every suite
+        # A ready pull request keeps every flag for both files. On a queue run with a proven base, green-head.sh, .gitattributes and a
+        # workflow text the reader cannot read ("changed" is no workflow) keep every flag too. ci-scope.sh alone does not (owner,
+        # "APPROVED", decision push-skip-on-proven-tree: path-scope the scope script): its own suites run, with no guard shard.
+        cases = [("pull_request", ".github/workflows/checks.yml"), ("pull_request", ".github/scripts/ci-scope.sh"),
+                 ("merge_group", ".github/workflows/checks.yml"), ("merge_group", ".github/scripts/green-head.sh"),
+                 ("merge_group", ".gitattributes")]
+        for event, p in cases:
+            with self.subTest(event=event, path=p):
+                got = run([p], event=event)
+                self.assertFlags(got, want_true=ALL)
+                self.assertSuitesAll(got)  # fail-safe: every suite runs
+        for event, kw in (("merge_group", {}), ("push", {"proven": True})):
+            with self.subTest(event=event, path=".github/scripts/ci-scope.sh"):
+                got = run([".github/scripts/ci-scope.sh"], event=event, existing=[".github/scripts/ci-scope.sh"], **kw)
+                self.assertFlags(got, want_true=["code"], want_false=["guard", "checks_guard"])
+                self.assertEqual(got.get("windows_guard"), "false", f"the scope script alone starts the Windows guard shards: {got}")
+                self.assertSuitesAll(got)  # the flags narrow, the suite list does not
 
     def test_a_test_run_signing_helper_change_runs_everything(self):
         # Every suite loads the helper, so a change to any of its three twins runs every job.
@@ -1031,9 +1001,9 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertEqual(self.true_set(run([self.SECTION_FILE], existing=[self.SECTION_FILE])), want,
                          "an edited section file sets flags other than hooks/test_guard.py's")
 
-    # Mod and map-skill tests run as a step of the checks, checks-windows and checks-macos jobs, run only on the
-    # `mods` flag. A job runs on its own flag, so a path that turns on `mods` must turn on checks_windows and
-    # checks_macos too, or a mod-only pull request starts neither job and the step never runs there.
+    # Mod and map-skill tests run as a step of the checks-rest, checks-windows and checks-macos jobs, run only on the
+    # `mods` flag. On a pull request the checks-windows step runs only on the checks_windows flag, so a path that turns on
+    # `mods` must turn on checks_windows too. checks-macos starts on no pull request; its flag is pinned beside it.
     # `mods` is in ALL, so every fail-safe case in the Scope class carries the mods check.
     MOD_JOBS = ["checks_windows", "checks_macos"]
     def test_a_mods_path_sets_the_mods_flag(self):
@@ -1215,11 +1185,11 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertEqual(self.true_set(run(["bin/compile-queue"], existing=["bin/compile-queue"])), {"shell_macos", "code"})
 
     # hooks/compile_queue.py keeps the hooks arm's flags (rest, macOS, code, guard; sweep is a derived flag, outside ALL) and adds the
-    # shell-macos job: the queue's no-op gate reads uname, so its Mac job runs too. Named failure: without the shell-macos add, that job
-    # skips a queue change.
+    # shell-macos job: the queue's no-op check reads uname, so its Mac job runs too. It adds `shoot`: the page export suite reaches
+    # this module through the guard. Named failure: without the shell-macos add, that job skips a queue change.
     def test_compile_queue_module_edit_also_turns_on_the_macos_shell_job(self):
         self.assertEqual(self.true_set(run(["hooks/compile_queue.py"], existing=["hooks/compile_queue.py"])),
-                         {"checks_windows_rest", "checks_macos", "code", "guard", "shell_macos"})
+                         {"checks_windows_rest", "checks_macos", "code", "guard", "shell_macos", "shoot"})
 
     # bin/shoot's suite installs a browser, so its own paths and the browser installers turn `shoot` on. An edit sets
     # `code` and `shoot` and no other flag in true_set (checks_guard is outside ALL; the cases below pin it).
@@ -2709,22 +2679,16 @@ def successor_tree(name, selector_text=None, deriver_text=None):
     """A scratch tree with the scope script as the successor of this one, and a selector stub: the script finds its selector by its own
     location (`$(dirname ...)/../../hooks/mutate_guard.py`), so the stub sits at that path in the tree. Returns the script's path there.
     `selector_text` is the stub's source; None runs the real selector. lint/layout.json is copied too, as the script reads it. The
-    selector runs under the hang stop, so hooks/_nowindow.py and bin/verdict are copied too: _nowindow loads bin/verdict beside its folder,
-    and verdict imports hooks/shared_names.py (the enqueue line's one home), so that is copied as well.
+    selector runs under the hang stop, so hooks/_nowindow.py and bin/verdict are copied too (_nowindow loads bin/verdict beside its folder),
+    each with the modules it imports.
     The deriver is lint/workflow_steps.py and reads the tree's checks.yml, so both are copied; `deriver_text` is a stub in place of the
     deriver, to make it fail or hang."""
     tree = os.path.join(RUN_DIR, name)
     tracked_tree.copy_tracked(tree, ".github/scripts")
-    os.makedirs(os.path.join(tree, "hooks"), exist_ok=True)
-    os.makedirs(os.path.join(tree, "lint"), exist_ok=True)
-    os.makedirs(os.path.join(tree, "bin"), exist_ok=True)
-    os.makedirs(os.path.join(tree, ".github", "workflows"), exist_ok=True)
-    shutil.copy(os.path.join(REPO, "lint", "layout.json"), os.path.join(tree, "lint", "layout.json"))
-    shutil.copy(os.path.join(REPO, "hooks", "_nowindow.py"), os.path.join(tree, "hooks", "_nowindow.py"))
-    shutil.copy(os.path.join(REPO, "bin", "verdict"), os.path.join(tree, "bin", "verdict"))
-    shutil.copy(os.path.join(REPO, "hooks", "shared_names.py"), os.path.join(tree, "hooks", "shared_names.py"))
-    shutil.copy(os.path.join(REPO, "lint", "workflow_steps.py"), os.path.join(tree, "lint", "workflow_steps.py"))
-    shutil.copy(os.path.join(REPO, ".github", "workflows", "checks.yml"), os.path.join(tree, ".github", "workflows", "checks.yml"))
+    # The tools and each module they import are copied by the import walk (copy_closure), so a module a tool gains is copied with no edit here.
+    # layout.json and checks.yml are read, never imported: the two files this fixture names.
+    tracked_tree.copy_closure(tree, ["bin/verdict", "hooks/_nowindow.py", "lint/workflow_steps.py"],
+                              data=["lint/layout.json", ".github/workflows/checks.yml"])
     if selector_text is not None:
         with open(os.path.join(tree, SELECTOR), "w", encoding="utf-8") as f:
             f.write(selector_text)
@@ -2987,6 +2951,249 @@ def suites_term(suite):
     """The if: term every suite CI step carries (decision scope-queue-steps): the run takes the step when the suites output is `all`, or
     lists the step's own suite, padded, so `lint/test_a.py` never matches `lint/test_ab.py`."""
     return f"(needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' {suite} '))"
+
+
+WORKFLOW_REL = ".github/workflows/checks.yml"
+SCOPE_REL = ".github/scripts/ci-scope.sh"
+# A step of the `checks` job that runs on every run that starts the job. An added step goes in before it.
+ADD_BEFORE = "      - name: Code-check action suite\n"
+
+
+def real_workflow():
+    with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
+        return f.read()
+
+
+def swapped(text, old, new):
+    """`text` with its first `old` replaced. Fails when `old` is absent, so no case runs on an unchanged workflow by mistake."""
+    if old not in text:
+        raise AssertionError(f"the workflow holds no {old!r}, so the case would test an unchanged text")
+    return text.replace(old, new, 1)
+
+
+def plain_step(extra="", command="python3 lint/test_added.py"):
+    """One step's text: its name, the `extra` key lines, and a one-line run."""
+    return f"      - name: Added suite\n{extra}        run: {command}\n\n"
+
+
+def shoot_step():
+    """A step gated on `shoot` alone, with a block run and no `shell:`. The real shoot steps each carry a `shell:`."""
+    return ("      - name: Added shoot suite\n        if: ${{ needs.scope.outputs.shoot == 'true' }}\n"
+            "        run: |\n          node --test lint/test_added.mjs\n\n")
+
+
+def workflow_run(base, head, event="merge_group", more=(), **kw):
+    """run() on a diff that turns the workflow text `base` into `head`, beside the paths of `more` that change too."""
+    return run([WORKFLOW_REL, *more], event=event, existing=[WORKFLOW_REL, *more], base_texts={WORKFLOW_REL: base},
+               contents={WORKFLOW_REL: head}, **kw)
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class NarrowedScopeArms(FlagAsserts, unittest.TestCase):
+    """The checks.yml and ci-scope.sh arms on a queue or push run with a proven base (owner, 21:10 CST Dec 16 2026: "yes absolutely",
+    and "APPROVED"; decision push-skip-on-proven-tree). A diff of the workflow turns on the flags of the steps it touches. Anything
+    the reader cannot call a plain test step change keeps every flag on. A narrowed workflow diff keeps the Linux guard group on: the
+    guard suite reads the real checks.yml (tests/guard), which the selector does not see."""
+
+    def assertNarrow(self, got, on=(), off=("shoot", "checks_windows_merge")):
+        """A narrowed workflow diff: code and the Linux guard group, the flags of `on`, and no Windows guard shard."""
+        self.assertFlags(got, want_true=("code", "guard", "checks_guard", *on), want_false=off)
+        self.assertEqual(got.get("windows_guard"), "false", f"the narrowed diff starts the Windows guard shards: {got}")
+        self.assertSuitesAll(got)
+
+    def assertEveryFlag(self, got):
+        self.assertFlags(got, want_true=ALL)
+        self.assertEqual(got.get("windows_guard"), "true", f"windows_guard must stay on: {got}")
+        self.assertSuitesAll(got)
+
+    def test_a_comment_only_workflow_edit_turns_no_heavy_flag_on(self):
+        base = real_workflow()
+        head = swapped(base, "\njobs:\n", "\njobs:\n  # A new comment line.\n")
+        for event, kw in (("merge_group", {}), ("push", {"proven": True})):
+            with self.subTest(event=event):
+                self.assertNarrow(workflow_run(base, head, event=event, **kw))
+
+    def test_an_added_linux_suite_step_leaves_the_windows_flags_off(self):
+        # The step has no if:, so it starts already and needs no flag. starting_flags alone would name one here (checks_guard).
+        base = real_workflow()
+        head = swapped(base, ADD_BEFORE, plain_step() + ADD_BEFORE)
+        self.assertNarrow(workflow_run(base, head))
+
+    def test_an_edited_shoot_step_turns_on_shoot_and_no_guard(self):
+        base = swapped(real_workflow(), ADD_BEFORE, shoot_step() + ADD_BEFORE)
+        head = swapped(base, "Added shoot suite", "Renamed shoot suite")
+        self.assertNarrow(workflow_run(base, head), on=("shoot",), off=("checks_windows_merge",))
+
+    def test_a_comment_line_inside_a_run_body_touches_its_step(self):
+        # A `#` line in a run body is content (a heredoc can hold one), so the step is touched. Only a comment outside run bodies is dropped.
+        base = swapped(real_workflow(), ADD_BEFORE, shoot_step() + ADD_BEFORE)
+        head = swapped(base, "          node --test lint/test_added.mjs\n",
+                       "          # a line of the body\n          node --test lint/test_added.mjs\n")
+        self.assertNarrow(workflow_run(base, head), on=("shoot",), off=("checks_windows_merge",))
+
+    def test_a_narrowed_run_keeps_the_flags_its_picked_suites_need(self):
+        # The stub selector picks a suite that only a `shoot` step runs. The scope script and the deriver both change.
+        script = successor_tree("narrow_pick_shoot", "print('lint/test_shoot.mjs')\n")
+        paths = [SCOPE_REL, "lint/workflow_steps.py"]
+        got = run(paths, event="merge_group", existing=paths, script=script)
+        # windows_guard is not read: lint/workflow_steps.py is a guard input (.github/guard-inputs.txt), so it stays on.
+        self.assertFlags(got, want_true=["code", "shoot"], want_false=["guard", "checks_guard"])
+        self.assertSuitesAll(got)
+
+    def test_every_other_workflow_change_keeps_every_flag(self):
+        real = real_workflow()
+        wake = "uses: $/actions/ci-done-comment\n        with:\n          job: scope\n"
+
+        def edited(extra="", command="python3 lint/test_added.py"):
+            """A base that holds one added step with `extra` keys, and the head that renames that step."""
+            base = swapped(real, ADD_BEFORE, plain_step(extra, command) + ADD_BEFORE)
+            return base, swapped(base, "name: Added suite\n", "name: Renamed suite\n")
+
+        cases = {
+            "a trigger": (real, swapped(real, "  merge_group:\n", "  merge_group:\n  release:\n")),
+            "a top-level key": (real, swapped(real, '  GIT_CONFIG_COUNT: "2"\n', '  GIT_CONFIG_COUNT: "3"\n')),
+            "a job-level key": (real, swapped(real, 'name: "Linux: lint checks"', 'name: "Linux: lints"')),
+            "a needs": (real, swapped(real, "    needs: [scope]\n", "    needs: [scope, push-skip]\n")),
+            "an added job": (real, real.rstrip("\n") + "\n\n  added-job:\n    runs-on: ubuntu-latest\n    steps:\n" + plain_step()),
+            "a step with uses": edited(extra="        uses: actions/checkout@v5\n"),
+            "a step with an id": edited(extra="        id: added\n"),
+            "a step with a shell": edited(extra="        shell: bash\n"),
+            "a step with a with": edited(extra="        with:\n          a: b\n"),
+            "a step that runs no test file": edited(command="echo hello"),
+            "a red-job wake step": (real, swapped(real, wake, wake.replace("job: scope", "job: other"))),
+        }
+        for name, (base, head) in cases.items():
+            with self.subTest(change=name):
+                self.assertEveryFlag(workflow_run(base, head))
+
+    def test_a_workflow_change_beside_the_reader_or_under_a_failed_reader_keeps_every_flag(self):
+        base = real_workflow()
+        head = swapped(base, "\njobs:\n", "\njobs:\n  # A new comment line.\n")
+        with self.subTest(case="the diff also changes lint/workflow_steps.py"):
+            self.assertEveryFlag(workflow_run(base, head, more=["lint/workflow_steps.py"]))
+        with self.subTest(case="the reader exits 1"):
+            script = successor_tree("narrow_failed_reader", "print('')\n", "import sys\nsys.exit(1)\n")
+            self.assertEveryFlag(workflow_run(base, head, script=script))
+
+    def test_a_changed_selector_import_beside_the_scope_script_keeps_every_flag(self):
+        paths = [SCOPE_REL, "lint/rule_audit.py"]
+        self.assertEveryFlag(run(paths, event="merge_group", existing=paths))
+
+    def test_an_edit_the_reader_cannot_follow_keeps_every_flag(self):
+        real = real_workflow()
+
+        def with_steps(steps):
+            return swapped(real, ADD_BEFORE, steps + ADD_BEFORE)
+
+        def with_env(value):
+            return swapped(real, '  GIT_CONFIG_COUNT: "2"\n', f'  GIT_CONFIG_COUNT: "2"\n  ADDED: {value}\n')
+
+        def renamed(steps):
+            base = with_steps(steps)
+            return base, swapped(base, "name: Added suite\n", "name: Renamed suite\n")
+
+        anchored = (plain_step(extra="        env: &shared\n          ADDED: one\n")
+                    + "      - name: Added gated suite\n        if: ${{ needs.scope.outputs.shoot == 'true' }}\n"
+                      "        env: *shared\n        run: python3 lint/test_added.py\n\n")
+        block = "      - name: Added suite\n        run: &body |\n          # one\n          python3 lint/test_added.py\n\n"
+        cases = {
+            "an env anchor a gated step uses": (with_steps(anchored), with_steps(anchored.replace("ADDED: one", "ADDED: two"))),
+            "a comment line in an anchored run body": (with_steps(block), with_steps(block.replace("# one", "# two"))),
+            "a quoted value over several lines": (with_env('"a\n  # one\n  b"'), with_env('"a\n  # two\n  b"')),
+            "an escaped quote over several lines": (with_env('"a \\"\n  # one\n  b"'), with_env('"a \\"\n  # two\n  b"')),
+            "an if: with != on a name the reader has no value for": renamed(
+                plain_step(extra="        if: ${{ needs.scope.outputs.added_name != 'true' }}\n")),
+            # pr_full is a declared scope output, so reads_only takes it. `== 'false'` stays unstartable even if pr_full gets its
+            # queue value, true.
+            "a touched step that no flag can start": renamed(plain_step(
+                extra="        if: ${{ needs.scope.outputs.pr_full == 'false' && needs.scope.outputs.shoot == 'true' }}\n")),
+            # install_pr is a declared scope output with no value in QUEUE_VALUES. Read as empty, `!= 'true'` would start the step.
+            "an if: that reads a declared output outside QUEUE_VALUES": renamed(
+                plain_step(extra="        if: ${{ needs.scope.outputs.install_pr != 'true' }}\n")),
+        }
+        for name, (base, head) in cases.items():
+            with self.subTest(change=name):
+                self.assertEveryFlag(workflow_run(base, head))
+
+    def test_a_declared_output_with_no_value_does_not_read_as_empty(self):
+        # On a queue run pr_full is true, so this step needs shoot. Read as empty, `!= 'true'` starts it with no flag.
+        cond = "needs.scope.outputs.pr_full != 'true' || needs.scope.outputs.shoot == 'true'"
+        base = swapped(real_workflow(), ADD_BEFORE, plain_step(extra=f"        if: ${{{{ {cond} }}}}\n") + ADD_BEFORE)
+        got = workflow_run(base, swapped(base, "name: Added suite\n", "name: Renamed suite\n"))
+        self.assertFlags(got, want_true=("code", "shoot"))
+
+    def test_the_readers_queue_values_are_what_the_script_writes(self):
+        # QUEUE_VALUES (lint/workflow_steps.py) is a copy of ci-scope.sh's outputs, so the script is run on a narrowed diff and read.
+        values = workflow_steps.QUEUE_VALUES
+        self.assertTrue(values, "QUEUE_VALUES is empty, so the check would pass with nothing to check")
+        for event, kw in (("merge_group", {}), ("push", {"proven": True})):
+            with self.subTest(event=event):
+                got = run([SCOPE_REL], event=event, existing=[SCOPE_REL], **kw)
+                self.assertEqual({name: got.get(name) for name in values}, values,
+                                 "the reader's queue values differ from the script's outputs")
+
+    def test_a_removed_step_and_the_old_form_of_a_changed_if_count(self):
+        base = swapped(real_workflow(), ADD_BEFORE, shoot_step() + ADD_BEFORE)
+        cases = {
+            "a removed step": swapped(base, shoot_step(), ""),
+            "an if: that left shoot": swapped(base, shoot_step(), swapped(shoot_step(), "outputs.shoot", "outputs.code")),
+        }
+        for name, head in cases.items():
+            with self.subTest(change=name):
+                self.assertNarrow(workflow_run(base, head), on=("shoot",), off=("checks_windows_merge",))
+
+    def test_a_renamed_real_suite_step_stays_narrow(self):
+        # The control of the refusals above: a real step's if: reads records_only_skip, a name with no value here, and stays narrow.
+        real = real_workflow()
+        head = swapped(real, "      - name: Action metadata suite\n", "      - name: Action metadata cases\n")
+        self.assertNarrow(workflow_run(real, head))
+
+    def test_a_hung_reader_keeps_every_flag(self):
+        base = real_workflow()
+        head = swapped(base, "\njobs:\n", "\njobs:\n  # A new comment line.\n")
+        script = successor_tree("narrow_hung_reader", "print('')\n", "import time\ntime.sleep(600)\n")
+        self.assertEveryFlag(workflow_run(base, head, script=script, hang_seconds=2, timeout=120))
+
+    def test_a_pull_request_or_scope_files_run_of_either_file_keeps_every_flag(self):
+        base = real_workflow()
+        head = swapped(base, "\njobs:\n", "\njobs:\n  # A new comment line.\n")
+        for name, kw in (("ready", {}), ("draft", {"draft": True})):
+            with self.subTest(run=name, path=SCOPE_REL):
+                self.assertEveryFlag(run([SCOPE_REL], existing=[SCOPE_REL], **kw))
+            with self.subTest(run=name, path=WORKFLOW_REL):
+                self.assertEveryFlag(workflow_run(base, head, event="pull_request", **kw))
+        # SCOPE_FILES mode has no guard-inputs pass, so it writes windows_guard off on any path: the case reads the other flags.
+        with self.subTest(run="scope files", path=SCOPE_REL):
+            self.assertFlags(run([SCOPE_REL], event="merge_group", existing=[SCOPE_REL], scope_files=[SCOPE_REL]), want_true=ALL)
+        with self.subTest(run="scope files", path=WORKFLOW_REL):
+            self.assertFlags(workflow_run(base, head, scope_files=[WORKFLOW_REL]), want_true=ALL)
+
+    def test_every_real_step_that_is_touched_still_starts(self):
+        # Every named step of the real workflow, renamed one at a time: a step that starts with every flag on also starts on the flags
+        # the reader adds to none.
+        touched = getattr(workflow_steps, "touched_step_flags", None)
+        self.assertIsNotNone(touched, "lint/workflow_steps.py has no touched_step_flags")
+        text = real_workflow()
+        flags = {name: "false" for name in ALL + DERIVED_FLAGS + ["windows_guard"]}
+        every = dict({name: "true" for name in flags}, suites="all")
+        missed, checked = [], 0
+        for job in job_names(text):
+            job_expr, block = job_if(text, job), job_block(text, job)
+            for step in step_blocks(block):
+                head = re.match(r"      - name: (.*)\n", step)
+                step_if = step_key(step, "if")
+                if head is None or not (job_runs(job_expr, every, "merge_group") and step_runs(step_if, every, "merge_group")):
+                    continue
+                # Swapped inside the job's own block, so two jobs with the same step text are each edited in their own place.
+                edited = swapped(step, head.group(0), f"      - name: {head.group(1)} renamed\n")
+                new = swapped(text, block, swapped(block, step, edited))
+                outs = dict(flags, suites="all", **{name: "true" for name in touched(text, new, dict(flags), "merge_group")})
+                outs["checks_windows_rest_2"] = outs["checks_windows_rest"]
+                checked += 1
+                if not (job_runs(job_expr, outs, "merge_group") and step_runs(step_if, outs, "merge_group")):
+                    missed.append((job, head.group(1)))
+        self.assertGreater(checked, 100, "the loop found too few steps to prove anything")
+        self.assertEqual(missed, [], "a touched step does not start on the flags the reader gives it")
 
 
 class SuitesTermEvaluator(unittest.TestCase):

@@ -248,7 +248,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        another live session, not the brief's target, carries that step and shares a cs-repo tag with the
                        subject (the target's record, or the create's own tags), read from this transcript's
                        list_sessions reads. A session whose newest row is archived is not live. The reason names the
-                       carrier. A brief to a target that carries the step passes. With no carrier found, no whole
+                       carrier. A brief to a target that carries the step needs no list read. A call is refused too while
+                       the step's lease on origin is live: a create whoever holds it, a brief when its target is not
+                       the holder (a record with no send id refuses no brief). With no carrier found, no whole
                        list_sessions read (a chain from no cursor, each next read's after_id the page before's last
                        row id, the last has_more false, none filtered), a target with no current record, and a
                        subject with no cs-repo tag are refusals. Steps and tags match without case. The same call is also
@@ -420,16 +422,20 @@ Other tools, in `judge` order:
                        writer; an override that lifts it moves the record. The reason names no path. A call that names no scratchpad touches no file. An override lifts it.
                        (scratchpad-owner)
   agent-tree-scratch  deny. Text: hooks/guard_agent_tree_scratch.py
+  waiting-raw-commit  deny. Text: hooks/guard_waiting_raw.py
   spawn-searches-existing-builds
-                       deny. An Agent or Task spawn of any role but a reviewer, Explore, refuter, design-reviewer, claude-code-guide, web-fetch or record-writer, a `create_session` tagged cs-build:lane and a
-                       lane brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text
-                       has no `Prior work:` line that names something, outside a fence. An empty or placeholder line
-                       (nothing, `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and
-                       only when the session transcript shows a `bin/item-search --prior-work` run of those words that
-                       read every source, and the none names that run's first printed hit; a named line needs such a run too, sharing two roots with the brief. A
-                       test-author none needs a 0-hit item-search of the test suite instead. A reviewer (a fix check too), an Explore, a refuter, a design-reviewer, a claude-code-guide, a web-fetch and a record-writer pass. An override lifts it.
-                       An Agent or Task spawn that passes gets the hits of that run's words appended to its prompt
-                       (hooks/guard_inject.py), which refuses nothing.
+                       deny. A Workflow `agent()` spawn of any role but a reviewer, Explore, refuter, design-reviewer,
+                       claude-code-guide, web-fetch or record-writer, a `create_session` tagged cs-build:lane and a lane
+                       brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text has no
+                       `Prior work:` line that names something, outside a fence. An empty or placeholder line (nothing,
+                       `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and only
+                       when the session transcript shows a `bin/item-search --prior-work` run of those words that read every
+                       source, and the none names that run's first printed hit; a named line needs such a run too, sharing
+                       two roots with the brief. A test-author none needs a 0-hit item-search of the test suite instead. An
+                       Agent or Task spawn needs no line and no run: it is refused only when its blind tag cannot be read, and
+                       one that passes gets the hits of a search on its brief's own words appended to its prompt
+                       (hooks/guard_inject.py). A lane start or lane brief that gets those hits (lane_target) needs no line
+                       either. An override lifts it.
                        (spawn-searches-existing-builds)
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
                        (haiku < sonnet < opus), an Agent or Task spawn that names a model below its row,
@@ -483,7 +489,7 @@ Other tools, in `judge` order:
                        role. An override lifts it. (brief-destructive-git)
   lane-effort-pin      deny. A `create_session` call that is a lane start (tagged `cs-build:lane`, or its prompt's
                        first non-blank line after the Grant line starts `Lane brief:`: `is_lane_create_session`) whose `effort` field is not
-                       exactly `high` (LANE_EFFORT), or whose prompt's first non-blank line does not
+                       exactly `medium` (LANE_EFFORT), or whose prompt's first non-blank line does not
                        start `Grant: ` (LANE_GRANT_MARKER) with the owner's words after it: a letter or digit, and no `<`
                        (shared_names.grant_line_holds_words). The prompt is
                        the whole brief, the Grant line first. A lane tag is
@@ -552,7 +558,6 @@ Other tools, in `judge` order:
   merge-checks, draft-pr, impeccable-review-only
                        deny. The MCP merge, pull request and Skill forms of the rules above.
   simulator-boot-bypass  deny. Text: hooks/guard_simulator.py
-  simulator-boot-cap     deny. Text: hooks/guard_simulator.py
   simulator-boot-twin    deny. Text: hooks/guard_simulator.py
   simulator-boot-route   deny. Text: hooks/guard_simulator.py
   simulator-boot-lease   deny. Text: hooks/guard_simulator.py
@@ -633,7 +638,7 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start",
@@ -924,6 +929,7 @@ while True:
             SCRATCH_MSG_REASON,
             _SCRATCH_EXPANSION,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             scratchpad_commit_file,
+            stdin_message_files,
             heredoc_offsets,
             message_texts,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             cited_record_path,
@@ -1197,20 +1203,15 @@ while True:
             AGENT_TREE_SCRATCH_REASON,
             agent_tree_scratch_hit,
         )
+        _loading = "guard_waiting_raw"
+        import guard_waiting_raw  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_pages"
         import guard_pages  # noqa: F401  its name comes in by the from-import below
         from guard_pages import (
             PAGE_EMPTY_REASON,  # noqa: F401  re-export: guard.PAGE_EMPTY_REASON and the notes that cite hooks/guard.py keep binding
             PAGE_THREAD_REPLY_REASON,
             PAGE_TOOL,
-            _question_form_module,
-            data_tool_judge,
-            data_tool_label_hit,
-            data_tool_writer_writes,
-            mockup_home_hit,
-            page_design_hit,
             page_stale_hit,
-            page_writer_hit,
         )
         guard_pages.use_guard_home(_HERE)
         _loading = "guard_impeccable"
@@ -1236,7 +1237,6 @@ while True:
         import guard_simulator  # noqa: F401  its names come in by the from-import below
         from guard_simulator import (
             SIM_MCP,
-            SIM_BOOT_CAP,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _simctl_boot_args,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _sim_commands,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _xcodebuild_boot_names,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1327,7 +1327,7 @@ while True:
             running_agent_hit,
             LOAD_SESSION_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             lane_session_hit,  # glossary-ok: the pinned name of an existing function
-            cpu_shell_hit,
+            cpu_shell_hit, queue_required_hit,
             load_full,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AUDIT_CLEANUP_SHELL_BAD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AUDIT_CLEANUP_SWEEP_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1729,15 +1729,16 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     number = 0
 
     def scratchpad_message_file(segment, where):   # the segment at `number`, read with its place in the command
-        return scratchpad_commit_file(segments, number, cwd, ends, stripped)
+        return scratchpad_commit_file(segments, number, cwd, ends, stripped, fed)
 
     for number, (segment, before) in enumerate(zip(segments, heredoc_offsets(segments, ends, stripped == raw))):
         if not segment.strip():
             continue
+        fed = stdin_message_files(segments, number, cwd, ends, stripped, raw, before)   # both rules below
         matched = agent and scratchpad_message_file(segment, cite_where)
         if matched:
             refuse(tool, "deny", "scratchpad-commit-msg-owner", SCRATCH_MSG_REASON, matched)
-        matched = cited_record_path(segment, raw, cite_where, before)
+        matched = cited_record_path(segment, raw, cite_where, before, fed)
         if matched.startswith(UNREAD_MARK):
             refuse(tool, "deny", "cite-by-id", UNREAD_REASON, matched[len(UNREAD_MARK):])
         if matched:
@@ -2141,8 +2142,8 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         settle_ask(tool, raw)
 
 
-# judge() reads these three tool names; the page rules that read DATA_TOOL live in hooks/guard_pages.py.
-from shared_names import CLAUDE_ARTIFACTS_DB, COMMENTS_TOOL, DATA_TOOL  # noqa: E402  the one home of the tool name, shared with hooks/call_judge.py
+# judge() reads the first two tool names; DATA_TOOL is re-exported, and the page rules that read it live in hooks/guard_pages.py.
+from shared_names import CLAUDE_ARTIFACTS_DB, COMMENTS_TOOL, DATA_TOOL  # noqa: E402, F401  the one home of the tool name, shared with hooks/call_judge.py
 
 
 # ------------------------------------------------------------------ SendMessage to a cloud session
@@ -2475,9 +2476,9 @@ def judge(payload) -> None:
     if claim:
         refuse(tool, "deny", "brief-claim-has-probe", claim[0], claim[1][:120])
 
-    # 9e1. A spawn names the prior work it searched (rule spawn-searches-existing-builds): any Agent, Task or Workflow agent() spawn but a
-    # exempt role's (PRIOR_WORK_EXEMPT_ROLES), a lane start, a lane brief. An override lifts it: the owner may mean the spawn as it stands.
-    unsearched = spawn_search_check(tool, tool_input, trust_transcript, str(payload.get("session_id") or ""))
+    # 9e1. A Workflow agent() spawn not on PRIOR_WORK_EXEMPT_ROLES, a lane start and a lane brief that get no hits block name the prior work
+    # they searched (rule spawn-searches-existing-builds). An Agent or Task spawn needs no line. An override lifts it: the owner may mean it as it stands.
+    unsearched = spawn_search_check(tool, tool_input, trust_transcript, str(payload.get("session_id") or ""), cwd=cwd)
     if unsearched:
         refuse(tool, "deny", "spawn-searches-existing-builds", unsearched[0], unsearched[1])
 
@@ -2515,7 +2516,7 @@ def judge(payload) -> None:
     if tool == "mcp__github__create_pull_request" and tool_input.get("draft") is not True:
         refuse(tool, "deny", "draft-pr", DRAFT_PR_REASON, "create_pull_request without draft")
 
-    # The MCP create tool's body carries this session's link, which the merge tool reads at the confirm (rule pr-create-session-link).
+    # The MCP create tool's body carries this session's link, which the merge tool reads at a standing draft's confirm and at take-out (rule pr-create-session-link).
     unlinked = create_pr_link_hit(tool, tool_input, cwd)
     if unlinked:
         refuse(tool, "deny", "pr-create-session-link", unlinked[0], unlinked[1])
@@ -2571,71 +2572,6 @@ def judge(payload) -> None:
             refuse(tool, "deny", "impeccable-review-only", IMPECCABLE_REASON, matched)
         return
 
-    if tool == DATA_TOOL:
-        import override  # the writer's record id (cse_<x> read as session_<x>); the payload's id is a local UUID
-        (rule, matched), item_writes = data_tool_judge(tool_input, cwd, override.remote_session_id())
-        if data_tool_writer_writes(tool_input, cwd):  # an item write or delete of this repo's waiting page: only the page writer makes one
-            not_writer = page_writer_hit(payload, cwd)
-            if not_writer[0]:
-                refuse(tool, "deny", "page-writer-only", not_writer[0], not_writer[1])
-        if not rule and item_writes:
-            rule, matched = data_tool_label_hit(item_writes, payload.get("transcript_path"), cwd)
-        if rule:
-            question_form = _question_form_module()
-        # One literal refuse() per rule: lint/rule_audit.py reads only string-literal rule ids.
-        if rule == "parked-line-id":
-            refuse(tool, "deny", "parked-line-id", question_form.PAGE_REASONS["parked-line-id"], matched)
-        if rule == "port-question":
-            refuse(tool, "deny", "port-question", question_form.PAGE_REASONS["port-question"], matched)
-        if rule == "uniform-pick":
-            refuse(tool, "deny", "uniform-pick", question_form.PAGE_REASONS["uniform-pick"], matched)
-        if rule == "press-link":
-            refuse(tool, "deny", "press-link", question_form.PAGE_REASONS["press-link"], matched)
-        if rule == "command-in-item":
-            refuse(tool, "deny", "command-in-item", question_form.PAGE_REASONS["command-in-item"], matched)
-        if rule == "gh-login-switch":
-            refuse(tool, "deny", "gh-login-switch", question_form.PAGE_REASONS["gh-login-switch"], matched)
-        if rule == "task-names-check":
-            refuse(tool, "deny", "task-names-check", question_form.PAGE_REASONS["task-names-check"], matched)
-        if rule == "task-why-cited":
-            refuse(tool, "deny", "task-why-cited", question_form.PAGE_REASONS["task-why-cited"], matched)
-        if rule == "owner-judge":
-            refuse(tool, "deny", "owner-judge", question_form.PAGE_REASONS["owner-judge"], matched)
-        if rule == "option-letter-keys":
-            refuse(tool, "deny", "option-letter-keys", question_form.PAGE_REASONS["option-letter-keys"], matched)
-        if rule == "option-letters-frozen":
-            refuse(tool, "deny", "option-letters-frozen", question_form.PAGE_REASONS["option-letters-frozen"], matched)
-        if rule == "rework-off-page":
-            refuse(tool, "deny", "rework-off-page", question_form.PAGE_REASONS["rework-off-page"], matched)
-        if rule == "question-form":
-            refuse(tool, "deny", "question-form", question_form.PAGE_REASONS["question-form"], matched)
-        if rule == "question-departs":
-            refuse(tool, "deny", "question-departs", question_form.PAGE_REASONS["question-departs"], matched)
-        if rule == "item-field-rendered":
-            if str(matched).endswith(question_form.PAGE_ONLY_MARK):
-                refuse(tool, "deny", "item-field-rendered", question_form.PAGE_REASONS["item-field-page-only"], matched)
-            if str(matched).endswith(question_form.N_MARK):
-                refuse(tool, "deny", "item-field-rendered", question_form.n_lead(matched) + question_form.PAGE_REASONS["item-n-number"], matched)
-            refuse(tool, "deny", "item-field-rendered", question_form.PAGE_REASONS["item-field-rendered"], matched)
-        if rule == "stops-named-in-holds":
-            refuse(tool, "deny", "stops-named-in-holds", question_form.PAGE_REASONS["stops-named-in-holds"], matched)
-        if rule == "item-placed":
-            refuse(tool, "deny", "item-placed", question_form.n_lead(matched) + question_form.PAGE_REASONS["item-placed"], matched)
-        if rule == "item-home-step":
-            refuse(tool, "deny", "item-home-step", question_form.PAGE_REASONS["item-home-step"], matched)
-        if rule == "question-checked-with-repo":
-            refuse(tool, "deny", "question-checked-with-repo", question_form.PAGE_REASONS["question-checked-with-repo"], matched)
-        if rule == "option-labels-match-chat":
-            refuse(tool, "deny", "option-labels-match-chat", question_form.PAGE_REASONS["option-labels-match-chat"], matched)
-        if item_writes:
-            unhomed = mockup_home_hit(item_writes, tool_input, cwd)
-            if unhomed:
-                refuse(tool, "deny", "mockup-home", unhomed[0], unhomed[1])
-            unseen = page_design_hit(item_writes, tool_input, cwd)
-            if unseen:
-                refuse(tool, "deny", "page-item-design", unseen[0], unseen[1])
-        return
-
     if tool == COMMENTS_TOOL:
         import question_form
         # A reply whose url names no artifact lands nowhere checkable, so it is refused wherever the repo has a waiting page.
@@ -2688,6 +2624,10 @@ def judge(payload) -> None:
                     refuse(tool, "deny", "scratchpad-owner", SCRATCHPAD_FOLDER_REASON, folder)
                 scratchpad_owner_write(payload, tool, tool_input, cwd, record=False)   # an overwrite, `rm` or `mv` of another agent's file is a refusal too: judged before the run refusal
                 refuse(tool, "deny", "scratchpad-owner", SCRATCHPAD_OWNER_REASON, owned)
+            # Last of the shell denies: a build or test run that no narrower rule refused goes through the compile queue.
+            queue_reason, queue_matched = queue_required_hit(tool, tool_input)
+            if queue_reason:
+                refuse(tool, "deny", "load-brake", queue_reason, queue_matched)
             scratchpad_owner_write(payload, tool, tool_input, cwd)   # the call passed: refuse an overwrite, else record the writer
         return
     if tool == SIM_MCP:

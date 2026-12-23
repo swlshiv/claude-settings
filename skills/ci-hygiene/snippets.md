@@ -32,7 +32,7 @@ permissions:
   contents: read
 jobs:
   detect:
-    if: ${{ !github.event.pull_request.draft }}   # step 11: a draft skips every job
+    if: ${{ !github.event.pull_request.draft }}   # step 11, the form where a draft skips every job (section 5a)
     runs-on: ubuntu-latest
     outputs:
       slow: ${{ steps.d.outputs.slow }}
@@ -72,20 +72,20 @@ Read the ruleset first, the way the merge tool does:
 gh api repos/<owner>/<repo>/rules/branches/<branch>
 ```
 
-Read its `required_status_checks` rule. It must name no check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST). If no ruleset names a check, read the classic protection:
+Read its `required_status_checks` rule. It must name no check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST), or only one that the repo's own ruling keeps (decision `main-branch-protection`). Exception: a repo whose merge queue is on requires `all-jobs-passed` (owner, 2026-12-22 15:06 CST). If no ruleset names a check, read the classic protection:
 
 ```sh
 gh api repos/<owner>/<repo>/branches/<branch>/protection
 ```
 
-Read `required_status_checks` in that output. It must name no check.
+Read `required_status_checks` in that output. The same rule holds.
 
 A skipped job fails the rollup, unless `scope-skips` names it (step 19). So skip a scoped-out
 suite at its CI step, and the job still passes. A required job that never starts, because of a
 path filter on the whole workflow, stops the merge. Require a matrix through one fan-in job with
 `if: always()`. Its check name stays fixed when the matrix changes.
 
-No check is required now (ruling `own-all-jobs-passed-removed`). `protect.py`, the one script that
+The shared form requires no check now (ruling `own-all-jobs-passed-removed`). Exception: a repo whose merge queue is on requires `all-jobs-passed` (owner, 2026-12-22 15:06 CST). `protect.py`, the one script that
 writes the ruled ruleset, still accepts only `all-jobs-passed` for `--check`, and refuses any other name.
 Its code change is pending (builder work). Preview first. The preview changes nothing. It prints what differs from the ruled form, such as the checks the ruleset holds now.
 
@@ -112,13 +112,13 @@ the rule with `gh api` by hand: a PUT to a ruleset replaces its rules. Ask the o
 concurrency:
   # Push runs, main's included, share one group keyed on the ref. GitHub keeps one pending run per group,
   # so a newer push replaces a queued one (decision test-strategy-reset). cancel-in-progress is on for PR runs only.
-  # The PR draft state is in the PR's key: a draft run (skips every job) must not cancel a ready run.
+  # The PR draft state is in the PR's key: a draft run (skips the heavy jobs) must not cancel a ready run.
   # Scheduled and manual runs key on the run id, so each has its own group.
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('{0}-{1}', github.ref, github.event.pull_request.draft) || github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```
 
-## 5a. No CI on a draft
+## 5a. Skip every job on a draft
 
 ```yaml
 on:
@@ -354,9 +354,9 @@ a step-level skip still starts a runner.
         run: echo "run the shell suite here"
 ```
 
-The scope flag comes from the scope job's outputs. A draft PR skips the scope job, so every job that
-needs it skips too (step 11). A job that runs only off pull requests skips at its CI steps the same
-way. A skipped job fails the rollup unless `scope-skips` names it. That input takes
+The scope flag comes from the scope job's outputs. The scope job runs on a draft PR too. A heavy job
+that needs it carries `needs.scope.outputs.pr_full != 'false'` in its job-level `if`, so it skips on a
+draft (step 11). A job that runs only off pull requests skips at its CI steps the same way. A skipped job fails the rollup unless `scope-skips` names it. That input takes
 `{job: [scope flag, ...]}`, and passes a listed job only when the scope job succeeded and each
 listed flag is exactly `"false"`.
 

@@ -24,7 +24,7 @@ Without a project, each session holds one or more roles, and the owner acts as t
 - **Batching.** A PR merges alone on its own green run, or joins a batch by the situation. Rule `git-integration-branch-merge` (lanes join one integration branch) governs a batch (decision `all-repos-switch-together`; decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling).
   The model adds only a review record on each PR (`templates/operating-model.md`, record
   `pr-review-record`). Under a standing merge grant, the batch runner batches each PR whose review record
-  is done, as `merge --reviewed` finds it, and merges the integration PR on green (a PR merges on its own green run, alone or in a batch by the situation). The owner is not
+  is done and whose session handed it in (decision `pr-ledger`), reading the list with `merge --reviewed`, and merges the integration PR on green (a PR merges on its own green run, alone or in a batch by the situation). The owner is not
   asked.
 - **The record branch.** An orphan branch, `roadmap` by default, that holds the roadmap data,
   briefs and role handoff notes. It is never merged into main. A fork names its own record branch,
@@ -34,7 +34,7 @@ Without a project, each session holds one or more roles, and the owner acts as t
   README gives the format. `templates/operating-model.md` says when to message instead.
 - **Briefs and role handoffs.** `templates/brief*.md` and `templates/role-handoff.md`. `scripts/brief_from_step.py <step> [--role R]`
   (shim `bin/brief`) fills `templates/brief.md` from a step file and the rulings that name it. `--role` prints an
-  agent role's brief (the script's `ROLES` lists them) judged by the guard's brief checks; it passes them only when `--transcript F` is given, since a `none found` Prior work line is unread without it. `--files` runs `mutate_guard.py --tests-for` once per path.
+  agent role's brief (the script's `ROLES` lists them) judged by the guard's brief checks. `--files` runs `mutate_guard.py --tests-for` once per path.
   `--role refuter --task-file F --plan-file F` takes no step, and the printer does not judge its brief (decision `plan-refuter`).
 
 A role handoff note and a session handoff are two cases of one meaning: notes one holder writes so the next
@@ -59,7 +59,7 @@ that triage or the batch runner writes for its successor.
    `roadmap-one-writer`, the record branch's one writer). The coordinator starts triage before any other
    session (decision `session-tiers`). Send triage the repo and the branch name. Triage does steps 2 and 3
    in its own worktree, then commits and pushes the branch. The push needs no PR and runs no CI.
-6. **Protect the default branch.** The shared form requires no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST). It is a ruleset that blocks deletion and force-push, and the Admin role can bypass on pull requests only. protect.py still writes the removed one-check form, and with `"protection"` merge refuses a base with no check, until the code change lands. So do not set it. Ask the owner. The current command previews with `python3 ~/.claude/skills/project-ops/scripts/protect.py --repo <owner>/<name> --check all-jobs-passed [--branch main]`. The script still refuses any other `--check` name, and more than one. Its `--confirm` form sets the removed form, so it waits for the owner's act (it changes the live repo). It never touches classic protection. With `"protection"`, merge reads the required checks from the ruleset first, then from classic protection, so keep `merge.requiredChecks` at `"protection"` in a repo that names its checks there. `"none"` names no check and reads neither (decision `private-repos-no-ci`).
+6. **Protect the default branch.** The shared form requires no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST). Exception: a repo whose merge queue is on requires `all-jobs-passed` instead (owner, 2026-12-22 15:06 CST). It is a ruleset that blocks deletion and force-push, and the Admin role can bypass on pull requests only. protect.py still writes the removed one-check form, and with `"protection"` merge refuses a base with no check, until the code change lands. So do not set it. Ask the owner. The current command previews with `python3 ~/.claude/skills/project-ops/scripts/protect.py --repo <owner>/<name> --check all-jobs-passed [--branch main]`. The script still refuses any other `--check` name, and more than one. Its `--confirm` form sets the removed form, so it waits for the owner's act (it changes the live repo). It never touches classic protection. With `"protection"`, merge reads the required checks from the ruleset first, then from classic protection, so keep `merge.requiredChecks` at `"protection"` in a repo that names its checks there. `"none"` names no check and reads neither (decision `private-repos-no-ci`).
 7. **Add the PR template.** If the adopting repo has no `.github/pull_request_template.md`, copy
    `templates/pull_request_template.md` to that path. Put it in by a pull request on the repo's default
    branch, never on the record branch. The template holds the two PR-body lines the merge tool reads:

@@ -24,6 +24,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.append(os.path.join(REPO, "testing"))
+import slow_git  # noqa: E402  the short read window and the slow git (testing/slow_git.py)
 sys.path.insert(0, os.path.join(REPO, "hooks"))
 from shared_names import step_lease_name  # noqa: E402  the one home of the step lease name (decision lease); stdlib only
 
@@ -44,7 +46,7 @@ TOPIC = "thermostat"
 LANE_BRIEF = "Lane brief: %s. Topic: %s." % (SLUG, TOPIC)
 FULL_SLUG = "abcdefghijklmnopqrstuvwxyz012345"  # 32 characters, the longest slug the Git rule allows
 # The literal copies a helper or a check must not hold: the values of shared_names' constants, read by prefix or whole.
-LANE_EFFORT_VALUE = "high"
+LANE_EFFORT_VALUE = "medium"
 LANE_MODEL_VALUE = "sonnet"
 TAG_PREFIXES = ("cs-build:", "cs-repo:", "cs-topic:", "cs-step:")
 LANE_BRIEF_VALUE = "Lane brief:"
@@ -268,6 +270,21 @@ class LaneStartHelper(unittest.TestCase):
         if rule:
             self.assertIn(rule, run.stderr, "the refusal names no %s: %s" % (rule, run.stderr))
 
+    @unittest.skipIf(os.name == "nt", "the slow git stand-in is a POSIX script")
+    def test_the_helpers_git_reads_outlast_a_hooks_silence_window(self):
+        # bin/lane-start is no hook: each git read it makes, the guard's rules included, takes the long hang stop
+        slow = slow_git.slow(os.path.join(self.work, "slow"))
+        env = helper_env()
+        env.pop("VERDICT_HANG_SECONDS", None)
+        env.update(PATH=slow.bin + os.pathsep + env["PATH"], SLOW_GIT_LOG=slow.log)
+        where = self.checkout()
+        run = subprocess.run(slow.python(HELPER, SLUG, TOPIC, GRANT, self.brief("Do the task.\n")),
+                             cwd=where, capture_output=True, text=True, timeout=300, env=env)
+        self.assertEqual(run.returncode, 0, "bin/lane-start exits %d: %s" % (run.returncode, run.stderr))
+        started, stopped = slow_git.reads(slow.log)
+        self.assertGreater(len(started), 1, "scope: the helper's own read and the guard's reads run git: %r" % started)
+        self.assertEqual(stopped, [], "a read outside a hook was stopped on the hook's silence window")
+
     def test_a_start_prints_one_json_object_with_the_create_session_fields(self):
         fields = self.start("--repo", OWNER_REPO)
         self.assertEqual(fields["title"], "%s: %s" % (SLUG, TOPIC))
@@ -448,9 +465,9 @@ class SharedConstants(unittest.TestCase):
                 return str_value(value)
         return None
 
-    def test_shared_names_defines_lane_effort_as_high(self):
+    def test_shared_names_defines_lane_effort_as_medium(self):
         self.assertEqual(self.shared_value("LANE_EFFORT"), LANE_EFFORT_VALUE,
-                         "hooks/shared_names.py defines no LANE_EFFORT of high, so the helper and the guard share none")
+                         "hooks/shared_names.py defines no LANE_EFFORT of medium, so the helper and the guard share none")
 
     def test_shared_names_defines_lane_model_as_sonnet(self):
         self.assertEqual(self.shared_value("LANE_MODEL"), LANE_MODEL_VALUE,

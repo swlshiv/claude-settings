@@ -1,0 +1,474 @@
+#!/usr/bin/env python3
+"""The store writer: one batch of waiting page writes becomes one pushed commit on a store branch (skill waiting-page,
+decision page-moves-off-claude-artifacts, slice 2).
+
+    python3 store_write.py --branch <store branch> --tip <commit the caller read> --writes <file>
+
+Run it in a checkout whose `origin` holds the branch and the `lease/triage` lease. The file holds {"writes": [...]} in the
+ArtifactData batch shape (`op` set, update, str_replace or delete; `collection`; `doc_id`; `data` or `file_path`, or
+`field`, `old_str`, `new_str`); other keys, and an `if_version`, are ignored: `--tip` is the version check. `update`
+replaces top-level keys, and {"__delete__": true} removes one. A `set` that leaves out a stored `dismissed` keeps it. No write sets or
+deletes an ask, and an update or str_replace of one names only ASK_SESSION_FIELDS.
+
+`bin/mail take --store-branch` calls capture() for a page mail of kind answer, ask, read or undo (the rules: decision
+page-moves-off-claude-artifacts, "Capture"). It is the one path that writes `answers/` or an ask, or deletes an ask; no
+flag here reaches it.
+It adds the codes store-branch, sender, address and body, and its commit message holds a `Mail: <id>` line.
+
+The commit's parent is the branch tip. It holds each doc at waiting/<collection>/<id>.json and waiting/view.json as
+view.py reads that commit. No working tree, index, HEAD or local branch moves; one remote-tracking ref is fetched.
+A refusal exits 1, prints `refused: <code>` and leaves the branch. Codes: live-branch, shape, answers, dismissed, ask, private,
+lease, tip, changed, missing, match, view, collision, push, and the rule name of hooks/question_form.py for a write its
+item_hit or park_id_hit refuses; `unknown` for a fetch that failed. The record branch and the default branch are
+refused under live-branch, with no flag to lift it.
+
+Cost per call: git processes for the lease read, one fetch, the doc reads, the commit and one push, plus one node start for
+the view. A push that loses to another writer repeats the fetch, the reads, the node start and the push, three pushes at
+most. A capture adds one git log over the branch for the mail id. No timer, no process left running, no file left behind.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+for folder in (HERE, os.path.join(ROOT, "hooks"), os.path.join(ROOT, "lint")):
+    sys.path.insert(0, folder)
+import _nowindow  # noqa: E402
+import export_page  # noqa: E402  the one home of canonical, the private-data scan and the collections
+import git_reads  # noqa: E402  the one home of the default branch read
+import layout  # noqa: E402  the one home of the record branch's name
+import lease  # noqa: E402
+import mail  # noqa: E402  commit_tree: a commit from a temp index, no working tree
+import override  # noqa: E402
+import question_form  # noqa: E402  the item and parked-line rules
+import stale_pages  # noqa: E402  parse_utc, the store's time read
+import view  # noqa: E402  the one home of the view's bytes
+
+WAITING_DIR = "waiting"
+VIEW_PATH = WAITING_DIR + "/" + export_page.VIEW_FILE
+OPS = ("set", "update", "str_replace", "delete")
+DOC_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # one path part; `park.<id>` holds a dot
+ANSWERS = "answers"  # the owner's words: a session may only delete one, to close it
+ASK_SESSION_FIELDS = ("owner", "read", "reply", "answered", "home", "filed")  # an ask's other fields are the page's
+PUSHES = 3
+PAGE_SENDER = "page/"  # the Worker's `from` mark; only its mail is captured
+MARKED = (question_form.WAITING_ITEMS, question_form.WAITING_ASKS)  # the collections a read mark names
+MAIL_LINE = "Mail: "  # the commit message line that says which mail a capture wrote
+
+
+class Refused(Exception):
+    def __init__(self, code, detail=""):
+        super().__init__(code, detail)
+        self.code, self.detail = code, detail
+
+
+def run_git(top, args, stdin=None):
+    """(exit code, stdout, stderr) of one git in `top`, stopped only on a hang (decision hang-stop)."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", LC_ALL="C")
+    with tempfile.TemporaryFile() as errors, tempfile.TemporaryFile() as feed:
+        feed.write((stdin or "").encode("utf-8"))
+        feed.seek(0)
+        code, out, hung = _nowindow.run_until_hang(["git", *args], cwd=top, env=env, stdin=feed, stderr=errors)
+        errors.seek(0)
+        said = errors.read().decode("utf-8", errors="replace")
+    return code, out, "git hung and was stopped" if hung else said
+
+
+def must(top, code_name, args, stdin=None):
+    code, out, said = run_git(top, args, stdin)
+    if code != 0:
+        raise Refused(code_name, "git %s: %s" % (args[0], mail.reason(said)))
+    return out
+
+
+def check_branch(top, branch):
+    """Refuse the record branch, by its default name and by the name the repo's extras file gives it, and the default
+    branch, by origin's HEAD and by its usual names: main moves only by pull request."""
+    try:
+        record = (layout.DEFAULT_RECORD_BRANCH, layout.record_branch(top))
+    except layout.LayoutError as err:
+        raise Refused("live-branch", "unknown: the record branch name cannot be read: %s" % err)
+    base, head = git_reads.read_default_base(top)
+    if base is None and head is None:
+        raise Refused("live-branch", "unknown: git could not read the default branch")
+    default = ["main", "master"] + [name.removeprefix("origin/") for name in (base, head) if name]
+    if branch.casefold() in (name.casefold() for name in (*record, *default)):
+        raise Refused("live-branch", "%s is the record branch or the default branch, which this writer does not write" % branch)
+
+
+def load_writes(path):
+    """The writes of the --writes file, each with its data resolved, so the rules judge the value that is applied."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            writes = json.load(handle)["writes"]
+    except (OSError, ValueError, KeyError, TypeError) as err:
+        raise Refused("shape", "the writes file is not {\"writes\": [...]} (%s)" % type(err).__name__)
+    if not isinstance(writes, list) or not writes:
+        raise Refused("shape", "the writes file holds no write")
+    found = []
+    for number, write in enumerate(writes):
+        if not (isinstance(write, dict) and write.get("op") in OPS and write.get("collection") in export_page.COLLECTIONS
+                and isinstance(write.get("doc_id"), str) and DOC_ID.fullmatch(write["doc_id"])):
+            raise Refused("shape", "write %d names no known op, collection and doc_id" % number)
+        write = dict(write)
+        if write["op"] in ("set", "update"):
+            write["data"] = question_form._write_data(write, os.getcwd())
+            if not isinstance(write["data"], dict):
+                raise Refused("shape", "write %d holds no data object" % number)
+        if write["op"] == "str_replace" and not (all(isinstance(write.get(k), str) for k in ("field", "old_str", "new_str"))
+                                                 and write["old_str"]):
+            raise Refused("shape", "write %d needs field, old_str and new_str" % number)
+        found.append(write)
+    return found
+
+
+def doc_path(write):
+    return "%s/%s/%s.json" % (WAITING_DIR, write["collection"], write["doc_id"])
+
+
+def private_scan(node, label):
+    finds = []
+    export_page.scan(node, label, finds)
+    if finds:  # the path and the kind only, never the value
+        raise Refused("private", "; ".join("%s: %s" % find for find in finds))
+
+
+def judge(write, top):
+    """Refuse a write by what it names, not by the doc it lands on: a stored doc may hold the owner's `dismissed`."""
+    op, collection = write["op"], write["collection"]
+    if export_page.kinds_in(write["doc_id"]):
+        raise Refused("private", "a doc_id in %s" % collection)
+    if collection == ANSWERS and op != "delete":
+        raise Refused("answers", "no session writes an answer: %s" % write["doc_id"])
+    if collection == question_form.WAITING_ASKS and op == "delete":
+        raise Refused("ask", "no session deletes an ask: %s" % write["doc_id"])
+    if collection == question_form.WAITING_ASKS:
+        named = [write["field"].split(".", 1)[0]] if op == "str_replace" else list(write.get("data") or ())
+        if set(named) & set(question_form.PAGE_ONLY_ITEM_FIELDS):
+            raise Refused("dismissed", question_form.PAGE_ONLY_REASON)
+        if op == "set" or set(named) - set(ASK_SESSION_FIELDS):  # the detail echoes no field name: it may be private
+            raise Refused("ask", "no session sets an ask or writes a field but %s: %s"
+                          % (", ".join(ASK_SESSION_FIELDS), write["doc_id"]))
+    if op == "delete":
+        return
+    label = "%s/%s" % (collection, write["doc_id"])
+    private_scan(write["new_str"] if op == "str_replace" else write["data"], label)  # before a rule echoes a value
+    if collection == question_form.WAITING_ITEMS:
+        rule, matched = question_form.item_hit(op, write, top, override.remote_session_id())
+        if rule:
+            raise Refused(rule, matched)
+    if collection == "meta" and write["doc_id"] == "page" and op in ("set", "update"):
+        matched = question_form.park_id_hit(op, write["data"])
+        if matched:
+            raise Refused(question_form.PARK_RULE, matched)
+
+
+def check_lease(top):
+    try:
+        held = lease.holds(top, "origin", "triage", lease.holder_id(os.environ))
+    except lease.Unknown as err:
+        raise Refused("lease", "unknown: %s" % err)
+    if not held:
+        raise Refused("lease", "this session does not hold lease/triage")
+
+
+def blobs(top, commit, paths):
+    """{path: blob sha} of the files of `commit` under `paths`; a path it does not hold is absent."""
+    listing = must(top, "tip", ["ls-tree", "-r", "-z", "--full-tree", commit, "--", *paths])
+    return {row.partition("\t")[2]: row.split()[2] for row in listing.split("\0") if row}
+
+
+def read_docs(top, commit):
+    """{collection: {doc id: data}} of the store at `commit`, the shape view.py reads."""
+    held = blobs(top, commit, [WAITING_DIR + "/" + name for name in export_page.COLLECTIONS])
+    wanted = [(path, sha) for path, sha in sorted(held.items()) if path.endswith(".json")]
+    docs = {name: {} for name in export_page.COLLECTIONS}
+    if not wanted:
+        return docs
+    out = must(top, "view", ["cat-file", "--batch"], "".join(sha + "\n" for _, sha in wanted))
+    data, at = out.encode("utf-8"), 0  # cat-file's sizes are byte counts
+    for path, _ in wanted:
+        end = data.index(b"\n", at)
+        size = int(data[at:end].split()[2])
+        _, collection, name = path.split("/", 2)
+        try:
+            docs[collection][name[:-len(".json")]] = json.loads(data[end + 1:end + 1 + size])
+        except ValueError:
+            raise Refused("view", "%s is not one JSON doc" % path)
+        at = end + 1 + size + 1
+    return docs
+
+
+def apply(docs, writes):
+    """Apply `writes` in order to `docs`. -> (the (collection, doc id) pairs touched, whether a doc was deleted)."""
+    before = {name: dict(found) for name, found in docs.items()}
+    touched, deleted = set(), False
+    for write in writes:
+        op, key = write["op"], (write["collection"], write["doc_id"])
+        found, name = docs[key[0]], "%s/%s" % key
+        touched.add(key)
+        if op == "delete":
+            deleted = found.pop(key[1], None) is not None or deleted
+        elif op == "set":
+            data = dict(write["data"])
+            stored = before[key[0]].get(key[1])
+            if isinstance(stored, dict) and "dismissed" in stored:
+                data["dismissed"] = stored["dismissed"]
+            found[key[1]] = data
+        elif op == "update":
+            if not isinstance(found.get(key[1]), dict):
+                raise Refused("missing", "update of %s, which the store does not hold" % name)
+            data = dict(found[key[1]])
+            for field, value in write["data"].items():
+                if isinstance(value, dict) and value.get("__delete__") is True:
+                    data.pop(field, None)
+                else:
+                    data[field] = value
+            found[key[1]] = data
+        else:
+            data = json.loads(json.dumps(found.get(key[1])))  # a copy: `before` shares the stored object
+            *parents, last = write["field"].split(".")
+            node = data
+            for part in parents:
+                node = node.get(part) if isinstance(node, dict) else None
+            text = node.get(last) if isinstance(node, dict) else None
+            if not isinstance(text, str) or text.count(write["old_str"]) != 1:
+                raise Refused("match", "old_str is not in %s.%s exactly once" % (name, write["field"]))
+            node[last] = text.replace(write["old_str"], write["new_str"])
+            private_scan(node[last], "%s.%s" % (name, write["field"]))  # the pieces can join into private text
+            found[key[1]] = data
+    return touched, deleted
+
+
+def commit(top, tip, docs, writes, trailer=None):
+    """The sha of one commit on `tip` that holds `writes`, applied to `docs` (its store), and the view of that store."""
+    touched, deleted = apply(docs, writes)
+    adds, removes = {}, []
+    for collection, doc_id in sorted(touched):
+        path = doc_path({"collection": collection, "doc_id": doc_id})
+        if doc_id in docs[collection]:
+            adds[path] = export_page.canonical(docs[collection][doc_id])
+        else:
+            removes.append(path)
+    try:
+        adds[VIEW_PATH] = view.view_of(docs).decode("utf-8")
+    except view.ViewError as err:
+        raise Refused("view", str(err))
+    message = "%sstore write: %s" % ("DELETE: " if deleted else "", ", ".join("%s/%s" % key for key in sorted(touched)))
+    if trailer:
+        message += "\n\n" + trailer
+    cache = must(top, "push", ["rev-parse", "--absolute-git-dir"]).strip()
+    try:
+        return mail.commit_tree(dict(os.environ, MAILBOX_CACHE=cache), tip, adds, removes, message)
+    except mail.MailError as err:
+        raise Refused("push", "the commit was not made: %s" % err)
+
+
+def write_store(top, branch, build):
+    """Push the commit build(tip) makes, built again on the new tip when another writer got there first. -> the pushed sha,
+    or None when build makes no commit."""
+    ref, tracking = "refs/heads/" + branch, "refs/remotes/origin/" + branch
+    for _ in range(PUSHES):
+        must(top, "unknown", ["fetch", "--quiet", "--no-tags", "origin", "+%s:%s" % (ref, tracking)])
+        tip = must(top, "unknown", ["rev-parse", "--verify", tracking + "^{commit}"]).strip()
+        new = build(tip)
+        if new is None:
+            return None
+        code, out, said = run_git(top, ["push", "--porcelain", "origin", "%s:%s" % (new, ref)])
+        if code == 0:
+            return new
+        lost = any(line.startswith("!") and "[rejected]" in line and ("fetch first" in line or "non-fast-forward" in line)
+                   for line in out.splitlines())
+        if not lost:
+            raise Refused("push", mail.reason(said + out))
+    raise Refused("collision", "other writers landed first %d times" % PUSHES)
+
+
+def batch_commit(top, branch, read_tip, writes, tip):
+    """The commit of a session's `writes` on `tip`, refused when a doc it touches changed since `read_tip`."""
+    paths = sorted({doc_path(write) for write in writes})
+    if run_git(top, ["merge-base", "--is-ancestor", read_tip, tip])[0] != 0:
+        raise Refused("tip", "the store branch %s does not hold the commit %s" % (branch, read_tip))
+    then, now = blobs(top, read_tip, paths), blobs(top, tip, paths)
+    changed = [path for path in paths if then.get(path) != now.get(path)]
+    if changed:
+        raise Refused("changed", "changed since %s: %s" % (read_tip, ", ".join(changed)))
+    return commit(top, tip, read_docs(top, tip), writes)
+
+
+def newest_time(answer):
+    """The newest of an answer's `at` and messages[].at as epoch seconds, or None when it holds no readable time."""
+    if not isinstance(answer, dict):
+        return None
+    messages = answer.get("messages")
+    nodes = [answer, *(messages if isinstance(messages, list) else [])]
+    times = [stale_pages.parse_utc(node.get("at")) for node in nodes if isinstance(node, dict)]
+    return max((found for found in times if found is not None), default=None)
+
+
+def not_newer(record, held):
+    """True when `held` has a time and `record`, which has one, is not newer."""
+    found = newest_time(held)
+    return found is not None and newest_time(record) <= found
+
+
+def parked_line(docs, target):
+    """True when `target` is `park.<id>` of a line that meta/page holds parked."""
+    parked = (docs["meta"].get("page") or {}).get("parked") or []
+    return any(isinstance(line, dict) and "park." + str(line.get("id")) == target for line in parked)
+
+
+def undo_body(body):
+    """True for {coll, id, of, prior, at, act?}: no act is an Undo. An ask takes an Undo with a null `prior` alone."""
+    act = body.get("act")
+    if body.get("coll") not in (ANSWERS, question_form.WAITING_ASKS) or "prior" not in body:
+        return False
+    if act not in (None, "withdraw", "unwithdraw"):
+        return False
+    prior, of = body["prior"], body.get("of")
+    if body["coll"] == question_form.WAITING_ASKS:
+        if act is not None or prior is not None:
+            return False
+    elif prior is not None and newest_time(prior) is None:
+        return False
+    if act == "unwithdraw":
+        return prior is not None
+    return isinstance(of, str) and stale_pages.parse_utc(of) is not None
+
+
+def undo_writes(docs, target, body):
+    """The writes that take back a record. Undo and withdraw act only while the store holds the record `of` names."""
+    coll, act, prior = body["coll"], body.get("act"), body["prior"]
+    stored = docs[coll].get(target)
+    restore = {"op": "set", "collection": coll, "doc_id": target, "data": prior}
+    item = docs[question_form.WAITING_ITEMS].get(target)
+    last = (item or {}).get("lastAnswer")
+    used = prior is not None and not_newer(prior, last)  # the writer read it, so it is not stored again
+    if act == "unwithdraw":
+        # A ruling (page.html isRuling) is closed, and its overturn is still the owner's to put back.
+        is_open = parked_line(docs, target) if target.startswith("park.") else item is not None and (
+            item.get("status") != "closed" or item.get("arbiter") is True and prior.get("choice") == "overturn")
+        return [restore] if stored is None and is_open and not used else []
+    if stored is None or newest_time(stored) != stale_pages.parse_utc(body["of"]):
+        return []
+    delete = {"op": "delete", "collection": coll, "doc_id": target}
+    if act == "withdraw":
+        return [delete]
+    if prior is not None:
+        # A replied follow-up stays stored (stale_pages.py reply batch), so a `prior` that is that record is put back.
+        kept = used and prior.get("followup") is True and newest_time({"at": prior.get("at")}) == newest_time({"at": last.get("at")})
+        return [restore] if kept or not used else [delete]
+    # A message newer than `at` was added over a kept answer, and that answer's receipt still holds.
+    added = newest_time({"at": stored.get("at")}) != newest_time(stored)
+    if coll == ANSWERS and not added and stored.get("act") != "close" and target in docs["receipts"]:
+        return [delete, {"op": "delete", "collection": "receipts", "doc_id": target}]
+    return [delete]
+
+
+def captured_writes(docs, kind, target, body):
+    """The writes a page mail makes on `docs`; none when the store already holds what it says."""
+    if kind == "undo":
+        return undo_writes(docs, target, body)
+    missing = Refused("missing", "the store holds no target for this %s mail" % kind)
+    if kind == "answer":
+        item = docs[question_form.WAITING_ITEMS].get(target)
+        if target.startswith("park."):
+            if not parked_line(docs, target):
+                raise missing
+        elif item is None:
+            raise missing
+        if any(not_newer(body, held) for held in (docs[ANSWERS].get(target), (item or {}).get("lastAnswer"))):
+            return []
+        return [{"op": "set", "collection": ANSWERS, "doc_id": target, "data": body}]
+    if kind == "ask":
+        if target in docs[question_form.WAITING_ASKS]:
+            return []
+        return [{"op": "set", "collection": question_form.WAITING_ASKS, "doc_id": target, "data": body}]
+    stored = docs[body["coll"]].get(target)
+    if stored is None:
+        raise missing
+    if stored.get("dismissed") == body["dismissed"]:
+        return []
+    return [{"op": "update", "collection": body["coll"], "doc_id": target, "data": {"dismissed": body["dismissed"]}}]
+
+
+def capture(branch, mid, kind, addr, sender, re_id, text):
+    """Write one page mail of kind answer, ask, read or undo into the store on `branch`, once per mail id. `addr` is the address
+    the mail sits under. A refusal raises Refused. A rerun, or a mail the store is already past, writes nothing."""
+    if not branch:
+        raise Refused("store-branch", "a %s mail is taken only with --store-branch <branch>" % kind)
+    if not sender.startswith(PAGE_SENDER):
+        raise Refused("sender", "only mail from %s is captured" % PAGE_SENDER)
+    top = must(os.getcwd(), "shape", ["rev-parse", "--show-toplevel"]).strip()
+    slug = mail.repo_slug(top)
+    if not slug or addr != "repo/" + slug:  # another repo's page mail must not reach this repo's store
+        raise Refused("address", "the mail is not for this checkout's repo")
+    check_branch(top, branch)
+    try:
+        body = json.loads(text)
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise Refused("body", "the body is not a JSON object")
+    target = re_id if kind == "answer" else body.get("id")
+    if not (isinstance(target, str) and DOC_ID.fullmatch(target)):
+        raise Refused("missing" if kind == "answer" else "body", "the %s mail names no doc id" % kind)
+    if export_page.kinds_in(mid) or export_page.kinds_in(target):  # both reach the public commit message
+        raise Refused("private", "the mail id or the doc id")
+    private_scan(body, kind)
+    if kind == "answer" and newest_time(body) is None:
+        raise Refused("body", "the answer holds no readable time")
+    if kind == "read":
+        mark = body.get("dismissed", False)
+        if body.get("coll") not in MARKED or not (mark is None or isinstance(mark, str)
+                                                  and stale_pages.parse_utc(mark) is not None):
+            raise Refused("body", "a read mark is {coll: %s, id, dismissed: a time or null}" % " or ".join(MARKED))
+    if kind == "undo" and not undo_body(body):
+        raise Refused("body", "an undo is {coll: %s or %s, id, of: a time, prior: a record or null, act?}"
+                      % (ANSWERS, question_form.WAITING_ASKS))
+    check_lease(top)
+    line = MAIL_LINE + mid
+
+    def build(tip):
+        said = must(top, "unknown", ["log", "--fixed-strings", "--grep=" + line, "--format=%B%x00", tip])
+        if any(line in message.splitlines() for message in said.split("\0")):  # a whole line: ids prefix each other
+            return None
+        docs = read_docs(top, tip)
+        writes = captured_writes(docs, kind, target, body)
+        return commit(top, tip, docs, writes, line) if writes else None
+
+    return write_store(top, branch, build)
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="store_write.py", allow_abbrev=False)
+    parser.add_argument("--branch", required=True)
+    parser.add_argument("--tip", required=True, help="the store branch commit the caller read")
+    parser.add_argument("--writes", required=True)
+    args = parser.parse_args(argv)
+    try:
+        top = must(os.getcwd(), "shape", ["rev-parse", "--show-toplevel"]).strip()
+        check_branch(top, args.branch)
+        if not re.fullmatch(r"[0-9a-f]{40,64}", args.tip):
+            raise Refused("tip", "--tip is not a full commit sha")
+        writes = load_writes(args.writes)
+        for write in writes:
+            judge(write, top)
+        check_lease(top)
+        new = write_store(top, args.branch, lambda tip: batch_commit(top, args.branch, args.tip, writes, tip))
+    except Refused as refused:
+        print("refused: %s\n%s" % (refused.code, refused.detail))
+        return 1
+    print("wrote %s on %s" % (new, args.branch))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks"))
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
+    sys.exit(main(sys.argv[1:]))

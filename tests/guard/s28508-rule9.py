@@ -43,7 +43,7 @@ add("floor: Agent builder with model haiku names sonnet, and not opus", "deny", 
     tool="Agent", prompt="do it", model="haiku", subagent_type="builder")
 # An Explore on Opus is refused with or without the Audit: marker. The marker lifts an Explore to Sonnet only, not to
 # Opus (owner, Dec 13 2026). An owner override still lifts it (decision agent-model-cap).
-add("floor: Agent Explore with model opus and no Audit: marker is denied (item 137)", "deny",
+add("floor: Agent Explore with model opus and no Audit: marker is denied (item 137, narrowed 22:29 CST Dec 13 2026)", "deny",
     "agent-model-cap", tool="Agent", prompt="do it", model="opus", subagent_type="Explore")
 add("floor: Agent Explore with model opus and Audit: on line one is denied (the marker lifts only to sonnet)", "deny",
     "agent-model-cap", tool="Agent", prompt="Audit: check the glossary for meaning drift.", model="opus",
@@ -340,8 +340,8 @@ add("floor step-up: reviewer with Round 2 of 3 and the guard marker, no model, k
     carries=("Reviewer round 2 runs on Sonnet.",), lacks=(GUARD_REASON, "Spawn it with model"))
 
 # ---- Rule 9, the Opus ceiling (decision agent-model-cap). An Agent or Task spawn that sets model opus is
-# refused under `agent-model-cap`, unless a standing grant covers it: Plan, the designer, the design reviewer, and an
-# Explore whose brief carries the Audit: marker. A builder has no grant at any round, so a Round or Try marker never
+# refused under `agent-model-cap`, unless a standing grant covers it: Plan, the designer and the refuter. A
+# builder has no grant at any round, so a Round or Try marker never
 # earns Opus. An owner override lifts the refusal. A reviewer's last step-up is a per-spawn word, so it is refused too.
 # The floor and the step-up deny first, so the middle step-up on opus above stays a deny. The deny cases stay in the floor and step-up blocks,
 # and the sonnet and haiku controls sit there too: floor_hit and step_up_hit judge them as before.

@@ -23,7 +23,7 @@ The pointer follows the time line on the same line. The inbox stamp and `line()`
 Plain stdout is context for UserPromptSubmit. SubagentStart takes context only as JSON, so
 `--agent` prints `hookSpecificOutput` with `additionalContext` (Claude Code hooks reference).
 A prompt turn holds all its output until the run ends (`Printed`). When a judge call failed in this process, the output is
-instead one JSON object: the held text as `additionalContext`, the shared alert as `systemMessage` (decision judge-fail-alert;
+instead one JSON object: the shared alert as `systemMessage`, and as `additionalContext` the judge line, then the held text (decision judge-fail-alert;
 decision_watch.emit_judge_alert). The object is the whole of stdout, so no line follows it.
 The US rule is coded here, not read from zoneinfo: Windows Python often has no tz database.
 Advisory, fail-open: any error prints one stderr line and exits 0.
@@ -71,8 +71,8 @@ Each UserPromptSubmit in a repo with a waiting page also prints the page-behind 
 per version of main's page.html (decision page-stale-publish; stale_pages.turn_line). A checkout with no extras file reads the
 default branch's file. Cost per prompt, git starts measured: a repo with no extras file and no origin/HEAD ref, origin/main ref
 or packed-refs takes a walk up to `.git` and a few file checks, with no git and no import of the page tool. A repo whose extras
-file names no page returns after that file read. Any other repo with nothing changed imports the page tool and takes a few stats, with no git. git runs, read-only, only when the session first
-checks or the settings clone's origin/main ref or FETCH_HEAD, the repo's origin/roadmap, origin/HEAD or origin/main ref, a
+file names no page returns after that file read. Any other repo with nothing changed imports the page tool and reads the extras file, imports the record branch reader and takes a few stats, with no git. git runs, read-only, only when the session first
+checks or the settings clone's origin/main ref or FETCH_HEAD, the repo's record branch ref on origin, origin/HEAD or origin/main, a
 packed-refs file, the local page stamp or the url in the repo's extras file changed since: 2 starts with an extras file that
 names a page (TURN_GIT_BOUND, the test's bound), 3 with no extras file and origin/HEAD set, 4 with no origin/HEAD, at most 2
 in a repo whose default branch names no page. <session_id>.pagecheck is then rewritten. <session_id>.pageshown, the mark, gets
@@ -636,7 +636,7 @@ class Printed:
     def release(self):
         """Prints the held text to the real stdout once, after main has put it back. A judge call that failed this process
         (decision_watch.JUDGE_FAILURES, read from sys.modules only: this hook never imports it) turns the whole of stdout into
-        one JSON object: the held text as `additionalContext`, the shared alert as `systemMessage` (decision judge-fail-alert).
+        one JSON object: the shared alert as `systemMessage`, and the judge line ahead of the held text as `additionalContext`.
         Otherwise each chunk goes out in its own try, so a chunk stdout cannot encode becomes one stderr line and the rest still print."""
         dw = sys.modules.get("decision_watch")
         try:
@@ -807,4 +807,10 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    try:  # this hook fails open: the install can land local_time.py before its siblings
+        import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    except ImportError:
+        pass
+    else:
+        utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

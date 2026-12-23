@@ -44,7 +44,7 @@ def bash_path():
 
 def vcs(where, *args):
     answer = _nowindow.run([VCS, "-C", where, *IDENT, *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                            timeout=20)
+                            hang=_nowindow.hang_seconds_default())
     if answer.returncode != 0:
         sys.exit("proof setup failed: %s %s: %s" % (VCS, " ".join(args), answer.stderr.strip()))
 
@@ -60,7 +60,7 @@ def start_leaking_server(cwd, port):
     python = sys.executable.replace("\\", "/")
     script = ('"%s" -m http.server %d --bind 127.0.0.1 >/dev/null 2>&1 </dev/null &\n'
               "echo started" % (python, port))
-    _nowindow.run([bash_path(), "-c", script], cwd=cwd, capture_output=True, timeout=20)
+    _nowindow.run([bash_path(), "-c", script], cwd=cwd, capture_output=True, hang=_nowindow.hang_seconds_default())
     deadline = time.time() + 15
     while time.time() < deadline:  # bounded readiness read for a fixture this file started
         for entry in sweep.list_listeners() or []:
@@ -113,14 +113,14 @@ def main(argv):
         if old:
             print("firing: sweep.py --confirm on the primary checkout (the cleanup before this fix)")
             _nowindow.run([sys.executable, os.path.join(HERE, "sweep.py"), primary, "--confirm"],
-                           env=env, capture_output=True, text=True, timeout=120)
+                           env=env, capture_output=True, text=True, hang=_nowindow.hang_seconds_default())
         else:
             payload = {"hook_event_name": "SubagentStop", "agent_id": id_a, "cwd": wt_a,
                        "session_id": "proof"}
             print("firing: agent_end_reap.py with SubagentStop for agent-%s" % id_a)
             _nowindow.run([sys.executable, os.path.join(HERE, "agent_end_reap.py")],
                            input=json.dumps(payload), env=env, capture_output=True, text=True,
-                           timeout=120)
+                           hang=_nowindow.hang_seconds_default())
             with open(os.path.join(config, "state", "agent-end-payloads.jsonl")) as handle:
                 record = json.loads(handle.readlines()[-1])
             for decision in record.get("decisions") or []:
@@ -150,4 +150,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

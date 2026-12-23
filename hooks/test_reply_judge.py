@@ -821,6 +821,25 @@ def case_new_rules_are_judged_rules_and_counted():
           prompt_head(only.prompt())[:120])
 
 
+def case_keep_going_reads_next_and_unstarted_in_every_prompt():
+    # The judge is the only keep-going check (decision keep-going-check-one-concept), so both the older and the
+    # newer-rules prompt ask it to judge each Next and Unstarted item, and neither tells it to skip a wait or work
+    # because such a line lists it.
+    config = sample_config("keep-going-next")
+    full = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1: the full prompt
+    only = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 2: the new rules only
+    for label, run in (("older", full), ("new only", only)):
+        sentences = rule_sentences(run, MARK)
+        check("keep going, %s: each Next and Unstarted line is read" % label,
+              has_pin(sentences, ("next line",), ("unstarted line",), ("each item",)), sentences)
+        check("keep going, %s: work that could start now is flagged" % label,
+              has_pin(sentences, ("could start now",), ("no real wait",)), sentences)
+        check("keep going, %s: one item's wait excuses no other" % label,
+              has_pin(sentences, ("excuses no other",)), sentences)
+        check("keep going, %s: no line exempts a wait or work" % label,
+              not has_pin(sentences, ("unstarted",), ("next",), ("never flag",), ("wait", "work")), sentences)
+
+
 def case_new_rules_prompt_names_the_exemptions():
     config = sample_config("new-exempt")
     run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1, sampled
@@ -2908,6 +2927,8 @@ def other_triggers(module, reply, own=""):
         found.append("main claim")
     if trigger_matches(module, "has_state_claim", reply):
         found.append("state claim")
+    if trigger_matches(module, "has_owner_wait", reply):
+        found.append("owner wait")
     return [name for name in found if name != own]
 
 
@@ -3301,6 +3322,38 @@ def case_state_claim_inside_quotes_is_not_judged_off_sample():
 
 def case_state_claim_controls_are_not_judged_off_sample():
     run_off_sample_rows("state claim control", STATE_CLAIM_CONTROLS, judged=False)
+
+
+# --------------------------------------------------------------------------- owner wait, off sample
+# output-never-hand-off-doable-step: a reply that says an act waits on the owner, or is outside the session's scope, is
+# judged on every Stop (decision cant-claim-needs-probe, the owner-wait claim).
+OWNER_WAIT_JUDGED = (  # (shape, reply)
+    ("needs your typed word", "Done: I left the model alone, as a model switch needs your own typed word."),
+    ("needs the owner's approval", "Done: the archive step requires the owner's approval."),
+    ("only you can", "Done: only you can turn on that setting."),
+    ("outside my permissions", "Done: that folder is outside my permissions."),
+    ("out of this session's scope", "Done: the deploy is out of this session's scope."),
+)
+OWNER_WAIT_CONTROLS = (
+    ("word count", "Done: the report needs fewer words."),
+    ("quoted", 'Done: the owner wrote "this needs your approval", so the lane took it as the task.'),
+    ("out of scope of the pull request", "Done: the rename is out of scope for this pull request."),
+)
+
+
+def case_owner_wait_phrases_are_judged_off_sample():
+    run_off_sample_rows("owner wait", OWNER_WAIT_JUDGED, judged=True, own="owner wait")
+
+
+def case_owner_wait_controls_are_not_judged_off_sample():
+    run_off_sample_rows("owner wait control", OWNER_WAIT_CONTROLS, judged=False)
+
+
+def case_the_prompt_does_not_keep_a_model_switch_for_the_owner():
+    # Catches: the prompt's own example said a session's model switch waits for the owner, the claim of the incident.
+    head = reference_module().INSTRUCTIONS
+    check("owner wait: the prompt names no model switch as the owner's", "such as a model switch" not in head)
+    check("owner wait: the prompt flags an unchecked owner wait", "names no rule, tool, check or result" in head)
 
 
 # --------------------------------------------------------------------------- the Reads list
@@ -3847,6 +3900,7 @@ CASES = (
     case_older_rule_finding_still_prints_its_note,
     case_failed_new_rules_call_prints_nothing_and_exits_zero,
     case_new_rules_are_judged_rules_and_counted,
+    case_keep_going_reads_next_and_unstarted_in_every_prompt,
     case_new_rules_prompt_names_the_exemptions,
     case_note_holds_older_reason_and_each_new_entry_led_by_its_id,
     case_full_prompt_answer_carries_note_and_new_entry,
@@ -4013,6 +4067,9 @@ CASES = (
     case_state_claim_phrases_are_judged_off_sample,
     case_state_claim_inside_quotes_is_not_judged_off_sample,
     case_state_claim_controls_are_not_judged_off_sample,
+    case_owner_wait_phrases_are_judged_off_sample,
+    case_owner_wait_controls_are_not_judged_off_sample,
+    case_the_prompt_does_not_keep_a_model_switch_for_the_owner,
 )
 
 

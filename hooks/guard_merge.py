@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from guard_core import (
-    COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, redirect_width, basename, cap_safe, command_root, GIT_WORK_TREE_RE,
+    COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, subcommand_call, redirect_width, basename, cap_safe, command_root, GIT_WORK_TREE_RE,
     REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
     is_cloud, lint_dir, shell_abs, strip_heredoc_bodies, strip_redirections,
 )
@@ -67,7 +67,7 @@ def git_call_of(segment: str):
     cursor = _git_subcommand_index(tokens, index)
     if cursor >= len(tokens):
         return None
-    return tokens[cursor].lower(), tokens[cursor + 1:]
+    return subcommand_call(tokens[cursor], tokens[cursor + 1:])
 
 
 def _gh_root_repo_flag(tokens, index):
@@ -2747,7 +2747,8 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
 ROLE_TIERS = ("batch-runner", "lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
 LEASE_BATCH = lease.BATCH_HAT  # the hat whose lease proves the batch merge (decision lease; hooks/lease.py, the one home of the hat names)
 ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by the checkout being on one of that step's lane branches (_lane_branch_proves)
-STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges its own pull request
+# copy-of: merge/merge.py: the guard loads the merge tool only on the paths that need it, never for one constant at import
+STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges through the merge tool
 STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/lease.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision
 LANE_BRANCH_PREFIX = lane_head_refs("")[1]  # `lane/`, from the one home of the head refs; a bare slug branch is no proof of a lane
 STEP_LEASE_PREFIX = step_lease_name("")  # the name prefix of a lane's step lease (hooks/shared_names.py, the one home)
@@ -2757,7 +2758,7 @@ ROLE_REASON = (
     "merge-role-proof: this session does not prove the merge role it claims. "
     "A batch runner, a coordinator, a triage and a consultant prove their merge right with the hat lease each holds, which the merge tool reads itself, so none of them records a role. "
     "A lane proves its role by its checkout: be on the lane's own branch, `lane/<slug>` for step <slug> (create it when it does not exist, else switch to it), in a claude-settings checkout, "
-    "name that step with --step, then retry; or post the review log on the PR for your branch, and the batch runner finds it "
+    "name that step with --step, then retry; or post the review log on the PR for your branch and, once the review passes, message the active batch runner "
     "(list_sessions, tag cs-build:batch-runner, same cs-repo, names the runner; get_session on a listed session shows its tags). "
     "(ruling own-998-b-lane-branch-proof, a lane proves itself by its branch)"
 )
@@ -3635,6 +3636,7 @@ PR_SESSION_LINK_REASON = (
     "Rule (Git, pr-create-session-link): this pull request's body has no line that names this session. Every pull request names its session, "
     "so the session can be found from any machine. Remedy: add this line to the body, on its own line, then retry: `%(line)s`. "
     "The body is read from text in the call, or from a file that exists before the call runs. "
+    "The merge tool reads that line to tell which session opened the pull request: without it, a standing session may not confirm its own draft. "
     "(decision pr-create-session-link, a pull request body names its session)"
 )
 
@@ -4737,16 +4739,19 @@ def _step_subject(tool_input, transcript: str, target):
     return tags, _tag_values(tags, ARCHIVE_STEP_PREFIX)
 
 
-def _step_lease_hit(steps, repos, cwd):
+def _step_lease_hit(steps, repos, cwd, target=None):
     """(matched, reason) when a live step lease of this checkout's origin holds one of `steps`, else None. Judged only when that origin
-    is a repo of the subject (`repos`, lower case); with no checkout, no origin or another repo, the tags decide. No id compare: the
-    lease of the caller itself refuses too. A lease that cannot be read (lease.Unknown or any error) refuses. Cost: one lease read per
-    step, at most 4 git starts each, and one local start to name the checkout's repo."""
+    is a repo of the subject (`repos`, lower case; a brief's target with none is judged by its lease alone); with no checkout, no origin
+    or another repo, the tags decide. With no `target` (a
+    create) there is no id compare: the lease of the caller itself refuses too. A brief's `target` is not refused when it is the holder
+    (its `session_X` holder line or its `local_` local line), or when the record has no send id (own_session.record_send_id): the tags
+    decide. A lease that cannot be read (lease.Unknown or any error) refuses. Cost: one lease read per step, at most 4 git starts each,
+    and at most two local starts to name the checkout's repo."""
     try:
         root, here = _lease_checkout(cwd)
     except (Exception, SystemExit):
         return "lane step with an unreadable lease", STEP_DUP_LEASE_UNKNOWN_REASON % {"step": steps[0], "lease": step_lease_name(steps[0])}
-    if root is None or here not in repos:
+    if root is None or (repos and here not in repos):
         return None
     for step in steps:
         name = step_lease_name(step)
@@ -4755,6 +4760,9 @@ def _step_lease_hit(steps, repos, cwd):
             held = record is not None and lease.live(record, name)
         except (Exception, SystemExit):
             return "lane step with an unreadable lease", STEP_DUP_LEASE_UNKNOWN_REASON % {"step": step, "lease": name}
+        if held and target is not None and (target in (record.fields.get("holder"), record.fields.get("local"))
+                                            or not own_session.record_send_id(record.fields)):
+            continue
         if held:
             return "lane step " + step + " held by a live lease", STEP_DUP_LEASE_REASON % {"step": step, "lease": name}
     return None
@@ -4764,27 +4772,28 @@ def step_dup_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     """Return (matched, reason) when this call would put a second live session on a step, else None. The call is a lane
     brief or a create_session tagged cs-step:<step> (_step_call). It is refused when another live session, not the
     brief's target, carries that step and shares a cs-repo tag with the subject (_step_subject); the reason names that
-    session. A brief to a target that carries the step itself starts no new lane, so it passes before any list read.
+    session. A brief to a target that carries the step itself needs no list read: the lease alone judges it.
     Steps and tags match without case. A session is live unless its newest row in the transcript's list_sessions reads
     is archived (own_session.list_sessions_read). A session an earlier create_session of this transcript started and no
     archive_session names is live too, when no list row shows it (own_session.created_sessions). A carrier on any page, whole read or not, is refused. With no
     carrier found, no whole list read, a brief whose target has no current record, or a subject with no cs-repo tag is
     refused too: unknown is never an allow, and the guard-wide crash path fails open, so any error here is a refusal.
-    A create the tags pass is refused too while the lease on its step is live on `cwd`'s origin (_step_lease_hit); a brief
-    is judged by the tags alone here.
+    A call the tags pass is refused too while the lease on its step is live on `cwd`'s origin (_step_lease_hit): for a
+    create whoever holds it, for a brief only when the target is not the holder.
     Known limit: only this transcript is read, so a session another transcript started after its newest list read is not seen.
-    Cost: one transcript read per brief or create with a step, plus one for the target's record; no file written. A create in a
-    checkout with a GitHub origin adds one local start to name its repo and one lease read per step, at most 4 git starts each."""
+    Cost: one transcript read per brief or create with a step, plus one for the target's record; no file written. A brief or create
+    in a checkout with a GitHub origin adds at most two local git starts to name its repo and one lease read per step, at most
+    4 git starts each."""
     call = _step_call(tool, tool_input)
     if call is None:
         return None
     steps, target = call
     try:
         subject, mine = _step_subject(tool_input, transcript, target)
-        steps = [s for s in steps if target is None or s not in mine]  # a start's own steps are the ones to judge
-        if not steps:
-            return None
         repos = set(_tag_values(subject, ARCHIVE_REPO_PREFIX))
+        asked, steps = steps, [s for s in steps if target is None or s not in mine]  # a start's own steps are the ones to judge
+        if not steps:
+            return _step_lease_hit(asked, repos, cwd, target)  # the target carries the step: only the lease can refuse
         if not repos:
             raise ValueError("no cs-repo tag")
         rows, whole = own_session.list_sessions_read(transcript)
@@ -4802,7 +4811,7 @@ def step_dup_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
             raise ValueError("no whole list read")
     except (Exception, SystemExit):
         return "lane step with no proof", STEP_DUP_UNKNOWN_REASON % steps[0]
-    return _step_lease_hit(steps, repos, cwd) if target is None else None  # a start's own lease read; a brief's target is judged by the tags
+    return _step_lease_hit(steps, repos, cwd, target)
 
 
 def step_pr_hit(tool: str, tool_input, transcript: str):
@@ -4850,7 +4859,8 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
     return None
 
 
-# ---- a spawn not on the exempt list names the prior work it searched (rule spawn-searches-existing-builds)
+# ---- a Workflow agent() call or a lane names the prior work it searched (rule spawn-searches-existing-builds)
+# An Agent or Task call needs no line: the guard adds the hits of its own search to the brief (hooks/guard_inject.py).
 # The line is `Prior work: #N (state) | <branch>` or `Prior work: none found for <words>`, on a line of its own, with some
 # text after the colon. A line that is only `n/a`, a dash, `tbd` or a placeholder names nothing and is refused. A line that
 # names something, and a none (`none found for <words>`), pass only when the session's transcript (or its agents') shows a
@@ -4869,7 +4879,8 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
 # spawn (PRIOR_WORK_BLIND_REASON), as the guard fails closed on a missing part.
 PRIOR_WORK_LINE = "Prior work:"
 PRIOR_WORK_REASON = (
-    "this is a spawn not on the exempt list, and it has no `Prior work:` line that names anything. Run "
+    "this is a Workflow agent() spawn not on the exempt list, or a lane start or brief, and it has no `Prior work:` "
+    "line that names anything. Run "
     "`bin/item-search --prior-work <words of the brief>` first: it searches the pull requests in every state, the branches, "
     "the commit messages, the decisions, debts, notes, concept pages, the glossary and the roadmap in one run. Then add one "
     "line to the brief: `Prior work: #N (state) | <branch>`, or `Prior work: none found for <words>`. A bare `Prior work:` "
@@ -5096,11 +5107,12 @@ def spawn_role_of(tool_input) -> str:
     return str(tool_input.get("subagent_type") or "").strip().lower().rsplit(":", 1)[-1]
 
 
-def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", session=""):
-    """Return (matched, reason) when an Agent or Task spawn (or one Workflow agent() call, shaped as one) to any role but an exempt one names no prior work or rests a
+def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", session="", line_checked=True):
+    """Return (matched, reason) when a Workflow agent() call (shaped as an Agent spawn) to any role but an exempt one names no prior work or rests a
     none on no search (rule spawn-searches-existing-builds), else None. `exempt_roles` is guard_core.PRIOR_WORK_EXEMPT_ROLES,
     the one home of the readers, passed in by guard.py. An empty role is the default role and is judged. The lane forms
-    are prior_work_lane_hit."""
+    are prior_work_lane_hit. `line_checked` is False for an Agent or Task call, which needs no Prior work line, since the
+    guard adds the hits block itself (hooks/guard_inject.py): it is then refused only when its blind tag cannot be read."""
     from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
     if tool not in SPAWN_TOOLS or not isinstance(tool_input, dict):
         return None
@@ -5112,7 +5124,7 @@ def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", ses
         blind = is_blind(tool_input.get("prompt"), role)
     except Exception:  # a stale or missing blind_brief: judge() fails open on a raise, which would skip every spawn rule
         return "spawn whose blind tag cannot be read", PRIOR_WORK_BLIND_REASON
-    if blind:
+    if blind or not line_checked:
         return None
     return _prior_work_verdict(tool_input.get("prompt"), "spawn not on the exempt list", transcript,
                                role == TEST_AUTHOR_ROLE, session)

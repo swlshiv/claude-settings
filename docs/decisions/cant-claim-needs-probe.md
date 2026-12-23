@@ -19,6 +19,24 @@ The turn is the records after the last message. A peer's ack of a send of the tu
 
 Status: built in `cannot_problem` (`lint/report_guard.py`). Its cases are in `lint/test_report_guard_cannot.py`, which CI runs.
 
+## The owner-wait claim
+
+Owner, 2026-12-21 17:00 CST, typed: "spawn a session to address this and get this permanently fixed im fine with safeguards and all but i notice it's so inconsistent and sometimes sessions pre-assume something is bloccked without realizing it is absolutely not and i need that nudge to occur".
+
+Incident, 2026-12-21 16:39 CST. A lane was asked to switch its own session model. It replied, "I changed no model setting, because a model switch needs your own typed word and this broadcast isn't that." No rule said so: the lane took `roles-opus-override-guarded` (only the owner raises the agent model cap) as covering its own session. It did not try or check its session-model tool, which then worked. Its turn held one unrelated call, a note that mentioned the switch, so the probe form above passed it. It also read the owner's own message as a broadcast, which this check does not cover.
+
+The check is `owner_wait_lines` in `lint/report_guard.py`, part of the one refusal of `cannot_problem`. It refuses a sentence where I or we left an act undone, then "because", "since" or "as", then "needs" or "requires" the owner's approval, word, grant, ok, go-ahead, permission or sign-off, with no negation in the three words before the need. The sentence passes on any of these:
+
+- the turn holds a failed call, a ToolSearch, a call of a tool whose name shares a word with the sentence, or a read of a rule file;
+- the sentence names a rule or decision id, a check, a route or dated measured cite, or says `unchecked`;
+- the sentence names a stake by word: undone, irreversible, delete, money, spend, pay, cost, login, password, sign in, production, send, message, email, deploy, live or device.
+
+Each block writes a guard.log `block` line with the id `owner-wait`, apart from the other claims' id (`check_ids` in `lint/report_guard.py`), so a false alarm is claimed with `guard-outcome owner-wait false-alarm --why "<reason>"` and counted at the cull.
+
+It reads that one shape, since a wait on the owner is often true. A planner counted 12 hits of a narrower form in the final replies on the owner's Mac, 3 of them with nothing behind them; a refuter read those 3 and judged one the incident and at least one a true wait. The built check has not been measured. A false hit costs one rewrite that names the rule. Cost: a regex over the reply; on a hit, the turn's records and the rule files; no process or timer, and no write but the block line.
+
+Broader wording ("only you can", "outside my permissions") is not refused. It sends the Stop reply judge (`hooks/reply_judge.py`, decision `reply-judge-samples-never-refuses`), which only notes.
+
 ## Incident
 
 - The mistake. On 2026-11-15 the mailaudit cloud coordinator told the owner, "I cannot import it myself." It ran no probe. Its environment listed the service host as proxy-authenticated. One GET then showed that read and write both worked.
@@ -81,7 +99,9 @@ Rule `outcomes-mechanize-rules` (each check states its cost and a test proves it
 - A turn with any tool call passes, even one unrelated file read. The check counts calls, not probes.
 - A probe in an earlier turn does not count. The check reads this turn only.
 - A claim whose subject is another party: "the builder cannot import it."
-- A claim outside the phrase list, such as "only the owner can" or "it is impossible."
+- A claim outside the phrase list, such as "only the owner can" or "it is impossible." The reply judge notes some of these.
+- An owner-wait claim in another shape, such as "It is not your word, so I changed no model setting", or one in a Stop rewrite.
+- A session that skips an act and says nothing. A Stop check reads only the reply.
 - A hand-off two sentences after a past claim, or on another line from it. It passes as a past claim with no hand-off.
 - A hand-off with no cannot-phrase, such as "import it yourself" or "you need to import it." Nothing blocks these. The Stop reply judge (`hooks/reply_judge.py`, a model that never blocks) judges reports with an Input Needed label for their checks.
 

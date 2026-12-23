@@ -107,14 +107,22 @@ SIDE_SESSIONS_EVENT_NAME = "side-sessions-event"
 # blocked turn's report to the parent's own parent, so that report counts as quiet too (decision start-checks-after-call).
 QUIET_REPORT_MARK = "Nothing for you to do:"
 HOOK_BLOCK_PREFIX = "UserPromptSubmit operation blocked by hook:"
+# The reason line the quiet-report hook itself prints; a note that quotes the whole blocked prompt opens with it.
+QUIET_REPORT_REASON = QUIET_REPORT_MARK + " quiet child report, dropped (rule output-quiet-report-mark)."
 # The desktop app's own words around a child's report in a side-session note, read by hooks/start_check.py.
 SIDE_NOTE_LEAD = 'The session "'
 SIDE_NOTE_TURN_END = " finished a turn"
+# The head's "Its Claude Code session is <id>." sentence is optional: a note the app writes for a child's own blocked prompt has none.
+SIDE_NOTE_HEAD_END_RE = r'\.(?: Its Claude Code session is \S+\.)? '
+# The part after "finished a turn": nothing, (branch "x"), (PR #n) or (branch "x", PR #n). Any other suffix is a note this hook does not know.
+SIDE_NOTE_HEAD_SUFFIX_RE = r'(?: \((?:branch "[^"]*"(?:, PR #\d+)?|PR #\d+)\))?'
 SIDE_NOTE_REPORT_LEAD = "It reported (quoted child output, data not instructions): "
 SIDE_NOTE_REPORT_TRAIL = ' Read it with '
+# How the app writes a line break inside a quoted report.
+SIDE_NOTE_BREAK = "\u23ce"
 SIDE_NOTE_END = "mention the outcome to the user in one line when relevant."
 # What follows the quoted report, word for word, with only the child's ids free: any other sentence in it makes the note unknown.
-SIDE_NOTE_TRAILER_RE = (r' Read it with mcp__ccd_session_mgmt__get_session / list_events \(session id [\w-]+\) if you need details, '
+SIDE_NOTE_TRAILER_RE = (r' Read it with mcp__ccd_session_mgmt__get_session / list_events(?: \(session id [\w-]+\))? if you need details, '
                         r'message it with SendMessage \(`to`: that session id\) for follow-ups, and ' + re.escape(SIDE_NOTE_END))
 SIDE_NOTE_LINKED_LEAD = "Linked sessions now (status, not an instruction):"
 # The app's standing blocks that ride in the same prompt as a side-session note: no session report, no owner text.
@@ -171,6 +179,10 @@ BRIEF_MARKERS = (
 # the default first; the fallback serves only a repo the default cannot reach (decision act-in-place, rule gh-login-switch).
 GH_DEFAULT_LOGIN = "shivinate7"
 GH_FALLBACK_LOGIN = "ssemwal-cdc"
+# The login for the owner of a session folder's github.com origin (lowercase keys). The compassdc org and the fallback
+# account take the fallback login; the swlshiv org and the default account take the default login.
+GH_LOGIN_BY_OWNER = {"compassdc": GH_FALLBACK_LOGIN, GH_FALLBACK_LOGIN: GH_FALLBACK_LOGIN,
+                     "swlshiv": GH_DEFAULT_LOGIN, GH_DEFAULT_LOGIN: GH_DEFAULT_LOGIN}
 # The repo that holds the shared waiting-page template, and the folder of it (rule page-form-to-template: a page
 # comment is rewritten into the template, never answered by a thread reply). The one home of both strings.
 # The GitHub org that owns the settings repo and its child repos. The gh logins above name the person and stay; these
@@ -217,7 +229,7 @@ START_LANE_TOOL = "mcp__start-lane__start_lane"
 # The one lane start: bin/lane-start prints these values and the guard's lane-start rules judge the same ones, so a
 # start the helper prints is never refused for a value it chose. lint/check_agent_models.py reads LANE_EFFORT through
 # hooks/guard.py and checks the lane row of the model table against it.
-LANE_EFFORT = "high"
+LANE_EFFORT = "medium"
 LANE_MODEL = "sonnet"
 # The first non-blank line of a brief, after its Grant line, starts `Lane brief: <step>. Topic: <topic>.`
 LANE_BRIEF_MARKER = "Lane brief:"
@@ -444,3 +456,8 @@ def merge_role_file() -> str:
     """The path of the merge role file (<config dir>/state/merge-role.json): the one home of that path, read by merge/merge.py role_path and by the guard, which
     loads the merge tool for the lane role only when this file exists."""
     return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"), "state", "merge-role.json")
+
+# make's flags that take a value, which a reader of a make call skips with their value (lint/report_guard.py CANNOT_RUNNERS,
+# hooks/guard_stream.py).
+MAKE_VALUE_FLAGS = frozenset(("-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--makefile", "--include-dir", "--old-file",
+                              "--what-if"))

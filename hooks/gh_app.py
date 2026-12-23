@@ -262,9 +262,10 @@ def read_args(args):
 
 
 def origin_repo(cwd):
-    """-> OWNER/NAME of the origin of cwd (one git start, git_reads' own bounded read), or None."""
+    """-> OWNER/NAME of the origin of cwd (one git start), or None. Only the gh shim reaches it, which is no hook, so the read
+    takes the default hang stop."""
     import git_reads  # hooks/git_reads.py: the one reader of an origin URL
-    done = git_reads._git(cwd, "remote", "get-url", "origin")
+    done = git_reads._git(cwd, "remote", "get-url", "origin", hang=_nowindow.hang_seconds_default())
     return None if done is None or done.returncode else git_reads.origin_slug(done.stdout)
 
 

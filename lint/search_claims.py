@@ -41,6 +41,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # the layout mo
 HOOKS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks")  # where guard_core lives; a caller puts it on sys.path
 if HOOKS_DIR not in sys.path:
     sys.path.append(HOOKS_DIR)  # last, so no hooks module shadows a lint one; cut_list is the only one read here
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 import ruled_store  # noqa: E402  the one home of the reads of the record branch: its refs, steps and ruled store
@@ -69,8 +70,10 @@ Claim = namedtuple("Claim", "line terms none")
 
 # Search again, with two more fields after its own, for hooks/guard_inject.py. `literal` is the words a --prior-work run
 # searched, in the order its command gave them. `use` is the tool_use id of the call that ran it, set by prior_run_searches.
-Search = namedtuple("Search", Search._fields + ("literal", "use"),
-                    defaults=(*Search._field_defaults.values(), (), None))
+# `background` is set only on the mark of a --prior-work run whose result is the background-start text: no run read, so it
+# backs nothing, and a refusal says to rerun it in the foreground.
+Search = namedtuple("Search", Search._fields + ("literal", "use", "background"),
+                    defaults=(*Search._field_defaults.values(), (), None, False))
 
 SHEET_LINE_RE = re.compile(
     r"^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*|__)?Sheet check(?:\*\*|__)?:(?:\*\*|__)?[ \t]*(?P<rest>\S.*)$", re.I)
@@ -352,7 +355,11 @@ def _tokens(segment, guard_core):
         raw = None
     else:
         raw = guard_core.raw_tokens(segment, len(tokens))
-    keep = [i for i, t in enumerate(tokens) if not (i == 0 and re.fullmatch(r"\w+=\S*", t))] or range(len(tokens))
+    start = guard_core.resolve_command(tuple(tokens))  # the one home for wrappers: sudo, env, timeout DURATION
+    if start is not None:
+        keep = range(start, len(tokens))
+    else:
+        keep = [i for i, t in enumerate(tokens) if not (i == 0 and re.fullmatch(r"\w+=\S*", t))] or range(len(tokens))
     kept = _RawTokens(tokens[i] for i in keep)
     kept.raw = [raw[i] for i in keep] if raw else None
     return kept
@@ -709,6 +716,7 @@ def agent_searches(path):
 
 
 PRIOR_USE_MARK, PRIOR_RESULT_MARK = (PRIOR_FLAG + "").encode(), b"sources searched:"  # the bytes a line holds before it is parsed
+PRIOR_BACKGROUND_MARK = b"Command running in background with ID"  # a result that names no sources: the run was sent to the background
 
 
 def _session_head(handle):
@@ -760,7 +768,7 @@ def prior_run_searches(path, session=""):
         session = session or head_session
         uses, results = {}, {}
         for line in lines_backwards_of(handle):
-            if PRIOR_USE_MARK not in line and PRIOR_RESULT_MARK not in line:
+            if PRIOR_USE_MARK not in line and PRIOR_RESULT_MARK not in line and PRIOR_BACKGROUND_MARK not in line:
                 continue
             try:
                 rec = json.loads(line)
@@ -783,8 +791,12 @@ def prior_run_searches(path, session=""):
                     fresh.append(block["tool_use_id"])
             for tool_id in fresh:
                 if tool_id in uses and tool_id in results:
-                    yield from [s._replace(use=tool_id) for s in searches([uses.pop(tool_id), results.pop(tool_id)])
-                                if s.sources or s.cut]
+                    pair = [uses.pop(tool_id), results.pop(tool_id)]
+                    ran = [s._replace(use=tool_id) for s in searches(pair) if s.sources or s.cut]
+                    if not ran and any(BACKGROUND_START in result_text(b) for b in tool_results(pair[1])
+                                       if b.get("tool_use_id") == tool_id):
+                        ran = [Search(frozenset(), False, False, False, background=True, use=tool_id)]
+                    yield from ran
 
 
 def prior_run_in(path, backs, session="", found=None):
@@ -1044,8 +1056,15 @@ def brief_key_words(text, limit=6):  # time-pinned-ok: a count of words a person
 NO_PRIOR_RUN = "this session holds no `bin/item-search --prior-work` run whose result reached the transcript with its sources line"
 
 
+BACKGROUND_START = "Command running in background with ID"  # the Bash result of a call started with run_in_background
+BACKGROUND_GAP = "a `--prior-work` run was started in the background, and its result holds no sources line, so that run backs nothing: rerun it in the foreground with no pipe"
+
+
 def _naming_cut(gap, found):
-    """The refusal sentence `gap`, plus the filter of the first --prior-work run in `found` that a pipe cut, when one was."""
+    """The refusal sentence `gap`, plus the filter of the first --prior-work run in `found` that a pipe cut, when one was, or
+    the background sentence when one of the runs was started in the background."""
+    if any(s.background for s in found):
+        gap = "%s. %s" % (gap, BACKGROUND_GAP[0].upper() + BACKGROUND_GAP[1:])
     pipe = next((s.cut for s in found if s.cut), None)
     if pipe is None:
         return gap
@@ -1707,11 +1726,7 @@ def main(argv):
     count covers it. So is a path that holds no text file to read: a file with a NUL byte near its start is binary and is
     skipped quietly, and a folder walk does not enter PRUNED_DIRS. A text file of any size is searched line by line.
     Exit 0 on hits and on none, so the exit code never tells one from the other; 2 for a call with no word or with no store at all."""
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
-        except (AttributeError, ValueError):
-            pass
+    utf8_streams.force_utf8_streams(errors="replace")
     prior = PRIOR_FLAG in argv
     extra, rest = _split_in([a for a in argv if a != PRIOR_FLAG])
     words = query_words(rest)

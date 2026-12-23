@@ -301,12 +301,10 @@ def record_send_id(fields):
     return ""
 
 
-def _lease_rows(where, hats=None):
-    """[(hat, role, title, id)] for each hat of `hats` (default every hat) whose lease ref in the checkout `where` holds a
-    live lease, in hat order. The id is the record's `local:` line when it fully matches the local id shape, else the
-    `holder:` line when that is a `session_<digit>...` id, else "" (the holder is a bare local uuid that no send can name). A
-    released record, a record that names an act's pid or child (an act's lease is no standing session), a hat with no ref, and a
-    record that cannot be judged (lease.Unknown) give no row. title is the `roster:` line, "" when the record has none.
+def _live_leases(where, hats=None):
+    """[(hat, role, record)] for each hat of `hats` (default every hat) whose lease ref in the checkout `where` holds a live
+    lease, in hat order; record is the parsed lease record. A released record, a record that names an act's pid or child (an
+    act's lease is no standing session), a hat with no ref, and a record that cannot be judged (lease.Unknown) are left out.
     None when the refs cannot be read (no folder, git did not start or failed), so a caller can tell that from no live lease.
     Cost: one `git for-each-ref` start, local; no network, no file written."""
     import lease
@@ -324,7 +322,7 @@ def _lease_rows(where, hats=None):
     records = {}
     for at in range(0, len(parts) - 2, 3):
         records[parts[at].strip()[len(LEASE_TRACKING):]] = (parts[at + 1], parts[at + 2])
-    rows = []
+    live = []
     for hat, role in named:
         if hat not in records:
             continue
@@ -337,8 +335,31 @@ def _lease_rows(where, hats=None):
                 continue
         except lease.Unknown:
             continue
-        rows.append((hat, role, record.fields.get("roster", ""), record_send_id(record.fields)))
-    return rows
+        live.append((hat, role, record))
+    return live
+
+
+def _lease_rows(where, hats=None):
+    """[(hat, role, title, id)] for each hat of `hats` (default every hat) whose lease ref in the checkout `where` holds a
+    live lease (_live_leases), in hat order. The id is the record's `local:` line when it fully matches the local id shape,
+    else the `holder:` line when that is a `session_<digit>...` id, else "" (the holder is a bare local uuid that no send
+    can name). title is the `roster:` line, "" when the record has none. None when the refs cannot be read.
+    Cost: one `git for-each-ref` start, local; no network, no file written."""
+    leases = _live_leases(where, hats)
+    if leases is None:
+        return None
+    return [(hat, role, record.fields.get("roster", ""), record_send_id(record.fields)) for hat, role, record in leases]
+
+
+def lease_held_by(where, hat, holders):
+    """Whether the live lease on `hat` in the checkout `where` names one of `holders` on its `holder:` line: True or False,
+    None when the refs cannot be read. It compares the holder line itself (lease.holder_id forms the session's own id), not the
+    send id, which is "" for a holder of another shape. One local git read."""
+    leases = _live_leases(where, (hat,))
+    if leases is None:
+        return None
+    wanted = {h for h in holders if h}
+    return any(record.fields.get("holder", "") in wanted for _hat, _role, record in leases)
 
 
 def lease_rows_read(where):
@@ -528,6 +549,8 @@ def roster_session_lines(where, printed="", share=1):
 if __name__ == "__main__":
     # `own_session.py roster-lines <checkout> [<share>]`: the SessionStart roster block. With a share, stdin holds the text
     # already printed (hook_text.fit printed=, share=). Silent on any failure.
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     if len(sys.argv) in (3, 4) and sys.argv[1] == "roster-lines":
         try:
             if len(sys.argv) == 4:

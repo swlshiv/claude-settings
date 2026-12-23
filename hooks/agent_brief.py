@@ -6,6 +6,7 @@ Decision agents-get-standing-rules. Prints `hookSpecificOutput` with `hookEventN
 the hook input; an unknown or missing type gets the general scope text.
 The brief ends with the time line `local_time.agent_context` gives, so SubagentStart starts this one hook. A failure
 here still prints that line alone, as the separate hook did; a local_time that fails drops only that line.
+Every type's brief also holds one principle line, read at each start from the CLAUDE.md that holds its anchor (principle_line).
 Advisory, fail-open by design: on any error it prints one stderr line and exits 0, so a defect here never
 stops an agent from starting.
 """
@@ -147,6 +148,40 @@ def note_rules(cwd):
 NOTES_POINTER = "AGENT_FORM_RULES in lint/check_record_slugs.py"  # where the note rules live in full
 
 
+PRINCIPLE_ID = "outcomes-decision-is-argument"  # the anchor every brief reiterates
+PRINCIPLE_GLOSS = "a decision is an argument, not law"  # printed when the anchor's home cannot be read
+
+
+def principle_line():
+    """The principle line, its sentences read from the CLAUDE.md beside the hook's own lint/ folder or, when that one
+    lacks the anchor (an `@` pointer in a copy install, no file in a cloud generation), from the repo CLAUDE.md that the
+    config dir's pointer names. The gloss when neither has it. Never raises."""
+    prose, failed = "", []
+    try:
+        from guard_core import lint_dir  # noqa: E402  the one home of where lint/ is
+        sys.path.append(lint_dir())
+        import rule_audit  # noqa: E402  the one reader of anchored sentences
+        from guard_pointer import pointer_checkout  # noqa: E402  the one reader of the pointer line
+
+        for home in (lambda: rule_audit.ROOT, pointer_checkout):  # the pointer is read only on a miss
+            try:
+                root = home()
+                if not root:  # no readable pointer; "" would read the cwd's CLAUDE.md
+                    continue
+                text = rule_audit.read(os.path.join(root, "CLAUDE.md"))
+                prose = rule_audit.anchor_sentences(text, None).get(PRINCIPLE_ID, "").removeprefix("- ")
+            except Exception as e:  # the next home may still hold it
+                failed.append(str(e))
+            if prose:
+                break
+    except Exception as e:  # the rest of the brief still goes out
+        failed.append(str(e))
+    if not prose:
+        print("agent_brief: principle not read: %s" % ("; ".join(failed) or "no home holds the anchor"), file=sys.stderr)
+        prose = PRINCIPLE_GLOSS
+    return "- Principle (rule:%s): %s" % (PRINCIPLE_ID, prose)
+
+
 def fit_brief(head, items, tail):
     """The brief: the standing rules (head), the note rules (items), the cite line (tail). hook_text cuts the
     notes when the text passes the enforced additionalContext cap. A helper that will not load must not silence the
@@ -168,6 +203,7 @@ def build(agent_type, form=None, notes=(), when=None):
     if not writes:
         lines.append(READONLY_WRITE_LINE)
     head = "\n".join(lines).format(scope=next((v for k, v in SCOPE.items() if k.lower() == key), GENERAL))
+    head += "\n" + principle_line()  # after format(): the home text may hold braces
     items = ["- " + rule for rule in notes]  # a rule may hold braces: none of it goes through format()
     # a form may hold braces, so it stays out of format()
     cite = ("- Cite a record in this repo's form: %s. Any other wrapper around a slug stays dead text." % form) if form else ""
@@ -205,4 +241,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

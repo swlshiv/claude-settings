@@ -66,7 +66,7 @@ lane_cost_check("lane-repo-tag: a Read call starts no git process",
 # starts from (`source_url`). A lane call with no model, or no source_url, or either as an empty or blank string or as
 # a value that is not text (null, a number, a list), is denied.
 # A lane call with both passes. A call with no lane tag is never judged by this rule. Each lane case below carries
-# the grant line, effort high and the origin repo tag, so the other lane rules pass it and only this rule decides it.
+# the grant line, effort medium and the origin repo tag, so the other lane rules pass it and only this rule decides it.
 add("lane-start-settings: lane tag with no model is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS, source_url=LANE_SOURCE_URL)
 add("lane-start-settings: lane tag with no source_url is denied", "deny", "lane-start-settings",
@@ -207,7 +207,7 @@ add("floor lane: a lane tag given as one string on haiku gets the lane remedy", 
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags="cs-build:lane",
     model="haiku", source_url=LANE_SOURCE_URL, carries="model sonnet", lacks=LANE_FLOOR_LACKS)
 add("floor lane: a lane start on the remedy's inputs, model sonnet, source_url, the repo tag, the grant line and "
-    "effort high, is allowed", "allow", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+    "effort medium, is allowed", "allow", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
     model="sonnet", source_url=LANE_SOURCE_URL)
 # Controls: the no-model remedy holds wherever no lane is. These pass on the old code and must keep passing.
 for _name, _call in (
@@ -1378,20 +1378,24 @@ def session_is_live_backwards_clock_step_case():
     return (not problems), "; ".join(problems) if problems else "backwards-step direction reads unreadable"
 
 
-def _decide_full(tool, cwd, agent_id=None, process_cwd=None, session=None, temp=None, env=None, **tool_input):
+def _decide_full(tool, cwd, agent_id=None, process_cwd=None, session=None, temp=None, env=None, scratchpad_dir=None,
+                 **tool_input):
     """`decide`, but for a hand-built payload naming every key `decide` reads by index.
 
     `process_cwd` sets the GUARD PROCESS's own cwd, distinct from the payload `cwd` above: a
     relative `file_path` must resolve against the payload `cwd`, never against wherever the
     guard subprocess happens to run from. `session` is the payload's session_id. `temp` is the
     temp folder the guard run reads as its own (see TEMP_DIR), or None for the system temp.
-    `env` names the guard run's environment variables, such as SCRATCH_BASE_ENV.
+    `env` names the guard run's environment variables, such as SCRATCH_BASE_ENV. `scratchpad_dir` is the payload's
+    own scratchpad folder.
     """
-    return decide({
+    case = {
         "raw": None, "tool": tool, "cwd": cwd, "session": session, "env_path": None,
         "config": None, "agent_id": agent_id, "process_cwd": process_cwd, "temp": temp,
         "env": env, "tool_input": tool_input,
-    })
+    }
+    case["scratchpad_dir"] = scratchpad_dir
+    return decide(case)
 
 
 def worktree_home_case():

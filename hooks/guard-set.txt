@@ -13,6 +13,7 @@ cap_deadline.py
 ci_wait_cap.json
 ci_wait_cap.py
 ci_wake.py
+cmdline_chunks.py
 cut_list.py
 decision_watch.py
 feedback_guard.py
@@ -43,4 +44,6 @@ shared_names.py
 stale_install.py
 stall_watch.py
 swlshiv_precompaction.py
+tree_export.py
+utf8_streams.py
 wait_common.py

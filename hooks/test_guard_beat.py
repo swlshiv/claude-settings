@@ -1747,12 +1747,12 @@ def planted_guard(folder):
     return path
 
 
-FAIL_CLOSED_CALL = "        _question_form_module()\n"   # guard.py main(): the fail-closed writer, a refusal that logs a deny row
+FAIL_CLOSED_CALL = "        guard_pages._question_form_module()\n"   # planted in guard.py main(): the fail-closed writer, a refusal that logs a deny row
 BROKEN_QUESTION_FORM = 'raise ImportError("this copy of the module was replaced by the case")\n'
 
 
 def planted_fail_closed_guard(folder):
-    """A copy of this repository's guard whose judge call is the fail-closed writer's own call, _question_form_module, with
+    """A copy of this repository's guard whose judge call is the fail-closed writer's own call, guard_pages._question_form_module, with
     the copy's question_form.py unimportable. The copy refuses as guard-crash (decision install-hooks-whole) and logs its
     row as `deny`, not `crash`, which is the row decide must read too. -> the copy's guard.py."""
     mutate_shared.guard_tree(folder)
@@ -1885,6 +1885,31 @@ class RegistrationHygiene(unittest.TestCase):
         self.assertTrue(counts, "the run printed no 'cases selected to run' count line")
         self.assertEqual(int(counts[0]), len(ran), "the count line says %s cases selected to run, but MUTATE_ONLY=%r ran %d"
                          % (counts[0], REG_PROOF, len(ran)))
+
+
+def exit_of(**knobs):
+    """The exit code of one run of test_guard.py under `knobs`, on top of the caller's environment minus an outer run's."""
+    env = suite_env()
+    env.pop("GUARD_FAMILY", None)
+    env.update(knobs)
+    with tempfile.TemporaryFile(dir=RUN_FOLDER) as err:
+        return subprocess.run(SUITE_CMD, stdout=subprocess.PIPE, stderr=err, env=env, timeout=TIMEOUT).returncode
+
+
+class AllSkippedRunReadsAsCannotRun(unittest.TestCase):
+    """A family whose every check skips on this system exits 77, the code that says "could not run here"
+    (lint/check_debt_retire.py reads it as unknown, which a cited run clears). A run that matched nothing exits 1."""
+
+    def test_a_family_that_only_skips_exits_77(self):
+        # scratchpad-owner is POSIX only: every check skips on Windows and runs on the other systems.
+        want = 77 if os.name == "nt" else 0
+        got = exit_of(GUARD_FAMILY="scratchpad-owner")
+        self.assertEqual(got, want, "scratchpad-owner exited %r on this system, not %r" % (got, want))
+
+    def test_a_run_that_matched_nothing_still_exits_1(self):
+        # No family is set, so the opt-in family's skip row is printed: a skip count above 0 must not turn this into 77.
+        got = exit_of(MUTATE_ONLY="no-such-case-name-in-any-family")
+        self.assertEqual(got, 1, "a run that matched no case exited %r, not 1" % got)
 
 
 if __name__ == "__main__":

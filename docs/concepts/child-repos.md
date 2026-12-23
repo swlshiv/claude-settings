@@ -6,6 +6,7 @@ Child repos covers what child repos inherit from claude-settings and how they sy
 
 - record: child-cites-not-copies
 - record: compliance-defined
+- record: compliance-scope
 - record: child-list
 - record: session-tiers
 - record: one-layout-every-repo

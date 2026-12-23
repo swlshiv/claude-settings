@@ -1,0 +1,398 @@
+#!/usr/bin/env python3
+"""Cases for skills/ci-hygiene/pick_check.py. Standard library only, no network.
+
+    python3 skills/ci-hygiene/tests/test_test_pick_check.py
+
+    pick_check.py --root <repo> [--profile NAME | --profile-file JSON] [--count 20]
+
+The contract the cases pin:
+
+- `--profile-file` is the seam for a test profile. It takes the same JSON object as `--profile-file` of
+  hooks/mutate_guard.py (one profile, or `{"parts": {...}}`). With neither flag, the profile is the last part of
+  the origin URL, without `.git`, with `-` read as `_`.
+- The changes are the newest `--count` first-parent commits of origin's default branch. A change whose paths all
+  end in `.md` is left out, and so is a merge of a `batch-*` branch.
+- `select` runs in `--root`, once per changed path that is not `.md`. A line it prints is a test when its part
+  before `::` matches the profile's `tests`. Every other line is ignored.
+- A path is covered when it matches `tests`, or `select` lists a test for it. An uncovered path runs every test,
+  so its change skips nothing.
+- Report lines on stdout: `changes: N`, `skip-any: K of N`, `no-rule: <path>`, `shared: <path> <picked>/<all>`
+  (more than half), `whole-tree: <suite>` or `whole-tree: none ...`, `select-failed: <path> ...`,
+  `missing-test: <path>: <suite>`.
+- An unread report, a failed select and a listed test that does not exist each exit non-zero. A report that could
+  not be read prints a line that starts `ERROR`.
+"""
+import json
+import os
+import subprocess
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SKILL = os.path.dirname(HERE)
+REPO = os.path.dirname(os.path.dirname(SKILL))
+SCRIPT = os.path.join(SKILL, "pick_check.py")
+sys.path.insert(0, os.path.join(REPO, "lint"))
+sys.path.insert(0, os.path.join(REPO, "hooks"))
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import mutate_guard  # noqa: E402  the home of WHOLE_TREE_SUITES
+
+RUN_FOLDER = _test_temp.run_folder()
+TESTS = ["t/test_%s.py" % letter for letter in "abcd"]
+TESTS_PATTERN = r"(^|/)test_[^/]*\.py$"
+
+# The fake select of a fixture: it logs the path it is asked about, then prints that path's lines. An int in the map
+# is an exit code. The map and the log sit outside the fixture repository.
+FAKE_SELECT = """\
+import json, sys
+path = sys.argv[-1]
+with open(%(log)r, "a") as log:
+    log.write(path + "\\n")
+with open(%(picks)r) as handle:
+    answer = json.load(handle).get(path, [])
+if isinstance(answer, int):
+    sys.exit(answer)
+print("\\n".join(answer))
+"""
+
+
+def git(cwd, *args):
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+    return subprocess.run(["git", "-C", cwd] + list(args), env=env, check=True, capture_output=True, text=True,
+                          encoding="utf-8").stdout
+
+
+class Fixture:
+    """One repository with a base commit that holds TESTS, and a fake select outside it."""
+
+    def __init__(self, name, picks, origin="fixture"):
+        self.home = os.path.join(RUN_FOLDER, name)
+        self.root = os.path.join(self.home, "repo")
+        os.makedirs(self.root)
+        self.log = os.path.join(self.home, "select.log")
+        self.picks = os.path.join(self.home, "picks.json")
+        with open(self.picks, "w", encoding="utf-8") as handle:
+            json.dump(picks, handle)
+        self.select = os.path.join(self.home, "fake_select.py")
+        self.put(self.select, FAKE_SELECT % {"log": self.log, "picks": self.picks})
+        self.number = 0
+        git(self.root, "init", "-q", "-b", "main")
+        git(self.root, "remote", "add", "origin", "https://example.invalid/o/%s.git" % origin)
+        self.commit(TESTS, "base")
+
+    def put(self, path, text):
+        path = os.path.join(self.root, path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def commit(self, paths, subject):
+        for path in paths:
+            self.put(path, "# %s\n" % subject)
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", subject)
+
+    def squash(self, *paths):
+        self.number += 1
+        self.commit(paths, "change (#%d)" % self.number)
+
+    def merge(self, branch, *commits):
+        """A pull request merge of `branch`, one branch commit for each list of paths."""
+        self.number += 1
+        git(self.root, "checkout", "-q", "-b", branch)
+        for index, paths in enumerate(commits):
+            self.commit(paths, "%s %d" % (branch, index))
+        git(self.root, "checkout", "-q", "main")
+        git(self.root, "merge", "-q", "--no-ff", "-m", "Merge pull request #%d from o/%s" % (self.number, branch), branch)
+
+    def publish(self):
+        git(self.root, "update-ref", "refs/remotes/origin/main", "main")
+        git(self.root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+    def profile(self, value=None):
+        """The path of a --profile-file: `value`, or one profile that runs the fake select."""
+        path = os.path.join(self.home, "profile.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(value or {"code": r"\.py$", "tests": TESTS_PATTERN,
+                                "select": [sys.executable, self.select, "{path}"]}, handle)
+        return path
+
+    def asked(self):
+        if not os.path.exists(self.log):
+            return []
+        with open(self.log, encoding="utf-8") as handle:
+            return sorted(handle.read().split())
+
+
+def run(root, *args):
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    return subprocess.run([sys.executable, SCRIPT, "--root", root] + list(args), env=env, cwd=RUN_FOLDER,
+                          capture_output=True, text=True, encoding="utf-8")
+
+
+def lines(done, key):
+    """The values of the report lines `key: value`, sorted."""
+    return sorted(line[len(key) + 2:] for line in done.stdout.splitlines() if line.startswith(key + ": "))
+
+
+class ReportCase(unittest.TestCase):
+    def report(self, fixture, count, *extra):
+        fixture.publish()
+        done = run(fixture.root, "--count", str(count), *(extra or ("--profile-file", fixture.profile())))
+        self.assertEqual(done.returncode, 0, "a complete report exits 0:\n%s%s" % (done.stdout, done.stderr))
+        return done
+
+
+class SkipAndRules(ReportCase):
+    def test_skip_count_and_uncovered_paths(self):
+        fixture = Fixture("skip", {
+            "src/one.py": [TESTS[0], TESTS[1] + "::fam", "chatter the select also prints"],
+            "src/all.py": TESTS,
+            "src/bare.py": [],
+            "data/rows.json": [],
+            "conf/x.yml": [TESTS[0]],
+        })
+        fixture.squash("src/one.py", "conf/x.yml")      # both covered, `code` or not: skips
+        fixture.squash("src/one.py", "data/rows.json")  # an uncovered path: skips nothing
+        fixture.squash("src/bare.py")                   # a code file with an empty pick: skips nothing
+        fixture.squash("src/all.py")                    # picks every test: skips nothing
+        fixture.squash("src/one.py", "README.md")       # the .md path does not count: skips
+        fixture.merge("lane", ["src/one.py"], ["data/rows.json"])  # one change, both commits: skips nothing
+        done = self.report(fixture, 6)
+        self.assertEqual(lines(done, "changes"), ["6"], done.stdout)
+        self.assertEqual(lines(done, "skip-any"), ["2 of 6"], done.stdout)
+        self.assertEqual(lines(done, "no-rule"), ["data/rows.json", "src/bare.py"], done.stdout)
+        self.assertEqual(lines(done, "missing-test"), [], "a family line or a chatter line is no missing test")
+
+    def test_a_changed_test_file_needs_no_rule(self):
+        fixture = Fixture("testfile", {"src/bare.py": []})
+        fixture.squash(TESTS[0])
+        fixture.squash("src/bare.py")
+        done = self.report(fixture, 2)
+        self.assertEqual(lines(done, "no-rule"), ["src/bare.py"], done.stdout)
+        self.assertEqual(lines(done, "skip-any"), ["1 of 2"], done.stdout)
+
+    def test_a_shared_file_picks_more_than_half(self):
+        fixture = Fixture("shared", {"src/hub.py": TESTS[:3], "src/half.py": TESTS[:2]})
+        fixture.put("t/t7/group.py", "CHECKS = []\n")  # a suite
+        fixture.put("t/t7/__init__.py", "# CHECKS = []\n")  # the profile's suite_filter says it is none
+        fixture.commit([], "more tests")
+        fixture.squash("src/hub.py")
+        fixture.squash("src/half.py")
+        fixture.squash("t/t7/group.py")
+        fixture.squash("t/t7/__init__.py")
+        profile = fixture.profile({"code": r"\.py$", "tests": TESTS_PATTERN + r"|^t/t7/[^/]+\.py$",
+                                   "suite_filter": {"paths": r"^t/t7/", "keep": "defines_checks"},
+                                   "select": [sys.executable, fixture.select, "{path}"]})
+        done = self.report(fixture, 4, "--profile-file", profile)
+        self.assertEqual(lines(done, "shared"), ["src/hub.py 3/5"],
+                         "a file the suite_filter drops is no test:\n" + done.stdout)
+        self.assertEqual(lines(done, "no-rule"), ["t/t7/__init__.py"], done.stdout)
+
+
+class WhichChanges(ReportCase):
+    def test_newest_single_changes_of_the_default_branch(self):
+        fixture = Fixture("which", {})
+        fixture.squash("old.cfg")                          # older than the count
+        fixture.squash("squashed.cfg")
+        fixture.merge("claude/batch-notes", ["merged.cfg"])  # `batch` in a name does not mark an integration branch
+        fixture.merge("batch-top", ["batched.cfg"])
+        fixture.squash("README.md", "docs/a.md")
+        fixture.publish()
+        git(fixture.root, "checkout", "-q", "-b", "elsewhere")
+        fixture.commit(["unmerged.cfg"], "not on the default branch")
+        done = run(fixture.root, "--count", "2", "--profile-file", fixture.profile())
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(lines(done, "changes"), ["2"], done.stdout)
+        self.assertEqual(lines(done, "no-rule"), ["merged.cfg", "squashed.cfg"], done.stdout)
+        # A checkout behind origin lacks what the newest change added, so it cannot be judged.
+        git(fixture.root, "checkout", "-q", "main")
+        fixture.squash("t/test_e.py")
+        fixture.publish()
+        git(fixture.root, "checkout", "-q", "--detach", "main~1")
+        done = run(fixture.root, "--count", "1", "--profile-file", fixture.profile())
+        said = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 2, "a checkout behind origin is unread:\n" + said)
+        self.assertRegex(said, r"(?im)^ERROR.*checkout")
+        self.assertRegex(said, r"(?im)^ERROR.*(behind|stale)")
+        self.assertEqual(lines(done, "skip-any"), [], done.stdout)
+
+    def test_the_count_is_20_by_default(self):
+        fixture = Fixture("twenty", {})
+        for index in range(21):
+            fixture.squash("f%02d.cfg" % index)
+        fixture.publish()
+        done = run(fixture.root, "--profile-file", fixture.profile())
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(lines(done, "changes"), ["20"], done.stdout)
+        self.assertEqual(lines(done, "no-rule"), ["f%02d.cfg" % index for index in range(1, 21)], done.stdout)
+
+
+class Cost(ReportCase):
+    def files(self, root):
+        found = []
+        for folder, names, plain in os.walk(root):
+            names[:] = [name for name in names if name != ".git"]
+            found.extend(os.path.relpath(os.path.join(folder, name), root) for name in plain)
+        return sorted(found)
+
+    def test_one_select_per_changed_file_and_no_file_written(self):
+        fixture = Fixture("cost", {"src/one.py": [TESTS[0]]})
+        fixture.squash("src/one.py", "README.md")
+        fixture.squash("src/one.py", "src/two.py")
+        before = self.files(fixture.home)
+        profile = fixture.profile()
+        self.report(fixture, 2, "--profile-file", profile)
+        self.assertEqual(fixture.asked(), ["src/one.py", "src/two.py"], "one select for each changed non-.md file")
+        self.assertEqual(self.files(fixture.home), sorted(before + ["profile.json", "select.log"]),
+                         "the check writes no file; only the fake select's log is new")
+
+    def test_parts_share_one_select_and_join_their_tests(self):
+        fixture = Fixture("parts", {"src/x.py": [TESTS[0], "js/x.test.mjs"]})
+        fixture.commit(["js/x.test.mjs", "js/y.test.mjs", "js/z.test.mjs"], "more tests")
+        fixture.squash("src/x.py")
+        select = [sys.executable, fixture.select, "{path}"]
+        profile = fixture.profile({"parts": {
+            "py": {"code": r"\.py$", "tests": TESTS_PATTERN, "select": select},
+            "js": {"code": r"\.mjs$", "tests": r"\.test\.mjs$", "select": select},
+        }})
+        done = self.report(fixture, 1, "--profile-file", profile)
+        self.assertEqual(lines(done, "skip-any"), ["1 of 1"], done.stdout)
+        self.assertEqual(lines(done, "shared"), [], "2 of the 7 tests of both parts is not more than half")
+        self.assertEqual(fixture.asked(), ["src/x.py"])
+
+
+class WhichRoot(ReportCase):
+    def test_a_subfolder_as_root_is_not_a_different_report(self):
+        fixture = Fixture("below", {"src/one.py": [TESTS[0]], "src/bare.py": []})
+        fixture.squash("src/one.py", "sub_area/test_z.py")  # a test below the subfolder, so it can report alone
+        fixture.squash("src/bare.py")
+        profile = fixture.profile()
+        whole = self.report(fixture, 2, "--profile-file", profile)
+        done = run(os.path.join(fixture.root, "sub_area"), "--count", "2", "--profile-file", profile)
+        if done.returncode == 2:
+            self.assertRegex(done.stdout + done.stderr, r"(?m)^ERROR.*sub_area")
+        else:
+            self.assertEqual((done.returncode, done.stdout), (0, whole.stdout),
+                             "a --root below the repository root gives the root's report, or exit 2 naming it")
+
+
+class WhichProfile(ReportCase):
+    def claude_like(self, name, origin):
+        fixture = Fixture(name, {"src/one.py": [TESTS[0]]}, origin=origin)
+        with open(fixture.select, encoding="utf-8") as handle:
+            fixture.put("hooks/mutate_guard.py", handle.read())
+        fixture.commit([], "add the fixture's select")
+        fixture.squash("src/one.py")
+        return fixture
+
+    def whole_tree(self, done):
+        self.assertEqual(lines(done, "whole-tree"), sorted(mutate_guard.WHOLE_TREE_SUITES), done.stdout)
+
+    def test_the_origin_name_picks_the_claude_settings_profile(self):
+        fixture = self.claude_like("by-origin", "claude-settings")
+        fixture.publish()
+        done = run(fixture.root, "--count", "1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(fixture.asked(), ["src/one.py"], "the profile's own select runs in --root")
+        self.whole_tree(done)
+
+    def test_a_named_profile_wins_over_the_origin_name(self):
+        fixture = self.claude_like("named", "something-else")
+        done = self.report(fixture, 1, "--profile", "claude_settings")
+        self.whole_tree(done)
+
+    def test_another_profile_has_no_whole_tree_list(self):
+        fixture = Fixture("no-list", {"src/one.py": [TESTS[0]]})
+        fixture.squash("src/one.py")
+        done = self.report(fixture, 1)
+        said = lines(done, "whole-tree")
+        self.assertEqual(len(said), 1, done.stdout)
+        self.assertTrue(said[0].startswith("none"), done.stdout)
+
+
+class UnknownIsNotAPass(unittest.TestCase):
+    def assertUnread(self, done, *named):
+        said = done.stdout + done.stderr
+        self.assertNotEqual(done.returncode, 0, said)
+        errors = [line for line in said.splitlines() if line.startswith("ERROR")]
+        self.assertTrue(errors, "no ERROR line:\n" + said)
+        for word in named:
+            self.assertIn(word, "\n".join(errors).lower().replace("-", "_"), said)
+        self.assertEqual(lines(done, "skip-any"), [], "an unread report prints no score")
+
+    def broken(self, name, picks):
+        fixture = Fixture(name, picks)
+        fixture.squash("src/one.py")
+        fixture.publish()
+        return fixture
+
+    def test_a_repo_with_no_profile(self):
+        fixture = self.broken("unknown", {})
+        git(fixture.root, "remote", "set-url", "origin", "https://example.invalid/o/nobody-home.git")
+        self.assertUnread(run(fixture.root, "--count", "1"), "profile", "nobody_home")
+
+    def test_a_malformed_suite_filter(self):
+        fixture = self.broken("bad-filter", {})
+        for rule in ({"paths": r"^t/", "keep": "no_such_filter"},
+                     "x",
+                     ["x"],
+                     {"paths": 1, "keep": "defines_checks"},
+                     {"paths": r"^t/", "keep": ["defines_checks"]}):
+            with self.subTest(suite_filter=rule):
+                profile = fixture.profile({"code": r"\.py$", "tests": TESTS_PATTERN, "suite_filter": rule,
+                                           "select": [sys.executable, fixture.select, "{path}"]})
+                done = run(fixture.root, "--count", "1", "--profile-file", profile)
+                self.assertEqual(done.returncode, 2, "an unread profile exits 2, not a crash's 1:\n" + done.stderr)
+                self.assertUnread(done)
+
+    def test_a_folder_with_no_git_history(self):
+        fixture = Fixture("unversioned", {})
+        bare = os.path.join(fixture.home, "plain")
+        os.makedirs(bare)
+        # GIT_CEILING_DIRECTORIES is stripped with the other GIT_ variables; the run folder sits in no repository.
+        self.assertUnread(run(bare, "--profile-file", fixture.profile()), "git")
+
+    def test_a_history_with_no_change_to_judge(self):
+        fixture = Fixture("docsonly", {})
+        git(fixture.root, "checkout", "-q", "--orphan", "docs")
+        git(fixture.root, "rm", "-q", "-r", "-f", ".")
+        fixture.commit(["README.md"], "first")
+        fixture.commit(["README.md"], "second")
+        git(fixture.root, "branch", "-q", "-M", "docs", "main")
+        fixture.publish()
+        self.assertUnread(run(fixture.root, "--profile-file", fixture.profile()), "change")
+
+    def test_a_select_that_exits_non_zero(self):
+        fixture = Fixture("exits", {"src/one two.py": 37})
+        fixture.squash("src/one two.py")
+        fixture.publish()
+        done = run(fixture.root, "--count", "1", "--profile-file", fixture.profile())
+        self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+        said = lines(done, "select-failed")
+        self.assertEqual(len(said), 1, done.stdout + done.stderr)
+        self.assertIn("src/one two.py", said[0])
+        self.assertRegex(said[0], r"\b37\b")
+        self.assertEqual(lines(done, "no-rule"), [], "a failed select leaves the path's rule unknown, not absent")
+
+    def test_a_select_script_that_is_gone(self):
+        fixture = self.broken("gone", {})
+        profile = fixture.profile({"code": r"\.py$", "tests": TESTS_PATTERN,
+                                   "select": [sys.executable, "tools/tests-for-moved.py", "{path}"]})
+        done = run(fixture.root, "--count", "1", "--profile-file", profile)
+        self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+        said = lines(done, "select-failed")
+        self.assertEqual(len(said), 1, done.stdout + done.stderr)
+        self.assertIn("tools/tests-for-moved.py", said[0])
+
+    def test_a_listed_test_that_does_not_exist(self):
+        fixture = self.broken("missing", {"src/one.py": [TESTS[0], "t/test_gone.py"]})
+        done = run(fixture.root, "--count", "1", "--profile-file", fixture.profile())
+        self.assertEqual(lines(done, "missing-test"), ["src/one.py: t/test_gone.py"], done.stdout + done.stderr)
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

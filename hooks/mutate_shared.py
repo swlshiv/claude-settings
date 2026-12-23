@@ -31,6 +31,7 @@ functions, each shaped by its own file's `MUTATIONS`.
 import ast
 import glob
 import hashlib
+import itertools
 import json
 import os
 import queue
@@ -790,7 +791,6 @@ def ast_mutants(source: str, limit=None, seed: int = 0, lines=None):
 # The JavaScript and TypeScript engine runs in its own process, because its parser is the typescript
 # package (hooks/mutate_js.mjs). Cost: one `node` start per file mutated.
 JS_ENGINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mutate_js.mjs")
-JS_ENGINE_TIMEOUT = 120
 
 
 def js_mutants(path: str, limit=None, seed: int = 0, lines=None):
@@ -810,7 +810,7 @@ def js_mutants(path: str, limit=None, seed: int = 0, lines=None):
         command += ["--lines", ",".join(str(number) for number in sorted(set(lines)))]
     try:
         done = _nowindow.run(command, capture_output=True, text=True, encoding="utf-8",
-                             stdin=subprocess.DEVNULL, timeout=JS_ENGINE_TIMEOUT)
+                             stdin=subprocess.DEVNULL, hang=_nowindow.hang_seconds_default())
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError("the JS engine did not run: %s" % error)
     if done.returncode != 0:
@@ -1126,7 +1126,7 @@ def format_report(rows, gold=None) -> str:
 # Cost per pull request: one control run per suite, one run per suite per mutant, one `git worktree`
 # per job, one install per lockfile hash, install and link. Written: a temp folder of checkouts and one deps folder
 # per lockfile hash, install and link, all removed at the end. The target repository is left as found. `--known-defects` runs the same
-# installs in its own deps folder, each up to INSTALL_TIMEOUT. In the action
+# installs in its own deps folder, each ended only by the hang stop. In the action
 # that is a second install, because the `--changed` step removes its deps. A profile with a `select`
 # adds, per pull request, one git read for each script path in its argv that the commit lacks, and one folder
 # extract for a script that HEAD holds.
@@ -1148,7 +1148,6 @@ def format_report(rows, gold=None) -> str:
 # "sparse_skip": top folders left out of each checkout}. A profile of {"parts": {name: profile}} runs
 # each part and keeps the rows that hold something.
 
-INSTALL_TIMEOUT = 900
 _MERGE_SUBJECT = re.compile(r"^Merge pull request #(\d+) from ")
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _PW_FAILURE = re.compile(r"^\s*\d+\) .* ─{3,}\s*$", re.M)
@@ -1233,6 +1232,9 @@ def _changed_files(repo: str, base: str, head: str):
     return {tokens[i + 1]: tokens[i][:1] for i in range(0, len(tokens) - 1, 2)}
 
 
+_PROGRESS_NAMES = itertools.count(1)  # one name per progress line, across every pull request of a run
+
+
 def _line_of(label: str) -> int:
     found = re.match(r"L(\d+)\b", label)
     return int(found.group(1)) if found else 0
@@ -1305,9 +1307,9 @@ def _ensure_deps(repo: str, sha: str, profile: dict, deps_root: str):
     for step in steps:
         argv = [part.replace("{deps}", folder) for part in step]
         try:
-            code, output, timed_out = run_in_group(argv, folder, INSTALL_TIMEOUT)
+            code, output, timed_out = run_in_group(argv, folder)
             if timed_out:
-                why = "install passed %d s and was killed" % INSTALL_TIMEOUT
+                why = "install was stopped on a hang"
             else:
                 why = "" if code == 0 else "install exited %d: %s" % (code, " ".join(output.split())[-300:])
         except OSError as error:
@@ -1352,14 +1354,26 @@ def _link_deps(dest: str, deps, profile: dict) -> None:
         link = os.path.join(dest, os.path.dirname(profile.get("lockfile", "package-lock.json")), link_name)
         target = os.path.join(deps, link_name)
         if os.path.lexists(link):
-            if os.path.islink(link) and _same_path(os.readlink(link), target):
+            from tree_export import is_link  # lazy: this module defines names only at import (see the docstring)
+            if is_link(link) and _same_path(os.readlink(link), target):
                 return
             raise OSError("%s exists and is not a link to %s" % (link, target))
         os.makedirs(os.path.dirname(link), exist_ok=True)
-        os.symlink(target, link)
+        from tree_export import link_dir  # lazy: this module defines names only at import (see the docstring)
+        link_dir(target, link)
+        _LINKS.setdefault(dest, []).append(link)  # _drop_checkout unlinks each before any recursive delete
+
+
+_LINKS = {}  # checkout path -> the dependency links _link_deps made in it
 
 
 def _drop_checkout(repo: str, dest: str) -> None:
+    """Remove the checkout. Each dependency link goes first, as a link (link_dir's contract): a recursive delete that met one
+    would empty the shared install. When a link stays, nothing is deleted and the checkout stays."""
+    from tree_export import unlink_dir  # lazy: this module defines names only at import (see the docstring)
+    if not all([unlink_dir(link) for link in _LINKS.get(dest, [])]):  # a list, so every link is tried
+        return
+    _LINKS.pop(dest, None)
     try:
         _git(repo, "worktree", "remove", "--force", dest)
     except ValueError:
@@ -1651,7 +1665,9 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                 verdict = ("killed" if "assert" in kinds else "timeout" if "timeout" in kinds
                            else "crashed" if kinds & NOT_RED_KINDS else "survived")
                 with progress_lock:
-                    progress("  #%d mutant %s  %s:%d %s" % (row["pr"], verdict, path, _line_of(label), label))
+                    # Each line carries a name in letters: the hang stop ignores numbers, so like mutants would read as one line repeating
+                    name = str(next(_PROGRESS_NAMES)).translate(str.maketrans("0123456789", "ghijklmnop"))
+                    progress("  #%d mutant %s %s  %s:%d %s" % (row["pr"], name, verdict, path, _line_of(label), label))
             return kinds
 
         timer = None

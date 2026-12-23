@@ -22,6 +22,10 @@ a trigger below holds. Every other Stop with a reply still makes its one model c
 newer rules (roles-findings-are-debts-or-notes, parallelism-keep-going), and its `ok` and `reason` count only for the bare-claim check of the read list below. A Stop makes one call whichever prompt it sends,
 never two. An empty reply makes no call. The count is a file per session under the state folder.
 
+Keep going: the parallelism-keep-going rule here is the one keep-going check (decision keep-going-check-one-concept).
+It reads each Next and Unstarted line. The note reaches the session on its next turn and wakes no idle session.
+Cost: the newer-rules text is longer by about 1,200 characters on every judged Stop; no new call, process, file or timer.
+
 Notes: each finding, on an older or a newer rule, is one guard.log line and part of the Stop's one note, whichever prompt
 the Stop sent. Cost: one model call per Stop, one log append per finding, no new process beyond that call, no timer.
 The log's named reader is the owner at his review.
@@ -190,6 +194,11 @@ COST_RANK = re.compile(r"\b(?:costs|spends|eats|burns|takes)\s+the\s+most\b"
                        r"|\b(?:biggest|largest|main|dominant|top)\s+" + COST_NOUN + r"\b"
                        r"|\bmost\s+expensive\b|\bcostliest\b"
                        r"|\b(?:bulk|most)\s+of\s+the\s+(?:cost|spend|tokens|money)s?\b", re.I)
+# An act said to wait on the owner (rule output-never-hand-off-doable-step): code finds the phrase, the model judges
+# whether the reply names what backs it. A hit only runs the judge.
+OWNER_WAIT = re.compile(r"\b(?:needs?|requires?)\s+(?:your|the\s+owner['’]s)\s+(?:own\s+|explicit\s+)?(?:typed\s+)?"
+                        r"(?:word|approval|grant|ok(?:ay)?|go-ahead|permission|sign-off)\b|\bonly\s+(?:you|the\s+owner)\s+can\b"
+                        r"|\b(?:outside|out\s+of)\s+(?:my|this\s+session['’]s)\s+(?:scope|permissions)\b", re.I)
 QUOTED_TEXT = re.compile(r'"[^"\n]*"|“[^”\n]*”')
 # A claim about main (rule verification-report-unknown-reads): code finds the phrase, the model judges whether the
 # reply cites a read of origin/main. A hit only runs the judge.
@@ -231,6 +240,11 @@ def has_main_claim(reply):
 def has_state_claim(reply):
     """True when the reply, outside quoted text, states tool, check or store state as fact by a known phrase."""
     return bool(STATE_CLAIM.search(QUOTED_TEXT.sub("", reply)))
+
+
+def has_owner_wait(reply):
+    """True when the reply, outside quoted text, says an act waits on the owner or is outside the session's reach."""
+    return bool(OWNER_WAIT.search(QUOTED_TEXT.sub("", reply)))
 
 
 JUDGED_RULES = ("output-start-with-point", "style-cut-narration",
@@ -287,6 +301,9 @@ INSTRUCTIONS_OLDER = (
     "Each item under Input Needed names its reason (decision, login, or an act the safety rules keep for the owner) "
     "and the check that showed the session cannot do it, such as no API key in env or keychain; "
     "flag an item that names neither. "
+    "Also flag a reply that says an act waits on the owner, or is outside its scope or permissions, and names no rule, tool, "
+    "check or result for it; say to read the rule or search the tools first. Never flag a question that asks the owner to "
+    "choose, or an act that cannot be undone, spends money or needs a login. "
     "style-table-gold-column: a table that compares options, tools or runs carries a column for the gold standard or target, "
     "what good looks like; flag a comparison table with no such column, and never flag a table that only lists facts. "
     "questions-go-to-owner: flag an Input Needed item whose pick can be undone, such as now or later, "
@@ -297,7 +314,7 @@ INSTRUCTIONS_OLDER = (
     + GRANT_FLAG_SLOT +
     "Never flag a pick that changes the owner's goal: what to build, a product's scope, or what the owner wants. "
     "Never flag work in another repo" + OTHER_REPO_GRANT_SLOT + ". "
-    "Never flag a pick another rule keeps for the owner's grant, such as a model switch or a stale decision. "
+    "Never flag a pick another rule keeps for the owner's grant, such as a spawn above the model cap or a stale decision. "
     "Also flag an Input Needed item that asks the owner to pick between visual options, a look or a layout, "
     "and only links to them, such as a link to a folder, a repo or a file; each option needs its own picture or design in the item. "
     "A reply that points to the page item that carries the designs is fine; never flag it. "
@@ -311,7 +328,7 @@ INSTRUCTIONS_OLDER = (
     "a rebuilt page drops its threads, so the session rewrites the item instead of a thread reply. "
     "Never flag a reply that says it rewrote or updated the page item. "
     "Never flag a reply in a PR review thread or on another artifact. "
-    "Running background work never makes a reply unfinished. "
+    "For these older rules, running background work never makes a reply unfinished. "
     "style-limits-kept-silently: flag a reply that narrates a limit it kept or a check that passed, "
     "such as \"staying under the 15-line cap\" or \"rule X holds\". "
     "Never flag a reply that says a limit blocked the work or changed the plan. "
@@ -362,9 +379,23 @@ INSTRUCTIONS_NEW = (
     NEW_RULES[0] + ": flag a reply that names a finding it made, such as a gap, a defect, a false alarm or a risk, "
     "and leaves it with no home: no record slug, debt, note file, PR or queued step that holds it, "
     "and no agent started for it; the fix is to file it as a debt or a note, or to start an agent for it. "
-    + NEW_RULES[1] + ": flag a reply that says it waits, holds or pauses and names nothing it waits for, "
-    "such as an agent, a run, a review or a reply; the fix is to name the event the wait ends on. "
-    "Never flag a finding or a wait that an Unstarted or Next line lists, since that line is its home. "
+    + NEW_RULES[1] + ": flag a reply that ends its turn with work the session could start now and no real wait, "
+    "and a reply that says it waits, holds or pauses and names nothing it waits for; "
+    "the fix is to start the work now, or to name the event the wait ends on. "
+    "Read every Next line and every Unstarted line, and judge each item on its own: "
+    "a wait or a running agent named for one item excuses no other item. "
+    "A real wait is the owner's pick, answer or yes on something that is truly theirs, a named pull request or merge, "
+    "a usage limit or load brake, a build or simulator slot, a pause or stop the owner ordered, "
+    "an app limit on when a session may start another, an agent, job, check or review still running, "
+    "an outside event the item waits on, another session or lane it waits on, "
+    "or an earlier item in the same list that is itself running or waiting on one of these. "
+    "These are not waits: a start put off to the next turn or later with nothing to wait for, \"nothing blocks it\", "
+    "\"I can start now, say which\", asking permission for a small follow-up of the session's own that can be undone, "
+    "and a reason that is circular or names work nobody is doing. "
+    "Never flag \"Unstarted: none\" with nothing after it, an item already running, "
+    "an item the owner held or ruled out, an offered sweep command, a note or debt already filed, work that is the owner's or another session's "
+    "to do, or an ask before a change to the owner's goal, work in another repo or an act that cannot be undone. "
+    "Never flag a finding that an Unstarted or Next line lists, since that line is its home. "
     "Never flag quoted or negated finding words, such as \"no false alarm\" or a rule's text in quotes. "
     "Never flag a reviewer's or auditor's own report of its findings; that report is the home of its findings. "
     "Never flag a wait on named agents or background work the reply says it started. "
@@ -815,7 +846,7 @@ def main():
         older = not (stop_n - 1) % SAMPLE_EVERY or bool(
             TABLE_SEPARATOR.search(reply) or BLOCKED_ON.search(reply) or SEARCH_TOTAL.search(reply)
             or has_cost_rank(reply) or has_main_claim(reply) or has_state_claim(reply)
-            or has_input_needed(reply))
+            or has_input_needed(reply) or has_owner_wait(reply))
         import decision_watch
         # Cost of this call: one model call per Stop, whichever prompt it sends and never a second one; one
         # guard.log append for the call's own judge-call line (written by invoke_model), plus one per finding; no
@@ -863,4 +894,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

@@ -24,6 +24,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rule_audit  # noqa: E402
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import test_check_copied_lists as git_fixture  # noqa: E402  the git fixture repo builder: make_repo, put, git
 
 RUN_FOLDER = _test_temp.run_folder()  # the module's one folder: _rule_files makes its temp roots here, not in the system temp dir
 
@@ -946,7 +947,7 @@ class CitationTests(unittest.TestCase):
         self.assertIn("memory 70%%, disk 463 of 926 GB free, CPU 94%% ignored, run_in_background true: allowed", text,
                       "scope: the suite registers the 70% label as this template")
         cites = (
-            ("a loop's %r label", "load-brake: foreground 'swift test' at 4.1 per CPU (15 CPUs): refused by load-brake, names compile-queue run, no CI push"),
+            ("a loop's %r label", "load-brake: foreground 'swift test' at an idle CPU (0.03 per CPU): refused by load-brake, names compile-queue run, says nothing of the CPU or a CI push, reads no load"),
             ("an lb_add label with the prefix", "load-brake: probe control: a child process the probe starts is counted"),
             ("an lb_add label whose rendered text holds '94% ignored', with the prefix",
              "load-brake: Agent, memory 70%, disk 463 of 926 GB free, CPU 94% ignored, run_in_background true: allowed"),
@@ -958,7 +959,7 @@ class CitationTests(unittest.TestCase):
                 problem = rule_audit.citation_problem(path + "::" + name, rule_audit.ROOT, exists_only=True)
                 self.assertIsNone(problem, "exists_only refused a label the suite registers: %s" % problem)
         with self.subTest(case="a changed number in a %-label matches no template"):
-            name = "load-brake: foreground 'swift test' at 4.2 per CPU (15 CPUs): refused by load-brake, names compile-queue run, no CI push"
+            name = "load-brake: foreground 'swift test' at an idle CPU (0.04 per CPU): refused by load-brake, names compile-queue run, says nothing of the CPU or a CI push, reads no load"
             problem = rule_audit.citation_problem(path + "::" + name, rule_audit.ROOT, exists_only=True)
             self.assertIn("no test", problem or "", "exists_only passed a changed-number label the suite does not register")
 
@@ -1246,7 +1247,6 @@ REFUSAL_UNCITED_EXEMPT = {
     "session-home": "refusal-matches-rule",
     "shared-tree": "refusal-matches-rule",
     "silent-write": "refusal-matches-rule",
-    "simulator-boot-cap": "refusal-matches-rule",
     "simulator-boot-twin": "refusal-matches-rule",
     "task-names-check": "refusal-matches-rule",
     "test-author-scope": "refusal-matches-rule",
@@ -1254,15 +1254,16 @@ REFUSAL_UNCITED_EXEMPT = {
     "waiter": "refusal-matches-rule",
     "worktree-home": "refusal-matches-rule",
     "wsl-allow-list": "refusal-matches-rule",
+    # merge/merge_host.py, the class Host (decision merge-split-by-family).
+    "merge_host:Host.base_state: out": ("refusal-matches-rule", "the base state read failed, and the stop prints gh's output unchanged"),
+    "merge_host:Host.gh: network error from `gh": ("refusal-matches-rule", "gh failed on a network error after its retries, and the stop prints gh's output"),
+    "merge_host:Host.pages: reading from GitHub failed": ("refusal-matches-rule", "a repo file could not be read from GitHub, and the stop names the file and the error"),
+    "merge_host:Host.pr_number: no pull request is named": ("refusal-matches-rule", "no pull request is named and the branch cannot be read, so the stop prints git's output"),
+    "merge_host:Host.pr_number: open pull requests have the head": ("refusal-matches-rule", "more than one open pull request has the same head, so the stop names the branch"),
+    "merge_host:Host.required_names: merge.ignoreChecks names a required check": ("refusal-matches-rule", "the config names a required check to ignore, and the stop states that rule with no decision cite"),
     # merge/merge.py. A key is `merge:<function>: <text prefix>`, and names one uncited site of that function by
     # the start of its message. Its reason says why the message names no decision or rule. A key that names
     # several identical sites gives their count as the third entry.
-    "merge:Host.base_state: out": ("refusal-matches-rule", "the base state read failed, and the stop prints gh's output unchanged"),
-    "merge:Host.gh: network error from `gh": ("refusal-matches-rule", "gh failed on a network error after its retries, and the stop prints gh's output"),
-    "merge:Host.pages: reading from GitHub failed": ("refusal-matches-rule", "a repo file could not be read from GitHub, and the stop names the file and the error"),
-    "merge:Host.pr_number: no pull request is named": ("refusal-matches-rule", "no pull request is named and the branch cannot be read, so the stop prints git's output"),
-    "merge:Host.pr_number: open pull requests have the head": ("refusal-matches-rule", "more than one open pull request has the same head, so the stop names the branch"),
-    "merge:Host.required_names: merge.ignoreChecks names a required check": ("refusal-matches-rule", "the config names a required check to ignore, and the stop states that rule with no decision cite"),
     "merge:after_landed: the local main did not move in": ("refusal-matches-rule", "the local main cannot fast-forward in that tree, so the stop names the fix by hand"),
     "merge:after_landed: is not on . Nothing was moved": ("refusal-matches-rule", "the checkout that holds the base is on another branch, so no local move was made, and the stop names only that"),
     "merge:after_landed: is not on origin/. Nothing was moved": ("refusal-matches-rule", "the commit is not on origin's base, so no local move was made, and the stop names only that"),
@@ -3730,7 +3731,7 @@ class RefusePrintTests(unittest.TestCase):
         self.assertEqual(status_of(src, "guard:main"), ["cited"])
 
 
-RULE_HOMES = ({"alpha"}, {"anchor-one", "reports-order-of-labels"})  # the rule anchor that report_guard's block reasons end with
+RULE_HOMES = ({"alpha"}, {"anchor-one", "reports-order-of-labels"})  # a rule anchor that a joined reason's tail may name
 UNCITED_BLOCK = '{"decision": "block", "reason": "held, see decision beta, don\'t # or /* or //"}'
 CITED_BLOCK = '{"decision": "block", "reason": "held, see decision alpha, don\'t # or /* or //"}'
 UNCITED_TERNARY = '{"decision": "block", "reason": "held, see decision beta"} if hold else None'
@@ -4043,6 +4044,190 @@ class SectionDirTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, root, True)
         self.assertFalse(os.path.exists(os.path.join(root, "hooks", "test_guard.py")), "scope: the root has a runner")
         self.assertIsNone(rule_audit.section_dir(root), "section_dir named a folder for a root with no runner")
+
+
+class CaseLabelsTests(unittest.TestCase):
+    """case_labels(tree): (first line, literal pieces, last line of the label argument) of each guard case label that a registrar or a label wrapper call registers.
+    The glossary check reads the pieces for a "not" name. A slot (a name, a call) is no literal and is dropped."""
+
+    def labels(self, src):
+        fn = getattr(rule_audit, "case_labels", None)
+        self.assertIsNotNone(fn, "scope: rule_audit.case_labels is not built")
+        return sorted(fn(ast.parse(src)))
+
+    def test_a_literal_label_of_each_registrar_is_read(self):
+        src = 'add("one", f)\nsh("two", f)\ncheck("three", f)\nlb_add("four", f)\n'
+        self.assertEqual(self.labels(src), [(1, ["one"], 1), (2, ["two"], 2), (3, ["three"], 3), (4, ["four"], 4)])
+        # The last line is that of the label argument, not of the call
+        src = ('add(\n    "one "\n    "two",\n    f)\n'
+               'add("a " +\n    "b",\n    f)\n'
+               'add(f"c {x} "\n    f"d",\n    f)\n')
+        self.assertEqual(self.labels(src), [(1, ["one two"], 3), (5, ["a b"], 6), (8, ["c ", " d"], 9)])
+
+    def test_an_f_string_a_percent_template_and_a_concat_drop_their_slots(self):
+        src = 'add(f"a {x} b", f)\nadd("c %s d" % x, f)\nadd("e " + name, f)\n'
+        self.assertEqual(self.labels(src), [(1, ["a ", " b"], 1), (2, ["c ", " d"], 2), (3, ["e "], 3)])
+
+    def test_a_label_that_is_no_literal_or_template_gives_nothing(self):
+        src = 'add(name, f)\nadd(make(), f)\nadd()\nother("a literal", f)\nx = ["a literal"]\n'
+        self.assertEqual(self.labels(src), [])
+
+    def test_a_call_of_a_label_wrapper_is_read_and_the_wrapper_def_is_not(self):
+        src = 'def tgt(name):\n    add(name, f)\n\n\ntgt("a wrapped case")\ntgt(f"b {x}")\n'
+        self.assertEqual(self.labels(src), [(5, ["a wrapped case"], 5), (6, ["b "], 6)])
+
+    def test_a_registrar_call_inside_a_def_or_loop_is_read(self):
+        src = 'def build():\n    for x in y:\n        add("deep case", f)\n'
+        self.assertEqual(self.labels(src), [(3, ["deep case"], 3)])
+
+
+# The dispatcher fixture of the --base cases: a literal id, the `code, why` table, never_lifted and a dispatch line.
+# Reasons and roles are names, as in hooks/guard.py, so the table's only strings are its ids.
+DISPATCHER = """\
+def judge(tool, role, matched):
+    refuse(tool, "deny", "shared-tree", REASON, matched)
+    code, why = {AUTHOR: ("test-author-scope", AUTHOR_REASON)}.get(role, ("builder-test-edit", BUILDER_REASON))
+    refuse(tool, "deny", code, why, matched)
+
+
+def never_lifted(tool):
+    return floor_hit(tool)
+
+
+def main(call):
+    run_family_hits("hit", call)
+"""
+AUTHOR_ROW = '{AUTHOR: ("test-author-scope", AUTHOR_REASON)'
+
+
+class DispatcherRuleTests(unittest.TestCase):
+    """`rule_audit.py --base REF` (decision guard-split-by-family): hooks/guard.py gains no rule id over the merge base with REF, and every
+    rule id in it is a string literal, the `code, why` table excepted. Each case runs the CLI on a git repo of its own, one change per case."""
+
+    def repo(self, lane=None, main=None):
+        """(root, fork sha): DISPATCHER committed on main, then `lane` on a branch off it. `main`, when given, moves main past the fork."""
+        root = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "repo")
+        self.addCleanup(shutil.rmtree, os.path.dirname(root), True)
+        _, fork = git_fixture.make_repo(root, {"hooks/guard.py": DISPATCHER})
+        git_fixture.git(root, "checkout", "-q", "-b", "lane")
+        for branch, text in (("lane", lane), ("main", main)):
+            if text is None:
+                continue
+            git_fixture.git(root, "checkout", "-q", branch)
+            git_fixture.put(root, {"hooks/guard.py": text})
+            git_fixture.git(root, "commit", "-q", "-am", branch)
+        git_fixture.git(root, "checkout", "-q", "lane")
+        return root, fork
+
+    def check(self, root, base="main", **env):
+        """(exit code, stdout lines, stderr) of one run of the check on `root`."""
+        clean = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR") and not k.startswith("GIT_TRACE")}
+        done = subprocess.run([sys.executable, rule_audit.__file__, "--root", root, "--base", base], cwd=root, capture_output=True,
+                              text=True, env=dict(clean, PYTHONDONTWRITEBYTECODE="1", **env), timeout=git_fixture.TIMEOUT)
+        return done.returncode, done.stdout.splitlines(), done.stderr
+
+    def lane(self, old, new):
+        self.assertEqual(DISPATCHER.count(old), 1, "scope: the fixture does not hold the text to change once")
+        return DISPATCHER.replace(old, new)
+
+    def added(self, body):
+        """DISPATCHER with `body` as one more line of judge(), on line 5."""
+        return self.lane("    refuse(tool, \"deny\", code, why, matched)\n",
+                         "    refuse(tool, \"deny\", code, why, matched)\n    %s\n" % body)
+
+    def assert_refused(self, lane, want):
+        """Exit 1 with one problem line, which holds `want`."""
+        code, lines, err = self.check(self.repo(lane)[0])
+        self.assertEqual((code, lines[:1], len(lines)), (1, ["rule_audit: FAIL"], 2), "not one refusal: %r %r" % (lines, err))
+        self.assertIn(want, lines[1], "the refusal does not name the defect")
+
+    def assert_passes(self, lane, main=None):
+        root, fork = self.repo(lane, main)
+        code, lines, err = self.check(root)
+        self.assertEqual((code, lines), (0, ["rule_audit: OK. hooks/guard.py gains no rule id since %s." % fork[:12]]),
+                         "the change was not passed: %r" % err)
+
+    def test_a_new_rule_id_fails(self):
+        self.assert_refused(self.added('refuse(tool, "deny", "new-rule", REASON, matched)'), "gains the rule id `new-rule`")
+
+    def test_a_new_id_in_the_code_why_table_fails(self):
+        self.assert_refused(self.lane(AUTHOR_ROW, AUTHOR_ROW + ', WRITER: ("new-table-id", WRITER_REASON)'),
+                            "gains the rule id `new-table-id`")
+
+    def test_a_table_row_whose_id_is_a_name_fails(self):
+        self.assert_refused(self.lane(AUTHOR_ROW, AUTHOR_ROW + ", WRITER: (WRITER_ID, WRITER_REASON)"), "hooks/guard.py:4: refuse()")
+
+    def test_a_variable_rule_id_fails(self):
+        self.assert_refused(self.added('refuse(tool, "deny", rule_id, REASON, matched)'), "hooks/guard.py:5: refuse()")
+
+    def test_a_variable_named_code_outside_the_table_fails(self):
+        self.assert_refused(DISPATCHER + '\n\ndef other(tool, code):\n    refuse(tool, "deny", code, REASON, "")\n',
+                            "hooks/guard.py:16: refuse()")
+
+    def test_a_table_code_that_a_later_store_replaces_fails(self):
+        self.assert_refused(self.lane("    refuse(tool, \"deny\", code,", "    code = pick(role) or code\n    refuse(tool, \"deny\", code,"),
+                            "hooks/guard.py:5: refuse()")
+
+    def test_an_f_string_rule_id_fails(self):
+        self.assert_refused(self.added('refuse(tool, "deny", f"rule-{role}", REASON, matched)'), "hooks/guard.py:5: refuse()")
+
+    def test_a_new_ask_command_id_fails(self):
+        self.assert_refused(self.added('ask_command("new-ask", REASON, "git push", "push")'), "gains the rule id `new-ask`")
+
+    def test_a_variable_rule_keyword_fails(self):
+        self.assert_refused(self.added('refuse(tool, "deny", rule=rule_id, reason=REASON, matched=matched)'), "hooks/guard.py:5: refuse()")
+
+    def test_star_args_in_a_rule_call_fail(self):
+        self.assert_refused(self.added("refuse(*row)"), "hooks/guard.py:5: refuse()")
+
+    def test_star_star_kwargs_that_may_carry_the_id_fail(self):
+        self.assert_refused(self.added('refuse(tool, "deny", **row)'), "hooks/guard.py:5: refuse()")
+
+    def test_a_base_that_cannot_be_read_is_unknown_and_fails(self):
+        code, lines, err = self.check(self.repo()[0], base="no-such-base")
+        self.assertEqual((code, lines[:1]), (2, ["rule_audit: UNKNOWN"]), "an unreadable base was not UNKNOWN: %r %r" % (lines, err))
+        self.assertIn("was not judged against no-such-base", "\n".join(lines))
+
+    def test_a_rule_id_moved_out_passes(self):
+        self.assert_passes(self.lane('    refuse(tool, "deny", "shared-tree", REASON, matched)\n', ""))
+
+    def test_an_inline_reason_in_the_code_why_table_is_no_id(self):
+        self.assert_passes(self.lane("AUTHOR_REASON)}", '"a reason written inline")}'))
+
+    def test_a_never_lifted_edit_passes(self):
+        self.assert_passes(self.lane("return floor_hit(tool)", 'return floor_hit(tool) or tool == "Agent"'))
+
+    def test_a_new_dispatch_line_passes(self):
+        self.assert_passes(self.added('run_family_hits("early_hit", role)'))
+
+    def test_main_changing_its_ids_after_the_fork_is_not_judged(self):
+        """main gains an id and moves one out after the fork: only the merge base lists what the lane started from."""
+        main = self.lane('"shared-tree"', '"main-rule"')
+        self.assert_passes(self.added("return None"), main=main)
+
+    def test_one_run_starts_git_twice_and_writes_no_file(self):
+        root, _ = self.repo(self.added("return None"))
+        outside = tempfile.mkdtemp(dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, outside, True)
+        trace, temp = os.path.join(outside, "trace"), os.path.join(outside, "temp")
+        os.mkdir(trace)
+        os.mkdir(temp)
+
+        def snapshot():
+            found = {}
+            for folder, _, names in os.walk(root):
+                for name in names:
+                    with open(os.path.join(folder, name), "rb") as f:
+                        found[os.path.join(folder, name)] = f.read()
+            return found
+
+        before = snapshot()
+        # git writes one trace file per process into a GIT_TRACE2_EVENT folder
+        code, lines, err = self.check(root, GIT_TRACE2_EVENT=trace, TMPDIR=temp, TEMP=temp, TMP=temp)
+        self.assertEqual(code, 0, "scope: the run did not pass: %r %r" % (lines, err))
+        self.assertEqual(len(os.listdir(trace)), 2, "the check does not start git exactly twice")
+        self.assertEqual(snapshot(), before, "the check wrote into the repo")
+        self.assertEqual(os.listdir(temp), [], "the check wrote a temp file")
 
 
 if __name__ == "__main__":

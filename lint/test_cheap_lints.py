@@ -694,13 +694,13 @@ def write_files(repo, names):
             f.write(text)
 
 
-def make_change(case, checks, breaking=True, origin=True, base_files=(), tip=None, head_files=(), diff=NO_KEY):
+def make_change(case, checks, breaking=True, origin=True, base_files=(), tip=None, head_files=(), diff=NO_KEY, workflow=PROBE_WORKFLOW):
     """A repo at <case>/repo: a base commit holding PROBE_WORKFLOW, the stamp for `checks` (and `diff`, when given, as the rows --diff runs) and `base_files`, then a head commit on it. The head
     writes `head_files` (as base_files does) and adds BROKEN when `breaking`, else note.txt, so its tree differs from the base's. With `origin`,
     origin/main names the base commit: a ref of this repo, with no remote. `tip` = (remove, add) makes origin/main name a commit T cut from the
     base instead: T removes and adds those files, so the checkout is behind the tip and the merge base of HEAD and origin/main is the base commit.
     -> (repo, the base commit's full sha, recorded as the commit is made)."""
-    repo = make_fixture(case, config_text(checks, diff=diff), workflow=PROBE_WORKFLOW.replace("__PROBE__", to_python_literal_path(os.path.join(case, "probe.log"))))
+    repo = make_fixture(case, config_text(checks, diff=diff), workflow=workflow.replace("__PROBE__", to_python_literal_path(os.path.join(case, "probe.log"))))
     write_files(repo, base_files)
     fixture_git(repo, case, "add", "-A")
     fixture_git(repo, case, "commit", "-q", "-m", "base")
@@ -777,6 +777,18 @@ def phrase_after(lines, verdict, name):
     opening = "%s %s (" % (verdict, name)
     return next((line[len(opening):] for line in lines if line.startswith(opening)), None)
 
+
+# One step that passes only when the row compares with main, as a pull request into main does.
+BASE_REF_WORKFLOW = """\
+name: cheap-lints base name fixture
+on: push
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reads main
+        run: python3 -c "import os, sys; sys.exit(os.environ.get('GITHUB_BASE_REF') != 'main')"
+"""
 
 PASSES_ON_BASE = r"passes on ([0-9a-f]{9}): this change broke it\): .+"  # the sha form is the base commit's first nine hex digits
 ALSO_FAILS_ON_BASE = r"also fails on ([0-9a-f]{9})\): .+"
@@ -931,6 +943,40 @@ class BaseRun(unittest.TestCase):
         self.assertRegex(rest, BASE_NOT_READ, "a check with no origin/main names no reason it could not read the base: %r" % rest)
         self.assertEqual(rc, 1, "exit %d with the check failing and the base unread, want 1, not 2: the failure is still a failure" % rc)
 
+    def test_a_commit_id_on_origin_main_compares_with_main(self):
+        """A base that is a commit on origin/main, not its tip, with or without `origin/`: the rows run against main, and one line
+        beside the summary says so. The control: `main` in the same fixture runs the row and passes."""
+        case = new_case()
+        repo, base = make_change(case, ["Reads main"], breaking=False, tip=((), ("later.txt",)), workflow=BASE_REF_WORKFLOW)
+        rc, lines = cheap_in(repo, case, args=["--diff", "main"])
+        self.assertEqual((rc, DiffFlag.rows_ran(lines)), (0, [("pass", "Reads main")]), "premise: --diff main did not pass: %r" % lines)
+        for args in (["--diff", base], [base], ["--diff", "origin/" + base], ["origin/" + base]):
+            with self.subTest(args=" ".join(args).replace(base, "<commit id>")):
+                rc, lines = cheap_in(repo, case, args=args)
+                self.assertEqual(DiffFlag.rows_ran(lines), [("pass", "Reads main")], "the row did not compare with main: %r" % lines)
+                said = [line for line in lines if "origin/main" in line and "checks pass against" not in line]
+                self.assertEqual(len(said), 1, "not one line saying the run compares with origin/main: %r" % lines)
+                self.assertEqual(rc, 0, "exit %d for a commit id on origin/main with a passing row, want 0" % rc)
+
+    def test_a_base_that_is_no_origin_branch_and_not_on_main_is_unknown(self):
+        """A base other than main that names no branch of origin and no commit on origin/main: one unknown line names it, no row runs,
+        exit 2. The control: a branch of origin in the same fixture runs its row."""
+        case = new_case()
+        repo, _ = make_change(case, ["Pass one"], breaking=False)
+        fixture_git(repo, case, "update-ref", "refs/remotes/origin/other", "refs/remotes/origin/main")
+        rc, lines = cheap_in(repo, case, args=["--diff", "other"])
+        self.assertEqual((rc, DiffFlag.rows_ran(lines)), (0, [("pass", "Pass one")]), "premise: a branch of origin did not pass: %r" % lines)
+        head = fixture_git(repo, case, "rev-parse", "HEAD")
+        for base in (head, "no-such-branch"):
+            for flags in (["--diff"], []):
+                with self.subTest(base="a commit not on origin/main" if base == head else base, flags=flags):
+                    rc, lines = cheap_in(repo, case, args=flags + [base])
+                    unknown = [line for line in lines if line.startswith("unknown cheap-lints:")]
+                    self.assertTrue(len(unknown) == 1 and "origin/" + base in unknown[0],
+                                    "no single `unknown cheap-lints:` line naming origin/%s: %r" % (base, lines))
+                    self.assertEqual(DiffFlag.rows_ran(lines), [], "a base that names nothing on origin ran rows: %r" % lines)
+                    self.assertEqual(rc, 2, "exit %d for a base that names nothing on origin, want 2" % rc)
+
     def test_two_failing_checks_each_get_one_copy_of_the_base(self):
         case = new_case()
         checks = ["Breaks on change", "Breaks everywhere"]
@@ -1073,7 +1119,7 @@ CODE_CHECK = "Code check"
 REAL_CHECKS = os.path.join(ROOT, ".github", "workflows", "checks.yml")
 REAL_CONFIG = os.path.join(ROOT, ".github", "stamp.json")
 # What the step reads from the tree: its action, the tool table and the ruff config (the set LintTools in lint/test_ci_job.py copies).
-CODE_FILES = ("actions/code-check", "lint/code_check_standard.json", "ruff.toml")
+CODE_FILES = ("actions/code-check", "hooks/utf8_streams.py", "lint/code_check_standard.json", "ruff.toml")  # hooks/utf8_streams.py: code_check.py switches its streams through it
 CODE_BASE = "def check():\n    return 1\n"  # origin/main's a.py: clean
 CODE_CLEAN = "def check():\n    return 1\n\n\ndef other():\n    return 2\n"  # a lane's a.py that adds a second, differently named def
 CODE_DUPLICATE = "def check():\n    return 1\n\n\ndef check():\n    return 2\n"  # ruff's F811: a function defined twice
@@ -1300,7 +1346,7 @@ TIME_PINNED_STEP = "Time-pinned new-finding check"
 # the hooks folder its imports read; and ci-scope.sh with the lists it reads. A missing list stops the script under CI's `bash -eo pipefail`
 # with no message, so ci-job reads no flag and every scope-gated step runs: the docs-only case would then pass for the wrong reason.
 TIME_PINNED_FILES = ("lint/find_time_pinned.py", "lint/check_comment_narration.py", "lint/layout.py", "lint/layout.json", "lint/diff_moves.py",
-                     "hooks/_nowindow.py", ".github/scripts/ci-scope.sh", ".github/guard-inputs.txt", "hooks/guard-set.txt", "landed-dirs.txt")
+                     "hooks/_nowindow.py", "hooks/utf8_streams.py", ".github/scripts/ci-scope.sh", ".github/guard-inputs.txt", "hooks/guard-set.txt", "landed-dirs.txt")
 TIME_PINNED_FIXED = "hooks/compile_queue.py"  # the file that CI's run failed on for fixed numbers in the incident
 TIME_PINNED_LINE = "timeout = 30\n"  # a number bound to a name with a time word: a fixed number (find_time_pinned.py, Fixed numbers)
 

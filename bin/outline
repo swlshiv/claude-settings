@@ -418,6 +418,9 @@ def show(found):
 
 
 def main(argv):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
+    import utf8_streams
+    utf8_streams.force_utf8_streams()
     if argv and argv[0] in ("-h", "--help"):
         print(__doc__.strip())
         return 0

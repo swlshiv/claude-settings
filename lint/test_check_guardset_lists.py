@@ -230,6 +230,17 @@ class GuardSetCheck(Base):
         self.assertEqual(code, 1, "the step exits %d when the suite runs past its cap, want 1:\n%s" % (code, tail(out)))
         self.assertIn("did not finish", out, "the output does not say the suite did not finish:\n%s" % tail(out))
 
+    def test_a_suite_stopped_for_repeating_one_line_is_not_called_silent(self):
+        # A repeat stop ends a suite that printed all along, so the text must not say it printed nothing. N is 4 s: its lines come
+        # 0.5 s apart, at most N / 2, seen at wakes 1 s apart.
+        suite = "#!/bin/sh\ni=0\nwhile [ $i -lt 60 ]; do echo waiting; sleep 0.5; i=$((i + 1)); done\n"
+        _, command = self.locate()
+        with mock.patch.dict(os.environ, {"VERDICT_HANG_SECONDS": "4"}):
+            code, out = run_command(command, make_fixture("repeat", suite=suite))
+        self.assertEqual(code, 1, "the step exits %d when the suite only repeats a line, want 1:\n%s" % (code, tail(out)))
+        self.assertNotIn("printed nothing", out, "the text says the suite printed nothing, but it repeated one line:\n%s" % tail(out))
+        self.assertIn("did not finish: it printed only repeated lines for 4 s", out, "the text does not say the suite only repeated lines:\n%s" % tail(out))
+
     def test_every_case_ok_then_suite_exit_non_zero_exits_one(self):
         _, command = self.locate()
         code, out = run_command(command, make_fixture("exit-after-ok", suite=OK_THEN_EXIT_ONE))

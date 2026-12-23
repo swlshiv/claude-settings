@@ -50,11 +50,12 @@ def build_plist(repo_root: str, hour: int, minute: int, log_dir: str):
 
 
 def job_is_loaded() -> bool:
-    """True when launchd knows this installer's job. A missing launchctl or a timeout means not loaded."""
+    """True when launchd knows this installer's job. A missing launchctl or a hang means not loaded."""
     uid = os.getuid() if hasattr(os, "getuid") else 0
     try:
         done = _nowindow.run(["launchctl", "print", "gui/%d/%s" % (uid, LABEL)],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             hang=_nowindow.hang_seconds_default())
     except (OSError, subprocess.TimeoutExpired):
         return False
     return done.returncode == 0
@@ -95,4 +96,7 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main())
