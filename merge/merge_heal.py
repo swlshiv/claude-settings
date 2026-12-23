@@ -161,4 +161,3 @@ def relayed_head_holds(root, branch, relayed, live, base=None, heals=None):
     if c or _m.git(root, "rev-parse", "FETCH_HEAD")[1].strip() != live:
         return False
     return proven_head(root, live, base, heals, claims=True, until=relayed) == relayed
-
