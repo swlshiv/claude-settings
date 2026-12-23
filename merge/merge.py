@@ -331,7 +331,7 @@ from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_ENQUEUED_LIN
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
-from own_session import own_session_link  # noqa: E402  the one reader of a body's session line (hooks/own_session.py)
+from own_session import own_session_link  # noqa: E402,F401  the one reader of a body's session line (hooks/own_session.py); read by merge/merge_queue.py and merge/merge_role.py as _m.own_session_link
 import gh_app  # noqa: E402  the one home of the GitHub App code (hooks/gh_app.py); the gh shim reads it too
 from gh_app import APP_TOKEN_FLOOR, net_method  # noqa: E402,F401
 import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
