@@ -262,6 +262,26 @@ ARGV_ALLOWED = (
 for _cmd in ARGV_ALLOWED:
     sh("argv: allow, " + _cmd, _cmd, "allow", cwd=NOGIT)
 
+# A runner starts the command it is given on this machine, so the command prints into the same
+# transcript: `compile-queue run ... --`, `sim-test --hold --`, `uv run`, and the other spellings of
+# `verdict` and `red-run` (by `python3`, or the Windows `.cmd` launcher).
+ARGV_RUNNER_REFUSED = (
+    "compile-queue run -- pgrep -fl node", "compile-queue run -- ps aux",
+    "compile-queue run -- verdict ps -ef", "compile-queue run --wait 5 -- pgrep -af x",
+    "python3 bin/compile-queue run -- ps aux",
+    "python3 bin/red-run abc1234 -- ps aux", "red-run.cmd abc1234 -- ps aux", "verdict.cmd ps aux",
+    "sim-test --device pro --hold --for 60 -- ps aux", "uv run ps aux",
+)
+for _cmd in ARGV_RUNNER_REFUSED:
+    sh("argv: deny, " + _cmd, _cmd, "deny", "process-args", cwd=NOGIT)
+ARGV_RUNNER_ALLOWED = (
+    "compile-queue run -- ps -o pid,comm", "compile-queue run -- pgrep -l node",
+    "compile-queue run -- verdict python3 x.py", "compile-queue run -- grep ps aux notes.txt",
+    "grep ps aux notes.txt", "sim-test --hold -- ps -o pid,comm", "uv run ps -o pid,comm",
+)
+for _cmd in ARGV_RUNNER_ALLOWED:
+    sh("argv: allow, " + _cmd, _cmd, "allow", cwd=NOGIT)
+
 for _words, _rel in _argv_readers().items():
     if _words in ARGV_FULL_ARGS_READERS:
         continue
