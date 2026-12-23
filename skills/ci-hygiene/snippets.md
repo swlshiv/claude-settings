@@ -157,8 +157,8 @@ because every needed job is skipped there.
 
 ### Child form on a merge queue
 
-The stages are claude-settings' own (`.github/workflows/checks.yml`): a draft runs the lint jobs and `mutation-report`,
-ready runs the heavy jobs, or on a queued base leaves them to the queue's run. `actions/queue-scope` gives the answers.
+The stages follow claude-settings' own (`.github/workflows/checks.yml`), but `mutation-report` differs: here it runs on
+the draft. A draft runs the lint jobs and `mutation-report`, ready runs the heavy jobs, or on a queued base leaves them to the queue's run. `actions/queue-scope` gives the answers.
 The workflow file is `checks.yml`, and the job names `scope` and `all-jobs-passed` are fixed: `draft_proven` reads them.
 
 ```yaml
