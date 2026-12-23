@@ -966,6 +966,7 @@
       "home": "step load-brake-agent-starts-and-last-commit",
       "id": "brake-hold-agent-starts",
       "kind": "decision",
+      "lane": "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d",
       "n": 1315,
       "options": [
         {
@@ -998,6 +999,8 @@
       "rank": 102,
       "rankWhy": "Your Mac is overloaded now.",
       "recommended": "a",
+      "replied": "2026-12-23T15:32:13-06:00",
+      "reply": "You said plan it. The lane is planning it with a second check; nothing is built until you see the plan.",
       "repo": "swlshiv/claude-settings",
       "short": "Hold agent starts",
       "shown": [
@@ -1230,6 +1233,67 @@
       "status": "open",
       "title": "Will you click the four waiting lane cards in the Windows app so their lanes start?",
       "why": "Four clicks start four lanes; the cost to you is small and each lane is already briefed."
+    },
+    "cloud-cpu-start-limit": {
+      "added": "2026-12-23T15:37:22-06:00",
+      "context": "Goal: a cloud session does not slow itself down by starting too much at once.\nProblem (rule): the cloud processor brake has no limit set, and only you can set its number.\nBased on (ruling): you said on Dec 23, \"cpu brake was intended to be built on cloud\".\nBased on (notes): the cloud lane reports one 4-CPU cloud session running three long test files at 1.0 per CPU, all passing, the two long ones about 1.7 and 2 times their CI time.\nDeparts from: main \u2014 adds a CPU start limit for cloud sessions; today they have none.\nWaiting on: the cloud brake stays off; the cloud setup lane sets the number you pick.",
+      "home": "step cloud-cpu-gating-measure",
+      "id": "cloud-cpu-start-limit",
+      "kind": "decision",
+      "n": 1318,
+      "options": [
+        {
+          "gain": "New work waits as soon as every CPU is busy.",
+          "how": "A cloud session holds new work once every CPU is busy.",
+          "id": "one",
+          "key": "a",
+          "label": "1.0 per CPU",
+          "lose": "A fourth heavy job waits even when it might fit."
+        },
+        {
+          "gain": "Short overlaps run without a wait.",
+          "how": "A cloud session holds new work at twice as much work as CPUs.",
+          "id": "two",
+          "key": "b",
+          "label": "2.0 per CPU",
+          "lose": "The heaviest load measured today stays under it, so it may rarely act."
+        },
+        {
+          "gain": "One number covers every machine.",
+          "how": "The cloud takes the number the lane reports for the Mac.",
+          "id": "four",
+          "key": "c",
+          "label": "4.0 per CPU",
+          "lose": "It would probably never act on a 4-CPU cloud machine."
+        }
+      ],
+      "owner": "local_874fd1dc-b7f2-411e-9e6e-1575b67ad9a5",
+      "port": false,
+      "rank": 110,
+      "rankWhy": "A cloud brake is off until this is set.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Cloud CPU limit",
+      "shown": [
+        {
+          "id": "one",
+          "key": "a",
+          "label": "1.0 per CPU"
+        },
+        {
+          "id": "two",
+          "key": "b",
+          "label": "2.0 per CPU"
+        },
+        {
+          "id": "four",
+          "key": "c",
+          "label": "4.0 per CPU"
+        }
+      ],
+      "status": "open",
+      "title": "At what CPU load should a cloud session stop starting new work?",
+      "why": "It acts at the one load that was measured to slow tests."
     },
     "cloud-setup-installs-plugins": {
       "added": "2026-12-22T23:33:36-06:00",

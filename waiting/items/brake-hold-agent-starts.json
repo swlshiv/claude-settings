@@ -4,6 +4,7 @@
   "home": "step load-brake-agent-starts-and-last-commit",
   "id": "brake-hold-agent-starts",
   "kind": "decision",
+  "lane": "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d",
   "n": 1315,
   "options": [
     {
@@ -36,6 +37,8 @@
   "rank": 102,
   "rankWhy": "Your Mac is overloaded now.",
   "recommended": "a",
+  "replied": "2026-12-23T15:32:13-06:00",
+  "reply": "You said plan it. The lane is planning it with a second check; nothing is built until you see the plan.",
   "repo": "swlshiv/claude-settings",
   "short": "Hold agent starts",
   "shown": [
