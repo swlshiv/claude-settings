@@ -692,7 +692,7 @@ SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windo
 # A suite step of a base job that is a whole-file step, not a shard: the audit cases (merge/test_merge_audit_prs.py), the PR list and
 # release cases (merge/test_merge_pr_ledger.py), the queue cases (merge/test_merge_queue.py), the ready
 # pass cases (merge/test_merge_ready_pass.py), the lock cases
-# (merge/test_merge_lock.py), the role cases (merge/test_merge_role.py), the review round cases
+# (merge/test_merge_lock.py), the role cases (merge/test_merge_role.py), the review cases
 # (merge/test_merge_review_rounds.py), the records, claim, transport, config, host read and head-run cases (merge/test_merge_records.py,
 # test_merge_claim.py, test_merge_net.py, test_merge_config.py, test_merge_host.py, test_merge_head_runs.py), the review log parser cases (merge/test_merge_review_log.py), the review state cases
 # (merge/test_merge_review_read.py) and the cloud allow rules cases (merge/test_cloud_allow.py) carry no windows-slice mark, so the

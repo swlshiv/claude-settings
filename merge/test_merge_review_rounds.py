@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Review round cases of the merge tool (decision merge-split-by-family): the flags of `merge <pr> --reviewed`, the review log it
+"""Review cases of the merge tool (decision merge-split-by-family): the flags of `merge <pr> --reviewed`, the review log it
 writes and judges, and the merge flow end to end, moved out of merge/test_merge.py. Their bodies are unchanged.
 
 Run: python3 merge/test_merge_review_rounds.py
