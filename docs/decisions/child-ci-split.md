@@ -61,7 +61,7 @@ The lane measured this on banchi with REST, on 2026-12-23. This repo did not re-
 
 - Built on main, A: `actions/queue-scope` reads the merge queue rule and holds the stage rules. `ci-scope.sh` calls it. The lint half is `lint/all_jobs_passed_rules.py`.
 - Built on main, M: the known-defect replay runs in each queue run (Parts, M).
-- Built on main, C: `actions/touched-tests` runs only the test files a pull request edits. Its input is `profile`, a `REPLAY_PROFILES` name. It needs a merge checkout with `fetch-depth: 2`, and it is red on any other checkout. It runs every edited test file and prints PASS or FAIL for each. It prints the changed files it did not run, as `not run here:`. It says when it proves nothing: with no edited test, it is green, and the log and the job summary say "this run proves no test".
+- Built on main, C: `actions/touched-tests` runs every edited file that the profile's `tests` pattern matches and HEAD still holds. A profile's `suite_filter` may drop one more. It runs no other test file. Its input is `profile`, a `REPLAY_PROFILES` name. A head with the batch prefix (`batch-`) runs none and says so. It needs a merge checkout with `fetch-depth: 2`, and it is red when HEAD does not have two parents. The check that HEAD is the pull request's merge commit is not on this branch yet. It prints PASS or FAIL for each file it runs. It prints the changed files it did not run, as `not run here:`. It says when it proves nothing: with no edited test, it is green, and the log and the job summary say "this run proves no test".
 - Not built: B, D and E. B and D run under the grant named in The ruling.
 - Debt `child-ci-shared-actions` tracks `actions/queue-scope`. It closes when banchi calls it.
 

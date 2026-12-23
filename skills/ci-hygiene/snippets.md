@@ -239,21 +239,27 @@ The child runs the test files that a pull request edits in one job, `touched`. T
 ```yaml
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, converted_to_draft]
 permissions:
   contents: read
 jobs:
   touched:
+    if: ${{ github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@<full-sha>  # v4.x.x
         with: {fetch-depth: 2, persist-credentials: false}
+      # The action sets up neither Python nor Node. Before it, set up the versions this repo's CI pins:
+      # - uses: actions/setup-python@<full-sha>  # v5.x.x
+      #   with: {python-version: <the version the CI pins>}
+      # - uses: actions/setup-node@<full-sha>  # v4.x.x
+      #   with: {node-version: <the version the CI pins>}
       - uses: swlshiv/claude-settings/actions/touched-tests@stable
         with:
           profile: <REPLAY_PROFILES name>
 ```
 
-- No draft guard: a draft runs this job.
+- The job runs on a draft only, as `lane-touched-tests.yml` does. The edited tests belong to the draft stage, and a ready run would run them again.
 - The default checkout of a pull request is its merge commit. `fetch-depth: 2` keeps its two parents. A depth-1 checkout is red.
 - No `secrets:` and no secret in `env:`.
 - A hosted runner. Never `pull_request_target`: it runs the pull request's code with the base repo's secrets.
