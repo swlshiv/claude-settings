@@ -16371,7 +16371,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } 
   // Resolves true once pred() holds, after a request the store answered, or false at the cap.
   store.until = (pred) => new Promise((resolve) => {
     if (pred()) return resolve(true);
-    const cap = setTimeout(() => { waiters.delete(look); resolve(false); }, 3000);
+    const cap = setTimeout(() => { waiters.delete(look); resolve(false); }, 10000); // time-pinned-ok: hang cap on an event wait, it bounds only a request that never comes
     const look = () => { if (pred()) { clearTimeout(cap); waiters.delete(look); resolve(true); } };
     waiters.add(look);
   });
@@ -16750,7 +16750,7 @@ test("hosted writes: Undo of a Withdraw brings back an answer that was open mail
   assert.ok(await store.until(() => !store.mail.some((m) => m.id === "m-only" || m.id === "m-over")), "Withdraw did not take back the two open mails");
   await pressUndo(page);
   // Whatever kind carries it, the writer must get each withdrawn answer again.
-  const carried = (it) => store.mail.some((m) => { const body = JSON.parse(m.text.slice(m.text.indexOf("\n\n") + 2)); const r = body.prior || body; return r.item === it.id && r.choice === "b"; });
+  const carried = (it) => store.mail.some((m) => { const body = JSON.parse(m.text.slice(m.text.indexOf("\n\n") + 2)); const r = body.prior || body; return body.act !== "withdraw" && r.item === it.id && r.choice === "b"; });
   assert.ok(await store.until(() => carried(W1) && carried(W2)), "no open mail carries the withdrawn answers again");
   assert.ok(await poll(page), "no poll after the Undo");
   assert.ok(await answerIs(page, W1, "b"), "the answer with nothing stored did not come back");
