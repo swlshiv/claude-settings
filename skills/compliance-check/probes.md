@@ -37,6 +37,7 @@ session transcripts, not a repo.
 | Shared trees | `$PY $P/lint/compliance_probes.py hooks $P` prints the diff of the live `settings.json` hooks (`$CLAUDE_CONFIG_DIR/settings.json` when set and not empty, else `~/.claude/settings.json`) against the parent clone's (Hooks, below); a clone with no `settings.json` is n/a. For in shape and out, the line after the verdict names the trusted copy and the live file read: `trusts: clone (<root>/settings.json); live (~/.claude/settings.json) is the copy checked`, or `live (<dir>/settings.json)` when the variable is set | exit 0. The live hooks equal the clone's, less `SessionStart` |
 | Shared trees | `$PY $P/lint/compliance_probes.py hookpaths .` reads the child's tracked `.claude/settings.json` for a hook command that runs a repo script by a relative path | exit 0. Each repo script is anchored with `"$CLAUDE_PROJECT_DIR"` |
 | CI | `$PY $P/lint/compliance_probes.py ci .` reads the child's workflow with an `all-jobs-passed` job | exit 0. Items `pull-request`, `draft-skip` and `queue-ready` pass, or wait for compliance |
+| Test-pick | `$PY $P/lint/compliance_probes.py test-pick .` runs the `ci-hygiene` test-pick check on the child (Test pick, below) | exit 0 |
 | Shared trees | `.claude/launch.json`, dev scripts, `git ls-files '*playwright*.config.*'`, dev server config | each checkout can set its own port and data; each `webServer` has reuse off or absent, or on (any value that can be true, such as `!process.env.CI`) with a wired `globalSetup` that refuses another checkout; port strict (`--strictPort` or `strictPort: true`); no Playwright config: n/a |
 | Git | `gh pr list --state merged --limit 20` and `git log --first-parent --no-merges --oneline -20 origin/main` | main moves only by PR |
 | Git | `gh api repos/{owner}/{repo}/branches/main/protection`, and `merge.requiredChecks` in `.github/stamp.json` | the answer is known. A 404 is a known answer: no protection. `"none"` is the right value on main (decision main-branch-protection): the merge tool reads no check, so no comparison. `"protection"` is also valid (the protection holds the list): no comparison. When `requiredChecks` is a list, the protection's `required_status_checks.contexts` equal it, else `merge` refuses. No `stamp.json`: no comparison |
@@ -109,6 +110,19 @@ Comments do not count. Exit 0: in shape or n/a. Exit 1: a gap or a partial.
 | account ids | no `DEVELOPMENT_TEAM` in a project file, Makefile or workflow. An account key of `bin/ios-ship` in `tools/ios-ship.json` is an allowed override: `partial` |
 
 The lowest iOS, the tokens and the test style are read by hand in a repo visit.
+
+## Test pick
+
+`$PY $P/lint/compliance_probes.py test-pick .` runs `$P/skills/ci-hygiene/pick_check.py`, the one home of the
+check, and grades its report. Unlike the other probes, it runs the child's own `select` command. The full lines
+come from `$PY $P/skills/ci-hygiene/pick_check.py --root .`, and step 22 of `ci-hygiene` says how to fix each.
+
+| Score | When |
+| --- | --- |
+| out | a `missing-test` or `no-rule` line |
+| partial | a `shared` line, or `skip-any: 0 of N` |
+| in shape | none of those |
+| unknown | the check cannot grade the repo: no profile, a stale or shallow checkout, a failed `select`, a hang. Do not fetch to fix it |
 
 ## Records page
 

@@ -69,14 +69,14 @@ not repeat its steps.
 
 ## 4. Scorecard
 
-One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Words, Supersede, CI and the Caution listing:
+One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Words, Supersede, CI, Test-pick and the Caution listing:
 
 ```
 <Group>: <in shape | partial | out | parent-covered | not rolled out | n/a | unknown> - <finding> (<file:line or command>)
 ```
 
 Each finding cites a file or a command result. A group with mixed probes takes its worst
-known score, and lists each unknown probe after it. Layout, Design, iOS, Words, Supersede and CI list each item under the
+known score, and lists each unknown probe after it. Layout, Design, iOS, Words, Supersede, CI and Test-pick list each item under the
 group line, with its own grade, so one score never hides a finding. A child with no extras file, or one without `"rolled-out": true`,
 scores Layout `not rolled out`, not `out`, and its preview lines feed the roll-out lane. Under the group lines, name each parent rule
 that no probe and no mechanism covers.

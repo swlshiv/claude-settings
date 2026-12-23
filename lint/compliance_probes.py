@@ -17,6 +17,7 @@
     python3 lint/compliance_probes.py facts <child root>
     python3 lint/compliance_probes.py hookpaths <child root>
     python3 lint/compliance_probes.py ci <child root>
+    python3 lint/compliance_probes.py test-pick <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
 
 Each group reads only: tracked files (`git ls-files`), and the files it names. One line per item,
@@ -163,6 +164,12 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   env or a script is unknown, since the shell may guard it, and so is a script's bare `$GITHUB_BASE_REF`. Exit 1 on
   any gap, else 2 on any unknown. No tracked workflow is n/a. No rollup job is unknown. Not read: a base an action
   reads itself, rulesets and branch protection.
+test-pick: how well the child picks the tests of a change. It runs skills/ci-hygiene/pick_check.py, the one home
+  of that check, on the child and grades its report. It runs the child's own `select` command. Out: a
+  `missing-test` line or a `no-rule` line. Partial: a `shared` line, or no judged change that skips a test.
+  Unknown: any other non-zero exit, a failed `select`, a hang, or no report, such as a repo with no profile or
+  a stale checkout. A `whole-tree` line is shown and not graded. Each item line holds one kind: three of its
+  lines and their total. pick_check.py prints them all.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. It adds the row
   for the STE lint's gap on UI files, a known gap.
@@ -176,6 +183,7 @@ import os
 import posixpath
 import re
 import shlex
+import subprocess
 import sys
 import time
 import urllib.error
@@ -206,6 +214,8 @@ SHOOT_CONFIG = ".claude/shoot.json"
 IOS_RUNNER = "macos-26"
 # The one CI exemption form of the iOS standard (skills/ios-apps): an app that needs a newer SDK than any macOS image holds.
 IOS_CI_EXEMPTION = "tools/ios-ci-exemption.json"
+# The one home of the test-pick check (skill ci-hygiene, step 22).
+PICK_CHECK = os.path.join(os.path.dirname(HERE), "skills", "ci-hygiene", "pick_check.py")
 # The account values bin/ios-ship reads from ~/.config/ios-ship/account.json. A test pins them to bin/ios-ship.
 ACCOUNT_KEYS = ("team_id", "device_udid", "asc_key_path", "asc_key_id", "asc_issuer_id")
 # Claude Code's own folders in .claude. Claude Code fixes their names, so no repo chooses them.
@@ -2513,10 +2523,44 @@ def probe_ci(root):
     return finish("ci", lines, "in shape", 0)
 
 
+def probe_test_pick(root):
+    try:
+        code, output, hung = _nowindow.run_until_hang([sys.executable, PICK_CHECK, "--root", root],
+                                                      stdin=subprocess.DEVNULL)
+    except OSError as err:
+        raise CannotRun("pick_check.py: %s" % err)
+    if hung:
+        raise CannotRun("pick_check.py hung")
+    found = {}  # the kind of a report line -> the rest of each such line
+    for line in output.splitlines():
+        kind, colon, rest = line.partition(": ")
+        if colon:
+            found.setdefault(kind, []).append(rest)
+    # A missing test is a finding even beside a failed select. A Python traceback also exits 1, so 1 alone is no report.
+    if "missing-test" not in found and (code != 0 or "changes" not in found):
+        errors = [line for line in output.splitlines() if line.startswith(("ERROR ", "select-failed: "))]
+        raise CannotRun("pick_check.py exited %d: %s" % (code, cut_list.joined(errors, 3) if errors else "no report"))
+    skips = found.get("skip-any", [""])[0]
+    lines = []
+    for kind, grade in (("missing-test", "gap"), ("select-failed", "unknown"), ("no-rule", "gap"),
+                        ("shared", "partial"), ("whole-tree", None)):
+        hits = [hit for hit in found.get(kind, []) if not hit.startswith("none known")]  # a profile with no whole-tree list
+        if hits:
+            detail = "%s (pick_check.py)" % cut_list.joined(hits, 3)
+            lines.append("  %s: %s%s" % (kind, grade + " - " if grade else "", detail))
+    if "missing-test" in found or "no-rule" in found:
+        verdict, code = "out", 1
+    elif "shared" in found or skips.startswith("0 of "):
+        verdict, code = "partial", 1
+    else:
+        verdict, code = "in shape", 0
+    return finish("test-pick", lines, "%s - %s (pick_check.py)" % (verdict, "skip-any: " + skips if skips else "no score"), code)
+
+
 GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanecap, "playwright": probe_playwright,
           "ios": probe_ios, "excel": probe_excel, "words": probe_words, "supersede": probe_supersede, "slugs": probe_slugs,
           "restates": probe_restates, "aligned": probe_aligned, "hooks": probe_hooks, "facts": probe_facts,
-          "hookpaths": probe_hookpaths, "ci": probe_ci, "scorecard": scorecard}
+          "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "scorecard": scorecard}
 
 
 def main_lines(argv):
