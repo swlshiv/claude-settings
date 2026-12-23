@@ -1,0 +1,16 @@
+{
+ "id": "own-delete-decision-watch",
+ "at": "2026-12-22T23:13:00-06:00",
+ "title": "The decision-watch mod is deleted",
+ "ruling": "Owner, 23:13 CST Dec 22, typed in the mods-work lane (relayed), under the line \"Is decision-watch of any value? Some, but little as built.\": \"Delete it\". Supersedes r41 (keep all mods) for decision-watch only.",
+ "quote": "Delete it",
+ "source": "Message from lane mods-work (local_0d731ff2), 23:13 CST Dec 22; page card 1279.",
+ "status": "open",
+ "step": "mods-earn-their-cost",
+ "supersedes": [
+  {
+   "kind": "main-sentence",
+   "ref": "docs/decisions/decision-watch-mod-limits.md: keeps the decision-watch mod (r41 keep-all-mods, for this mod only)"
+  }
+ ]
+}
