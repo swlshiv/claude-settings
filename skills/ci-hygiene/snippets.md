@@ -173,6 +173,65 @@ The rollup needs `always()`. Without it, GitHub skips the rollup when a needed j
 skipped required check reads as green. Without the draft guard, the rollup fails on a draft,
 because every needed job is skipped there.
 
+### Child form on a merge queue
+
+The stages follow claude-settings' own (`.github/workflows/checks.yml`).
+A draft runs the lint jobs. Ready runs the heavy jobs, or on a queued base leaves them to the queue's run. `actions/queue-scope` gives the answers.
+The workflow file is `checks.yml`, and the job names `scope` and `all-jobs-passed` are fixed: `draft_proven` reads them.
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read   # draft_proven reads the earlier run of this head
+    outputs:
+      pr_full: ${{ steps.stage.outputs.pr_full }}
+      draft_unqueued: ${{ steps.stage.outputs.draft_unqueued }}
+      draft_proven: ${{ steps.stage.outputs.draft_proven }}
+    steps:
+      - id: stage
+        uses: swlshiv/claude-settings/actions/queue-scope@stable
+  # A lint job.
+  static:
+    needs: [scope]
+    if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
+    runs-on: ubuntu-latest
+    steps: []
+  # A heavy job: a failed scope runs it.
+  shards:
+    needs: [scope]
+    if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
+    runs-on: ubuntu-latest
+    steps: []
+  # Says this head had no full run. The merge tool reads this job by name, and refuses a direct merge of such a head when the base has no queue.
+  # Keep the name. all-jobs-passed does not need it.
+  queue-deferred:
+    needs: [scope]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.pr_full == 'false' && needs.scope.outputs.draft_unqueued == 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "queue-deferred - this head runs its full checks in the merge queue"
+  all-jobs-passed:
+    needs: [scope, static, shards]
+    if: ${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (!github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false'))) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: swlshiv/claude-settings/actions/all-jobs-passed@stable
+        with:
+          needs: ${{ toJSON(needs) }}
+          scope-skips: '{"shards":["pr_full"]}'
+```
+
+- `scope-skips` names exactly the jobs whose `if:` has the `pr_full` clause.
+- A child with a `mutation-report` job does not take this form yet. The job would be skipped on draft and ready, and its action does nothing in a queue run, so nothing would run it.
+- `scope-skips` also lets the rollup pass the lint jobs that `draft_proven` skips.
+
 ## 5b. Prove the head after `gh pr ready`
 
 Read the head's runs first:
