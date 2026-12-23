@@ -918,14 +918,67 @@ class Protect(unittest.TestCase):
 
     def test_a_put_keeps_the_other_rules_the_ruled_form_does_not_name(self):
         stale = ruled_ruleset(9)
-        stale["rules"] = [r for r in stale["rules"] if r["type"] != "deletion"] + [{"type": "pull_request", "parameters": {"required_approving_review_count": 1}},
-                                                                                  {"type": "merge_queue", "parameters": dict(QUEUE)}]
+        stale["rules"] = [r for r in stale["rules"] if r["type"] != "deletion"] + [{"type": "pull_request", "parameters": {"required_approving_review_count": 1}}]
         code, out, calls = self.confirm(rulesets=[summary(9)], details={9: stale})
         self.assertEqual(code, 0, out)
         self.assertEqual([(m, r) for m, r, _ in self.writes(calls)], [("PUT", REPO_RULESETS + "/9")], "the stale ruleset is PUT in place")
         self.assertIn("pull_request", self.rule_types(self.writes(calls)[0][2]), "the PUT keeps the held pull_request rule")
-        queues = [r.get("parameters") for r in self.writes(calls)[0][2]["rules"] if r["type"] == "merge_queue"]
-        self.assertEqual(queues, [QUEUE], "a PUT without --queue keeps the held merge queue rule as it is")
+
+    def held_queue(self, ruleset=None):
+        """A ruleset that holds the queue (the queue-only one when not given) under the name --queue gives it."""
+        ruleset = queue_only_ruleset(7) if ruleset is None else ruleset
+        ruleset["name"] = "main-merge-queue"
+        return ruleset
+
+    def plain_run(self, held, *argv):
+        """A run without --queue on a repo holding the rulesets `held`, listed in that order -> (code, output, calls)."""
+        return self.run_protect("--repo", "acme/widgets", "--check", self.required(), *argv,
+                                rulesets=[summary(r["id"]) for r in held], details={r["id"]: r for r in held})
+
+    def stale_shared(self):
+        stale = ruled_ruleset(9)
+        stale["rules"] = [r for r in stale["rules"] if r["type"] != "deletion"]
+        return stale
+
+    def assert_named_left_alone(self, out):
+        self.assertRegex(out, r"main-merge-queue\b.*\bleft alone\b", "the output does not name the queue ruleset as left alone")
+
+    def test_a_queue_only_ruleset_is_left_alone_and_the_shared_one_is_created(self):
+        code, out, calls = self.plain_run([self.held_queue()], "--confirm")
+        self.assertEqual(code, 0, out)
+        body = self.ruleset_post(calls, "the queue ruleset was taken as the shared one and main gets none")
+        self.assertEqual([(m, r) for m, r, _ in self.writes(calls)], [("POST", REPO_RULESETS)], "the queue ruleset is not written")
+        self.assertEqual(sorted(self.rule_types(body)), ["deletion", "non_fast_forward", "required_status_checks"], "the POST is the shared form")
+
+    def test_the_preview_names_the_queue_ruleset_as_left_alone(self):
+        code, out, calls = self.plain_run([self.held_queue()])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.writes(calls), [], "a preview writes nothing")
+        self.assert_named_left_alone(out)
+
+    def test_a_queue_ruleset_listed_first_does_not_hide_the_shared_one(self):
+        code, out, calls = self.plain_run([self.held_queue(), self.stale_shared()], "--confirm")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([(m, r) for m, r, _ in self.writes(calls)], [("PUT", REPO_RULESETS + "/9")],
+                         "the shared ruleset listed after the queue one is the one updated")
+        self.assert_named_left_alone(out)
+
+    def test_a_shared_ruleset_listed_before_the_queue_one_is_updated(self):  # control: green on the old code
+        code, out, calls = self.plain_run([self.stale_shared(), self.held_queue()], "--confirm")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([(m, r) for m, r, _ in self.writes(calls)], [("PUT", REPO_RULESETS + "/9")])
+
+    def test_one_ruleset_with_the_queue_and_the_shared_rules_is_never_written(self):
+        stale = queued_ruleset(7)
+        stale["rules"] = [r for r in stale["rules"] if r["type"] != "deletion"]
+        for name, held in (("in the ruled form", queued_ruleset(7)), ("no deletion block", stale)):
+            with self.subTest(held=name):
+                code, out, calls = self.plain_run([self.held_queue(held)], "--confirm")
+                self.assertEqual(code, 0, out)
+                self.assertNotIn(("PUT", REPO_RULESETS + "/7"), [(m, r) for m, r, _ in self.writes(calls)],
+                                 "a PUT over the queue ruleset drops the app pin")
+                if held is stale:  # the ruled form is missing from main: it goes in a ruleset beside this one
+                    self.ruleset_post(calls, "main keeps no deletion block")
 
     def test_a_put_keeps_the_strict_setting_of_the_held_required_checks(self):
         stale = ruled_ruleset(9)
