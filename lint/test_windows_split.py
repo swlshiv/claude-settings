@@ -25,6 +25,7 @@ are named in the all-jobs-passed and ci-done needs.
 
 Run with:  python3 lint/test_windows_split.py -v
 """
+import functools
 import itertools
 import json
 import math
@@ -180,13 +181,24 @@ def doc_scope_condition(groups):
 CODE_ARM = "needs.scope.outputs.code == 'true'"
 
 
+@functools.lru_cache(maxsize=None)
+def record_free_suites():
+    """The selector's RECORD_FREE_SUITES, read once: each read parses all of hooks/mutate_guard.py."""
+    from test_ci_scope import whole_tree_suites  # lazy: test_ci_scope imports this module
+    return frozenset(whole_tree_suites("RECORD_FREE_SUITES"))
+
+
 def doc_suite_scope(want_if, path):
     """The `if:` a suite step that runs the test file `path` carries, from `want_if`, its doc condition (a SCOPE_DOC_* constant). A doc
     suite's code arm takes the suite's own suites term (test_ci_scope.suites_term), so the doc flags run it on a queue run whatever the
-    suites list names (decision scope-queue-steps). A condition with no doc flag, or a path that is no test_*.py file, comes back as it is."""
+    suites list names (decision scope-queue-steps). A suite of RECORD_FREE_SUITES (the selector, hooks/mutate_guard.py) takes its term after
+    the whole doc condition, so a records-only queue run, whose list leaves it out, skips it (decision push-skip-on-proven-tree). A
+    condition with no doc flag, or a path that is no test_*.py file, comes back as it is."""
     if "doc_" not in (want_if or "") or not os.path.basename(path).startswith("test_"):
         return want_if
     from test_ci_scope import suites_term  # lazy: test_ci_scope imports this module
+    if path in record_free_suites():
+        return "(%s) && %s" % (want_if, suites_term(path))
     assert want_if.startswith(CODE_ARM), "a doc condition starts with the code arm: %r" % want_if
     return "(%s && %s)%s" % (CODE_ARM, suites_term(path), want_if[len(CODE_ARM):])
 
@@ -694,6 +706,12 @@ FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs
                                           "python merge/test_merge_host.py", "python merge/test_merge_head_runs.py",
                                           "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py",
                                           "python merge/test_cloud_allow.py")}
+# The whole-file steps of checks-windows-merge that a merge queue run runs. Every other one runs on the daily and a dispatch alone: the queue
+# runs the Windows-marked merge cases (decision windows-prs-run-marked-tests), and these steps run in one job, one after another, so each
+# file added here makes every queue run of a merge change longer.
+# copy-of: .github/workflows/checks.yml: the list says what the queue may run, and test_a_queue_run_runs_only_the_listed_whole_file_steps_of_the_windows_merge_job fails when a step differs
+QUEUE_WHOLE_FILES = ("python merge/test_merge_audit_prs.py", "python merge/test_merge_pr_ledger.py", "python merge/test_merge_queue.py",
+                     "python merge/test_merge_lock.py", "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py")
 SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' }}"
 QUEUE_SHARD_JOB_IF = "${{ github.event_name != 'push' }}"
 
@@ -968,8 +986,13 @@ def drop_suites_term(expr):
 
 def drop_condition(expr):
     """An `if:` expression without the records-only condition: `(E) && RECORDS_ONLY_CONDITION` gives E, and `success() && RECORDS_ONLY_CONDITION` gives None, the
-    no-if: default. A suites term after the records-only condition is taken off first (drop_suites_term). Any other expression, or None, comes back as it is."""
+    no-if: default. A record-free doc suite writes its suites term between the two, `(E) && (suites term) && RECORDS_ONLY_CONDITION`
+    (doc_suite_scope), and gives `(E) && (suites term)`. A suites term after the records-only condition is taken off first
+    (drop_suites_term). Any other expression, or None, comes back as it is."""
     expr = drop_suites_term(expr)
+    listed = re.fullmatch(rf"(\(.+\) && {SUITES_TERM}) && {re.escape(RECORDS_ONLY_CONDITION)}", expr or "")
+    if listed:
+        return listed.group(1)
     if expr == f"success() && {RECORDS_ONLY_CONDITION}":
         return None
     m = re.fullmatch(rf"\((.+)\) && {re.escape(RECORDS_ONLY_CONDITION)}", expr or "")
@@ -2643,7 +2666,14 @@ class SplitJobs(unittest.TestCase):
         self.assertTrue([p for p in hardening_problems(leak) if "GUARD_SHARD appears" in p])
 
     def test_checker_sees_the_linux_split_defects(self):
-        rows = [(c, doc_suite_scope(i, c.split()[-1]), s, {}) for c, (i, s) in LINUX_SUITES.items()]  # each row's if: as CI writes it
+        def written(cmd, want_if):
+            """Row `cmd`'s if: as CI writes it: a record-free doc suite's ends in the records-only skip, after its suites term."""
+            path = cmd.split()[-1]
+            scope = doc_suite_scope(want_if, path)
+            listed = "doc_" in (want_if or "") and path in record_free_suites()
+            return f"{scope} && {RECORDS_ONLY_CONDITION}" if listed else scope
+
+        rows = [(c, written(c, i), s, {}) for c, (i, s) in LINUX_SUITES.items()]
 
         def doc(rs, extra=()):
             """The rows cut into one contiguous share per job of LINUX_SPLIT; each (job, row) in `extra` is a copy added to that job."""
@@ -3605,6 +3635,20 @@ class ReadyPullShards(unittest.TestCase):
             with self.subTest(job=base, step="full on a queue run"):
                 self.assertFalse(runs_with_values(job, fulls[0], "merge_group", values),
                                  f"{base} full-suite step runs on a queue run: {fulls[0].get('if')}")
+
+    def test_a_queue_run_runs_only_the_listed_whole_file_steps_of_the_windows_merge_job(self):
+        # Named failure: a split of merge/test_merge.py gives a new file a step that a queue run starts, so unmarked cases that ran on the
+        # daily alone make each queue run longer. The daily runs every whole-file step, listed or not.
+        job = windows_jobs(self.text)["checks-windows-merge"]
+        steps = [st for st in job["steps"] if key(st) in FULL_OFF_READY_PR["checks-windows-merge"]]
+        self.assertEqual(set(QUEUE_WHOLE_FILES) - {key(st) for st in steps}, set(), "a listed step is no whole-file step of the job")
+        values = flags_in(job["if"], *[st.get("if") for st in job["steps"]])
+        values["records_only_skip"] = "false"
+        for st in steps:
+            with self.subTest(step=key(st)):
+                self.assertEqual(runs_with_values(job, st, "merge_group", values), key(st) in QUEUE_WHOLE_FILES,
+                                 f"a queue run and QUEUE_WHOLE_FILES disagree on {key(st)}: {st.get('if')}")
+                self.assertTrue(runs_with_values(job, st, "schedule", values), f"the daily does not run {key(st)}: {st.get('if')}")
 
     def test_a_ready_pull_request_starts_the_seven_windows_jobs_and_no_shard(self):
         # Named failure: a daily-only shard starts on a ready pull_request. The expected set is every Windows job less those shards (a
