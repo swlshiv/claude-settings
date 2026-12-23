@@ -1170,54 +1170,6 @@
       "title": "Will you click the four waiting lane cards in the Windows app so their lanes start?",
       "why": "Four clicks start four lanes; the cost to you is small and each lane is already briefed."
     },
-    "cloud-session-tag-check": {
-      "added": "2026-12-23T07:57:05-06:00",
-      "context": "Goal: tags are gone everywhere, and no safety check gets weaker.\nProblem (rule): safety checks still read tags, and whether cloud sessions carry any decides how much must be built, but a cloud session starts only on your word, so may one start?\nBased on (read): docs/debts/session-tags-not-readable.md:28 lists whether cloud tags work now as unknown.\nBased on (notes): a fresh refuter judged the plan and said to measure this first, as the tag lane reports.\nDeparts from: main \u2014 has no reading of the tags of a cloud session; yes adds one measured answer to that record.\nWaiting on: the cloud part of the tag cleanup; the tag lane acts next and builds two other fixes meanwhile.",
-      "home": "step session-tags-retired-readers-rest",
-      "id": "cloud-session-tag-check",
-      "kind": "decision",
-      "n": 1301,
-      "options": [
-        {
-          "gain": "Only the code that is really needed gets built.",
-          "how": "One cloud session reads its own record and one list row, reports which fields they hold, and stops.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "You pay for one short cloud session."
-        },
-        {
-          "gain": "You pay for no cloud session.",
-          "how": "The lane builds as if cloud sessions carry tags.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "You keep more code, some perhaps for a case that never happens."
-        }
-      ],
-      "owner": "local_4d0f1382-d02e-4d1a-a7f9-f735ce855bb1",
-      "port": false,
-      "rank": 116,
-      "rankWhy": "The tag lane asks it now.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Cloud tag check",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "May one short cloud session start to see whether cloud sessions still carry tags?",
-      "why": "A short look can save a lot of building."
-    },
     "cloud-setup-installs-plugins": {
       "added": "2026-12-22T23:33:36-06:00",
       "context": "Goal: cloud sessions get the same plugins as your computer.\nProblem (goal): should the cloud setup script install plugins, which needs your word because it changes how every cloud session starts?\nBased on (read): cloud-setup.sh:1 opens a script that has no plugin or marketplace line.\nDeparts from: main \u2014 option a adds plugin installs to the cloud setup script.\nWaiting on: the cloud part of the mods cleanup; the mods lane acts next.",
@@ -1815,55 +1767,6 @@
       "status": "open",
       "title": "One GitHub App on the mailbox only, or a second read-only App as well?",
       "why": "The lane's pick: one key covers both reads."
-    },
-    "grant-flag-in-allow-entry": {
-      "added": "2026-12-23T07:57:05-06:00",
-      "context": "Goal: fourth review rounds are gone, as you ruled.\nProblem (rule): the change that removes them was dropped from the merge queue because one permission line still names the removed flag, so may a session edit that line?\nBased on (read): settings.json:117 names the grant flag, twice, among the flags a session may pass when it prints a review record.\nBased on (read): hooks/test_auto_mode_allow.py:631 on that branch fails until the line lists the same flags as the merge tool.\nBased on (ruling): own-no-fourth-review-round (2026-12-22), you said to remove fourth rounds; that ruling does not name this permission line.\nDeparts from: main \u2014 the line lets a session pass the grant flag; yes takes out the flag and the words about your grant, and adds nothing.\nWaiting on: the removal of fourth rounds; a session edits the line and sends the change back to the queue.",
-      "holds": "The change that removes fourth review rounds cannot merge.",
-      "home": "step grants-list-rulings-dec21",
-      "id": "grant-flag-in-allow-entry",
-      "kind": "decision",
-      "n": 1300,
-      "options": [
-        {
-          "gain": "The removal you ruled lands without work from you.",
-          "how": "A session removes the flag and the grant words from that one line.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "A session edits one of your permission lines this once."
-        },
-        {
-          "gain": "Only your hand changes your permission lines.",
-          "how": "You edit the line yourself and the change waits for you.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "The removal waits until you make the edit."
-        }
-      ],
-      "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
-      "port": false,
-      "rank": 20,
-      "rankWhy": "A change you ruled is stuck on it.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Old flag in permission",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "May a session take the removed fourth-round flag out of one permission line?",
-      "why": "The edit only takes a permission away."
     },
     "grants-drop-page-only-commit": {
       "added": "2026-12-23T05:22:02-06:00",
@@ -3016,54 +2919,6 @@
       "title": "Should the plain-diff pane show files Claude just created that git does not track yet?",
       "why": "c shows what was created; pair it with closing the secret filter's known gaps, because it sends more files to Haiku."
     },
-    "plan-challenger-checks-placement": {
-      "added": "2026-12-23T04:00:09-06:00",
-      "context": "Goal: your idea that placement should reach plans, not only guard rules.\nProblem (rule): nothing checks where a plan says new shared code will go, so should the agent that challenges each plan check it too, since dropping that part of your ask needs your word?\nBased on (assumed): \"plans\" means where a plan puts new code, not where plan files are kept.\nDeparts from: main \u2014 the challenger does not check placement; yes adds one line that makes it.\nWaiting on: nothing stopped; the shrink-rules lane acts next.",
-      "home": "step guard-rule-family-file-check",
-      "id": "plan-challenger-checks-placement",
-      "kind": "decision",
-      "n": 1295,
-      "options": [
-        {
-          "gain": "You get a misplaced helper caught before anything is built.",
-          "how": "One line tells the agent that challenges each plan to check where new shared code goes.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "You spend a little more reading on each plan challenge."
-        },
-        {
-          "gain": "You spend nothing more on any agent.",
-          "how": "Nothing is added.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "You only catch a misplaced helper after it is built, when the code is reviewed."
-        }
-      ],
-      "owner": "local_9783a05e-a83e-497f-8b5a-2ba4a43fcd3d",
-      "port": false,
-      "rank": 111,
-      "rankWhy": "The shrink-rules lane asks it now.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Plan placement",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should the plan challenger also check where a plan puts new shared code?",
-      "why": "It catches the fault before anything is built."
-    },
     "private-repo-skips-slowest-job-item": {
       "added": "2026-12-23T12:05:27-06:00",
       "context": "Goal: every one of your repos follows the claude-settings way of working.\nProblem (rule): one CI audit item needs several runs of the slowest job, which a private repo with CI off cannot have, so may that one item be excused until its first runs finish?\nBased on (notes): audit item 19 of the CI checklist counts a slowest job measured once as a fail, the compliance lane reports.\nBased on (ruling): private-repos-no-ci (2026-12-03 17:04), you said you rule on each private repo before its hosted CI turns on.\nBased on (ruling): own-strict-run-named-exceptions (2026-12-23 00:43), you said they do not block after a strict run like named exception items.\nDeparts from: main \u2014 no audit item is excused yet; yes adds the first named exception, for this item only, on any private repo whose CI has never run.\nWaiting on: nothing stopped; the other compliance work goes on and that lane acts next.",
@@ -3128,54 +2983,6 @@
       "status": "open",
       "title": "May a private repo with CI still off skip one CI audit item until its first runs finish?",
       "why": "It keeps one bar for every repo, at the price of a few paid runs that you approve by picking it."
-    },
-    "qmax-live-smoke-single-pr": {
-      "added": "2026-12-23T12:52:57-06:00",
-      "context": "Goal: a prompt change never reaches q_max's main with replies the model shapes wrongly.\nProblem (money): you approved the paid check for a batch, but sessions now merge single pull requests, so should the check also run on a single one that changes a prompt?\nBased on (ruling): q_max D-808, a-batch-gets-a-live-model-smoke (2026-10-15), may be stale: it says a batch, from when every merge went through one.\nBased on (read): docs/decisions/a-batch-gets-a-live-model-smoke.md:40 in q_max, one run cost $0.15 to $0.20 cold and $0.04 warm on 2026-10-15; line 27, a run stops at $2.\nDeparts from: main \u2014 the check runs on a batch only; yes also runs it on a single pull request that changes a prompt.\nWaiting on: nothing stopped; the text fix goes on and that lane acts next.",
-      "home": "step batch-runner-out-of-child-repos",
-      "id": "qmax-live-smoke-single-pr",
-      "kind": "decision",
-      "n": 1308,
-      "options": [
-        {
-          "gain": "Every prompt change is tried on the real model before it lands.",
-          "how": "The session runs the check itself, with nothing for you to do.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "About 20 cents each time."
-        },
-        {
-          "gain": "No added spend.",
-          "how": "Only batches get the check.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "A broken prompt can land from a single pull request with nothing trying it first."
-        }
-      ],
-      "owner": "local_197ccf93-9cc2-4212-b7af-4f1d37d3844c",
-      "port": false,
-      "rank": 108,
-      "rankWhy": "A lane correcting your repos asks it now.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Paid prompt check",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "q_max: should the paid live model check also run on a single pull request that changes a prompt?",
-      "why": "A broken prompt costs more than a 20 cent run."
     },
     "question-costs-read-from-code": {
       "added": "2026-12-06T02:29:00-06:00",
@@ -4187,104 +3994,6 @@
       "status": "open",
       "title": "May the token fix stop setting the GitHub login in PowerShell by itself?",
       "why": "A wrong account is a nuisance, a readable token is a risk, and no one line serves both."
-    },
-    "trust-card-guard-without-tags": {
-      "added": "2026-12-22T07:39:31-06:00",
-      "context": "Goal: remove the old session tags with no guard getting weaker.\nProblem (rule): once tags go, who may open a trust card, which blocks every message into that session, when the guard now proves who is building by a tag?\nBased on (read): the guard lets the call through only when the session's own record shows no build tag, at hooks/guard_merge.py:3986.\nDeparts from: main lets a session with no build tag open the card \u2014 option a refuses every session.\nWaiting on: the tag removal step; the session-tags lane acts next.",
-      "home": "step session-tags-retired-readers-rest",
-      "id": "trust-card-guard-without-tags",
-      "kind": "decision",
-      "n": 1260,
-      "options": [
-        {
-          "gain": "No session can block itself on a card, and nothing refused today starts passing.",
-          "how": "The guard refuses the card for every session.",
-          "id": "refuse",
-          "key": "a",
-          "label": "Refuse every session",
-          "lose": "A session of yours that is not building needs your override to open one."
-        },
-        {
-          "gain": "Sessions that are not building still open the card.",
-          "how": "The guard asks the session's branch and leases instead of a tag.",
-          "id": "lease",
-          "key": "b",
-          "label": "Ask branch and lease",
-          "lose": "A coordinator stops being refused, and a new lane could open one before it takes its lease."
-        }
-      ],
-      "owner": "local_4d0f1382-d02e-4d1a-a7f9-f735ce855bb1",
-      "port": false,
-      "rank": 90,
-      "rankWhy": "A tag removal step waits on it.",
-      "recommended": "a",
-      "replied": "2026-12-22T15:12:20-06:00",
-      "reply": "In plain words: today a session with a job label, such as lane or triage, may not open the trust-this-folder card. Those labels are being removed, so the guard needs another way to decide who may.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Trust card guard",
-      "shown": [
-        {
-          "id": "refuse",
-          "key": "a",
-          "label": "Refuse every session"
-        },
-        {
-          "id": "lease",
-          "key": "b",
-          "label": "Ask branch and lease"
-        }
-      ],
-      "status": "open",
-      "title": "Who may open a trust-this-folder card once session tags go?",
-      "why": "The session-tags lane's lean: nothing refused today starts passing."
-    },
-    "undo-flag-recheck": {
-      "added": "2026-12-23T01:38:01-06:00",
-      "context": "Goal: the merge tool holds only options that still help.\nProblem (risk): your \"a) Remove both\" rested on a claim that this flag only helps with an old git, but it also gets past a failed git read and a failed dropped-lane check.\nBased on (ruling): own-remove-two-merge-flags (2026-12-23 00:36), may be stale: it was given on that narrower description of the flag.\nBased on (read): merge/merge.py:1830 takes the same skip reason in the dropped-lane check.\nDeparts from: main \u2014 has the flag; option a removes it and a failed read there has no way past.\nWaiting on: the flag removal in PR 5451; the grants-list session acts next.",
-      "home": "step grants-list-rulings-dec21",
-      "id": "undo-flag-recheck",
-      "kind": "decision",
-      "n": 1290,
-      "options": [
-        {
-          "gain": "Nothing gets past a check that could not run.",
-          "how": "The flag goes, so a failed read stops the merge.",
-          "id": "remove",
-          "key": "a",
-          "label": "Still remove it",
-          "lose": "A stuck read blocks the merge until it is fixed."
-        },
-        {
-          "gain": "There is a way past a stuck read.",
-          "how": "The flag stays.",
-          "id": "keep",
-          "key": "b",
-          "label": "Keep it",
-          "lose": "One more flag that skips a check."
-        }
-      ],
-      "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
-      "port": false,
-      "rank": 106,
-      "rankWhy": "The grants interview is asking it now.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Undo skip flag",
-      "shown": [
-        {
-          "id": "remove",
-          "key": "a",
-          "label": "Still remove it"
-        },
-        {
-          "id": "keep",
-          "key": "b",
-          "label": "Keep it"
-        }
-      ],
-      "status": "open",
-      "title": "The silent-undo skip flag did more than you were told: still remove it?",
-      "why": "A check that could not run should not pass."
     },
     "unsent-notice-alarm": {
       "added": "2026-12-09T16:04:30-06:00",

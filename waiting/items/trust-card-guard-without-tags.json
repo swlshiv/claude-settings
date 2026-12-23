@@ -1,9 +1,11 @@
 {
   "added": "2026-12-22T07:39:31-06:00",
+  "closed": "2026-12-23T13:25:23-06:00",
   "context": "Goal: remove the old session tags with no guard getting weaker.\nProblem (rule): once tags go, who may open a trust card, which blocks every message into that session, when the guard now proves who is building by a tag?\nBased on (read): the guard lets the call through only when the session's own record shows no build tag, at hooks/guard_merge.py:3986.\nDeparts from: main lets a session with no build tag open the card \u2014 option a refuses every session.\nWaiting on: the tag removal step; the session-tags lane acts next.",
   "home": "step session-tags-retired-readers-rest",
   "id": "trust-card-guard-without-tags",
   "kind": "decision",
+  "lane": "local_4d0f1382-d02e-4d1a-a7f9-f735ce855bb1",
   "n": 1260,
   "options": [
     {
@@ -28,8 +30,8 @@
   "rank": 90,
   "rankWhy": "A tag removal step waits on it.",
   "recommended": "a",
-  "replied": "2026-12-22T15:12:20-06:00",
-  "reply": "In plain words: today a session with a job label, such as lane or triage, may not open the trust-this-folder card. Those labels are being removed, so the guard needs another way to decide who may.",
+  "replied": "2026-12-23T13:25:23-06:00",
+  "reply": "You picked A in the lane's chat at 13:24: the guard refuses every session.",
   "repo": "swlshiv/claude-settings",
   "short": "Trust card guard",
   "shown": [
@@ -44,7 +46,7 @@
       "label": "Ask branch and lease"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Who may open a trust-this-folder card once session tags go?",
   "why": "The session-tags lane's lean: nothing refused today starts passing."
 }
