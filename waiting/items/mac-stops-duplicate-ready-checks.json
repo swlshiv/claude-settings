@@ -1,5 +1,6 @@
 {
   "added": "2026-12-23T05:03:18-06:00",
+  "closed": "2026-12-23T11:12:05-06:00",
   "context": "Goal: a pull request goes ready with no check run twice.\nProblem (rule): should an idle Mac stop running the ready checks that CI runs at the same time, since ending that changes your Dec 12 pick?\nBased on (measured): 44 runs in a 7-day sample did this, about 5.6 hours of elapsed time, the review session's count.\nBased on (notes): on Dec 16 at 18:41 CST you approved picking local or CI per run by load over a CI-only option, and the double run was never removed, the review session's read.\nBased on (ruling): own-no-double-ci-work (2026-12-23 04:06), may be stale: you asked why a check is run twice, not about this Mac rule.\nDeparts from: main \u2014 an idle Mac with an unfinished CI run runs the rows on both sides; yes makes it wait and run none of them.\nWaiting on: nothing stopped; the keep-going lane acts next.",
   "home": "step debt-close-reads-ci",
   "id": "mac-stops-duplicate-ready-checks",
@@ -36,6 +37,8 @@
   "rank": 113,
   "rankWhy": "The keep-going lane asks it now.",
   "recommended": "a",
+  "replied": "2026-12-23T11:12:05-06:00",
+  "reply": "Withdrawn by the lane that asked: your Dec 16 words already rule out keeping the repeats. Its own pick, which you can overrule: at the ready step the Mac waits for an unfinished CI run, and picks by load only before the push.",
   "repo": "swlshiv/claude-settings",
   "short": "Duplicate checks",
   "shown": [
@@ -55,7 +58,7 @@
       "label": "By load, never both"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the Mac stop running the ready checks that CI is already running?",
   "why": "No check should run twice for no reason."
 }

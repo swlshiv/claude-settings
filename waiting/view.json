@@ -2536,67 +2536,6 @@
       ],
       "title": "Edit settings.json so a session may review a pull request"
     },
-    "mac-stops-duplicate-ready-checks": {
-      "added": "2026-12-23T05:03:18-06:00",
-      "context": "Goal: a pull request goes ready with no check run twice.\nProblem (rule): should an idle Mac stop running the ready checks that CI runs at the same time, since ending that changes your Dec 12 pick?\nBased on (measured): 44 runs in a 7-day sample did this, about 5.6 hours of elapsed time, the review session's count.\nBased on (notes): on Dec 16 at 18:41 CST you approved picking local or CI per run by load over a CI-only option, and the double run was never removed, the review session's read.\nBased on (ruling): own-no-double-ci-work (2026-12-23 04:06), may be stale: you asked why a check is run twice, not about this Mac rule.\nDeparts from: main \u2014 an idle Mac with an unfinished CI run runs the rows on both sides; yes makes it wait and run none of them.\nWaiting on: nothing stopped; the keep-going lane acts next.",
-      "home": "step debt-close-reads-ci",
-      "id": "mac-stops-duplicate-ready-checks",
-      "kind": "decision",
-      "n": 1297,
-      "options": [
-        {
-          "gain": "You get each check run once, and your Mac stays free.",
-          "how": "The Mac waits for the CI result and runs none of the ready checks.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "You see a failing check only when CI ends, a median 22 minutes in 21 runs on Dec 16."
-        },
-        {
-          "gain": "You see a failure sooner on an idle Mac.",
-          "how": "An idle Mac keeps running them while CI does.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "You keep paying for the same checks twice."
-        },
-        {
-          "gain": "You get the fastest answer from an idle Mac, and CI skips those checks.",
-          "how": "Each check runs on the Mac or in CI by load, and CI is told to skip what the Mac takes.",
-          "id": "by-load",
-          "key": "c",
-          "label": "By load, never both",
-          "lose": "You wait for a new way to be built, because CI starts at each push before the Mac takes its turn."
-        }
-      ],
-      "owner": "local_76440a96-a557-4e97-aac7-7c74e570171d",
-      "port": false,
-      "rank": 113,
-      "rankWhy": "The keep-going lane asks it now.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Duplicate checks",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        },
-        {
-          "id": "by-load",
-          "key": "c",
-          "label": "By load, never both"
-        }
-      ],
-      "status": "open",
-      "title": "Should the Mac stop running the ready checks that CI is already running?",
-      "why": "No check should run twice for no reason."
-    },
     "note-step-line-meaning": {
       "added": "2026-12-16T23:56:58-06:00",
       "context": "Goal: a note can carry a step line so its step can find it, like a ticket tag, with no new session to run.\nProblem (goal): the Step line can mean fixed by this step, found by it, or two keys, and your ruling at 08:42 CST Dec 17 that notes are tracked and not all solved changes which meaning fits.\nBased on (notes): lane backlog-health's plan and refuter verdict \"revise\" (relayed 23:54 CST Dec 16, read-only, nothing built, and I did not re-run its samples).\nBased on (notes): the lane relayed your typed words at 08:56 CST Dec 17, \"I dont think the goal though is for notes to all be done/solved moreso just tracked\" and \"yeah rewrite em\", and reads them as favoring a label with no delete list.\nBased on (ruling): decisions/notes-sightings-expiry (time unknown), may be stale: it says a repeat sighting refreshes the date, two sightings make a debt and an expired note is only listed, and your 08:42 CST Dec 17 words say notes are tracked, not all solved.\nDeparts from: main \u2014 a note carries no step line; the options add a Step: line to a note.\nWaiting on: nothing stopped; the lane's first act waits on your pick.\nEvidence: the lane measured that about 15 to 22 percent of 40 sampled notes fit a step and 31 of 40 fit none; in the old notes file 36 of 45 Step lines mean \"found by\" and were kept on purpose.\nEvidence: the refuter's changes: no merge-time shape check, counts go in the existing notes row, the parser reads every note and accepts the old forms, the rule for writers goes in the list of note-writing rules that every spawned agent is told, and a lane may name a step only if it will fix the note.",
