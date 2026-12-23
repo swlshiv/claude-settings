@@ -115,9 +115,16 @@ Due before cutover:
 - A `set` of an answer or an ask sends mail of that kind, and a read mark sends `read` mail. Each send has a new mail id.
 - A lost reply (no reply, or a 5xx) is sent once more at once, with the same id and body. Any other refusal is not sent again, and the write rejects. Cite: `post`.
 - Undo calls `POST /undo` first. A mail already taken gets `undo` mail. A 404 on the retry counts as done.
-- `delete` of an answer is a Withdraw when the record was read first, else an Undo. Withdraw takes back each open answer mail of the item, then sends `withdraw` mail for the answer the store holds. Cite: `docRef` and `withdraw`.
-- Undo of a Withdraw takes back the open `withdraw` mail, or sends `unwithdraw` mail for a taken one. A withdrawn answer that was open mail is sent again as `answer` mail. Cite: `undoWrite`.
-- What the page sent stays laid over the view, over a reload, in `localStorage["waiting.sent.<addr>"]`, until the view shows it, moves past it or drops the item. The `undo` mail of an ask is the exception: it stays kept. It also holds each receipt an Undo deleted, which no mail kind carries. Cite: `settled` and `prune`.
+- `delete` of an answer is a Withdraw when the record was read first, else an Undo. Withdraw takes the item's open answer mails back oldest first. It sends `withdraw` mail for the answer the store holds before the next take-back, and again when a mail already taken changes that answer. A failed Withdraw takes its own `withdraw` mail back, when that call succeeds. Cite: `docRef` and `withdraw`.
+- Undo of a Withdraw first sends a withdrawn answer that was open mail again, as `answer` mail, unless a `withdraw` mail names that same record. It then takes back each open `withdraw` mail, and sends `unwithdraw` mail when one is already taken. Cite: `undoWrite`.
+- What the page sent stays laid over the view, over a reload, in `localStorage["waiting.sent.<addr>"]`. A kept send is checked once its mail is no longer open, and is let go as follows. Cite: `settled` and `prune`.
+  - `answer`: the view's answer or the item's `lastAnswer` is at least as new, or the view dropped the item.
+  - `ask`: the view holds the ask.
+  - `read`: the view's record shows the mark or a later value, or the view dropped the item.
+  - `undo` of an answer: the view dropped the item. Or, for `unwithdraw`, the view's answer or `lastAnswer` is at least as new as the restored record. Or, for an Undo or a Withdraw, the view's answer is newer than the one taken back. A view that only lacks the record does not let it go.
+  - `undo` of an ask: never.
+- Gap: a kept send whose mail another device took back stays. `/state` lists open mail only, so this device cannot tell that mail from one the writer has taken.
+- The page also keeps each receipt an Undo deleted, which no mail kind carries, until the view has another. Cite: `settled` and `prune`.
 - The comment calls are a stand-in: the mail wakes the session, and the page says a wake was sent. Cite: `comments` in `hostDb`.
 
 ### Slices
