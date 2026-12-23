@@ -4,8 +4,8 @@ FAMILY = "lane-closes-after-records"
 # Rule lane-closes-after-records. The cases pin when archive_session of a lane is refused and when it is allowed,
 # on the remote archive tool and on the desktop app's archive tool, which takes the same session id and the same checks.
 # A lane must not close while its records pull request is open, or those records are lost. The guard reads
-# the target's newest get_session record in this session's own transcript, as merge-role-proof and
-# trust-card-in-build read theirs:
+# the target's newest get_session record in this session's own transcript, as merge-role-proof
+# reads its own:
 #   - the record has no cs-build:lane tag: allow, the target is not a lane;
 #   - a lane, with no record of the target in the transcript: refuse, and the remedy steers to get_session;
 #   - a lane: the guard reads the open pull requests of the lane's cs-repo. Any open one whose head names the
