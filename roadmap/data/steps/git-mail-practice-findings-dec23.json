@@ -5,8 +5,8 @@
  "repo": "swlshiv/claude-settings",
  "phase": "later",
  "blockedBy": [],
- "updatedAt": "2026-12-23T16:14:42-06:00",
+ "updatedAt": "2026-12-23T16:54:40-06:00",
  "why": "The git messaging switch needs these kinks seen.",
- "note": "Cloud session for the chat view build (card 1293), relayed by the messaging lane, unchecked. (1) A new cloud session prints 'mail unknown: auth' at start until swlshiv/session-mailbox is added with add_repo (note docs/notes/mailbox-login-needs-add-repo.md covers it). (2) Rule hand-made-worktree refused a separate read-only worktree of a held commit; it used git archive. (3) Rules gh-token-print and process-args refused 'env | grep' and 'ps -o cmd', harmless there. (4) A wake notice and the turn-start hook both showed the same mail, so it arrived twice.",
+ "note": "Cloud session for the chat view build (card 1293), relayed by the messaging lane, unchecked. (1) A new cloud session prints 'mail unknown: auth' at start until swlshiv/session-mailbox is added with add_repo (note docs/notes/mailbox-login-needs-add-repo.md covers it). (2) Rule hand-made-worktree refused a separate read-only worktree of a held commit; it used git archive. (3) Rules gh-token-print and process-args refused 'env | grep' and 'ps -o cmd', harmless there. (4) A wake notice and the turn-start hook both showed the same mail, so it arrived twice. 16:54 CST (same session's mail 959cc2041c55, unchecked): (6) guard relay-grant-words refused a 'mail send' whose body file was appended by heredoc in the same call; a second call worked. (7) The same guard refused a read-only git log pipeline with no mail send in it (its awk program named commit subjects); recorded with guard-outcome as a false alarm, in that container only.",
  "source": "Message from local_7759d757-3e03-459a-b062-6869b6771aec to triage, 16:13 CST Dec 23."
 }
