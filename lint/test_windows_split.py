@@ -242,6 +242,7 @@ LINUX_SUITES = {
     "python3 hooks/test_auto_mode_allow.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_stall_watch.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_stall_watch_stop.py": (NO_MD_SCOPE_CONDITION, None),
+    "python3 hooks/test_stall_watch_mask.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_sim_boot_record.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_wrappers.py": (None, None),
     "python3 hooks/test_scratchpad_owner.py": (None, None),

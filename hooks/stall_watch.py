@@ -612,6 +612,15 @@ def job_tree(pid):
     return found
 
 
+# A GitHub token in any form gh issues. The report quotes process command lines and output, which can hold one.
+TOKEN_SHAPE = re.compile(r"(gh[pousr]_|github_pat_)[A-Za-z0-9_.-]+")
+
+
+def mask_tokens(text):
+    """`text` with each GitHub token cut to its prefix and `***`."""
+    return TOKEN_SHAPE.sub(r"\1***", text)
+
+
 def report(pid, quiet, log, also=(), beat=None, logf=None, beatf=None, unwatched=()):
     """Print the STALL report. logf and beatf are the handles the watcher holds (the job removes the
     files by path when it ends, so the tail reads the handle, never the path)."""
@@ -654,7 +663,7 @@ def report(pid, quiet, log, also=(), beat=None, logf=None, beatf=None, unwatched
         beat_used = False
     if beat_used:
         lines.append("Beat file (verdict heartbeat), no growth: " + os.path.abspath(beat))
-    sys.stdout.write("\n".join(lines) + "\n")
+    sys.stdout.write(mask_tokens("\n".join(lines)) + "\n")
     sys.stdout.flush()
 
 
