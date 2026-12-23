@@ -1,0 +1,11 @@
+{
+ "id": "own-child-repos-copy-test-split",
+ "at": "2026-12-23T01:56:00-06:00",
+ "title": "Child repos copy claude-settings' split of tests between draft, ready and merge queue",
+ "ruling": "Owner, 01:56 CST Dec 23, typed in the test map lane (relayed), quoting its line \"changing what draft runs run,\": \"child repos should just copy what claude-settings has divied up tests as between draft/ready/merge queue run\". The lane's reading: each child repo's CI takes this repo's split with no split of its own; it names no date and does not turn on CI where CI starts by hand only.",
+ "quote": "child repos should just copy what claude-settings has divied up tests as between draft/ready/merge queue run",
+ "source": "Message from local_d8ecd140, 01:58 CST Dec 23.",
+ "status": "open",
+ "supersedes_none": "a new scope for child repo CI",
+ "step": "test-map-design"
+}
