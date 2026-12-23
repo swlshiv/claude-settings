@@ -87,7 +87,7 @@ def lane_own_pr_refusal(info, h, marking_ready=False, repo_dir=None):
 def write_merge_role(role, step=None):
     """Record `role` as this cloud session's merge role: the lane role only (ruling 992a: a standing session's role is the hat lease it holds, so no file records it).
     Refuses outside the cloud, with no session id, for any role but the lane and for a lane with no step (with one hint-free text); nothing is written then.
-    A lane's record names its step, which the guard proves against the session's own cs-step tags."""
+    A lane's record names its step, which the guard proves by the lane branch of the checkout the call acts in."""
     sid = _m.os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
     if _m.os.environ.get("CLAUDE_CODE_REMOTE") != "true":
         raise _m.Stop("--role records a merge role in a cloud session only. " + _m.ROLE_CITE)
