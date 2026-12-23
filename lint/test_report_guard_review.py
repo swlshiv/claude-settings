@@ -233,7 +233,7 @@ class FakeClock:
     timeout ends at that timeout, as subprocess.run does. A call given `hang=` has no total time: only a silent one is stopped. `hung(args)`
     picks the calls that stay silent: one given `hang=N` raises ChildHung after N, one given a timeout alone ends at the timeout, and one
     given neither is listed in `unbounded`. `failed(args)` may give a failed call's (code, stderr). A local git call takes no fake time.
-    `now` is the only clock the check's deadlines read, and no assert reads the real clock."""
+    `now` is the only clock the check reads, and no assert reads the real clock."""
 
     def __init__(self, seconds, answer, hung=None, failed=None):
         self.now, self.seconds, self.answer, self.gh_calls = 0.0, seconds, answer, []

@@ -189,7 +189,7 @@ state file that predates the key counts every item there as judged. One model ca
 all new items (`invoke_model`, the feedback guard row's model and effort, the command-hook-timeout row's time left less limits row judge-margin-repeat-check, no effort). The model
 compares each item's owner message by meaning with at most REPEAT_MAX candidates (REPEAT_SHARES per
 source) of REPEAT_CUT
-characters: roadmap steps at the local `origin` record-branch ref (one bounded `git cat-file --batch`, never fetched), the layout's backlog files
+characters: roadmap steps at the local `origin` record-branch ref (`git ls-tree`, then `git cat-file --batch`, each stopped only on a hang, never fetched), the layout's backlog files
 in the working tree, this inbox's blocks, and the blocks of the REPEAT_INBOXES newest other
 inboxes whose sidecar `<sid>.inbox.repo` (local_time.bind_repo) names a folder in this repo. Each item
 has its own candidate list: the judge drops the step, debt, note file, todo or old notes file the item's home names

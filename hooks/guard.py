@@ -380,7 +380,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        fetch` of the remote, so a lagging tracking ref cannot hide a merge the remote holds; a
                        failed fetch keeps the refusal and says so. Cost: one `git log` per pushed ref, one
                        `git config` more per pushed ref for a URL or path remote, and on a hit one `git fetch`
-                       (10 s at most). (octopus-push-refused)
+                       (stopped only on silence). (octopus-push-refused)
   drops-lines-trailer  deny. A `git push` whose range (octopus-push's), or a `git commit` made earlier in the same call
                        (only `git add`, `git status`, `git diff`, `git log`, `git show`, `cd`, `mkdir`, `true`, `false` or a plain `VAR=value` may sit
                        between it and the push; any other step, such as a `merge` or an `echo`, clears it), holds a line that starts
@@ -2093,7 +2093,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # 6c3. A push whose range adds a merge of more than two parents (rule octopus-push), or a commit with a Drops-lines line that
     # git does not read as a trailer (rule drops-lines-trailer). Both sit here because one range read serves both.
     # Cost: one `git log` per pushed ref, plus one `git config` for a remote named by a URL or a path, plus one
-    # `git fetch` (10 s at most) only when a range first shows a hit; none for a dry run, a main or master destination, or a
+    # `git fetch` (stopped only on silence) only when a range first shows a hit; none for a dry run, a main or master destination, or a
     # command with no push. The decision silent-undo-check-design holds the rest.
     rule, matched, stale = octopus_push_hit(stripped, cwd, read_verb, raw)
     if rule == "octopus-push":

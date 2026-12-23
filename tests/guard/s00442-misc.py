@@ -960,7 +960,7 @@ else:
     elif re.fullmatch(r"rules/branches/[^/]+", rel):  # the rules that apply to the base: GitHub answers 200 [] when no ruleset applies
         print("[]")
     elif re.fullmatch(r"compare/.+", rel):  # the containment read of "<base>...<head sha>" (a base may hold a slash): a pair not listed is diverged
-        if state.get("compare_delay_s"):  # a repo's compare reads each sleep first: one budget shared across them runs out
+        if state.get("compare_delay_s"):  # a repo's compare reads each sleep first: no total time cuts them
             time.sleep(state["compare_delay_s"])
         status = state.get("compares", {}).get(rel[len("compare/"):], "diverged")
         if status == "server":  # the read fails, as a server error: the guard cannot tell whether the commits landed
@@ -1036,15 +1036,15 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
     PATH-resolution limits `delay` carries below; use it for a measured, fractional or very long
     wait (a realistic `gh` latency, or a stand-in for a `gh` that never answers at all).
 
-    `delay` whole seconds run before the answer. The merge guard's real subprocess.run carries a real
-    timeout on each read. A mutant that shrinks it would race an instant answer instead of
+    `delay` whole seconds run before the answer. A mutant that gives a merge guard read a very short
+    timeout would race an instant answer instead of
     losing to it: Python's timeout
     clock starts only once communicate() itself runs, and a busy runner can delay THAT call long
     enough for an already-finished child to be read back with no TimeoutExpired at all, whatever
     the nominal timeout was. That is why the mutant SURVIVED on a loaded shared runner (CI run
     35883652442) though the fixture suite was green an hour earlier: the kill depended on wall-clock
     luck, not on the mutant's own defect. A deliberate delay, far past the mutant's 0.0001s and far
-    under the real 10s, removes the race instead of hoping the real timeout stays small enough to
+    under the silence window, removes the race instead of hoping the real timeout stays small enough to
     lose it every time.
 
     The delay tool (`sleep` or `ping`) is resolved to an ABSOLUTE PATH here, with shutil.which on
@@ -1105,7 +1105,7 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
         # Both streams to nul, not stdout alone: cmd.exe redirects only what it is told to, so an
         # unredirected stderr handle stays inherited into `ping` and keeps the REAL captured pipe
         # open for ping's whole run. MEASURED: with stdout alone redirected, a delay far past
-        # SH_TIMEOUT (GHHANG, 30s wait vs. a 3s kill) left communicate() blocked on that still-open
+        # the read's kill (GHHANG, 30s wait vs. a 3s kill) left communicate() blocked on that still-open
         # handle for the ping's full duration, not the ~3s the kill should have bounded it to.
         wait = ('"%s" -n %d 127.0.0.1 >nul 2>&1\r\n' % (tool, delay + 1)) if delay else ""
         write(os.path.join(folder, "gh.cmd"), "@echo off\r\n" + wait

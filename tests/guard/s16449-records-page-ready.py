@@ -123,7 +123,7 @@ def _build_ready_page():
     stale = dict(head_sha=head("feat-stale"), head_ref="feat-stale", draft=True)
     make_fake_gh(GHREADY_STALE, "main", **stale)
     make_fake_gh(GHREADY_NAMED, "main", need=["y/x"], **stale)
-    make_fake_gh(GHREADY_HANG, "main", delay_s=75, **stale)  # outlasts the read the short-budget copy allows (about 20 s, RPR_SHORT_GUARD)
+    make_fake_gh(GHREADY_HANG, "main", delay_s=75, **stale)  # outlasts the read the short-budget copy allows (what is left of 30 s, RPR_SHORT_GUARD)
     make_fake_gh(GHREADY_COUNT, "main", count_file=RPR_COUNT, **stale)
     make_fake_gh(GHREADY_PLAIN, "main", **stale)
     make_fake_gh(GHREADY_CURRENT, "main", head_sha=head("feat-current"), head_ref="feat-current", draft=True)
@@ -212,7 +212,7 @@ rpr_bash("records-page-ready: a page the generator refuses is refused unknown", 
          carries=("unknown",), lacks=RPR_UNKNOWN_LACKS)
 # THE SHORT BUDGET. The ready budget is limits row command-hook-timeout less limits row ready-hook-cleanup, read from the
 # limits file beside the guard (hooks/limits.py). The copy below carries the real rows with those two set, so the budget is
-# 30 s and the read gets about 20 s. The 75 s fake outlasts that read; the real budget would wait the fake out instead. A copy
+# 30 s and the read gets what is left of it. The 75 s fake outlasts that read; the real budget would wait the fake out instead. A copy
 # with no limits file refuses unread before any read starts.
 import guard_merge  # noqa: E402  the one home of the budget's cause text (hooks/guard_merge.py)
 sys.path.insert(0, os.path.join(REPO, "testing"))
@@ -224,7 +224,7 @@ RPR_NOFILE_BUDGET = os.path.join(RPR, "guard-no-limits-file")      # the same co
 RPR_NOFILE_GUARD = os.path.join(RPR_NOFILE_BUDGET, "hooks", "guard.py")
 RPR_SHORT_WINDOW = os.path.join(RPR, "guard-short-window")        # the same copy with a 1 s silence window, and the hang check
 RPR_SHORT_WINDOW_GUARD = os.path.join(RPR_SHORT_WINDOW, "hooks", "guard.py")
-RPR_TIMED_OUT = "a read timed out after"                           # ready_read_cause's text for a read that the budget cut
+RPR_TIMED_OUT = "a read timed out after"                           # read_cause's text for a read that the budget cut
 RPR_HANG_MAX_SECONDS = 120                                         # a hang guard above the run (see the note above the cases)
 
 

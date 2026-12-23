@@ -7,8 +7,8 @@
 #
 # The stale-install hook (hooks/stale_install.py) has no row in the model table, so the judge scope does not reach it. It
 # has its own check, stale_install_timeout_case, below: its timeout takes the command-hook-timeout row, and that value
-# exceeds the hook's budget: the stale-install-run-seconds row (300 s), up to 9 local git reads of 10 s each (decision
-# stale-install-cost, a pin with no origin ref), and TERM_GRACE (5 s): 395 s in all, read from the module and the limits file.
+# exceeds the hook's budget: the stale-install-run-seconds row (300 s), one silence window (the hook-read-silence-seconds
+# row, 60 s: the first hung git read ends them), and TERM_GRACE (5 s): 365 s in all, read from the module and the limits file.
 #
 # Ruling 86e (owner, 01:38 CST Dec 4, 2026, "86e approved and we follow up later"): every judge hook goes to the app's 600 s.
 # The judge scope is every settings.json command hook whose (script, event) has a row in the model table, read through
