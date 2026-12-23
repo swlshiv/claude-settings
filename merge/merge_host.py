@@ -17,7 +17,8 @@ class Host:
         self.take_base = None  # confirm sets it to the base it read under the lock; merge compares the base it reads just before the PUT with it
         self.pending_lifted = False  # confirm sets it when a lane-lint PASS on the live head lifted a pending run: merge then sends the PUT past a BLOCKED read, and GitHub refuses it or not
         self.cwd = cwd    # where `gh` runs, so it names the repo of that directory
-        self.first_heads = {}  # pull request -> the head its first pr() read showed: a cloud ready() marks no other head
+        self.first_heads = {}  # pull request -> the head its first pr() read showed: what ready() falls back to
+        self.passed_head = None  # the head the ready pass checked, set by draft_step: a cloud ready() marks no other
         self.ignore = ignore or {}  # check name -> reason, from ignore_checks()
         self.warned = set()  # (check name, link) already warned about, so a poll loop prints each line once
         self.heads_fetch = None  # (code, output) of this run's one fetch_branch_heads, made by merge_state only when a commit is missing; None before it
@@ -327,7 +328,7 @@ class Host:
         info = self.read_pr(n)
         self.base = info["base"]  # the PR's own base drives required_names
         self.branch = info["branch"]
-        self.first_heads.setdefault(n, info["head"])  # the first read, never a later one: a push since then was not checked
+        self.first_heads.setdefault(n, info["head"])  # the first read, never a later one
         return info
 
     @classmethod
@@ -1244,28 +1245,34 @@ class Host:
         return (False, out) if c else (True, "")
 
     def cloud_ready(self, n):
-        """POST pulls/<n>/ccr/ready_for_review, then read the pull request back. -> (True, "") only when it reads as no draft at the head the run first read.
+        """POST pulls/<n>/ccr/ready_for_review, then read the pull request back. -> (True, "") only when it reads as no draft at the head the ready pass checked.
         GitHub's answer to this route is unmeasured (route pr-ready-gh-api-cloud). A moved head is read before the POST too, since a cloud session cannot
-        return a pull request to draft. No answer here names the MCP ready mark: the guard refuses it to a lane."""
-        passed = self.first_heads.get(n)
-        answer = "nothing was sent"
+        return a pull request to draft. After an accepted POST, a moved head that is no draft, or a failed read, is a Stop: the caller's "stays a draft" would be false.
+        No answer here names the MCP ready mark: the guard refuses it to a lane."""
+        passed = self.passed_head or self.first_heads.get(n)
+        answer, sent = "nothing was sent", False
         hand = f"Hand the ready mark of #{n} to a session on the owner's computer."
         try:
-            now = self.read_pr(n)["head"]
-            if now == passed:
+            back = self.read_pr(n)
+            if back["head"] == passed:
                 c, out = self.api(f"pulls/{n}/ccr/ready_for_review", method="POST", idempotent=True)
                 answer = f"GitHub answered: {out}"
                 if c:
                     return False, f"the REST ready mark was refused. {answer}. {hand}"
+                sent = True
                 back = self.read_pr(n)
-                now = back["head"]
-                if now == passed:
+                if back["head"] == passed:
                     if back["draft"]:
                         return False, f"the pull request still reads as a draft after the REST ready mark. {answer}. {hand}"
                     return True, ""
         except _m.Stop as e:
-            return False, f"{answer}. The pull request could not be read: {e}. {hand}"
-        return False, f"the head moved from {str(passed)[:9]} to {now[:9]}, which did not pass the ready checks. {answer}. Run `merge {n} --ready` again on the new head."
+            if sent:
+                raise _m.Stop(f"#{n}: whether it is still a draft is unknown: the read after the REST ready mark failed: {e}. {answer}. {hand}") from None
+            return False, f"the pull request could not be read, so nothing was sent: {e}. {hand}"
+        moved = f"the head moved from {str(passed)[:9]} to {back['head'][:9]}, which did not pass the ready checks. {answer}."
+        if sent and not back["draft"]:
+            raise _m.Stop(f"#{n} now reads as ready at an unchecked head: {moved} Have a session on the owner's computer return it to draft, then run `merge {n} --ready`.")
+        return False, f"{moved} Run `merge {n} --ready` again on the new head."
 
     def to_draft(self, n):
         """Return pull request n to draft. -> (ok, why). Locally `gh pr ready <n> --undo`. A cloud session gets HTTP 403 on that GraphQL call, so
