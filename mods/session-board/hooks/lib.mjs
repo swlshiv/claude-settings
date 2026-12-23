@@ -405,8 +405,8 @@ const NOT_LANE_INPUT = new Set(['tool', 'tool_use_id', 'agentId', 'consent', 're
 // that raised a call in `origin`; where it names none, the arguments alone decide.
 export function takeLanePass(passes, e, origin) {
   if (e.tool !== APP_START_TOOL || (origin && origin.plugin !== 'start-lane')) return false
-  for (const lane of passes) {
-    if (lane.title === e.title && lane.prompt === e.prompt && Object.keys(e).every(k => NOT_LANE_INPUT.has(k) || lane[k] === e[k])) return passes.delete(lane)
+  for (const outer of passes) {
+    if (outer.title === e.title && outer.prompt === e.prompt && Object.keys(e).every(k => NOT_LANE_INPUT.has(k) || outer[k] === e[k])) return passes.delete(outer)
   }
   return false
 }
