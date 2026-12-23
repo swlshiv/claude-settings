@@ -510,12 +510,6 @@ jobs:
         with:
           python-version: "3.15"
 
-      # The pinned tsc on PATH for the zero-case suite below (lint/test_zero_case_runs.py), as checks' Code-check tools step puts it. Unnamed: a step name is the key of a ready check.
-      - if: ${{ !cancelled() }}
-        run: |
-          npm ci --ignore-scripts --prefix actions/code-check/tools
-          echo "$PWD/actions/code-check/tools/node_modules/.bin" >> "$GITHUB_PATH"
-
       - name: Refusal settle fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_refusal.py ')) }}
         run: python3 lint/test_report_guard_refusal.py
@@ -576,8 +570,8 @@ jobs:
     runs-on: ubuntu-latest
     # The Wait-pid through Widening copies suites of the old `checks` job, less the ones in checks-8. See checks-2 for why it split.
     needs: [scope]
-    # Its job-level if is checks' own, word for word (lint/all_jobs_passed_rules.py DELTA_CLAUSES): a comment-only delta starts it, since its lint steps read the changed text.
-    if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
+    # A comment-only delta does not start it (lint/all_jobs_passed_rules.py DELTA_CLAUSES): no step here names a flag that reads the comment text.
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     # The old `checks` job, before the split into
     # checks, checks-2 and checks-3, measured n 19 runs, median 38.2 min, slowest 46.4 min (run 46264427148); the per-step medians put this job at about 15 min
     # with its setup. Unmeasured as a job of its own, and unmeasured with the Scope differential suite.
@@ -1226,7 +1220,7 @@ jobs:
         run: python3 lint/test_guard_outcome.py
 
       # Ready rows (merge.readyChecks) a draft run must cover, so either run can stand in for the other (lint/test_ready_rows_lockstep.py).
-      # checks-2 is the shorter lint job (about 11 min a draft run, checks-3 12 to 19). The three steps add up to about 23 s here: Map check
+      # The three steps add up to about 23 s: Map check
       # 1 s with node_modules present and up to 18 s on a bare checkout (npm ci), the scaffold suite 1 s, the scanner lint 4 s.
       - name: Map check
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_map == 'true' || needs.scope.outputs.doc_other == 'true') }}
