@@ -11,13 +11,13 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - `core.mjs`: `route(request, env, deps)`. `POST /send` checks the device key, then writes the file. `GET /` serves a
   bare send form. Web globals only, so plain node runs it in `core.test.mjs`. Its default export is the Worker entry.
 - `POST /undo` (undo rules below).
-- `GET /state?addr=` and `GET /status?addr=` (read rules below).
+- `GET /state?addr=`, `GET /status?addr=` and `GET /mail?addr=&id=` (read rules below).
 - `wrangler.toml`: name, entry, compatibility date and the non-secret vars.
 
 ## Send rules
 
 - The `kind` field is `answer` (the default), `ask`, `read` or `undo`. Any other value gets 400 before any call to GitHub. The message's
-  `re` is the request's `re`. Asks are one of the writes that go to the mailbox (decision
+  `re` is the request's `re`. Cite: core.mjs `SEND_KINDS` and `send`; core.test.mjs "a kind other than answer, ask, read or undo gets 400 and makes no upstream call: <kind>" and "the PUT carries the message text of <what> unchanged, as kind answer". Asks are one of the writes that go to the mailbox (decision
   `page-moves-off-claude-artifacts`, "Store"); slice 2 is granted by ruling `own-1097-a` (17:22 CST Dec 11, 2026).
 - A comment and a park are sent as kind `answer` (ruling `own-1143-a-answers-comments-slice-two`). The Worker does not
   read the `body` of an `answer` or `ask`, so a comment keeps its `commentOnly` mark, which stops it reading as a pick. A comment must never read
@@ -63,12 +63,13 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 
 ## Read rules
 
-- Both routes check the device key, then the address (as `/send` does), before any read. Cite: core.mjs `readRoute`; core.test.mjs "GET /state with no key makes no upstream call or read" and "GET /state for an address outside ALLOWED_ADDRS makes no upstream call or read".
+- All three routes check the device key, then the address (as `/send` does), before any read. Cite: core.mjs `readRoute`; core.test.mjs "GET /state with no key makes no upstream call or read" and "GET /state for an address outside ALLOWED_ADDRS makes no upstream call or read".
 - `GET /status` replies the bytes of the repo's `waiting/status.json`. `GET /state` replies
   `{"v":1,"view":<waiting/view.json bytes>,"mail":[{id,text,author}]}`. The view is spliced in as it stands, never parsed. Cite: core.mjs `readStoreFile` (returns the text, no parse) and `readRoute`; core.test.mjs "GET /status with a good key gets 200 with the status file's bytes verbatim" and "GET /state splices a view of CRLF and tabs byte for byte". No test covers a view that is not JSON.
 - `mail` holds every `.md` file directly under `mail/<addr>/` on the `mail` branch (never `done/`), from one GraphQL call. Cite: core.mjs `readMail` (the `.md` filter, the `errors` check and the `isTruncated` check); core.test.mjs "GET /state's mail holds only files directly under the address folder, never done/" and "GET /state returns all ten open mail files, with no cap on their count". `author` is the author of the last commit that touched that folder, since GraphQL gives a file no commit of its own (core.mjs `readMail`; core.test.mjs "GET /state's reply parses as v 1, the view as its JSON value, and mail entries of id, text and author"). No cap on the list. A GitHub limit or a failed or partial read gets 502 naming `view` or `mail`, never a short list (core.test.mjs "GET /state answers 502 that names the mail when GitHub answers <code>, with no partial list"). No test covers a truncated blob or an `errors` array in the GraphQL reply.
-- Both replies carry a quoted ETag and `Cache-Control: no-store`. `If-None-Match` on it gets 304 with no body. The
-  `/status` ETag hashes the status bytes. The `/state` ETag hashes the view bytes and the mail tree's object id. Cite: core.mjs `bytesReply` and `readRoute`; core.test.mjs "GET /state with If-None-Match equal to its ETag gets 304 with an empty body" and "GET /state's ETag changes when the mail tree changes, with the view unchanged".
+- `GET /mail?addr=<addr>&id=<id>` replies `{"state":"open"}` for a file in `mail/<addr>/`, `taken` for one in `done/<addr>/` and `gone` for neither. A failed read gets 502 "mail read failed", never `gone`. The hosted page asks it about a kept send that is off the open mail (`askGone` in `skills/waiting-page/page.html`). Cite: core.mjs `readMailState`; core.test.mjs "GET /mail of a mail <where> answers 200 state <state>" and "GET /mail whose <place> read <what> gets 502 that names the mail read, and no state".
+- `/state`, `/status` and `/mail` replies carry a quoted ETag and `Cache-Control: no-store`. `If-None-Match` on it gets 304 with no body. The
+  `/status` ETag hashes the status bytes. The `/state` ETag hashes the view bytes and the mail tree's object id. The `/mail` ETag hashes the reply body. Cite: core.mjs `bytesReply` and `readRoute`; core.test.mjs "GET /state with If-None-Match equal to its ETag gets 304 with an empty body" and "GET /state's ETag changes when the mail tree changes, with the view unchanged".
 - `readView` and `readStatus` in `deps` default to a read from the GitHub contents API, `?ref=<branch>`, with the installation token, the raw media type and `cache: "no-store"` (core.mjs `readStoreFile`, and the defaults in `route`). The raw host is not used: its CDN serves a branch name's old bytes. Cite: core.test.mjs "GET /state makes at most three subrequests: the token, the view and the mail" and "GET /status reads the status file once, for the address".
 - `GET /state` finishes the mail read before it starts the view read. A capture writes the view and then takes the mail, so one that lands between the two reads leaves the answer in the reply. Cite: core.mjs `readRoute`; core.test.mjs "GET /state keeps an answer in the reply when a capture lands between its two reads".
 - A public store repo needs no App install: an installation token read a public repo its App is not installed on (200, contents API and GraphQL, probe at 14:33 CST Dec 22, 2026). A private store repo without the install is not tested.

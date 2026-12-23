@@ -52,7 +52,7 @@ Design readings for the lift. The lane chose these. They are not rulings.
   - The landing commit's subject names pull request N (`Merge pull request #N`, or `(#N)` at the end). Its tree equals N's head tree, and N's head checks are green, read through `Host.head_state`, the one home for check reads.
   - The red run sits on the blamed merge or between it and the landing commit. A red run on the landing commit or above it, or on a commit outside the walk, refuses the lift.
   - A missing, pending or red check, or no PR found, is not proven. The verdict stays red. A first run still going is not judged until it completes, so it does not make the verdict UNKNOWN.
-  - The merge tool lands a merge commit by default (method `merge`, `MERGE_DEFAULTS` in `merge/merge.py`), so the revert sits on the second parent of its landing merge. The walk reads every parent for that reason.
+  - The merge tool lands a merge commit by default (method `merge`, `MERGE_DEFAULTS` in `merge/merge_config.py`), so the revert sits on the second parent of its landing merge. The walk reads every parent for that reason.
 - R3, a re-land (a revert of the revert) names the revert's sha, not the blamed one, so it gets no lift and main stays red. A first red that names no blamed merge gets no lift.
 - R4, a failed or unreadable read is unknown. Unknown refuses. It never clears.
 - R5, the preview line and `--confirm` print one verdict. The lift is made in one place, and both read it.
