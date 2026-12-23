@@ -1278,9 +1278,8 @@ def build_fixtures():
     make_fake_gh(GHSLOW, "main", delay=7)
     # 3.5s per call stands in for real gh latency (3.0-3.9s, measured on Windows for gh's GraphQL calls): nowhere near a hang.
     make_fake_gh(GHWARM, "main", delay_s=3.5)
-    # Each call says nothing for 12 s and then answers green: far past the 1 s window of section 16449's short copy. On macOS the
-    # fake's own start counts as work and starts the window again, so a much shorter sleep on a slow runner answers before the stop.
-    # A guard that waits makes about five calls. They must end under the 120 s that decide() allows, or it never shows its allow.
+    # Each call says nothing for 12 s and then answers green: far past the 1 s window of section 16449's short copy. A guard that
+    # waits makes four calls. They must end under the 120 s that decide() allows, or it never shows its allow.
     make_fake_gh(GHHANG, "main", delay_s=12)
     make_fake_gh(GHEMPTY, "main", checks=[], runs=[])
     make_fake_gh(GHCWD, "main", cwd_name="ctxrepo")
