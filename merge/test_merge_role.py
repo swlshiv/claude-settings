@@ -1552,7 +1552,7 @@ class UnparsedRecordStanding(tm.CloudSession, tm.ReviewEnv):
 
     def standing_host(self, *comments):
         """The host of a code pull request 7 at REVIEW_HEAD, whose review records are `comments`, oldest first."""
-        green = {tm.REVIEW_HEAD: [tm.batch_run("checks", "completed", "success")]}  # the head's own checks pass, so the record gate is the one that refuses
+        green = {tm.REVIEW_HEAD: [tm.batch_run("checks", "completed", "success")]}  # the head's own checks pass, so the record check is the one that refuses
         return tm.PullsHost([tm.batch_pull(7, tm.REVIEW_HEAD)], green, comments=comments, files=[tm.pr_file("tools/note.py", status="added")], bodies={7: tm.OWN_PR_BODY})
 
     def standing_refusal(self, *comments):
