@@ -318,9 +318,9 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
 def main_run_ignored(sha, cwd):
     """-> ({name: reason}, None) of merge.ignoreChecks read from the merge config on origin's MAIN_RUN_BASE, or (None, the unknown line) when it cannot be read: no run can then be left out
     of the verdict, so a run of an ignored workflow (the pages run) could stand in for the checks run. The one read of that list for `merge --main-run` and the merge watch
-    (hooks/ci_wake.py), which reads it once and hands it to main_run_judged and to its own wait. Cost: one fetch of the base and one read of the merge config."""
+    (hooks/ci_wake.py), which reads it once and hands it to main_run_judged and to its own wait. Both callers wait, so the read keeps its network retries inside a hook too. Cost: one fetch of the base and one read of the merge config."""
     try:
-        with _m.contextlib.redirect_stdout(_m.io.StringIO()):  # load_config says its defaults; only merge.ignoreChecks is read here
+        with _m.patient_reads(), _m.contextlib.redirect_stdout(_m.io.StringIO()):  # load_config says its defaults; only merge.ignoreChecks is read here
             return ignore_checks(_m.load_config(cwd or ".", MAIN_RUN_BASE, _m.DEFAULT_CONFIG, " " + _m.UNKNOWN_CITE)), None
     except (_m.Stop, _m.subprocess.TimeoutExpired, OSError) as e:
         why = " ".join(str(e).split())

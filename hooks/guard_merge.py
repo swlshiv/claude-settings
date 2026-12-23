@@ -3364,7 +3364,7 @@ def lane_mcp_ready_hit(tool: str, tool_input, transcript: str, folder: str = "")
 # Cost: a call that marks nothing ready reads nothing: a shell text holding `ready` is only parsed (ready_page_calls). A ready mark costs one transcript read, the merge
 # tool's load, the agent scan, and, once a pass stood, one read of the pull request's head per selector, made after the scan, so a head that moved during it is judged as it is.
 # The scan keeps the budget the head read needs: it stops at ready_head_reserve(), the measured read time plus what the start rule asks for. A head read that raises, or finds
-# under 1 s of the budget left, refuses as unknown (decision guard-hooks-fail-closed).
+# less of the budget left than one full hang stop (ready_start_needs), refuses as unknown (decision guard-hooks-fail-closed).
 # A call with no transcript, or one that cannot be read, is not judged here: it is handed to rule records-page-ready, which reads the page live (ready_mark_hit's `unjudged` out-list).
 READY_RUN_FLAGS = ("--ready", "--confirm")
 READY_MARK_UNKNOWN_REASON = (
@@ -3593,7 +3593,7 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
     """-> hit: (reason, matched) when a ready mark, by MCP update with draft false or by the shell `gh pr ready` (ready_page_calls, the one
     parser of both), marks a pull request ready and this session's transcript shows no `merge <pr> --ready` or `--confirm` run that stood for the head the pull
     request has now, else None. The head is read here, once per selector, after the agent scan, so a head that moved during the scan is judged as it is. A head
-    read that raises, or finds under 1 s of the call's budget left, refuses as unknown. The caller's `unjudged` list, when passed, gets the (selector, repo, cause)
+    read that raises, or finds less of the call's budget left than one full hang stop (ready_start_needs), refuses as unknown. The caller's `unjudged` list, when passed, gets the (selector, repo, cause)
     of each call this rule could not judge (an out-list, so the return stays the hit that the refusal-cite audit reads), which the records-page-ready rule reads live: no transcript, an unreadable transcript, no merge tool, or an MCP selector that is no number.
     Judged only in a repo that uses the merge tool: a call that marks nothing ready, or is made elsewhere, gives None and adds nothing. An MCP selector may carry a
     leading `#`, as ready_page_read reads it; a shell selector may also be a branch, a URL or empty, which `Host.pr_number` resolves."""
