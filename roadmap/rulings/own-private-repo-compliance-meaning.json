@@ -1,0 +1,15 @@
+{
+ "id": "own-private-repo-compliance-meaning",
+ "at": "2026-12-22T23:34:00-06:00",
+ "title": "Brought to compliance means full alignment and two strict runs",
+ "ruling": "Owner, 23:34 CST Dec 22, typed in the compliance lane (relayed), on what \"brought to compliance\" means for a private repo to run CI: \"They're in full alignment with claude-settings and pass a strict run of compliance-check and ci-hygiene\".",
+ "quote": "They're in full alignment with claude-settings and pass a strict run of compliance-check and ci-hygiene",
+ "source": "Message from the compliance lane (local_c98bb4e3), 23:34 CST Dec 22; page card 1282.",
+ "status": "open",
+ "supersedes": [
+  {
+   "kind": "main-sentence",
+   "ref": "docs/decisions/private-repos-no-ci.md:39: The words do not define \"brought to compliance\": not defined."
+  }
+ ]
+}
