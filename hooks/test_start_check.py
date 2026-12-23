@@ -72,9 +72,9 @@ HOST_WRAP = (  # the text a host adds around a started session's first prompt: t
 )  # %s is the prompt the caller's start_session call holds
 MODEL_DECISION = "agent-model-cap"
 LOAD_DECISION = "machine-load-brake"
-LANE_TAG = "cs-build:lane"  # a lane is a session whose own get_session record carries this tag
+LANE_LINE = "Lane brief:"  # a lane is a session whose first message holds a line that opens with this
 NO_WORK = ("no work", "do nothing", "not do any work")
-OWNER_WITHOUT_TAG = ("without the tag", "without " + LANE_TAG, "no " + LANE_TAG, "lacks the tag", "not tagged")
+OWNER_WITHOUT_LINE = ("without the line", "without that line", "no such line", "lacks the line")
 OWNER_GOES_ON = ("goes on", "carries on", "may go on", "continues")
 STOP_WORDS = ("stop it", "interrupt_session", "archive_session")  # the audit's remedy: the caller ends the new session
 Run = collections.namedtuple("Run", "code out err")
@@ -256,25 +256,26 @@ def flag_of(test, run, cause):
 
 def assert_flag_facts(test, context, named, decision, cause):
     """The facts the flag text carries. The model or the reading and the decision are named as they are. A lane is a
-    session whose own get_session record carries the tag cs-build:lane: it does no work and tells its parent. A session
-    without the tag goes on. A parent_session_id alone is no test of a lane (decision machine-load-brake), so every
-    sentence that states the no-work rule must name the tag. The clauses are pinned by key tokens, not wording."""
+    session whose first message holds a line that opens with `Lane brief:`: it does no work and tells its parent. A session
+    without the line goes on. A parent_session_id alone is no test of a lane (decision machine-load-brake), so every
+    sentence that states the no-work rule must name the line. No session tag decides (decision lease). The clauses are
+    pinned by key tokens, not wording."""
     lower = context.lower()
     test.assertIn(named, context, "%s: the flag does not name %r" % (cause, named))
     test.assertIn(decision, context, "%s: the flag does not name the decision %s" % (cause, decision))
-    test.assertIn(LANE_TAG, context, "%s: the flag does not name the lane tag %s" % (cause, LANE_TAG))
-    test.assertIn("get_session", context, "%s: the flag does not say to read the session with get_session" % cause)
+    test.assertIn(LANE_LINE, context, "%s: the flag does not name the brief line %s" % (cause, LANE_LINE))
+    test.assertNotIn("cs-build", context, "%s: the flag tells a lane by a session tag" % cause)
     test.assertTrue(any(token in lower for token in NO_WORK), "%s: the flag does not say a lane does no work" % cause)
     test.assertIn("parent", lower.replace("parent_session_id", ""),
                   "%s: the flag does not say a lane tells its parent" % cause)
-    test.assertTrue(any(token in lower for token in OWNER_WITHOUT_TAG),
-                    "%s: the flag does not say a session without the tag is the owner's" % cause)
+    test.assertTrue(any(token in lower for token in OWNER_WITHOUT_LINE),
+                    "%s: the flag does not say a session without the line is the owner's" % cause)
     test.assertTrue(any(token in lower for token in OWNER_GOES_ON),
-                    "%s: the flag does not say a session without the tag goes on" % cause)
+                    "%s: the flag does not say a session without the line goes on" % cause)
     for sentence in lower.replace(";", ".").split("."):
         if any(token in sentence for token in NO_WORK):
-            test.assertIn(LANE_TAG, sentence,
-                          "%s: the no-work rule hangs on a test other than %s: %r" % (cause, LANE_TAG, sentence.strip()))
+            test.assertIn(LANE_LINE.lower(), sentence,
+                          "%s: the no-work rule hangs on a test other than %s: %r" % (cause, LANE_LINE, sentence.strip()))
 
 
 def assert_silent(test, run, cause):
@@ -615,6 +616,15 @@ class StartupLoadBrake(unittest.TestCase):
         self.assertIn(want[0], context, "the flag does not carry the reading text guard.load_full returned")
         self.assertLess(context.index(remedy), context.index(want[0]),
                         "the remedy comes after the reading in the flag: %r" % context)
+
+
+    def test_the_brief_line_it_names_opens_every_lane_brief(self):
+        # The flag names the marker lane_brief_line writes, from its one home, so a change of the marker reaches the text.
+        import shared_names
+        self.assertTrue(shared_names.lane_brief_line("example-step", "example").startswith(LANE_LINE),
+                        "scope: a lane's brief line does not open with %s" % LANE_LINE)
+        self.assertIn("`%s`" % shared_names.LANE_BRIEF_MARKER, start_check.LANE_AND_OWNER,
+                      "the flag text does not name the marker shared_names holds")
 
 
 class BrakeOnlyAtStartup(unittest.TestCase):
