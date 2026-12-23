@@ -1,0 +1,729 @@
+#!/usr/bin/env python3
+"""Cases for hooks/session_setup.py, the shared checkout setup command (decision worktree-setup-is-per-repo).
+
+    python3 hooks/test_session_setup.py
+
+Each case drives the real command by subprocess in throwaway git repos under this run's folder, with no network. A step is a stub
+script that logs `enter` and `exit` lines to a control folder; the files there make it fail or wait. A wait is on a file or a lock,
+never a fixed sleep. A bounded "still running" wait is used only where the command gives no signal that it waits: load can make such
+a case pass on bad code, never fail on good code.
+"""
+import hashlib
+import json
+import os
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(ROOT, "lint"))
+import _nowindow  # noqa: E402
+import _test_git  # noqa: E402,F401  no commit signing in fixture repos
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run
+
+SCRIPT = os.path.join(HERE, "session_setup.py")
+RUN = _test_temp.run_folder()
+CAP = 120  # a hang guard, far above any run here
+STILL_RUNNING = 3  # seconds a command that must wait is watched for an early exit
+LOCKFILE = b"lock v1\n"
+
+STUB = r'''
+import os, sys, time
+step, ctl, rest = sys.argv[1], sys.argv[2], sys.argv[3:]
+tree = os.path.realpath(os.getcwd())
+name = os.path.basename(tree)
+
+
+def log(word):
+    with open(os.path.join(ctl, "log"), "a", encoding="utf-8") as f:
+        f.write("%s|%s|%d|%d|%s\n" % (word, step, os.getpid(), os.getppid(), tree))
+
+
+def flag(kind):
+    return any(os.path.exists(os.path.join(ctl, p)) for p in ("%s-%s" % (kind, step), "%s-%s-%s" % (kind, step, name)))
+
+
+log("enter")
+opts = dict(zip(rest[0::2], rest[1::2]))
+if "--touch" in opts:
+    os.makedirs(os.path.dirname(opts["--touch"]) or ".", exist_ok=True)
+    open(opts["--touch"], "a").close()
+if "--make" in opts:
+    os.makedirs(opts["--make"], exist_ok=True)
+    open(os.path.join(opts["--make"], "built"), "w").close()
+if flag("block"):
+    end = time.monotonic() + 100
+    while not os.path.exists(os.path.join(ctl, "release")) and time.monotonic() < end:
+        time.sleep(0.02)
+log("exit")
+sys.exit(1 if flag("fail") else 0)
+'''
+
+
+def clean_env(extra=None):
+    env = dict(os.environ)
+    for key in list(env):
+        if key in ("CLAUDE_CODE_REMOTE", "SESSION_SETUP_NESTED", "CLAUDE_PROJECT_DIR") or (
+                key.startswith("GIT_") and not key.startswith("GIT_CONFIG_")):
+            del env[key]
+    home = os.path.join(RUN, "home")
+    os.makedirs(home, exist_ok=True)
+    env.update(HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=os.path.join(home, ".claude"), GIT_CONFIG_NOSYSTEM="1",
+               GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
+               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+    env.update(extra or {})
+    return env
+
+
+def git(cwd, *args, check=True):
+    done = _nowindow.run(["git", "-C", cwd, *args], capture_output=True, text=True, env=clean_env())
+    if check and done.returncode:
+        raise RuntimeError("git %s: %s" % (" ".join(args), done.stderr))
+    return done.stdout.strip() if check else done
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(data if isinstance(data, bytes) else data.encode("utf-8"))
+
+
+def read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def lock_file(path):
+    """Take the OS file lock on `path` as the command does (hooks/ci_wake.py lock_key). The open fd, or None when another holds it."""
+    fd = os.open(path, os.O_CREAT | os.O_RDWR)
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def held(path):
+    if not os.path.exists(path):
+        return False
+    fd = lock_file(path)
+    if fd is None:
+        return True
+    os.close(fd)
+    return False
+
+
+def git_dir(tree):
+    return os.path.realpath(os.path.join(tree, git(tree, "rev-parse", "--git-dir")))
+
+
+def state(tree, name):
+    return os.path.join(git_dir(tree), "session-setup", name)
+
+
+def can_clone():
+    """True when this file system copies a folder copy-on-write with the command the contract names."""
+    flag = {"darwin": ["-c"], "linux": ["--reflink=always"]}.get(sys.platform)
+    if flag is None:
+        return False
+    probe = tempfile.mkdtemp(prefix="cow-", dir=RUN)
+    write(os.path.join(probe, "a", "f"), b"x")
+    return _nowindow.run(["cp", *flag, "-R", os.path.join(probe, "a"), os.path.join(probe, "b")], capture_output=True).returncode == 0
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(os.path.isfile(SCRIPT), "hooks/session_setup.py is not built")
+        self.base = os.path.realpath(tempfile.mkdtemp(prefix="s-", dir=RUN))
+        self.ctl = os.path.join(self.base, "ctl")
+        os.makedirs(self.ctl)
+        self.stub = os.path.join(self.base, "stub.py")
+        write(self.stub, STUB)
+        self.procs = []
+        self.addCleanup(self.drain)
+
+    def drain(self):
+        self.flag("release")
+        for proc in self.procs:
+            try:
+                proc.communicate(timeout=CAP)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+        self.wait_for(lambda: all(not _test_temp.pid_alive(int(e[2])) or self.exited(e) for e in self.entries()),
+                      "every stub step to end")
+
+    # -------------------------------------------------------------- fixtures
+
+    def step(self, name="deps", kinds=("worktree", "cloud-clone"), args=(), **fields):
+        out = {"name": name, "kinds": list(kinds), "run": [sys.executable, self.stub, name, self.ctl, *args]}
+        out.update(fields)
+        return out
+
+    def clone_step(self, **fields):
+        return self.step("Node Deps", args=("--make", "node_modules"), input="lock", done="node_modules/.done",
+                         clone="node_modules", **fields)
+
+    def repo(self, steps, files=None):
+        """An origin, and `main`: a clone of it. `steps` is the step list, or raw text for the steps file, or None for no file."""
+        origin, seed, main = (os.path.join(self.base, n) for n in ("origin.git", "seed", "main"))
+        git(self.base, "init", "-q", "--bare", "-b", "main", origin)
+        git(self.base, "init", "-q", "-b", "main", seed)
+        write(os.path.join(seed, ".gitignore"), ".claude/\nnode_modules\nout/\n*.env\n.env\nsecret/\nother.log\n")
+        write(os.path.join(seed, "lock"), LOCKFILE)
+        write(os.path.join(seed, "sub", "f"), "f\n")
+        if steps is not None:
+            write(os.path.join(seed, ".session-setup.json"),
+                  steps if isinstance(steps, str) else json.dumps({"steps": steps}))
+        for rel, data in (files or {}).items():
+            write(os.path.join(seed, rel), data)
+        git(seed, "add", "-A")
+        git(seed, "commit", "-qm", "one")
+        git(seed, "remote", "add", "origin", origin)
+        git(seed, "push", "-q", "origin", "main")
+        git(self.base, "clone", "-q", origin, main)
+        self.seed, self.main = seed, main
+        return main
+
+    def advance_origin(self):
+        write(os.path.join(self.seed, "more-%d" % len(os.listdir(self.seed))), "x\n")
+        git(self.seed, "add", "-A")
+        git(self.seed, "commit", "-qm", "more")
+        git(self.seed, "push", "-q", "origin", "main")
+        return git(self.seed, "rev-parse", "HEAD")
+
+    def worktree(self, name="wt", of=None):
+        path = os.path.join(self.base, name)
+        git(of or self.main, "worktree", "add", "-q", "-b", "b-" + name, path)
+        return path
+
+    # -------------------------------------------------------------- driving
+
+    def popen(self, *args, payload=None, cwd=None, env=None):
+        proc = _nowindow.Popen([sys.executable, SCRIPT, *args], cwd=cwd or self.base, env=clean_env(env),
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if payload is not None:
+            text = payload if isinstance(payload, str) else json.dumps(payload)
+            proc.stdin.write(text.encode("utf-8"))
+        proc.stdin.close()
+        proc.stdin = None
+        # A background runner must not hold these pipes: communicate() would then wait for it, and a blocked step shows as a timeout.
+        self.procs.append(proc)
+        return proc
+
+    def finish(self, proc):
+        try:
+            out, err = proc.communicate(timeout=CAP)
+        except subprocess.TimeoutExpired:
+            self.fail("the command did not end within %d s: %s" % (CAP, proc.args[2:]))
+        self.procs.remove(proc)
+        err = err.decode("utf-8", "replace")
+        self.assertNotIn("Traceback", err, "the command crashed")  # a crash must never read as "nothing ran"
+        return proc.returncode, out.decode("utf-8", "replace"), err
+
+    def cmd(self, *args, **kwargs):
+        return self.finish(self.popen(*args, **kwargs))
+
+    def start(self, tree, **kwargs):
+        rc, out, err = self.cmd("start", payload={"cwd": tree}, **kwargs)
+        self.assertEqual(rc, 0, "start exited non-zero:\n" + out + err)
+        return out + err
+
+    def run_wait(self, tree, **kwargs):
+        rc, out, err = self.cmd("run", "--wait", "--tree", tree, **kwargs)
+        return rc, out + err
+
+    def assert_runs(self, proc, why):
+        with self.assertRaises(subprocess.TimeoutExpired, msg=why):
+            proc.wait(timeout=STILL_RUNNING)
+
+    # -------------------------------------------------------------- observing
+
+    def flag(self, name):
+        write(os.path.join(self.ctl, name), "")
+
+    def entries(self):
+        try:
+            text = read(os.path.join(self.ctl, "log")).decode("utf-8")
+        except FileNotFoundError:
+            return []
+        return [line.split("|") for line in text.splitlines()]
+
+    def exited(self, entry):
+        return any(e[0] == "exit" and e[2] == entry[2] for e in self.entries())
+
+    def entered(self, step=None, tree=None):
+        return [e for e in self.entries() if e[0] == "enter" and (step is None or e[1] == step)
+                and (tree is None or e[4] == os.path.realpath(tree))]
+
+    def wait_for(self, condition, what):
+        end = time.monotonic() + CAP
+        while not condition():
+            if time.monotonic() > end:
+                self.fail("waited %d s for %s" % (CAP, what))
+            time.sleep(0.02)
+
+
+class Kinds(Case):
+    def test_main_checkout_runs_nothing_from_root_or_subfolder(self):
+        main = self.repo([self.clone_step()])
+        sentinel = os.path.join(main, "node_modules", "sentinel")
+        write(sentinel, "keep")
+        for tree in (main, os.path.join(main, "sub")):
+            self.start(tree)
+            rc, out = self.run_wait(tree)
+            self.assertEqual(rc, 0, "run --wait in the main checkout exited non-zero:\n" + out)
+            self.assertTrue(out.strip(), "run --wait in the main checkout did not say that it runs nothing")
+        self.assertEqual(self.entries(), [], "a step ran in the main checkout")
+        self.assertEqual(os.listdir(os.path.join(main, "node_modules")), ["sentinel"], "the main checkout's folder changed")
+        self.assertEqual(read(sentinel), b"keep")
+
+    def test_payload_cwd_wins_over_process_folder_and_tree_flag(self):
+        main = self.repo([self.step()])
+        wt = self.worktree()
+        rc, out, err = self.cmd("start", "--tree", main, payload={"cwd": os.path.join(wt, "sub")}, cwd=main)
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual([e[4] for e in self.entered()], [wt], "the step did not run once, at the top of the payload's worktree")
+
+    def test_unreadable_payload_falls_back_to_tree_flag(self):
+        self.repo([self.step()])
+        wt = self.worktree()
+        rc, out, err = self.cmd("start", "--tree", wt, payload="not json")
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(len(self.entered(tree=wt)), 1, "--tree was not used with an unreadable payload")
+
+    def test_no_payload_and_no_tree_runs_nothing(self):
+        self.repo([self.step()])
+        wt = self.worktree()
+        rc, out, err = self.cmd("start", cwd=wt)
+        self.assertEqual(rc, 0, out + err)
+        self.cmd("run", "--wait", cwd=wt, payload={"cwd": wt})  # run never reads stdin
+        self.assertEqual(self.entries(), [], "a step ran from the process folder, or run read stdin")
+
+    def test_cloud_clone_runs_its_steps_and_keeps_its_branch(self):
+        main = self.repo([self.step("cloud", ["cloud-clone"]), self.step("tree", ["worktree"])])
+        self.advance_origin()
+        before = (git(main, "symbolic-ref", "HEAD"), git(main, "rev-parse", "HEAD"))
+        self.start(main, env={"CLAUDE_CODE_REMOTE": "true"})
+        self.assertEqual([e[1] for e in self.entered()], ["cloud"], "a cloud clone did not run exactly its own steps")
+        self.assertEqual((git(main, "symbolic-ref", "HEAD"), git(main, "rev-parse", "HEAD")), before, "the branch moved")
+
+    def test_worktree_inside_a_cloud_clone_is_a_worktree(self):
+        self.repo([self.step("cloud", ["cloud-clone"]), self.step("tree", ["worktree"])])
+        wt = self.worktree()
+        self.start(wt, env={"CLAUDE_CODE_REMOTE": "true"})
+        self.assertEqual([e[1] for e in self.entered()], ["tree"], "a worktree in a cloud clone did not get the worktree steps only")
+
+
+class StepsFile(Case):
+    def test_no_steps_file_runs_nothing_and_exits_zero(self):
+        self.repo(None)
+        wt = self.worktree()
+        self.assertEqual(self.start(wt).strip(), "", "start printed for a repo with no steps file")
+        rc, out = self.run_wait(wt)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.entries(), [])
+
+    def test_bad_steps_file_runs_no_step_and_says_so(self):
+        self.repo([])
+        wt = self.worktree()
+        good = self.step("good")
+        bad = {
+            "bad JSON": '{"steps": [',
+            "unknown step field": {"steps": [good, self.step("b", nope=1)]},
+            "unknown top field": {"steps": [good], "nope": 1},
+            "steps not a list": {"steps": "x"},
+            "name not a string": {"steps": [good, dict(self.step("b"), name=3)]},
+            "run not a list": {"steps": [good, dict(self.step("b"), run="echo hi")]},
+            "kinds not a list": {"steps": [good, dict(self.step("b"), kinds="worktree")]},
+            "background not a bool": {"steps": [good, self.step("b", background="yes")]},
+            "input without done": {"steps": [good, self.step("b", input="lock")]},
+            "clone without input": {"steps": [good, self.step("b", done="out/d", clone="out")]},
+            "two steps with one log name": {"steps": [good, self.step("Node Deps"), self.step("node  deps")]},
+        }
+        for label, data in bad.items():
+            with self.subTest(label):
+                write(os.path.join(wt, ".session-setup.json"), data if isinstance(data, str) else json.dumps(data))
+                out = self.start(wt)
+                self.assertEqual(self.entries(), [], "a step ran from a bad steps file")
+                self.assertIn(".session-setup.json", out, "start did not say that the steps file is refused")
+
+
+class Done(Case):
+    def test_done_with_input_holds_the_digest_and_a_moved_lockfile_owes_the_step(self):
+        self.repo([self.step(args=("--make", "out"), input="lock", done="out/receipt")])
+        wt = self.worktree()
+        rc, out = self.run_wait(wt)
+        self.assertEqual(rc, 0, out)
+        receipt = os.path.join(wt, "out", "receipt")
+        self.assertEqual(read(receipt), (hashlib.sha256(LOCKFILE).hexdigest() + "\n").encode())
+        self.assertEqual(self.start(wt).strip(), "", "a complete step printed a line")
+        self.assertEqual(len(self.entered()), 1, "a complete step ran again")
+        write(os.path.join(wt, "lock"), b"lock v2\n")
+        self.run_wait(wt)
+        self.assertEqual(len(self.entered()), 2, "a moved lockfile did not owe the step")
+        self.assertEqual(read(receipt), (hashlib.sha256(b"lock v2\n").hexdigest() + "\n").encode())
+
+    def test_step_with_no_done_runs_at_every_start(self):
+        self.repo([self.step()])
+        wt = self.worktree()
+        self.start(wt)
+        self.start(wt)
+        self.assertEqual(len(self.entered()), 2)
+
+    def test_failed_step_that_wrote_done_is_owed_again(self):
+        self.repo([self.step(args=("--touch", "out/done"), done="out/done")])
+        wt = self.worktree()
+        self.flag("fail-deps")
+        self.start(wt)
+        os.remove(os.path.join(self.ctl, "fail-deps"))
+        self.start(wt)
+        self.assertEqual(len(self.entered()), 2, "a failed step's marker did not make it run again")
+        self.assertFalse(os.path.exists(state(wt, "deps.started")), "a good run left the started marker")
+
+
+    def test_step_that_passes_and_leaves_no_done_file_has_failed(self):
+        self.repo([self.step(done="out/never")])
+        wt = self.worktree()
+        rc, out = self.run_wait(wt)
+        self.assertNotEqual(rc, 0, "a step with no done file read as complete:\n" + out)
+        self.assertIn("deps", out)
+
+
+class Failure(Case):
+    def test_start_exits_zero_and_names_the_failed_step_and_run_wait_fails(self):
+        self.repo([self.step("broken-one"), self.step("fine")])
+        wt = self.worktree()
+        self.flag("fail-broken-one")
+        self.assertIn("broken-one", self.start(wt), "start did not name the failed step")
+        rc, out = self.run_wait(wt)
+        self.assertNotEqual(rc, 0, "run --wait exited 0 with a failed step:\n" + out)
+
+    def test_launchers_pass_arguments_and_exit_code_through(self):
+        self.repo([self.step()])
+        wt = self.worktree()
+        self.flag("fail-deps")
+        if os.name == "nt":
+            argv = ["cmd", "/c", os.path.join(ROOT, "bin", "session-setup.cmd")]
+        else:
+            argv = [os.path.join(ROOT, "bin", "session-setup")]
+        self.assertTrue(os.path.isfile(argv[-1]), "bin/session-setup is not built")
+        done = _nowindow.run(argv + ["run", "--wait", "--tree", wt], capture_output=True, env=clean_env(), timeout=CAP)
+        self.assertEqual(len(self.entered(tree=wt)), 1, "the launcher did not pass the arguments on")
+        self.assertNotEqual(done.returncode, 0, "the launcher lost the exit code")
+
+
+class Clone(Case):
+    """`main` holds an installed node_modules with `from-main`; the stub's own install makes `built`."""
+
+    def prepare(self, receipt=None):
+        self.repo([self.clone_step()])
+        modules = os.path.join(self.main, "node_modules")
+        write(os.path.join(modules, "from-main"), "m")
+        write(os.path.join(modules, ".done"), receipt or hashlib.sha256(LOCKFILE).hexdigest() + "\n")
+        return self.worktree()
+
+    def assert_installed(self, wt, cloned):
+        rc, out = self.run_wait(wt)
+        self.assertEqual(rc, 0, out)
+        modules = os.path.join(wt, "node_modules")
+        lock = read(os.path.join(wt, "lock"))
+        self.assertEqual(read(os.path.join(modules, ".done")), (hashlib.sha256(lock).hexdigest() + "\n").encode())
+        have = (os.path.exists(os.path.join(modules, "from-main")), os.path.exists(os.path.join(modules, "built")))
+        if cloned:
+            self.assertEqual((have, len(self.entered())), ((True, False), 0), "main's folder was not cloned in place of the run")
+        else:
+            self.assertEqual((have, len(self.entered())), ((False, True), 1), "the step did not run in place of a clone")
+        self.assertEqual(sorted(n for n in os.listdir(wt) if "node_modules" in n), ["node_modules"], "a temporary copy stayed")
+
+    def test_matching_inputs_and_receipt_clone_main_where_the_file_system_can(self):
+        self.assert_installed(self.prepare(), can_clone())
+
+    def test_stale_receipt_in_main_is_not_cloned(self):
+        self.assert_installed(self.prepare(receipt="0" * 64 + "\n"), False)
+
+    def test_started_marker_in_main_is_not_cloned(self):
+        wt = self.prepare()
+        write(state(self.main, "node-deps.started"), "")
+        self.assert_installed(wt, False)
+
+    def test_different_inputs_are_not_cloned(self):
+        wt = self.prepare()
+        write(os.path.join(wt, "lock"), b"lock v2\n")
+        self.assert_installed(wt, False)
+
+    def test_linked_clone_folder_is_refused_and_its_target_untouched(self):
+        wt = self.prepare()
+        target = os.path.join(self.base, "elsewhere")
+        write(os.path.join(target, "theirs"), "t")
+        write(os.path.join(target, ".done"), "0" * 64 + "\n")  # stale, so only the link stops the run
+        link = os.path.join(wt, "node_modules")
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(target, link)
+        else:
+            os.symlink(target, link)
+        rc, out = self.run_wait(wt)
+        self.assertEqual(sorted(os.listdir(target)), [".done", "theirs"], "the link's target changed")
+        self.assertEqual(self.entries(), [], "the step ran on a linked folder")
+        self.assertEqual(os.path.realpath(link), os.path.realpath(target), "the link was replaced")
+        self.assertIn("Node Deps", out, "the refused step is not named")
+        self.assertNotEqual(rc, 0, "run --wait exited 0 with a refused step")
+
+    def test_folder_with_no_done_and_no_marker_is_left_alone(self):
+        wt = self.prepare()
+        write(os.path.join(wt, "node_modules", "mine"), "p")
+        self.run_wait(wt)
+        self.assertEqual(os.listdir(os.path.join(wt, "node_modules")), ["mine"], "a person's own install changed")
+        self.assertEqual(self.entries(), [], "the step ran over a person's own install")
+
+
+class Runner(Case):
+    def blocked_start(self, **step):
+        """A worktree whose background step is running and waits for `release`."""
+        self.repo([self.step("Node Deps", background=True, **step)])
+        wt = self.worktree()
+        self.flag("block-Node Deps")
+        out = self.start(wt)
+        self.wait_for(lambda: self.entered(), "the background step to start")
+        return wt, out
+
+    def shape(self):
+        return [e[0] for e in self.entries()]
+
+    def kill(self, pid):
+        os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+
+    def test_background_step_returns_at_once_and_names_its_log(self):
+        wt, out = self.blocked_start()
+        self.assertEqual(self.shape(), ["enter"], "start waited for the background step")
+        self.assertIn("node-deps.log", out, "the background step's line does not name its log")
+
+    def test_two_starts_at_once_launch_one_install(self):
+        self.repo([self.step(background=True, args=("--touch", "out/done"), done="out/done")])
+        wt = self.worktree()
+        self.flag("block-deps")
+        both = [self.popen("start", payload={"cwd": wt}) for _ in range(2)]
+        self.assertEqual([self.finish(p)[0] for p in both], [0, 0])
+        self.wait_for(lambda: self.entered(), "the background step to start")
+        self.assertTrue(held(state(wt, "lock")), "no runner lock is held while the step runs")
+        rc, out, err = self.cmd("run", "--tree", wt)
+        self.assertEqual(rc, 1, "run without --wait did not exit 1 while another run holds the tree:\n" + out + err)
+        waiter = self.popen("run", "--wait", "--tree", wt)
+        self.assert_runs(waiter, "run --wait did not wait for the runner that works")
+        self.flag("release")
+        rc, out, err = self.finish(waiter)
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(self.shape(), ["enter", "exit"], "more than one install was launched")
+
+    def test_killed_runner_leaves_the_marker_and_the_next_start_runs_the_step_again(self):
+        wt, _ = self.blocked_start(args=("--touch", "out/done"), done="out/done")
+        child, runner = int(self.entries()[0][2]), int(self.entries()[0][3])
+        self.kill(runner)
+        if _test_temp.pid_alive(child):
+            try:
+                self.kill(child)
+            except OSError:
+                pass  # it died with its runner
+        self.wait_for(lambda: not held(state(wt, "lock")), "the lock to be free after the kill")
+        self.assertTrue(os.path.exists(state(wt, "node-deps.started")), "a killed run left no started marker")
+        os.remove(os.path.join(self.ctl, "block-Node Deps"))
+        self.start(wt)
+        self.wait_for(lambda: self.shape() == ["enter", "enter", "exit"], "the next start to run the step again")
+
+    @unittest.skipIf(os.name == "nt", "Windows frees a killed runner's byte lock while its child may still run")
+    def test_child_of_a_killed_runner_keeps_the_lock_until_it_ends(self):
+        wt, _ = self.blocked_start(args=("--touch", "out/done"), done="out/done")
+        child, runner = int(self.entries()[0][2]), int(self.entries()[0][3])
+        self.kill(runner)
+        self.wait_for(lambda: not _test_temp.pid_alive(runner), "the runner to end")
+        self.assertTrue(_test_temp.pid_alive(child), "the step's child died with its runner")
+        self.assertTrue(held(state(wt, "lock")), "the lock was freed while the first step's child lives")
+        self.start(wt)
+        waiter = self.popen("run", "--wait", "--tree", wt)
+        self.assert_runs(waiter, "run --wait did not wait while the first child lives")
+        self.assertEqual(self.shape(), ["enter"], "a second install started while the first child lives")
+        self.flag("release")
+        rc, out, err = self.finish(waiter)
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(self.shape(), ["enter", "exit", "enter", "exit"], "the installs overlapped, or the step was not run again")
+
+
+class Create(Case):
+    def create(self, name, cwd=None, **kwargs):
+        return self.cmd("create", payload={"cwd": cwd or self.main, "name": name}, **kwargs)
+
+    def made(self, name, **kwargs):
+        rc, out, err = self.create(name, **kwargs)
+        path = os.path.join(self.main, ".claude", "worktrees", name)
+        self.assertEqual(rc, 0, "create failed:\n" + out + err)
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 1, "stdout holds more than the path: %r" % out)
+        self.assertEqual(os.path.realpath(lines[0]), os.path.realpath(path))
+        self.assertEqual(git(path, "symbolic-ref", "--short", "HEAD"), "worktree-" + name)
+        return path, err
+
+    def assert_no_upstream(self, name):
+        found = git(self.main, "config", "--get", "branch.worktree-%s.remote" % name, check=False)
+        self.assertNotEqual(found.returncode, 0, "an upstream is set: " + found.stdout)
+
+    def registered(self):
+        return [line for line in git(self.main, "worktree", "list", "--porcelain").splitlines() if line.startswith("worktree ")]
+
+    def test_four_creates_at_once_all_succeed_with_no_upstream(self):
+        self.repo([self.step()])
+        names = ["w0", "w1", "w2", "w3"]
+        procs = [self.popen("create", payload={"cwd": self.main, "name": n}) for n in names]
+        for name, proc in zip(names, procs):
+            rc, out, err = self.finish(proc)
+            self.assertEqual(rc, 0, out + err)
+            path = os.path.join(self.main, ".claude", "worktrees", name)
+            self.assertEqual([os.path.realpath(x) for x in out.splitlines()], [os.path.realpath(path)])
+            self.assertEqual(len(self.entered(tree=path)), 1, "the new tree did not get its step")
+            self.assert_no_upstream(name)
+
+    def test_add_runs_under_the_add_lock(self):
+        self.repo([])
+        lock = os.path.join(git_dir(self.main), "session-setup-add.lock")
+        seen = os.path.join(self.base, "add-lock-seen")
+        probe = os.path.join(self.base, "probe.py")
+        write(probe, "import sys\nsys.path.insert(0, %r)\nimport test_session_setup as t\n"
+                     "open(%r, 'w').write('held' if t.held(%r) else 'free')\n" % (HERE, seen, lock))
+        hook = os.path.join(self.main, ".git", "hooks", "post-checkout")  # it runs inside `git worktree add`
+        write(hook, "#!/bin/sh\n'%s' '%s'\n" % tuple(x.replace("\\", "/") for x in (sys.executable, probe)))
+        os.chmod(hook, 0o755)
+        self.made("a")
+        self.assertEqual(read(seen), b"held", "`git worktree add` ran without the add lock")
+
+    def test_a_running_step_does_not_hold_the_add_lock(self):
+        self.repo([self.step()])
+        self.flag("block-deps-a")
+        first = self.popen("create", payload={"cwd": self.main, "name": "a"})
+        self.wait_for(lambda: self.entered(), "the first create's step")
+        self.made("b")
+        self.assertIsNone(first.poll(), "the second create waited for the first one's step")
+
+    def test_new_tree_starts_at_the_fetched_default_branch(self):
+        self.repo([])
+        tip = self.advance_origin()
+        write(os.path.join(self.main, "local-only"), "l")
+        git(self.main, "add", "-A")
+        git(self.main, "commit", "-qm", "local")
+        path, _ = self.made("a")
+        self.assertEqual(git(path, "rev-parse", "HEAD"), tip, "the tree is not at origin's default branch")
+
+    def test_failed_fetch_uses_the_last_fetched_default_branch_and_says_so(self):
+        self.repo([])
+        last = git(self.main, "rev-parse", "origin/main")
+        write(os.path.join(self.main, "local-only"), "l")
+        git(self.main, "add", "-A")
+        git(self.main, "commit", "-qm", "local")
+        git(self.main, "remote", "set-url", "origin", os.path.join(self.base, "gone.git"))
+        path, err = self.made("a")
+        self.assertEqual(git(path, "rev-parse", "HEAD"), last)
+        self.assertIn("fetch", err.lower(), "the failed fetch is not reported")
+
+    def test_no_fetched_branch_uses_head(self):
+        self.repo([])
+        git(self.main, "remote", "remove", "origin")
+        path, _ = self.made("a")
+        self.assertEqual(git(path, "rev-parse", "HEAD"), git(self.main, "rev-parse", "HEAD"))
+
+    def test_a_tree_on_disk_is_reused_as_it_stands(self):
+        self.repo([self.step()])
+        path, _ = self.made("a")
+        head = git(path, "rev-parse", "HEAD")
+        write(os.path.join(path, "work"), "w")
+        self.advance_origin()
+        self.made("a")
+        self.assertEqual((read(os.path.join(path, "work")), git(path, "rev-parse", "HEAD")), (b"w", head))
+        self.assertEqual(len(self.entered(tree=path)), 2, "reusing the tree did not run the start steps")
+
+    def test_a_registered_tree_whose_folder_is_gone_is_made_again(self):
+        self.repo([])
+        path, _ = self.made("a")
+        os.rename(path, os.path.join(self.base, "moved-away"))
+        self.made("a")
+        self.assertTrue(os.path.isfile(os.path.join(path, "lock")), "the tree was not made again")
+
+    def test_an_existing_branch_is_checked_out_as_it_stands_from_another_worktree(self):
+        self.repo([])
+        old = git(self.main, "rev-parse", "HEAD")
+        git(self.main, "branch", "worktree-old", old)
+        self.advance_origin()
+        path, _ = self.made("old", cwd=self.worktree())  # the path is under main, not under the caller's tree
+        self.assertEqual(git(path, "rev-parse", "HEAD"), old, "the branch was moved")
+
+    def test_a_bad_name_makes_nothing_and_a_good_one_is_allowed(self):
+        self.repo([])
+        self.made("b")  # "a/../b" names this tree once the path is read
+        before = (self.registered(), git(self.main, "branch", "--list"))
+        for name in ("", "/abs", "a/../b", "..", "a b", "a;b", "caf\u00e9"):
+            with self.subTest(name=name):
+                rc, out, err = self.create(name)
+                self.assertEqual((rc, out), (1, ""), "a bad name was not refused:\n" + err)
+                self.assertEqual((self.registered(), git(self.main, "branch", "--list")), before, "a bad name made something")
+        self.made("Ok-1._x/y")
+
+    def test_a_failed_step_still_creates(self):
+        self.repo([self.step("broken-one")])
+        self.flag("fail-broken-one")
+        _, err = self.made("a")
+        self.assertIn("broken-one", err, "the failed step is not named")
+
+    def test_start_with_the_nested_variable_does_nothing(self):
+        self.repo([self.step()])
+        wt = self.worktree()
+        out = self.start(wt, env={"SESSION_SETUP_NESTED": "1"})
+        self.assertEqual((self.entries(), out.strip()), ([], ""))
+
+    def test_a_post_checkout_hook_that_calls_start_does_not_run_steps_twice(self):
+        self.repo([self.step()])
+        seen = os.path.join(self.base, "hook-ran")
+        hook = os.path.join(self.main, ".git", "hooks", "post-checkout")
+        write(hook, "#!/bin/sh\n: > '%s'\n'%s' '%s' start --tree \"$(pwd)\" </dev/null >&2\n"
+              % tuple(p.replace("\\", "/") for p in (seen, sys.executable, SCRIPT)))
+        os.chmod(hook, 0o755)
+        path, _ = self.made("a")
+        self.assertTrue(os.path.exists(seen), "the hook did not run, so the case proved nothing")
+        self.assertEqual(len(self.entered(tree=path)), 1, "the steps ran twice")
+
+    def test_worktreeinclude_copies_only_listed_ignored_files_and_prints_no_content(self):
+        self.repo([], files={".worktreeinclude": ".env\nsecret/*.key\nnotes.txt\nkeep.env\n"})
+        write(os.path.join(self.main, "secret", "t.key"), "tracked-content")
+        git(self.main, "add", "-f", "secret/t.key")
+        git(self.main, "commit", "-qm", "local")  # tracked in main, absent from origin's default branch
+        for rel in (".env", "secret/a.key", "notes.txt", "other.log", "keep.env"):
+            write(os.path.join(self.main, rel), "S3CRET-" + rel)
+        os.chmod(os.path.join(self.main, ".env"), 0o640)
+        hook = os.path.join(self.main, ".git", "hooks", "post-checkout")
+        write(hook, "#!/bin/sh\nprintf own > keep.env\n")
+        os.chmod(hook, 0o755)
+        rc, out, err = self.create("a")
+        self.assertEqual(rc, 0, out + err)
+        path = os.path.join(self.main, ".claude", "worktrees", "a")
+        got = {rel: os.path.exists(os.path.join(path, rel))
+               for rel in (".env", "secret/a.key", "secret/t.key", "notes.txt", "other.log")}
+        self.assertEqual(got, {".env": True, "secret/a.key": True, "secret/t.key": False, "notes.txt": False, "other.log": False})
+        self.assertEqual(read(os.path.join(path, ".env")), b"S3CRET-.env")
+        self.assertEqual(read(os.path.join(path, "keep.env")), b"own", "an existing file was overwritten")
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(os.stat(os.path.join(path, ".env")).st_mode), 0o640, "the file's mode was lost")
+        self.assertNotIn("S3CRET", out + err, "a copied file's content was printed")
+
+
+if __name__ == "__main__":
+    unittest.main()
