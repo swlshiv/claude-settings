@@ -25,7 +25,7 @@ import guard_load_brake as _lb_brake  # the sweep line's one home (LOAD_SWEEP, h
 # 5-minute value) divided by os.cpu_count(). The verdict judges that reading. Over is at or above the limit (4.0 Busy, 8.0 Full).
 # A cloud session is judged by the row of platform "cloud", never "linux": its load is the 5-minute load over the usable CPUs, the
 # smaller of os.sched_getaffinity and the quota in /sys/fs/cgroup/cpu.max (CLOUD CPU, below).
-# A platform with no row (win32, linux) reads CPU "ok".A reading dict with no CPU key counts as CPU normal, so every
+# A platform with no row (win32, linux) reads CPU "ok". A reading dict with no CPU key counts as CPU normal, so every
 # reading-dict case stays green. The reading's key for the CPU is the builder's choice; no case pins its name. An agent's own shell or file write reads once and is refused at full only
 # (A RUNNING LANE, below). Every other tool reads no load. The read starts no child process, writes no file,
 # and sleeps for no wait.
@@ -1499,13 +1499,17 @@ LB_LOAD_SWEEP_CALL = "verdict " + _lb_brake.LOAD_SWEEP.replace("<repo>", "{cwd}"
 
 
 def lb_call_check(tool, tool_input, want, fake, agent=None, names=(), lacks=(), scope=True, mode=None, clock=None,
-                  remote=None, opened=None, limits_rows=None):
+                  remote=None, opened=None, limits_rows=None, loaded=False):
     """A `tool` call of `tool_input` under THE FAKE HOST `fake`, judged `want` (allow or deny). With `scope`, the platform has
     a CPU row, so the verdict branches on the load: the load average must be read before the call is judged (served). A deny
     must be the load-brake rule and name each of `names`, and no `lacks` pattern. The fake's child-process count is not read
-    here: an agent's call makes the guard's own checkout read, which is not the reader's."""
+    here: an agent's call makes the guard's own checkout read, which is not the reader's. With `loaded`, main sees the fake host
+    too, as in lb_required_run; its counts replace the reader's, so `loaded` takes scope=False."""
     def check():
-        got, reason, side = lb_run(tool, {"mode": "judge", "fake": fake}, tool_input, agent=agent, remote=remote,
+        spec = {"mode": "judge", "fake": fake}
+        if loaded:
+            spec["loaded"] = fake
+        got, reason, side = lb_run(tool, spec, tool_input, agent=agent, remote=remote,
                                    mode=mode, clock=clock, limits_rows=limits_rows)
         if got == "error":
             return False, reason
@@ -2761,12 +2765,12 @@ def lb_cloud_rows(*extra):
                                  lb_cpu_row(LB_CLOUD_FULL_LIMIT, row_id="load-per-cpu-full-cloud", platform="cloud")] + list(extra)
 
 
-def lb_cloud_shell(command, want, fake, rows=lb_cloud_rows, remote="true", agent=None, names=(), lacks=(), mode=None):
+def lb_cloud_shell(command, want, fake, rows=lb_cloud_rows, remote="true", agent=None, names=(), lacks=(), mode=None, loaded=False):
     """lb_call_check for a Bash call of `command`, in a cloud session unless `remote` is None. The limits file is read when the
     case runs."""
     def check():
         return lb_call_check("Bash", {"command": command}, want, fake, agent=agent, names=names, lacks=lacks, scope=False,
-                             remote=remote, limits_rows=rows(), mode=mode, clock=LB_CLOCK)()
+                             remote=remote, limits_rows=rows(), mode=mode, clock=LB_CLOCK, loaded=loaded)()
     return check
 
 
@@ -2812,7 +2816,7 @@ lb_add("cloud control: Agent, run_in_background left out, 3.5 per CPU: allowed, 
 lb_add("cloud control: Agent, run_in_background true, memory 85.5%, 2.5 per CPU: allowed, memory busy still refuses no cloud start",
        lb_cloud_spawn("allow", lb_cloud_host(10.0, memory=85.5)))
 lb_add("local linux control: 'pytest -q' at 3.5 per CPU with a cloud row: allowed, the cloud row judges no local session",
-       lb_cloud_shell("pytest -q", "allow", lb_cloud_host(14.0, no_queue_bin=True), remote=None))
+       lb_cloud_shell("pytest -q", "allow", lb_cloud_host(14.0), remote=None, loaded=True))
 lb_add("local linux control: Agent, run_in_background true, 3.5 per CPU with a cloud row: allowed",
        lb_cloud_spawn("allow", LB_CLOUD_OVER, remote=None))
 for _command in ("git push origin HEAD:lb-branch", "rm -rf /tmp/lb-scratch"):
