@@ -707,7 +707,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     _m.sync_type_labels(host, n, info)  # last: its writes clear the GET memo
     return 0
 
-READY_PAGE_CLEANUP_SECONDS = 10  # the worktree's removal gets its own budget: a read that spent its deadline must still clean up
+READY_PAGE_CLEANUP_SECONDS = 10  # the worktree's removal gets its own budget, inside what is left of the caller's
 
 
 def ready_page_state(root, n, host):
@@ -732,5 +732,10 @@ def ready_page_state(root, n, host):
             return "skip"
         return "stale" if _m.rebuild_records(wt) else "current"
     finally:
-        with _m.shared_deadline(READY_PAGE_CLEANUP_SECONDS):
-            _m.drop_worktree(root, tmp, wt)
+        # The removal gets the smaller of its own seconds and what is left of the caller's budget, so a hook's refusal lands before
+        # the app cuts it. With none left the locked tree stays, and a later sweep takes it once this process is gone.
+        left = _m.deadline_left()
+        seconds = READY_PAGE_CLEANUP_SECONDS if left is None else min(READY_PAGE_CLEANUP_SECONDS, left)
+        if seconds > 0:
+            with _m.shared_deadline(seconds):
+                _m.drop_worktree(root, tmp, wt)

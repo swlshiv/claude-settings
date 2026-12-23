@@ -31,6 +31,7 @@ GHPUSH_RED = os.path.join(RPP, "gh-red")                       # feat-stale: rea
 GHPUSH_DRAFT = os.path.join(RPP, "gh-draft")                   # feat-stale: a draft pull request, checks passed
 GHPUSH_OTHER = os.path.join(RPP, "gh-other-branch")            # the only pull request is for feat-other: none for feat-stale
 GHPUSH_BROKEN = os.path.join(RPP, "gh-broken")                 # feat-stale: ready, but every call answers text that is not JSON
+GHPUSH_SLOW = os.path.join(RPP, "gh-slow")                     # the running one, each answer after 12 s
 RPP_COUNT = os.path.join(RPP, "gh-calls.log")                  # the call log of the cost pins: one line per gh call of a fake that names it
 RPP_WT = os.path.join(RPR, "wt-current")                       # a linked worktree of RPR_REPO on feat-current
 GHPUSH_ROLLUP_OTHER_RED = os.path.join(RPP, "gh-rollup-other-red")  # feat-stale: ready; the gating run (100) running; another workflow's run (200) has a red job
@@ -65,6 +66,9 @@ def _build_ready_push():
     make_fake_gh(GHPUSH_RUNNING, "main", head_sha=stale, head_ref="feat-stale", draft=False,
                  checks=[{"name": "checks", "bucket": "pending", "link": ""}],
                  runs=[{"status": "in_progress", "conclusion": None, "name": "checks"}], count_file=RPP_COUNT)
+    make_fake_gh(GHPUSH_SLOW, "main", head_sha=stale, head_ref="feat-stale", draft=False, delay_s=12,
+                 checks=[{"name": "checks", "bucket": "pending", "link": ""}],
+                 runs=[{"status": "in_progress", "conclusion": None, "name": "checks"}])
     make_fake_gh(GHPUSH_EMPTY, "main", head_sha=stale, head_ref="feat-stale", draft=False, checks=[], runs=[])
     make_fake_gh(GHPUSH_RED, "main", head_sha=stale, head_ref="feat-stale", draft=False,
                  checks=[{"name": "checks", "bucket": "fail", "link": ""}],
@@ -92,7 +96,7 @@ def _build_ready_push():
 
 
 lazy_fixture([RPP_WT, GHPUSH_GREEN, GHPUSH_CURRENT, GHPUSH_RUNNING, GHPUSH_EMPTY, GHPUSH_RED, GHPUSH_DRAFT,
-              GHPUSH_OTHER, GHPUSH_BROKEN, GHPUSH_ROLLUP_OTHER_RED, GHPUSH_NO_ROLLUP_RED, GHPUSH_ROLLUP_RED], _build_ready_push)
+              GHPUSH_OTHER, GHPUSH_BROKEN, GHPUSH_SLOW, GHPUSH_ROLLUP_OTHER_RED, GHPUSH_NO_ROLLUP_RED, GHPUSH_ROLLUP_RED], _build_ready_push)
 
 
 def ppush_refuse(name, command, cwd, fake, carries=None, lacks=None, env_path=None):
@@ -112,6 +116,10 @@ def ppush_allow(name, command, cwd, fake, config=None, env_path=None):
     sh("ready-pr-push: " + name, command, "allow", cwd=cwd,
        env_path=env_path if env_path is not None else _rpr_env(fake), config=config)
 
+
+# No total: the list read says nothing for 12 s, far under the silence window, so it is read to the end and the push is judged.
+ppush_refuse("a pull request list read that answers after 12 s is read to the end, and the push to the ready branch is refused",
+             VCS + " push origin feat-stale", RPR_NOSEL, GHPUSH_SLOW)
 
 # THE DRAFT ROUTE BY SESSION. A computer's refusal names the command that returns the pull request to draft, `gh pr ready --undo
 # <number>`. A cloud session is refused that command (GraphQL, HTTP 403), so its refusal names the merge tool's DRAFT_ROUTES text,

@@ -37,6 +37,7 @@ DPH_EMPTY = os.path.join(RPP, "gh-dispatch-empty")  # feat-stale: a ready pull r
 DPH_FORK = os.path.join(RPP, "gh-dispatch-fork")  # the base pull request is feat-current; a fork's is feat-stale at DPH_FORK_HEAD
 DPH_CLONE = os.path.join(RPP, "clone-dispatch-scratch")  # a clone of the origin on main, with refs/remotes/origin/scratch at feat-stale
 DPH_PLAIN = os.path.join(RPP, "plain-dispatch-no-merge")  # a git repo with no merge config: no merge tool, so the rule is off there
+DPH_SLOW = os.path.join(RPP, "gh-dispatch-slow")  # the green one, each answer after 12 s
 DPH_STDERR = "dispatch-read-broken.stderr"  # the failed read's stderr file, under RPP
 DPH_CARRIES = ("empty commit", "new branch", "same commit")  # the way out, and why a new branch at the same commit does not help
 
@@ -50,6 +51,8 @@ def _build_dispatch():
         sys.exit("fixture setup failed in the dispatch-pr-head fixtures: feat-stale and feat-current hold one head")
     make_fake_gh(DPH_GREEN, "main", head_sha=stale, head_ref="feat-stale", draft=False, repo_name=DPH_REPO,
                  runs=DPH_COMPLETED, count_file=RPP_COUNT)
+    make_fake_gh(DPH_SLOW, "main", head_sha=stale, head_ref="feat-stale", draft=False, repo_name=DPH_REPO,
+                 runs=DPH_COMPLETED, delay_s=12)
     make_fake_gh(DPH_DRAFT, "main", head_sha=stale, head_ref="feat-stale", draft=True, repo_name=DPH_REPO,
                  runs=DPH_COMPLETED, count_file=RPP_COUNT)
     make_fake_gh(DPH_RUNNING, "main", head_sha=stale, head_ref="feat-stale", draft=False, repo_name=DPH_REPO,
@@ -73,7 +76,7 @@ def _build_dispatch():
         _rpr_git(DPH_PLAIN, "init", "-q")
 
 
-lazy_fixture([DPH_GREEN, DPH_DRAFT, DPH_RUNNING, DPH_QUEUED, DPH_SKIPPED, DPH_EMPTY, DPH_FORK, DPH_CLONE, DPH_PLAIN], _build_dispatch)
+lazy_fixture([DPH_GREEN, DPH_SLOW, DPH_DRAFT, DPH_RUNNING, DPH_QUEUED, DPH_SKIPPED, DPH_EMPTY, DPH_FORK, DPH_CLONE, DPH_PLAIN], _build_dispatch)
 
 
 def dph_refuse(name, command, cwd, fake, branch="feat-stale", tool="Bash", lacks=()):
@@ -89,6 +92,8 @@ def dph_allow(name, command, cwd, fake):
 
 # REFUSED. A dispatch whose ref is the head of an open pull request whose head shows a run (completed, in progress or queued), in each form the call takes.
 dph_refuse("gh workflow run --ref feat-stale, the ready head with a completed run", DPH_RUN + " --ref feat-stale", RPR_REPO, DPH_GREEN)
+# No total: the list read and the run read each say nothing for 12 s, far under the silence window, so both are read to the end.
+dph_refuse("gh workflow run --ref feat-stale, when each read answers after 12 s", DPH_RUN + " --ref feat-stale", RPR_REPO, DPH_SLOW)
 dph_refuse("gh workflow run -r feat-stale", DPH_RUN + " -r feat-stale", RPR_REPO, DPH_GREEN)
 dph_refuse("gh workflow run --ref=feat-stale", DPH_RUN + " --ref=feat-stale", RPR_REPO, DPH_GREEN)
 dph_refuse("gh workflow run -rfeat-stale", DPH_RUN + " -rfeat-stale", RPR_REPO, DPH_GREEN)
