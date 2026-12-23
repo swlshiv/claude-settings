@@ -1205,10 +1205,11 @@ REMEDY_TRIGGERS = (
         ("a pause", "sleep 30", "waiter"),
         ("a loop whose condition polls a pattern", "while ! pgrep -f server; do sleep 1; done", "waiter"),
 )
-# A bare `wait-pid` is not on PATH in an agent worktree, so each remedy names the helper by its bin path.
+# bin/ exists only in the claude-settings repo, so each remedy names the helper by its installed path, which runs
+# from any repo.
 for _label, _trigger, _rule in REMEDY_TRIGGERS:
-    sh("wait-pid: the remedy of %s names the helper by its bin path" % _label, _trigger, "deny", _rule,
-       cwd=NOGIT, carries=("bin/wait-pid",))
+    sh("wait-pid: the remedy of %s names the helper by its installed path" % _label, _trigger, "deny", _rule,
+       cwd=NOGIT, carries=("~/.claude/bin/wait-pid",))
 # The path forms a remedy may name are allowed, in the foreground and under run_in_background.
 for _command in ("~/.claude/bin/wait-pid 12345", "bin/wait-pid 12345"):
     sh("wait-pid: %s is allowed in the foreground" % _command, _command, "allow", cwd=NOGIT)
@@ -1403,11 +1404,11 @@ add("wait-until: a clock loop on a read with +%FT%TZ is allowed under run_in_bac
 add("wait-until: a clock loop on a read with +%FT%T and no -u is allowed under run_in_background", "allow", cwd=NOGIT,
     command=r'until [ "$(date +%FT%T)" \> "2026-11-06T22:48:00" ]; do sleep 15; done; cmd', run_in_background=True)
 
-# Each waiter-family remedy names the helper by its bin path in backticks, since a bare `wait-until` is not on
-# PATH in a session. The remedy check below reads those forms.
+# Each waiter-family remedy names the helper by its installed path in backticks, since bin/ exists only in the
+# claude-settings repo. The remedy check below reads those forms.
 for _label, _trigger, _rule in REMEDY_TRIGGERS:
-    sh("wait-until: the remedy of %s names the helper by its bin path" % _label, _trigger, "deny", _rule,
-       cwd=NOGIT, carries=("`bin/wait-until",))
+    sh("wait-until: the remedy of %s names the helper by its installed path" % _label, _trigger, "deny", _rule,
+       cwd=NOGIT, carries=("`~/.claude/bin/wait-until",))
 
 # A foreground wait is refused when it lasts 25 s or more, as a pause of that length is: its time is 25 s or more
 # away, and no short --timeout caps it. The wait goes under run_in_background, and the reason names it. The clock is

@@ -222,6 +222,7 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             body["source"] = source
         payload = json.dumps(body, separators=(",", ":") if compact else None)
         env = dict(os.environ, CLAUDE_CONFIG_DIR=self.config, CLAUDE_SETTINGS_FETCH_TIMEOUT=fetch_timeout)
+        env.pop("CLAUDE_ENV_FILE", None)  # a cloud runner's own env file is never written by a case
         env.update(getattr(self, "pinned_env", {}))  # a case may pin git's config, such as an empty global file
         if path_dir is not None:
             env["PATH"] = path_dir + os.pathsep + env.get("PATH", "")
@@ -420,6 +421,71 @@ class SessionStartTierLineTests(SessionStartAgentWorktreeNoticeTests):
         lines = self.run_hook(remote_session_id="")
         self.assertTrue(lines and lines[0].startswith("checkout "), "no checkout line first: %r" % lines)
         self.assertEqual(self.role_lines(lines), [], "a tier line printed with an empty session id: %r" % lines)
+
+
+@unittest.skipIf(os.name == "nt", "a cloud session runs on Linux, and the case sources a POSIX env file")
+class SessionStartCloudPathTests(SessionStartAgentWorktreeNoticeTests):
+    """In a cloud session the Bash tool finds an installed tool by its short name. The tool runs CLAUDE_ENV_FILE's
+    lines before each command, in the same shell (Claude Code docs, env-vars), so the case sources that file in a
+    fresh non-interactive bash. The shell reads no rc file, so only the env file can put the tool on PATH."""
+
+    def start(self, remote, session_cwd=None, marker="checkout "):
+        """Runs the hook once with a throwaway HOME that holds an installed wait-pid. Returns (the bin folder, the
+        env file). marker: the start of a line that shows the hook ran to its report."""
+        home = os.path.join(self.root, "cloud-home")
+        bin_dir = os.path.join(home, ".claude", "bin")
+        os.makedirs(bin_dir)
+        tool = os.path.join(bin_dir, "wait-pid")
+        with open(tool, "w", encoding="utf-8") as out:
+            out.write("#!/bin/sh\nexit 0\n")
+        os.chmod(tool, 0o755)
+        env_file = os.path.join(self.root, "session-env.sh")
+        self.pinned_env = {"HOME": home, "CLAUDE_CONFIG_DIR": os.path.join(home, ".claude"),
+                           "CLAUDE_ENV_FILE": env_file}
+        self.run_start(remote, session_cwd, marker)
+        return bin_dir, env_file
+
+    def run_start(self, remote, session_cwd=None, marker="checkout "):
+        lines = self.run_hook(remote=remote, source="startup", session_cwd=session_cwd)
+        # Control: the hook ran to its report, so an empty env file is its choice and not a run that stopped.
+        self.assertTrue(any(line.startswith(marker) for line in lines),
+                        "the hook printed no %r line: %r" % (marker, lines))
+
+    def env_lines(self, env_file):
+        if not os.path.exists(env_file):
+            return []
+        with open(env_file, encoding="utf-8") as src:
+            return [line for line in src.read().splitlines() if line.strip()]
+
+    def assert_fresh_bash_finds_the_tools(self, bin_dir, env_file):
+        shell = subprocess.run(
+            ["bash", "--noprofile", "--norc", "-c",
+             '[ ! -f "$1" ] || . "$1"; command -v wait-pid; printf "%s\\n" "${PATH%%:*}"', "bash", env_file],
+            capture_output=True, text=True, timeout=60,
+            env={"HOME": self.pinned_env["HOME"], "PATH": "/usr/bin:/bin"})
+        self.assertEqual(shell.stdout.splitlines(), [os.path.join(bin_dir, "wait-pid"), bin_dir],
+                         "after a cloud start a fresh bash does not find wait-pid first on PATH in the installed bin")
+
+    def test_cloud_start_puts_the_installed_tools_first_on_the_bash_tool_path(self):
+        self.assert_fresh_bash_finds_the_tools(*self.start("true"))
+
+    def test_cloud_start_outside_a_git_tree_puts_the_installed_tools_on_the_path(self):
+        # The hook leaves early outside a git tree, and a cloud session may start there.
+        self.assert_fresh_bash_finds_the_tools(
+            *self.start("true", session_cwd=self.outside_a_git_tree(), marker="session tier:"))
+
+    def test_local_start_writes_no_env_line_and_no_rc_file(self):
+        _, env_file = self.start(None)
+        self.assertEqual(self.env_lines(env_file), [], "a local start wrote to the env file")
+        written = [n for n in (".bashrc", ".zshrc", ".profile", ".bash_profile", ".zshenv")
+                   if os.path.exists(os.path.join(self.pinned_env["HOME"], n))]
+        self.assertEqual(written, [], "a local start wrote an rc file")
+
+    def test_second_cloud_start_adds_no_second_path_line(self):
+        _, env_file = self.start("true")
+        first = self.env_lines(env_file)
+        self.run_start("true")
+        self.assertEqual(self.env_lines(env_file), first, "a second cloud start changed the env file")
 
 
 class SessionStartSessionHomeTests(SessionStartAgentWorktreeNoticeTests):
