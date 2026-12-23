@@ -150,7 +150,7 @@ def own_session_read(transcript, own_id, created=False):
 
 def own_record_and_created(transcript, own_id):
     """(tags, parent, made): the own record of own_session_read with `created` on, and made, the {session id: tags} of
-    the sessions the transcript's create_session calls started and no archive_session call names (created_sessions).
+    the sessions the transcript's create_session calls started and no archive_session call archived (created_sessions).
     One read of the transcript serves both."""
     made = {}
     tags, _, parent, _ccr = _scan(transcript, own_id, True, made)
@@ -200,7 +200,7 @@ def _brief_start_tags(call_input):
 
 def created_sessions(transcript):
     """{session id: tags} of the sessions the create_session calls of a transcript started, minus each one an
-    archive_session call names after its create (an unarchive_session call after that restores it). A create whose
+    archive_session call archived after its create: its result is there and is no error (an unarchive_session call after that restores it). A create whose
     result names no session started none. A create with a brief line holds the tags of _brief_start_tags, so a start
     with no tags is known by its step and repo. Cost: one read of the transcript; no file written, no process."""
     made = {}
@@ -215,7 +215,8 @@ def _scan(transcript, own_id, created, made=None):
     newest_desktop = None
     creates = {}  # tool_use id -> (tags, parent) a create_session call set
     briefed = {}  # tool_use id -> the made session's tags, for a create_session call with a brief line (_brief_start_tags)
-    archived = {}  # session id -> tags of a created session an archive_session call named, for an unarchive
+    archived = {}  # session id -> tags of a created session an archive_session call archived, for an unarchive
+    archives = {}  # tool_use id -> the session id an archive_session call names
     with open(transcript, encoding="utf-8") as handle:
         for line in handle:
             try:
@@ -243,7 +244,11 @@ def _scan(transcript, own_id, created, made=None):
                     if str(block["name"]).endswith("unarchive_session"):
                         if given in archived:
                             made[given] = archived.pop(given)
-                    elif given in made:
+                    elif isinstance(given, str):
+                        archives[block.get("id")] = given
+                elif made is not None and block.get("type") == "tool_result" and block.get("tool_use_id") in archives:
+                    given = archives.pop(block.get("tool_use_id"))
+                    if given in made and block.get("is_error") is not True:
                         archived[given] = made.pop(given)
                 elif block.get("type") == "tool_use" and str(block.get("name", "")).endswith("set_session_tags"):
                     # Only a call that names the own session changes the own tags. A call with no readable

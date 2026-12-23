@@ -5081,7 +5081,7 @@ def step_dup_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     session. A brief to a target that carries the step itself needs no list read: the lease alone judges it.
     Steps and tags match without case. A session is live unless its newest row in the transcript's list_sessions reads
     is archived (own_session.list_sessions_read). A session an earlier create_session of this transcript started and no
-    archive_session names is live too, when no list row shows it (own_session.created_sessions). A carrier on any page, whole read or not, is refused. With no
+    archive_session archived is live too, with the create's tags, when no list row shows it or its row is live and holds no tags (own_session.created_sessions). A carrier on any page, whole read or not, is refused. With no
     carrier found, no whole list read, a brief whose target has no current record, or a subject with no cs-repo tag is
     refused too: unknown is never an allow, and the guard-wide crash path fails open, so any error here is a refusal.
     A call the tags pass is refused too while the lease on its step is live on `cwd`'s origin (_step_lease_hit): for a
@@ -5104,9 +5104,9 @@ def step_dup_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
             raise ValueError("no cs-repo tag")
         rows, whole = own_session.list_sessions_read(transcript)
         live = [(sid, tags) for sid, (tags, archived) in rows.items() if not archived]
-        # A session a create_session of this transcript started is no row unless a later read showed it; a row,
-        # archived or not, is newer than the create and decides.
-        live += [(sid, tags) for sid, tags in own_session.created_sessions(transcript).items() if sid not in rows]
+        # A session a create_session of this transcript started is no row unless a later read showed it. An archived row, or a
+        # row with tags, is newer than the create and decides. A live row with no tags does not say what the session carries.
+        live += [(sid, tags) for sid, tags in own_session.created_sessions(transcript).items() if rows.get(sid, ([], False)) == ([], False)]
         for sid, tags in live:
             if sid == target:
                 continue
