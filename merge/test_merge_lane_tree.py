@@ -80,10 +80,13 @@ WORKFLOW_PATH = ".github/workflows/checks.yml"  # the file the lint reads its st
 
 
 def real_ci_steps(names=BATCH_CI_STEPS):
-    """(name, CI step text) of `names` in checks.yml's checks job, in file order, read by the shared parser."""
+    """(name, CI step text) of `names` in checks.yml's lint jobs (merge.lintJobs of .github/stamp.json), read by the shared parser.
+    A step keeps its name when a split moves it to another lint job, so the read names no job."""
+    with open(os.path.join(tl.REPO, ".github", "stamp.json"), encoding="utf-8") as f:
+        jobs = json.load(f)["merge"]["lintJobs"]
     with open(tl.CHECKS_YML, encoding="utf-8") as f:
-        block = job_block(f.read(), "checks")
-    return [(step_key(st, "name"), st) for st in step_blocks(block) if step_key(st, "name") in names]
+        text = f.read()
+    return [(step_key(st, "name"), st) for job in jobs for st in step_blocks(job_block(text, job) or "") if step_key(st, "name") in names]
 
 
 def workflow_text(found):
