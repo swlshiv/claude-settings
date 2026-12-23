@@ -152,13 +152,13 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
   const body = designData ? pageHtml.replace(DESIGN_SLOT, `<script type="application/json" id="designData">${JSON.stringify(designData).replace(/</g, "\\u003c")}</script>`) : pageHtml;
   // The page is served from a stand-in origin, so the init script and localStorage both apply.
   // Every other request (the fonts) is refused.
-  // host (hostStore): the page as the Worker serves it, with its config block, no window.claude, and GET /state answered
+  // host (hostStore): the page as the Worker serves it, with its config block, no window.claude, and GET /state and /mail
   // and POST /send and /undo answered by the Worker's own route.
   const served = host && host.config ? `<script type="application/json" id="hostConfig">${JSON.stringify(host.config)}</script>\n${body}` : body;
   await page.route("**/*", (r) => {
     const url = r.request().url();
     if (url === ORIGIN) return r.fulfill({ contentType: "text/html; charset=utf-8", body: served });
-    if (host && /^(state|send|undo)\b/.test(url.slice(ORIGIN.length))) return host.answer(r);
+    if (host && /^(state|send|undo|mail)\b/.test(url.slice(ORIGIN.length))) return host.answer(r);
     return r.abort();
   });
   await page.addInitScript(() => { new MutationObserver(() => { const w = document.querySelector(".dfitwrap"); if (w && window.__firstFit === undefined) window.__firstFit = w.getBoundingClientRect().height; }).observe(document, { childList: true, subtree: true }); });
@@ -16517,6 +16517,7 @@ test("a case that passes", () => {});
 //   GET /state?addr=<addr>              again every 30 s and on the window's focus event, with If-None-Match once an ETag came back
 //   POST /send {addr, id, re, kind, body}  one new id per send; body is the record as JSON; re is the doc id of an answer
 //   POST /undo {addr, id}               takes back one open mail
+//   GET /mail?addr=<addr>&id=<id>       {"state": "open" | "taken" | "gone"}: what became of one mail
 const HOST_ADDR = "repo/acme-widgets", HOST_KEY = "phone-key-7f3a", HOST_POLL_MS = 30000;
 const APP_KEY = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } }).privateKey;
 const HOST_ENV = { DEVICE_KEY_HASHES: "phone:" + createHash("sha256").update(HOST_KEY).digest("hex"), ALLOWED_ADDRS: HOST_ADDR,
@@ -16536,7 +16537,29 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } 
   // .writes lists each POST with its parsed input and status. .done holds taken mail. .lose "PUT" or "DELETE": the next such call on the
   // mailbox lands and its reply is lost. .refuse: every send is answered 400 with nothing written, or, as a function of (path, input), each POST it
   // is true for.
-  const store = { view, mail: [...mail], done: [], config, fail: "", lose: "", refuse: false, seen: [], writes: [] };
+  // For GET /mail: .asked lists each request with its id, key, the Worker's status and body, and .done once replied to. .mailFail "502": GitHub
+  // fails the file read. "lost": the Worker answers and the reply never reaches the page. .unlisted holds ids the mailbox listing leaves out while
+  // the file is still there. .lost: GitHub access is gone, so every file read is 404 (the Worker reads "gone") and the listing fails.
+  // .loseAt n: access is lost as the n-th /mail request arrives.
+  const store = { view, mail: [...mail], done: [], config, fail: "", lose: "", refuse: false, seen: [], writes: [], asked: [], mailFail: "", unlisted: new Set(), lost: false, loseAt: 0 };
+  const holds = {};
+  // Holds the next reply on one path, "state", "undo" or "mail", after the Worker has worked it out. .seen resolves once it is held; .release() sends it.
+  store.hold = (path) => {
+    const h = {};
+    h.seen = new Promise((resolve) => { h.arrived = resolve; });
+    h.sent = new Promise((resolve) => { h.release = resolve; });
+    holds[path] = h;
+    return h;
+  };
+  // A held reply's page may have reloaded since, and then there is no request left to answer.
+  const fulfill = async (path, r, reply) => {
+    const h = holds[path];
+    if (!h) return r.fulfill(reply);
+    delete holds[path];
+    h.arrived();
+    await h.sent;
+    return r.fulfill(reply).catch(() => {});
+  };
   const waiters = new Set();
   // Resolves true once pred() holds, after a request the store answered, or false at the cap.
   store.until = (pred) => new Promise((resolve) => {
@@ -16555,6 +16578,8 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } 
     const list = parts[0] === "done" ? store.done : store.mail, id = parts.at(-1).slice(0, -3), at = list.findIndex((m) => m.id === id);
     const method = opts.method || "GET";
     if (method === "GET") {
+      if (store.lost) return new Response("{}", { status: 404 });
+      if (store.mailFail === "502") return new Response("{}", { status: 500 });
       if (at < 0) return new Response("{}", { status: 404 });
       return new Response(JSON.stringify({ encoding: "base64", content: Buffer.from(list[at].text).toString("base64"), sha: id }), { status: 200 });
     }
@@ -16568,8 +16593,9 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } 
   const github = async (url, opts = {}) => {
     if (String(url).endsWith("/access_tokens")) return new Response(JSON.stringify({ token: "t", expires_at: "2999-01-01T00:00:00Z" }), { status: 201 });
     if (String(url).includes("/contents/")) return contents(url, opts);
+    if (store.lost) return new Response("{}", { status: 404 });
     // A git tree lists its files in name order.
-    const entries = [...store.mail].sort((x, y) => (x.id < y.id ? -1 : 1)).map((m) => ({ name: m.id + ".md", type: "blob", object: { oid: m.id, text: m.text, isTruncated: false } }));
+    const entries = store.mail.filter((m) => !store.unlisted.has(m.id)).sort((x, y) => (x.id < y.id ? -1 : 1)).map((m) => ({ name: m.id + ".md", type: "blob", object: { oid: m.id, text: m.text, isTruncated: false } }));
     const oid = createHash("sha256").update(JSON.stringify(store.mail)).digest("hex");
     return new Response(JSON.stringify({ data: { repository: { object: { oid, entries }, ref: { target: { history: { nodes: [{ author: { name: "app[bot]" } }] } } } } } }), { status: 200 });
   };
@@ -16585,18 +16611,32 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } 
     const res = refused ? new Response('{"error":"bad body"}', { status: 400 })
       : await route(new Request(req.url(), { method: req.method(), headers, body }), HOST_ENV, { fetch: github, readView });
     seen.status = res.status;
-    await r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
+    await fulfill(seen.path, r, { status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
+    [...waiters].forEach((look) => look());
+  };
+  const askMail = async (r) => {
+    const req = r.request(), headers = await req.allHeaders(), params = new URL(req.url()).searchParams;
+    const seen = { addr: params.get("addr"), id: params.get("id"), key: headers.authorization, status: 0, body: "", done: false };
+    store.asked.push(seen);
+    if (store.asked.length === store.loseAt) store.lost = true;
+    const lost = store.mailFail === "lost";
+    const res = await route(new Request(req.url(), { method: req.method(), headers }), HOST_ENV, { fetch: github, readView });
+    seen.status = res.status; seen.body = await res.text();
+    if (lost) await r.abort();
+    else await fulfill("mail", r, { status: res.status, headers: Object.fromEntries(res.headers), body: seen.body }).catch(() => {});
+    seen.done = true;
     [...waiters].forEach((look) => look());
   };
   store.answer = async (r) => {
     if (r.request().method() === "POST") return write(r);
+    if (new URL(r.request().url()).pathname === "/mail") return askMail(r);
     const req = r.request(), headers = await req.allHeaders();
     const seen = { method: req.method(), addr: new URL(req.url()).searchParams.get("addr"), key: headers.authorization, match: headers["if-none-match"] || null, status: 0, etag: null };
     store.seen.push(seen);
     if (store.fail === "offline") return r.abort();
     const res = await route(new Request(req.url(), { method: req.method(), headers }), HOST_ENV, { fetch: github, readView });
     seen.status = res.status; seen.etag = res.headers.get("etag");
-    return r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
+    return fulfill("state", r, { status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
   };
   return store;
 }
@@ -16721,6 +16761,8 @@ async function mailed(store, kind, n, why) {
   assert.ok(await store.until(() => sends(store, kind).filter((s) => s.status === 200).length >= n), why);
   return sends(store, kind).filter((s) => s.status === 200);
 }
+// The store has a send's status before the page has its reply. This waits until the page's own storage holds each of these sends.
+const confirmed = async (page, ...out) => assert.ok(await holds(page, (ids) => ids.every((id) => (localStorage.getItem("waiting.sent.repo/acme-widgets") || "").includes(id)), out.map((s) => s.id)), "setup: the send is not confirmed on the page");
 async function pressUndo(page, button = "#undoBtn") {
   assert.ok(await holds(page, (sel) => !!document.querySelector(sel), button), `no Undo button ${button} after the write`);
   await page.click(button);
@@ -17015,6 +17057,213 @@ test("hosted writes: a kept send is let go once the view shows it, shows a newer
   store.view = viewOf({ items: [shown, replied, gone] });
   assert.ok(await poll(page), "no poll of the view without the answers");
   for (const it of [shown, replied, gone]) assert.ok(await answerIs(page, it, null), `the kept send of ${it.id} came back`);
+});
+
+// Waits until the store has replied to every /mail request it got, at least n of them, and the page has had a round trip since.
+async function mailAnswered(page, store, n = 0) {
+  const got = await store.until(() => store.asked.length >= n && store.asked.every((a) => a.done));
+  await page.evaluate(() => fetch("/turn").catch(() => {}));
+  return got;
+}
+const askedIds = (store) => [...new Set(store.asked.map((a) => a.id))].sort();
+async function reload(page) {
+  await page.reload();
+  await page.waitForFunction("state.loaded");
+}
+
+test("hosted writes: a sent answer that another device withdraws does not stay as sent over a reload", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1] }) });
+  const phone = await openHost(t, store, { timers: true, keepStorage: true }); if (!phone) return;
+  await takePick(phone, W1); await send(phone);
+  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  const laptop = await openHost(t, store); if (!laptop) return;
+  assert.ok(await answerIs(laptop, W1, "a"), "setup: the other device does not show the sent answer");
+  await emptyByChange(laptop, W1, "a");
+  await send(laptop);
+  assert.ok(await store.until(() => unsends(store).includes(a.id) && !store.mail.length), "setup: the other device did not take the mail back");
+  assert.ok(await answerIs(laptop, W1, null), "setup: the other device did not withdraw the answer");
+  assert.ok(await poll(phone), "no poll after the other device's Withdraw");
+  assert.ok(await answerIs(phone, W1, null), "the first device still shows the withdrawn answer as sent");
+  assert.deepEqual(store.asked.slice(0, 1).map((x) => [x.addr, x.id, x.key, JSON.parse(x.body).state]), [[HOST_ADDR, a.id, "Bearer " + HOST_KEY, "gone"]], "the answer was not dropped on the Worker's gone");
+  await reload(phone);
+  assert.ok(await answerIs(phone, W1, null), "the withdrawn answer came back as sent over a reload");
+});
+
+test("hosted writes: a send dropped on a wrong gone shows as sent again once its mail is listed open", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1] }) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  await takePick(page, W1); await send(page);
+  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  await confirmed(page, a);
+  const sent = await cardLabel(page, W1), open = store.mail;
+  store.mail = [];
+  assert.ok(await poll(page), "no poll while the mail reads gone");
+  assert.ok(await answerIs(page, W1, null), "setup: the send was not dropped on gone");
+  assert.equal(JSON.parse(store.asked[0].body).state, "gone", "setup: /mail did not reply gone");
+  store.mail = open;
+  assert.ok(await poll(page), "no poll of the mail listed again");
+  assert.equal(store.seen.at(-1).status, 200, "setup: the /state read with the mail back was not a new one");
+  assert.ok(await answerIs(page, W1, "a"), "the open mail stays hidden after a wrong gone");
+  assert.equal(await cardLabel(page, W1), sent, "the card does not show the pick as sent again");
+});
+
+test("hosted writes: a sent ask and read mark whose mail is taken back elsewhere are dropped, over a reload", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1], asks: { [AP_ASK.id]: AP_ASK } }) });
+  const page = await openHost(t, store, { timers: true, keepStorage: true, storage: { "waiting.key": HOST_KEY, ...RPL_NEW } }); if (!page) return;
+  await mustHave(page, `button.frow[data-ask="${AP_ASK.id}"]`, "the one line of the answered ask");
+  await page.click(`button.frow[data-ask="${AP_ASK.id}"]`);
+  const [read] = await mailed(store, "read", 1, "opening the answered ask sent no read mail");
+  await openAskSheet(page);
+  await page.fill(ASK.box, ASK_TEXT);
+  await page.click(ASK.send);
+  const [ask] = await mailed(store, "ask", 1, "Send ask wrote no ask mail");
+  const marked = () => page.evaluate((id) => !!(askState.map || {})[id]?.dismissed, AP_ASK.id);
+  assert.ok(await holds(page, ([ap, id]) => !!(askState.map || {})[id] && !!askState.map[ap].dismissed, [AP_ASK.id, ask.record.id]), "setup: the sent ask and read mark are not on the page");
+  // Neither mail is open or taken any more, and the view holds neither.
+  store.mail = [];
+  const dropped = () => holds(page, ([ap, id]) => !!askState.map && !askState.map[id] && !!askState.map[ap] && !askState.map[ap].dismissed, [AP_ASK.id, ask.record.id]);
+  assert.ok(await poll(page), "no poll after the take-back");
+  assert.ok(await dropped(), "the page still shows the taken-back ask or read mark as sent");
+  assert.deepEqual(askedIds(store), [read.id, ask.id].sort(), "the page did not ask about the read mail and the ask mail");
+  await reload(page);
+  assert.ok(await dropped(), "a reload brought the taken-back ask or read mark back");
+  assert.equal(await marked(), false, "the read mark is back after the reload");
+});
+
+test("hosted writes: a reload between the take-back and the Undo reply does not leave the pick as sent", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1] }) });
+  const page = await openHost(t, store, { timers: true, keepStorage: true }); if (!page) return;
+  await takePick(page, W1); await send(page);
+  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  assert.ok(await answerIs(page, W1, "a"), "setup: the sent answer is not on the page");
+  const undo = store.hold("undo");
+  await pressUndo(page);
+  await undo.seen;
+  assert.equal(store.mail.length, 0, "setup: the Worker did not take the mail back");
+  await reload(page);
+  undo.release();
+  assert.ok(await answerIs(page, W1, null), "the pick the Undo took back still shows as sent after the reload");
+  assert.deepEqual(askedIds(store), [a.id], "the page did not ask about the mail its Undo took back");
+});
+
+test("hosted writes: a kept send stays when /mail says taken or open, answers an error, or its reply is lost", async (t) => {
+  const modes = [
+    ["taken", (s, id) => s.take(id), 200, "taken"],
+    ["open", (s, id) => s.unlisted.add(id), 200, "open"],
+    ["an error", (s) => { s.mail = []; s.mailFail = "502"; }, 502, undefined],
+    ["a lost reply", (s) => { s.mail = []; s.mailFail = "lost"; }, 200, "gone"],
+  ];
+  for (const [mode, arrange, status, state] of modes) {
+    const store = hostStore({ view: viewOf({ items: [W1] }) });
+    const page = await openHost(t, store, { timers: true, keepStorage: true }); if (!page) return;
+    await takePick(page, W1); await send(page);
+    const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+    await confirmed(page, a);
+    arrange(store, a.id);
+    // A new view, so the read is not a 304 where the mailbox itself did not change.
+    store.view = viewOf({ items: [W1], lastSend: "2026-10-28T00:00:00Z" });
+    assert.ok(await poll(page), `no poll at ${mode}`);
+    assert.ok(await mailAnswered(page, store, 1), `the page did not ask about the send at ${mode}`);
+    assert.deepEqual([store.asked[0].id, store.asked[0].status, JSON.parse(store.asked[0].body).state], [a.id, status, state], `setup: /mail did not reply as ${mode}`);
+    assert.ok(await poll(page), `no second poll at ${mode}`);
+    assert.ok(await mailAnswered(page, store), `a /mail request got no reply at ${mode}`);
+    assert.ok(await answerIs(page, W1, "a"), `${mode} dropped the sent answer`);
+    if (mode === "taken") {
+      assert.ok(await holds(page, () => (localStorage.getItem("waiting.sent.repo/acme-widgets") || "").includes('"captured":true')), "the page did not keep that the send is taken");
+      assert.equal(store.asked.length, 1, "the page asked about a taken send again");
+      await reload(page);
+      assert.ok(await poll(page), "no poll after the reload");
+      assert.ok(await mailAnswered(page, store), "a /mail request got no reply after the reload");
+      assert.equal(store.asked.length, 1, "the page asked about a taken send again after a reload");
+      assert.ok(await answerIs(page, W1, "a"), "a reload dropped the taken answer");
+    }
+    await page.close();
+  }
+});
+
+test("hosted writes: a failed /state read asks about no kept send", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1] }) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  await takePick(page, W1); await send(page);
+  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  await confirmed(page, a);
+  store.lost = true;
+  assert.ok(await poll(page), "no poll while GitHub access is lost");
+  assert.ok(await mailAnswered(page, store), "a /mail request got no reply");
+  assert.equal(store.seen.at(-1).status, 502, "setup: the /state read did not fail");
+  assert.deepEqual(askedIds(store), [], "the page asked about a send after a failed read");
+  assert.ok(await answerIs(page, W1, "a"), "a failed read dropped the sent answer");
+  store.lost = false;
+  store.mail = [];
+  assert.ok(await poll(page), "no poll after access came back");
+  assert.ok(await answerIs(page, W1, null), "after access came back the gone send still shows as sent");
+  assert.deepEqual(askedIds(store), [a.id], "the page did not ask about the send after a good read");
+
+  // Access is lost partway through several asks: the second ask reads "gone", and a /state read fails before its reply reaches the page.
+  const three = [W1, W2, mk("write-shown", 608)];
+  const many = hostStore({ view: viewOf({ items: three }) });
+  const second = await openHost(t, many, { timers: true }); if (!second) return;
+  for (const it of three) await takePick(second, it);
+  await send(second);
+  const out = await mailed(many, "answer", 3, "Send wrote no answer mail for its three answers");
+  await confirmed(second, ...out);
+  // All three are taken, so none of them is gone in truth.
+  many.take(...out.map((s) => s.id));
+  many.loseAt = 2;
+  const first = many.hold("mail");
+  assert.ok(await poll(second), "no poll of the taken sends");
+  await first.seen;
+  const next = many.hold("mail");
+  first.release();
+  await next.seen;
+  assert.ok(await poll(second), "no poll while the second ask is out");
+  assert.equal(many.seen.at(-1).status, 502, "setup: the /state read during the asks did not fail");
+  next.release();
+  assert.ok(await mailAnswered(second, many, 2), "a /mail request got no reply");
+  assert.deepEqual(many.asked.map((x) => JSON.parse(x.body).state), ["taken", "gone"], "the page went on asking after access was lost");
+  for (const it of three) assert.ok(await answerIs(second, it, "a"), `the send of ${it.id} was dropped after access was lost`);
+});
+
+test("hosted writes: a read that started before the send was confirmed does not drop it", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1] }) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  const early = store.hold("state");
+  store.view = viewOf({ items: [W1], lastSend: "2026-10-28T00:00:00Z" });
+  await page.clock.runFor(HOST_POLL_MS + 1000);
+  await early.seen;
+  await takePick(page, W1); await send(page);
+  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  await confirmed(page, a);
+  store.mail = [];
+  const landed = page.waitForEvent("requestfinished", { predicate: (r) => r.url().startsWith(ORIGIN + "state") });
+  early.release();
+  await landed;
+  await page.evaluate(() => fetch("/turn").catch(() => {}));
+  assert.ok(await mailAnswered(page, store), "a /mail request got no reply");
+  assert.ok(await answerIs(page, W1, "a"), "a read older than the send dropped it");
+  assert.ok(await poll(page), "no poll after the early read");
+  assert.ok(await answerIs(page, W1, null), "a read newer than the send left the gone send as sent");
+});
+
+test("hosted writes: only a send missing from the open mail and not settled by the view is asked about", async (t) => {
+  const shown = mk("write-shown", 608);
+  const store = hostStore({ view: viewOf({ items: [W1, W2, shown] }) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  for (const it of [W1, W2, shown]) await takePick(page, it);
+  await send(page);
+  const out = await mailed(store, "answer", 3, "Send wrote no answer mail for its three answers");
+  await confirmed(page, ...out);
+  const of = (it) => out.find((s) => s.re === it.id);
+  // W1's mail is gone, W2's stays open, and the view holds the third.
+  store.mail = store.mail.filter((m) => m.id !== of(W1).id);
+  store.take(of(shown).id);
+  store.view = viewOf({ items: [W1, W2, shown], answers: { [shown.id]: of(shown).record } });
+  assert.ok(await poll(page), "no poll of the changed store");
+  assert.ok(await answerIs(page, W1, null), "the gone send still shows as sent");
+  assert.ok(await poll(page), "no second poll");
+  assert.ok(await mailAnswered(page, store), "a /mail request got no reply");
+  assert.deepEqual(askedIds(store), [of(W1).id], "the page asked about a send that is open or that the view shows");
+  assert.ok(await answerIs(page, W2, "a") && await answerIs(page, shown, "a"), "a send that is open or shown was dropped");
 });
 
 test("hosted writes: an undone answer does not come back from an old view, over a reload", async (t) => {

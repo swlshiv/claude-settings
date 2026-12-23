@@ -94,8 +94,8 @@ Due before cutover:
 
 - The page writer must take page mail only after a 10-second wait, and in send order. Skill waiting-page (`SKILL.md`) does not state either for page mail yet. An undo taken before its answer writes nothing, and the answer then lands. Capture enforces neither: `store_write.py` `capture` takes the one mail it is given.
 - `bin/mail` `take` pushes an answer into the store before it moves the mail, so a page `POST /undo` between the two gets 200 and the answer comes back later.
-- With the hosted page's writes (PR 5502), a page reload during an Undo can keep the send as sent, until the page reads `GET /mail`.
-- With the same writes, while another device's `undo` mail is open, a Withdraw names the wrong stored answer and does nothing.
+- With the hosted page's writes (PR 5502), while another device's `undo` mail is open, a Withdraw names the wrong stored answer and does nothing.
+- A withdrawn answer can still read as sent. The writer takes device A's answer, then device B withdraws it, and the writer takes that too, all before A reads a view that holds the answer. `/mail` reads A's send as `taken`, so A keeps it until the view holds an answer or `lastAnswer` at least as new, or drops the item. Cite: `settled` and `askGone` in `skills/waiting-page/page.html`.
 
 ### The hosted page's reads
 
@@ -125,8 +125,8 @@ Due before cutover:
   - `ask`: the view holds the ask.
   - `read`: the view's record shows the mark or a later value, or the view dropped the item.
   - `undo` of an answer: the view dropped the item. Or, for `unwithdraw`, the view's answer or `lastAnswer` is at least as new as the restored record. Or, for an Undo or a Withdraw, the view's answer is newer than the one taken back. A view that only lacks the record does not let it go.
-  - `undo` of an ask: never.
-- Gap: a kept send whose mail another device took back stays. `/state` lists open mail only, so this device cannot tell that mail from one the writer has taken.
+  - `undo` of an ask: the view never lets it go. Only a `gone` mail does (below).
+- A kept send whose mail is `gone` is also let go: another device took it back, or this device did and was reloaded before the reply. `/state` lists open mail only (`readMail` in `skills/waiting-page/host/core.mjs`), so after each good `/state` read, a 304 too, the page asks `GET /mail` about each kept send that is off that list and not settled by the view. `taken`, `open`, a failed reply or a lost one keeps the send. A failed `/state` read asks nothing, and stops the asks still to come, because lost GitHub access also reads `gone`. A send confirmed after the read began waits for the next read. A later good read that lists a `gone` mail as open shows it as sent again. Cite: `askGone`.
 - The page also keeps each receipt an Undo deleted, which no mail kind carries, until the view has another. Cite: `settled` and `prune`.
 - The comment calls are a stand-in: the mail wakes the session, and the page says a wake was sent. Cite: `comments` in `hostDb`.
 
@@ -144,7 +144,7 @@ Each slice names the grant it needs. A slice with no grant line is landed.
   3. His hand acts (below): the GitHub App, the Cloudflare login, the device key. Grant: each is his act, under the deploy grant.
 - page_grant mail mode: `page_grant.py --mail`, with `mail.committer_of` as the one home of the committer read. It counts a mail answer only when `from` starts with `page/` and the committer is the App's bot name. Rules 3 to 9 still apply. It follows the App step, because the bot name exists only then. Grant: his build grant. Until the Q3 reword, a mail answer is not a grant. The Relayed Grant entry in `settings.json` (line 109) counts only answers fetched with ArtifactData and checked by `page_grant --fetched`, and it refuses "a change to the Relayed Grant entry itself".
 - Slice 2, the store writer. It owns the generated view file `waiting/view.json`, the shared hit list, the raw-commit guard, `mail take` capture, and Worker GET for items and Status. It also ports the page's data layer (`hostDb`, which polls GET `/state` every 30 s and on focus; the 30 s is ruling `own-565-a-poll-30s`). That port is under The hosted page's reads and The hosted page's writes. The store writer takes the ArtifactData batch shape, so it needs no `as_artifact_data`. Each write it makes is one commit (own-1164-a). Grant: own-1097-a (slice 2 build, no deploy, 17:22 CST Dec 11, 2026). A Worker code change needs his deploy grant. A page edit does not. Owner ruling, the answers-and-comments ruling `own-1143-a-answers-comments-slice-two` (2026-12-11 17:05 CST): slice 2 holds answers and comments. It lands later than an answers-only slice would. Landed on main so far: PR 4652 (raw-commit guard), PR 4667 (Worker GET /state and /status), PR 4668 (view builder), as merge commits a59363e71f, 0483c95d07 and 6f54c9004f on origin/main. Cite: `git log origin/main`, which shows each merge commit with its PR number. The store writer is under The store writer, and `mail take` capture under Capture.
-  - The Worker also has GET `/mail` (`readMailState` in `skills/waiting-page/host/core.mjs`): one mail is `open`, `taken` or `gone`. No page code calls it yet.
+  - The Worker also has GET `/mail` (`readMailState` in `skills/waiting-page/host/core.mjs`): one mail is `open`, `taken` or `gone`. The hosted page's writes says when the page asks.
 - Slice 3, cutover of claude-settings. Freeze the artifact's Send, empty its answers once, rewrite `SKILL.md` "Read the answers", and apply the retirements. It also retires `export_page.py`, with the export check (Q4). One live Send per repo at any time. Grant: the Q3 reword must be typed first, because freezing the Send is the cutover for grants. Each retirement needs his word (Q4).
 - Slice 4, other repos: banchi and mailaudit, then degen and home. One PR per repo. Older mockups that exist only in `designData` move out. Each repo gets its own device key. Grant: his grant per repo.
 
@@ -173,6 +173,7 @@ No App credentials are on this Mac. The saved wrangler login's file (`~/Library/
 - Worker: Cloudflare's Workers Free limits (read 2026-12-09 at developers.cloudflare.com/workers/platform/limits) are up to 100,000 requests a day, up to 10 ms CPU per request, and up to 50 subrequests per request.
 - Per Send: 1 request, at most 4 subrequests, and 1 commit on the mail ref. CPU per request is unmeasured (U2).
 - Per visible page hour: at most 120 `/state` polls (one per 30 s), plus one request at load and one at each focus. Cite: `HOST_POLL_MS` and `subscribe` in `hostDb`, `skills/waiting-page/page.html` (the poll skips a hidden page). Two visible hours a day (unmeasured): 240 polls, plus load reads, focus reads and Sends. Each `/state` request spends one REST call (the view, `readStoreFile` in `skills/waiting-page/host/core.mjs`) and one GraphQL query (the mail, `readMail` in the same file) from the App installation's rate limits. The share used is unmeasured.
+- `/mail` asks from a page: one request at a time, none for a send that is open or settled. A send read as `taken` is marked in `localStorage` and not asked about again. One that reads `open` or fails is asked about again after each good `/state` read. Each ask is at most two Contents API reads of the mailbox. Cite: `askGone` in `hostDb`, `skills/waiting-page/page.html`, and `readMailState` in `skills/waiting-page/host/core.mjs`.
 - New processes of ours: 0. The `ArtifactComments` watch retires at cutover.
 
 ### Probe 0 result

@@ -719,13 +719,14 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
         finally:
             _m.drop_worktree(root, tmp, wt)
     close_replaced(host, n, info)  # after the checks and the push, so a red or refused step closes nothing; before the ready mark, which may stay unmarked
+    host.passed_head = info["head"]  # the head the checks above ran on; a later read may have replaced the run's first one
     ok, why = (False, "") if sent else host.ready(n)  # a head this run pushed takes no mark from it
     if sent:
         _m.say(f"merge: #{n} stays a draft: this run pushed a page commit, so it did not mark the pull request ready. After the draft run of the new head shows, run this again. No pull request was merged.")
     elif ok:
         _m.say(f"merge: #{n} is ready now. No pull request was merged. When its run is green, run --confirm again to merge.")
     else:
-        _m.say(f"merge: #{n} stays a draft ({' '.join(why.split()) or 'no reason given'}). Mark it ready after its draft run shows, then run --confirm again to merge. No pull request was merged.")
+        _m.say(f"merge: #{n} stays a draft ({' '.join(why.split()) or 'no reason given'}). Once it is marked ready and its run is green, run --confirm again to merge. No pull request was merged.")
     _m.sync_type_labels(host, n, info)  # last: its writes clear the GET memo
     return 0
 
