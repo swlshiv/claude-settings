@@ -252,7 +252,7 @@ role_model_allow("role-model: reviewer on sonnet with a Round 2 of 3 line is all
            "Round 2 of 3. Re-check the diff.")
 role_model_allow("role-model: reviewer on sonnet with a Round 3 of 3 line is allowed", "reviewer", "sonnet",
            "Round 3 of 3. Re-check the diff.")
-# There is no reviewer round 4, so a sonnet spawn at its row is refused too.
+# There is no fourth reviewer pass, so a sonnet spawn at its row is refused too.
 add("role-model: reviewer on sonnet with a Round 4 of 3 line is denied (there is no round 4)", "deny", "roles-third-round-steps-up",
     tool="Agent", config=ROLE_REAL_CFG, carries="no reviewer round 4", **role_input("reviewer", "sonnet", "Round 4 of 3. Re-check the diff."))
 # The row reads a round line on line three too: the same scan the step-up reads.

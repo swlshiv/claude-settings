@@ -466,7 +466,7 @@ class ReviewLogDraws(tm.Env):
             return False  # the fix check's history rule (the newest earlier log, git's descent) is a host read: this fixture has no earlier log to pass it
         self.assertEqual(rc, 0, f"{where}: the form takes it, and main exited {rc}; stderr {err.strip()!r}")
         fields = self.drawn_fields(d)
-        want = {"n": 7, "head": d["head"], "kind": "normal", "net": d["net"], **fields}
+        want = {"n": 7, "head": d["head"], "kind": "normal", "net": d["net"], **fields, "grant": None}  # a printed record never carries a grant
         body = posted_body(self, out)
         for label, text in form_variants(body):
             got = review_fn(self, "parse_review")(text)

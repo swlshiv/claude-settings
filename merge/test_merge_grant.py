@@ -3,7 +3,7 @@
 
 Run: python3 merge/test_merge_grant.py
 
-No round 4 exists (decision hold-unsafe-after-round-3). Old logs that hold one still parse, so a reader of history reads them, and
+No fourth review pass exists (decision hold-unsafe-after-round-3). Old logs that hold one still parse, so a reader of history reads them, and
 review_state never reads one done. The cases here cover that parser form and that reading.
 The review-record fixtures (record_text, parse_text, review_fn and the REVIEW_* constants) come from merge/test_merge.py: a case
 extends that fixture, it does not copy it. Importing it runs none of its cases.
@@ -140,7 +140,7 @@ class ReviewGrantRules(unittest.TestCase):
     """review_state over an old log with a fourth round. It reads open whatever its verdict, net value or fix check say."""
 
     def test_an_old_log_with_a_round_four_reads_open_whatever_it_says(self):
-        # control: rounds 1-3 with a passing round 3 read done, so "open" below is for the fourth round alone
+        # control: three rounds with a passing last one read done, so "open" below is for the fourth pass alone
         three = tm.REVIEW_FAILED_THREE[:2] + ("Round 3: reviewer, opus, PASS",)
         self.assertEqual(tm.record_state(self, tm.record_text(rounds=three)), "done", "the three-round control does not read done")
         for verdict in ("PASS", "FAIL"):

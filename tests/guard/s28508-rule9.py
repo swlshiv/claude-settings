@@ -111,7 +111,7 @@ add("floor step-up: reviewer Round 3 of 3 on sonnet is allowed", "allow",
 add("floor step-up: reviewer Round 3 of 3 on opus is denied (the grant is per spawn, not standing)", "deny",
     "agent-model-cap", tool="Agent", prompt="Round 3 of 3. Re-check the diff.",
     model="claude-opus-5-5", subagent_type="reviewer")
-# There is no reviewer round 4 (decision hold-unsafe-after-round-3), so the spawn is refused.
+# There is no fourth reviewer pass (decision hold-unsafe-after-round-3), so the spawn is refused.
 add("floor step-up: reviewer Round 4 of 3 with no model is denied (there is no round 4)", "deny", STEP_UP, config=MERGECFG,
     tool="Agent", prompt="Round 4 of 3. Re-check the diff.", subagent_type="reviewer", carries="no reviewer round 4")
 add("floor step-up: builder Try 2 of 3 on sonnet is allowed", "allow",

@@ -411,7 +411,7 @@ class NextActShapes(LedgerCase):
 
     def test_an_old_log_with_a_round_four_reads_new_pull_request(self):
         grant = ("Grant: #7, item 444 a, owner, 2026-11-10 12:00 CST",)
-        # An old log with a round 4 reads open and owes no round. A new pull request has no age limit (ruling own-572-a-ledger-by-age-only).
+        # An old log with a fourth review pass reads open and owes no review. A new pull request has no age limit (ruling own-572-a-ledger-by-age-only).
         rounds = tm.REVIEW_FAILED_THREE + ("Round 4: reviewer, opus, PASS",)
         out = self.reviewed(LedgerHost([pull(7)], comments=[record(7, 1000, rounds=rounds, grant=grant)]))
         self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} open: ", "#7's old log with a round 4 does not read open")
