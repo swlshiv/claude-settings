@@ -8539,8 +8539,8 @@ class AgentEndLeastRecentFirstTests(_AgentEndFixture):
     The rule: the reaper keeps its place per repo in one small cursor file, in the state folder beside the payload
     log and named for the repo root. The file holds one tree path, the cursor. A run starts after the cursor's tree
     in git's list order and wraps round. A cursor that names no queued tree, and a missing or unreadable cursor,
-    mean git's order from the top. The payload log is not read for order. A run writes the cursor at most once, and
-    not at all when it judged no tree.
+    mean git's order from the top. The payload log is not read for order. A run writes the cursor after each judged
+    tree that stays, and not at all when it judged no tree.
 
     Every tree here is dirty and 31 minutes idle, so each stays kept and a later run can judge it again. Git's list
     order is pinned to `self.orders` (`pinned_listing`), so each case knows the cycle. The stage runs on
@@ -8679,7 +8679,8 @@ class AgentEndLeastRecentFirstTests(_AgentEndFixture):
         if os.path.isdir(folder):
             for name in os.listdir(folder):
                 path = os.path.join(folder, name)
-                if os.path.isfile(path) and not name.startswith(self.PAYLOAD_FILES):
+                # A lock file is not a cursor: the stage's per-repo lock holds no place in the queue.
+                if os.path.isfile(path) and not name.startswith(self.PAYLOAD_FILES) and not name.endswith(".lock"):
                     with open(path, "rb") as handle:
                         found[name] = handle.read()
         return found
@@ -8791,9 +8792,140 @@ class AgentEndLeastRecentFirstTests(_AgentEndFixture):
             size = len(after[written[0]])
             self.assertLessEqual(size, bound, "run %d left a cursor of %d bytes, over %d for %d trees"
                                  % (run + 1, size, bound, len(queue)))
+        locks = [n for n in os.listdir(os.path.dirname(self.log_file()))
+                 if n.endswith(".lock") and not n.startswith(self.PAYLOAD_FILES)]
+        self.assertLessEqual(len(locks), 1, "12 runs of one repo left %d stage lock files: %s" % (len(locks), locks))
         rows, written, _ = self.run_and_diff(ender, clock, budget=-1.0)
         self.assertEqual(self.judged_rows(rows, ender), [], "control: a run with no budget judged a tree")
         self.assertEqual(written, [], "a run that judged no tree wrote %s" % written)
+
+    def unpushed_tree(self, name):
+        """An agent tree, 31 minutes idle, clean, with one commit of its own on no remote."""
+        path = self.tree(name)
+        write(os.path.join(path, name + ".txt"), name + "\n")
+        require(run_vcs(path, "add", "-A").returncode == 0, "add failed in %s" % name)
+        require(run_vcs(path, "commit", "-q", "-m", name).returncode == 0, "commit failed in %s" % name)
+        _age_admin_files(path, 31 * 60)
+        return path
+
+    @contextlib.contextmanager
+    def git_calls(self):
+        """The argument lists of every `git_reads._git` call inside the block."""
+        calls, real = [], sweep.git_reads._git
+
+        def spy(where, *args, **kwargs):
+            calls.append(args)
+            return real(where, *args, **kwargs)
+
+        with mock.patch.object(sweep.git_reads, "_git", new=spy):
+            yield calls
+
+    def test_a_killed_stage_resumes_past_the_last_judged_tree(self):
+        """A kill runs no `finally`, so the case puts back the state folder as it stood at the kill."""
+
+        class Killed(BaseException):
+            pass
+
+        ender, queue = self.stage(4, tag="killed")
+        clock = _StageClock()
+        real = sweep.decide_agent_end_worktree
+        seen, at_kill = [], {}
+
+        def dies_on_third(where, entry, *args):
+            if len(seen) == 2:
+                at_kill.update(self.state_files())
+                raise Killed()
+            seen.append(_norm_path(entry["path"]))
+            return real(where, entry, *args)
+
+        with mock.patch.object(sweep, "decide_agent_end_worktree", new=dies_on_third):
+            with self.assertRaises(Killed):
+                self.hook_run(ender, clock, budget=100)
+        self.assertEqual(self.short(seen), self.short(queue[0:2]), "control: the killed run did not judge two trees")
+        state = os.path.dirname(self.log_file())
+        for name in self.state_files():
+            if name not in at_kill:
+                os.remove(os.path.join(state, name))
+        for name, data in at_kill.items():
+            with open(os.path.join(state, name), "wb") as handle:
+                handle.write(data)
+        again = self.reached(self.hook_run(ender, clock, budget=1.5), ender)
+        self.assertEqual(self.short(again), self.short(queue[2:4]),
+                         "the run after a killed stage judged %s: the kill left no cursor at the last judged tree"
+                         % self.short(again))
+
+    def test_a_second_stage_in_the_same_repo_skips(self):
+        """A second agent ends while the first one's stage runs. It judges no tree and still stops its own
+        agent's process. Another repo's stage runs, and a later stage of this repo runs."""
+        shared = os.path.join(self.root, "lock-cfg")
+        other_ender, _ = self.stage(2, tag="lock-other", cfg=shared)
+        ender, queue = self.stage(2, tag="lock-held", cfg=shared)
+        second = self.add("second")
+        clock = _StageClock()
+        real = sweep.decide_agent_end_worktree
+        judged, during, signalled = [], {}, []
+
+        def stop_decision(target, payload=None):
+            if _norm_path(target) != _norm_path(second):
+                return None, []
+            return None, [{"pid": 4242, "action": "reap", "reason": "agent-ended"}]
+
+        def nested(name, path):
+            start = len(judged)
+            thread = threading.Thread(target=self.reap.handle, args=(self.payload(path),), daemon=True)
+            thread.start()
+            thread.join(120)  # a hang guard: a second stage that waits on the lock never returns
+            during[name] = (thread.is_alive(), judged[start:])
+
+        def holding(where, entry, *args):
+            judged.append(_norm_path(entry["path"]))
+            if len(judged) == 1:
+                nested("same", second)
+                nested("other", other_ender)
+            return real(where, entry, *args)
+
+        with mock.patch.object(sweep, "decide_agent_end_worktree", new=holding), \
+                self.on_clock(clock), \
+                mock.patch.object(self.reap, "_decide", new=stop_decision), \
+                mock.patch.object(sweep, "send_signal", new=lambda pid: signalled.append(pid) or "sent"):
+            self.reap.handle(self.payload(ender))
+            start = len(judged)
+            self.reap.handle(self.payload(ender))
+            later = judged[start:]
+        self.assertIn("same", during, "scope: the first stage judged no tree, so no second stage ran")
+        self.assertEqual(signalled, [4242], "the second agent end did not stop its own agent's process")
+        self.assertTrue(during["other"][1], "control: another repo's stage judged no tree while this one ran")
+        self.assertTrue(later, "a stage after the first ended judged no tree: the lock was not released")
+        hung, trees = during["same"]
+        self.assertFalse(hung, "the second stage waited on the first one's lock")
+        self.assertEqual(self.short(trees), [], "a second stage in the same repo judged trees while the first ran")
+
+    def test_agent_end_runs_no_patch_read(self):
+        self.new_repo("patch")
+        ender = self.add("ender")
+        tree = self.unpushed_tree("u0")
+        with self.git_calls() as calls:
+            rows = self.judged_rows(self.hook_run(ender, _StageClock(), budget=100), ender)
+        self.assertEqual([r["action"] for r in rows], ["keep"], "control: the unpushed tree was not kept: %s" % rows)
+        self.assertIn("unpushed", rows[0]["reason"], "control: the tree was kept for another cause")
+        entry = [e for e in sweep.parse_worktree_list(self.primary) if _norm_path(e["path"]) == _norm_path(tree)]
+        self.assertEqual(len(entry), 1, "scope: git lists no entry for the unpushed tree")
+        with self.git_calls() as full:
+            sweep.decide_worktree(self.primary, entry[0])
+        self.assertIn("cherry", [a[0] for a in full], "control: the full sweep ran no patch read")
+        self.assertEqual([a for a in calls if a[0] == "cherry"], [], "agent end ran a patch read for an unpushed tree")
+
+    def test_the_stage_reads_push_state_once(self):
+        self.new_repo("push-once")
+        ender = self.add("ender")
+        for n in range(3):
+            self.unpushed_tree("u%d" % n)  # distinct HEADs, so no tree's push read answers another's
+        with self.git_calls() as calls:
+            rows = self.judged_rows(self.hook_run(ender, _StageClock(), budget=100), ender)
+        self.assertEqual(len(rows), 3, "scope: the stage did not judge the three trees: %s" % rows)
+        self.assertTrue(all("unpushed" in r["reason"] for r in rows), "control: push state not judged: %s" % rows)
+        walks = [a for a in calls if a[:2] == ("rev-list", "--stdin")]
+        self.assertEqual(len(walks), 1, "the stage read push state %d times for 3 trees, want once" % len(walks))
 
     def test_two_repos_keep_separate_cursors(self):
         """Two repos share one state folder. Each repo's run resumes after its own cursor, whatever the other ran."""
