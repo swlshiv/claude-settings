@@ -3497,19 +3497,6 @@ class ClaimSurvivesUnknown(Env):
         assert_unknown_stop_keeps_the_claim(self, rc, out, claimed[0] if claimed else None)
         self.assertFalse(getattr(self.host, "merged", False), "the PUT was made")
 
-    def test_a_records_merge_that_fails_without_a_conflict_after_the_claim_push_stops_unknown_and_keeps_the_claim(self):
-        claimed = []
-        self.host.on_claim = lambda: claimed.append(self.head())
-        real_git = merge.git
-        def merge_fails_without_a_conflict(cwd, *a, input=None):
-            if claimed and "--no-commit" in a:  # the records proof's merge: it fails, and leaves no unmerged file
-                return 1, "fatal: unable to write new index file"
-            return real_git(cwd, *a, input=input)
-        with unittest.mock.patch.object(merge, "git", merge_fails_without_a_conflict):
-            rc, out = self.run_merge("7", "--confirm")
-        assert_unknown_stop_keeps_the_claim(self, rc, out, claimed[0] if claimed else None)
-        self.assertFalse(getattr(self.host, "merged", False), "the PUT was made")
-
     def test_a_worktree_gone_at_the_base_proof_after_the_claim_push_stops_unknown_and_keeps_the_claim(self):
         claimed = []
         def tree_swept():

@@ -2598,18 +2598,20 @@ class GuardModuleFamilyTests(unittest.TestCase):
                                             "copy and never kills a mutant" % name)
 
     def test_a_suite_that_loads_a_table_module_inside_a_function_is_kept(self):
-        """lint/test_hook_catalog.py imports guard_merge inside a test method, so the import walk finds it only
+        """lint/test_guard_merge_imports.py imports guard_merge inside a test method, so the import walk finds it only
         through a function-bound load. The union keeps it beside the family line. The scope is asserted first, then
         the print."""
-        target, suite = "hooks/guard_merge.py", "lint/test_hook_catalog.py"
+        target, suite = "hooks/guard_merge.py", "lint/test_guard_merge_imports.py"
         self.assertIn(target, guard_table(), "the fixture: %s keeps its GUARD_MODULE_FAMILIES row" % target)
         self.assertIn(suite, row_walk_suites(target), "the fixture: the import walk reaches %s for %s" % (suite, target))
         tree = ast.parse(show(REPO, "HEAD", suite))
-        module_level = [node for node in tree.body if isinstance(node, ast.ImportFrom) and node.module == "guard_merge"]
+        def loads(node):
+            return (isinstance(node, ast.ImportFrom) and node.module == "guard_merge"
+                    or isinstance(node, ast.Import) and any(alias.name == "guard_merge" for alias in node.names))
+        module_level = [node for node in tree.body if loads(node)]
         self.assertEqual(module_level, [], "the fixture: %s has no module-level import of guard_merge" % suite)
         in_def = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                  and any(isinstance(inner, ast.ImportFrom) and inner.module == "guard_merge"
-                          for inner in ast.walk(node))]
+                  and any(loads(inner) for inner in ast.walk(node))]
         self.assertTrue(in_def, "the fixture: %s imports guard_merge inside a def" % suite)
         code, out, err = run_cli(["--tests-for", target])
         self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
