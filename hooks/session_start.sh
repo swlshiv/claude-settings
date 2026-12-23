@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin refresh per git store. Grant lines print first, so a killed hook delivers them. On resume it says if the recorded worktree is gone, and tells a hat holder to retake its hat. Names the clone to cd to from the live pin. Warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; over 50 agent worktrees; a check or fetch that could not run; a page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level or says it is unknown.
 # In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch; it says so when the patch is not applied.
-# With no git tree, prints the tier and self lines only. Always exits 0, nothing on stderr.
+# With no git tree, prints the role and self lines only. Always exits 0, nothing on stderr.
 
 # A cloud install links this script through .cs-current. Run its real file, so each sibling read below belongs to the
 # generation this process started in (decision install-hooks-whole). The re-run sees its own real path, so it runs once.
@@ -56,13 +56,14 @@ tier_line() {
 }
 
 # self_line: every session, how to address itself (decision session-self-line). Its own function, so no change to
-# the tier line's condition can drop it. No raw id: the payload's session_id is not shown to be the desktop's id.
+# the session role line's condition can drop it. No raw id: the payload's session_id is not shown to be the desktop's id.
 # Cost: one builtin printf per start; no process, no file.
 self_line() {
   printf '%s\n' 'your own session: in the desktop app, get_session, set_session_title and archive_session take session_id "self"; in a cloud session, pass get_session no session_id for your own record. send_message never takes "self". Copy your own id from get_session, never from memory.'
 }
 
-command -v git >/dev/null 2>&1 || { tier_line; self_line; exit 0; }
+command -v git >/dev/null 2>&1 || self_line
+command -v git >/dev/null 2>&1 || { tier_line; exit 0; }
 
 # bounded_run <dir> <outfile> <errfile> <command and args...>: runs the command in <dir>, stdout to <outfile>, stderr to
 # <errfile>, killed after CLAUDE_SETTINGS_FETCH_TIMEOUT seconds (default 2). When the bound hits, the watchdog kills the
@@ -307,7 +308,8 @@ case "$ss_rp" in
     ;;
 esac
 ptr_store=""
-[ -n "$toplevel" ] || { tier_line; self_line; exit 0; }
+[ -n "$toplevel" ] || self_line
+[ -n "$toplevel" ] || { tier_line; exit 0; }
 
 # One temp folder for the run, made only inside a git tree and removed on a normal end and on TERM (what the harness and the
 # watchdog send). Each step below names its file inside it; the first is bf_ls, in bounded_fetch, called after this point. A
