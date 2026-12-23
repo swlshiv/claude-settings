@@ -1,12 +1,12 @@
 {
  "id": "shared-session-setup-capability",
  "title": "One shared session setup that child repos point to",
- "status": "todo",
+ "status": "doing",
  "phase": "next",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
  "why": "Owner, 23:08 CST Dec 22 (relayed), on hearing that Banchi has its own worktree and sync scripts with no shared version: \"this doesn't make sense it should've just pointed to claude-settings for this?\"",
- "note": "Feedback for filing, not a build grant. The relaying session read banchi scripts/worktree-create.sh, worktree-provision.sh, worktree-guard.sh and primary_sync.py and found no shared equivalent (names only checked in other repos). Its candidate, its own reading: one setup capability here that tells a cloud clone from a Mac checkout and a linked worktree, each repo naming only its install steps; keeping the live main checkout on main may stay Banchi's. Banchi draft PRs 1253 and 1254 fix two cloud gaps locally. Prior work: 0 hits (item-search, Dec 22). Triage read none of it.",
+ "note": "Started: owner, 23:43 CST Dec 22 (relayed): \"spawn a session for this to be addresseed rn if you don't see a session addressing it aready\". Lane local_be3576f6. The relaying session read banchi scripts/worktree-create.sh, worktree-provision.sh, worktree-guard.sh and primary_sync.py and found no shared equivalent (names only checked in other repos). Its candidate, its own reading: one setup capability here that tells a cloud clone from a Mac checkout and a linked worktree, each repo naming only its install steps; keeping the live main checkout on main may stay Banchi's. Banchi draft PRs 1253 and 1254 fix two cloud gaps locally. Prior work: 0 hits (item-search, Dec 22). Triage read none of it.",
  "source": "Session \"Banchi cloud session capabilities\" to triage, 23:09 CST Dec 22, under decision owner-feedback-inbox.",
- "updatedAt": "2026-12-22T23:09:57-06:00"
+ "updatedAt": "2026-12-22T23:46:18-06:00"
 }
