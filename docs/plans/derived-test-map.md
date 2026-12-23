@@ -18,7 +18,7 @@ A change runs the tests that can fail because of it, and no others. Every test i
 
 ## Why a pick saves little today
 
-1. **Unsplit tests.** Here, `WHOLE_TREE_SUITES` run on every change that picks: 3624 listed seconds, against 6008 for every row of `.github/scripts/suite-seconds.json`. `merge/test_merge.py` and `hooks/test_guard.py` have no row, so the share is too low.
+1. **Tests that run on every change.** Here, `WHOLE_TREE_SUITES` names 68 test files that run on every push and queue run.
 2. **Hub files.** In q_max, about 370 of 530 test files reach two shared files (its decision `lane-runs-the-tests-for-names`). Splitting tests does not fix that; splitting the shared files can.
 3. **Run-everything fallbacks.** Here, a change to a file that is neither `.py` nor a docs record runs every suite (`ci-scope.sh`; debt `whole-tree-census-coarse`, with work on branch `picker-data-hop`).
 4. **Jobs start anyway.** A pick skips steps inside a job. Dropping an empty job is a separate act.
@@ -69,28 +69,27 @@ Step 1, partial (2026-12-23, `select` alone, an agent's figures from main at `e7
 
 So the build covers every language, and the languages of the repos with live CI come first.
 
-## Measured on this repo: the always-run tests are the cost
+## What CI spends here, measured
 
-Static reads on main at `d0821463448`, 2026-12-23: the newest 20 changes, 275 `test_*.py` files, listed seconds only.
+24 green merge queue runs, 23:47 CST Dec 22 to 03:08 CST Dec 23, 2026, from GitHub's own job and step times: 561740 job-seconds.
 
-| Pick | Test-file runs of 5500 | Listed seconds of 103400 |
-|---|---|---|
-| Today's selector, always-run list included | 2516 | 83701 |
-| Today as CI runs it (7 of 20 changes run everything) | 3357 | 87940 |
-| A strict reader: a test covers all it can reach | 5144 | 103400 |
+| Change | Runs | Job-seconds each | Wait to green |
+|---|---|---|---|
+| Code, or code with other files | 11 | 38403 to 44144 | 28 to 33 min |
+| In between | 3 | 14380 to 16956 | 29 min |
+| Records only: decisions, debts, notes, plans | 10 | 5429 to 6334 | 17 to 30 min |
 
-- The always-run list costs 3624 seconds on each change, so 72480 over the 20. That is 82 percent of what CI runs today. Every other pick together is about 11200.
-- Better picking alone can save little here: 4239 seconds, or 5 percent, if no change ran everything.
-- The strict reader makes CI slower. Almost every test reaches almost every file through a few shared modules. With no always-run test at all it still picks 5124 of 5500. An earlier draft of this plan rested on it, and its own stop rule ended it.
-- So the answer to "our tests arent well split out no?" is yes, for this repo. Splitting comes first.
-- Limits: 47 of the 68 always-run files have no listed time. The `.mjs`, `.sh` and `.ps1` tests are not counted.
+- **The heavy runs do not pick.** They cost about the same whatever changed. PR #5420 changed one mod and a mockup and cost 40534. PR #5424 changed `lint/report_guard.py` and one test and cost 38403. Hand-written flags in `ci-scope.sh` start most of that. The guard's fixture and mutation jobs are 39 percent of a heavy run.
+- **Records-only runs test the checkers, not the records.** 65 test steps take about 5040 of the 5980 job-seconds. The 25 checks that read the records take about 120. With no test step at all, the wait would be about 5 minutes and not 19 (computed from the step times).
+- **A strict reader is no use.** A static reader that counts everything a test can reach picks 5144 of 5500 test-file runs over 20 changes. Today's picker picks 2516. Almost every test reaches almost every file through a few shared modules.
+- `suite-seconds.json` lists only the slower files, so a share of it is not a share of CI.
 
 ## Child repos copy this repo's split
 
 Owner, 2026-12-23 01:56 CST: "child repos should just copy what claude-settings has divied up tests as between draft/ready/merge queue run". So a child repo gets no split of its own. The split here (decisions `draft-until-reviewed` and `push-skip-on-proven-tree`):
 
-- Draft: the lint checks, and the tests the change itself edits.
-- Ready: nothing the draft run already passed.
+- Draft: the lint jobs with the tests picked for them, the tests the change edits, the Mac tests it reaches, and each suite of `REACHED_SUITES` that it feeds.
+- Ready: the install checks for a code change, and nothing the draft run already passed.
 - Merge queue: the picked tests, plus the ones that always run.
 - Once a day: every test.
 
@@ -103,10 +102,11 @@ One shared reader, with a part for each language, works out the map on each run 
 Routes not taken:
 
 - Each repo's own selector behind one contract: there are eight today with no shared code, and an empty answer can mean "unknown".
-- A map recorded while tests run: it needs a stored file and an earlier run, so it cannot see a new test.
 - An outside tool: tree-sitter gives syntax only, and Pants and Bazel need build files.
 
-**Where it lives.** The parts go behind `reading_suites` in `hooks/mutate_guard.py`, which every picker here already calls. No second core. Four callers ask different questions, and each keeps its own answer: `--tests-for`, `--lint-suites` for the push and queue runs, `--lint-suites` for a draft run and for the local lint proof (`bin/ci-job`), and the draft picker `.github/scripts/touched-tests.py`. The new reads are off unless a caller turns them on. The draft run, the local proof and the draft picker keep them off until choice 1, and a test holds their picks unchanged. The shell, JS, PowerShell and mod rules in `touched-tests.py` move into the parts then.
+**Open: record the reads while the tests run.** One recorder on Linux sees each file a test opens, in every language at once. This repo already uses one such record for the guard tests (`TRACED_READS`, decision `guard-reads-turn-guard-on`), taken by hand. A test with no record yet always runs, so a new test is safe. The cost is a stored map, up to a day old. A CI run on a throwaway branch (`probe-trace-test-reads`) records every Linux test step now. Replaying the 24 changes above on that record decides between it and the static parts below.
+
+**Where it lives.** The parts go behind `reading_suites` in `hooks/mutate_guard.py`, which every picker here already calls. It returns only `test_*.py` files, and the mod tests start on a flag, so it grows to name tests of every language. No second core. Four callers ask different questions, and each keeps its own answer: `--tests-for`, `--lint-suites` for the push and queue runs, `--lint-suites` for a draft run and for the local lint proof (`bin/ci-job`), and the draft picker `.github/scripts/touched-tests.py`. The new reads are off unless a caller turns them on. The draft run, the local proof and the draft picker keep them off until choice 1, and a test holds their picks unchanged. The shell, JS, PowerShell and mod rules in `touched-tests.py` move into the parts then.
 
 **The answer.** For a change: the test files, or `all` with the reason. Test classes come only where a repo has them today (degen's Swift picker). Here `reached_test_classes` reads the changed lines of a test file, not product code, so classes from product code are a later step. "Nothing found" is never an empty answer. It means `all`.
 
@@ -141,26 +141,24 @@ Routes not taken:
 
 - Keep: the step from a data file to the module that reads it, its "no rule" signal, and its test cases.
 - Drop: proof by file name alone, the text search over other languages, and its `ci-scope.sh` block, which conflicts with main.
-- It closes when step 3 lands.
+- It closes when step 4 lands.
 
 ## Order
 
-Each step that changes a pick reports the listed seconds it saves on the same 20 changes. A change to a pick that saves nothing, here or in the repo that takes it, does not land. A safety step (2) and a language part the owner asked for (5) need no saving to land.
+The measure is real queue time: job-seconds and the wait to green, on the 24 changes above.
 
-1. **Split the costliest always-run tests**, so that only the cases that read the repo's own tree always run, and the rest are picked.
-   - First take the 47 missing times from CI logs, because the costliest file may be one of them.
-   - Listed today: `hooks/test_guard_beat.py` (420 s), `hooks/test_checks_never_raise.py` (322 s), `hooks/test_mutate_ci.py` (307 s), `hooks/test_wrappers.py` (284 s) and `lint/test_ci_job.py` (267 s). Together they are 1600 of the 3624 seconds, so splitting these five can save at most 32000 of the 87940, or 36 percent. Whether each can be split is unread.
-   - Leave the merge tests to PR #5473. A full run still runs the same number of cases.
-   - Measure again before the next step.
-2. **The safety net, before any pick narrows.** `pick_check.py` replays real red runs from here and banchi, and keeps each one as a test case, because GitHub deletes old logs. It needs 20 with no new miss. One planted miss per language goes red. "No rule" runs everything for the paths that narrow today with no test found, in the push and queue runs, which makes some runs longer. `ci-scope.sh` pads the selector's output into a list, so a printed `all` is lost today: this step carries it through.
-3. **Cover the paths that make a change run everything**: in the 20 changes, mod and page `.mjs` files with their `.json`, `.html` and `.md` files, shell files, and data files. This is the data part from #5256 and the JS part, with today's selector tests as the control.
-4. **Start no job with an empty pick** in the push and queue runs (`actions/all-jobs-passed` has to accept that skip). Name the jobs that would be empty after step 1 first.
-5. **The other languages**: JS and TS as banchi and mailaudit write them, then the rest of shell, then Swift, one pull request each. Each new reader file joins the list in `ci-scope.sh` that makes a change to the picker run everything. Test discovery comes with them.
+1. **Records-only changes**, in push and queue runs only: start only the test steps that read, list or may read the four record folders. The recorded run is the proof. The checks that read records always run. A draft run does not change.
+   - It rests on the ruling that a queue run runs what the change touches plus the mandatory gates (owner, 01:18 CST Dec 14, 2026; decision `push-skip-on-proven-tree`). It closes the records part of debt `whole-tree-census-coarse`.
+   - The records-only short run of a pull request (decision `lanes-run-no-full-ci-job`) skips whole jobs. It stays as it is.
+2. **Choose the map** by replaying the 24 changes on the recorded reads, against today's picker.
+3. **The safety net, before any other pick narrows.** `pick_check.py` replays real red runs and keeps each one as a test case, because GitHub deletes old logs. One planted miss per language goes red. A changed path that no test covers runs everything, but for a Markdown record under `docs/`. The selector exits non-zero for that, because `ci-scope.sh` loses a printed `all`.
+4. **The changes that run everything without need**, such as a mod or a data file. This takes the data part from #5256. The flags in `ci-scope.sh` come from the map, not from a hand-written list.
+5. **Start no job with nothing picked** (`actions/all-jobs-passed` has to accept that skip).
 6. **Child repos**, one pull request each on the owner's yes, through one shared action pinned by SHA that carries the split above. A repo moves only with live CI, a daily full run, real red runs replayed with no miss, and a real saving. banchi and mailaudit come first. The other repos wait for their CI to come back on, which is their own compliance work and not part of this build. Until a repo moves, its own selector stays.
 
 ## Choices for the owner
 
 None blocks steps 1 to 5.
 
-1. After step 5: may a draft run use the new map? The answer here holds for the child repos too. This changes the Dec 13 and Dec 14 rulings on what a draft runs. Gain: an earlier red. Lose: draft runs run more tests.
+1. After step 4: may a draft run use the new map? The answer here holds for the child repos too. This changes the Dec 13 and Dec 14 rulings on what a draft runs. Gain: an earlier red. Lose: draft runs run more tests.
 2. Per child repo, once step 6 allows it: may its files and CI take the shared pick? Gain: fewer runner-seconds. Lose: a miss reaches main before the daily run shows it.
