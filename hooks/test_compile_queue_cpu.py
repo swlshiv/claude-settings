@@ -577,8 +577,8 @@ BUSY_LOAD = "9.0"  # over the darwin row's 4.0: a run that judges the CPU waits 
 class NoSlotRunTest(CompileCpuCase):
     """`compile-queue run -- [verdict] CMD` runs at once, with no CPU wait and no slot, when CMD is a lint or a hold, not a compile
     (decision machine-load-brake). cheap-lints answers at once on --diff and waits by itself in the full form. `sim-test --hold`
-    takes no slot (bin/sim-test's header); --hold counts only among sim-test's own leading flags. A command that only mentions
-    either still waits, and the disk floor still refuses. cheap-lints, sim-test and verdict are stubs on this run's folder."""
+    takes no slot (bin/sim-test's header); --hold counts only among sim-test's own leading flags, and a hold whose command after
+    `--` is a build or a test the guard holds still waits and takes a slot. A command that only mentions either still waits, and the disk floor still refuses. cheap-lints, sim-test and verdict are stubs on this run's folder."""
 
     def setUp(self):
         super().setUp()
@@ -618,8 +618,24 @@ class NoSlotRunTest(CompileCpuCase):
                           "sim-test --hold with its flags and a command": [self.stub("sim-test"), "--device", "pro", "--hold",
                                                                            "--for", "60", "--", "true"],
                           "sim-test with --hold after --for": ["sim-test", "--for", "60", "--hold"],
+                          "sim-test --hold with a command that only names a build": ["sim-test", "--hold", "--", "echo", "swift test"],
                           "sim-test --hold through verdict": ["verdict", "sim-test", "--hold"]})
         return forms
+
+    def held_build_forms(self):
+        """A hold whose command after `--` the guard holds as heavy (hooks/guard_stream.py cpu_heavy_hits). sim-test is the stub,
+        which marks and runs nothing after `--`. POSIX only, as the other executable forms."""
+        if os.name == "nt":
+            return {}
+        hold = ["sim-test", "--hold", "--"]
+        return {"a hold before swift test": hold + ["swift", "test"],
+                "a hold before make in sh -c": hold + ["sh", "-c", "make -j8"],
+                "a hold before xcodebuild build": hold + ["xcodebuild", "build"],
+                "a hold before pytest": hold + ["pytest", "-n", "8"],
+                "a hold with its flags before swift test": [self.stub("sim-test"), "--device", "pro", "--hold", "--for", "60",
+                                                            "--", "swift", "test"],
+                "a hold through verdict before swift test": ["verdict"] + hold + ["swift", "test"],
+                "a hold before swift test through verdict": hold + ["verdict", "swift", "test"]}
 
     def test_a_lint_or_a_hold_runs_with_no_cpu_wait(self):
         for form, cmd in self.free_forms().items():
@@ -634,8 +650,18 @@ class NoSlotRunTest(CompileCpuCase):
             with self.subTest(form=form):
                 proc, ran = self.run_marked(cmd, QUIET_LOAD)
                 self.assertTrue(ran, "scope: %s did not run at a quiet CPU: %s" % (form, proc.stderr.strip()))
+                fields = self.last_run(form)
+                self.assertEqual(fields.get("slot"), "-", "%s: took a slot (slot=%s)" % (form, fields.get("slot")))
+                self.assertEqual(fields.get("kind"), "noslot", "%s: a free run is logged kind=%s, not noslot" % (form, fields.get("kind")))
+
+    @unittest.skipUnless(sys.platform in ("darwin", "win32"), "only the granted path takes a slot; Linux takes the skip path")
+    def test_a_hold_before_a_build_takes_a_slot(self):
+        for form, cmd in self.held_build_forms().items():
+            with self.subTest(form=form):
+                proc, ran = self.run_marked(cmd, QUIET_LOAD)
+                self.assertTrue(ran, "scope: %s did not run at a quiet CPU: %s" % (form, proc.stderr.strip()))
                 slot = self.last_run(form).get("slot")
-                self.assertEqual(slot, "-", "%s: took a slot (slot=%s)" % (form, slot))
+                self.assertNotEqual(slot, "-", "%s: the build after the hold ran with no slot" % form)
 
     def test_control_a_compile_or_a_mere_mention_still_waits(self):
         mark = [sys.executable, "-c", MARK_SRC]
@@ -655,6 +681,7 @@ class NoSlotRunTest(CompileCpuCase):
                           "--hold after --": ["sim-test", "--", "--hold"],
                           "sim-test --hold, then more, in sh -c": ["sh", "-c", "sim-test --hold; %s -c %s"
                                                                    % (shlex.quote(sys.executable), shlex.quote(MARK_SRC))]})
+        forms.update(self.held_build_forms())
         for form, cmd in forms.items():
             with self.subTest(form=form):
                 proc, ran = self.run_marked(cmd, BUSY_LOAD)
@@ -667,11 +694,15 @@ class NoSlotRunTest(CompileCpuCase):
         env = clean_env(self.config, COMPILE_SLOTS="3", COMPILE_QUEUE_CPUS="4", STUB_MARKER=marker,
                         **disk_floor.stand_in_env([(4.0, 100.0)], (), None))
         env.pop(disk_floor.NEST_ENV, None)
-        proc = subprocess.run([sys.executable, "-c", disk_floor.LAUNCHER, QUEUE_CMD, "run", "--", sys.executable,
-                               self.stub("cheap-lints"), "--diff", "main"], env=env, stdin=subprocess.DEVNULL,
-                              capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
-        self.assertFalse(os.path.exists(marker), "cheap-lints ran on a full disk: the queue's disk floor was skipped")
-        self.assert_exit(proc, 2)
+        forms = {"cheap-lints": [sys.executable, self.stub("cheap-lints"), "--diff", "main"]}
+        if os.name != "nt":
+            forms["a sim-test hold"] = [self.stub("sim-test"), "--hold"]
+        for form, cmd in forms.items():
+            with self.subTest(form=form):
+                proc = subprocess.run([sys.executable, "-c", disk_floor.LAUNCHER, QUEUE_CMD, "run", "--", *cmd], env=env,
+                                      stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+                self.assertFalse(os.path.exists(marker), "%s ran on a full disk: the queue's disk floor was skipped" % form)
+                self.assert_exit(proc, 2)
 
 
 # The wait's stand-ins for one session and one clock. SYNTH is LOCAL_TIME_NOW: the owner's grant's `at`, the lift's `now` and the
