@@ -681,7 +681,7 @@ CODE_TOKEN = re.compile(r"[\w.\-/]*\.(?:py|sh|mjs)\b")
 # A read a step's run makes: a call that runs a process, opens a file or joins a path. A name in its arguments is a read.
 READ_CALLS = {"run", "call", "check_call", "check_output", "Popen", "system", "join", "open", "read_text", "read_bytes"}
 TRANSITIVE_DEPTH = 3  # hops from a scoped entry; the entry is hop 0
-TRANSITIVE_CAP = 200  # files one walk may reach; past it the reach is unknown, which fails
+TRANSITIVE_CAP = 400  # runaway stop for one walk, not a size budget; past it the reach is unknown, which fails
 # A reader: a name for a read of a tracked .md file, or of test_guard.py. test_guard.py loads tests/guard/*.py, and one
 # of those reads skills/impeccable/SKILL.md, so a step that reaches the runner reads a .md file at run time.
 TRANSITIVE_MD_READERS = ["skills/impeccable/SKILL.md", "test_guard.py", "drive_test_guard", "tests/guard"]
