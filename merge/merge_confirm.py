@@ -105,7 +105,7 @@ def stale_merge_text(n, base_ref, pushed, healed=None):
             f"Nothing was merged{', and the claim is reverted next' if pushed else ' or pushed'}. "
             f"The lane must rebuild the page and push it before review, so a check reads the new head.")
 
-FIRST_PROOF_REMEDY = " Run `merge --lane-lint {n}` to prove the head, or wait for its run to finish, then run again."  # a pending proof under "first-proof": the two ways to a proof
+FIRST_PROOF_REMEDY = " While the CI run of this head goes on, wait for it to finish, then run again. " + _m.PROOF_WAYS  # a pending proof under "first-proof"
 QUEUE_PROOF_REMEDY = " A merge queue takes a green run of the live head {sha}, and a lane-lint PASS is no proof there: wait for its run to finish, then run again."  # a pending proof under "first-proof" and a queue: the one way to a proof
 
 def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=None, red_ok="", expected_head=None, linted_head=None, express=False, lint_proof=None, draft_refusal=None):
@@ -143,7 +143,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
         if expected_head and not _m.relayed_head_holds(root, info["branch"], expected_head, info["head"], base, lambda: heal):  # moved between main's read and the lock: still before any claim
             raise _m.Stop(_m.HEAD_MOVED.format(n=n))
         if linted_head and info["head"] != linted_head:  # the lane-lint PASS names linted_head; a push since then was not linted
-            raise _m.Stop(f"the head of #{n} moved from {linted_head[:9]} to {info['head'][:9]} after {linted_head[:9]} was checked. Run `merge --lane-lint {n}` on the new head, then join again. {_m.LANE_LINT_CITE} Nothing was claimed or pushed.")
+            raise _m.Stop(f"the head of #{n} moved from {linted_head[:9]} to {info['head'][:9]} after {linted_head[:9]} was checked. {_m.PROOF_WAYS.format(n=n)} Then join again. {_m.LANE_LINT_CITE} Nothing was claimed or pushed.")
         if info["base"] != base:
             raise _m.Stop(f"the base of #{n} changed from {base} to {info['base']} while the lock was taken {_m.BASE_CITE}. Nothing was claimed or pushed.")
         host.take_base = base
