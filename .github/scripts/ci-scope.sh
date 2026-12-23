@@ -596,7 +596,7 @@ for n in $ALL windows_guard; do
   # checks-windows-rest-2, -3 and -5 read the rest suites' second flag (R62). Its output repeats the rest flag.
   [ "$n" = checks_windows_rest ] && echo "checks_windows_rest_2=$v" >> "$GITHUB_OUTPUT"
 done
-# mutation_report: the mutation-report job runs on a pull request from a `batch-` branch (HEAD_REF), and on any other event, where the action skips a push or a schedule
+# mutation_report: the mutation-report job runs on a pull request whose HEAD_REF starts with `batch-`, and on any other event, where the action skips a push or a schedule
 # itself and a merge queue run only replays the known defects. It is outside ALL: a change to this script or the workflow must not start it on any other PR.
 case "${EVENT:-}" in
   pull_request) case "${HEAD_REF:-}" in batch-*) v=true ;; *) v=false ;; esac ;;
