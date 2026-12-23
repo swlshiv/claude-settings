@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit ad8df24039a06e05c524488119ca8ea80c51adc5
+Built from commit e79ef8e91dee7bf092771d98fae2f32e946fbfe0
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -883,6 +883,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `subprocess-time-limits-left` | Many calls outside the tests still set their own total-time `timeout=` on a subprocess, so a slow run on a loaded machine is cut and reads as a failure or as unknown. | [`docs/debts/subprocess-time-limits-left.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/subprocess-time-limits-left.md) |
 | `suite-cap-default-slow-pc` | The stamp suite hits its 180 s default cap on this PC: the 2026-12-04 01:40 CST mutant run hit it, and the control took 204 s. | [`docs/debts/suite-cap-default-slow-pc.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/suite-cap-default-slow-pc.md) |
 | `sweep-reaps-local-stable` | The sweep reaps a local `stable` on main, because its work is on the base. | [`docs/debts/sweep-reaps-local-stable.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/sweep-reaps-local-stable.md) |
+| `switch-lines-diff-guard` | A session adding the UTF-8 switch lines (import, call, path line) to many files can clobber newer text in one of them. | [`docs/debts/switch-lines-diff-guard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/switch-lines-diff-guard.md) |
 | `take-out-batch-runner-refused` | `merge <pr> --take-out` (commit 7ddc207faf, on main since 10:14 CST Dec 14, 2026, PR 4849) takes a pull request out of the merge queue once it sits past the queue's build window (`max_entries_to_build`, read from the base's merge queue rule). | [`docs/debts/take-out-batch-runner-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/take-out-batch-runner-refused.md) |
 | `take-out-reads-local-line` | `take_out_refusal` in `merge/merge_queue.py` reads `own_session_link`, which accepts a cloud session link or a desktop `Session: local_` line, as main's reader has since the stamp change of 2026-12-13. | [`docs/debts/take-out-reads-local-line.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/take-out-reads-local-line.md) |
 | `task-notice-wakes-idle` | A task notification wakes a session that has nothing to do, and the session's turn is the one word "Waiting." The reply judge's waiting rule (`parallelism-keep-going`) flags such a turn, since it names no event. | [`docs/debts/task-notice-wakes-idle.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/task-notice-wakes-idle.md) |
