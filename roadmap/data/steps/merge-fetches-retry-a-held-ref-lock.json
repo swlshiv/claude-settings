@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T10:57:51-06:00",
+ "id": "merge-fetches-retry-a-held-ref-lock",
+ "title": "Merge tool fetches retry when another session holds the git ref lock",
+ "why": "A merge run fails or reports failure only because another session was fetching.",
+ "note": "Seen three times Dec 23 (lane): 09:07 (merge 5518 --confirm), 09:30 (5504 --ready), 10:56 (5504 --confirm exit 1, main was fine at the next fetch); git said cannot lock ref refs/remotes/origin/main. git_fetch_retry_lock in merge/merge.py is the home; only fetch_branch_heads and one other fetch use it, ff_main and load_config call plain git fetch. Fix: route those through it, a red case per caller. Related, not the same: step lane-lint-ref-lock-collision.",
+ "source": "Session-tags lane (local_4d0f1382), 10:58 CST Dec 23; not rechecked."
+}
