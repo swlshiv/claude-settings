@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-17T12:38:09-06:00",
+  "context": "Goal: a new skill or agent file written by a record-writer agent is checked, without false alarms on the ordinary notes and decisions it writes.\nProblem (rule): you told the lane to build a check on a record-writer's new files if its refuter agrees, but the refuter agrees only to an inverted version that refuses new files in a few named homes, so it needs your yes before the lane builds a new guard.\nBased on (notes): the lane's count, relayed 12:3x CST Dec 17 and from local transcripts only, is 1,536 record-writer spawns and 101 new files outside decisions, debts and notes, only 2 of them skills or concept pages; I did not re-run it.\nBased on (notes): the open draft pull request 5021 already exempts record-writer from the prior-work check, on your 08:54 CST Dec 17 pick of option a, and I did not read its diff.\nDeparts from: main \u2014 no check reads a record-writer's new files at write time; the inverted option refuses a new file only in skills, agents, output styles, rules and concept pages, or a new CLAUDE.md, AGENTS.md or SKILL.md, and leaves edits to existing files open.\nWaiting on: nothing stopped; the lane builds the guard only after pull request 5021 merges and your yes.",
+  "home": "step record-writer-prior-work-exempt",
+  "kind": "decision",
+  "n": 1191,
+  "options": [
+    {
+      "gain": "The gap closes, and only 2 of the 101 measured files would have been refused.",
+      "how": "A record-writer's new file in a capability home, or a new CLAUDE.md, AGENTS.md or SKILL.md, is refused; every other write passes.",
+      "id": "build-inverted-c",
+      "key": "a",
+      "label": "Build the inverted check, as its own pull request after 5021 merges",
+      "lose": "A new guard to maintain, and edits to existing CLAUDE.md or skill files stay unchecked."
+    },
+    {
+      "gain": "Nothing new to maintain.",
+      "how": "The exemption stands as it is and the gap stays written down.",
+      "id": "keep-gap-recorded",
+      "key": "b",
+      "label": "Keep the gap recorded and build nothing",
+      "lose": "A record-writer can still add a new skill or agent file with no check."
+    }
+  ],
+  "owner": "local_c1f9d1e7-71ee-48a6-88be-e219db9e4a28",
+  "port": false,
+  "rank": 96,
+  "rankWhy": "Nothing is stopped; the lane builds only after its open pull request merges, so it sits low.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Record-writer new-file guard",
+  "shown": [
+    {
+      "id": "build-inverted-c",
+      "key": "a",
+      "label": "Build the inverted check, as its own pull request after 5021 merges"
+    },
+    {
+      "id": "keep-gap-recorded",
+      "key": "b",
+      "label": "Keep the gap recorded and build nothing"
+    }
+  ],
+  "status": "closed",
+  "title": "Build the inverted check that refuses a record-writer's new file in skills, agents and rules, or keep the gap recorded?",
+  "why": "It is the lane's lean: the gap closes at a measured cost of 2 refused files in 101."
+}

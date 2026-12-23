@@ -1,0 +1,63 @@
+{
+  "added": "2026-12-17T02:29:16-06:00",
+  "closed": "2026-12-17T08:48:39-06:00",
+  "context": "Goal: the flags the merge tool raises after a merge reach someone who acts on them.\nProblem (rule): your repo rule says a log needs a named reader, and the saved comment has none yet.\nBased on (notes): the lane that checks for unposted review logs, relayed and not checked by me, says the merge tool only prints these flags today and that the record on where else a change should be applied names Triage as the reader of the printed line.\nDeparts from: main \u2014 the merge tool prints the flags once; options a and b save them as one comment on the merged PR.\nWaiting on: nothing stopped; the lane builds after your pick.\nEvidence: the lane asked you in chat at 23:58 CST Dec 16 and has no answer.\nEvidence: the lane's prior-work check on main as of Dec 16 found no PR, branch, step or ruling that does this.",
+  "home": "step merge-judge-flags-saved",
+  "kind": "decision",
+  "n": 1188,
+  "options": [
+    {
+      "gain": "Flagged prose and where-else rows reach a reader who already acts on them.",
+      "how": "The merge tool posts one comment on each merged PR, and Triage reads it at its next wake.",
+      "id": "triage-reads-it",
+      "key": "a",
+      "label": "Triage reads the saved comment",
+      "lose": "One more thing for Triage to read after each merge."
+    },
+    {
+      "gain": "The session that knows the change sees the flags.",
+      "how": "The comment is posted on the merged PR and the merging lane reads it before it closes.",
+      "id": "the-lane-reads-it",
+      "key": "b",
+      "label": "The lane that merged the PR reads it",
+      "lose": "A lane that is already archived never reads it."
+    },
+    {
+      "gain": "Nothing to build.",
+      "how": "The tool keeps printing the flags and no comment is posted.",
+      "id": "print-only",
+      "key": "c",
+      "label": "Save nothing and keep the printed line",
+      "lose": "The flags are lost once the output scrolls away."
+    }
+  ],
+  "owner": "local_446914a6-1128-41e7-85c7-7d8cd78597bd",
+  "port": false,
+  "rank": 94,
+  "rankWhy": "Not blocking; only this build waits on it.",
+  "recommended": "a",
+  "replied": "2026-12-17T08:48:39-06:00",
+  "reply": "Closed on your words, typed 08:47 CST Dec 17 in the chat of the lane that checks for unposted review logs (relayed by that lane): \"I think it's more so merge tool saves that as part of the PR so that way over time there's like a record / source of a log? that or merge tool directly commits a note per PR it sees merged?\" The lane reads it as its first form: the merge tool posts the flags as one comment on the merged PR, so the PR itself is the record, and no note is committed per PR. Your words name no option letter and no reader, so none is recorded; the reading is the lane's, and I will reopen this if you say it is wrong. Recorded as your ruling own-merge-flags-saved-on-the-pr.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Reader of merge flags",
+  "shown": [
+    {
+      "id": "triage-reads-it",
+      "key": "a",
+      "label": "Triage reads the saved comment"
+    },
+    {
+      "id": "the-lane-reads-it",
+      "key": "b",
+      "label": "The lane that merged the PR reads it"
+    },
+    {
+      "id": "print-only",
+      "key": "c",
+      "label": "Save nothing and keep the printed line"
+    }
+  ],
+  "status": "closed",
+  "title": "Who reads the comment the merge tool would save with its post-merge flags?",
+  "why": "The where-else record already names Triage as the reader, so the comment goes to a reader that exists."
+}

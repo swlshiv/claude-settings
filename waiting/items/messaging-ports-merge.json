@@ -1,0 +1,63 @@
+{
+  "added": "2026-12-17T02:09:55-06:00",
+  "closed": "2026-12-17T08:53:25-06:00",
+  "context": "Goal: the messaging work that is not the git mailbox reaches main when you allow it.\nProblem (rule): your Dec 10 rule bars every messaging lane from merging to main without your approval, and your 23:44 CST Dec 16 words name no merge.\nBased on (ruling): own-1073-a-route-22-five-lanes, your Dec 10 rule that no messaging piece merges to main without your approval.\nBased on (ruling): your 23:44 CST Dec 16 words as the lane relayed them, \"allowed to fetch main and resume from here\", which name no merge.\nDeparts from: main \u2014 your rule bars these lanes from merging to main without your approval; option a lets six ported PRs merge through the queue with no ask per merge.\nWaiting on: six messaging PRs stop at ready and reviewed; the messaging lane acts after your pick.\nEvidence: updated 06:30 CST Dec 17 from the lane's 06:24 CST report. Ready and held per the lane: PRs 4963, 4947, 4960, 4969, 4973 and 4974. I read PR 4960 as still a draft on GitHub. In review: PRs 4978 and 4982, the ports of two send guards. A debt PR, 4977, is a draft. PR 4949 already merged at 02:34 CST.\nEvidence: merge-order flag from the lane: PR 4947 and draft PR 4946 (concept page rulings leave main) both touch docs/concepts/merging.md, so the second to merge hits a modify/delete conflict.",
+  "home": "step messaging-via-git-goes-to-the-ro",
+  "kind": "decision",
+  "n": 1187,
+  "options": [
+    {
+      "gain": "The finished work goes live now.",
+      "how": "The six PRs merge through the queue after review, with no ask to you per merge.",
+      "id": "yes-merge-through-the-queue",
+      "key": "a",
+      "label": "Yes: the six ready PRs merge to main through the queue once each is green and reviewed, and the ported PRs still in review the same way",
+      "lose": "You do not pick each merge's moment."
+    },
+    {
+      "gain": "You see each one before it goes.",
+      "how": "Each of the four PRs stops at ready and reviewed, and the lane asks you before each merge.",
+      "id": "ask-me-per-pr",
+      "key": "b",
+      "label": "Ask you for each PR before it merges",
+      "lose": "Each PR waits for you."
+    },
+    {
+      "gain": "One landing.",
+      "how": "Nothing merges until you switch over to the git mailbox.",
+      "id": "hold-until-the-mailbox-switch-over",
+      "key": "c",
+      "label": "Hold all of them until the mailbox switch-over",
+      "lose": "The done work sits idle."
+    }
+  ],
+  "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+  "port": false,
+  "rank": 12,
+  "rankWhy": "Four PRs wait on it, so it sits near the top of what blocks.",
+  "recommended": "a",
+  "replied": "2026-12-17T08:53:25-06:00",
+  "reply": "Closed on your words, typed 08:52 CST Dec 17 in the messaging lane's chat (relayed by that lane): \"The PRs of you and your children can be first merged into one super PR and their previous PRs closed and first see if that can get a green ready run if it does then you may enqueue it -- make sense?\" So the messaging lane's and its children's PRs merge first into one super PR, the old PRs close, and the super PR may be enqueued once its ready run is green. The single-fixes lane builds it from the ten PRs the messaging lane lists. Your words name no option letter; this is a fourth form beside the card's three. Nothing outside the super PR may merge on this answer. Recorded as your ruling own-messaging-super-pr.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Messaging ports merge",
+  "shown": [
+    {
+      "id": "yes-merge-through-the-queue",
+      "key": "a",
+      "label": "Yes: the four ported PRs merge to main through the queue once each is green and reviewed, and three more send-guard PRs later the same way"
+    },
+    {
+      "id": "ask-me-per-pr",
+      "key": "b",
+      "label": "Ask you for each PR before it merges"
+    },
+    {
+      "id": "hold-until-the-mailbox-switch-over",
+      "key": "c",
+      "label": "Hold all of them until the mailbox switch-over"
+    }
+  ],
+  "status": "closed",
+  "title": "May the finished messaging PRs that are not the git mailbox merge to main through the queue?",
+  "why": "It is the lane's lean: the finished work goes live and each PR still passes review and the queue."
+}

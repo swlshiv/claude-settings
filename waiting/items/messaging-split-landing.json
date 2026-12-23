@@ -1,0 +1,63 @@
+{
+  "added": "2026-12-16T23:44:56-06:00",
+  "closed": "2026-12-16T23:51:59-06:00",
+  "context": "Goal: finished work reaches main now, and the git-mailbox switch-over stays your call.\nProblem (rule): your ruling holds every revival piece off main, yet only the mailbox core is part of the switch-over, so finished guards and CI fixes sit idle.\nBased on (ruling): own-1073-a-route-22-five-lanes, quoted by the lane as \"Don't have any of them merge to main specifically without my approval\" (relayed, not re-read by me).\nBased on (notes): the lane's own `git merge-tree` run on branch claude/messaging-final-plan-76209d (draft PR 4442) gave 15 conflicting files and 3127 commits behind main (relayed, not re-run).\nDeparts from: main \u2014 today everything waits on the messaging branch; option a sends the non-mailbox pieces to main.\nWaiting on: nothing stopped; the messaging lane acts after your pick.\nEvidence: the mailbox core is PR 4607. Not part of the switch-over: the shared send guards (PRs 4599, 4615, 4616, 4618, 4619, 4689), the notification-markup Stop check (PR 4633) and the CI push report (PRs 4606, 4688).\nEvidence: main 7f3fb0f129, branch 99e401445e, read by the lane at 23:35 CST Dec 16. The Coordinator said at 21:50 CST Dec 16 that it brings this branch's fate to you in chat, so this card may overlap.",
+  "home": "step messaging-via-git-goes-to-the-ro",
+  "kind": "decision",
+  "n": 1182,
+  "options": [
+    {
+      "gain": "Finished guards and CI fixes work now, and the branch shrinks to your one decision.",
+      "how": "The shared send guards, the notification-markup Stop check and the CI push report each become a new PR on today's main and go through the queue.",
+      "id": "send-non-mailbox-pieces-now",
+      "key": "a",
+      "label": "Send the non-mailbox pieces to main now, each as its own PR rebuilt on main through the merge queue; keep only the mailbox core (PR 4607) on the branch until you switch over",
+      "lose": "About four new PRs rebuilt on today's main."
+    },
+    {
+      "gain": "One landing.",
+      "how": "Nothing moves; every piece waits on the branch.",
+      "id": "hold-everything-on-the-branch",
+      "key": "b",
+      "label": "Hold everything on the branch until the switch-over",
+      "lose": "Done work sits idle, and the conflicts keep growing."
+    },
+    {
+      "gain": "One switch-over.",
+      "how": "One lane merges main into the branch and fixes the conflicts, then the whole branch lands when you approve.",
+      "id": "merge-main-in-then-all-on-approval",
+      "key": "c",
+      "label": "Merge main into the branch, then send it all to main on your approval",
+      "lose": "The mailbox goes live with everything else."
+    }
+  ],
+  "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+  "port": false,
+  "rank": 88,
+  "rankWhy": "Not blocking; the conflicts grow while the pieces wait.",
+  "recommended": "a",
+  "replied": "2026-12-16T23:51:59-06:00",
+  "reply": "Closed on your words, typed 23:45 CST Dec 16 in the messaging lane's chat (relayed by that lane): \"I'd say your git mailbox portion of work can wait till all else lands, while the actual messaging portion non specific to git mailbox is allowed to fetch main and resume from here\". So the git mailbox core (PR 4607) waits, and the other messaging work fetches main and resumes. Recorded as your ruling own-messaging-split-mailbox-waits. Your words name no option letter, so no letter is recorded.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Messaging split landing",
+  "shown": [
+    {
+      "id": "send-non-mailbox-pieces-now",
+      "key": "a",
+      "label": "Send the non-mailbox pieces to main now, each as its own PR rebuilt on main through the merge queue; keep only the mailbox core (PR 4607) on the branch until you switch over"
+    },
+    {
+      "id": "hold-everything-on-the-branch",
+      "key": "b",
+      "label": "Hold everything on the branch until the switch-over"
+    },
+    {
+      "id": "merge-main-in-then-all-on-approval",
+      "key": "c",
+      "label": "Merge main into the branch, then send it all to main on your approval"
+    }
+  ],
+  "status": "closed",
+  "title": "Should the finished messaging pieces that are not the mailbox reach main now, while the mailbox switch-over stays yours?",
+  "why": "It is the lane's lean: finished guards work now and only the mailbox waits on your switch-over."
+}
