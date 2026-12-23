@@ -836,7 +836,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     MERGE_PINS = (("a ready PR", r"^may merge (?:a|any|only its own) ready PR\b"),
                   ("the claude-settings repo", r" ready PR in the claude-settings repo,"),
                   ("a PR of whichever session", r", whichever session opened it,"),
-                  ("merge <pr> --confirm --head <sha>", r"with `merge <pr> --confirm --head <sha>`$"))
+                  ("merge <pr> --confirm --head <sha>", r"with `~/\.claude/bin/merge <pr> --confirm --head <sha>`$"))
 
     @staticmethod
     def lane_never_merges(sentence):
@@ -845,9 +845,9 @@ class SessionStartMergeRoleTests(unittest.TestCase):
 
     @staticmethod
     def ready_form(sentence):
-        """True when the sentence holds the lane's own ready mark in the role form, `merge --role lane --step <slug> <pr> --ready` (the slug and
+        """True when the sentence holds the lane's own ready mark in the role form, `~/.claude/bin/merge --role lane --step <slug> <pr> --ready` (the slug and
         the pr are one token each), and says the mark is of its own draft, once."""
-        return (re.search(r"merge --role lane --step \S+ \S+ --ready", sentence) is not None
+        return (re.search(r"~/\.claude/bin/merge --role lane --step \S+ \S+ --ready", sentence) is not None
                 and re.search(r"\bits own draft PR ready once\b", sentence) is not None)
 
     def lane_role_sentence(self):
@@ -878,8 +878,8 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     # green controls (P2): the helpers pass a sentence built like the lane rule, and reject its wrong forms
     def test_the_lane_helpers_pass_the_rule_and_reject_its_wrong_forms(self):
         rule = ("A lane runs get_session, then ~/.claude/bin/merge --role lane --step <slug>, and may merge a ready PR in the claude-settings repo, "
-                "whichever session opened it, with `merge <pr> --confirm --head <sha>`; "
-                "it marks its own draft PR ready once with merge --role lane --step <slug> <pr> --ready.")
+                "whichever session opened it, with `~/.claude/bin/merge <pr> --confirm --head <sha>`; "
+                "it marks its own draft PR ready once with ~/.claude/bin/merge --role lane --step <slug> <pr> --ready.")
         self.assertTrue(self.get_session_before_lane_role(rule), "the get_session order is not read")
         self.assertFalse(self.get_session_before_lane_role("A lane runs ~/.claude/bin/merge --role lane --step <slug>, then get_session."),
                          "a get_session after the role command is read as first")
@@ -890,11 +890,13 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         for old, new, lost in (("a ready PR", "a PR", "a ready PR"), ("a ready PR", "a ready or draft PR", "a ready PR"),
                                ("claude-settings repo,", "claude-settings repo or any repo,", "the claude-settings repo"),
                                ("whichever session opened it", "if it opened it", "a PR of whichever session"),
-                               (" --head <sha>", "", "merge <pr> --confirm --head <sha>")):
+                               (" --head <sha>", "", "merge <pr> --confirm --head <sha>"),
+                               ("`~/.claude/bin/merge <pr>", "`merge <pr>", "merge <pr> --confirm --head <sha>")):
             self.assertNotIn(lost, holds(rule.replace(old, new)), "%r for %r is read as %s" % (new, old, lost))
         self.assertFalse(self.ready_form(rule.replace("its own draft PR", "any draft PR")), "a mark of any draft is read as of its own")
         self.assertTrue(self.ready_form(rule), "the role form of the own ready mark is not read")
-        self.assertFalse(self.ready_form("A lane runs merge --role lane --step <slug> <pr> --ready."), "a ready mark with no once is read as the once form")
+        self.assertFalse(self.ready_form(rule.replace("once with ~/.claude/bin/merge", "once with merge")), "a bare ready mark is read as the role form")
+        self.assertFalse(self.ready_form("A lane runs ~/.claude/bin/merge --role lane --step <slug> <pr> --ready."), "a ready mark with no once is read as the once form")
         self.assertFalse(self.ready_form("A lane marks its own draft PR ready once with merge --confirm <pr>."),
                          "a ready once with no role form is read as the role form")
         self.assertTrue(self.binds("A lane may merge only its own ready PR; never --ready.", r"\b(?:never|not|no)\b", r"--ready"),
