@@ -1,0 +1,40 @@
+name: slide-probe
+on:
+  push:
+    branches: ["ci/page-view-probe"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: "Slide probe (${{ matrix.browser }})"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: ./actions/playwright-setup
+        with:
+          package-dir: .github/shoot
+          browsers: ${{ matrix.browser }}
+          system-deps: ${{ matrix.browser == 'webkit' && 'webkit' || '' }}
+      - name: Probe
+        env:
+          PB: ${{ matrix.browser }}
+          PROBE_OUT: ${{ github.workspace }}/probe-out
+          WP_TIMEOUT: "30000"
+        run: |
+          cp skills/waiting-page/tests/* skills/waiting-page/probe/
+          NODE_PATH="$PWD/.github/shoot/node_modules" node --test --test-name-pattern "^PROBE" skills/waiting-page/probe/slide.mjs
+      - name: Whole page suite
+        if: ${{ matrix.browser == 'chromium' && !cancelled() }}
+        run: NODE_PATH="$PWD/.github/shoot/node_modules" node --test skills/waiting-page/tests/page.test.mjs skills/waiting-page/tests/test_check_designs.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: probe-${{ matrix.browser }}
+          path: probe-out
+          retention-days: 3
