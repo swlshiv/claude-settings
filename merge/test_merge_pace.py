@@ -134,6 +134,26 @@ class Agents(PaceEnv):
         out = self.lines()
         self.assertEqual(out[1], "pace: agents run: 1, most at once: 1")
         self.assertTrue(out[2].startswith("pace: minutes with no agent running: 180"), out)
+        # A session that moved into a worktree has its chat file in two project folders: an older copy that stops, and one still
+        # written that holds the older records too. Catches: the two-copy refusal, the older copy read (1 agent), or the copy
+        # picked by its folder's name, as each folder holds the newest once.
+        stale = [{"type": "user", "timestamp": "2026-12-01T16:00:00Z", "message": {"content": "go"}}, spawn, done]
+        spawn2 = {"type": "assistant", "timestamp": "2026-12-01T18:00:00Z",
+                  "message": {"content": [{"type": "tool_use", "id": "t2", "name": "Agent", "input": {}}]}}
+        done2 = {"type": "user", "timestamp": "2026-12-01T18:30:00Z", "toolUseResult": {"agentId": "a2"},
+                 "message": {"content": [{"type": "tool_result", "tool_use_id": "t2", "content": "ok"}]}}
+        live = stale + [spawn2, done2, {"type": "user", "timestamp": "2026-12-01T19:30:00Z", "message": {"content": "end"}}]
+        folders = ("C--repo", "C--repo--claude-worktrees-lane")
+        for newest, older in (folders, folders[::-1]):
+            with self.subTest(newest=newest):
+                for folder, records, mtime in ((older, stale, 1_000_000_000), (newest, live, 1_000_003_600)):
+                    self.transcript = os.path.join(self.config, "projects", folder, SID + ".jsonl")
+                    os.makedirs(os.path.dirname(self.transcript), exist_ok=True)
+                    self.write_transcript(records)
+                    os.utime(self.transcript, (mtime, mtime))
+                out = self.lines()
+                self.assertEqual(out[1], "pace: agents run: 2, most at once: 1", out)
+                self.assertTrue(out[2].startswith("pace: minutes with no agent running: 150"), out)
 
     def test_no_session_id_says_why(self):
         # Catches: a silent or guessed agent count when the run has no session.
