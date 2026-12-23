@@ -632,7 +632,32 @@ class RepoTemplate(unittest.TestCase):
         for when, folder in (("before the write", before), ("after the write", after)):
             self.assertEqual(refs_of(folder), "", f"a push into one copy's origin reached the origin of the copy made {when}")
 
+LOCK_LOSS = (1, "error: cannot lock ref 'refs/remotes/origin/main': is at %s but expected %s" % ("a" * 40, "b" * 40))  # git's text when another fetch moved the ref
+BASE_REFSPEC = "+refs/heads/main:refs/remotes/origin/main"
+
+
 class Env(unittest.TestCase):
+    def script_git(self, wanted, replies):
+        """Each git child whose words after `git -C <root>` satisfy `wanted` takes the next of `replies`: a (rc, text) pair is that child's
+        answer, and a start past the list, or a reply of None, runs for real. Every other child runs for real, and a retry pause is not
+        waited for. The stand-in sits under merge.sh, so a retry inside any git helper is still seen. -> the words of each such start, in order."""
+        real_run = merge._nowindow.run
+        starts = []
+
+        def scripted(args, *rest, **kwargs):
+            words = list(args[3:]) if len(args) > 3 and args[1] == "-C" else []
+            if words and wanted(words):
+                starts.append(words)
+                reply = replies[len(starts) - 1] if len(starts) <= len(replies) else None
+                if reply is not None:
+                    return subprocess.CompletedProcess(args, reply[0], "", reply[1])
+            return real_run(args, *rest, **kwargs)
+
+        for patch in (unittest.mock.patch.object(merge._nowindow, "run", scripted), unittest.mock.patch.object(time, "sleep", lambda seconds: None)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return starts
+
     def setUp(self):
         self.new_repos()
         self.addCleanup(lambda: os.environ.pop("MERGE_TEST_HOOK", None))
@@ -1189,6 +1214,31 @@ class Flow(Env):
         out = ff(behind)
         self.assertIn(f"already holds {behind[:9]}", out, "a local main past the commit did not say it already holds it")
         self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged, "the local main moved back to an older commit")
+
+    def test_a_ref_lock_loss_on_ff_main_s_fetch_is_retried_and_the_local_main_moves(self):
+        sh(self.other, "git", "fetch", "-q", "origin")
+        sh(self.other, "git", "checkout", "-q", "-B", "main", "origin/main")
+        sh(self.other, "git", "merge", "-q", "--no-ff", "-m", "merge #7", "origin/feat")
+        sh(self.other, "git", "push", "-q", "origin", "main")
+        merged = sh(self.other, "git", "rev-parse", "HEAD")
+        self.assertNotEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged, "scope: origin's main did not move past the local main")
+        fetches = self.script_git(lambda words: words == ["fetch", "-q", "origin"], [LOCK_LOSS])
+        stopped = None
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                merge.ff_main(self.co, "main", merged)
+        except merge.Stop as e:
+            stopped = str(e)
+        self.assertGreaterEqual(len(fetches), 1, "precondition: ff_main's fetch never ran, so the lock loss was not injected")
+        self.assertIsNone(stopped, "one ref lock loss on ff_main's fetch stopped the run instead of a retry")
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged, "the local main did not move after the retried fetch")
+        self.assertEqual(len(fetches), 2, "ff_main's fetch did not run exactly twice after one lock loss")
+
+    def test_a_push_that_says_cannot_lock_ref_is_not_retried(self):  # the control: only a fetch is safe to run again
+        pushes = self.script_git(lambda words: words[0] == "push", [LOCK_LOSS])
+        code, out = merge.git(self.co, "push", "-q", "origin", "HEAD:refs/heads/only-once")
+        self.assertEqual(len(pushes), 1, "a push that lost a ref lock was run again")
+        self.assertEqual((code, out), LOCK_LOSS, "a push that lost a ref lock did not return git's own answer")
 
     def test_config_without_merge_method_takes_the_default_and_says_so(self):
         put_base_config(self, json.dumps(dict(CONFIG, merge={"deadlineMinutes": 5})))  # the base leaves out method
