@@ -14,7 +14,7 @@ Without a project, each session holds one or more roles, and the owner acts as t
 
 - **Session roles.** The coordinator, triage, the batch runner, the arbiter, the consultant and lanes.
   `templates/operating-model.md` says what each role owns. Each role's brief template is
-  `templates/brief*.md`: `brief.md` for a lane, `brief-<role>.md` for each other role. Triage, the batch runner and the arbiter
+  `templates/brief*.md`: `brief.md` for a lane, `brief-<role>.md` for each other role. A hat's brief holds no role text: `lease take` prints it. Triage, the batch runner and the arbiter
   compact in routine use and are not replaced. The coordinator rotates a standing session only when it
   goes stale or breaks. The coordinator compacts in place and has no successor (owner, 2026-11-10 14:29 CST, G7, standing sessions compact).
 - **App and cloud sessions.** A desktop-app, terminal or cloud session has no role file for a standing role and no launcher. It takes its role's lease with `lease take <hat>` (decision `lease`), which proves the triage push and the batch runner's or a standing session's merge, local or cloud (ruling 992a).
