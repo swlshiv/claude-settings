@@ -247,11 +247,12 @@ class FakeHost:
                     "head_repo": self.head_repo, "base_repo": self.base_repo}
         head = merge.origin_head(self.root, self.branch)
         base = (self.base_seq.pop(0) if len(self.base_seq) > 1 else self.base_seq[0]) if self.base_seq else self.base
-        return {"head": self.head_override or head, "branch": self.branch, "base": base, "state": self.pr_state,
-                "mergeable": self.mergeable, "merge_state": "CLEAN", "draft": self.draft, "body": self.body,
-                "changed_files": len(self.changed) if self.changed_files is None else self.changed_files,
-                "labels": list(self.labels.get(n, [])), "head_repo": self.head_repo, "base_repo": self.base_repo,
-                "merge_commit": self.merge_commit, "merged_at": self.landed_at}
+        info = merge.Host.info(REST.pull(n, self.head_override or head, self.branch, base, draft=self.draft, body=self.body))  # Host.info is the home of the field names
+        del info["created"]  # this fake reports no created time for its own pull request
+        info.update(state=self.pr_state, mergeable=self.mergeable, labels=list(self.labels.get(n, [])),
+                    changed_files=len(self.changed) if self.changed_files is None else self.changed_files,
+                    head_repo=self.head_repo, base_repo=self.base_repo, merge_commit=self.merge_commit, merged_at=self.landed_at)
+        return info
 
     def open_pulls(self):
         """-> the open pull requests as `GET pulls` lists them: the own PR, then each scripted row that is open. Each call is one list read."""
