@@ -1682,7 +1682,7 @@ class ShallowMain(unittest.TestCase):
 
 
 class PageRepublishLine(Env):
-    """The lines a merge prints after it lands. A change to a rule file prints none (owner ruling, 00:07 CST Dec 23, 2026). A change to
+    """The lines a merge prints after it lands. A change to a rule file prints none, because nobody acts on that line. A change to
     the waiting page prints one republish line (exact path skills/waiting-page/page.html).
 
     The PR's own paths come from git, in the merge worktree and before host.merge: `git diff --name-only <base_ref>...<sha>`
@@ -2813,7 +2813,7 @@ class CutLanes(Env):
             return self.go()
 
     def test_a_failed_dropped_lane_read_refuses_and_claims_nothing(self):
-        # c110: the check that guards the lane's files fails closed, and no flag lifts it (owner ruling, 00:36 CST Dec 23, 2026).
+        # c110: the check that guards the lane's files fails closed, and no flag lifts it, so a lane never loses files on an unread check.
         lane_batch(self, "lane1", "lane2")
         feat = self.head("feat")
         rc, out = self.unreadable_lane_log()
@@ -9985,7 +9985,7 @@ class MemoKeyRead(Env):
 
 
 class UnreadHistory(Env):
-    """A silent-undo read that cannot run refuses, and no flag lifts it (owner ruling, 00:36 CST Dec 23, 2026)."""
+    """A silent-undo read that cannot run refuses, and no flag lifts it: an unread history could hide a dropped line."""
     FINDING = "stub.md: the finding a merge put back"
 
     def unreadable(self, problems=None):
