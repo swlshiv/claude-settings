@@ -701,6 +701,7 @@ FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs
 # The whole-file steps of checks-windows-merge that a merge queue run runs. Every other one runs on the daily and a dispatch alone: the queue
 # runs the Windows-marked merge cases (decision windows-prs-run-marked-tests), and these steps run in one job, one after another, so each
 # file added here makes every queue run of a merge change longer.
+# copy-of: .github/workflows/checks.yml: the list says what the queue may run, and test_a_queue_run_runs_only_the_listed_whole_file_steps_of_the_windows_merge_job fails when a step differs
 QUEUE_WHOLE_FILES = ("python merge/test_merge_audit_prs.py", "python merge/test_merge_pr_ledger.py", "python merge/test_merge_queue.py",
                      "python merge/test_merge_lock.py", "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py")
 SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' }}"
