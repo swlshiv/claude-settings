@@ -1,5 +1,6 @@
 {
   "added": "2026-12-22T23:52:28-06:00",
+  "closed": "2026-12-23T00:53:11-06:00",
   "context": "Goal: a cloud session can always open its own draft pull request.\nProblem (rule): should draft pull requests be allowed through gh api, since the guard blocks that even when the GitHub tool is missing and only you can loosen a guard?\nBased on (assumed): a cloud session found no GitHub tool to open a pull request at 23:05 CST Dec 22, from the session setup lane's report.\nBased on (read): hooks/guard_merge.py:401 holds the refusal for gh writes in the cloud.\nBased on (notes): a second cloud session, on claude-settings, started about 00:11 CST Dec 23, also reported no GitHub tool and the guard refused both gh routes, from the cloud setup session's report of it.\nDeparts from: main refuses every gh pull request write in the cloud \u2014 option a lets draft creation through gh api pass.\nWaiting on: the guard fix; the session setup lane acts next.",
   "home": "step gh-write-cloud-no-pr-route",
   "id": "cloud-draft-pr-by-gh-api",
@@ -28,6 +29,8 @@
   "rank": 99,
   "rankWhy": "Cloud sessions without the GitHub tool cannot open pull requests.",
   "recommended": "a",
+  "replied": "2026-12-23T00:53:11-06:00",
+  "reply": "Filed: you answered in the session setup chat, \"yes of course it can\". It covers opening a draft only.",
   "repo": "swlshiv/claude-settings",
   "short": "Cloud draft PRs",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May a cloud session open its own draft pull request with gh api?",
   "why": "The lane recommends it: without it cloud work stops at the pull request."
 }
