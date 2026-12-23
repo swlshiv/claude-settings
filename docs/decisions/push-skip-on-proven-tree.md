@@ -52,9 +52,9 @@ Owner, item 729 a (relayed by the coordinator, 2026-11-13 12:29 CST), extended b
 
 ## Deltas that run no suite on a pull request
 
-`.github/scripts/ci-scope.sh` skips the suites on a pull request when every changed file is one of these two kinds. The skip needs a green earlier head (`green-head.sh`).
+`.github/scripts/ci-scope.sh` skips the suites on a pull request when every changed file is a comment-only change. The skip needs a green earlier head (`green-head.sh`).
 
-- Records-only: no skip. `docs/records.md` is not on main (ruling 111c, Dec 4, 2026), and `.github/scripts/ci-scope.sh` no longer reads it as records-only. Owner, 2026-11-14 15:02 CST: ruling own-830-c, the records-only CI skip. Owner item 857 b (2026-11-15 19:48 CST, "Overrule: the ruling reopens") holds it again in full.
+- Records-only: no skip now. Owner, 2026-11-14 15:02 CST: ruling own-830-c, the records-only CI skip; owner item 857 b (2026-11-15 19:48 CST, "Overrule: the ruling reopens") held it in full. It has no file left to cover: `docs/records.md` is not on main (ruling 111c, Dec 4, 2026), and `.github/scripts/ci-scope.sh` no longer reads it as records-only.
 - Comment-only: a `.py` or `.sh` change that touches only comments. Each suite step skips. Only `checks` starts, for its lint steps. Owner, 2026-11-24 10:56 CST, typed "correct" to option a of question QH: a comment-only change skips the code suites. Accepted loss: a scanner mistake lets a real code change skip its suites until the daily run. The daily run is the net.
 
 The judge, `lint/comment_only.py`:

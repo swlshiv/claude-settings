@@ -23,13 +23,13 @@ The picks inside those rulings are not the owner's words:
 
 ## What the merge tool does now
 
-- It runs no generator for a page, and it commits, pushes, heals, repairs and checks no page.
+- It commits, pushes, heals and repairs no page. It runs the generator for one read only: the silent-undo check (`undo_check`) runs it when a records page that a repo still tracks has lost lines.
 - It carries no proof, review record or relayed yes across a commit whose files are all generated pages.
 - No guard refuses a commit for a generated page.
 - `merge <pr> --ready` is the draft step. It runs the gates and the ready checks, pushes nothing, and merges main into no head. A head that lacks the tip but merges cleanly keeps its head, and its green draft run stands. A conflict stops the step (on a base that is not the default, only where the repo declares ready checks). After the gates and checks pass, it marks the PR ready, with `gh pr ready` on a computer. In a cloud session the tool sends no such call, so the PR stays a draft.
 - The order is: `merge <pr> --ready`, after the review; then, when it says that the PR stays a draft, the session marks it ready by its route; then `merge <pr> --confirm`.
 - A conflict on `docs/records.md` or `docs/catalog.md` alone is no clash in scope `all` or `ready`. One line names the skipped pages. A conflict on a concept page, or on any other path, is a clash. Scope `lane` skips nothing.
-- A head conflicts with the base on pages that the base's `.gitignore` lists and the base does not hold, and on nothing else: the stop names `git rm` as the settle. With no conflict, that read names no page. `lint/hook_catalog.py --check` finds a tracked page that `.gitignore` lists. It runs in CI, and in the ready checks of a repo that lists it there, as claude-settings does.
+- A head conflicts with the base on pages that the base's `.gitignore` lists and the base does not hold, and on nothing else: the stop of `holds_base` names `git rm` as the settle. When GitHub already reads a ready pull request as conflicting, `merge <pr> --confirm` stops in `refuse_bad_pr`, which names no `git rm`. With no conflict, that read names no page. `lint/hook_catalog.py --check` finds a tracked page that `.gitignore` lists. It runs in CI, and in the ready checks of a repo that lists it there, as claude-settings does.
 
 ## Cost
 
