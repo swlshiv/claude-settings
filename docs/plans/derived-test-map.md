@@ -4,7 +4,7 @@ Roadmap step `test-map-design`. Steps 1 and 2 of the Order are being built: step
 
 Refuter: refuter opus, 2026-12-23, revise (run ad2c3b247246fa1a5)
 
-Step 1 has its own refuters: four, 2026-12-23, holds with changes, all taken (run wf_c9fc2b4b-1e3). Step 2's skip has four, 2026-12-23, holds with changes; it is parked since, because it shortens no wait. Step 3 has one, 2026-12-23, revise: no pull request of its own, taken.
+Step 1 has its own refuters: four, 2026-12-23, holds with changes, all taken (run wf_c9fc2b4b-1e3). Step 2's skip has four, 2026-12-23, holds with changes; it is parked since, because it shortens no wait. Step 3 has one, 2026-12-23, revise: no pull request of its own, taken. Steps 5 and 6 have one, 2026-12-23, revise: its simpler route is taken (step 6 below).
 
 Owner, typed in chat. 2026-12-20 12:40 CST: "i think more valuable would just be that like derived mapping table that lets tests be determined / identified specific to the changes of the PR so less jobs overall need to run". 2026-12-21 19:41 CST: "i mean it's more like the ci hygiene skill itself when ran should force this kind of check ran on the repo that i run the skill on, make sense?" 2026-12-21 17:00 CST: "isn't the test map supposed to be derived and for all tests across this repo and ideally somehow part of the ci hygiene skill and thereby mechanized for my child repos ++ going fwd every test is automatically deerived into that test map?" and "i'd imagine that saves a lot of time and if not itm eans our tests arent well split out no?" 2026-12-23 01:11 CST, on closing #5256: "I thought it would be moreso part of your consenus / larger/greater build of test map design and scanners of reading all lagnauges etc?"
 
@@ -68,6 +68,8 @@ Step 1, partial (2026-12-23, `select` alone, an agent's figures from main at `e7
 
 - Here, and in banchi and mailaudit, whose `checks.yml` starts by itself (read 2026-12-23).
 - In q_max, home, joyous, ios-adblock and degen it starts by hand only. A pick saves nothing in CI there until the repo is brought to compliance and its CI is on again (decision `private-repos-no-ci`). Those repos also have no daily full run to catch a miss. A pick still shortens a lane's own local test run.
+
+- What sets the wait there (2026-12-23): in banchi the browser shards (merge queue 632 s), in mailaudit one iPhone Duo UI test job (about 5380 s, of which one test class takes 3050 to 3730 s). A cut of that job shortens the wait, and a pick by file does not. mailaudit's coordinator has the cut.
 
 So the build covers every language, and the languages of the repos with live CI come first.
 
@@ -152,8 +154,8 @@ Routes not taken:
 ## What happens to #5256
 
 - Keep: the step from a data file to the module that reads it, its "no rule" signal, and its test cases.
-- Drop: proof by file name alone, the text search over other languages, and its `ci-scope.sh` block, which conflicts with main.
-- It closes when step 3 lands.
+- Drop, once the readers replace them: proof by file name alone, and the text search over other languages. That search is today the only proof that no shell, JS or YAML file reads the data file. Drop now: and its `ci-scope.sh` block, which conflicts with main.
+- It closes when the data part lands with the last reader it needs.
 
 ## Order
 
@@ -162,26 +164,40 @@ The measure is the wait to green, on the 24 runs above. Job-seconds count where 
 1. **Records-only changes**, in push and queue runs only. Three pull requests:
    - PR #5513, merged: the queue leaves out the 24 always-run test files that no record can turn red. A daily check runs each of them on two copies of the repo, one without the records and one with junk in place of every record, and fails on one that goes red.
    - PR #5509, merged: the Stop-hook guard suite no longer reads this repo's records. It is hardly faster (686 s, 728 s before), because its time is about 3,500 child starts. Its step stays as it is, because a narrower flag would change what a draft runs.
-   - PR #5529: the same as the first for five more, whose steps also run on a doc flag: Stale prose, STE lint action, Python floor, Glossary and Session start.
+   - PR #5529, merged: the same as the first for five more, whose steps also run on a doc flag: Stale prose, STE lint action, Python floor, Glossary and Session start.
    - Replayed on the 10 records-only runs: 5967 job-seconds go to 3622 with the first and to 2814 with the last. The wait goes from 18.6 minutes to 15.8 and then 14.1.
    - The first real run with PR #5513 (run 51382583292, 2026-12-23) left out all 24. It took 3445 job-seconds and 14.6 minutes. The ten runs before took 5429 to 6334 job-seconds and 17 to 30 minutes. The Stop-hook guard suite ended it last (709 s).
    - It rests on the ruling that a queue run runs what the change touches plus the mandatory gates (owner, 01:18 CST Dec 14, 2026; decision `push-skip-on-proven-tree`). It closes the records part of debt `whole-tree-census-coarse`. The records-only short run of a pull request (decision `lanes-run-no-full-ci-job`) skips whole jobs and stays as it is.
 2. **The guard's own tests**, about 40 percent of a code run.
    - They get faster before anything is skipped, in one pull request that drops no test. A shard of the fixture suite runs one process per CPU. A run of one named case, which each mutant starts, does only that case: it leaves out a check that no mutant needs, and three suites that ran whole now pick the case.
    - One trial in CI (runs 51364123956 and 51367043550), against the 11 code runs. In job-seconds, the four Linux shards took 2247, the two Windows shards 2104 and the eight mutation shards 4359, with all 1067 mutants killed. The means before were 5251, 2533 and 7567. Runners differ in speed, so the saving is a range: 6640 job-seconds against the means (16 percent of a code run), and about 3160 against the fastest run of each shard (8 percent), where Windows shows no gain. The first merge runs on the new code settle it.
-   - That alone does not shorten the wait to green, because other jobs run longer. The middle wait of 12 code runs is 30.1 minutes. A model on their job times gives 28.5 minutes once PR #5515 (the lint jobs cut up), this change and a cut of both Linux hook jobs are in. With the five slowest Windows test jobs cut in two as well, it gives 21.3. Lane ready-stage cuts the Linux jobs. This lane has offered to cut the Windows ones.
-   - A trial that ran the suites of a job side by side took 9598 job-seconds in place of 18463 for those jobs (run 51359898234), but two timed tests went red in the trials, so the jobs are cut up instead.
+   - That alone does not shorten the wait to green, because other jobs run longer. A model on the job times of 12 code runs gives a middle wait of 44.7 minutes with the Windows merge job at 2432 s, 26.7 with that job cut in three, and 19.0 with the Windows and Linux hook jobs cut too. Those cuts are built on branch `windows-hook-jobs`: all their jobs were green on real machines, at 437 to 926 s (runs 51410076141 and 51431716837).
+   - Steps that run side by side inside a job (`background: true`, one wait at the end) pay in a job of many short suites: the lint job took 283 and 419 s, and 608 and 695 s in a row (run 51418882151). They do not pay in a job with one long suite, and the Windows merge job had a red that way (run 51421267354). So the lint jobs take them, after PR #5541 lands, and the hook and merge jobs are cut up instead.
    - **Parked: a queue run that skips the mutants.** It saves job time only: no mutation shard ended one of the 11 code runs last. In the smallest form that meets the refuters' conditions, a run judges all mutants or none. It judges none when the change touches no mutant row, guard module, section or suite, nothing that a suite loads, and neither `checks.yml` nor `ci-scope.sh`. That holds for 67 of the 223 code merges and saves at most 1300 job-seconds a code run (3 percent). Reopen it when jobs start to wait for a machine, or when a mutation shard ends a run last. An unread base then runs all, and the daily run judges all.
    - Its fixture shards cannot be skipped by file. They use 520 files, and 210 of the 223 code merges touch one. What can be picked is a case file: 98 of the 174 name no file outside the guard's own modules.
-3. **The changes that run everything without need**: 52 of the last 400 merges hold a file that the scope table does not name, 11 of them for that alone. Examples: a mockup, the roadmap builder, a small script. It saves little: at most 3.3 percent of the queue's job-seconds over those 400 merges if every such file were proven, 1.0 for mockups alone and 0.2 for data files alone (an agent's replay on the step times of the 24 runs, 2026-12-23). Its own queue run costs about 41000 job-seconds, more than data files save in 400 merges. So it is no pull request of its own. The data part of #5256 goes in with the language readers, and a mockup's line goes into the next change of `ci-scope.sh`. The flags then come from the map, not from a hand-written list.
+3. **The changes that run everything without need**: 52 of the last 400 merges hold a file that the scope table does not name, 11 of them for that alone. Examples: a mockup, the roadmap builder, a small script. It saves little: at most 3.3 percent of the queue's job-seconds over those 400 merges if every such file were proven, 1.0 for mockups alone and 0.2 for data files alone (an agent's replay on the step times of the 24 runs, 2026-12-23). Its own queue run costs about 41000 job-seconds, more than data files save in 400 merges. So it is no pull request of its own. The data part of #5256 waits until each language that can read a data file has a reader: until then such a file runs every suite in the queue, and the link changes nothing. A mockup's line goes into the next change of `ci-scope.sh`. The flags then come from the map, not from a hand-written list.
 4. **Split the shared files** that feed nearly every test, so that a pick can be small. `merge/merge.py` is being split already (PR #5473, another lane). `hooks/mutate_guard.py` holds both the picker and the mutation test, so an edit to one starts all of the other.
-5. **The safety net, before a code change picks fewer tests by the new map.** `pick_check.py` replays real red runs and keeps each one as a test case, because GitHub deletes old logs. One planted miss per language goes red. A changed path that no test covers runs everything, but for a Markdown record under `docs/`. The selector exits non-zero for that, because `ci-scope.sh` loses a printed `all`.
-6. **Start no job with nothing picked** (`actions/all-jobs-passed` has to accept that skip).
-7. **Child repos**, one pull request each on the owner's yes. The shared action that carries the split, and its first use in banchi, are built by the session "Skill compliance enforcement across child repos". This plan supplies the pick inside that action. A repo takes the pick only with live CI, a daily full run, real red runs replayed with no miss, and a real saving. The other repos wait for their CI to come back on, which is their own compliance work. Until a repo moves, its own selector stays.
+5. **The safety net, before a code change picks fewer tests by the new map.** One pull request:
+   - The queue's pick moves out of `lint_suites_main` (`hooks/mutate_guard.py`) into one function that takes the changed paths, each path's status and a root. The queue and the replay both call it. A second copy would differ: the queue also adds the readers of an added file and each changed suite itself.
+   - `pick_check.py` replays real red runs, stored one file each under the skill, because GitHub deletes old logs. A case holds the run, whether it ran everything, the changed paths with their status, and the failed tests. No path of a private repo is stored here.
+   - Its lines: `pick-miss` when the pick leaves a failed test out, and `stale-case`, which reads as unknown, when a stored path or test is gone. A miss found on a run that ran everything is a warning about the pick, not a break that got through.
+   - A case in CI replays the stored runs on the real tree. Today CI runs only the fixtures of `pick_check.py`, so a change of the picker could lose a stored case and stay green.
+   - First case: run 51420808795, where `settings.json` changed and `hooks/test_auto_mode_allow.py` failed. Today's pick holds that test.
+   - It saves no time, and its own queue run is a full one.
+6. **The first reader: Python tools with no file extension**, such as `bin/wait-until`. The chain follows `.py` files only, so a narrowed queue run misses links today: `lint/test_wait_until.py` runs `bin/wait-until`, which imports `hooks/wait_common.py`, and a change to that module does not pick the test. Two agents counted 14 such links on main, at most 12 of them real. No red that reached main is known from one.
+   - It needs no new parser, and it only adds tests: a merge that narrows still narrows.
+   - It adds only the modules that a tool imports directly. That touches about 4 of the 81 narrowed merges in the last 400. The whole chain would add a suite in about 65 of them, because most tools reach about 115 modules. A break deeper in a tool's imports waits for the daily run.
+   - The link is on for push and queue runs only. The draft run, the draft picker and `bin/ci-job` keep today's pick, and a case holds each.
+   - A changed path that no test covers runs everything, except the guard's own sections, mutants and fixtures. With those left out, none of the 81 narrowed merges would have become a full run.
+   - Tests that only the queue picks show their first red there, and that drops the pull request (debt `reached-suite-red-in-queue`).
+   - The planted miss for Python is this link. Each later reader brings its own.
+   - Why not another language first, by the last 400 merges: shell is the only thing that forces every suite in 15, JS and TS in 2, Swift in none here. banchi's browser shards have their own picker, and mailaudit's Swift job on `checks.yml` takes about two minutes. Shell comes next.
+7. **Start no job with nothing picked** (`actions/all-jobs-passed` has to accept that skip).
+8. **Child repos**, one pull request each on the owner's yes. The shared action that carries the split, and its first use in banchi, are built by the session "Skill compliance enforcement across child repos". This plan supplies the pick inside that action. A repo takes the pick only with live CI, a daily full run, real red runs replayed with no miss, and a real saving. The other repos wait for their CI to come back on, which is their own compliance work. Until a repo moves, its own selector stays.
 
 ## Choices for the owner
 
-None blocks steps 1 to 6.
+None blocks steps 1 to 7.
 
-1. After step 5: may a draft run use the new map? The answer here holds for the child repos too. This changes the Dec 13 and Dec 14 rulings on what a draft runs. Gain: an earlier red. Lose: draft runs run more tests.
-2. Per child repo, once step 7 allows it: may its files and CI take the shared pick? Gain: fewer billed minutes in a private repo. Lose: a miss reaches main before the daily run shows it.
+1. After step 6: may a draft run use the new map? The answer here holds for the child repos too. This changes the Dec 13 and Dec 14 rulings on what a draft runs. Gain: an earlier red. Lose: draft runs run more tests.
+2. Per child repo, once step 8 allows it: may its files and CI take the shared pick? Gain: fewer billed minutes in a private repo. Lose: a miss reaches main before the daily run shows it.
