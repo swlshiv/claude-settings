@@ -12,7 +12,7 @@ Owner, 2026-12-19 19:24 CST, picking "Run the pages job: I build a shared action
 
 Owner, 2026-10-31 14:12 CDT, repeated 2026-11-01 20:51 CST: asked to stop the double CI run.
 
-Owner, 2026-12-04 09:26 CST: "yes" to the relayed-yes grant read as a page-only commit. Owner, 2026-12-04 14:11 CST, 100a, "approved": the lane draft PR grant and rule `git-integration-branch-merge` carry the same page-only meaning. The relayed-yes grant in `.claude/CLAUDE.md` holds the widened sentence.
+Owner, 2026-12-04 09:26 CST: "yes" to the relayed-yes grant read as a page-only commit. Owner, 2026-12-04 14:11 CST, 100a, "approved": the lane draft PR grant and rule `git-integration-branch-merge` carry the same page-only meaning. The relayed-yes grant in `.claude/CLAUDE.md` holds the widened sentence. The tool now writes no page commit, so that sentence covers no commit. Whether the grants drop it is page item 1298, open with the owner.
 
 The picks inside those rulings are not the owner's words:
 
@@ -26,10 +26,10 @@ The picks inside those rulings are not the owner's words:
 - It runs no generator for a page, and it commits, pushes, heals, repairs and checks no page.
 - It carries no proof, review record or relayed yes across a commit whose files are all generated pages.
 - No guard refuses a commit for a generated page.
-- `merge <pr> --ready` is the draft step. It runs the gates and the ready checks, pushes nothing, and merges main into no head. A head that lacks the tip but merges cleanly keeps its head, and its green draft run stands. A conflict stops the step. The step marks nothing.
-- The order is: `merge <pr> --ready`; then the session marks the PR ready by its route; then `merge <pr> --confirm`.
+- `merge <pr> --ready` is the draft step. It runs the gates and the ready checks, pushes nothing, and merges main into no head. A head that lacks the tip but merges cleanly keeps its head, and its green draft run stands. A conflict stops the step. The last act is the ready mark: `gh pr ready` marks the PR on a computer. In a cloud session the tool sends no such call, so the PR stays a draft.
+- The order is: `merge <pr> --ready`, after the review; then, when it says that the PR stays a draft, the session marks it ready by its route; then `merge <pr> --confirm`.
 - A conflict on `docs/records.md` or `docs/catalog.md` alone is no clash in scope `all` or `ready`. One line names the skipped pages. A conflict on a concept page, or on any other path, is a clash. Scope `lane` skips nothing.
-- A head that holds a page the base's `.gitignore` lists, and the base does not hold, gets a stop that names `git rm` as the settle.
+- A head conflicts with the base on pages that the base's `.gitignore` lists and the base does not hold, and on nothing else: the stop names `git rm` as the settle. A head that holds such a page with no conflict gets no stop from the merge tool. CI's `lint/hook_catalog.py --check` finds it.
 
 ## Cost
 
