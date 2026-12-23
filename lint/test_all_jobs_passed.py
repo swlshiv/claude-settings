@@ -950,11 +950,18 @@ class SplitChild(unittest.TestCase):
     # the lint job and the queue-deferred marker (`== 'false'`) carry no fast-PR clause.
     def test_the_split_child_passes(self):
         self.assert_accepted(split_child(), "the split child")
+        text = split_child()
+        line = next(ln for ln in text.splitlines(keepends=True) if ln.startswith("          scope-skips: "))
+        for style in (">-", "|"):
+            with self.subTest(scope_skips_block=style):
+                block = ('          scope-skips: %s\n            {"ci-check":["pr_full"],"design-check":["pr_full"],\n'
+                         '            "mutation-report":["pr_full"]}\n') % style
+                self.assert_accepted(text.replace(line, block), "a sound scope-skips %s block" % style)
 
     def test_a_rollup_on_a_draft_through_another_output_is_refused(self):
         other = ROLLUP_IF.replace("needs.scope.outputs.draft_unqueued == 'false'", "needs.scope.outputs.pr_full == 'false'")
         self.assertNotEqual(other, ROLLUP_IF, "the case changes nothing in the rollup's if")
-        self.assert_refused(split_child(rollup_if=other), "draft", "a rollup on a draft with pr_full false")
+        self.assert_refused(split_child(rollup_if=other), "all-jobs-passed if", "a rollup on a draft with pr_full false")
 
     def test_a_rollup_that_skips_when_a_needed_job_fails_is_refused(self):
         for result in ("failure", "cancelled"):
@@ -969,6 +976,15 @@ class SplitChild(unittest.TestCase):
                 text = split_child(rollup_if=ROLLUP_IF.replace("always() && ", term))
                 self.assertIn(term, text, "the case changes nothing in the rollup's if")
                 self.assert_refused(text, "all-jobs-passed if", "a rollup that also reads " + status)
+        # A second line is read by GitHub, so it is never dropped: the if stays on one line.
+        plain = ROLLUP_IF[len("${{ "):-len(" }}")]
+        for label, rollup_if in (("a continued line that reads a needed result", plain + "\n      && needs.lint.result == 'success'"),
+                                 ("a continued line with success()", plain + "\n      && success()"),
+                                 ("a folded block", ">-\n      " + plain)):
+            with self.subTest(form=label):
+                text = split_child(rollup_if=rollup_if)
+                self.assert_refused(text, "one line", label)
+                self.assert_refused(text, "all-jobs-passed if", label)
 
     def test_a_queued_or_ready_arm_that_also_reads_a_scope_output_is_refused(self):
         for label, arm in (("the merge_group arm", "github.event_name == 'merge_group'"),
@@ -977,19 +993,34 @@ class SplitChild(unittest.TestCase):
                 narrowed = ROLLUP_IF.replace(arm, "(%s && needs.scope.outputs.code == 'true')" % arm)
                 self.assertNotEqual(narrowed, ROLLUP_IF, "the case changes nothing in the rollup's if")
                 self.assert_refused(split_child(rollup_if=narrowed), "all-jobs-passed if", label + " narrowed by code")
+        # The if holds only the four known atoms, so no term is left for the rules to misread. The refusal lists them.
+        for extra in ("needs.scope.outputs.code != 'False'", "needs.scope.outputs.mode != 'docs'",
+                      "!contains(needs.scope.outputs.mode, 'docs')", "needs.push-skip.outputs.skip != 'true'",
+                      "needs.scope.outputs.draft_unqueued != 'true'", "github.actor != 'x'", "github.event_name == 'Pull_Request'"):
+            with self.subTest(term=extra):
+                widened = ROLLUP_IF.replace("always() && ", "always() && %s && " % extra)
+                self.assertNotEqual(widened, ROLLUP_IF, "the case changes nothing in the rollup's if")
+                code, out = child_check(split_child(rollup_if=widened))
+                self.assertEqual(code, 1, "%s: the child rules accept it, exit %d: %s" % (extra, code, out))
+                self.assertNotIn("Traceback", out, "%s: a crash also exits 1" % extra)
+                self.assertIn("all-jobs-passed if", out, "%s: the output does not name the rollup's if: %s" % (extra, out))
+                self.assertNotIn("unreadable", out, "%s: refused as a crash of the evaluator: %s" % (extra, out))
+                for atom in ("always()", "github.event_name", "github.event.pull_request.draft",
+                             "needs.scope.outputs.draft_unqueued == 'false'"):
+                    self.assertIn(atom, out, "%s: the refusal does not say %s may stand there: %s" % (extra, atom, out))
 
     # The other scope outputs take mixed values here: a draft run with code false and docs true must not start the rollup.
     def test_a_draft_arm_on_two_mixed_scope_outputs_is_refused(self):
         unqueued = "needs.scope.outputs.draft_unqueued == 'false'"
         widened = ROLLUP_IF.replace(unqueued, unqueued + " || (needs.scope.outputs.code == 'false' && needs.scope.outputs.docs == 'true')")
         self.assertNotEqual(widened, ROLLUP_IF, "the case changes nothing in the rollup's if")
-        self.assert_refused(split_child(rollup_if=widened), "draft", "a rollup on a draft with code false and docs true")
+        self.assert_refused(split_child(rollup_if=widened), "all-jobs-passed if", "a rollup on a draft with code false and docs true")
 
     # A failed scope writes no output, so draft_unqueued reads empty.
     def test_a_draft_arm_that_is_true_on_an_empty_draft_unqueued_is_refused(self):
         widened = ROLLUP_IF.replace("draft_unqueued == 'false'", "draft_unqueued != 'true'")
         self.assertNotEqual(widened, ROLLUP_IF, "the case changes nothing in the rollup's if")
-        self.assert_refused(split_child(rollup_if=widened), "draft", "a rollup on a draft with draft_unqueued empty")
+        self.assert_refused(split_child(rollup_if=widened), "all-jobs-passed if", "a rollup on a draft with draft_unqueued empty")
 
     # A child with no fast-PR job: any entry in scope-skips passes a skip that nothing decides, however the YAML spells it.
     def test_scope_skips_in_another_yaml_spelling_is_still_read(self):
@@ -1048,6 +1079,18 @@ class SplitChild(unittest.TestCase):
 
     def test_the_unsplit_child_passes(self):
         self.assert_accepted(UNSPLIT_CHILD, "the unsplit child")
+        queued = ("${{ always() && (github.event_name == 'merge_group' || "
+                  "(github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}")
+        push = "  push:\n    branches: [main]\n"
+        merge_group = "  merge_group:\n    types: [checks_requested]\n"
+        for expr, trigger in (("${{ always() && !github.event.pull_request.draft }}", push),
+                              ("${{ always() && (github.event_name == 'merge_group' || !github.event.pull_request.draft) }}", push),
+                              ("${{ always() && (github.event_name == 'workflow_dispatch' || "
+                               "(github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}", merge_group)):
+            with self.subTest(rollup_if=expr):
+                self.assertIn(queued, UNSPLIT_CHILD, "the case changes nothing in the rollup's if")
+                self.assertIn(trigger, UNSPLIT_CHILD, "the case has no trigger to remove")
+                self.assert_accepted(UNSPLIT_CHILD.replace(queued, expr).replace(trigger, ""), "a child rollup if in use")
 
     def test_a_schedule_only_alarm_job_stays_off_the_rollup(self):
         compared = ("${{ always() && !github.event.pull_request.draft && "
