@@ -3,10 +3,10 @@
  "phase": "next",
  "blockedBy": [],
  "status": "todo",
- "updatedAt": "2026-12-23T11:05:49-06:00",
+ "updatedAt": "2026-12-23T12:00:41-06:00",
  "id": "q-max-uses-shared-session-setup",
  "title": "q_max uses the shared session setup command",
  "why": "q_max keeps its own copy of the same setup job, so the two can drift.",
- "note": "compassdc/q_max: harness/worktree-hook.mjs and .claude/hooks/session_start_deps.py do what the shared session-setup command does. The lane reads this as needing the owner's yes; decision session-tiers, Child repos, may already let a coordinator run it, so check that before asking.",
+ "note": "compassdc/q_max: harness/worktree-hook.mjs and .claude/hooks/session_start_deps.py do what the shared session-setup command does. No question to the owner is needed: decision session-tiers, Child repos (owner, Nov 2 15:43 CST), lets a coordinator run it, and shared tools count as compliance. For the coordinator queue: the command is on stable (decision worktree-setup-is-per-repo), banchi PR 1265 is a worked example; the shared-setup lane cannot get a q_max worktree.",
  "source": "Shared-setup lane (local_be3576f6), 11:04 CST Dec 23; not rechecked."
 }
