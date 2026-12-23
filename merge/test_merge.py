@@ -174,6 +174,10 @@ QUEUE_RULES = [{"type": "merge_queue", "parameters": {"merge_method": "MERGE", "
 QUEUE_RULE = QUEUE_RULES[0]
 AUTO_MERGE_CALL = "mcp__github__enable_pr_auto_merge"  # the MCP call a cloud confirm under a merge_queue rule prints (no GraphQL there, c53)
 
+LANDED_AT = "2026-12-01T20:20:00Z"  # a pull request's merged_at, as GitHub writes it
+LANDED_END = "to the merge (2026-12-01 14:20 CST)"  # how the pace wall-clock line ends for LANDED_AT
+
+
 class FakeHost:
     """The GitHub half, scripted. `other` is a second clone that plays a competing pusher and the merger."""
     built = True
@@ -213,6 +217,7 @@ class FakeHost:
         self.dequeued, self.dequeue_lock, self.on_dequeue = [], [], None  # dequeued: each n a take-out call removed from the queue; dequeue_lock: the merge lock's read inside each call; on_dequeue: a hook that runs inside the call, with the lock held
         self.fast_only_on = False  # a case sets True: the head's suite jobs were skipped by the fast-PR flag (build D), so the green proof is fast-only
         self.merge_commit = None  # the merge commit of the pull request once a queue merged it (pr() reports it as merge_commit); None while it is open
+        self.landed_at = None  # GitHub's merged_at of that queue merge (pr() reports it as merged_at); None while it is open
         self.state_reads = []  # the sha of each head_state read, in order: a case proves a read named the sha it waited on
 
     def pr_files(self, n, changed=None):  # the (path, status, additions) triples of the pull request, as Host.pr_files reports them
@@ -246,7 +251,7 @@ class FakeHost:
                 "mergeable": self.mergeable, "merge_state": "CLEAN", "draft": self.draft, "body": self.body,
                 "changed_files": len(self.changed) if self.changed_files is None else self.changed_files,
                 "labels": list(self.labels.get(n, [])), "head_repo": self.head_repo, "base_repo": self.base_repo,
-                "merge_commit": self.merge_commit}
+                "merge_commit": self.merge_commit, "merged_at": self.landed_at}
 
     def open_pulls(self):
         """-> the open pull requests as `GET pulls` lists them: the own PR, then each scripted row that is open. Each call is one list read."""
@@ -895,6 +900,7 @@ class Env(unittest.TestCase):
         sh(self.other, "git", "push", "-q", "origin", "main")
         merged_as = sh(self.other, "git", "rev-parse", "HEAD")
         self.host.pr_state, self.host.merge_commit = "MERGED", merged_as
+        self.host.landed_at = LANDED_AT
         return merged_as
 
     def run_args(self, *argv, host=None, hosts=None):
@@ -1156,6 +1162,7 @@ class Flow(Env):
                 rc, out, err = self.run_args("7", "--confirm")
                 self.assertEqual(rc, 0, "a confirm on a queue-merged pull request was refused:\n" + out + err)
                 self.assertNotIn("is MERGED", out + err, "the refusal of a MERGED pull request was printed:\n" + out + err)
+                self.assertIn(LANDED_END, out + err, "the queue path's pace window does not end at the pull request's merged_at:\n" + out + err)
                 self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["ran"], "the afterMerge tail did not run exactly once")
                 self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged_as, "the local base did not move to the merge commit")
                 self.assertFalse(self.head(), "the after-merge tail did not cut the pull request's branch")
@@ -4142,6 +4149,7 @@ try:
             if locked and S.get("merge_state_when_locked"):  # mergeable_state once the merge lock is taken: clean for the preview read, this for every read after it
                 pr["mergeable_state"] = S["merge_state_when_locked"]
             S["shown"] = S.get("shown", []) + [head]; save()
+        pr["merged_at"] = S.get("merged_at") if pr["merged"] else None  # GitHub sets it only on a merged pull request
         pr.update(S.get("pr_raw") or {})  # a test's own raw fields, for the mapping table
         finish(one(pr, jq), 0, include)
 
@@ -5573,9 +5581,10 @@ class GhHalf(Env):
         self.assertFalse(self.lock_ref())
 
     def test_green_run_merges_pinned_to_the_head_with_no_wait_and_no_watch(self):
-        self.set(checks_seq=[[("checks", "pass", "")]])
+        self.set(checks_seq=[[("checks", "pass", "")]], merged_at=LANDED_AT)
         rc, out = self.go()
         self.assertEqual(rc, 0, out)
+        self.assertIn(LANDED_END, out, "the direct merge's pace window does not end at the pull request's merged_at")
         log = self.calls()
         self.assertNotIn("run watch", log)  # decision ci-wait-reads-run-status
         self.assertNotIn(30, self.paused)  # one read of the checks, and no wait between reads
@@ -7810,7 +7819,8 @@ class RestRoutes(Env):
                  ({"mergeable_state": "unstable"}, {"merge_state": "UNSTABLE"}), ({"mergeable_state": "has_hooks"}, {"merge_state": "HAS_HOOKS"}),
                  ({"mergeable_state": "draft"}, {"merge_state": "DRAFT"}),
                  ({"draft": True}, {"draft": True}), ({"draft": False}, {"draft": False}),
-                 ({"body": None}, {"body": ""}), ({"body": "Drops-lines: a -- b"}, {"body": "Drops-lines: a -- b"})]
+                 ({"body": None}, {"body": ""}), ({"body": "Drops-lines: a -- b"}, {"body": "Drops-lines: a -- b"}),
+                 ({"merged_at": None}, {"merged_at": None}), ({"merged_at": LANDED_AT}, {"merged_at": LANDED_AT})]
 
     def test_pull_request_fields_map_to_the_values_the_tool_reads(self):
         head = self.head()
@@ -7819,6 +7829,7 @@ class RestRoutes(Env):
                 self.set(pr_raw=raw)
                 info = self.gh_host().pr(7)
                 for key, value in want.items():
+                    self.assertIn(key, info)
                     self.assertEqual(info[key], value, info)
                 self.assertEqual((info["head"], info["branch"], info["base"]), (head, "feat", "main"))
 
