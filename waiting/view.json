@@ -864,6 +864,54 @@
       "title": "Remove the batch label rule that nothing ever triggers, or build the code that sets the label?",
       "why": "It is the lane's lean: the rule cannot act today."
     },
+    "batch-runner-out-of-child-repos": {
+      "added": "2026-12-23T10:41:57-06:00",
+      "context": "Goal: no batch runner anywhere.\nProblem (rule): degen, home, banchi, mailaudit and q_max still tell sessions to hand merges to a batch runner, and changing another repo's rules needs your word, so should they change now?\nBased on (ruling): own-eliminate-batch-runner (2026-12-22), you said to eliminate the batch runner; that does not name the other repos.\nBased on (ruling): ruled:own-everyone-merges (2026-11-16), may be stale: you said everyone merges their own, but private repos waited for a setup change each.\nBased on (ruling): decisions/session-tiers (2026-10-28), may be stale: it gives merging to a batch runner, which you have since said to eliminate.\nDeparts from: main of those five repos \u2014 a batch runner merges for sessions; yes makes each session merge its own pull request.\nWaiting on: nothing stopped; the removal lane acts next.",
+      "home": "step batch-runner-out-of-child-repos",
+      "id": "batch-runner-out-of-child-repos",
+      "kind": "decision",
+      "n": 1303,
+      "options": [
+        {
+          "gain": "No session waits on a role nobody holds.",
+          "how": "One pull request per repo rewrites the text so each session merges its own work.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes, all five now",
+          "lose": "Five more pull requests use your usage and machine time."
+        },
+        {
+          "gain": "No extra work now.",
+          "how": "Each repo is changed the next time a session works in it.",
+          "id": "later",
+          "key": "b",
+          "label": "As each is worked",
+          "lose": "A session there can still stop and wait for a batch runner until then."
+        }
+      ],
+      "owner": "local_197ccf93-9cc2-4212-b7af-4f1d37d3844c",
+      "port": false,
+      "rank": 110,
+      "rankWhy": "A lane asks it now; nothing is stopped yet.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Batch runner, other repos",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes, all five now"
+        },
+        {
+          "id": "later",
+          "key": "b",
+          "label": "As each is worked"
+        }
+      ],
+      "status": "open",
+      "title": "Remove the batch runner role from your other five repos now?",
+      "why": "The text sends sessions to a role nobody holds."
+    },
     "behind-main-line-for-lanes": {
       "added": "2026-12-11T13:50:41-06:00",
       "context": "Goal: a lane that has lived for days is told plainly that its checkout is far behind main, without moving its work.\nProblem (goal): after a merge, main's checkout and the pinned live copy move, but a lane's own branch never does, and a lane days behind is told only at start, resume, compact, clear and fork; you asked on the page whether there is a balance, and a plan needs your sign-off before any build.\nBased on (notes): the session start lane's plan at 13:50 CST Dec 11, read-only on main at 516c04b1bc, nothing run; its cost figures are unmeasured, and I did not read the code.\nBased on (ruling): own-session-start-clean-only (date unread), may be stale: it bars new output at session start, and this plan prints at a prompt, not at start.\nDeparts from: main \u2014 a lane days behind main gets its behind-main line only at start, resume, compact, clear and fork; this adds the same line, once per new main head, at a prompt when the checkout is at least 30 commits behind.\nWaiting on: nothing stopped; the session start lane builds only after your yes and measures how far behind today's worktrees are first.",
