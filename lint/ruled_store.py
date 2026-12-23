@@ -33,7 +33,8 @@ scope with one `git log --diff-merges=first-parent` over the store folder, filte
 only what it adds to the store ref's main line. A pure rename (same text, new name) is not a change to an entry whose file was already old; a rename with edits is. A failed log, or a shallow repo (its log ends early), reads unknown,
 like an unreadable store; `check` then names the cause in its unknown line.
 
-Cost: this module keeps no process and writes no file. It keeps one timer thread only while step_records runs (cancelled when it ends). ruled_entries starts two read-only git processes
+Cost: this module keeps no process. A git start through _git stops on a hang and writes the hang stop's temp files
+(hooks/_nowindow.py); it writes no other file. It keeps one timer thread only while step_records runs (cancelled when it ends). ruled_entries starts two read-only git processes
 (one ls-tree, one cat-file --batch). ref_data_texts starts one ls-tree per folder and one cat-file --batch; blob_texts
 starts that one cat-file --batch, and none for no names. Neither batch has a timeout. tree_data_texts starts no process.
 step_records starts one cat-file --batch and that one timer. open_entries starts one more cat-file --batch when an open entry names
@@ -51,6 +52,7 @@ An unchecked entry (`supersedes_none` starts with "unread": triage has not read 
 and is marked "(unchecked, not law)" in the past-ruling search. It never governs a guard: ruling_for_guard and
 lifted_guards skip it, even when it lists a guard ref.
 """
+import contextlib
 import json
 import os
 import posixpath
@@ -114,12 +116,32 @@ REF_LINE = re.compile(r"^[^:]+:" + re.escape(STORE_DIR) + r"([^:/]+)\.json:(.*)$
 SHA = re.compile(r"[0-9a-f]{40}")  # a full commit id: the only commit a read may be held for, since a ref can move
 
 
+def _window():
+    """The silence that ends one git start: hooks/git_reads.py `silence_window`, the hook's window unless the caller set one.
+    The default stop where git_reads is not there (a fixture tree)."""
+    try:
+        import git_reads
+    except ImportError:
+        return _nowindow.hang_seconds_default()
+    return git_reads.silence_window()
+
+
+def _outside_hook():
+    """The bound of a `check` or `list` run, which is no hook: its reads stop on a hang at the default."""
+    try:
+        import git_reads
+    except ImportError:
+        return contextlib.nullcontext()
+    return git_reads.reads_bounded(hang=_nowindow.hang_seconds_default())
+
+
 def _git(repo_dir, args, text=None):
-    """(exit code, stdout bytes) of one git start in repo_dir. The code is None when git cannot start or times out."""
+    """(exit code, stdout bytes) of one git start in repo_dir, stopped only on a hang. The code is None when git cannot start
+    or is stopped."""
     env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
     try:
         done = _nowindow.run(["git", "-C", repo_dir] + list(args), input=text, capture_output=True, env=env,
-                             timeout=GIT_TIMEOUT)
+                             hang=_window())
     except (OSError, subprocess.SubprocessError, ValueError):
         return None, b""
     return done.returncode, done.stdout
@@ -634,7 +656,9 @@ def session_lines(repo_dir, printed="", share=1):
 
 
 def _list(repo_dir):
-    for entry in sorted(open_entries(ruled_entries(repo_dir), repo_dir), key=entry_instant, reverse=True):
+    with _outside_hook():
+        opened = open_entries(ruled_entries(repo_dir), repo_dir)
+    for entry in sorted(opened, key=entry_instant, reverse=True):
         print("%s  %s" % (entry.get("id", "?"), entry.get("at", "?")))
         print("  ruling: %s" % _norm(str(entry.get("ruling", ""))))
         print("  supersedes: %s" % supersedes_text(entry))
@@ -1167,11 +1191,13 @@ def check_store(repo_dir):
     `steps` list, every listed step) is done on origin's record branch. A step file that is missing or unreadable is not done.
     [] when the store is clean or absent, and also when it is unreadable: a caller that must tell the two apart uses
     _check_state, as _check does."""
-    return _check_state(repo_dir)[0]
+    with _outside_hook():
+        return _check_state(repo_dir)[0]
 
 
 def _check(repo_dir):
-    problems, state, cause = _check_state(repo_dir)
+    with _outside_hook():
+        problems, state, cause = _check_state(repo_dir)
     for problem in problems:
         print(problem)
     if state == "unreadable":

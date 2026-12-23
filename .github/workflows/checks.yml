@@ -492,7 +492,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_copied_lists.py --base "origin/$BASE_REF"
 
-      # Pull requests only, as above: hooks/guard.py gains no rule id over the merge base. Two git starts, so it reads no scope flag.
+      # Pull requests only, as above: each new guard rule id is placed in its family (lint/rule_audit.py run_range). Two git starts, so it reads no scope flag.
       - name: Guard dispatcher rule check
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
@@ -609,6 +609,10 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/playwright-setup/test_action.py ')) }}
         run: python3 actions/playwright-setup/test_action.py
 
+      - name: Phone install action suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/phone-install/test_phone_install.py ')) }}
+        run: python3 actions/phone-install/test_phone_install.py
+
       # The suite's own watchdog (actions/stamp/suite_watchdog.mjs) sets no time limit: the hang stop
       # (decision hang-stop) ends a hang. A process the suite started and left running reads red,
       # killed and named; so does a sweep that could not read.
@@ -631,6 +635,7 @@ jobs:
           bash githooks/test_pre_commit.sh
           node --test testing/skip-locally-fail-in-ci.test.mjs
           bash actions/push-skip/test_action.sh
+          bash actions/queue-scope/test_action.sh
 
       - name: Lane start helper and template suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_lane_start.py ')) }}
@@ -1620,6 +1625,10 @@ jobs:
         if: ${{ ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_lease.py '))) || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_lease.py
 
+      - name: Session setup suite
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_session_setup.py ')) }}
+        run: python3 hooks/test_session_setup.py
+
       - name: Directory before a segment suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_dir_before_segment.py ')) }}
         run: python3 hooks/test_dir_before_segment.py
@@ -1990,6 +1999,10 @@ jobs:
       - name: Merge queue cases suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_queue.py
+
+      - name: Merge ready pass cases suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_merge_ready_pass.py
 
       - name: Merge lock cases suite
         if: ${{ needs.scope.outputs.code == 'true' }}
@@ -2992,6 +3005,10 @@ jobs:
       - name: Session start notice suite
         if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() }}
         run: python3 hooks/test_session_start.py
+
+      - name: Session setup suite
+        if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() }}
+        run: python3 hooks/test_session_setup.py
 
       - name: Start check suite
         if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() }}
@@ -4173,6 +4190,10 @@ jobs:
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python merge/test_merge_queue.py
 
+      - name: Merge ready pass cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_ready_pass.py
+
       - name: Merge lock cases suite (Windows)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python merge/test_merge_lock.py
@@ -5087,6 +5108,10 @@ jobs:
       - name: Lease suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python hooks/test_lease.py
+
+      - name: Session setup suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python hooks/test_session_setup.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)

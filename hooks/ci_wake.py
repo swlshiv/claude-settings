@@ -552,17 +552,9 @@ def lock_pr(pr, lock_dir):
 def lock_key(name, lock_dir):
     """Take the lock file named for `name` (a PR's url, or a merge's repo and sha) for the life of the process. False when another watcher holds it."""
     key = re.sub(r"[^A-Za-z0-9._-]+", "_", name)
-    os.makedirs(lock_dir, exist_ok=True)
-    fd = os.open(os.path.join(lock_dir, key + ".lock"), os.O_CREAT | os.O_RDWR)
-    try:
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        os.close(fd)
+    import file_lock  # the one home of the OS file lock (hooks/file_lock.py)
+    fd = file_lock.try_lock(os.path.join(lock_dir, key + ".lock"))
+    if fd is None:
         return False
     HELD.append(fd)
     return True
@@ -893,9 +885,13 @@ def git_read(args, cwd, what):
     exe = shutil.which("git")  # a bare "git" misses a .cmd launcher on Windows, as for gh
     if exe is None:
         raise Unknown("%s failed: git is not on PATH" % what)
+    if _nowindow is subprocess:
+        bound = {"timeout": READ_TIMEOUT}  # no hang stop to use
+    else:
+        import git_reads  # the one home of the hook's silence window
+        bound = {"hang": git_reads.silence_window()}
     try:
-        return _nowindow.run([exe, *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                             timeout=READ_TIMEOUT)
+        return _nowindow.run([exe, *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, **bound)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Unknown("%s failed: %s" % (what, type(e).__name__))
 
@@ -1229,6 +1225,10 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
 def preload(merge):
     """Loads what a watch imports only after its wait, while the tree it runs from is there: merge/install_from_main.sh
     `prune_trees` removes it after two later installs. A load that fails is left to the read that needs it."""
+    try:
+        import file_lock  # noqa: F401  lock_key takes the main watch's lock after the wait
+    except Exception:
+        pass
     try:
         if merge is not None:
             merge.load_clear_rule()

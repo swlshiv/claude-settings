@@ -875,9 +875,10 @@ SILENT = "import time; time.sleep(20)"  # no output and no CPU; exit 0 if it is 
 
 @contextlib.contextmanager
 def silent_starts(nowindow, hit=lambda argv: True):
-    """The one stand-in for a caller's silent child (decision hang-stop). Each start through `nowindow.run` that `hit(argv)` picks runs
-    SILENT in its place, with its `hang` or, with no `hang`, its `timeout` cut to 1 s. Every other start, and the process table reads of
-    the stop itself, run as given. -> the list of how each picked start ended: the exception's type name, or "returned"."""
+    """A silent child for a caller of `nowindow.run` only (decision hang-stop). Each start that `hit(argv)` picks runs SILENT in its
+    place, with its `hang` or, with no `hang`, its `timeout` cut to 1 s. Every other start, and the process table reads of the stop
+    itself, run as given. -> the list of how each picked start ended: the exception's type name, or "returned". For a child at
+    run_until_hang or Popen, or one that answers late, use silent_child (testing/silent_child.py)."""
     real, ends = nowindow.run, []
 
     def run(argv, *args, **kwargs):

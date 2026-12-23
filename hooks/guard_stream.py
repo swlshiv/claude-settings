@@ -1836,7 +1836,9 @@ FG_BUILD_TEST_SCRIPT_NAME = re.compile(FG_BUILD_TEST_SCRIPT)
 FG_SCRIPT_NAME = re.compile(FG_BUILD_TEST_SCRIPT + "|lint|check|install|verify|ci$")
 # A make target that lints or installs, and no build or test: `make lint` is not required. `make check` often runs tests, so it is.
 FG_MAKE_LINT_TARGET = re.compile(r"lint|format|fmt|install")
-FG_MAKE_SHIP_TARGETS = frozenset(("phone", "testflight"))  # each only calls bin/ios-ship, which queues its own compile
+# Each only hands off to a tool that paces its own local run: `phone` and `testflight` call bin/ios-ship, which queues its compile,
+# and `merge` calls the merge tool, which waits for the CPU itself (banchi's Makefile).
+FG_MAKE_SHIP_TARGETS = frozenset(("phone", "testflight", "merge"))
 FG_INTERPRETERS = frozenset(("node", "bash", "sh", "zsh", "ruby", "deno", "pwsh", "powershell"))
 FG_TEST_FILE = re.compile(r"(?:^tests?\.\w+$|^test[_-]|[_-]tests?\.\w+$|\.(?:test|spec)\.\w+$|^run[_-]?tests?\.\w+$)")
 FG_TEST_DIR = re.compile(r"(?:^|/)tests?/")  # a script kept in a test folder, such as tests/run.sh
@@ -2050,7 +2052,7 @@ def _recovery_segment(segment: str, depth: int) -> bool:
 
 
 def _fg_make_needs_no_queue(args) -> bool:
-    """True when a make call names targets and each one lints, installs or ships through ios-ship. A redirect ends the words make reads."""
+    """True when a make call names targets and each one lints, installs or ships (FG_MAKE_SHIP_TARGETS). A redirect ends the words make reads."""
     targets, skip = [], False
     for arg in args:
         if "<" in arg or ">" in arg:

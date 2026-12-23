@@ -31,6 +31,9 @@ CodeCheckReady and TimePinnedReady read their steps of checks.yml and the repo's
 checks.yml. The checks job's records step is a stub: it exits 0 only when PR_BODY is non-empty, so the cases drive the no-body and body paths
 without the real action.
 """
+import ast
+import contextlib
+import io
 import json
 import os
 import re
@@ -52,6 +55,9 @@ PROBES = os.path.join(ROOT, "lint", "compliance_probes.py")  # the probe whose l
 sys.path.insert(0, os.path.join(ROOT, "merge"))
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
 import merge  # noqa: E402  the one home of READY_PASS_FMT and of the pattern that reads its line
+import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+sys.path.insert(0, os.path.join(ROOT, "testing"))
+import silent_child as hang_child  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
 from git_bash import to_python_literal_path  # noqa: E402  the one home of the python literal path (hooks/git_bash.py)
 
 WORKFLOW = """\
@@ -269,6 +275,16 @@ def run_repo(repo, case, script, args=(), body=None, gh=("none", None), extra_en
     return done.returncode, done.stdout.splitlines()
 
 
+def cheap_functions():
+    """bin/cheap-lints' own functions, run in this process: its source without the closing `sys.exit(main(...))`."""
+    with open(CHEAP, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    tree.body = [n for n in tree.body if not (isinstance(n, ast.Expr) and ast.unparse(n).startswith("sys.exit("))]
+    names = {"__name__": "cheap_lints", "__file__": CHEAP}
+    exec(compile(tree, CHEAP, "exec"), names)
+    return names
+
+
 def run_cheap(text, args=()):
     """Run this checkout's bin/cheap-lints in a fresh fixture repo whose stamp.json is `text`."""
     return run_in(new_case(), text, CHEAP, args)
@@ -365,6 +381,11 @@ class CheapLints(unittest.TestCase):
                 want = 0 if args else 1
                 self.assertEqual(len(gh_calls(case)), want, "gh was read %d times, want %d: the plain run reads the open pull request once, "
                                  "--diff not at all: %r" % (len(gh_calls(case)), want, gh_calls(case)))
+        said = io.StringIO()
+        with hang_child.silent_child(_nowindow, lambda argv: "lines" in argv) as reached, contextlib.redirect_stdout(said):
+            cheap_functions()["print_owed_lines"](_nowindow, ROOT, ROOT, "main")
+        self.assertTrue(reached, "scope: the lines probe was not started")
+        self.assertIn("not read owed Rules checked lines", said.getvalue(), "a silent lines probe was waited out, not stopped on a hang")
 
     def test_no_owed_record_prints_no_rules_checked_line(self):  # control: the same fixture with nothing owed prints no such line
         moved = owed_files(OWED_RECORD_CHANGED, OWED_CITES_CHANGED)
@@ -465,6 +486,12 @@ class RecordsBodyRead(unittest.TestCase):
                     self.assertNotIn("unknown", not_run[0], "the not-run line for %s says unknown, though no read failed: %r" % (label, not_run[0]))
                 self.assertFalse([v for v in verdicts(lines) if v[1] == RECORDS_STEP], "the records step has a verdict line with %s, so it ran: %r" % (label, lines))
                 self.assertEqual(rc, 0, "exit %d with %s: the records step is not counted, so want 0" % (rc, label))
+        repo = make_fixture(new_case(), config_text(["Pass one", RECORDS_STEP]))  # on a branch, so the gh read is reached
+        with hang_child.silent_child(_nowindow, lambda argv: argv[1:3] == ["pr", "list"], '[{"body": "x"}]') as reached:
+            body, why = cheap_functions()["open_pr_body"](_nowindow, repo)
+        self.assertTrue(reached, "scope: no `gh pr list` start was picked")
+        self.assertTrue(body is None, "a silent `gh pr list` was waited out, not stopped on a hang")
+        self.assertIn("unknown: the open pull request could not be read", why)
 
     def test_a_git_that_cannot_start_for_the_branch_read_is_unknown_and_not_a_detached_head(self):  # red on the old code: the branch read takes the error for a detached HEAD
         """The branch read of open_pr_body is one git start. When git cannot start, the not-run line says unknown and never a detached HEAD, and
@@ -491,6 +518,11 @@ class RecordsBodyRead(unittest.TestCase):
         self.assertNotIn("detached HEAD", not_run[0], "a git that cannot start reads as a detached HEAD: %r" % not_run[0])
         self.assertIn("(unknown: ", not_run[0], "the not-run line for a git that cannot start does not say unknown: %r" % not_run[0])
         self.assertEqual(gh_calls(case), [], "gh was read after git could not start the branch read: %r" % gh_calls(case))
+        with hang_child.silent_child(_nowindow, lambda argv: "--show-current" in argv) as reached:
+            body, why = cheap_functions()["open_pr_body"](_nowindow, repo)
+        self.assertTrue(reached, "scope: no `git branch --show-current` start was picked")
+        self.assertTrue(body is None and why.startswith("unknown: git could not be run"),
+                        "a silent branch read was not stopped on a hang and read as unknown: %r" % why)
 
 
 DIFF_READY = ["Pass one", "Pass two", "Fail one", "other:Other pass"]  # merge.readyChecks of the diff cases; Fail one is the row --diff must skip

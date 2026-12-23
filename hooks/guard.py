@@ -20,8 +20,8 @@ Fail open. Unreadable input, a payload that is not an object, or a missing key
 all allow the call. A guard defect must never brick a session.
 
 The rules below are the owner's global CLAUDE.md made mechanical. Each refusal and each note
-logs its rule name. This index lists every rule name that `refuse()` or `record()` writes,
-in the order `judge_shell` and `judge` check them. The first match wins, unless an override
+logs its rule name. A rule added to a family module is indexed in that module's `Rule index:`
+header section, not here (decision guard-split-by-family). The rule names here are listed in the order `judge_shell` and `judge` check them. The first match wins, unless an override
 lifts it: then the call is allowed and no later rule runs, so `never_lifted` checks the acts no
 override lifts first. The reason text of a
 rule is the constant it emits. Its limits are in its decision, or in the comment above its code.
@@ -238,7 +238,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        record (get_session, or the create_session that made it, read from the transcript) is tagged
                        cs-build:lane and its cs-topic tag differs from the brief's Topic, or the brief names none. A lane
                        with no cs-topic is judged by its cs-step tags: the brief's step must be one. The marker matches
-                       without case, after optional markdown lead characters. A set_session_tags call on the target after
+                       without case, after optional markdown lead characters. With or without a lane tag, the target's live step
+                       leases on the checkout's origin are read too, when that origin is the target's cs-repo (or it has none): when
+                       they hold topics and the brief's Topic matches none, or the read fails, it is a refusal. A set_session_tags call on the target after
                        its record, and a marker brief with no record of the target, are refusals. A `Grant:` line before the marker
                        that holds a `<` or no letter or digit is a refusal. A sent `Grant:` line is also judged by relay-grant-words.
                        A lane `create_session` whose prompt has the marker
@@ -250,7 +252,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        list_sessions reads. A session whose newest row is archived is not live. The reason names the
                        carrier. A brief to a target that carries the step needs no list read. A call is refused too while
                        the step's lease on origin is live: a create whoever holds it, a brief when its target is not
-                       the holder (a record with no send id refuses no brief). With no carrier found, no whole
+                       the holder (a record with no send id refuses no brief, and a checkout of another repo reads no lease). With no carrier found, no whole
                        list_sessions read (a chain from no cursor, each next read's after_id the page before's last
                        row id, the last has_more false, none filtered), a target with no current record, and a
                        subject with no cs-repo tag are refusals. Steps and tags match without case. The same call is also
@@ -578,9 +580,9 @@ Other tools, in `judge` order:
                        fields of a call before any ask.
 
 A project's own `.claude/settings.json`, `.claude/settings.local.json` and `.claude/hooks/*`
-are not frozen. They are allowed, and the guard logs one `config-edit` line, so the config-report
-Stop hook can show the edit at turn end. `subject-unread` is logged the same way: an allow that a
-person still gets to see.
+are not frozen. They are allowed, and the guard logs one `config-edit` line. `subject-unread` is
+logged the same way. Nothing shows either line at turn end: no hook row and no mod runs the config
+report in `hooks/decision_watch.py`.
 
 `agent-model-cap` asks on the owner's own settings write, because that same write is how an Opus agent is
 enabled on purpose. An agent's settings write is denied instead (payload agent_id, `cap_verdict`): a prompt it cannot answer never times out. It stands after `frozen-path`, so only a project-scoped write reaches it. Its
@@ -588,8 +590,8 @@ ask names the requested value and the file, which is not an exception to the rem
 the ask tells the approver what is turned on and where. That text comes from a tool call, so the
 value and the path are cleaned of control characters and cut at a bound.
 
-A merge into main is allowed and never logged by the guard.
-`hooks/decision_watch.py` names each merge from the transcript at turn end. A `git checkout`
+A merge into main is allowed and never logged by the guard, and nothing names it at turn end.
+A `git checkout`
 with `--ours`, `--theirs` or `--merge` during an unresolved merge, rebase, cherry-pick or revert
 picks a conflict side. It discards no work, so `shared-tree` passes it.
 
@@ -1602,7 +1604,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
             continue
         # The subject read. An empty subject is a silent pass. An unreadable subject is allowed
         # and logged under its OWN rule, so a reader can tell "I could not confirm this" from
-        # "this destroys something", and the Stop hook names it at the end of the turn.
+        # "this destroys something".
         state = subject_state(subcommand, args, root)
         if subcommand in ("checkout", "restore") and segment_tokens(REDIRECTION.sub(" ", segment)) is None:
             state = False  # an unparsable segment: the paths read above are a guess, keep the ask

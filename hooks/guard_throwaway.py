@@ -3,7 +3,8 @@
 guard.py is the only entry point, and it calls these helpers in its fixed order. The family holds the reader of a
 git call's own options (`_git_option_tokens`, `_git_dir_target`), the test of a write that runs under the temp folder
 (`in_throwaway`, with `WORK_TREE_WRITES`), and the test of a worktree the harness made for an agent
-(`agent_owned_worktree`). Other files reach these names through `guard`. The rule index stays in guard.py's header.
+(`agent_owned_worktree`). Other files reach these names through `guard`. This module's own `Rule index:` section
+lists each rule added here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 
