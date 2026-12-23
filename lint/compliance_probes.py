@@ -1387,15 +1387,21 @@ UI_GAP_ROW = ("STE lint on UI files", "partial", "UI text the lint does not read
 
 def split_source(rest):
     """(finding, source) of an item line's tail. The source is a final `(...)` after a space, matched to its own `(`,
-    so a command with parentheses stays whole. No such group: (rest, None)."""
+    so a command with parentheses stays whole. A `ran` source after a quote runs to the last `)`, since a command may
+    hold a lone parenthesis. No such group: (rest, None)."""
     if rest.endswith(")"):
-        depth = 0
+        split, depth = (rest, None), 0
         for at in range(len(rest) - 1, 0, -1):
             depth += {")": 1, "(": -1}.get(rest[at], 0)
             if not depth:
                 if rest[at - 1] == " ":
-                    return rest[:at - 1], rest[at + 1:-1]
+                    split = rest[:at - 1], rest[at + 1:-1]
                 break
+        ran = rest.find('" (ran ')
+        # A balanced group right after the quote is the source. Otherwise its `(` is inside a command, and the source opens at `(ran `.
+        if ran >= 0 and not (split[1] is not None and split[0].endswith('"')):
+            return rest[:ran + 1], rest[ran + 3:-1]
+        return split
     return rest, None
 
 
@@ -2778,9 +2784,9 @@ def strict_child(root):
 
 
 # The files that mark their rows, the heading over the rows, and one row's text: a table line, or a numbered item
-# with its indented lines.
+# up to the next item or heading.
 HAND_FILES = (("skills/compliance-check/probes.md", "Probes per group", r"(?m)^\|.*"),
-              ("skills/ci-hygiene/SKILL.md", "Audit a repo", r"(?m)^\d+\. .*(?:\n[ \t]+\S.*)*"))
+              ("skills/ci-hygiene/SKILL.md", "Audit a repo", r"(?ms)^\d+\. .*?(?=^\d+\. |^#{1,6} |\Z)"))
 HAND_MARK = re.compile(r"<!-- hand:([\w.-]+)( n/a)? -->")
 HAND_HEAD = re.compile(r"child ([0-9a-f]{40}), parent ([0-9a-f]{40})")  # the gap cell of the `hand` group line
 HAND_MISS = ("gap", "known gap", "partial", "out", "not rolled out")
@@ -2796,14 +2802,14 @@ def hand_rows(text, heading, row):
 
 
 def hand_table(text):
-    """(the gap cell of each `hand` group row, {id: [(grade, finding, source)]}) of the scorecard's table."""
+    """([(score, gap cell) of each `hand` group row], {id: [(grade, finding, source)]}) of the scorecard's table."""
     heads, readings = [], {}
     for line in text.split("\n"):
         cells = [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line)[1:-1]]
         if len(cells) != 5:
             continue
         if cells[0] == "hand":
-            heads.append(cells[3])
+            heads.append((cells[1], cells[3]))
         elif cells[0].startswith("hand: "):
             readings.setdefault(cells[0][len("hand: "):], []).append((cells[1], cells[3], cells[4]))
     return heads, readings
@@ -2908,12 +2914,14 @@ def strict_hand(root, repo):
     if text is None:
         return [("unknown", "hand: unknown - no tracked, readable scorecard at %s" % card)], [], 0
     heads, readings = hand_table(text)
-    head = HAND_HEAD.fullmatch(heads[0]) if len(heads) == 1 else None
+    head = HAND_HEAD.fullmatch(heads[0][1]) if len(heads) == 1 else None
     if not head:
         return [("unknown", "hand: unknown - %s needs one group line `hand: in shape - child <40-hex>, parent <40-hex>`"
                  % card)], [], 0
     child_sha, parent_sha = head.groups()
     rows, notes = [], []
+    if heads[0][0] != "in shape":
+        rows.append(("unknown", "hand: unknown - the group line scores `%s`, not `in shape`" % heads[0][0]))
     done = git_ok(root, "diff", "--name-only", "--no-renames", "-z", child_sha, "HEAD")
     if done is None or done.returncode != 0:
         rows.append(("unknown", "hand: unknown - stale: git cannot compare child %s with HEAD" % child_sha))
