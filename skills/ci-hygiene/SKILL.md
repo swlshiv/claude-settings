@@ -251,10 +251,15 @@ any, bumps them is set per repo.
     a 689 s median (12 queue runs) to 514 s in one run (51384060230). The job that ended last in that
     run was another, which took 2432 s. Say so when no saving shows. A split check proves that each suite runs in exactly one job, for the Windows,
     Linux and macOS splits. The repo's CI rule names its check.
-    Steps can run side by side in one job (`background: true`). claude-settings has not proven the
-    gain: a trial brought new flaky tests, and actionlint 1.7.12 refuses the key. Where minutes are
-    free, add jobs instead. Where paid minutes or job capacity are the limit, try groups of 3 or 4
-    steps, each closed by `wait-all`, and measure.
+    Suites can also run side by side in one job: `background: true` on each suite step, then one
+    `wait-all` step after the last (`snippets.md`, section 21). This adds no job, so it repeats no setup.
+    Try it where paid minutes or job capacity are the limit, or on a job that a split leaves long. Use
+    one wait at the end, not groups. Example, two tries each in run 51418882151: a lint job took 608 and
+    695 s in a row, 627 and 556 s in groups of four, and 283 and 419 s with one wait. A job with one
+    long suite gains little. The suites share one runner, so a suite that depends on timing or on shared
+    files can go red. In run 51421267354, two suites went red in both tries. So try each job
+    several times before you change it, and keep a suite that goes red out of the background.
+    actionlint 1.7.12 refuses both keys. claude-settings' own jobs do not use them yet.
 16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
     `!cancelled()`, and no env that overrides the scope. The rollup needs
     every shard job. A split written by hand (named shards, or a list in a file) also needs a guard

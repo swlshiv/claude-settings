@@ -496,8 +496,9 @@ Of these, only pytest-split balances by seconds. `pytest --store-durations` writ
 keeps that file. The others split by file or by case count.
 
 `pr_full` and `tests` below are outputs of your own `scope` job (section 19). Use its names. The job's
-`if:` reads `pr_full`, and the suite step's `if:` reads `tests`. Neither skips unless its output is `'false'`,
-so a missing output runs the suite.
+`if:` reads `pr_full`, and the suite step's `if:` reads `tests`. Each output skips the suite only when it is
+`'false'`, so a missing output runs the suite. A job in `needs:` that failed or was skipped also skips the
+suite, and the rollup is then red.
 
 ```yaml
   suite:
@@ -536,3 +537,19 @@ printf '%s\n' "$mine" | tr '\n' '\0' | xargs -0 python3 -m pytest
 
 Read each shard's time over several runs (section 1). When one stays long, split or move its slowest
 file, or use a runner that balances by seconds.
+
+Suites side by side in one job (step 15). Keep the checkout, the setup and the install as normal steps
+above these:
+
+```yaml
+      - name: Unit suite
+        background: true
+        run: npm run test:unit
+      - name: API suite
+        background: true
+        run: npm run test:api
+      - name: Wait for every suite
+        wait-all:  # no `if:` here: GitHub refuses the whole file
+```
+
+A red suite turns the wait step red. A step after the wait needs `!cancelled()` in its `if:` to run then.
