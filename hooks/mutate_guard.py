@@ -5861,6 +5861,8 @@ GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "mer
                     os.path.join("merge", "merge_config.py"),
                     os.path.join("merge", "merge_freeze.py"),
                     os.path.join("merge", "merge_role.py"),
+                    os.path.join("merge", "merge_args.py"),
+                    os.path.join("merge", "merge_confirm.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),

@@ -1,6 +1,6 @@
 """The one home of the merge tool's long option names, in the order its parser adds them.
 
-build_parser() in merge/merge.py builds the parser, and a test compares its long options with MERGE_OPTIONS. The guard
+build_parser() in merge/merge_args.py builds the parser, and a test compares its long options with MERGE_OPTIONS. The guard
 (hooks/guard_stream.py) reads it to tell which option a prefix names, as `--lane` for
 `--lane-lint`, without importing the merge tool. The tool itself accepts no prefix. Standard library only, no side effect.
 The CI wait (hooks/stall_watch.py ci_events) reads MERGE_OPTIONS to see an unknown flag, which errors and merges

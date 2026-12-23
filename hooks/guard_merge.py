@@ -3352,7 +3352,7 @@ def repo_proof_hit(stripped: str, cwd: str, transcript: str, session_id: str = "
     `transcript` is kept for the callers' signature.
 
     A local session is not judged here, and the merge tool reads no merge role for it
-    (merge.py read_merge_record).
+    (merge_role.py read_merge_record).
 
     A redirection (`2>&1`, `> run.log`) belongs to the shell, not to the merge tool, so the parser reads the segment without them
     (strip_redirections, the quote-aware reader of their shape; a quoted `<` or `>` is text and stays). When the segment no longer

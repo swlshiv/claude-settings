@@ -39,7 +39,7 @@ owner about a branch delete after the archive push that guard_branch_worktree's 
 - The Owner Session Message entry names no session tag, `cs-build:` or `cs-repo:` (shared_names.py).
 - merge/cloud_allow.json holds exactly one `--confirm` merge rule.
 - One "Merge Review Record:" entry quotes `merge <pr> --review-record` in both flag orders, names the
-  `merge` and `~/.claude/bin/merge` tools, and names each record flag read from merge/merge.py's argparse.
+  `merge` and `~/.claude/bin/merge` tools, and names each record flag read from the parser in merge/merge_args.py.
   Its Covers text names the session whose checkout is on one of its step's lane branches (ruling
   own-1052-a-rekey-allow-120-121, not a cs-build tag) and says it prints and posts nothing. Its Never
   covers names each form in MERGE_REVIEW_REFUSED (decision `auto-mode-owner-acts`). A copy with its Never
@@ -55,7 +55,7 @@ owner about a branch delete after the archive push that guard_branch_worktree's 
 - The decision records in DECISION_RECORDS hold no sentence saying a lane or the coordinator never
   merges (decisions `standing-merge-grant`, `auto-mode-owner-acts`, `session-tiers`).
 - One "Merge Tool Read Checks:" entry names each limit the read-only flags keep: `--reviewed`,
-  `--review-record` and `--lane-lint` (read from merge/merge.py's argparse), "takes no lock", the PASS and
+  `--review-record` and `--lane-lint` (read from the parser in merge/merge_args.py), "takes no lock", the PASS and
   ref-or-commit comment rules, and both tool names. Its Never covers names each act in READ_CHECKS_REFUSED.
   Its Covers text names no push, read from READ_CHECKS_PUSH.
   No word in READ_CHECKS_DROPPED appears outside that sentence. Outside it, the entry also names `--lane-lint`
@@ -73,7 +73,7 @@ import unittest
 
 HOOKS = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HOOKS)
-MERGE_PY = os.path.join(REPO_ROOT, "merge", "merge.py")
+MERGE_ARGS_PY = os.path.join(REPO_ROOT, "merge", "merge_args.py")
 sys.path.insert(0, HOOKS)
 
 import guard_branch_worktree  # noqa: E402
@@ -340,9 +340,9 @@ def merge_command():
 
 
 def head_flag():
-    """The option string of merge.py's argparse flag typed head_arg (the sha a relay names), or None when there is not exactly one.
+    """The option string of the merge tool's argparse flag typed head_arg (the sha a relay names), or None when there is not exactly one.
     Read from the parser's own add_argument calls, so a renamed flag moves the derived command with it."""
-    with open(MERGE_PY, encoding="utf-8") as handle:
+    with open(MERGE_ARGS_PY, encoding="utf-8") as handle:
         tree = ast.parse(handle.read())
     flags = [node.args[0].value for node in ast.walk(tree)
              if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "add_argument"
@@ -352,9 +352,9 @@ def head_flag():
 
 
 def review_log_flags():
-    """The option strings of merge.py's argparse flags whose help starts 'with --review-record', sorted.
+    """The option strings of the merge tool's argparse flags whose help starts 'with --review-record', sorted.
     Read from the parser's own add_argument calls, so a renamed or new record flag moves the list with it."""
-    with open(MERGE_PY, encoding="utf-8") as handle:
+    with open(MERGE_ARGS_PY, encoding="utf-8") as handle:
         tree = ast.parse(handle.read())
     flags = []
     for node in ast.walk(tree):
@@ -375,8 +375,8 @@ def flag_list(covers):
 
 
 def merge_flag_names():
-    """Every option string merge/merge.py's argparse adds, as a set. Read from the parser's own add_argument calls."""
-    with open(MERGE_PY, encoding="utf-8") as handle:
+    """Every option string the parser in merge/merge_args.py adds, as a set. Read from the parser's own add_argument calls."""
+    with open(MERGE_ARGS_PY, encoding="utf-8") as handle:
         tree = ast.parse(handle.read())
     return {node.args[0].value for node in ast.walk(tree)
             if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "add_argument" and node.args

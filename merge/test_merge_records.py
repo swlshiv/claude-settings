@@ -62,7 +62,7 @@ class RecordsRebuild(tm.RecordsEnv):
     """The records index is rebuilt at merge time, the way record numbers are claimed
     from the slug form at merge: merge.py runs a records generator.
 
-    The contract for merge/merge.py. The seam is confirm() and preview(), beside do_claim and commit_claim.
+    The contract for merge/merge_confirm.py. The seam is confirm() and preview(), beside do_claim and commit_claim.
     - One home: `merge.RECORDS`, the path of lint/hook_catalog.py beside merge/ in the same checkout, as `merge.STAMP` is
       for the stamp engine. The tool brings the generator, so a repo adds no config and no script. These cases patch it.
     - Run `python3 <RECORDS> --root <worktree>`, nothing else, in the detached worktree that holds the head: the tree

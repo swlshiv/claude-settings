@@ -213,7 +213,7 @@
     "git-never-merge-failing-ci": {
       "mechanism": {
         "kind": "check",
-        "ref": "merge/merge.py",
+        "ref": "merge/merge_confirm.py",
         "test": "merge/test_merge.py::GhHalf.test_red_required_check_reverts_the_claim_and_merges_nothing"
       }
     },

@@ -2,7 +2,7 @@
 
 **What.** A cloud enqueue does not run the clash read. `confirm` skips `queue_clash`, and `enqueue_step` prints the auto-merge call, because a cloud session has no GraphQL to read the queue. A conflicting queue entry therefore reaches the queue and fails there.
 
-**Where.** `merge/merge.py`, `confirm`: the `CLAUDE_CODE_REMOTE` condition on the `queue_clash` call.
+**Where.** `merge/merge_confirm.py`, `confirm`: the `CLAUDE_CODE_REMOTE` condition on the `queue_clash` call.
 
 **Decision.** `merge-lock` (the merge lock and its queue bullet).
 

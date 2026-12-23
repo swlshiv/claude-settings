@@ -259,7 +259,7 @@ A flag prefix is an error, not the flag it starts (`merge 5 --conf` fails; write
 * **After a stop.** The message on stderr names the cause. A held lock names its holder and
   says if the holder is alive, dead, or unknown. `--unlock` is for a dead holder only.
   A rerun on a branch that already holds its own claim resumes at the wait.
-* **Where the rest is written.** The flow is `confirm` in `merge/merge.py`. The rulings are
+* **Where the rest is written.** The flow is `confirm` in `merge/merge_confirm.py`. The rulings are
   in these decisions:
   * ci-wait-reads-run-status (the wait reads status, never `gh run watch`)
   * records-index-at-merge (the merge rebuilds the records page)

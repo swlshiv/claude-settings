@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The shared merge tool, git half. The flow is `confirm` in merge/merge.py.
+"""The shared merge tool, git half. The flow is `confirm` in merge/merge_confirm.py.
 
   merge <pr>              preview: what it would claim and merge, and the silent-undo check on the head. Presses
                           nothing. A draft is previewed too; a dropped line prints one `BLOCKED:` line and exits 1.
@@ -3036,7 +3036,6 @@ round_arg = _ag.round_arg
 grant_arg = _ag.grant_arg
 fix_verifier_arg = _ag.fix_verifier_arg
 build_parser = _ag.build_parser
-
 _cn = load_family("merge_confirm.py")  # the confirm family: the preview, the confirm and the after-merge entry of a queue merge; each name stays readable as merge.<name>
 preview = _cn.preview
 CLAIM_STEP_CITE = _cn.CLAIM_STEP_CITE

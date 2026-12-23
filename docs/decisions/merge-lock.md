@@ -2,7 +2,7 @@
 
 ## The ruling
 
-One lock holds each base branch while a merge run works on it. Without a merge queue, the run takes the lock before it claims record numbers, and waits on checks or merges. It releases the lock when it ends. Two runs cannot hold the lock for one base at once. Code: `confirm` in `merge/merge.py`. Under a merge queue the lock covers only the queue-entry read, the merge-trees against entries ahead and the enqueue call (see the queue bullet below). The after-merge run of a pull request the merge queue already merged takes no merge lock (see the two queue bullets below).
+One lock holds each base branch while a merge run works on it. Without a merge queue, the run takes the lock before it claims record numbers, and waits on checks or merges. It releases the lock when it ends. Two runs cannot hold the lock for one base at once. Code: `confirm` in `merge/merge_confirm.py`. Under a merge queue the lock covers only the queue-entry read, the merge-trees against entries ahead and the enqueue call (see the queue bullet below). The after-merge run of a pull request the merge queue already merged takes no merge lock (see the two queue bullets below).
 
 - **Holder.** The lock is the ref `refs/heads/merge-lock/<base>`. Its commit message holds `expires`, an
   `owner` id, and the holder: `pr`, `branch`, `host`, `platform`, `pid`, `started`, `boot` (only when

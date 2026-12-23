@@ -17,7 +17,7 @@ def lt_role(session, role, repo=LT_REPO):
 
 def lt_config(name, files, sub=os.path.join("state", "session-roles")):
     """A config directory for one case: its `sub` folder (state/session-roles by default) holds `files` ({file name: text}).
-    Built on first use. A merge role file is written to `state` (merge/merge.py role_path)."""
+    Built on first use. A merge role file is written to `state` (merge/merge_role.py role_path)."""
     path = os.path.join(ROOT, "lt-cfg-" + name)
 
     def build():
@@ -414,7 +414,7 @@ HAT_LANE = role_path("lane")  # a lane whose own record carries cs-build:lane an
 HAT_TAGS_AFTER = role_path("untagged-then-tags")  # a record that names cs-repo:o/r, then a set_session_tags call on the own session
 HAT_TAGS_ONLY = role_path("tags-no-record")  # a set_session_tags call on the own session, and no get_session record before it
 HAT_RUNNER_A = role_path("repo-runner-o-a")  # a batch runner whose record names cs-repo:o/a only
-# The merge tool's record of a cloud role: `session` is the raw CLAUDE_CODE_REMOTE_SESSION_ID value (merge/merge.py write_merge_role).
+# The merge tool's record of a cloud role: `session` is the raw CLAUDE_CODE_REMOTE_SESSION_ID value (merge/merge_role.py write_merge_role).
 HAT_ROLE_FILE = lt_config("recorded", {"merge-role.json": json.dumps({"session": ROLE_ENV["CLAUDE_CODE_REMOTE_SESSION_ID"],
                                                                       "role": "standing"})}, sub="state")
 HB_HELD = lt_lease_clone("bat-held-cloud", holder=LT_CLOUD_HOLDER, lease=HAT_BATCH)  # held by this cloud session

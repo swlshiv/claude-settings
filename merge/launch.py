@@ -31,7 +31,7 @@ def run(tree, args):
     # In the launcher's own group, so a KILL to that group reaches merge.py, which no handler could catch. A TERM, HUP or INT to the
     # launcher alone is forwarded to merge.py and the processes below it, which would otherwise keep running and hold the merge lock.
     # The child imports the tree's own merge.py, with that folder replacing the caller's cwd entry ('') at sys.path[0], so it is that tree's copy and never a script path
-    # that a lookup could resolve elsewhere. The folder is in the code, so argv[3:] is exactly args; prog stays "merge" (argparse in merge.py).
+    # that a lookup could resolve elsewhere. The folder is in the code, so argv[3:] is exactly args; prog stays "merge" (argparse in merge_args.py).
     code = "import sys; sys.path[0] = %r; import merge; sys.exit(merge.main(sys.argv[1:]))" % os.path.join(tree, "merge")
     # nowindow: merge.py prints its report on the caller's terminal; the wrapper's no-window flag could hide that output
     proc = subprocess.Popen([sys.executable, "-c", code, *args])

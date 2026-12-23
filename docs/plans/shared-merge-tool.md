@@ -9,7 +9,7 @@ lanes and what Banchi still has to do.
 
 ## Where the built tool is written
 
-- **Behaviour:** the code. `confirm` in `merge/merge.py` is the flow. `merge/launch.py` is the
+- **Behaviour:** the code. `confirm` in `merge/merge_confirm.py` is the flow. `merge/launch.py` is the
   fresh-code guard. `bin/merge` finds the checkout and starts `merge/launch.py`.
   `bin/merge.cmd` starts `bin/merge` on Windows.
 - **Rulings, usage and exit codes:** the claude-settings README, "The `merge` command". It

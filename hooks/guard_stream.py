@@ -2148,7 +2148,7 @@ def _fg_tokens_hit(tokens, depth: int, cpu: bool = False, required: bool = False
 
 # The short merge tool options, named from MERGE_OPTIONS (hooks/merge_options.py, the one home of the tool's option
 # names; importing merge/merge.py for its parser would load the whole tool on each long-capable call). Whether an
-# option takes a value is read from build_parser() in merge/merge.py: -C/--repo-dir, --session and --head do;
+# option takes a value is read from build_parser() in merge/merge_args.py: -C/--repo-dir, --session and --head do;
 # --ready, --confirm and --express do not. A renamed option drops out of these sets, so the call is refused, never exempt.
 FG_MERGE_EXEMPT_FLAGS = frozenset(name for name in MERGE_OPTIONS if name in ("--ready", "--confirm", "--express"))
 FG_MERGE_EXEMPT_VALUE_FLAGS = frozenset(name for name in MERGE_OPTIONS if name in ("--repo-dir", "--session", "--head")) | {"-C"}
