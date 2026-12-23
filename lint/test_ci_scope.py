@@ -2619,6 +2619,9 @@ CENSUS_BLIND_SUITES = frozenset((
     "merge/test_review_tally.py",  # imports test_merge, whose top level calls audit.cite_homes() (test_merge.py:48): lists output-styles/
     "merge/test_lost_work.py",  # the same import-time listing, through test_merge.py:48
     "merge/test_lane_lint.py",  # lane_lint, tool_key and tool_files walk the tool tree (merge_lane_lint.py, `_m.os.walk`) via load_family
+    "merge/test_merge_lane_ready_checks.py",  # the same walk: its cases left merge/test_lane_lint.py
+    "merge/test_merge_lane_touched.py",  # the same walk: its cases left merge/test_lane_lint.py
+    "merge/test_merge_lane_tree.py",  # the same walk: its cases left merge/test_lane_lint.py
     "merge/test_ledger_out.py",  # kept: no in-process listing in a full run; child processes are not traced
     "merge/test_merge_beat.py",  # kept: no in-process listing in a full run; its child job is not traced
     "merge/test_combine_train.py",  # kept: no in-process listing in a full run (109 tests); its child merge runs are not traced

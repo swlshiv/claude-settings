@@ -2725,6 +2725,18 @@ class ReadyPassFamilySelection(PlainHeavyEntry, SelectorBase):
     TEST = "merge/test_merge_ready_pass.py"
 
 
+class RecordsFamilySelection(PlainHeavyEntry, SelectorBase):
+    """merge/test_merge_records.py runs whole and unsharded, so the selector lists it as HEAVY and PLAIN_HEAVY, as the queue cases."""
+
+    TEST = "merge/test_merge_records.py"
+
+
+class HeadRunsSelection(PlainHeavyEntry, SelectorBase):
+    """merge/test_merge_head_runs.py runs whole and unsharded, so the selector lists it as HEAVY and PLAIN_HEAVY, as the queue cases."""
+
+    TEST = "merge/test_merge_head_runs.py"
+
+
 class MergeShardSuitePins(SelectorBase):
     """A suite that a checks.yml step runs with MERGE_SHARD is HEAVY, and is CLASS_UNIT_SUITE or PLAIN_HEAVY. The steps are read from
     checks.yml by lint/workflow_steps.py and the lists from the selector, so a sharded family file added later with no entry goes red here."""
