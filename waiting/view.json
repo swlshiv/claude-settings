@@ -3612,6 +3612,54 @@
       "title": "Does the 30-day clock only count, or does a new sighting of a note reset it?",
       "why": "It is the simplest rule and fits your ruling that notes are tracked, not all solved: the clock only counts and nothing is deleted by age."
     },
+    "test-record-slowest-job-wording": {
+      "added": "2026-12-23T03:55:21-06:00",
+      "context": "Goal: the test record says what is true now.\nProblem (rule): may the record drop its wording about a time cap, since it changes a recorded rule and no job has a cap now?\nBased on (read): docs/decisions/test-strategy-reset.md:30 still speaks of a job near its time cap, and line 5 of a near-cap job.\nDeparts from: main \u2014 acts when a job nears its time cap; yes acts when a job is the slowest of its run.\nWaiting on: nothing stopped; the ready-stage lane acts next.",
+      "home": "step ci-hygiene-sharding-guidance",
+      "id": "test-record-slowest-job-wording",
+      "kind": "decision",
+      "n": 1294,
+      "options": [
+        {
+          "gain": "Sessions split the job that slows your runs most, with no talk of a cap that no job has.",
+          "how": "The record says to act when a job is the slowest of its run.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "Some job is always slowest, so sessions may split jobs that cost you little."
+        },
+        {
+          "gain": "You spend no time on a change.",
+          "how": "The record keeps its old wording.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "Sessions keep reading about a cap that is gone, so they may never split a slow job."
+        }
+      ],
+      "owner": "local_dbfc785b-dcad-42fe-97f8-9589fff0a5e4",
+      "port": false,
+      "rank": 110,
+      "rankWhy": "The ready-stage lane asks it now.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Slowest job line",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should the test record act on the slowest job of a run, instead of a job near its time cap?",
+      "why": "No job has a time cap now."
+    },
     "time-limits-margins-label": {
       "added": "2026-12-11T21:48:31-06:00",
       "context": "Goal: Every time limit in the hooks carries an honest label saying who chose it.\nProblem (risk): seven time margins in the hooks' limits file (30, 90, 90, 30, 30, 30 and 30 seconds) are labelled as your picks, but the Sim Manager session set them, which clashes with your rule that a limit is labelled only as your own pick or an outsider's; only you can say whether they stay.\nBased on (ruling): decisions/outsider-fixed-numbers (2026-12-02 10:27), may be stale: it records your words \"i never recall saying these words - can you just do whatever's generous in making sure it works for rn with no time worry\", and your later labelling rule allows only your own or an outsider's label.\nBased on (notes): the numbers and the three options below come from the Windows consultant's read; I did not re-check its line cites.\nDeparts from: main \u2014 runs all seven margins labelled as your picks; this relabels them, or you name each value, or the rows go.\nWaiting on: nothing stopped; the seven margins keep working as they are; the Windows session acts after your pick.",
