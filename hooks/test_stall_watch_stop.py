@@ -7281,6 +7281,30 @@ def CI243_green_on_the_old_head_after_a_later_push_releases_the_hold_for_a_secon
     return problems + ["control, no verdict: " + p for p in expect_block(flow + [ready()], remote=False)]
 
 
+def ready_head_line(branch):
+    """The line `merge N --ready` prints for CI_PR on this branch, built from READY_HEAD_FMT as the merge tool's source holds it."""
+    formats = [ast.literal_eval(node.value) for rel, text in merge_tool_copy.source_texts(REPO) for node in ast.parse(text, rel).body
+               if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+               and any(isinstance(t, ast.Name) and t.id == "READY_HEAD_FMT" for t in node.targets)]
+    if len(formats) != 1:
+        raise AssertionError("scope: the merge tool holds %d READY_HEAD_FMT lines, not one" % len(formats))
+    return formats[0].format(n=CI_PR, sha=OLD_SHA[:9], branch=branch) + "\n"
+
+
+@case
+def CI244_head_line_of_a_merge_tool_ready_ties_a_later_push_to_its_pr():
+    """CI244. `merge N --ready` on a PR this session did not open prints the PR's head and branch, so the Stop knows which later
+    push is on it. A push of another branch is not, and a local Stop is silent. A push of that branch is, and a local Stop blocks and
+    names CI_PR. Local session (remote False). Control: with no head line, the push of the other branch is taken to be on the PR"""
+    tied = merge_ready(ready_head_line(UNTIED_BRANCH) + READY_NOW)
+    other = pushed(OTHER_BRANCH, UNTIED_SHA, OWN_SHA)  # it leaves a sha that is not the PR's head, which would tie it too
+    problems = ["another branch: " + p for p in expect_silent(tied + other, remote=False)]
+    problems += ["its branch: " + p for p in expect_block(tied + pushed(UNTIED_BRANCH, OLD_SHA, OWN_SHA), remote=False)]
+    windows = merge_ready((ready_head_line(UNTIED_BRANCH) + READY_NOW).replace("\n", "\r\n"))  # as Python prints on Windows
+    problems += ["another branch, CRLF: " + p for p in expect_silent(windows + other, remote=False)]
+    return problems + ["control, no head line: " + p for p in expect_block(merge_ready(READY_NOW) + other, remote=False)]
+
+
 @case
 def CI245_merge_tool_ready_that_failed_after_its_mark_or_ran_in_the_background_blocks_locally():
     """CI245. Two merge-tool ready calls whose watch the Stop does not see. (a) `merge N --ready && false`: the tool

@@ -126,7 +126,7 @@ Stop: stall_watch.py --stop
   error (a PostToolUse hook does not run on it), a push to a PR this session marked ready, by gh, MCP or `merge N --ready` (no
   watch starts), a ready call after such a push while the first ready watch (a background `merge N --ready`'s too) has given no verdict (it holds the PR's lock), a `merge N --ready` that failed after its mark or ran in the background, and a ready or create call that
   settings.json starts no watch for (CI_WAKE_READY, CI_WAKE_DRAFT, mcp_watched), a ready call that names its PR by a shell variable
-  (variable_ready), and a page commit that `merge N --ready` pushes. A `merge N --ready` run in the background is read as
+  (variable_ready). A `merge N --ready` run in the background is read as
   not covered even so: ci_wake watches it once the PR reads ready, and the launch result cannot show that it will. A verdict that
   names a commit the transcript shows as another head is ignored; one that names a commit it never shows counts (with another
   opened PR, its green closes nothing), as does one that names a PR or no commit. The Stop prints nothing for a covered wait, and in a desktop session with no Auto-fix on it
@@ -1222,7 +1222,7 @@ CI_WAKE_READY = re.compile(r"[gG][hH].{0,16}pr.{0,16}ready|--confirm|--ready")
 CI_WAKE_DRAFT = re.compile(r"git.{0,200} push|[gG][hH].{0,16}pr.{0,16}create")
 # What `merge N --ready` prints (merge/merge_ready_pass.py draft_step): the mark it made or found, the mark it did not make, and the
 # PR's head and branch (READY_HEAD_FMT).
-TOOL_READY_HEAD = re.compile(r"the head of #[0-9]+ is ([0-9a-f]{7,40}) on (\S+)\.$", re.M)
+TOOL_READY_HEAD = re.compile(r"the head of #[0-9]+ is ([0-9a-f]{7,40}) on (\S+)\.\r?$", re.M)
 TOOL_MARKED_READY = re.compile(r"#[0-9]+ is ready (?:now|already)")
 TOOL_KEPT_DRAFT = "stays a draft"
 PR_NUMBER = re.compile(r"[0-9]+\Z")
