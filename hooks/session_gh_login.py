@@ -1,43 +1,40 @@
 #!/usr/bin/env python3
-"""Gives each session's Bash calls their own gh login token, so no session depends on gh's shared active login.
+"""Gives each session its own gh login token, so no session depends on gh's shared active login.
 
-Modes:
-- SessionStart: Writes one marked line to the file Claude Code names in CLAUDE_ENV_FILE. Bash runs it before each
-  Bash call. It reads the token of one gh login into GH_TOKEN: CLAUDE_GH_LOGIN when set, else the login mapped from the owner of
-  the github.com origin of the event's cwd folder, else the default login, and sets CLAUDE_GH_SESSION_LOGIN to that login when the read gave a token. The line holds the read
-  command, never a token.
-- CwdChanged: The same write, run again when the working folder changes. It rewrites the marked line in place and
-  leaves every other line of the file alone.
+At SessionStart it picks one gh login: CLAUDE_GH_LOGIN when set, else the login mapped from the owner of the github.com
+origin of the event's cwd folder, else the default login. It runs `gh auth token -u <login>` once and writes two plain
+lines to the file Claude Code names in CLAUDE_ENV_FILE: `export GH_TOKEN=<token>` and
+`export CLAUDE_GH_SESSION_LOGIN=<login>`. The Bash and PowerShell tools both read the file, because every line is plain
+(a non-plain line makes the PowerShell tool ignore the whole file). Older lines of this hook, and any line with the old
+`# claude-settings-gh-login` marker, are dropped on a rewrite; every other line stays.
 
 Claude Code runs this file at session start (settings.json wires SessionStart only; the login comes from the event's cwd):
 
   stdin  : one JSON object, read for `cwd` (empty or broken input is fine)
-  stdout : nothing
+  stdout : nothing, and never the token
   exit   : always 0
 
 It does nothing when CLAUDE_ENV_FILE is unset or empty, when GH_TOKEN or GITHUB_TOKEN is already set (cloud, or the
 owner's own token), or when gh is not on PATH. A CLAUDE_GH_LOGIN that names neither login writes nothing and prints
-one line on stderr. It never runs gh, never switches gh's active login and never reads gh's config file. It sets no
-CLAUDE_GH_OWNER, which would step the gh shim aside. The Bash tool reads the env file; the PowerShell tool gets no
-token from it.
+one line on stderr. A token that is empty, holds a character outside letters, digits, `_`, `.` and `-`, or comes from a
+failed or hung gh writes nothing. It never switches gh's active login and never reads gh's config file. It sets no
+CLAUDE_GH_OWNER, which would step the gh shim aside.
 """
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # a hook run through a link finds its sibling module
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, GH_LOGIN_BY_OWNER  # noqa: E402  the one home of the gh logins
+import _nowindow  # noqa: E402  run_until_hang: no console window, stops only on a hang
 import git_reads  # noqa: E402  the one reader of a folder's origin
 
-MARK = "# claude-settings-gh-login"
-# One line holds the export and the marker, so a rewrite drops exactly the lines that carry the marker. The read runs
-# with both token variables unset, so an outer token never answers for the login. CLAUDE_GH_SESSION_LOGIN (not a secret)
-# tells a reader that this block set GH_TOKEN, and for which login; a failed read leaves both it and GH_TOKEN unset.
-BLOCK = ('export GH_TOKEN="$(env -u GH_TOKEN -u GITHUB_TOKEN gh auth token -u %(login)s 2>/dev/null)"; '
-         'if [ -n "$GH_TOKEN" ]; then export CLAUDE_GH_SESSION_LOGIN=%(login)s; '
-         'else unset GH_TOKEN CLAUDE_GH_SESSION_LOGIN; fi  ' + MARK)
+OLD_MARK = "# claude-settings-gh-login"
+OWN_PREFIXES = ("export GH_TOKEN=", "export CLAUDE_GH_SESSION_LOGIN=")
+TOKEN_OK = re.compile(r"[A-Za-z0-9_.-]+")
 
 
 # https://[user@]github.com[:port]/path, ssh://[user@]github.com[:port]/path, or scp-style user@github.com:path. The host
@@ -66,25 +63,39 @@ def pick_login(asked):
     return None
 
 
-def with_block(current, line):
-    """`current` (the env file's text) with the marked line `line` in place of any older one, or None when it already
-    holds exactly that line. Other lines and their line endings stay as they are."""
-    rows = current.splitlines(keepends=True)
-    if [row.rstrip("\r\n") for row in rows if MARK in row] == [line]:
+def read_token(login, gh):
+    """The token of gh login `login`, or None when gh fails, hangs, or prints an empty or non-plain token. Both token
+    variables are dropped from the child's env so an outer token never answers for the login. The token is never printed."""
+    env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
+    try:
+        code, out, stopped = _nowindow.run_until_hang([gh, "auth", "token", "-u", login], hang=10, env=env,
+                                                      stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
         return None
-    kept = [row for row in rows if MARK not in row]
+    token = out.rstrip()
+    if code or stopped or not TOKEN_OK.fullmatch(token):
+        return None
+    return token
+
+
+def with_lines(current, lines):
+    """`current` (the env file's text) without this hook's older lines, plus `lines` at the end, or None when that is
+    already the text. Other lines and their line endings stay as they are."""
+    rows = current.splitlines(keepends=True)
+    kept = [row for row in rows if not row.startswith(OWN_PREFIXES) and OLD_MARK not in row]
     if kept and not kept[-1].endswith("\n"):
         kept[-1] += "\n"
-    return "".join(kept) + line + "\n"
+    updated = "".join(kept) + "".join(line + "\n" for line in lines)
+    return None if updated == current else updated
 
 
-def replace(path, current, line):
-    """Rewrite the marked line of the env file at `path`, which read as `current`. The new text goes to a temp file beside it
+def replace(path, current, lines):
+    """Rewrite this hook's lines of the env file at `path`, which read as `current`. The new text goes to a temp file beside it
     and `os.replace` swaps it in, so a Bash call never sources half a file. If another hook changed the file since the read,
     the text is built again from the new content, up to three times; a write between that last check and the swap is the one
-    case left, and the next run of this hook restores the marked line."""
+    case left, and the next run of this hook restores the lines."""
     for _ in range(3):
-        updated = with_block(current, line)
+        updated = with_lines(current, lines)
         if updated is None:
             return
         temp = "%s.%d.tmp" % (path, os.getpid())
@@ -121,23 +132,29 @@ def main():
         print("session_gh_login: CLAUDE_GH_LOGIN names neither %s nor %s, so GH_TOKEN is not set"
               % (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN), file=sys.stderr)
         return 0
-    line = BLOCK % {"login": login}
+    token = read_token(login, shutil.which("gh"))
+    if token is None:
+        print("session_gh_login: gh gave no usable token for %s, so GH_TOKEN is not set" % login, file=sys.stderr)
+        return 0
+    lines = ["export GH_TOKEN=" + token, "export CLAUDE_GH_SESSION_LOGIN=" + login]
     try:
         try:
             with open(path, encoding="utf-8", errors="surrogateescape", newline="") as handle:
                 current = handle.read()
         except FileNotFoundError:
             current = ""
-        if MARK not in current:
-            # No older block to drop: an append never loses a line another SessionStart hook writes at the same time.
+        if not any(row.startswith(OWN_PREFIXES) or OLD_MARK in row for row in current.splitlines()):
+            # No older lines to drop: an append never loses a line another SessionStart hook writes at the same time.
             with open(path, "a", encoding="utf-8", errors="surrogateescape", newline="") as handle:
-                handle.write(("" if not current or current.endswith("\n") else "\n") + line + "\n")
+                handle.write(("" if not current or current.endswith("\n") else "\n") + "".join(l + "\n" for l in lines))
             return 0
-        replace(path, current, line)
+        replace(path, current, lines)
     except OSError as err:
         print("session_gh_login: cannot update the env file: %s" % err, file=sys.stderr)
     return 0
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main())

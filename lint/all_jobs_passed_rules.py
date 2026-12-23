@@ -495,6 +495,8 @@ def workflow_text(path):
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     if len(sys.argv) == 3 and sys.argv[1] == "--workflow":
         check_workflow(sys.argv[2])
     if len(sys.argv) == 3 and sys.argv[1] == "--short-run-jobs":

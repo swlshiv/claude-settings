@@ -571,7 +571,7 @@
     "reports-batch-pace-numbers": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Partly read, never checked: the numbers come from git, GitHub, the guard.log and the session transcript at report time, and no guard or check reads the report. lint/guard_log_report.py prints number four (--between START END --rule load-brake), and lint/pace_numbers.py prints numbers two and three (agents run, most at once, minutes with no agent running) from the transcript; each prints `unknown: <reason>` when it cannot read."
+        "reason": "Read, never checked: the merge tool prints the four pace lines once a merge lands (merge/merge_pace.py pace_lines, called from after_lock in merge/merge.py; test merge/test_merge_pace.py). Each line prints `unknown: <reason>` when it cannot read, and the session copies the lines. No guard or check reads the report."
       }
     },
     "reports-blockquote-no-fence": {
@@ -816,7 +816,7 @@
     "roles-review-cap-three": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Round counts live in briefs and reviewer reports. No check reads how many rounds a PR had. Which part may land rests on the round-3 reviewer's 'Net value:' line in agents/reviewer.md, which the orchestrator reads. The merge tool reads a record whose Net value is negative as open, never done (review_state in merge/merge_review_read.py)."
+        "reason": "Round counts live in briefs and reviewer reports. No check reads how many rounds a PR had. Which part may land rests on the 'Net value:' line of a fresh judge and a refuter (decision hold-unsafe-after-round-3), which the orchestrator reads. The merge tool reads a record whose Net value is negative as open, never done (review_state in merge/merge_review_read.py)."
       }
     },
     "roles-findings-are-debts-or-notes": {

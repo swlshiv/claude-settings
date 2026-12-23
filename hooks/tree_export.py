@@ -52,16 +52,25 @@ def link_dir(target, link):
         _winapi.CreateJunction(target, link)  # the source comes first: `link` points at `target`
 
 
+def is_link(path):
+    """True when `path` is a link that link_dir can make: a symlink, or a Windows junction (no islink on older Pythons, but it carries a reparse tag).
+    A path that is missing is no link. A real folder is no link."""
+    if os.path.islink(path):
+        return True
+    try:
+        return bool(getattr(os.lstat(path), "st_reparse_tag", 0))
+    except OSError:
+        return False
+
+
 def unlink_dir(link):
     """Remove the link `link` made by link_dir, and nothing it points at. A symlink is unlinked; a junction takes rmdir, which removes only the
     reparse point. Returns True when `link` is gone. A real folder is never removed: os.rmdir refuses a non-empty one, and an empty one is not a link."""
     if not os.path.lexists(link):
         return True
     try:
-        if os.path.islink(link):
-            os.unlink(link)
-        elif os.name == "nt" and getattr(os.lstat(link), "st_reparse_tag", 0):
-            os.rmdir(link)
+        if is_link(link):
+            (os.unlink if os.path.islink(link) else os.rmdir)(link)
     except OSError:
         pass
     return not os.path.lexists(link)

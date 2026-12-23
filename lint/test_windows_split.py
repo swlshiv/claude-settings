@@ -144,7 +144,9 @@ REQUIRED = [
     "python merge/test_cmd.py",
     "python merge/test_cloud_allow.py",
     "python merge/test_merge_audit_prs.py",
+    "python merge/test_merge_pr_ledger.py",
     "python merge/test_merge_queue.py",
+    "python merge/test_merge_lock.py",
     "python merge/test_merge_review_log.py",
     "python merge/test_merge_review_read.py",
 ]
@@ -342,7 +344,9 @@ LINUX_SUITES = {
     "python3 merge/test_merge_split_loader.py": (LINUX_CODE, None),
     "python3 merge/test_merge_lane_lint.py": (LINUX_CODE, None),
     "python3 merge/test_merge_audit_prs.py": (LINUX_CODE, None),
+    "python3 merge/test_merge_pr_ledger.py": (LINUX_CODE, None),
     "python3 merge/test_merge_queue.py": (LINUX_CODE, None),
+    "python3 merge/test_merge_lock.py": (LINUX_CODE, None),
     "python3 merge/test_merge_review_log.py": (LINUX_CODE, None),
     "python3 merge/test_merge_review_read.py": (LINUX_CODE, None),
     "python3 merge/test_idle_lanes.py": (LINUX_CODE, None),
@@ -656,11 +660,15 @@ GUARD_JOB = "checks-windows-guard"
 # condition, so a run with no flag for the base job runs no shard.
 SHARD_VAR = {"checks-windows-guard": "GUARD_SHARD", "checks-windows-merge": "MERGE_SHARD"}
 SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windows-merge": "python merge/test_merge.py"}
-# A suite step of a base job that is a whole-file step, not a shard: the audit cases (merge/test_merge_audit_prs.py), the queue cases
-# (merge/test_merge_queue.py), the review log parser cases (merge/test_merge_review_log.py), the review state cases
-# (merge/test_merge_review_read.py) and the cloud allow rules cases (merge/test_cloud_allow.py) carry no windows-slice mark, so the ready-PR slice never ran them, and their steps are off on a ready
-# pull_request like the base job's full step. Each value is the tuple of the run commands of those steps.
-FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_queue.py",
+# A suite step of a base job that is a whole-file step, not a shard: the audit cases (merge/test_merge_audit_prs.py), the PR list and
+# release cases (merge/test_merge_pr_ledger.py), the queue cases (merge/test_merge_queue.py), the lock cases
+# (merge/test_merge_lock.py), the review log parser cases (merge/test_merge_review_log.py), the review state cases
+# (merge/test_merge_review_read.py) and the cloud allow rules cases (merge/test_cloud_allow.py) carry no windows-slice mark, so the
+# ready-PR slice never ran them, and their steps are off on a ready pull_request like the base job's full step. Each value is the
+# tuple of the run commands of those steps.
+# copy-of: .github/workflows/checks.yml: REQUIRED holds each name too, so WindowsSplit.test_each_suite_runs_exactly_once fails when one leaves
+FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_pr_ledger.py",
+                                          "python merge/test_merge_queue.py", "python merge/test_merge_lock.py",
                                           "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py",
                                           "python merge/test_cloud_allow.py")}
 SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' }}"
