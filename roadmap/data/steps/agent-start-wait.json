@@ -1,0 +1,12 @@
+{
+ "id": "agent-start-wait",
+ "title": "A new agent waits its turn at a Full Mac",
+ "status": "doing",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T15:32:13-06:00",
+ "why": "Owner 15:25 CST Dec 23 (relayed): \"i'd be pretty open to this if it can be run lightly and well, so go plan it out\".",
+ "note": "Lane local_a38a704d plans it, with a refuter. Plan only; page card 1315 waits on the plan.",
+ "source": "lane local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d, 15:28 CST Dec 23"
+}
