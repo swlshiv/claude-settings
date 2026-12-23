@@ -1,6 +1,5 @@
 {
   "added": "2026-12-21T17:42:34-06:00",
-  "closed": "2026-12-23T00:46:25-06:00",
   "context": "Goal: CI runs only the tests a change can affect.\nProblem (goal): a new measure shows the planned narrowing would have saved nothing, and only you can drop work you asked for.\nBased on (notes): the CI session measured that of the last 100 merges on main, none would have run fewer test suites with the draft change, pull request 5256.\nBased on (notes): the same session reports that the change makes the local lint on a lane pick 227 of 258 suites instead of 16 for one data file.\nDeparts from: main (no data file narrows the CI run) \u2014 option b adds that narrowing.\nWaiting on: work on pull request 5256, which is stopped; the CI session acts next.",
   "home": "step data-file-test-narrowing-pr-5256",
   "id": "data-file-ci-narrowing",
@@ -24,13 +23,13 @@
       "lose": "About 135 lines of code land for a gain measured as none."
     }
   ],
-  "owner": "local_43479ee7-20c1-4ae2-a909-f7fd123778e8",
+  "owner": "local_d8ecd140-203a-4c69-b1a8-fb90afe7e7b9",
   "port": false,
   "rank": 86,
   "rankWhy": "Work is stopped on it but nothing else waits.",
   "recommended": "a",
-  "replied": "2026-12-23T00:46:25-06:00",
-  "reply": "Passed on: in the CI chat you said \"just pass it on to the 'shard the windows draft test job - c1' session and disown it yourself\". You did not say drop or keep; that session owns PR 5256 now.",
+  "replied": "2026-12-23T00:48:10-06:00",
+  "reply": "Reopened: you passed pull request 5256 to the test-map chat but did not say drop or keep. That chat now holds it and acts on your answer. It counted at most 78 of the last 1,500 merges as ones this could narrow; the earlier figure of 6 was not re-run.",
   "repo": "swlshiv/claude-settings",
   "short": "Data-file CI narrowing",
   "shown": [
@@ -45,7 +44,7 @@
       "label": "Keep it, only in CI"
     }
   ],
-  "status": "closed",
+  "status": "open",
   "title": "Should the work that narrows CI for data files be dropped?",
   "why": "The session's lean: the measured gain is none."
 }
