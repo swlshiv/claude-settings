@@ -244,7 +244,7 @@ def decide(case):
     # The scratchpad base the guard reads from CLAUDE_SCRATCHPAD_BASE. The runner's own value would move the base of
     # every case, so it is dropped here, and a case that names one sets it through `env` (SCRATCH_BASE_ENV).
     env.pop("CLAUDE_SCRATCHPAD_BASE", None)
-    # A cloud session (CLAUDE_CODE_REMOTE "true") skips the load brake. Every run judges a
+    # A cloud session (CLAUDE_CODE_REMOTE "true") is braked by rules of its own. Every run judges a
     # local machine, as lb_run does.
     env.pop("CLAUDE_CODE_REMOTE", None)
     env["CLAUDE_GUARD_ROOT_PID"] = str(os.getpid())   # the suite stands in for `claude`
