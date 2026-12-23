@@ -32,14 +32,8 @@ def pr_waits_item(notes):
 
 def pr_next_round(rec, earlier=()):
     """-> the round an open record owes next (review_next_round: also after a failed fix verifier), or None when no round is left, which pr_next_act reads as a new pull request.
-    `earlier` is the pull request's earlier parsed records: a record with only a Fix check line stands on their rounds.
-    A record with a Grant line parses only with its granted round recorded, so review_next_round finds no round past it; its open act stays that granted round
-    (the row's last plus one), until a failed fix verifier says no round is left."""
-    last = _m.review_policy()[1]
-    nxt = _m.review_next_round(rec, earlier, last)
-    if nxt is None and rec.get("grant") and not (rec.get("fix") and rec["fix"][3] != "PASS"):
-        return last + 1
-    return nxt
+    `earlier` is the pull request's earlier parsed records: a record with only a Fix check line stands on their rounds."""
+    return _m.review_next_round(rec, earlier, _m.review_policy()[1])
 
 def pr_event_label(row):
     """-> the label whose events date the act of `row`, or None when its act reads no label events: only a pull request that reaches the hold rule, with a

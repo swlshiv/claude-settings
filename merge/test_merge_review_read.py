@@ -20,7 +20,7 @@ sys.path.insert(0, HERE)
 import test_merge as tm  # noqa: E402  the fixtures (merge/test_merge.py): bases and helpers, one home
 from test_merge import (  # noqa: E402
     ACCEPT_AT, CONFIG, OTHER_TREE, REPLACES_BODY, REPLACES_SOURCE, REVIEW_FAILED_THREE, REVIEW_FIX_FAIL, REVIEW_FIX_PASS,
-    REVIEW_FLAGS, REVIEW_GRANT_TEXT, REVIEW_HEAD, REVIEW_MARKER, REVIEW_OLD_HEAD, REVIEW_PASS, SOURCE_HEAD, SOURCE_TREE,
+    REVIEW_FLAGS, REVIEW_HEAD, REVIEW_MARKER, REVIEW_OLD_HEAD, REVIEW_PASS, SOURCE_HEAD, SOURCE_TREE,
     PullsHost, batch_pull, fix_state, fix_verifier_line, install_model_guard, lint_comment, lint_of, list_line, merge,
     parse_text, posted_body, record_state, record_text, record_verdict, review_comment, review_fn, sh,
 )
@@ -360,16 +360,6 @@ class ReviewPassEndsChange(unittest.TestCase):
         self.assertEqual(state, "open", f"a failed top round with a design reviewer FAIL must keep a change open: {why!r}")
         self.assertNotIn("round 3 passed", why, f"the why calls round 3 passed, but its reviewer line is FAIL: {why!r}")
         self.assertIn("round 3 is FAIL", why, f"the why does not say that round 3 is FAIL: {why!r}")
-        self.assertIn("design reviewer", why, f"the why does not name the design reviewer: {why!r}")
-
-    def test_a_failed_granted_round_four_with_a_design_fail_and_a_fix_pass_stays_open_and_does_not_read_as_passed(self):
-        # the granted top round's reviewer line is FAIL, so a PASS fix check and a design reviewer FAIL must not make the why call round four passed
-        rounds = (*REVIEW_FAILED_THREE, "Round 4: reviewer, opus, FAIL", "Round 4: design-reviewer, opus, FAIL")
-        text = record_text(rounds=rounds, net="not owed", fix=(fix_verifier_line(),), grant=(f"Grant: {REVIEW_GRANT_TEXT}",))
-        state, why = record_verdict(self, text)
-        self.assertEqual(state, "open", f"a failed granted round four with a design reviewer FAIL must keep a change open: {why!r}")
-        self.assertNotIn("round 4 passed", why, f"the why calls round 4 passed, but its reviewer line is FAIL: {why!r}")
-        self.assertIn("round 4 is FAIL", why, f"the why does not say that round 4 is FAIL: {why!r}")
         self.assertIn("design reviewer", why, f"the why does not name the design reviewer: {why!r}")
 
     def test_a_fix_pass_with_a_design_fail_on_a_change_stays_open_and_names_the_design_reviewer(self):

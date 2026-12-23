@@ -1,0 +1,1 @@
+- ci-wake-dynamic-reason-conflict: `hooks/ci_wake.py` gives every `checks_missing` unknown the reason "the PR may conflict with its base", so a session looks for a conflict when the cause may be elsewhere. Unchecked: whether the dynamic-only test in `hooks/test_ci_wake.py` covers the merge watch. Seen: 2026-12-23 x1
