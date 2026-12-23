@@ -1,0 +1,19 @@
+name: Probe late cuts
+on:
+  push:
+    branches: [probe-late-cuts-2]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [split-red, dropped-step-green, shard-mutant]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 .github/probe_cuts.py ${{ matrix.leg }}
