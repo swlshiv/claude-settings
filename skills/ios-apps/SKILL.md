@@ -40,6 +40,10 @@ this repo (the `compliance-check` skill runs it). A row checked by hand is read 
 | `phone` | `ios-ship install`: a Release build on the phone | Mac |
 | `testflight` | `ios-ship testflight`: archive and upload; `--export-only [--method debugging\|release-testing]` exports an .ipa | Mac |
 
+To install from CI with no Mac beside the phone, a repo's workflow calls `actions/phone-install` of this repo, pinned by
+commit SHA, on a Linux job. A Mac job first builds the .ipa (`testflight --export-only --method release-testing`). The
+action is the one home of that install: no repo keeps a tool of its own.
+
 ## Folding the iPhone Duo simulator
 
 `simctl` cannot fold a simulator, and this Xcode has no Simulator app. Fold with
