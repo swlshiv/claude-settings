@@ -1,0 +1,12 @@
+{
+ "id": "stale-lines-mods-dec22",
+ "title": "Two stale record lines the mods lane found",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "why": "A record that names the wrong enforcer or timer misleads the next reader.",
+ "note": "docs/decisions/decisions-reach-a-clickable-pick.md:7 says hooks/call_judge.py refuses the box while work runs; the lane reports only mods/session-board/hooks/register.mjs:230 does. mods/desktop-statusline/SOURCE.md:15 says \"not on the 60 s timer\"; the lane reports hooks/register.tsx:178 runs it. Triage read the two record lines, not the code.",
+ "source": "Lane mods-work message to triage, 23:32 CST Dec 22.",
+ "updatedAt": "2026-12-22T23:33:36-06:00"
+}
