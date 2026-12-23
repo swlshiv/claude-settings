@@ -5579,11 +5579,17 @@ function hostDb(addr) {
     if (h.type === "send") {
       if (await takeBack(h.mail) === "taken") { await undoSendOf("answers", id, newestStamp(h.after), h.before ?? null); drop(h.mail); }
     } else {
-      // An open withdraw mail is taken back. A taken one is answered by unwithdraw, which restores the record.
-      if (h.mail && await takeBack(h.mail) === "taken") {
+      // A withdrawn answer that was open mail is sent again first, as only a new send gives the writer that answer, and no failure below then loses it.
+      if (h.open) { await send("answer", h.before, id); h.open = false; }
+      // Each open withdraw mail is taken back. Taken ones are answered by one unwithdraw, which restores the record.
+      const captured = [];
+      for (const mail of [...h.mails]) {
+        if (await takeBack(mail) === "taken") captured.push(mail); else h.mails.splice(h.mails.indexOf(mail), 1);
+      }
+      if (captured.length) {
         await undoSendOf("answers", id, null, h.before, "unwithdraw");
-        drop(h.mail);
-      } else if (h.open) await send("answer", h.before, id); // the withdrawn answer was open mail, which only a new send gives the writer again
+        captured.forEach(drop);
+      }
     }
     done.splice(done.indexOf(h), 1);
   };
@@ -5591,18 +5597,34 @@ function hostDb(addr) {
     const before = held("answers", id), mails = new Map();
     if (raw) openMail().filter((m) => m.from.startsWith("page/") && m.kind === "answer" && m.re === id).forEach((m) => mails.set(m.id, m));
     kept.sends.filter((s) => s.kind === "answer" && s.re === id).forEach((s) => mails.set(s.id, { ...s, from: "page/" }));
-    let open = false;
-    const captured = [];
-    for (const [mid, m] of mails) {
-      const got = await unsend(mid);
-      if (got === "taken") captured.push(m); else { drop(mid); open = open || got === "done"; }
+    let open = false, named;
+    const captured = [], sent = [];
+    // Sends withdraw mail for the answer the store holds once it has captured all it took (the view, then the mail it has that the view may not
+    // show), unless that answer is named already. It goes out before an open mail is taken back, so a failed send loses no pick.
+    const name = async () => {
+      const rest = kept.sends.filter((s) => !mails.has(s.id) && !sent.includes(s.id)).map((s) => ({ ...s, from: "page/" }));
+      const stored = raw ? own(laid(captured, rest).answers, id) : undefined;
+      if (!stored || JSON.stringify(stored) === named) return;
+      sent.push(await undoSendOf("answers", id, newestStamp(stored), stored, "withdraw"));
+      named = JSON.stringify(stored);
+    };
+    try {
+      // Oldest first, so a failure leaves the newest pick open or taken.
+      for (const [mid, m] of [...mails].sort((a, b) => newestTime(a[1].body) - newestTime(b[1].body))) {
+        await name();
+        const got = await unsend(mid);
+        if (got === "taken") captured.push(m); else { drop(mid); open = open || got === "done"; }
+      }
+      await name();
+    } catch (e) {
+      // Not withdrawn, so no withdraw mail of this call stays to act on the store.
+      for (const mail of sent) try { if (await unsend(mail) === "done") drop(mail); } catch (x) {}
+      throw e;
     }
-    // What the store holds once it has captured all it took: the view, then the mail it has that the view may not show.
-    const stored = raw ? own(laid(captured, kept.sends.map((s) => ({ ...s, from: "page/" }))).answers, id) : undefined;
-    const mail = stored ? await undoSendOf("answers", id, newestStamp(stored), stored, "withdraw") : null;
     captured.forEach((m) => taken.add(m.id));
     forget((s) => (s.kind === "answer" && s.re === id) || unwithdrawn(s, id));
-    done.push({ id, type: "withdraw", before, mail, open });
+    // An Undo sends `before` again only when no withdraw mail names it: an open withdraw of it would delete the answer sent again.
+    done.push({ id, type: "withdraw", before, mails: sent, open: open && JSON.stringify(before) !== named });
   };
   const setAnswer = async (id, data) => {
     const want = JSON.stringify(data), undone = done.findLast((h) => h.id === id && JSON.stringify(h.before) === want);
