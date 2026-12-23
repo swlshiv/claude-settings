@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 2f332fe84598ec9e054045e5f85c2f1c942a6e74
+Built from commit 6c4442135258a543ee20d55d0705c517baf59495
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -930,7 +930,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `waiting-on-template-passes` | The check accepts the copied template `Waiting on: <what is stopped until his answer>; <who acts next>` as a filled line, and a `why` of `<the one-line reason>` as filled. | [`docs/debts/waiting-on-template-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/waiting-on-template-passes.md) |
 | `waiting-undo-overwrites-typed` | Undo on a sent "Message added" puts the sent text back into the add box. | [`docs/debts/waiting-undo-overwrites-typed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/waiting-undo-overwrites-typed.md) |
 | `wake-clear-rule-import-unknown` | At 06:37 CST on 2026-12-20 the CI watcher woke with `main run eb93e56cd: unknown. No module named 'clear_rule'`, though GitHub's checks for that commit were all success or skipped. | [`docs/debts/wake-clear-rule-import-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/wake-clear-rule-import-unknown.md) |
-| `whole-tree-census-coarse` | A merge queue run adds every suite of `WHOLE_TREE_SUITES` to its picks, whatever the diff changes, and a code run whose diff holds a path that is not `.py` runs every suite, because the selector can miss a data file that product code reads and no suite names. | [`docs/debts/whole-tree-census-coarse.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/whole-tree-census-coarse.md) |
+| `whole-tree-census-coarse` | A merge queue run on a code change adds every suite of `WHOLE_TREE_SUITES` to its picks, whatever the diff changes. | [`docs/debts/whole-tree-census-coarse.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/whole-tree-census-coarse.md) |
 | `win-orphans-dead-parent` | `run(..., tree=True)` and `kill_tree` end a Windows tree with `taskkill /F /T /PID <root>`, which walks parent pids from a root that is alive (`hooks/_nowindow.py` `taskkill_tree`). | [`docs/debts/win-orphans-dead-parent.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/win-orphans-dead-parent.md) |
 | `win-per-call-brake-blind-to-cpu` | Status: open. | [`docs/debts/win-per-call-brake-blind-to-cpu.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/win-per-call-brake-blind-to-cpu.md) |
 | `windows-git-stub-log-empty` | On a Windows PC, `lint/test_item_search.py` cases that read git call counts from the stand-in's log (`test_prior_work_saves_an_index_and_a_run_with_nothing_new_reads_refs_only`, `test_prior_work_reads_only_the_commits_since_the_index`) fail on unmodified main: zero calls logged where `for-each-ref` is expected. | [`docs/debts/windows-git-stub-log-empty.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-git-stub-log-empty.md) |
