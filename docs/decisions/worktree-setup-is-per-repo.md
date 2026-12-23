@@ -1,18 +1,60 @@
-# Worktree setup is per repo
+# Session setup is one shared command, and each repo names its steps
 
 ## The ruling
 
-Each repo sets up the untracked state (node_modules, venv, caches) of a worktree itself. claude-settings
-ships no worktree-setup hook. Reason: a worktree made mid-session gets no setup, because a SessionStart
-hook runs only when a session starts in it. Dev-server ports are in reuse-needs-checkout-proof.
+Owner, 2026-12-22 23:08 CST (relayed): a repo's worktree setup "should've just pointed to claude-settings for this". The design below is the lane's.
 
-Facts a repo needs:
+`hooks/session_setup.py` (command `~/.claude/bin/session-setup`) sets up the untracked state of a checkout: packages, a venv, caches, git hooks. A repo names only its own steps, in `.session-setup.json` at its root, and calls the command from its own hooks. A repo with no such file gets no step.
 
-- Claude Code's own worktrees (Agent `isolation: worktree`) do not fire git `post-checkout`. A plain
-  `git worktree add` does, with the old HEAD all zeros.
-- A `WorktreeCreate` hook replaces Claude Code's worktree creation, must print the path, and fails
-  creation if it fails. No documented event fires after default creation. Native options: the
-  `worktree.symlinkDirectories` setting and a `.worktreeinclude` file.
+## The checkout kinds
 
-Kind: process
-Home: docs/decisions/worktree-setup-is-per-repo.md
+Read in this order:
+
+- `worktree`: the git dir differs from the common git dir. A worktree inside a cloud clone is a worktree.
+- `cloud-clone`: `guard_core.is_cloud()` holds.
+- `main`: every other checkout. No step runs there and nothing is deleted there, from its root or from a subfolder.
+
+The tree is the top level of the payload's `cwd`, else of `--tree`. With neither, nothing runs. The process's own folder is never used: a desktop worktree session runs its hooks in the main checkout's root.
+
+## The commands
+
+- `start` runs the foreground steps, starts the background steps in one detached runner, and always exits 0. It names each failed step.
+- `run --wait` runs every step to its end, waits for a runner that already works, and exits non-zero when a step fails.
+- `create` answers a `WorktreeCreate` hook. It fetches origin's default branch and makes `<main>/.claude/worktrees/<name>` on branch `worktree-<name>` with `--no-track`. It reuses a tree or a branch that is there. It copies each file that `.worktreeinclude` lists and git ignores, because a `WorktreeCreate` hook turns off Claude Code's own copy. Then it does what `start` does. Stdout holds the path and nothing else. A failed step never fails the creation. Only `git worktree add` runs under the add lock.
+
+## The steps file
+
+`{"steps": [...]}`. Each step has a `name`, `kinds` (`worktree`, `cloud-clone`) and `run`, a list of arguments with no shell. The optional fields:
+
+- `done`: a file that says the step is complete. With no `done`, the step runs at every start.
+- `input`: a lockfile. The step is complete when `done` holds the sha256 of `input` and a newline. The command writes it after a good run.
+- `clone`: a folder to copy from the main checkout in place of the run, copy-on-write only. It needs `input` equal in both trees, a matching `done` in main and no started marker there. The copy goes to a temporary sibling, then one rename. The command deletes no other folder.
+- `background`: true puts the step in the detached runner.
+
+An unknown field, a wrong type or unreadable JSON runs no step and says so. A `clone` folder that is a link refuses the step (decision `guard-linked-node-modules`). A `clone` folder with no `done` file and no started marker is a person's own install: it is left alone.
+
+## A killed run
+
+A runner holds an OS file lock in the tree's git dir, and each child inherits it, so a second install never starts while the first one's child lives. The system frees the lock on death. A step writes a started marker there before it runs and clears it only on success, so a marker with a free lock means that the step runs again. Each run stops on a hang, not on total time (decision `hang-stop`).
+
+## What each repo keeps
+
+- `WorktreeCreate` is registered per repo, never here: it replaces Claude Code's creation, so one fault here would stop worktrees in every repo.
+- No user-level start entry ships. It would run a repo's commands in a project thread, where Claude Code does not run the repo's own hooks. So a project thread gets no setup from this command. Its environment setup script can call `run --wait --tree <path>`.
+- The command is absent in CI, and in a cloud snapshot older than its landing. The caller says so, and a caller of `create` falls back to a plain `git worktree add --no-track`, with no add lock.
+- Banchi keeps `scripts/primary_sync.py`: its server calls that sync while it serves.
+
+## Facts
+
+- Claude Code's own worktrees do not fire git `post-checkout`. A plain `git worktree add` does, with the old HEAD all zeros.
+- A `WorktreeCreate` hook must print the path, and creation fails if it fails.
+- Native settings are not enough: `worktree.symlinkDirectories` links `node_modules`, which `guard-linked-node-modules` forbids.
+- Dev-server ports are in `reuse-needs-checkout-proof`.
+
+## The cost
+
+One Python start and a few `git rev-parse` reads for each call. With a background step owed, one detached runner that ends with its steps. Files: one lock, one marker and one log per step, in the tree's git dir. No timer. Nothing runs in a repo that does not call it.
+
+Kind: build
+Plan: docs/decisions/worktree-setup-is-per-repo.md#the-ruling (all)
+Home: hooks/session_setup.py
