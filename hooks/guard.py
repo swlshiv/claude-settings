@@ -182,8 +182,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        heredoc body pass. (process-args-guard)
   merge-checks         deny. A merge while the head has a check pending or red, or when the read
                        could not run. Another ready PR's CI holds no merge. `--auto` too.
-  merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the batch-runner and
-                       standing roles are the hat lease the session holds, which the merge tool reads, so the flag is
+  merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the
+                       standing role is the hat lease the session holds, which the merge tool reads, so the flag is
                        refused whatever tag or lease the session has (ruling 992a). The lane tier needs the own
                        get_session record (read from the transcript) to show a cs-build:lane tag, a `--step` that is a
                        cs-step tag of that record, and a cs-repo tag for swlshiv/claude-settings. Read inside wrappers
@@ -192,8 +192,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        one, except a lane's own: `merge --role lane --step <its step> <pr> --ready`, where the
                        step is a cs-step tag of that record and the pull request's head is that step's lane branch
                        (a pull request read that fails refuses). A lane of another repo is not judged. A session is also a
-                       lane, with no tag, when the call's folder is a claude-settings checkout on `lane/<x>` (unless the
-                       session holds the batch lease), whose role file's step proves, or when the session holds a live
+                       lane, with no tag, when the call's folder is a claude-settings checkout on `lane/<x>`,
+                       whose role file's step proves, or when the session holds a live
                        step lease (a lease read that fails refuses); the same judge covers SendMessage to a bare agent id.
   merge-bare-call      deny. A shell call whose command word is python, or `uv run`, on merge/merge.py: it runs this checkout's
                        own copy of the merge tool, old code in a lane worktree cut from an old base. The shims (`merge`,
@@ -205,8 +205,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        the working directory) has a repo (`git_reads.github_repo`) that no cs-repo tag of the
                        session's own newest get_session record names (`repo_tag_names`), or when a
                        set_session_tags follows that record. No record, an unreadable checkout or unparseable
-                       flags is a refusal. --lane-lint is not judged. A local session is not judged here: the
-                       merge tool judges its confirm by the batch-runner lease the session holds. (merge-confirm-repo)
+                       flags is a refusal. --lane-lint is not judged. A local session is not judged here, and the
+                       merge tool reads no merge role for it. (merge-confirm-repo)
   roadmap-one-writer   deny. A `git push`, also one inside `bash -c`, `sh -c` or `eval`, whose destination is
                        the checkout's record branch (lint/layout.py record_branch) or `roadmap`, except a
                        dry run, unless the session's own get_session record (read
@@ -531,7 +531,7 @@ Other tools, in `judge` order:
   load-brake           deny. On a local session, a lane-start call, an agent's shell or file write, or a lane
                        session's own shell or file write, when the machine is busy (lane starts only) or full. A
                        lane session is one whose own newest get_session record carries `cs-build:lane` and no other
-                       `cs-build:` tag; the coordinator, triage and the batch runner are never braked on their own
+                       `cs-build:` tag; the coordinator and triage are never braked on their own
                        calls. The transcript is read only at full. A cloud session skips it. An override lifts it.
                        (machine-load-brake)
   workflow-args-shape-check  deny. Text: hooks/guard_workflow_args.py

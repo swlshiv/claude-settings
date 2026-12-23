@@ -83,7 +83,7 @@ def reviewed_json(h, cfgrel=None):
     _m.reviewed_read(h, cfgrel, ledger=rows)
     return {"readAt": read_at, "rows": rows}
 
-LOST_WORK_OWNER = {"a": "batch runner", "b": "the lane's own session", "b-archived": "coordinator", "c": "coordinator", "d": "coordinator", "e": "triage", "f": "coordinator"}  # who fixes each state's row
+LOST_WORK_OWNER = {"a": "lane", "b": "the lane's own session", "b-archived": "coordinator", "c": "coordinator", "d": "coordinator", "e": "triage", "f": "coordinator"}  # who fixes each state's row
 LOST_WORK_UNKNOWN_OWNER = "coordinator"  # an unread lane has no state to route by; the coordinator wakes the silent lane
 LOST_WORK_DONE_HOURS = 6  # a done or open or bad review log older than this lists state a or b (the roadmap build's STALE_HANDIN_HOURS); also state f's floor on a branch's newest commit, so a branch pushed minutes ago is not lost work
 LOST_WORK_IDLE_HOURS = 12  # a lane idle longer than this with no review log: state c

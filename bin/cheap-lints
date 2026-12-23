@@ -158,9 +158,10 @@ def main(argv):
             return 2
         checks = merge.ready_diff_rows(cfg["merge"])  # every readyChecks row but the ones merge.readyDiffSkip names
         load = merge.ready_load_word()  # the one helper `merge --ready` also asks (caller `ready-rows`): an unread load, or a platform with no limit row, judges ok and the rows run here as before
-        if load.word == "ci":  # a busy Mac runs no row: the draft run on GitHub does, and `merge --ready` reads it
+        if load.word == "ci":  # a busy host runs no row: the draft run on GitHub does, and `merge --ready` reads it
+            import guard_load_brake  # merge is imported, so hooks/ is on the path
             print("unknown cheap-lints --diff: %s, so none of the %d ready rows ran here. The draft run on GitHub "
-                  "runs most of them once the branch is pushed; `merge --ready` reads that run and runs the rest here. This run does not wait: run it again when the load drops." % (merge.ready_busy_text(load), len(checks)))
+                  "runs most of them once the branch is pushed%s; `merge --ready` reads that run and runs the rest here. This run does not wait: run it again when the load drops." % (merge.ready_busy_text(load), len(checks), guard_load_brake.push_note()))
             return 2
     body = os.environ.get("PR_BODY")
     why = ""

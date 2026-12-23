@@ -1,9 +1,9 @@
-# A pre-join skip can run with no mutation run
+# A pre-join skip could run with no mutation run
 
-**What.** The batch runner's pre-join lint skips the mutation run when a hand-off lint PASS names the live head. That PASS carries the same text from an older merge tool copy, which ran no mutation test. A head handed off before this change lands can therefore skip the run with none ever made for it. CI on the batch head is the only backstop.
+**What.** Moot since the batch runner role was retired (ruling `own-eliminate-batch-runner`, owner, 15:04 CST Dec 22, 2026): the pre-join lint and its skip are gone, and every lane lint of a touched head runs the mutation test. This record stays only until its file is deleted in a change of its own, because the debt close check reads a Retire from main.
 
-**Where.** `hand_off_pass` and `lint_body` in `merge/merge_review_read.py`, read by the pre-join branch of `lane_lint`.
+**Where.** `lane_lint` in `merge/merge_lane_lint.py`.
 
-**Decision.** lanes-run-no-full-ci-job (a lane runs no full CI job, and the lint runs the mutation test shards on a touched head).
+**Decision.** `lanes-run-no-full-ci-job` (a lane runs no full CI job, and the lint runs the mutation test shards on a touched head).
 
-**Retire.** Closed when a hand-off PASS comment records that its lint ran the mutation test, and the pre-join skip requires that mark. A case in `merge/test_lane_lint.py` shows a PASS without the mark no longer skips the run.
+**Retire.** `merge/test_lane_lint.py::LaneLint.test_mutation_test_touched_lane_on_a_normal_clone_starts_one_run` shows that a touched head starts the run.
