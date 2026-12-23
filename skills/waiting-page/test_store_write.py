@@ -744,15 +744,17 @@ class OverlayCases(MailSide):
                     mid = self.mail("ov-%d-%d" % (number, index), sent["kind"], sent["body"], re=sent.get("re", "-"),
                                     sender=sent["from"])
                     done = self.take(mid)
-                    if "refused" in case:
-                        self.assertIn("refused: " + case["refused"], done.stdout + done.stderr,
+                    refused = sent.get("refused", case.get("refused"))
+                    if refused:
+                        self.assertIn("refused: " + refused, done.stdout + done.stderr,
                                       "capture did not refuse with this code")
                     else:
                         self.assertTaken(done, mid)
-                found = self.doc("%s/%s" % (case["coll"], case["id"]))
-                if "field" in case:
-                    found = (found or {}).get(case["field"])
-                self.assertEqual(found, case["want"], "the store holds the wrong doc")
+                for want in [case, *case.get("also", [])]:
+                    found = self.doc("%s/%s" % (want["coll"], want["id"]))
+                    if "field" in want:
+                        found = (found or {}).get(want["field"])
+                    self.assertEqual(found, want["want"], "the store holds the wrong doc: %s/%s" % (want["coll"], want["id"]))
 
 
 T1, T2, T3 = "2026-12-02T00:00:00.000Z", "2026-12-03T00:00:00.000Z", "2026-12-04T00:00:00.000Z"

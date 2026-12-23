@@ -283,9 +283,8 @@ def _scan(transcript, own_id, created, made=None):
 # ---- The session roster (decision brief-ids-in-roster). Each hat lease on origin (decision lease) that is live is one row: the
 # session that holds the hat, and the id a send names. The ids a transcript shows from the sessions tools are the second source:
 # a lane has no row, but the session that started or listed it saw its id.
-LEASE_TRACKING = "refs/remotes/origin/lease/"  # the hat lease refs as the checkout last fetched them (hooks/session_start.sh); never fetched here
-LEASE_ROLE_WORDS = (("coordinator", "Coordinator"), ("triage", "Triage"), ("consultant", "Consultant"),
-                    ("batch-runner", "Batch runner"))  # the hats in the order the roster prints them, with the role word of each
+LEASE_TRACKING = "refs/remotes/origin/lease/"  # the hat lease refs as last fetched (hooks/session_start.sh, the lease command); never fetched here
+LEASE_ROLE_WORDS = (("coordinator", "Coordinator"), ("triage", "Triage"), ("consultant", "Consultant"))  # the hats in the order the roster prints them, with the role word of each
 _ROSTER_ID = re.compile(r"(?<![A-Za-z0-9_])(?:session_[0-9][A-Za-z0-9]*|" + _LOCAL_ID + ")")
 
 
@@ -369,8 +368,8 @@ def lease_held_by(where, hat, holders):
 
 
 def _asked_leases(where):
-    """_live_leases as origin holds them now: lease take and give back write no tracking ref, so the fetched refs can name a
-    hat that was given back and miss one just taken. None when origin cannot be read, a checkout with no origin included, so
+    """_live_leases as origin holds them now: a take or give back from another clone or cloud session writes no tracking ref
+    here, so the fetched refs can name a hat that was given back and miss one just taken. None when origin cannot be read, a checkout with no origin included, so
     a caller says nothing. Cost: lease.records."""
     import lease
     try:
@@ -403,7 +402,7 @@ def lease_rows_read(where):
 
 def lease_roster_rows(where):
     """[(role, title, id)] for each hat with a live lease in the checkout `where`, in hat order (coordinator, triage,
-    consultant, batch-runner). id is "" when the lease records no id a send can name. [] when none is live or the refs cannot
+    consultant). id is "" when the lease records no id a send can name. [] when none is live or the refs cannot
     be read. One local git read (_lease_rows)."""
     return lease_rows_read(where) or []
 

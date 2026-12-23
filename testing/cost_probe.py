@@ -284,9 +284,9 @@ except SystemExit as done:
 '''
 
 
-def run_hook(hook, stdin_text, folder, answers=None, env=None):
+def run_hook(hook, stdin_text, folder, answers=None, env=None, args=()):
     """Run the hook file once, as a process of its own, under PROBE. `folder` is this case's own folder:
-    the config dir is folder/config, and the event log is folder/events.log. `answers` is a list of
+    the config dir is folder/config, and the event log is folder/events.log. `args` are the hook's own words. `answers` is a list of
     (verdict, error) pairs, the model's answers in call order, the last one repeated. `env` adds variables.
     Returns a dict: code, out, err, children (argv lists), models (kwargs of each call), files (relative
     paths the run created or changed under the config dir), log (the lines of the config dir's guard.log, [] when none).
@@ -301,7 +301,7 @@ def run_hook(hook, stdin_text, folder, answers=None, env=None):
     run_env = dict(os.environ, CLAUDE_CONFIG_DIR=config, COST_LOG=log, COST_STDIN=stdin_text,
                    COST_HOOKS=os.path.join(REPO, "hooks"), COST_ANSWERS=json.dumps(answers or []))
     run_env.update(env or {})
-    run = _nowindow.run([sys.executable, "-c", PROBE, hook], env=run_env, capture_output=True,
+    run = _nowindow.run([sys.executable, "-c", PROBE, hook, *args], env=run_env, capture_output=True,
                         text=True, encoding="utf-8", errors="replace", timeout=120)
     events = []
     if os.path.exists(log):
