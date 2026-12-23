@@ -36,16 +36,16 @@ Turned down: a background wait command in each session. The stall watch wraps it
 
 ## What the probe and the prototype showed
 
-A throwaway mod in this lane's own desktop session, and short Haiku runs, 15:47 to 15:56 CST Dec 23 2026.
+A throwaway mod in this lane's own desktop session, and short headless runs, 15:47 to 15:56 CST Dec 23 2026.
 
 | question | result |
 |---|---|
 | Does the board see an agent stopped by the brake, in the desktop app? | yes, a real stop at Full |
-| Does it see a refused agent start? | yes, in a Haiku run with a stand-in refusal; not yet in the desktop app |
+| Does it see a refused agent start? | yes, in a headless run with a stand-in refusal; not yet in the desktop app |
 | Can it start a process in the desktop app? | yes |
 | Does its prompt wake an idle session in the desktop app? | yes |
 | Do sessions share one store? | yes, 109 session rows in one file |
-| Can it add the wake promise to the refusal? | yes, the model read it (Haiku run) |
+| Can it add the wake promise to the refusal? | yes, the model read it (headless run) |
 | Does the mark outlive a reload? | yes, a mod reload; an app restart is not tested |
 | The whole loop | an agent was stopped at 15:49:21 at a real Full; the prototype asked about once a minute, read clear at 15:55:42, when the load fell under Full, and its prompt woke the session at 15:56 |
 | Cost of one check | 0.28 to 0.31 s of CPU, six checks, 0.5% of one core |
