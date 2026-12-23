@@ -34,7 +34,7 @@ ROWS = [
      "if isinstance(node, ast.JoinedStr) or isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):",
      "if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):",
      "guard", "worktree-home: a copy whose source is in another checkout"),
-    ("worktree-home: a call nested in open(...) does not pass the interpreter write gate",
+    ("worktree-home: a call nested in open(...) does not pass the interpreter write check",
      " or _PY_NESTED_OPEN.search(raw)",
      "",
      "guard", "worktree-home: a copy whose source is in another checkout"),

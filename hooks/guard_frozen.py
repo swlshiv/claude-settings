@@ -1467,8 +1467,9 @@ def _py_join_pieces(node):
 
 def _py_concat(pieces, env, protected: bool):
     """Each text the pieces make, joined exactly: no slash is added. Empty when a piece is unknown, a temp folder
-    stands after other text, or the values spell more text than the body does (`_PY_BOUND`): only growth does that,
-    as `s = s + s` or `s = s + 'x'` in many `if` blocks."""
+    stands after other text, or the values spell more text than the body does (`_PY_BOUND`). Growth does that,
+    as `s = s + s` or `s = s + 'x'` in many `if` blocks. A short body that joins a long folder to several names bound
+    under `if` can too: its write is not read."""
     out = [""]
     for piece in pieces:
         options = _py_paths(piece, env, protected)
