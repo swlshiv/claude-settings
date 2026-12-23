@@ -2295,6 +2295,38 @@ print(json.dumps([reads, len(reached)]))
         self.assertEqual(starts, 1, "%d git starts, though the first one hung" % starts)
 
 
+class HungAncestry(unittest.TestCase):
+    """A hung ancestry read ends the git reads of the prompt, and the prompt still refreshes the pin or says so (decision hang-stop)."""
+
+    CHILD = """import json, sys
+sys.path[:0] = [%r, %r]
+import silent_child
+import stale_install
+seen = []
+def picks(argv):
+    if argv[0] != "git" or not (seen or "merge-base" in argv):
+        return False
+    seen.append(True)  # this read and every later git stay silent, so a second start shows
+    return True
+with silent_child.silent_child(stale_install._nowindow, picks) as reached:
+    lines = stale_install.check()
+print(json.dumps([lines, len(reached)]))
+"""
+
+    def test_a_hung_ancestry_read_is_not_silent_about_a_stale_pin(self):
+        fx, old = detached(self._testMethodName, behind_by=1)
+        install_refresh(fx)
+        fx.git("-C", fx.source, "fetch", "-q", "origin")
+        new = fx.origin_tip("main")
+        done = subprocess.run([sys.executable, "-c", self.CHILD % (HERE, os.path.join(REPO, "testing"))], cwd=fx.home,
+                              env=fx.hook_env(cloud=False), capture_output=True, text=True, timeout=HOOK_GUARD)
+        self.assertEqual(done.returncode, 0, "the check raised: %s" % done.stderr.strip()[-300:])
+        lines, starts = json.loads(done.stdout.splitlines()[-1])
+        self.assertGreaterEqual(starts, 1, "scope: no ancestry read started, so none hung")
+        self.assertEqual(starts, 1, "%d git reads started on the silent git, though the first one hung" % starts)
+        self.assertTrue(lines or refresh_runs(fx), "a stale pin at %s behind %s got no refresh and no line" % (old[:SHORT], new[:SHORT]))
+
+
 class HookFile(unittest.TestCase):
     """Static reads of the hook source and of settings.json. The behaviour cases above prove the rest."""
 

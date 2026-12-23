@@ -34,6 +34,7 @@ run folder are lint/test_report_guard.py's, imported and not copied.
 
     python3 lint/test_report_guard_review.py -v
 """
+import inspect
 import json
 import os
 import re
@@ -945,9 +946,16 @@ class ReviewRecordTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE_SESSION_ID": LANE_ENV}), \
                 mock.patch.object(_nowindow, "run", clock.run), \
                 mock.patch("time.monotonic", clock.monotonic), \
-                mock.patch.object(merge_tool, "time", clock.time_module()):
+                mock.patch.object(merge_tool, "time", clock.time_module()), \
+                mock.patch.object(merge_tool.Host.__init__, "__defaults__", self.host_defaults(merge_tool, clock)):
             refusal, note = rg.review_record_problem(hook, claim)
         return refusal, note, clock
+
+    def host_defaults(self, merge_tool, clock):
+        """Host's defaults with `pause` on the fake clock: the default is bound when Host is made, so the patched `time` never sees it."""
+        with_default = [p for p in inspect.signature(merge_tool.Host.__init__).parameters.values() if p.default is not p.empty]
+        self.assertIn("pause", [p.name for p in with_default], "fixture: Host takes no pause default")
+        return tuple(clock.sleeps.append if p.name == "pause" else p.default for p in with_default)
 
     def test_slow_gh_reads_are_not_cut_by_a_total(self):
         # Catches: a total time over the reads. Slow reads that answer are all used: each claimed PR is read and walked, and its stale record
