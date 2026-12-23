@@ -38,7 +38,7 @@ main (landed_marks) or by a row in the file's optional `landedPulls` list (pull_
 of the last 14 days with their head ref, head sha and merged flag, which the publisher fills from GitHub.
 With a live file, the build also reads the repo's live `step-<slug>` leases from origin (read_step_leases): each marks its step
 live beside the session tags. Cost: one `git remote get-url` for the origin check, plus the processes `lease.tips` starts (one `ls-remote`, plus one `fetch` and one `log` for a
-record new to the process, inside its READ_BUDGET_S; five on a git without `--porcelain`, unmeasured), once per build run.
+record new to the process, each git call stopped only on a hang; five on a git without `--porcelain`, unmeasured), once per build run.
 
 After it runs, this script prints an upkeep list for the triage thread (step c55): open-step notes over
 NOTE_WORDS words; in phases that hold a doing or active step (a live phase), todo, ready, doing and
@@ -831,7 +831,7 @@ def read_step_leases(repo, slug=None):
     is "" when the holder is a bare local uuid that no send can name: the lease still marks its step live. With `slug` given, an origin
     that is a different repo (compared without case, as repo_tag_names does) reads unknown. Cost: one `git remote get-url` for the origin
     check, plus the processes `lease.tips` starts (one `ls-remote`, plus one `fetch` and one `log` for a record new to the process,
-    inside its READ_BUDGET_S; five on a git without `--porcelain`, unmeasured), once per build run."""
+    each git call stopped only on a hang; five on a git without `--porcelain`, unmeasured), once per build run."""
     import lease, own_session  # lease loads own_session and override: only a build that reads leases pays for them
     from shared_names import step_lease_name
     origin = git_reads.github_repo(repo, {}, hang=_nowindow.hang_seconds_default())
