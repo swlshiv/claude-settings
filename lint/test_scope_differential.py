@@ -20,7 +20,7 @@ What a difference means.
 Limits. In SCOPE_FILES mode `suites` is always `all` (the script sets it only for a diff), and the guard-inputs pass and the records-only
 skip do not run, so this differential cannot see their flags. DiffModeLeg covers them: it runs both scripts on a commit range, with the event
 and the env each branch reads. Non-flag checks see only what that mode writes. A queue group of several pull requests puts all their trailers
-in one range, so one pull request's trailer can cover another's narrowing: the trailer is read from the whole range, not from one commit.
+in one range, so one pull request's trailer can cover another's narrowing or output change: the trailer is read from the whole range, not from one commit.
 
 Skip rule. The differential skips, and says why, when the scope inputs match on both sides: the script, the files it reads (SKIP_LIST), the
 selector it runs for F3, and this file. A skipped case still counts as a case (zero-cases-fail). DiffModeLeg never skips: its green control
@@ -1180,7 +1180,7 @@ class DiffModeLeg(unittest.TestCase):
                                       selector_limit=300))
         self.assertIn(" " + suite + " ", base["suites"], "the base runs the whole-tree suite %s: %r" % (suite, base["suites"]))
         drop = parse_trailers("Scope-drop-suite: %s reason: retired with its check\n" % suite)[0][0]
-        self.assert_no_difference(base, head, "merge_group lint/test_ci_scope.py", ["lint/test_ci_scope.py"], trailers=[drop])
+        self.assert_no_difference(base, head, "merge_group lint/test_ci_scope.py", ["lint/test_ci_scope.py"], trailers=[*leg_sides()[2], drop])
 
     def test_a_flag_narrowing_is_proven_by_its_scope_narrow_trailer_in_the_leg(self):
         # F11: the leg reads Scope-narrow trailers too, and proves each one on the head tree. A trailer that names a step the head lacks is
