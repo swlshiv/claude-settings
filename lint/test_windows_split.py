@@ -79,7 +79,7 @@ LINT_FAMILY = read_lint_family(MERGE_CONFIG)
 # The shard count of each split suite: the one home of the counts. A family is its base job and `<base>-2` to `<base>-<n>`, one job
 # per shard, each full step carrying its shard value (`<VAR>: <i>/<n>`, i = 1..n). Adding a shard means bumping its count here and
 # adding the job: ShardFamilies fails until checks.yml holds both.
-SHARD_COUNTS = {"checks-windows-merge": 10, "checks-windows-guard": 6, "checks-guard": 4, "checks-install-checkout": 3, "shell-macos": 2,
+SHARD_COUNTS = {"checks-windows-merge": 10, "checks-windows-guard": 6, "checks-guard": 4, "checks-install-checkout": 4, "shell-macos": 2,
                 "checks-merge-git": 2}
 
 # The 28 jobs of checks.yml that held timeout-minutes 75. The 75-minute job cap is removed from each (decision ci-job-caps).
@@ -2507,16 +2507,17 @@ class StepConservation(unittest.TestCase):
 
 class LintToolSplit(unittest.TestCase):
     """The "CI and lint tool suites" job was the long pole of a draft and a merge queue run (owner, 14:55 CST Dec 21, 2026), so
-    its steps run in two lint-family jobs, checks-3 and checks-5."""
+    its steps run in two lint-family jobs, checks-3 and checks-5. The three lint jobs of a draft run then nearly tied, so checks-6, checks-7
+    and checks-8 were split off them. Each split-off job is a job of checks.yml in the lint family."""
 
-    def test_the_ci_and_lint_tool_suites_run_in_two_lint_family_jobs(self):
+    def test_each_split_off_lint_job_is_a_lint_family_job(self):
         from all_jobs_passed_rules import needs_of  # imported here: all_jobs_passed_rules imports this module
         with open(CHECKS, encoding="utf-8") as f:
             text = f.read()
         jobs = all_jobs(text)
-        halves = ("checks-3", "checks-5")
-        self.assertEqual([name for name in halves if name not in jobs], [], "a half of the split is not a job of checks.yml")
-        for name in halves:
+        split_off = ("checks-3", "checks-5", "checks-6", "checks-7", "checks-8")
+        self.assertEqual([name for name in split_off if name not in jobs], [], "a split-off lint job is not a job of checks.yml")
+        for name in split_off:
             with self.subTest(job=name):
                 self.assertIn(name, LINT_FAMILY, f"{name} is not in merge.lintJobs, so bin/ci-job runs no step of it")
                 self.assertIn(name, CHECKS_SUITE_JOBS, f"{name} is not in CHECKS_SUITE_JOBS, so no split check reads its suites")
@@ -2546,7 +2547,7 @@ class SplitJobs(unittest.TestCase):
 
     def test_an_install_shard_step_takes_verdict_log_and_no_other_extra_key(self):
         # Named failure: the install shard pin takes every env key a shard step sets, so a stray key beside INSTALL_SRC_SHARD passes.
-        anchor = "          INSTALL_SRC_SHARD: 1/3\n"
+        anchor = f"          INSTALL_SRC_SHARD: 1/{len(INSTALL_JOBS)}\n"
         self.assertEqual(self.text.count(anchor), 1, "checks.yml does not hold the install shard 1 step's INSTALL_SRC_SHARD line once")
         problems = install_shard_problems(self.text.replace(anchor, anchor + "          STRAY_KEY: \"1\"\n", 1))
         self.assertTrue(any("STRAY_KEY" in p for p in problems), f"a stray env key beside INSTALL_SRC_SHARD passes the install shard pin: {problems}")
