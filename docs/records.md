@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 4d70b3b5b5037e14edb5227d39d21969177929ed
+Built from commit 6c7d2eb8f80aa19d8e624a1169566a7c78a51f78
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -763,6 +763,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `pinoff1-freshness-flaky` | Case pinoff1 expected one freshness line and got none, on a commit that changed only the records page (run 39080117103). | [`docs/debts/pinoff1-freshness-flaky.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pinoff1-freshness-flaky.md) |
 | `pipe-later-read-refused` | `hooks/guard_stream.py` refuses a piped git write when any later command follows it, so `commit \| tail -3; echo done` is refused. | [`docs/debts/pipe-later-read-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pipe-later-read-refused.md) |
 | `playwright-rows-measure` | Unmeasured: whether the Playwright rows in the guard suite (family `kill`, `tests/guard/`) still stop a real mistake. | [`docs/debts/playwright-rows-measure.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/playwright-rows-measure.md) |
+| `pr-only-step-green-in-queue` | A step with `if: github.event_name == 'pull_request'` is skipped in a merge queue run. | [`docs/debts/pr-only-step-green-in-queue.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pr-only-step-green-in-queue.md) |
 | `pr-opens-over-uncommitted-work` | A hook refused a whole command that staged and committed, so no part of it ran. | [`docs/debts/pr-opens-over-uncommitted-work.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pr-opens-over-uncommitted-work.md) |
 | `pr-ready-unguarded` | The `draft-pr` guard rule reads only the create command and the MCP create tool. | [`docs/debts/pr-ready-unguarded.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pr-ready-unguarded.md) |
 | `press-clause-hides-owner-press` | The press-link check excuses a session-subject clause when it holds no `you` and no owner's name as subject of a present or future press or act verb. | [`docs/debts/press-clause-hides-owner-press.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/press-clause-hides-owner-press.md) |
@@ -938,6 +939,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `windows-lane-lint-cannot-pass` | On Windows, a lane lint cannot PASS today, and it does not finish faster than the PR run (35 to 39 min). | [`docs/debts/windows-lane-lint-cannot-pass.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-lane-lint-cannot-pass.md) |
 | `windows-main-run-flakes` | Two main push runs went red on Windows only, and each blocked the next batch until a rerun went green. | [`docs/debts/windows-main-run-flakes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-main-run-flakes.md) |
 | `windows-merge-dead-pid-trees` | On Windows the merge tool can keep a dead run's merge checkout. | [`docs/debts/windows-merge-dead-pid-trees.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-merge-dead-pid-trees.md) |
+| `windows-merge-suites-one-job` | In a narrowed merge queue run, the Windows merge suites that are not sharded run on one job, `Windows: merge tool git half (1 of 10)`, one after another. | [`docs/debts/windows-merge-suites-one-job.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-merge-suites-one-job.md) |
 | `windows-slice-marks-incomplete` | On a ready pull request, the guard and merge slices run only the marked Windows tests. | [`docs/debts/windows-slice-marks-incomplete.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-slice-marks-incomplete.md) |
 | `windows-stop-kills-silent-suite` | Measured 2026-12-22 17:56 CST on Windows 11, main 326d6402e8: `python3 -m unittest hooks.test_mutate_shared.GuardTimeoutTests.test_a_stop_during_a_silent_suite_kills_its_group_and_returns` fails with "request_stop let the silent suite run to its end: its group was not killed". | [`docs/debts/windows-stop-kills-silent-suite.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-stop-kills-silent-suite.md) |
 | `windows-test-temp-symlink` | `RunFolderExit.test_symlinks_to_an_outside_folder_are_not_followed` in `lint/test_test_temp.py` fails on Windows 11 with a mode assertion. | [`docs/debts/windows-test-temp-symlink.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-test-temp-symlink.md) |
