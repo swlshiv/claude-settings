@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intercom pane, pick and send</title>
+<style>
+/* Two layers. The harness (toolbar, frames, captions) is the --h-* set and is not part of the screen.
+   The screen is drawn inside each frame from Box, Text and Button stand-ins (see the script). Its colours are
+   stand-ins for the host's ThemeKey names (--tk-*): a build passes the key name, never a hex. */
+:root {
+  --h-bg: #eef0f3; --h-ink: #161b22; --h-muted: #565f6b; --h-line: #cfd5dd; --h-btn: #ffffff; --h-on: #161b22; --h-on-ink: #ffffff;
+  --ground: #f4f5f7; --surface: #ffffff; --edge: #d8dce2;
+  --tk-text: #1f2328; --tk-subtle: #57606a; --tk-promptBorder: #c3cad3; --tk-inverseText: #ffffff;
+  --tk-success: #1a7f4b; --tk-warning: #8f5f00; --tk-error: #c4242b; --tk-suggestion: #3654c9;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --radius: 8px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --h-bg: #0c0f13; --h-ink: #e8ecf1; --h-muted: #a3adba; --h-line: #2c3440; --h-btn: #191e26; --h-on: #e8ecf1; --h-on-ink: #11151b;
+  --ground: #141619; --surface: #1c1f24; --edge: #30353d;
+  --tk-text: #e6e8eb; --tk-subtle: #9aa4b0; --tk-promptBorder: #444c57; --tk-inverseText: #11151b;
+  --tk-success: #4cc38a; --tk-warning: #e3b341; --tk-error: #ff7b72; --tk-suggestion: #94a8ff;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --h-bg: #0c0f13; --h-ink: #e8ecf1; --h-muted: #a3adba; --h-line: #2c3440; --h-btn: #191e26; --h-on: #e8ecf1; --h-on-ink: #11151b;
+  --ground: #141619; --surface: #1c1f24; --edge: #30353d;
+  --tk-text: #e6e8eb; --tk-subtle: #9aa4b0; --tk-promptBorder: #444c57; --tk-inverseText: #11151b;
+  --tk-success: #4cc38a; --tk-warning: #e3b341; --tk-error: #ff7b72; --tk-suggestion: #94a8ff;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.sample { background: #5b21b6; color: #fff; font-weight: 700; text-align: center; padding: 8px 16px; }
+.tool { display: grid; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--h-line); }
+.tool h1 { margin: 0; font-size: 17px; }
+.tool .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tool .row > span { color: var(--h-muted); font-size: 13px; min-width: 60px; }
+.tool button { min-height: 32px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--h-line); background: var(--h-btn); color: var(--h-ink); font: inherit; font-size: 13.5px; cursor: pointer; }
+.tool button[aria-pressed="true"] { background: var(--h-on); color: var(--h-on-ink); border-color: var(--h-on); }
+.tool button.hide { border-style: dashed; color: var(--h-muted); }
+.tool p { margin: 0; font-size: 13.5px; color: var(--h-muted); max-width: 90ch; }
+.tool code { overflow-wrap: anywhere; }
+.tool details pre { margin: 6px 0 0; padding: 8px 12px; border: 1px dashed var(--h-muted); border-radius: 8px; font: 12.5px/1.45 ui-monospace, Menlo, monospace; white-space: pre; overflow-x: auto; max-width: 100%; }
+.stage { display: flex; flex-wrap: wrap; gap: 24px; padding: 16px; justify-content: center; align-items: flex-start; }
+.fr { display: grid; gap: 6px; max-width: 100%; }
+.fr > b { font-size: 13px; color: var(--h-muted); font-weight: 600; }
+.fr iframe { border: 1px solid var(--h-line); border-radius: 8px; display: block; max-width: 100%; background: var(--h-btn); }
+@media (pointer: coarse) { .tool button { min-height: 44px; } }
+
+/* ---- The screen: only inside a frame (?frame) ---- */
+html.frame body { background: var(--ground); color: var(--tk-text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.dock { background: var(--surface); border-left: 1px solid var(--edge); }
+.engine { display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--edge); color: var(--tk-subtle); font-size: 13px; }
+.body { padding: var(--space-3); }
+.phone .body { padding: var(--space-4); }
+.bx { display: flex; min-width: 0; }
+.tx { min-width: 0; overflow-wrap: anywhere; }
+.tx.b { font-weight: 650; }
+.tx.cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tx.cmd { font-weight: 650; }
+.bt { font: inherit; color: var(--tk-text); background: transparent; border: 1px solid var(--tk-promptBorder); border-radius: 6px; padding: 2px 10px; min-height: 28px; min-width: 28px; display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px; cursor: pointer; white-space: nowrap; }
+.phone .bt { min-height: 44px; min-width: 44px; padding: 4px 14px; }
+.bt.primary { background: var(--tk-suggestion); border-color: var(--tk-suggestion); color: var(--tk-inverseText); }
+.bt.primary .tx { color: inherit !important; }
+.bt.plain { border-color: transparent; padding-left: 0; }
+.bt:focus-visible { outline: 2px solid var(--tk-suggestion); outline-offset: 2px; }
+@media (forced-colors: active) { .bt.primary { outline: 2px solid Highlight; } }
+/* Harness inside the frame: Today/New labels and the element outline. Not part of the screen. */
+.lab [data-lab] { outline: 1.5px dashed var(--tk-suggestion); outline-offset: 3px; position: relative; }
+.lab [data-lab]::before { content: attr(data-lab); position: absolute; right: 0; top: -9px; font: 600 10.5px/1 system-ui, sans-serif; background: var(--surface); color: var(--tk-suggestion); padding: 0 4px; }
+.els [data-el] { outline: 1px dotted color-mix(in srgb, var(--tk-subtle) 60%, transparent); }
+</style>
+</head>
+<body>
+<div class="sample" id="sampleBanner" data-harness>Sample. No session, id, time or message on this page is real.</div>
+<header class="tool" id="tool" data-harness>
+  <h1 id="title">/intercom pane: pick who gets the draft, then send it</h1>
+  <div class="row"><span>State</span>
+    <button data-s="empty">No draft</button>
+    <button data-s="draft">Draft, 42 sessions</button>
+    <button data-s="open">Largest repo open</button>
+    <button data-s="filtered">Filtered</button>
+    <button data-s="nomatch">Nothing matches</button>
+    <button data-s="confirm">Confirm step</button>
+    <button data-s="changed">List changed</button>
+    <button data-s="sent">Sent</button>
+    <button data-s="unattended">Refused, unattended</button>
+    <button data-s="dropped">Draft dropped</button>
+  </div>
+  <div class="row" id="optRow"><span>After Yes</span>
+    <button data-f="new">Not taken yet</button>
+    <button data-f="today">Not reached at once</button>
+    <button class="hide" data-hide="today" data-name="Not reached at once">Hide Not reached at once</button>
+  </div>
+  <div class="row"><span>Size</span>
+    <button data-w="all">All</button><button data-w="wide">Dock wide 520</button><button data-w="narrow">Dock narrow 340</button><button data-w="phone">Phone 390</button>
+  </div>
+  <div class="row"><span>Theme</span>
+    <button data-t="all">Both</button><button data-t="light">Light</button><button data-t="dark">Dark</button>
+    <button id="labBtn">Labels on</button>
+  </div>
+  <p>Every control in a frame works. Each frame keeps its own draft. The stored filter under each frame is the word list the typed command would hold.</p>
+  <p id="links">Deep links: <code>#s=empty|draft|open|filtered|nomatch|confirm|changed|sent|unattended|dropped &amp;f=new|today &amp;w=all|wide|narrow|phone &amp;t=all|light|dark &amp;lab=off &amp;hide=today</code>. The element being chosen is <code>#pick-intercom</code>. Drawn from <code>intercomPaneTree</code> and <code>intercomTargets</code> (<code>hooks/register.mjs</code>), <code>parseFilter</code>, <code>intercomMatch</code> and <code>skipClash</code> (<code>hooks/lib.mjs</code>) at d484a47242d. The three widths are stand-ins. Notes: intercom-pane-controls-notes.md.</p>
+</header>
+<main class="stage" id="pick-intercom" data-harness></main>
+
+<script>
+// One page, two jobs. Without ?frame it is the harness: one iframe per size and theme. With ?frame it draws one live pane from
+// stand-ins named after the platform's Box, Text and Button, so the builder can read the tree off the page.
+const FRAME = new URLSearchParams(location.search).has('frame')
+const hash = () => Object.fromEntries(new URLSearchParams(location.hash.slice(1)))
+
+// ---- Data. 42 sample sessions, 35 of them in one repo. `m` is minutes since the last turn; null is no activity time.
+const BRANCHES = ['main', 'feat/search-index', 'fix/login-redirect', 'docs/notes', 'lane/price-table', 'fix/flaky-upload-test', 'feat/export-to-csv']
+const AGES = [0, 2, 4, 5, 9, 14, 22, 31, 40, 48, 55, 63, 70, 95, 110, 130, 150, 170, 200, 260, 300, 340, 420, 500, 560, 640, 700, 900, 1100, 1300, 1500, 2900, 4400, 6000, null]
+const BASE = [
+  ...AGES.map((m, i) => ({ id: (0xa3f1 + i * 0x1b7).toString(16).slice(-4), repo: 'repo-b', branch: BRANCHES[i % 7] + (i > 6 && i % 7 ? '-' + (i % 5 + 2) : ''), state: i % 3 === 0 ? 'working' : 'waiting', m })),
+  { id: 'eeee', repo: 'repo-c', branch: 'main', state: 'waiting', m: 5 },
+  { id: 'e0b4', repo: 'repo-c', branch: 'feat/filters', state: 'waiting', m: 190 },
+  { id: 'cccc', repo: 'repo-d', branch: 'main', state: 'working', m: null },
+  { id: '7c20', repo: 'repo-e', branch: 'intercom-pane-groups-and-states', state: 'waiting', m: 7, twin: 1 },
+  { id: '7c20', repo: 'repo-e', branch: 'docs/map', state: 'waiting', m: 120, twin: 2 },
+  { id: '1d5a', repo: 'repo-f', branch: 'main', state: 'working', m: 33 },
+  { id: '90be', repo: 'repo-g', branch: 'chore/bump', state: 'unknown', m: 2000 },
+]
+let ALL = BASE // the sessions open now
+const REPOS = [...new Set(BASE.map(s => s.repo))].sort()
+const CHECK_ROW = 'Each open session checks every 30 s.'
+const LATER_FILTERED = 'Sessions that open later do not get it.'
+const clashes = s => ALL.some(o => o !== s && o.id === s.id)
+const act = m => m == null ? 'active unknown' : m < 1 ? 'active now' : m < 60 ? `active ${m}m ago` : m < 2880 ? `active ${Math.floor(m / 60)}h ago` : `active ${Math.floor(m / 1440)}d ago`
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+
+// ---- The draft's filter: the terms parseFilter reads, and the one word they are stored as.
+const none = () => ({ repos: [], states: [], windows: [], skips: [] })
+const winMin = w => w.n * (w.unit === 'h' ? 60 : 1)
+const token = f => [...f.repos.map(r => 'repo:' + r), ...f.states, ...f.windows.map(w => `active:${w.n}${w.unit}`), ...f.skips.map(k => 'skip:' + k)].join(',')
+const passes = (f, s, but) => (but === 'skip' || !f.skips.includes(s.id)) && (but === 'repo' || !f.repos.length || f.repos.includes(s.repo)) && (!f.states.length || f.states.includes(s.state)) &&
+  (but === 'win' || !f.windows.length || (s.m != null && f.windows.some(w => s.m <= winMin(w))))
+const match = f => ALL.filter(s => passes(f, s))
+
+const big = BASE.filter(s => s.repo === 'repo-b')
+const DRAFT = { text: 'wifi cuts off soon. Push your work.', due: '07:28', now: '06:58' }
+const START = {
+  empty: { view: 'empty' }, dropped: { view: 'dropped' },
+  draft: {}, open: { open: ['repo-b'] },
+  filtered: { f: { repos: ['repo-b', 'repo-c'], states: ['waiting'], windows: [{ n: 1, unit: 'h' }], skips: [big[2].id] }, open: ['repo-b'] },
+  nomatch: { f: { repos: ['repo-g'], states: ['working'], windows: [], skips: [] } },
+  confirm: { f: { repos: ['repo-b', 'repo-c'], states: ['waiting'], windows: [], skips: [big[2].id] }, view: 'confirm' },
+  changed: { f: { repos: ['repo-b', 'repo-c'], states: ['waiting'], windows: [], skips: [big[2].id] }, changed: true, gone: 'eeee' },
+  sent: { f: { repos: ['repo-b', 'repo-c'], states: ['waiting'], windows: [], skips: [big[2].id] }, view: 'sent', dueNow: true },
+  unattended: { away: true },
+}
+let D // this frame's draft and view: { f, view, open, to, changed, away }
+
+// ---- Element stand-ins. Each takes the props the platform's Box, Text and Button take and nothing else. Colours are ThemeKey names.
+const SPACE = { xs: 'var(--space-1)', sm: 'var(--space-2)', md: 'var(--space-3)', lg: 'var(--space-4)' }
+const tk = k => `var(--tk-${k})`
+const size = w => typeof w === 'number' ? w * 0.58 + 'em' : w // a number is a width in cells, as on the platform
+function Box(p = {}, ...kids) {
+  const d = document.createElement('div'); d.className = 'bx' + (p.cls ? ' ' + p.cls : ''); const s = d.style
+  s.flexDirection = p.flexDirection || 'row'
+  if (p.gap) s.gap = SPACE[p.gap]
+  if (p.columnGap) s.columnGap = SPACE[p.columnGap]
+  if (p.width != null) s.width = size(p.width)
+  if (p.flexGrow) s.flexGrow = p.flexGrow
+  s.flexShrink = p.flexShrink ?? 1
+  if (p.alignItems) s.alignItems = p.alignItems
+  if (p.justifyContent) s.justifyContent = p.justifyContent
+  if (p.flexWrap) s.flexWrap = p.flexWrap
+  if (p.padding) s.padding = SPACE[p.padding]
+  if (p.paddingLeft) s.paddingLeft = SPACE[p.paddingLeft]
+  if (p.borderStyle) { s.border = `1px solid ${tk(p.borderColor)}`; s.borderRadius = 'var(--radius)' }
+  if (p.id) d.id = p.id
+  if (p.lab) d.dataset.lab = p.lab
+  d.append(...kids.flat().filter(Boolean)); return d
+}
+function Text(str, p = {}) {
+  const s = document.createElement('span'); s.className = 'tx' + (p.bold ? ' b' : '') + (p.wrap ? ' cut' : '') + (p.cmd ? ' cmd' : '')
+  if (p.color) s.style.color = tk(p.color); else if (p.dimColor) s.style.color = tk('subtle')
+  s.textContent = str; return s
+}
+function Button(p) {
+  const b = document.createElement('button'); b.type = 'button'
+  b.className = 'bt' + (p.variant === 'primary' ? ' primary' : '') + (p.plain ? ' plain' : '')
+  b.dataset.key = p.key; if (p.id) b.id = p.id
+  b.append(p.child || document.createTextNode(p.label))
+  b.onclick = () => { p.onPress(); draw(p.key) }
+  return b
+}
+const col = (p, ...k) => Box({ flexDirection: 'column', ...p }, ...k)
+const dim = s => Text(s, { dimColor: true })
+const bold = (s, o) => Text(s, { bold: true, ...o })
+
+// ---- Presses. Each writes the same stored draft the typed command writes.
+function change(edit) {
+  const f = structuredClone(D.f); edit(f)
+  D.f = f
+  D.changed = false
+}
+const flip = (list, v) => { const i = list.indexOf(v); if (i < 0) list.push(v); else list.splice(i, 1) }
+
+// The window sizes a press can land on: the next whole hour (or minute, for a typed minute window) at which a session joins.
+// Every number comes from the open sessions, so the pane offers none of its own.
+function windowSteps(unit) {
+  const per = unit === 'h' ? 60 : 1
+  const pool = ALL.filter(s => s.m != null && passes(D.f, s, 'win'))
+  return [...new Set((pool.length ? pool : ALL.filter(s => s.m != null)).map(s => Math.max(1, Math.ceil(s.m / per))))].sort((a, b) => a - b)
+}
+
+// A pick in force carries a check mark. Send and Yes are the only filled Buttons, so the act that goes out stands alone.
+const tick = (on, label) => (on ? '\u2713 ' : '') + label
+const field = (name, ...kids) => Box({ alignItems: 'center' }, Box({ width: '20%', flexShrink: 0 }, dim(name)), Box({ width: '80%', gap: 'xs', flexWrap: 'wrap', alignItems: 'center' }, ...kids))
+function whoBlock() {
+  const f = D.f, w = f.windows
+  const state = (label, on, next) => Button({ key: 'state:' + label, label: tick(on, label), onPress: () => change(x => { x.states = next }) })
+  const set = (key, label, next, on) => Button({ key, label: tick(on, label), onPress: () => change(x => { x.windows = next }) })
+  let within
+  if (!w.length) { const first = windowSteps('h')[0]; within = [set('within', `Within ${first}h`, [{ n: first, unit: 'h' }])] }
+  else if (w.length > 1) within = [bold('\u2713 Within ' + w.map(x => x.n + x.unit).join(' or '))]
+  else {
+    const steps = windowSteps(w[0].unit), less = steps.filter(n => n < w[0].n).pop(), more = steps.find(n => n > w[0].n)
+    within = [less ? set('less', '-', [{ n: less, unit: w[0].unit }]) : null, bold(`\u2713 Within ${w[0].n}${w[0].unit}`), more ? set('more', '+', [{ n: more, unit: w[0].unit }]) : null]
+  }
+  if (D.away) return col({ id: 'who' }, filterRows(f).map(r => { r.style.color = tk('subtle'); return r }))
+  return col({ gap: 'sm', id: 'who', lab: 'New: state and activity' },
+    field('State', state('Any', !f.states.length, []), state('Working', f.states.includes('working'), ['working']), state('Waiting', f.states.includes('waiting'), ['waiting'])),
+    field('Active', set('any-time', 'Any time', [], !w.length), ...within))
+}
+
+function sendBlock() {
+  const to = match(D.f), filtered = token(D.f)
+  const noAct = D.f.windows.length ? ALL.filter(s => s.m == null && passes(D.f, s, 'win')).length : 0
+  const drop = Button({ key: 'drop', label: 'Drop draft', onPress: () => { D.view = 'dropped' } })
+  const clear = filtered ? Button({ key: 'clear', label: 'Clear picks', onPress: () => { D.f = none() } }) : null
+  return col({ gap: 'sm', borderStyle: 'round', borderColor: 'suggestion', padding: 'md', id: 'send-block', lab: 'New: count and Send' },
+    col({}, to.length ? bold(`${to.length} of ${ALL.length} open sessions get it.`) : bold('No open session matches.', { color: 'warning' }),
+      to.length ? dim(filtered ? LATER_FILTERED : 'Sessions open at the due time will get it too.') : D.away ? null : dim('Change a pick, or clear them all.'),
+      noAct ? dim(`${noAct} left out: no activity time.`) : null),
+    D.changed ? col({ id: 'not-sent' }, bold('Nothing was sent. A session closed, so the list is new.', { color: 'warning' })) : null,
+    D.away ? col({ id: 'refused' }, bold('This session runs unattended, so it cannot send.', { color: 'warning' }), dim('The draft stays. To send now, write the message in a session you have open.')) : null,
+    D.away ? null : Box({ gap: 'xs', flexWrap: 'wrap' }, to.length ? Button({ key: 'send', id: 'send', label: 'Send', variant: 'primary', onPress: () => { D.view = 'confirm'; D.to = to; D.changed = false } }) : null, clear, drop))
+}
+
+function sessionRow(s) {
+  const skipped = D.f.skips.includes(s.id), at = 'skip:' + s.id
+  return col({ gap: 'xs' },
+    Box({ gap: 'sm', alignItems: 'center' },
+      Box({ width: 13, flexShrink: 0 }, D.away || clashes(s) ? bold(s.id) : Button({ key: at, label: (skipped ? 'Keep ' : 'Skip ') + s.id, onPress: () => change(f => flip(f.skips, s.id)) })),
+      Box({ flexGrow: 1, columnGap: 'sm', flexWrap: 'wrap' },
+        Box({ width: 8, flexShrink: 0 }, skipped ? bold('skipped') : dim(s.state)),
+        Box({ width: 14, flexShrink: 0 }, dim(act(s.m))),
+        Box({ width: 16, flexGrow: 1 }, Text(s.branch, { dimColor: skipped, wrap: 'truncate-end' })))))
+}
+function repoList() {
+  const f = D.f
+  return col({ gap: 'sm', id: 'repos', lab: 'New: pick and skip' },
+    f.repos.length ? dim('Only the picked repos get it.') : dim(D.away ? 'Every repo gets it.' : 'Every repo gets it. Pick one or more to narrow it.'),
+    REPOS.map(repo => {
+      const all = ALL.filter(s => s.repo === repo), get = all.filter(s => passes(f, s)), skipped = all.filter(s => f.skips.includes(s.id) && passes(f, s, 'skip'))
+      const picked = f.repos.includes(repo), off = f.repos.length > 0 && !picked, open = D.open.has(repo)
+      const shown = off ? [] : all.filter(s => get.includes(s) || skipped.includes(s)).sort((a, b) => (a.m ?? 1e9) - (b.m ?? 1e9))
+      const count = get.length === all.length ? `(${all.length})` : `(${get.length} of ${all.length})`
+      const name = `${repo} ${count}`
+      return col({ gap: 'xs' },
+        Box({ gap: 'sm', alignItems: 'center', justifyContent: 'space-between' },
+          shown.length ? Button({ key: 'repo:' + repo, plain: true, child: bold((open ? '\u25BE ' : '\u25B8 ') + name), onPress: () => flipOpen(repo) }) : dim(name),
+          D.away ? null : Button({ key: 'pick:' + repo, label: tick(picked, picked ? 'Picked' : 'Pick'), onPress: () => change(x => flip(x.repos, repo)) })),
+        open && shown.length ? col({ gap: 'sm', paddingLeft: 'md' }, shown.map(sessionRow),
+          shown.some(clashes) ? dim('Two sessions share one id, so neither can be skipped alone.') : null,
+          all.length > shown.length ? dim(`${plural(all.length - shown.length, 'more does', 'more do')} not match.`) : null) : null)
+    }))
+}
+const flipOpen = r => { if (!D.open.delete(r)) D.open.add(r) }
+
+const prompt = caption => col({ borderStyle: 'round', borderColor: 'promptBorder', padding: 'md', id: 'prompt', lab: 'Today: the prompt' }, dim(caption), Text(DRAFT.text))
+const due = () => bold(`Due ${DRAFT.due} today.`)
+const typedLine = () => {
+  return col({ id: 'typed', lab: 'New: words stay typed' }, dim('To change the words or the time, type:'), Text(`/intercom at ${DRAFT.due} <text>`, { bold: true, cmd: true }), token(D.f) ? dim('That starts a new draft, and the picks start over.') : null)
+}
+function draftCard() {
+  return col({ gap: 'md' },
+    col({}, bold('Draft'), dim(D.away ? 'Nothing goes out from this session.' : 'Nothing goes out until you press Send, then Yes.')),
+    prompt('Each session gets this prompt at the due time:'),
+    due(), typedLine(), whoBlock(), sendBlock(), repoList())
+}
+
+const byRepo = list => REPOS.map(r => [r, list.filter(s => s.repo === r)]).filter(x => x[1].length)
+function filterRows(f, noRepo) {
+  return [f.repos.length && !noRepo ? 'Repo: ' + f.repos.join(' or ') : '', f.states.length ? 'State: ' + f.states.join(' or ') : '', f.windows.length ? 'Active within: ' + f.windows.map(w => w.n + w.unit).join(' or ') : '',
+    f.skips.length ? 'Skip: ' + f.skips.map(k => `${k} (${ALL.find(s => s.id === k).repo})`).join(', ') : ''].filter(Boolean).map(r => Text(r))
+}
+function confirmCard() {
+  const to = D.to
+  return col({ gap: 'md' },
+    bold(`Send to ${plural(to.length, 'session', 'sessions')}?`),
+    prompt('Each session gets this prompt at the due time:'),
+    col({}, due(), dim(token(D.f) ? LATER_FILTERED : 'Sessions open at the due time will get it too.')),
+    col({ id: 'to-repos' }, byRepo(to).map(([r, l]) => Text(`${r} (${l.length})`))),
+    token({ ...D.f, repos: [] }) ? col({}, filterRows(D.f, true)) : null,
+    Box({ gap: 'sm', flexWrap: 'wrap', borderStyle: 'round', borderColor: 'suggestion', padding: 'md', id: 'confirm-block', lab: 'New: second press' },
+      Button({ key: 'back', label: 'Go back', onPress: () => { D.view = 'draft' } }),
+      Button({ key: 'yes', id: 'yes', label: `Yes, send to ${to.length}`, variant: 'primary', onPress: () => { D.view = 'sent'; D.open = new Set() } })))
+}
+
+// The saved message, in the built message card. `f=today` shows what intercomState returns today for a message due now.
+function sentCard() {
+  const to = D.to, today = D.dueNow && hash().f === 'today'
+  const st = !D.dueNow ? { word: 'not due yet', glyph: '\u25CC', color: 'subtle' } : today ? { word: 'not reached', glyph: '\u25CB', color: 'warning' } : { word: 'not taken yet', glyph: '\u25D4', color: 'subtle' }
+  const mark = () => Text(st.glyph, { color: st.color })
+  return col({ gap: 'md' },
+    col({ id: 'saved', lab: 'New: answer to Yes' }, bold(`Intercom saved for ${plural(to.length, 'session', 'sessions')}.`), dim('Saved 06:58, from repo-a.')),
+    col({ borderStyle: 'round', borderColor: 'promptBorder', padding: 'md', lab: 'Today: message card' }, dim('Says:'), Text(DRAFT.text)),
+    col({}, bold(`Due ${D.dueNow ? DRAFT.now : DRAFT.due}.`), filterRows(D.f)),
+    bold(`Sessions (${to.length})`),
+    Box({ gap: 'xs', id: 'state-key', lab: today ? 'Today: not reached' : 'New: fresh state' }, mark(), Text(`${to.length} ${st.word}`, today ? { color: st.color, bold: true } : {})),
+    byRepo(to).map(([r, l]) => { const open = D.open.has(r); return col({ gap: 'xs' },
+      Box({ gap: 'sm', flexWrap: 'wrap', alignItems: 'center' }, Button({ key: 'repo:' + r, plain: true, child: bold(`${open ? '\u25BE' : '\u25B8'} ${r} (${l.length})`), onPress: () => flipOpen(r) }), open ? null : l.map(mark)),
+      open ? col({ gap: 'xs', paddingLeft: 'md' }, l.map(s => Box({ gap: 'sm' }, mark(), Box({ width: 5, flexShrink: 0 }, bold(s.id)), Box({ width: 14, flexShrink: 0 }, dim(act(s.m))), Box({ width: 8, flexGrow: 1 }, Text(s.branch, { dimColor: true, wrap: 'truncate-end' }))))) : null) }),
+    D.dueNow ? null : dim(token(D.f) ? LATER_FILTERED : `Sessions open at ${DRAFT.due} get it.`))
+}
+
+function emptyCard() {
+  const added = (name, ...values) => col({}, dim(name), col({ paddingLeft: 'md' }, ...values))
+  return col({ gap: 'md' },
+    D.view === 'dropped' ? col({ gap: 'sm', id: 'dropped', lab: 'New: way back' }, bold('Draft dropped.'), Box({}, Button({ key: 'undo', label: 'Put it back', onPress: () => { D.view = 'draft' } }))) : bold('No messages yet.'),
+    col({}, dim('To write one, type:'), Text('/intercom <text>', { bold: true, color: 'suggestion' }), dim('Then pick who gets it here, and send it.')),
+    col({ gap: 'md', id: 'before', lab: 'Today: words before the text' }, dim('Before the text you may add, in this order:'),
+      added('When', Text('at 7am, at 19:30 or in 30m')),
+      added('Who', Text('to <filter>, words joined by commas:'), dim('working, waiting, repo:<name>, active:<N>m, active:<N>h, skip:<4 hex digits>')),
+      added('Then', Text('wind down, to add a safe stop'))))
+}
+
+const VIEWS = { empty: emptyCard, dropped: emptyCard, draft: draftCard, confirm: confirmCard, sent: sentCard }
+function draw(focusKey) {
+  const h = hash()
+  document.body.replaceChildren(Box({ flexDirection: 'column', cls: 'dock' },
+    Box({ cls: 'engine' }, Text('Intercom'), Text('\u00D7')),
+    col({ cls: 'body', gap: 'md' }, VIEWS[D.view](), col({}, dim('It reaches local sessions only.'), dim(CHECK_ROW)))))
+  if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus()
+  const post = () => parent.postMessage({ paneFrame: h.id, height: Math.ceil(document.body.getBoundingClientRect().height), filter: ['empty', 'dropped'].includes(D.view) ? null : token(D.f) }, '*')
+  post(); setTimeout(post, 50)
+}
+function drawFrame() {
+  const h = hash(), root = document.documentElement, st = START[h.s] || START.draft
+  root.classList.add('frame'); root.dataset.theme = h.t === 'dark' ? 'dark' : 'light'
+  root.classList.toggle('lab', h.lab !== 'off')
+  document.body.className = h.w === 'phone' ? 'phone' : ''
+  ALL = BASE.filter(s => s.id !== st.gone)
+  D = { f: structuredClone(st.f || none()), view: st.view || 'draft', open: new Set(st.open), changed: !!st.changed, away: !!st.away, dueNow: !!st.dueNow }
+  D.to = match(D.f)
+  draw()
+}
+
+// ---- Harness
+const SIZES = { wide: 520, narrow: 340, phone: 390 }
+const SIZE_NAMES = { wide: 'Desktop dock, wide 520 px', narrow: 'Desktop dock, narrow 340 px', phone: 'Phone 390 px' }
+function drawHarness() {
+  const h = hash(), st = START[h.s] ? h.s : 'draft', w = h.w || 'all', t = h.t || 'all', f = h.f || 'new', hide = (h.hide || '').split(',').filter(Boolean), lab = h.lab !== 'off'
+  const set = (attr, v) => document.querySelectorAll(`[data-${attr}]`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset[attr] === v)))
+  if (['light', 'dark'].includes(t)) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme
+  set('s', st); set('w', w); set('t', t); set('f', f)
+  document.getElementById('optRow').hidden = st !== 'sent'
+  document.querySelectorAll('[data-hide]').forEach(b => {
+    const gone = hide.includes(b.dataset.hide)
+    b.textContent = (gone ? 'Show ' : 'Hide ') + b.dataset.name
+    document.querySelectorAll(`[data-f="${b.dataset.hide}"]`).forEach(x => { x.hidden = gone })
+  })
+  document.getElementById('labBtn').textContent = lab ? 'Labels on' : 'Labels off'
+  const stage = document.querySelector('.stage'); stage.replaceChildren()
+  let n = 0
+  for (const th of t === 'all' ? ['light', 'dark'] : [t]) for (const sz of w === 'all' ? ['wide', 'narrow', 'phone'] : [w]) {
+    const id = 'f' + (n++), q = new URLSearchParams({ s: st, w: sz, t: th, f: hide.includes(f) ? 'new' : f, lab: lab ? 'on' : 'off', id })
+    const fr = document.createElement('div'); fr.className = 'fr'; fr.style.width = SIZES[sz] + 'px'
+    const cap = document.createElement('b'); cap.textContent = `${SIZE_NAMES[sz]}, ${th}`
+    const fi = document.createElement('iframe'); fi.title = cap.textContent; fi.width = SIZES[sz]; fi.height = 600; fi.dataset.id = id
+    fi.src = location.pathname.split('/').pop() + '?frame=1#' + q
+    const out = document.createElement('code'); out.style.overflowWrap = 'anywhere'; out.dataset.filter = id
+    fr.append(cap, fi, out); stage.append(fr)
+  }
+}
+function setHash(k, v) { const h = hash(); if (v == null) delete h[k]; else h[k] = v; location.hash = new URLSearchParams(h).toString() }
+if (FRAME) { drawFrame(); addEventListener('hashchange', drawFrame) }
+else {
+  addEventListener('message', ev => {
+    const d = ev.data; if (!d || !d.paneFrame) return
+    const f = document.querySelector(`iframe[data-id="${d.paneFrame}"]`); if (f) f.height = d.height + 2
+    const o = document.querySelector(`[data-filter="${d.paneFrame}"]`); if (o) o.textContent = d.filter == null ? 'No stored draft' : d.filter ? 'Stored filter: ' + d.filter : 'Stored filter: none'
+  })
+  for (const a of ['s', 'w', 't', 'f']) document.querySelectorAll(`[data-${a}]`).forEach(b => b.onclick = () => setHash(a, b.dataset[a]))
+  document.querySelectorAll('[data-hide]').forEach(b => b.onclick = () => setHash('hide', hash().hide ? null : b.dataset.hide))
+  document.getElementById('labBtn').onclick = () => setHash('lab', hash().lab === 'off' ? null : 'off')
+  drawHarness(); addEventListener('hashchange', drawHarness)
+}
+</script>
+</body>
+</html>
