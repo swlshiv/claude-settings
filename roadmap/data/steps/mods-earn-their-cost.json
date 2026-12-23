@@ -1,0 +1,12 @@
+{
+ "id": "mods-earn-their-cost",
+ "title": "Keep only the mods that earn their cost",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "why": "A mod that spends model calls on verdicts nobody reads is waste.",
+ "note": "Lane mods-work asks whether to delete decision-watch (page card). Lane report, not checked by triage: ~/.claude/decision-watch-shadow/shadow.log, last 500 lines, 156 judged turns, 10 Haiku calls, 6 FLAG, 3 ALLOW, 1 UNKNOWN; whether the FLAGs are right is unchecked.",
+ "source": "Lane mods-work message to triage, 23:09 CST Dec 22.",
+ "updatedAt": "2026-12-22T23:11:08-06:00"
+}

@@ -1,0 +1,12 @@
+{
+ "id": "cloud-stop-patch-not-applied",
+ "title": "The Stop-hook patch does not apply in a cloud session",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "why": "Cloud sessions likely get unpushed-work nudges on merged branches.",
+ "note": "A Banchi cloud session start reported the patch not applied: \"the platform script text changed\". The patch is in hooks/session_start.sh (\"Patch the platform's Stop-hook script\", read by the sender at e9503dcb398) and matches exact text. Session finding, not owner words; not reproduced by triage.",
+ "source": "Session \"Banchi cloud session capabilities\" to triage, 23:10 CST Dec 22.",
+ "updatedAt": "2026-12-22T23:11:08-06:00"
+}

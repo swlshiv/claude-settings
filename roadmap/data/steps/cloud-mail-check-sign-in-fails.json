@@ -1,0 +1,12 @@
+{
+ "id": "cloud-mail-check-sign-in-fails",
+ "title": "The mail check fails on sign-in in a cloud session",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "why": "A cloud session that cannot read mail misses messages.",
+ "note": "A Banchi cloud session start report, pasted by the owner 22:50 CST Dec 22. Cause unproven; the sender's guess is that the environment cannot reach the private swlshiv/session-mailbox repo.",
+ "source": "Session \"Banchi cloud session capabilities\" to triage, 23:10 CST Dec 22.",
+ "updatedAt": "2026-12-22T23:11:08-06:00"
+}
