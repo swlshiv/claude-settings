@@ -451,6 +451,7 @@ UNKNOWN_CITE = "(rule verification-report-unknown-reads, a read that could not r
 ROLE_CITE = "(decision session-tiers, a session's tier decides whether it may merge)"
 BUDGET_CITE = "(decision gh-api-budget, a bulk read stops below a tenth of the GitHub API budget)"
 LANE_LINT_CITE = "(decision lanes-run-no-full-ci-job, a lane hands off only a head with proof)"
+CLOUD_LINT_CITE = "(decision cloud-lint-goes-to-ci, a cloud session reads its lint verdict from CI)"
 # The one home of how a head gets its proof, for each refusal that names the lane lint: true in the cloud and on a computer, with a queue and without.
 PROOF_WAYS = "A green CI run of this head is the proof. With no merge queue, on a computer, there is another way: Run `merge --lane-lint {n}`."
 WORKFLOW_READ_CITE = "(decision private-repos-no-ci, the workflow files on the base set the wait, so a file the tool cannot read stops the merge)"

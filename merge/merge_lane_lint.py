@@ -526,22 +526,22 @@ def refuse_cloud_lint(root, target, host, base):
             required = _m.load_config(root, base, _m.DEFAULT_CONFIG, " " + _m.LANE_LINT_CITE, head=head,
                                       branch=info["branch"] if info else None)["merge"].get("requiredChecks", "protection")
     except _m.Stop as e:
-        raise _m.UnknownStop(f"{unknown} ({' '.join(str(e).split())}). {no_lint}")
+        raise _m.UnknownStop(f"{unknown} ({' '.join(str(e).split())}). {no_lint} {_m.CLOUD_LINT_CITE}")
     if required == "protection":
         import ci_wake  # hooks/ci_wake.py, the one reader of which jobs a checkout's workflows define; on sys.path from the top of merge.py
         proves = ci_wake.job_defined(root, _m.ROLLUP_JOB)
         if proves is None:
-            raise _m.UnknownStop(f"{unknown}: a file in .github/workflows cannot be read. {no_lint}")
+            raise _m.UnknownStop(f"{unknown}: a file in .github/workflows cannot be read. {no_lint} {_m.CLOUD_LINT_CITE}")
     else:
         proves = required == _m.FIRST_PROOF or isinstance(required, list) and _m.ROLLUP_JOB in required
     if not proves:
         return
-    said = f"a cloud session runs no lane lint: the CI run of {head[:9]} is its verdict (ruling own-cloud-lint-goes-to-ci). Nothing was run or posted."
+    said = f"a cloud session runs no lane lint: the CI run of {head[:9]} is its verdict. Nothing was run or posted."
     if info is None:
-        raise _m.Stop(f"{said} To get that run, open a draft pull request for {target} and read its CI run.")
+        raise _m.Stop(f"{said} To get that run, open a draft pull request for {target} and read its CI run. {_m.CLOUD_LINT_CITE}")
     raise _m.Stop(f"{said} Read the draft run of #{n} (on a ready pull request, its latest run). When it is green, get the review, then run `merge {n} --ready` "
                   f"and mark the pull request ready. Where the draft run holds no {_m.ROLLUP_JOB} job (no merge queue), the ready run is the proof. "
-                  f"A pull request that conflicts with its base starts no run: merge {base} into the lane first.")
+                  f"A pull request that conflicts with its base starts no run: merge {base} into the lane first. {_m.CLOUD_LINT_CITE}")
 
 def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_tests=False, mutate_run=True):
     """The lint a lane passes before its head goes on to merge (decision lanes-run-no-full-ci-job): `ci-job checks --lint --base origin/<base>`
