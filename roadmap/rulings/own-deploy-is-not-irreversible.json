@@ -1,0 +1,11 @@
+{
+ "id": "own-deploy-is-not-irreversible",
+ "at": "2026-12-23T04:01:00-06:00",
+ "title": "A deploy does not count as something that cannot be undone",
+ "ruling": "Owner, 04:01 CST Dec 23, typed in the grants-list chat (relayed), on being told CLAUDE.md counts a deploy as something that cannot be undone: \"oh no that's not true deploys should not count as something that can't be undone\".",
+ "quote": "oh no that's not true deploys should not count as something that can't be undone",
+ "source": "Message from local_4a1b912b, 04:02 CST Dec 23; its record writer on branch live-change-allowed puts it in the rule.",
+ "status": "open",
+ "supersedes_none": "narrows the deploy clause of parallelism-keep-going",
+ "step": "grants-list-rulings-dec21"
+}
