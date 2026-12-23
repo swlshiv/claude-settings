@@ -3524,7 +3524,8 @@ class CodeCheckFromCopiedInstall(Job):
         log = self.read_log()
         self.assertEqual(self.not_run(lines), [], "the remote claude-md-cites step printed not run, so its action did not run\n" + out)
         self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), out + log)
-        for probe in ("restates", "aligned", "facts", "supersede"):  # each of the action's four steps reached its probe
+        # copy-of: lint/compliance_probes.py: the action runs a subset of GROUPS, and each name must print its own line, so a renamed group fails here
+        for probe in ("restates", "aligned", "facts", "supersede", "slugs", "hookpaths"):  # each of the six steps reached its probe
             self.assertRegex(log, r"(?m)^%s: in shape" % probe, out + log)
 
     def test_a_claude_md_cites_fact_that_is_false_fails_the_row(self):
