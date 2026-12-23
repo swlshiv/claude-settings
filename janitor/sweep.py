@@ -4950,6 +4950,8 @@ def _sweep_roots(args, roots, restore_log_path, mode):
 
 if __name__ == "__main__":
     # Not a hook: a read stops on a hang. The SessionEnd run, under that event's cap, keeps the total-time cap.
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     bound = {} if "--session-end" in sys.argv[1:] else {"hang": _nowindow.hang_seconds_default()}
     with git_reads.reads_bounded(**bound):
         sys.exit(main())

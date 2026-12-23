@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """PR list and release cases of the merge tool (decision merge-split-by-family): `merge --reviewed` over one and several repos, and
-`merge --release-check`, moved out of merge/test_merge.py. Their bodies are unchanged. The code is in merge/merge_pr_ledger.py.
+`merge --release-check`, moved out of merge/test_merge.py. Their bodies are unchanged. The code is in merge/merge_pr_ledger.py; `reviewed_roots` is in merge/merge.py.
 
 Run: python3 merge/test_merge_pr_ledger.py
 One class: python3 merge/test_merge_pr_ledger.py ReleaseCheck

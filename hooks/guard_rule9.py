@@ -371,7 +371,7 @@ def lane_repo_tag_hit(tool: str, tool_input, cwd: str):
     if not is_lane_create_session(tool, tool_input):
         return "", None
     tags = lane_tags(tool_input)
-    repo = git_reads.github_repo(cwd) if isinstance(cwd, str) and cwd and os.path.isdir(cwd) else None
+    repo = git_reads.checkout_repo(cwd) if isinstance(cwd, str) and cwd and os.path.isdir(cwd) else None
     if not tags:
         named = lane_source_repo(tool_input)
         if named and (repo_tag_names(REPO_TAG + named, repo) if repo else FULL_REPO_TAG.fullmatch(named)):

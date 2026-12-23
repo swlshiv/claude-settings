@@ -6,7 +6,8 @@ Question: where does a Stop refusal's remedy live when the owner sees the refusa
 
 - Each refusal from `lint/report_guard.py` (the Stop hook that checks each reply) opens with one owner line, except a notes fix (R14; not built; step `notes-fix-no-owner-line`): one plain sentence that names the check and cites this record, `guard-remedy-not-to-owner`.
 - The steps live under that check's heading in `## Steps per check`.
-- No verdict changes. Only the text moves.
+- The 2026-11-07 ruling changes no verdict. Only the text moves.
+- Owner, 2026-12-22, 15:10 CST "why is it not? this is worth fixing" and 15:15 CST "address these gaps?": a refusal's closing tag names each check's id, text after a report does not reopen it, and a refused report the session answered counts as given.
 - Each Stop refusal is logged. Each check that refuses appends one guard.log line, decision `block`, with its fixed rule id and the session (`log_blocks`, `lint/report_guard.py`). `check_id` there gives the id: the `rule x` the check's name cites, else the name without the word guard (`report-shape`, `page-path`); Based-on is `based-on` and the model line is `agent-model-cap`. The lines are there, so claimed false alarms can be counted against refusals (`guard_log_report.py --outcomes`). `block` is no `deny` and no `ask`, so a bare `override` never binds to it. The past-ruling refusal and the triage hold keep their own `deny` line and add no `block` line. Ruling: owner, 23:28 CST Dec 21, 2026: "and then yeah just get more report logging/guarding".
 - Scope: Stop refusals only. Hook-guard verdicts are in decision `guards-never-ask`. `hooks/question_form.py` keeps its own text, `DEPARTS_REASON` included. A Stop refusal shows only the miss that `departs_hit` names.
 - R14, the owner's ruling on notes fixes (2026-11-10 16:22 CST, "fixed my notes question: yes"): a Stop refusal about a session's own notes (feedback log, handoff) is fixed with no line to the owner, since the reply did not change. guard.log still records it. Not built yet. Step `notes-fix-no-owner-line` builds it. Its builder first confirms that a Stop can end with no text.
@@ -37,7 +38,7 @@ What owes no report:
 
 - A call that a hook or a permission refused, which never ran (`_refused_call_ids`). A call that ran and failed still counts.
 - `git merge --ff-only origin/main` or `origin/master` with no other flag than a quiet one. The default branch is not read.
-- A landing that an accepted report of the same turn already followed. A refused report is not accepted, and neither is a report-shaped text that a tool call follows (`_ended_turn`). The other checks of the landed turn still run.
+- A landing that an accepted report of the same turn already followed. A report-shaped text that a tool call follows before the next incoming message is not accepted (`_ended_turn`); text alone after it, as after another Stop hook's added context, changes nothing. A refused report is accepted once the session answered the refusal with text before the next incoming message (`_answered_refusal`). The model-name window still skips a refused report. The other checks of the landed turn still run.
 
 ### Report-shape guard: Done kind (landed turns)
 
@@ -376,7 +377,7 @@ Text: `QUIET_MARK_REASON`. The reply opens with `QUIET_REPORT_MARK` (`hooks/shar
 
 ## Shared tails
 
-- Every refusal, except a notes fix (R14; not built; step `notes-fix-no-owner-line`), opens with the owner line from `owner_line()`, which cites this record, and ends with ` (rule reports-order-of-labels)`, then, from a reply guard, the correction line below. That rule says the report's four labels go in order: Done, Deviations, Input Needed, Next. On the rewrite after a refusal, a triage hold gets the tail too.
+- Every refusal, except a notes fix (R14; not built; step `notes-fix-no-owner-line`), opens with the owner line from `owner_line()`, which cites this record, and ends with a closing tag, then, from a reply guard, the correction line below. The tag names the guard.log rule id of each check that refused, in reason order, each once, a past-ruling refusal and a triage hold included (`emit_stop`), so a `guard-outcome` claim typed from it lands in the refusals' own row.
 - Correction rule: every refusal of a reply but a missing report ends with one shared line, "Post only the missing or corrected lines. Do not resend the reply." (owner, 2026-11-17 09:30 CST). `report_guard.emit_stop` writes it, so each reply guard that prints through it carries the line, and a new guard needs no work. The correction line is not the owner line, so a session's own notes refusal still carries it, and the notes fix (not built; step `notes-fix-no-owner-line`; see the ruling) drops only the owner line. The owner has read the report before a refusal lands, so a resent report doubles it. A missing report asks for the report itself, and its reply carries every other fix too, so it gets no line.
 - The system message notes (`NO_PAGE_NOTE`, the hand-off guard's UNKNOWN lines and the route flags) and the stderr lines are not refusals. They never stop a reply, and they fall outside this record.
 

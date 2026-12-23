@@ -450,11 +450,12 @@ class CrashTests(NoteCase):
     def test_a_crash_in_the_note_exits_zero_with_one_stderr_line(self):
         self.require_file(NOTE)
         self.write_log(healthy_log())
-        # hooks/daily_note.py alone, with no sibling modules: its imports fail.
+        # hooks/daily_note.py with no sibling module but utf8_streams (its main block switches its streams first): its imports fail.
         layout = self.scratch("layout")
         os.makedirs(os.path.join(layout, "hooks"))
         copy = os.path.join(layout, "hooks", "daily_note.py")
         shutil.copyfile(NOTE, copy)
+        shutil.copyfile(os.path.join(os.path.dirname(NOTE), "utf8_streams.py"), os.path.join(layout, "hooks", "utf8_streams.py"))
         result = self.run_note(MORNING, script=copy)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "")
