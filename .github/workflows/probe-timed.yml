@@ -1,0 +1,20 @@
+name: Probe timed cases
+on:
+  push:
+    branches: [probe-timed-both]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+        leg: [lease-green, lease-green-loaded, lease-suite, lease-mutant-stops-computing, lease-mutant-ignores-output]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 .github/probe_timed.py ${{ matrix.leg }}
