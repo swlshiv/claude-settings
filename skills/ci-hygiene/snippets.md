@@ -230,7 +230,7 @@ jobs:
 
 - `scope-skips` names exactly the jobs whose `if:` has the `pr_full` clause.
 - `scope-skips` also lets the rollup pass the lint jobs that `draft_proven` skips.
-- A `mutation-report` job takes the `pr_full` clause too. A draft and a ready run skip it. A queue run replays the known defects and runs no catch share.
+- A `mutation-report` job takes the `pr_full` clause too. With a merge queue, a draft and a ready run skip it. A queue run replays the known defects and runs no catch share.
 
 ### Child's edited-tests job
 
