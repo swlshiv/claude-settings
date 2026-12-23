@@ -21,16 +21,21 @@ CHILD = "import sys, time\ntime.sleep(%d)\nsys.stdout.write(%r)\n"
 THEN_RUN = "import subprocess, sys, time\ntime.sleep(%d)\nsys.exit(subprocess.call(sys.argv[1:]))\n"
 
 
+class _Swapped(list):
+    """The argv that stands in for a picked one. run and run_until_hang hand it on to Popen, which must not swap it
+    again: with then_run it still holds the picked words."""
+
+
 @contextlib.contextmanager
 def silent_child(nowindow, picks, answer="", delay=SILENT_S, window=WINDOW, then_run=False):
     reached = []
 
     def swap(args):
-        if isinstance(args, (list, tuple)) and picks(list(args)):
+        if isinstance(args, (list, tuple)) and not isinstance(args, _Swapped) and picks(list(args)):
             reached.append(True)
             if then_run:
-                return [sys.executable, "-c", THEN_RUN % delay, *args]
-            return [sys.executable, "-c", CHILD % (delay, answer)]
+                return _Swapped([sys.executable, "-c", THEN_RUN % delay, *args])
+            return _Swapped([sys.executable, "-c", CHILD % (delay, answer)])
         return args
 
     def swapped(real):
