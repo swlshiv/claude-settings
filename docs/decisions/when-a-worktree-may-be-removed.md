@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Four idle limits. 30 min: agent-end reap. 1 h: unattended `--confirm`, a merged tree. 4 h: session-end agent rule. 24 h: unattended `--confirm`, a pushed tree that is not merged. Pushed is enough (HEAD need not be merged) for the agent-end reap and the `agent-*` rule only. A dirty tree goes only after its dirty state is archived to its origin ("A dirty tree", below), and only in a full sweep run with no deadline.
+Four idle limits. 30 min: agent-end reap. 1 h: unattended `--confirm`, a merged tree. 4 h: session-end agent rule. 24 h: unattended `--confirm`, a pushed tree that is not merged. Pushed is enough (HEAD need not be merged) for the agent-end reap and the `agent-*` rule only. A dirty tree goes only after its dirty state is archived to its origin ("A dirty tree", below), and a tree with unpushed commits only after they are ("Unpushed commits", below). Both go only in a full sweep run with no deadline.
 
 Four routes remove a worktree. One is the unattended `--confirm` run. Two remove a tree under `.claude/worktrees/agent-*` without both of its conditions: the agent-end reap and the session-end sweep's agent rule. No route runs a remover a repo supplies (decisions `the-janitor-is-one-machine-wide-sweep` and `uniform-over-variants`, owner 2026-10-27 12:51 CDT). The merge tool also removes the worktree that holds the branch it merged (owner, 2026-10-25, step c44). It calls the sweep's `--fast` judgment with `--attended` for that one tree, so there is no idle wait. The tree goes when it is clean and its HEAD is in the merged head. No lock, live session or process may hold it, and it may not be the caller's cwd. A session record whose folder is gone stands in no tree, but a process inside still holds it (owner ruling, 20:53 CST Nov 24 2026; decision `session-record-gone-folder`). On the four routes, a failed read keeps the tree, except one process whose cwd cannot be read: it is out of scope, not inside.
 
@@ -38,6 +38,8 @@ Reason for leaving the dirty test and the junk patterns alone: most `q_max` left
 
 Owner words, 2026-11-29 CST, relayed by the Sim Manager and not typed in this lane. 02:30: "I'm pretty sure this has to be stale". 02:33: "the check does literally supposed to say may be stale now -- if anything you're quoting something from october that's very clearly going against what we've discussed since no?". 02:36: "i lean to every repo -- what's the losS?". 02:39: "why cant it be every repo including public with some exclusive carveouts like if a worktree gets 'tagged' private/secret etc?". The Sim Manager read these as holding the 2026-10-13 sentence "A dirty tree is never reaped" stale. At 12:11 CST the owner typed "approved" in the Sim Manager chat, relayed to this lane, on option "(a) Every repo, with the built carve-outs (recommended, your lean). A tree is kept when it carries a .no-archive tag, a secret-named file, a token-shaped change, or is large. Gain: one behaviour everywhere. Lose: a secret the three checks miss goes public." So every origin archives, public ones included, and the repository's visibility is not read. The outcome the old sentence protected was work that a removal loses. The archive protects it now: the dirty state sits on the origin before the tree goes (rules `shared-trees-archive-then-delete` and `verification-recovery-independent-of-state`). The risk the owner accepted: a secret that the name, token-shape and size checks all miss goes to a public origin.
 
+Owner words, Dec 23 2026, typed in the building session's chat. 14:45 CST: "mechanize the rule in code then so that it's not just prose?" (rule `shared-trees-archive-then-delete`). 15:11 CST: "good correct", to the question "Do I take b on both: archive each helper's own tree at its end, and archive detached dirty trees too?". At 15:10 CST he said that this day's discussion weighs more than the November limits of this record.
+
 Where it runs: the sweep (`janitor/sweep.py`) in a full run with no deadline: the daily job and a person's run. Not the SessionEnd run (its budget has no room for a push), not the agent-end reap, not the merge tool's fast judgment. Each still keeps a dirty tree.
 
 When it runs: a dirty tree that passes every other check of the route (no lock, no live session, idle limit met, pushed, no process inside).
@@ -58,9 +60,34 @@ Keeps, each with a printed reason that starts `dirty:`:
 - An untracked or newly added (on disk or staged) file with a secret name: `.env*` except `.env.example`, key and certificate files, credential stores, cloud keys and infra state (`SECRET_FILE_PATTERNS` in `names_secret_file`, `hooks/guard_env.py`, the one list).
 - A token shape (`SECRET_SHAPES` in `skills/waiting-page/export_page.py`; the `email` and `address` shapes name a person, not a credential, and keep nothing) in the whole content of any file the archive would hold: every untracked file, every changed tracked file as it is on disk, and every index blob that differs from HEAD (`_content_scan` in `janitor/sweep.py`). A binary file is scanned as bytes, so a token in plain ASCII keeps the tree, and one in UTF-16 or compressed form is not seen. A file the scan cannot read keeps the tree as unknown: over 1 MiB, past 32 MiB read in all from that tree, not a regular file (a pipe or a socket is never opened), or unreadable. A link is not followed; its target text is scanned. The archive runs the scan again just before it builds the commit. A token already committed in a tracked file keeps the tree when that file is changed: the scan reads the file, not the diff.
 - A submodule or a nested repository, which the archive commit stores as a pointer only.
-- A detached HEAD (no branch names the archive), a failed push, a read-back that does not match, or a tree that changed after the archive.
+- A failed push, a read-back that does not match, or a tree that changed after the archive.
+
+A detached HEAD archives under `archive/<folder name>`.
 
 Cost, per full run: no `gh` call. For each archived tree: at most one push when its name is free, one more push and one `ls-remote` for each taken name, and one `ls-remote` for the read-back. Files written, for each archived tree: the state tree is built at most twice (for the commit, and for the check before the `--force`), each time in a temp index file that is deleted at once, with a loose object for each file on disk that origin's object store lacks (`add -A`) and for each tree. Each `write-tree` of the tree's own index writes loose tree objects. `commit-tree` writes the archive commit, and the staged commit before it when the index differs from HEAD. Those objects stay in the repository's object store until git prunes them. Nothing else on disk is written. Local git reads on each dirty candidate are unmeasured. The content scan reads each file on disk once per scan, at most 1 MiB a file (`ARCHIVE_SCAN_FILE_BYTES`) and 32 MiB a tree (`ARCHIVE_SCAN_TOTAL_BYTES`), no process start; staged blobs add two `cat-file` starts a scan. The judge and the archive each scan, so a tree is scanned at most twice. The caps bound the regex time on a candidate and keep a sweep run from reading a big dump. A file over a cap is more likely data than notes, and a tree keeps rather than push it unread. A preview pushes nothing and writes none of the archive. No test pins these counts.
+
+### Unpushed commits
+
+A clean tree with commits that neither a remote head nor the default branch holds is archived, then removed, with its local branch.
+
+Where it runs: a full sweep run with no deadline, the same as for a dirty tree, and the agent-end reap for the ending agent's own tree only. The SessionEnd run, a preview, `--fast` and the merge tool push nothing.
+
+The sweep archives a tree only when all of these hold:
+
+- It sits directly under `<repo>/.claude/worktrees/` and is clean.
+- It has no lock, no live session and no process inside.
+- It is idle 4 hours (an `agent-*` tree) or 24 hours (any other), with `--attended` too.
+- Origin lists no branch of the tree's branch name.
+- It has no `.no-archive` file, and its repository has no `noArchive`.
+- The secret checks pass on the commits that no listed head reaches: each file name they add or change, each commit message, and each line a commit adds, a merge's own lines included (`_unpushed_leaks`; the name list and token shapes of "A dirty tree"). Removed and context lines are not read. A binary file that a merge commit itself changes keeps the tree, since git shows no lines for it. A diff over 32 MiB (`ARCHIVE_SCAN_TOTAL_BYTES`) keeps the tree.
+
+The commit that was scanned is the one pushed, to `archive/<branch>`, or `archive/<folder name>` for a detached HEAD, with the `-1` to `-19` suffixes and the read-back of "A dirty tree" (`_push_archive`, one home for both). The sweep then judges the tree again by the rules above, where it now reads as pushed, and removes it without `--force`. A HEAD that moved since keeps the tree, and the archive stays. The local branch goes with a tombstone and a restore-log line, unless a protected prefix holds it. Every keep has a reason that starts `unpushed:`, or is `unreadable-subject`.
+
+At agent end, the reaper pushes the own tree's commits under the same secret checks, origin-branch test and opt-outs, when the tree is clean and no live session stands in it (`archive_own_tree`). A Claude agent lock does not stop the push; any other lock does. The tree stays. There is no idle wait and no process check, since a push changes nothing in the tree. A failed push or a secret leaves the commits unpushed.
+
+Risk accepted with "A dirty tree": a secret that the name and token-shape checks miss goes to the origin, a public one included.
+
+Cost, per full run, for each tree that reaches the archive check: one `ls-remote`, three `git log` runs, each with a temp file for its input, and, for a tree that is archived, one push and one read-back `ls-remote` (one more push and `ls-remote` for each taken name), then a second judgment of the tree. Files written: a tombstone ref and a restore-log line for each branch deleted. Per agent end, only when the own HEAD is on no remote-tracking ref: the same reads and at most one push. Every other agent end adds one local `git branch -r --contains`. No test pins these counts.
 
 ### Unattended run
 
@@ -80,7 +107,7 @@ Owner ruling, 2026-10-01: every `--confirm` run, the daily job and SessionEnd in
   - The keep covers our three removers (the sweep, the agent-end reap, the merge tool), which share `decide_worktree`. It does not cover the desktop app's own worktree cleanup.
 - Idle 1 hour.
 
-The worktree must also be fully pushed, and clean or archived first ("A dirty tree"). No live session and no process may be inside. An unreadable process is judged by `unattended-sweep-stops-proven-orphans`. The lock must be gone, or its host process must be gone.
+The worktree must also be fully pushed or archived first ("Unpushed commits"), and clean or archived first ("A dirty tree"). No live session and no process may be inside. An unreadable process is judged by `unattended-sweep-stops-proven-orphans`. The lock must be gone, or its host process must be gone.
 
 Strict is the default. A job that an older installer wrote passes no flag, so it is strict at once, with no reinstall. A person who wants the old rules passes `--attended`. The launchd plist, the Task Scheduler task and the SessionEnd hook never pass it. The agent-end reap takes no flag.
 
@@ -90,7 +117,7 @@ Reason: pushed proves that a copy exists. It does not prove that the work is don
 
 Owner rulings, 2026-10-15 and 2026-10-16 (including the 30 min wait, 00:47 CDT).
 
-At each SubagentStop, the reaper (`janitor/agent_end_reap.py`) removes each finished agent's worktree that is idle 30 min or more. The ending agent's own worktree is not removed at its own end. It waits the same idle limit as the others, and so do its build folders (`build-dirs-reaped-at-agent-end`). A later agent end, or the session-end sweep, removes it. Reason: the hook cannot remove the tree its own shells stand in, so a tree is removed only from a later hook, whose cwd is in another tree. The wait also keeps follow-ups working: a message to a finished agent resumes it in its own worktree, and a removed worktree makes the agent stop (`an-agent-outside-its-home-tree-must-stop`).
+At each SubagentStop, the reaper (`janitor/agent_end_reap.py`) removes each finished agent's worktree that is idle 30 min or more. The ending agent's own worktree is not removed at its own end; its unpushed commits are pushed at once ("Unpushed commits"). It waits the same idle limit as the others, and so do its build folders (`build-dirs-reaped-at-agent-end`). A later agent end, or the session-end sweep, removes it. Reason: the hook cannot remove the tree its own shells stand in, so a tree is removed only from a later hook, whose cwd is in another tree. The wait also keeps follow-ups working: a message to a finished agent resumes it in its own worktree, and a removed worktree makes the agent stop (`an-agent-outside-its-home-tree-must-stop`).
 
 **Order.** The reaper judges the least recently judged tree first, by rotation, not by a per-tree time. Each run takes git's list of worktrees and starts just past the tree the repo's cursor names, then wraps to the top. The cursor is one line in `state/agent-end-cursor-<key>.txt`, beside the payload log; `<key>` is a hash of the repo's real path. The cursor names the newest tree the run judged that it kept. A tree whose removal failed counts as kept. A run that kept no tree writes no cursor, so the old cursor stands. A missing or unreadable cursor, or one that names no listed tree, gives git's order from the top. The order changes no tree's keep-or-remove verdict (`test_order_changes_no_decision`).
 
@@ -139,7 +166,7 @@ Cost, at a later agent end, per finished tree with a process inside: an environm
 
 The live lock reads `claude agent agent-<id> (pid N start S)`, where S is clock ticks since boot, field 22 of `/proc/<N>/stat` (measured: host 159, start 181). On Linux the host proof matches S against that field: a match is the live host. A mismatch or a dead pid names no live host, so no process can be ruled out as the agent's. The tree is kept unless the finish proof above holds (coordinator pick, 2026-11-07 15:05 CST, confirmed 2026-11-12 07:51 CST; the owner may overturn it). The date-form lock `(pid N start <date>)` with a dead pid is still a stale lock on its own. A platform that cannot read it (macOS, Windows, where the unit is unmeasured) leaves the host unproven: the lock stays and the tree is kept. The lock is re-read and lifted just before the removal; a failed re-read or unlock keeps the tree. An unlocked tree keeps the rule above.
 
-Code: `janitor/agent_end_reap.py` (`stopped_agents`, `agent_finished`, `stop_and_settle`, `reap_worktrees`, `cursor_path`, `read_cursor`, `write_cursor`, `resume_after_cursor`), `janitor/sweep.py` (`decide_worktree` and its parameter `finished_host_lock`, `decide_agent_end_worktree`, `host_child_stops`, `agent_mark`).
+Code: `janitor/agent_end_reap.py` (`stopped_agents`, `agent_finished`, `stop_and_settle`, `reap_worktrees`, `cursor_path`, `read_cursor`, `write_cursor`, `resume_after_cursor`), `janitor/sweep.py` (`decide_worktree` and its parameter `finished_host_lock`, `decide_agent_end_worktree`, `archive_own_tree`, `host_child_stops`, `agent_mark`).
 
 Session start warns when more than 50 agent worktrees exist. An agent leaves its worktree clean, and a later agent end removes it once its commits are pushed. The builder agent definition says so. The test-author commits and pushes to the branch its brief names.
 

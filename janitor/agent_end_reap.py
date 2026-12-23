@@ -41,7 +41,8 @@ reach keeps its folders. A tree the stage removes whole needs no pass.
 
 Worktrees (docs/decisions/when-a-worktree-may-be-removed.md): when the checks above hold for the whole worktree,
 the hook KEEPS the ending agent's own worktree, with the row reason OWN_TREE_REASON; a later agent end
-removes it once idle 30 minutes. It removes every other `.claude/worktrees/agent-*`
+removes it once idle 30 minutes. Unpushed commits on it are pushed to their archive ref at once
+(`sweep.archive_own_tree`; the row's `archive` or `notArchived`); no other tree is archived here. It removes every other `.claude/worktrees/agent-*`
 worktree idle 30 minutes or more that `sweep.decide_agent_end_worktree` clears: clean (no dirty or
 untracked file), no process inside, no live lock, HEAD on a remote-tracking ref. A tree it cannot
 prove keeps. One lock and its processes are the exception (decision `when-a-worktree-may-be-removed`): a
@@ -849,6 +850,9 @@ def reap_worktrees(target: str, deadline: float, payload=None):
     sweep._LIVE_HEADS = {}  # one remote listing per remote for the whole stage
     stopped = stopped_agents()  # one read of the payload log for the stage
     try:
+        mine = next((e for e in entries if os.path.normcase(os.path.realpath(e["path"])) == own), None)
+        if mine is not None:
+            rows[0].update(sweep.archive_own_tree(root, mine))
         for done, entry in enumerate(queue):
             if time.monotonic() > deadline:
                 rows.append({"action": "keep", "reason": "budget: %d trees not reached" % (len(queue) - done)})

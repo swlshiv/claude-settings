@@ -130,9 +130,14 @@ fails, the sweep locks the worktree again with the old reason, and the report
 says whether that worked. The preview lists the worktree as `REAP` and unlocks
 nothing.
 
-The sweep keeps a worktree with a commit that is on no remote branch, and the
-reason is `unpushed`. This holds for every worktree, locked or not. A detached
-HEAD counts. A repository with no remote keeps every worktree. A failed fetch
+A commit that is on no remote branch is `unpushed`. A detached HEAD counts. A
+full sweep with no deadline pushes the commits of a clean, unlocked, idle tree
+under `.claude/worktrees/` to `archive/<branch>` (detached:
+`archive/<folder name>`), then removes the tree and its local branch. The agent
+end does the push for its own tree and keeps the tree. A secret in a commit, a
+failed push, or any other run keeps the tree, and the reason starts `unpushed`.
+The conditions are in decision `when-a-worktree-may-be-removed`, "Unpushed
+commits". A repository with no remote keeps every worktree. A failed fetch
 adds `: fetch failed` to the reason of a tree kept as `unreadable-subject`. A
 SessionEnd run that skipped the fetch inside its 10-minute window adds `: fetch
 throttled` instead, and keeps a branch that only a remote-tracking ref proves
