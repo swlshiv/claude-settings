@@ -453,7 +453,7 @@ BUDGET_CITE = "(decision gh-api-budget, a bulk read stops below a tenth of the G
 LANE_LINT_CITE = "(decision lanes-run-no-full-ci-job, a lane hands off only a head with proof)"
 CLOUD_LINT_CITE = "(decision cloud-lint-goes-to-ci, a cloud session reads its lint verdict from CI)"
 # The one home of how a head gets its proof, for each refusal that names the lane lint: true in the cloud and on a computer, with a queue and without.
-PROOF_WAYS = "A green CI run of this head is the proof. With no merge queue, on a computer, there is another way: Run `merge --lane-lint {n}`."
+PROOF_WAYS = "A green CI run of this head is the proof. With no merge queue, on a computer, there is another way: Run `merge --lane-lint {n}`. Where no CI run can prove the head, the lane lint is the proof, in the cloud too."
 WORKFLOW_READ_CITE = "(decision private-repos-no-ci, the workflow files on the base set the wait, so a file the tool cannot read stops the merge)"
 HEAD_STAMP_CITE = "(decision private-repos-no-ci, a setup PR's own stamp that turns CI off is read and checked in full, so a broken one stops the merge)"
 HEAD_CONFIG_CITE = "(decision config-lands-after-its-reader, a merge config change that needs new tool code lands in a second pull request, after the stable branch holds that code)"
@@ -3571,6 +3571,7 @@ _ll = load_family("merge_lane_lint.py")  # the lane lint family: lane_lint and t
 lane_head_and_base = _ll.lane_head_and_base
 no_github_env = _ll.no_github_env
 refuse_unstacked_head = _ll.refuse_unstacked_head
+refuse_cloud_lint = _ll.refuse_cloud_lint
 carried_count = _ll.carried_count
 HEAD_COPY_JOB = _ll.HEAD_COPY_JOB
 CI_JOB_REL = _ll.CI_JOB_REL
