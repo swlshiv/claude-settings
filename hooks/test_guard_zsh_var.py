@@ -124,6 +124,7 @@ class ZshVarModifierCase(unittest.TestCase):
             ("echo x | grep $A:refs", "A"),
             ("x=$(echo $A:refs)", "A"),
             ('echo "$(echo $A:refs)"', "A"),
+            ("echo $A:refs$(date)", "A"),
         ])
 
     def test_quotes_and_comment_openers_hide_no_later_word(self):
@@ -163,6 +164,7 @@ class ZshVarModifierCase(unittest.TestCase):
             "echo $V : r",
             "echo $V:force $V:fix $V:go $V:gitx $V:wip $V:Force",
             'echo "$V: read"',
+            "echo $A$(date):refs",   # the colon follows the substitution, not the name
         ])
 
     def test_a_session_that_is_not_zsh_is_allowed(self):
