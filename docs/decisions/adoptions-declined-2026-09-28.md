@@ -12,7 +12,7 @@ The owner declined each candidate below. A session that proposes one again first
 | Status line | It renders in the terminal. The owner works in the desktop app. | Daily terminal use. |
 | Public agent collections (wshobson/agents, VoltAgent) | Persona prompts with generic checklists, no checks that can fail. Each agent description costs context in every session. | Evidence that a specialist beats a briefed builder or reviewer. |
 | adr-tools | It numbers records at creation, so branches collide. | None. |
-| Log4brains | It serves human browsing, which is rare here. Agents read decisions by grep. | The owner browses decisions often enough to want a site. |
+| Log4brains | It serves human browsing, which is rare here. Agents read decisions by grep. | None. |
 | An AI README generator | Generic prose breaks the fewest-words rule. The fresh-prose skill holds the README procedure. | None. |
 | A per-tool cost-logging hook | A hook sees tool calls, not token counts. Transcripts hold the per-reply usage. | A question the transcripts cannot answer. |
 
