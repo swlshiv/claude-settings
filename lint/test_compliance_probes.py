@@ -1922,43 +1922,44 @@ class ChildCi(unittest.TestCase):
         with self.subTest(case="the step runs on every event"):
             self.judge(self.repo(self.gated("")), 2, "unknown", draft_skip="unknown", queue_ready="unknown")
 
-    def scoped(self, script, skips=True):
-        """claude-settings' shape: a detect step that passes the draft state to a tracked script, a heavy needed job behind
-        the script's output `pr_full`, and, with `skips`, the rollup's `scope-skips` naming that job."""
-        step = ("bash .github/scripts/scope.sh\n        env:\n          EVENT: ${{ github.event_name }}\n"
-                "          DRAFT: ${{ github.event.pull_request.draft }}")
-        text = self.job(self.green(), "s", "    outputs:\n      pr_full: ${{ steps.d.outputs.pr_full }}\n",
-                        run=step, step_id="d")
-        text = self.job(text, "reads", "    needs: s\n    if: ${{ needs.s.outputs.pr_full != 'false' }}\n")
+    # The child's `scope` job of skills/ci-hygiene/snippets.md, merge queue form. The action's answers have one home: actions/queue-scope.
+    QUEUE_SCOPE = "swlshiv/claude-settings/actions/queue-scope@stable"
+    STAGE_OUTPUTS = ("pr_full", "draft_unqueued", "draft_proven")
+
+    def scoped(self, uses=QUEUE_SCOPE, script=None, test="!= 'false'", skips=True, output="pr_full"):
+        """A job `scope` whose step `stage` is `uses`, or with `script` a tracked script of the child's own, and a heavy needed job
+        `shards` whose `if:` compares the output `pr_full` by `test`. `skips`: the rollup's `scope-skips` names `shards`.
+        `output`: the step output that the job output `pr_full` maps."""
+        outputs = "    outputs:\n" + "".join("      %s: ${{ steps.stage.outputs.%s }}\n"
+                                            % (name, output if name == "pr_full" else name) for name in self.STAGE_OUTPUTS)
+        text = self.job(self.green(), "scope", outputs, run="STEP", step_id="stage")
+        text = self.swap(text, "run: STEP\n", "run: bash .github/scripts/scope.sh\n" if script else "uses: %s\n" % uses)
+        text = self.job(text, "shards", "    needs: [scope]\n    if: ${{ !cancelled() && needs.scope.outputs.pr_full %s }}\n" % test)
         if skips:
             text = self.swap(text, "# every job above\n",
-                             "# every job above\n          scope-skips: '{\"reads\": [\"pr_full\"]}'\n")
-        return self.repo(text).write(".github/scripts/scope.sh", script)
+                             "# every job above\n          scope-skips: '{\"shards\": [\"pr_full\"]}'\n")
+        repo = self.repo(text)
+        return repo.write(".github/scripts/scope.sh", script) if script else repo
 
-    DRAFT_SCOPE = ("# don't run the heavy jobs on a draft\n"
-                   "case \"${EVENT:-}:${DRAFT:-}\" in\n"
-                   "  pull_request:true) echo \"pr_full=false\" >> \"$GITHUB_OUTPUT\" ;;\n"
-                   "  *) echo \"pr_full=true\" >> \"$GITHUB_OUTPUT\" ;;\n"
-                   "esac\n")
+    def test_a_job_behind_the_shared_scope_actions_output_gets_the_actions_answer(self):
+        self.judge(self.scoped(), 0, "in shape", draft_skip="pass", queue_ready="pass")
+        with self.subTest(case="not named by scope-skips, and skips in the queue"):
+            lines = self.judge(self.scoped(test="== 'false'", skips=False), 1, "out", queue_ready="gap")
+            self.assertIn("job shards ", lines["queue-ready"])
 
-    def test_a_job_behind_a_scope_output_that_is_false_on_a_draft_passes(self):
-        self.judge(self.scoped(self.DRAFT_SCOPE), 0, "in shape", draft_skip="pass", queue_ready="pass")
+    def test_an_output_of_the_childs_own_script_stays_unknown(self):
+        script = ("case \"${EVENT:-}:${DRAFT:-}\" in\n"
+                  "  pull_request:true) echo \"pr_full=false\" >> \"$GITHUB_OUTPUT\" ;;\n"
+                  "  *) echo \"pr_full=true\" >> \"$GITHUB_OUTPUT\" ;;\n"
+                  "esac\n")
+        self.judge(self.scoped(script=script), 2, "unknown", draft_skip="unknown", queue_ready="unknown")
 
-    def test_a_scope_script_that_does_not_read_the_draft_state_is_no_draft_skip(self):
-        script = ("# pull_request:true) echo \"pr_full=false\" >> \"$GITHUB_OUTPUT\"\n"
-                  "echo \"pr_full=true\" >> \"$GITHUB_OUTPUT\"\n")
-        code, out = self.scoped(script).run("ci")
-        self.assertIn("  draft-skip: ", out)
-        self.assertNotIn("draft-skip: pass", out, "scope-skips and a comment were read as a draft skip")
-        self.assertIn(code, (1, 2), out)
-
-    def test_a_job_behind_an_output_may_skip_the_queue_when_scope_skips_names_it(self):
-        for case, skips, want in (("named", True, "pass"), ("not named", False, "unknown")):
+    def test_a_scope_answer_the_shared_action_does_not_vouch_for_is_unknown(self):
+        for case, changed in (("pinned to @main", {"uses": self.QUEUE_SCOPE.replace("@stable", "@main")}),
+                              ("an output the action does not have", {"output": "full"}),
+                              ("another repo's action of that name", {"uses": "example/x/actions/queue-scope@stable"})):
             with self.subTest(case=case):
-                out = self.scoped(self.DRAFT_SCOPE, skips=skips).run("ci")[1]
-                got = {line.split(": ", 1)[1].split(" - ")[0] for line in out.splitlines()
-                       if line.startswith("  queue-ready: ")}
-                self.assertEqual(got, {want}, out)
+                self.judge(self.scoped(**changed), 2, "unknown", draft_skip="unknown")
 
     def test_a_detect_job_excuses_its_cheap_detect_step(self):
         block = ("run: |\n"
