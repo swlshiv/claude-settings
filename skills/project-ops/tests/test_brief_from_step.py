@@ -985,9 +985,9 @@ class TemplateTail(unittest.TestCase):
     def test_round_one_review_has_no_round_three(self):
         self.assertTrue(tail_has(r"\bround 3\b", NEGATION), "the template does not say there is no round 3")
 
-    def test_hand_in_is_a_draft_pr_to_the_batch_runner(self):
-        self.assertTrue(tail_has(r"\bdraft\b", r"\bPR\b", r"\bbatch runner\b"),
-                        "the template has no sentence that hands in a draft PR to the batch runner")
+    def test_a_coordinator_started_lane_merges_its_own_pr(self):
+        self.assertTrue(tail_has(r"\bcoordinator-started lane merges its own PR\b"),
+                        "the template has no sentence that a coordinator-started lane merges its own PR")
 
     def test_questions_go_to_triage(self):
         self.assertTrue(tail_has(r"\bquestions?\b", r"\btriage\b"),

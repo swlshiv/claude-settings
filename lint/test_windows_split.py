@@ -146,6 +146,7 @@ REQUIRED = [
     "python merge/test_merge_audit_prs.py",
     "python merge/test_merge_pr_ledger.py",
     "python merge/test_merge_queue.py",
+    "python merge/test_merge_ready_pass.py",
     "python merge/test_merge_lock.py",
     "python merge/test_merge_review_log.py",
     "python merge/test_merge_review_read.py",
@@ -234,6 +235,7 @@ LINUX_SUITES = {
     "python3 hooks/test_agent_brief.py": (SCOPE_DOC_RULES_AGENTS, None),
     "python3 hooks/test_blind_brief.py": (SCOPE_DOC_SKILLS_AGENTS, None),
     "python3 hooks/test_local_time.py": (NO_MD_SCOPE_CONDITION, None),
+    "python3 hooks/test_title_status.py": (None, None),
     "python3 hooks/test_probe.py": (None, None),
     "python3 hooks/test_ci_wake.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_feedback_inbox.py": (NO_MD_SCOPE_CONDITION, None),
@@ -325,6 +327,7 @@ LINUX_SUITES = {
     "python3 janitor/test_install_schtasks.py": (LINUX_CODE, None),
     "python3 actions/ste-lint/test_action.py": (SCOPE_DOC_ANY, None),
     "python3 actions/playwright-setup/test_action.py": (NO_MD_SCOPE_CONDITION, None),
+    "python3 actions/phone-install/test_phone_install.py": (NO_MD_SCOPE_CONDITION, None),
     "node actions/stamp/test_stamp.mjs": (None, None),
     "node lint/test_scanner_traps.mjs": (None, None),
     "bash actions/stamp/test_action.sh": (None, "bash"),
@@ -346,6 +349,7 @@ LINUX_SUITES = {
     "python3 merge/test_merge_audit_prs.py": (LINUX_CODE, None),
     "python3 merge/test_merge_pr_ledger.py": (LINUX_CODE, None),
     "python3 merge/test_merge_queue.py": (LINUX_CODE, None),
+    "python3 merge/test_merge_ready_pass.py": (LINUX_CODE, None),
     "python3 merge/test_merge_lock.py": (LINUX_CODE, None),
     "python3 merge/test_merge_review_log.py": (LINUX_CODE, None),
     "python3 merge/test_merge_review_read.py": (LINUX_CODE, None),
@@ -440,6 +444,7 @@ MACOS_SUITES = {
     "python3 hooks/test_agent_brief.py": (MAC_OWN, None),
     "python3 hooks/test_blind_brief.py": (MAC_OWN, None),
     "python3 hooks/test_local_time.py": (MAC_OWN, None),
+    "python3 hooks/test_title_status.py": (MAC_OWN, None),
     "python3 hooks/test_probe.py": (MAC_OWN, None),
     "python3 hooks/test_ci_wake.py": (MAC_OWN, None),
     "python3 hooks/test_feedback_inbox.py": (MAC_OWN, None),
@@ -520,6 +525,7 @@ OLD_MAC_JOBS = {
         ("Agent brief fixture suite", MAC_OWN, "python3 hooks/test_agent_brief.py", {}),
         ("Blind brief fixture suite", MAC_OWN, "python3 hooks/test_blind_brief.py", {}),
         ("Local time line fixture suite", MAC_OWN, "python3 hooks/test_local_time.py", {}),
+        ("Session title status fixture suite", MAC_OWN, "python3 hooks/test_title_status.py", {}),
         ("Guard probe helper fixture suite", MAC_OWN, "python3 hooks/test_probe.py", {}),
         ("Simulator boot-record fixture suite", MAC_OWN, "python3 hooks/test_sim_boot_record.py", {}),
         ("Guard wrappers fixture suite", MAC_OWN, "python3 hooks/test_wrappers.py", {}),
@@ -661,7 +667,8 @@ GUARD_JOB = "checks-windows-guard"
 SHARD_VAR = {"checks-windows-guard": "GUARD_SHARD", "checks-windows-merge": "MERGE_SHARD"}
 SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windows-merge": "python merge/test_merge.py"}
 # A suite step of a base job that is a whole-file step, not a shard: the audit cases (merge/test_merge_audit_prs.py), the PR list and
-# release cases (merge/test_merge_pr_ledger.py), the queue cases (merge/test_merge_queue.py), the lock cases
+# release cases (merge/test_merge_pr_ledger.py), the queue cases (merge/test_merge_queue.py), the ready
+# pass cases (merge/test_merge_ready_pass.py), the lock cases
 # (merge/test_merge_lock.py), the review log parser cases (merge/test_merge_review_log.py), the review state cases
 # (merge/test_merge_review_read.py) and the cloud allow rules cases (merge/test_cloud_allow.py) carry no windows-slice mark, so the
 # ready-PR slice never ran them, and their steps are off on a ready pull_request like the base job's full step. Each value is the
@@ -669,6 +676,7 @@ SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windo
 # copy-of: .github/workflows/checks.yml: REQUIRED holds each name too, so WindowsSplit.test_each_suite_runs_exactly_once fails when one leaves
 FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_pr_ledger.py",
                                           "python merge/test_merge_queue.py", "python merge/test_merge_lock.py",
+                                          "python merge/test_merge_ready_pass.py",
                                           "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py",
                                           "python merge/test_cloud_allow.py")}
 SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' }}"

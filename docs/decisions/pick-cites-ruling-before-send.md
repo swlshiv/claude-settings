@@ -46,7 +46,7 @@ Every judged call runs `send_texts` in `hooks/send_text.py` first (unmeasured). 
 - `the pick is` and `my pick is` match mid-sentence, so `If the pick is B` and `If my pick is wrong` are refused. That is a false alarm (debt `pick-cite-form-gaps`).
 - The local id is read from `CLAUDE_CODE_HOST_SESSION_ID`. Decision `lease`, limit (d): it is measured on the Mac desktop app only (roster plan, 14:44 CST Dec 11, 2026). Cloud, Windows and terminal are unmeasured. A desktop build that stops setting it fails open.
 - A nested `claude` process that a session starts inherits the host id and reads as the same session (unmeasured).
-- The lease roster reads the lease refs as the checkout last fetched them (`refs/remotes/origin/lease/`, `hooks/own_session.py`). A coordinator whose lease the last fetch did not bring in passes.
+- The lease roster reads the lease refs as the checkout last fetched them (`refs/remotes/origin/lease/`, `hooks/own_session.py`). The lease command fetches a hat's ref after its own take, give back or lift (decision `lease`). A coordinator whose lease no fetch brought in, such as one taken from another clone, passes.
 - A local coordinator's uncited pick is refused when `CLAUDE_CODE_HOST_SESSION_ID` holds its id, on purpose: commit 60840c4707 reversed the earlier passing test (archived as `archive/msg-pick-cite-tests`). Plan rule R51 (owner rulings of 2026-11-12, roadmap branch, line 53) says a coordinator's pick cites a ruling or says `no ruling found: <search>`.
 
 Kind: process

@@ -37,7 +37,7 @@ HOOKS_HOME = (lambda own: os.path.dirname(os.path.dirname(own)) if os.path.basen
 
 def is_cloud() -> bool:
     """True in a Claude Code cloud session: CLAUDE_CODE_REMOTE is exactly "true". Read at each call. The one home of the
-    cloud check; the load brake and its report read it. A cloud session is braked at a full disk only."""
+    cloud check; the load brake and its report read it. What the brake reads there is in guard_load_brake.py."""
     return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
 
 

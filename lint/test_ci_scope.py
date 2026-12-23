@@ -645,7 +645,6 @@ HOT_PATH_ROWS = (
     (".github/scripts/cancel_closed_pr_runs.py", "checks_windows_merge checks_windows_rest checks_windows_sweep code guard checks_guard"),  # hooks/test_nowindow.py names it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
     ("tests/lift_line.py", "checks_windows checks_windows_rest checks_windows_sweep checks_macos code guard checks_guard"),  # hooks suites and tests/guard import it
     ("skills/project-ops/scripts/scaffold.py", "checks_windows_merge checks_windows_rest code guard checks_guard"),  # skills/project-ops/tests/test_scaffold.py runs it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
-    ("skills/project-ops/templates/runner-state.json", "code"),  # skills/project-ops/tests/test_runner_state.py reads it
     ("skills/waiting-page/stale_pages.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # export_page.py loads it lazily (its parse_utc import), and janitor/sweep.py loads export_page.py (sweep, checks_windows_sweep); hooks/test_session_start.py loads it, and hooks/test_question_form.py reaches it through question_form.py: both in checks-windows-rest steps; tests/guard/s25539 copies it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
     ("skills/waiting-page/splice.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # stale_pages.py imports it (the two rest suites above), and export_page.py imports it: janitor/test_sweep.py (sweep, checks_windows_sweep) and test_export_page.py (shoot); tests/guard/s25539 copies it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
     ("skills/waiting-page/page.html", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); tests/guard/s25539 copies it; skills/waiting-page/tests/page.test.mjs (shoot)
@@ -756,7 +755,8 @@ class Scope(FlagAsserts, unittest.TestCase):
         # "APPROVED", decision push-skip-on-proven-tree: path-scope the scope script): its own suites run, with no guard shard.
         cases = [("pull_request", ".github/workflows/checks.yml"), ("pull_request", ".github/scripts/ci-scope.sh"),
                  ("merge_group", ".github/workflows/checks.yml"), ("merge_group", ".github/scripts/green-head.sh"),
-                 ("merge_group", ".gitattributes")]
+                 ("merge_group", ".gitattributes"),
+                 ("merge_group", "actions/queue-scope/queue-scope.sh")]  # its answer turns heavy jobs off
         for event, p in cases:
             with self.subTest(event=event, path=p):
                 got = run([p], event=event)
@@ -1032,9 +1032,8 @@ class Scope(FlagAsserts, unittest.TestCase):
     def test_a_docs_only_diff_leaves_the_mods_flag_off(self):
         self.assertEqual(run(["README.md", "decisions/some-record.md"]).get("mods"), "false")
 
-    # mods/decision-watch/decision-watch.test.mjs imports lint/test_scanner_traps.mjs,
-    # and the mod-tests.sh step runs that test. The lint/* rule sets `code` only, so a diff naming only the lint
-    # file would skip its test.
+    # The scanner-trap lint file has its own arm: lint/test_hook_platform_exit.py, which the selector picks for it,
+    # runs in checks-macos. The lint/* rule alone sets `code` only.
     def test_a_scanner_trap_lint_change_sets_the_mods_flag(self):
         self.assertFlags(run(["lint/test_scanner_traps.mjs"]), want_true=["mods", "code"] + self.MOD_JOBS)
 
@@ -2090,6 +2089,14 @@ class CommentOnlyDelta(unittest.TestCase):
                     got = edit_run("X = 1  # old\n", "X = 1  # new\n", event, facts, path=path)
                     self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the one file: {facts}")
                     self.assertCodeOn(got, f"a comment change to {path}, which the judge reads, on a {event} run")
+        # The queue rule read is never comment-only either: its answer turns heavy jobs off.
+        path = "actions/queue-scope/queue-scope.sh"
+        for event in self.EVENTS:
+            with self.subTest(path=path, event=event):
+                facts = {}
+                got = edit_run("x=1  # old\n", "x=1  # new\n", event, facts, path=path)
+                self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the one file: {facts}")
+                self.assertCodeOn(got, f"a comment change to {path}, on a {event} run")
 
     # Named failure: a line-1 comment that is code keeps the code suites on. A shebang is a COMMENT token to the tokenizer, but it
     # picks the interpreter. A guard section header (`# section <n>`) on line 1 is read by the guard, so a renumber or an added
@@ -4078,7 +4085,7 @@ class WindowsGuardShards(unittest.TestCase):
     # The case table's fail-safe arm names these two all-on, but the windows_guard pass reads only the three gate paths it
     # names itself. Named failure: a change to the attributes file or the green-head reader leaves the guard shards off.
     def test_a_gitattributes_or_green_head_change_turns_the_guard_shards_on(self):
-        for paths in ([".gitattributes"], [".github/scripts/green-head.sh"]):
+        for paths in ([".gitattributes"], [".github/scripts/green-head.sh"], ["actions/queue-scope/queue-scope.sh"]):
             with self.subTest(paths=paths):
                 self.assert_daily_and_ready_pull_request(paths)
 

@@ -24,7 +24,7 @@ stays in the clone. The mods install from the marketplace instead (decision
 | `bin/` | The command launchers: `merge`, `verdict`, `ste-changed`, `cheap-lints` (the repo's ready checks on this checkout; `--diff <base>` runs only the ones that go red from the change's own lines, for a builder to run before it reports), `claude-janitor`, `outline`, which prints one line per unit of a file with its line range, so a reader takes one section, and `ci-job`, which runs every step of one workflow job here and prints one verdict per step. Also `ios-ship`, the shared tool that ships iOS apps from the Mac (see "Shipping iOS apps"), `sim-test`, which runs `xcodebuild test` on one phone simulator, and `sim-lease`, the queue and lease it takes first (see "Simulator tests"), `duo-fold`, which folds the iPhone Duo and reads the angle back, and `shoot`, which takes one screenshot per route, width and theme from a repo's `.claude/shoot.json` and prints one verdict line, and `session-setup`, which sets up a checkout's untracked state from the steps the repo names in `.session-setup.json`. |
 | `janitor/` | The machine-wide sweep for orphaned worktrees, branches, and listeners. See `janitor/GUIDE.md`. |
 | `merge/` | The code of the `merge` command. It runs from the clone, and nothing installs a copy. `bin/merge` starts it. `combine_train.py` is a standalone dry tool beside it: it folds a queue file's batches on temporary trees and never pushes. |
-| `actions/` | Composite GitHub Actions this repo publishes (`stamp`, `ste-lint`, `playwright-setup`). Callers pin them by commit SHA. |
+| `actions/` | Composite GitHub Actions this repo publishes (`stamp`, `ste-lint`, `playwright-setup`, `phone-install`). Callers pin them by commit SHA. |
 | `mods/`, `.claude-plugin/` | The vendored mods, and the marketplace file that lists them. |
 | `githooks/` | Git hooks for a repo, such as `main-ref`. |
 | `testing/` | A shared test helper, `skip-locally-fail-in-ci.mjs`. |
@@ -235,7 +235,7 @@ A flag prefix is an error, not the flag it starts (`merge 5 --conf` fails; write
   neither, it clones the public repo into a temporary folder. The checkout must have `origin`
   set to `swlshiv/claude-settings`. Any other result stops before a pull request read. A
   repo's own wrapper, such as a `make merge` target, may hold the same lookup instead.
-* **Another checkout.** A batch runner that merges in a second checkout runs
+* **Another checkout.** A session that merges in a second checkout runs
   `~/.claude/bin/merge -C <checkout> <pr> --confirm`, never `cd <checkout> && merge ...`. The flag
   is `-C` (or `--repo-dir`); the tool refuses a prefix such as `--repo`. It runs in the
   foreground (Bash timeout up to 600000), never with `run_in_background`. Measured 2026-11-03
@@ -377,6 +377,21 @@ The app repos need no wrapper script. `install` refuses `PHONE_APPS_JSON` (exit 
   also says that the phone may need unlocking or a cable.
 * `--app NAME` limits a run to the named apps. A name that is not in the config exits 2. `profile` needs exactly one.
 
+**Install over the tailnet, with no Mac beside the phone.** `actions/phone-install` installs a signed `.ipa` from a
+Linux runner. Its caller builds the `.ipa` on a Mac job first. The caller's repo holds the phone's address, the pair
+record and the Tailscale OAuth client. The action's inputs and the tailnet grant it needs are in its `action.yml`.
+
+```yaml
+- uses: swlshiv/claude-settings/actions/phone-install@<sha>
+  with:
+    host: ${{ vars.PHONE_HOST }}
+    ipa: ${{ runner.temp }}/ipa/App.ipa
+    pair-record: ${{ secrets.PHONE_PAIR_RECORD }}
+    ts-oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+    ts-oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+    tags: ${{ vars.PHONE_TAILNET_TAG }}
+```
+
 ## Simulator tests
 
 `bin/sim-test` runs `xcodebuild test` on one phone simulator. It runs on macOS only, under `/bin/bash` 3.2.
@@ -390,7 +405,7 @@ After its own boot it tries to disable the Siri, intelligence, Mail and Spotligh
 ## Session tiers and a roadmap record for a repo
 
 The `project-ops` skill packages how the claude-settings project on claude.ai runs. It holds the
-session roles (a coordinator that starts triage and the batch runner, then lanes), one roster,
+session roles (a coordinator that starts triage, then lanes), one roster,
 rotation of a standing session that goes stale or breaks, and autopilot deferral. It also holds a record branch for the roadmap data, briefs and role handoff notes. Its
 `scripts/scaffold.py` writes the record-branch skeleton. Its `templates/` hold the operating model,
 the roster, a brief and a role handoff note. A repo adopts it only on the owner's grant. See

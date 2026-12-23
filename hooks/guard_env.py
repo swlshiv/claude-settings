@@ -397,8 +397,13 @@ ENV_MAX_DEPTH = 64
 ENV_DEPTH_REASON = "substitutions are nested too deep for the guard to read"
 
 
+# A numbered substitution's place in the text around it: an expansion no typed command can spell.
+SUBSTITUTION_PLACE = "${\x02%d}"
+SUBSTITUTION_PLACE_RE = re.compile("\\$\\{\x02(\\d+)\\}")
+
+
 def _substitutions(cmd: str, depth: int = 0, powershell: bool = False, heredoc: bool = False,
-                   arithmetic: bool = True):
+                   arithmetic: bool = True, numbered: int = -1):
     """Return ([(text, in a message)], too_deep). The last text is the command itself.
 
     One pass, no recursion. Each command substitution `$(...)`, backtick pair or process
@@ -420,6 +425,9 @@ def _substitutions(cmd: str, depth: int = 0, powershell: bool = False, heredoc: 
     command. Bash reads `$((` as arithmetic only when the paren after `$(` closes right before the
     last `)`; `$((a) )` and `$((a); (b))` are command substitutions and stay in. A substitution
     inside the arithmetic is a text of its own and stays in.
+
+    With `numbered` at 0 or above (0 from a caller; -1 is off), a child's place is `SUBSTITUTION_PLACE` in lieu of `x`, holding the
+    child's index in the returned list, so a caller can tell which text holds which.
     """
     escape = "`" if powershell else "\\"
     if depth > ENV_MAX_DEPTH:
@@ -434,6 +442,8 @@ def _substitutions(cmd: str, depth: int = 0, powershell: bool = False, heredoc: 
         pieces, _, _, message, _, arith = stack.pop()
         if arithmetic or not arith:
             done.append(("".join(pieces), message))
+            if numbered >= 0 and stack:
+                stack[-1][0].append(SUBSTITUTION_PLACE % (numbered + len(done) - 1))
 
     def opens_message(pieces):
         """True when a `"` opened now is the value of a message flag of a commit or a PR."""
@@ -474,18 +484,20 @@ def _substitutions(cmd: str, depth: int = 0, powershell: bool = False, heredoc: 
             j = i + 1
             while j < n and cmd[j] != "`":
                 j += 2 if cmd[j] == "\\" else 1
-            inner, deep = _substitutions(cmd[i + 1:j].replace("\\`", "`"), depth + 1, arithmetic=arithmetic)
+            inner, deep = _substitutions(cmd[i + 1:j].replace("\\`", "`"), depth + 1, arithmetic=arithmetic,
+                                         numbered=numbered + len(done) if numbered >= 0 else -1)
             if deep:
                 return [], True
             done.extend(inner)
-            pieces.append("`x`")
+            pieces.append("`x`" if numbered < 0 else SUBSTITUTION_PLACE % (numbered + len(done) - 1))
             i = j + 1
             continue
         elif cmd[i:i + 2] == "$(" or (quote == "" and cmd[i:i + 2] in ("<(", ">(")):
             if len(stack) + depth > ENV_MAX_DEPTH:
                 return [], True
             message = quote == '"' and frame[4]
-            pieces.append("x")
+            if numbered < 0:
+                pieces.append("x")
             stack.append([[], "", 0, message, False, cmd[i:i + 3] == "$(("])
             i += 2
             continue
