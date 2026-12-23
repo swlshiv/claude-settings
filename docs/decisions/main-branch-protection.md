@@ -18,7 +18,7 @@ Built-today lines in this record were not re-read by the edit of 2026-11-12 11:2
   manual dispatch (decision `windows-prs-run-marked-tests`), so they are not in its `needs`. On main their own
   job results are the verdict.
 - A job that a scope flag turns off skips its steps, not the job, so it ends green, not skipped. Cost: a
-  pull request that turns every flag off still starts its 7 Windows base jobs, which skip every step. No
+  pull request that turns every flag off still starts its Windows jobs that read `pr_full`, which skip every step. On a base with a merge queue, `pr_full` is `false` and no Windows job starts. No
   macOS job starts on a pull request.
 - A draft PR runs `scope` and the lint jobs (`merge.lintJobs` in `.github/stamp.json`). The heavy jobs skip, and `all-jobs-passed` skips on a draft, unless the base has a merge queue (its `if:` then admits a draft whose `draft_unqueued` is `false`; decision `draft-until-reviewed`).
 - A merge needs a pull request and no approval.
