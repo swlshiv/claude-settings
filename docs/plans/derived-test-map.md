@@ -40,8 +40,24 @@ A replay of 20 single-lane changes in each of the eight repos (2026-12-21, unche
 - In total 15 of 160 changes would skip anything. The usual cause is a changed path no rule covers.
 - "Rules alone" counts such a path as picking nothing, so it is the most a pick could save if every path were covered, not what it saves now.
 - One shared file reaches 47 to 61 of 66 suites in banchi, and 70 to 78 percent of degen's.
-- home's row uses `tools/tests-for.mjs`; the path in `REPLAY_PROFILES` has moved, so home's `select` fails today.
-- Seconds per suite and missed failures are not measured.
+- home's `select` is `tools/tests-for.mjs` (`HOME_SELECT` on main).
+- Seconds per suite are not measured.
+
+Step 1, partial (2026-12-23, `select` alone, a subagent's figures from main at `e79ef8e91de`). Its rules differ from the table above, so the two do not compare.
+
+| Repo | Changes that skip a test | Test-file runs skipped over 20 changes |
+|---|---|---|
+| q_max | 18 of 20 | 8411 of 11700 |
+| home | 2 of 20 | 86 of 880 |
+| mailaudit | 2 of 20 | 35 of 380 |
+| banchi | 3 of 20 | 50 of 1360 |
+| joyous | 1 of 20 | 17 of 720 |
+| degen, ios-adblock | 0 of 20 | 0 |
+
+- Seconds skipped are unmeasured in every repo, and this repo's replay did not finish.
+- No CI miss is confirmed. `select` alone would skip `lint/test_check_cost_pins.py` on a doc change (run 51256268452), but `checks.yml` runs it on `doc_any`. A proof of a narrowed pick counts what CI adds to `select`.
+- A mod's `.mjs` test (run 51258163356) is outside this repo's profile, so the check cannot see it.
+- Child repo red runs are not checked: the load brake stopped the replay.
 
 So the first work is rules that cover more paths, then the shared files, before any CI wiring.
 
