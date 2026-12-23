@@ -1,6 +1,6 @@
 # Concept: hook-plumbing
 
-Built from commit 2676e91705752dd462e7cb6f37c76821167caebf
+Built from commit ef07180aca224225be141080c136db2825304f32
 
 Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and judges. A record or ruling is a member when its subject is how a hook is wired (event, matcher, filter, type, input fields, exit code, hook-file install), the shared modules hook checks import, the hook catalog, or how a model judge is wired, fed, authed, batched or fails. What a judge or guard refuses goes to its own concept. Each ruling or record that governs this subject is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -17,6 +17,7 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 - record: checks-share-the-clause-parser
 - record: haiku-prompt-hooks
 - record: judge-fail-alert
+- record: session-title-status
 - record: reply-judge-samples-never-refuses
 - record: stop-guardrail-became-a-command-hook
 - record: cloud-start-hooks-run-fresh
@@ -46,7 +47,7 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 <!-- concept-rulings:begin -->
 Built from store commit 47f30264acd122e27e511952eeabdf5e4e87f695
 
-Built from records commit 2676e91705752dd462e7cb6f37c76821167caebf
+Built from records commit ef07180aca224225be141080c136db2825304f32
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-14T00:12:37-06:00: `"Reopen 809. Fix: the Claude desktop app shows an "Allow Claude to start the session?" card on every mcp__ccd_session__start_session call, even in Bypass mode, because our guard hook lists that tool."` — store own-809-reopen-hook-card, step start-session-not-pretooluse
@@ -77,6 +78,7 @@ Built from records commit 2676e91705752dd462e7cb6f37c76821167caebf
 - record, 2026-11-08: Checks share the clause parser, ruling text: `` The checks that read prose by sentence and clause use one module, `lint/_clause.py`. `` — checks-share-the-clause-parser, no step
 - record, 2026-10-07: Haiku prompt hooks, ruling text: `**Prompt hooks judge rules that no script can parse.** Each refuses the call when it finds a breach (owner ruling 2026-10-07).` — haiku-prompt-hooks, no step
 - record, 2026-12-16: A failed judge call shows the owner one shared alert, ruling text: `Kind: build Plan: docs/decisions/judge-fail-alert.md#what-it-means (all) Home: hooks/decision_watch.py` — judge-fail-alert, no step
+- record, no date: A session title opens with a code that says whether the owner must act, ruling text: `Owner, 18:48 CST Dec 13, 2026, typed in the title-status lane's chat:` — session-title-status, no step
 - record, 2026-10-12: The reply judge reads every reply and never refuses, ruling text: `` The Stop reply judge is `hooks/reply_judge.py`, a command hook (owner ruling 2026-10-12), because a prompt hook cannot exit on a field in code. `` — reply-judge-samples-never-refuses, no step
 - record, no date: "The script's two callers' routes." — stop-guardrail-became-a-command-hook, no step
 - record, no date: "The trigger is an ACTUAL on-disk change to a protected path." — stop-guardrail-became-a-command-hook, no step

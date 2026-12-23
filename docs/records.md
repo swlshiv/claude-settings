@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 2676e91705752dd462e7cb6f37c76821167caebf
+Built from commit ef07180aca224225be141080c136db2825304f32
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -367,6 +367,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `session-record-gone-folder` | A session record whose folder is gone stands in no tree, for a removal that the dirty, locked and unmerged keeps also guard (owner, 20:53 CST Nov 24 2026). | [`docs/decisions/session-record-gone-folder.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/session-record-gone-folder.md) |
 | `session-self-line` | `hooks/session_start.sh` prints one line that starts `your own session:` in every session, local and cloud, in a git tree or not. | [`docs/decisions/session-self-line.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/session-self-line.md) |
 | `session-tiers` | Owner rulings, 2026-10-28 CDT unless dated. | [`docs/decisions/session-tiers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/session-tiers.md) |
+| `session-title-status` | Owner, 18:48 CST Dec 13, 2026, typed in the title-status lane's chat: | [`docs/decisions/session-title-status.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/session-title-status.md) |
 | `shared-resource-owner` | Owner, 2026-10-27 13:22 CDT (cmsg_01DoF7thf3iq2Srr1UsfXgh2FS8R88VGL2A75ER5mnDyai), roadmap step c140: the HA Green box (4 GB) is loaded by home, degen and mailaudit. | [`docs/decisions/shared-resource-owner.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/shared-resource-owner.md) |
 | `shared-savings-every-surface` | Lane's design, kept by the owner (item 1131): Every check surface calls the same three reads at its own moment: prior work by depth, a ruling with a home record, and the concept index. | [`docs/decisions/shared-savings-every-surface.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/shared-savings-every-surface.md) |
 | `shared-savings-mandate` | The owner approved recording this mandate. | [`docs/decisions/shared-savings-mandate.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/shared-savings-mandate.md) |
