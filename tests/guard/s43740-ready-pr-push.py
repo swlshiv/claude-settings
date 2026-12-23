@@ -543,4 +543,4 @@ def rpp_hung_read_case():
 
 LOG_CHECKS = LOG_CHECKS + ((RPP_HUNG_LABEL, rpp_hung_read_case),)
 LOG_FAMILY[RPP_HUNG_LABEL] = FAMILY
-FIXTURELESS_CHECKS.add(RPP_HUNG_LABEL)
+FIXTURELESS_CHECKS.add(rpp_hung_read_case)

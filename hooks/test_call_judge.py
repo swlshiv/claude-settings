@@ -2799,13 +2799,13 @@ def case_past_ruling_cost():
     box = good_box(goal=CI_GOAL, problem=CI_PROBLEM, based=CI_BASED, options=CI_CHAT_OPTIONS)
     check("past ruling cost fixture: the box passes chat_hit", question_form.chat_hit(box) == ("", ""),
           question_form.chat_hit(box))
-    # Two git starts: the roadmap read, then the ruled store's ls-tree (one start when the store is absent).
+    # Three git starts: the roadmap read's ls-tree and cat-file, then the ruled store's ls-tree (one start when the store is absent).
     r = run_hook(question_input(box=box, cwd=CI_REPO), answer=ALLOW)
-    check("past ruling cost: a judged question runs two git processes, the roadmap read and the store's ls-tree",
-          len(r.calls) == 1 and r.git == 2, detail(r))
+    check("past ruling cost: a judged question runs three git processes, the roadmap's ls-tree and cat-file and the store's ls-tree",
+          len(r.calls) == 1 and r.git == 3, detail(r))
     item = good_page_item(title="Raise the CI milestone job cap?", context=CI_PAGE_CONTEXT, options=CI_PAGE_OPTIONS)
     p = run_hook(page_input("set", item, doc_id="c133", cwd=CI_REPO), answer=ALLOW)
-    check("past ruling cost: a judged page write runs two git processes", len(p.calls) == 1 and p.git == 2, detail(p))
+    check("past ruling cost: a judged page write runs three git processes", len(p.calls) == 1 and p.git == 3, detail(p))
     q = run_hook(question_input(box=good_box(), cwd=BARE_REPO), answer=ALLOW)
     check("past ruling cost: a judged question with no roadmap ref runs at most two git processes",
           len(q.calls) == 1 and q.git <= 2, detail(q))
@@ -3381,13 +3381,13 @@ class CostTests(unittest.TestCase):
                          "the spawn's line names the Agent tool, decision noted, rule judge-call; got %r" % run["log"])
         self.assertEqual(parts[5:6], [SID_A], "the spawn's line carries the spawn's session; got %r" % run["log"])
 
-    def test_a_judged_page_write_costs_one_model_call_and_two_git_reads(self):
+    def test_a_judged_page_write_costs_one_model_call_and_three_git_reads(self):
         item = good_page_item(title="Raise the CI milestone job cap?", context=CI_PAGE_CONTEXT, options=CI_PAGE_OPTIONS)
         stdin_text = page_input("set", item, doc_id="c133", cwd=CI_REPO)
         run = self.clocked(stdin_text, 0)
         self.assertEqual(len(run["models"]), 1, "one judged write, one model call; got %r" % run["models"])
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
-                         "the two children are the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
+        self.assertEqual(cost_probe.names(run["children"]), ["git", "git", "git"],
+                         "the three children are the ruled-store ls-tree and the roadmap ls-tree and cat-file; got %r" % run["children"])
         self.assertEqual(run["files"], ["guard.log"], "an allow writes its judge-call line only; got %r" % run["files"])
         self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call"],
                          "one judged write, one judge-call line (pick 94b); got %r" % run["log"])
@@ -3407,15 +3407,15 @@ class CostTests(unittest.TestCase):
         self.assertEqual(cost_probe.names(run["children"]), [],
                          "a reply write starts no git child; got %r" % run["children"])
 
-    def test_a_judged_question_costs_one_model_call_and_two_git_reads(self):
+    def test_a_judged_question_costs_one_model_call_and_three_git_reads(self):
         box = good_box(goal=CI_GOAL, problem=CI_PROBLEM, based=CI_BASED, options=CI_CHAT_OPTIONS)
         stdin_text = question_input(box=box, cwd=CI_REPO)
         run = self.clocked(stdin_text, 0)
         self.assertEqual(len(run["models"]), 1, "one judged question, one model call; got %r" % run["models"])
         # The question call is fail-closed (an Unvetted refusal on a timeout): it waits the question row's time left.
         self.assert_time_left(run, self.clocked(stdin_text, 10), "judge-margin-question")
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
-                         "the two children are the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
+        self.assertEqual(cost_probe.names(run["children"]), ["git", "git", "git"],
+                         "the three children are the ruled-store ls-tree and the roadmap ls-tree and cat-file; got %r" % run["children"])
         self.assertEqual(run["files"], ["guard.log"], "an allowed question writes its judge-call line only; got %r" % run["files"])
         self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call"],
                          "one judged question, one judge-call line (pick 94b); got %r" % run["log"])
@@ -3424,8 +3424,8 @@ class CostTests(unittest.TestCase):
         item = good_page_item(title="Raise the CI milestone job cap?", context=CI_PAGE_CONTEXT, options=CI_PAGE_OPTIONS)
         run = self.fire(page_input("set", item, doc_id="c133", cwd=CI_REPO), [[{"ok": False, "reason": "no"}, None]])
         self.assertEqual(len(run["models"]), 1)
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
-                         "a refused write reads the ruled store and the roadmap as an allow does: two git children; got %r"
+        self.assertEqual(cost_probe.names(run["children"]), ["git", "git", "git"],
+                         "a refused write reads the ruled store and the roadmap as an allow does: three git children; got %r"
                          % run["children"])
         self.assertEqual(run["files"], ["guard.log"], "a refusal writes the guard log only; got %r" % run["files"])
         # Pick 94b: a refused call writes two lines, its judge-call line (decision noted, after the verdict) and the refusal (deny).
@@ -3459,8 +3459,8 @@ class CostTests(unittest.TestCase):
     def test_the_local_time_asks_keep_their_twenty_and_eight_seconds(self):
         # Control (pick 93a). The typed-prompt hook keeps its own row, local-time-hook-timeout, so its two asks keep their
         # inner limits. The question
-        # and page calls moved to their row's time left: test_a_judged_question_costs_one_model_call_and_two_git_reads and
-        # test_a_judged_page_write_costs_one_model_call_and_two_git_reads hold that.
+        # and page calls moved to their row's time left: test_a_judged_question_costs_one_model_call_and_three_git_reads and
+        # test_a_judged_page_write_costs_one_model_call_and_three_git_reads hold that.
         import call_judge
         self.assertEqual((call_judge.OPUS_ASK_TIMEOUT, call_judge.OPUS_SCOPE_TIMEOUT), (20, 8),
                          "the local_time asks keep their 20 s and 8 s")

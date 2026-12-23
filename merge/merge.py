@@ -545,6 +545,15 @@ def noting_hung(sink):
     finally:
         _HUNG_SINKS.pop()
 
+def noting_hung_reads(read):
+    """`read` with a keyword `hung`: a list that takes each of its reads that a hang stop ends (noting_hung). The answer
+    stays the same, so a hook that reads several records can end its group on the first hang."""
+    @functools.wraps(read)
+    def noted(*args, hung=None, **kwargs):
+        with noting_hung(hung):
+            return read(*args, **kwargs)
+    return noted
+
 def note_hung(cause):
     for sink in _HUNG_SINKS:
         sink.append(cause)

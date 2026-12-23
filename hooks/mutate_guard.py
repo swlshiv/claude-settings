@@ -5894,6 +5894,9 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         os.makedirs(os.path.join(root, "lint"), exist_ok=True)
         shutil.copy(os.path.join(HERE, "..", "lint", "_transcript.py"), os.path.join(root, "lint"))
         tracked_tree.copy_tracked(root, "actions/ci-done-comment", root=os.path.dirname(HERE))
+        # The Stop's lsof read stops on silence, and the check that sees silence is bin/verdict beside the hooks folder.
+        os.makedirs(os.path.join(root, "bin"), exist_ok=True)
+        shutil.copy(os.path.join(HERE, "..", "bin", "verdict"), os.path.join(root, "bin"))
         copy_path = os.path.join(tree, "stall_watch.py")
         with open(copy_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(mutated)
