@@ -5624,6 +5624,38 @@ class SessionLine(unittest.TestCase):
         self.roadmap(root, self.record(self.other_blob))  # origin/roadmap holds another blob: the wrong branch reads as other_blob
         self.roadmap(root, self.record(self.main_blob), branch="plans")
         self.assertEqual(load_stale_pages().read_record_stamp(root), self.main_blob, "the stamp was not read from origin/plans")  # glossary-ok: the page-built stamp of stale_pages.py
+        sys.path.append(os.path.join(HERE, "..", "..", "hooks"))
+        sys.path.append(os.path.join(HERE, "..", "..", "testing"))
+        import _nowindow
+        import limits
+        import silent_child as stand_in  # a silent, idle child that a hang stop must end (testing/silent_child.py)
+        mod = load_stale_pages()
+        good = json.dumps({"blob": self.main_blob})
+        page = "%s commit 1\nx\n%s blob 1\ny\n" % ("a" * 40, "b" * 40)
+        for verb, read, arg, answer in (("show", mod.read_record_stamp, root, good),  # glossary-ok: the page-built stamp of stale_pages.py
+                                        ("cat-file", mod.read_origin_main, self.main, page)):
+            with self.subTest(silent=verb):
+                with stand_in.silent_child(_nowindow, lambda argv: verb in argv, answer) as reached:
+                    got = read(arg)
+                self.assertTrue(reached, "scope: no `git %s` start was picked" % verb)
+                self.assertTrue(got is None, "a silent `git %s` was waited out, not stopped on a hang" % verb)
+        # The two windows: the session-start line runs in a hook, single-page mode's read of main's page does not.
+        in_hook = limits.limit("hook-read-silence-seconds")
+        outside = _nowindow.hang_seconds_default()
+        for label, call, verbs, window in (
+                ("session start", lambda: mod.session_line(root, self.main, url=URL % "sspage"), ("cat-file", "show"), in_hook),
+                ("single-page mode", lambda: mod.find_template(None), ("cat-file",), outside)):
+            with self.subTest(window=label):
+                real, seen = _nowindow.run, []
+
+                def run(argv, *args, **kwargs):
+                    seen.extend((verb, kwargs.get("hang"), kwargs.get("timeout")) for verb in verbs if verb in argv)
+                    return real(argv, *args, **kwargs)
+
+                with mock.patch.object(_nowindow, "run", run), mock.patch.object(mod, "checkout_of", return_value=self.main):
+                    call()
+                self.assertEqual(set(seen), {(verb, window, None) for verb in verbs},
+                                 "%s: (read, hang, total limit)" % label)
 
     def test_4_an_unreadable_record_branch_key_reads_as_no_stamp(self):  # glossary-ok: the page-built stamp of stale_pages.py
         root = self.root(record_branch="a..b")  # not a branch name

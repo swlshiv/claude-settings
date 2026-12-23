@@ -1648,6 +1648,65 @@ class HookPaths(unittest.TestCase):
         self.assertTrue(rows, "probes.md has no table row that runs `compliance_probes.py hookpaths`")
 
 
+class ReportOnly(unittest.TestCase):
+    """`<group> <root> --report-only` prints the group's lines, turns a gap or an unknown into one warning, and exits 0."""
+
+    @staticmethod
+    def report(probe, probes=None):
+        """(exit code, stdout) of the flag run in this process, with `probe` standing in for the hookpaths group."""
+        probes = probes or load_probes()
+        out = io.StringIO()
+        with mock.patch.dict(probes.GROUPS, {"hookpaths": probe}), contextlib.redirect_stdout(out):
+            code = probes.main(["hookpaths", RUN_FOLDER, "--report-only"])
+        return code, out.getvalue()
+
+    @staticmethod
+    def warnings(out):
+        return [line for line in out.split("\n") if line.startswith("::warning")]
+
+    def test_a_gap_prints_the_probes_lines_and_one_warning_and_exits_zero(self):
+        repo = Repo(self)
+        repo.write("scripts/x.py").write(HookPaths.SETTINGS, HookPaths.settings({"PreToolUse": ["python3 scripts/x.py"]}))
+        code, plain = repo.run("hookpaths")
+        self.assertEqual(code, 1, plain)  # without the flag, a gap still fails
+        done = subprocess.run([sys.executable, PROBES, "hookpaths", repo.root, "--report-only"], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue(done.stdout.startswith(plain), done.stdout)
+        added = done.stdout[len(plain):].splitlines()
+        self.assertEqual(len(added), 1, done.stdout)
+        self.assertEqual(self.warnings(done.stdout), added, done.stdout)
+        self.assertIn("scripts/x.py", added[0])
+
+    def test_an_unknown_says_unknown_in_the_warning_and_exits_zero(self):
+        probes = load_probes()
+        for name, error in (("cannot run", probes.CannotRun), ("crash", ValueError)):
+            with self.subTest(name):
+                code, out = self.report(mock.Mock(side_effect=error("boom-reason")), probes)
+                self.assertEqual(code, 0, out)
+                found = self.warnings(out)
+                self.assertEqual(len(found), 1, out)
+                self.assertIn("hookpaths: unknown - ", found[0])
+                self.assertIn("boom-reason", found[0])
+
+    def test_a_clean_probe_prints_no_warning(self):
+        def clean(root):
+            print("hookpaths: in shape")
+            return 0
+
+        self.assertEqual(self.report(clean), (0, "hookpaths: in shape\n"))
+
+    def test_the_warning_escapes_percent_carriage_return_and_newline(self):
+        def gap(root):
+            sys.stdout.write("50% %0A one\rtwo\nthree\n")
+            return 1
+
+        code, out = self.report(gap)
+        self.assertEqual(code, 0, out)
+        found = self.warnings(out)
+        self.assertEqual(len(found), 1, out)
+        self.assertEqual(found[0].split("::", 2)[2], "50%25 %250A one%0Dtwo%0Athree")
+
+
 class ChildCi(unittest.TestCase):
     """`ci <child>` judges the workflow that holds all-jobs-passed, and only the jobs that job needs, from tracked files."""
 
@@ -3803,9 +3862,9 @@ class BadRoot(unittest.TestCase):
     """A root that is an option, or is no folder, is refused with the usage line and exit 2, for every group, and nothing
     is written: the scorecard group would otherwise write `--help/docs/health/compliance.md` under the cwd."""
 
-    def refused(self, group, root, folder):
+    def refused(self, group, root, folder, *flags):
         before = listing(folder)
-        done = subprocess.run([sys.executable, PROBES, group, root], cwd=folder, input="", capture_output=True, text=True)
+        done = subprocess.run([sys.executable, PROBES, group, root, *flags], cwd=folder, input="", capture_output=True, text=True)
         self.assertEqual(done.returncode, 2, (group, root, done.stdout, done.stderr))
         self.assertIn("usage:", done.stderr, (group, root))
         self.assertEqual(listing(folder), before, "%s %s made a file or folder" % (group, root))
@@ -3820,6 +3879,13 @@ class BadRoot(unittest.TestCase):
             for root in ("--help", "-h", "-x", "no-such-folder", "a.txt"):
                 with self.subTest(group=group, root=root):
                     self.refused(group, root, folder)
+
+    def test_report_only_still_refuses_a_bad_group_or_root(self):
+        folder = tempfile.mkdtemp(prefix="badroot-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, folder, True)
+        for group, root in (("no-such-group", "."), ("slugs", "no-such-folder"), ("hookpaths", "-x")):
+            with self.subTest(group=group, root=root):
+                self.refused(group, root, folder, "--report-only")
 
     def test_a_folder_given_as_dot_or_dot_slash_name_is_still_read(self):
         # The refusal must not catch the way probes.md passes a root (`.`) or a folder whose name starts with `-`.
@@ -4825,10 +4891,10 @@ class AlignedWrapped(AlignedSteps, unittest.TestCase):
 ACTION_YML = os.path.join(os.path.dirname(HERE), "actions", "claude-md-cites", "action.yml")
 
 
-def one_line_run(group):
-    """The one run line of the action's step that runs probe `group` on the workspace."""
+def one_line_run(group, flag=""):
+    """The one run line of the action's step that runs probe `group` on the workspace, with `flag` after it."""
     return re.compile((r'^python3 "\$\{\{ github\.action_path \}\}/\.\./\.\./lint/compliance_probes\.py" %s '
-                       r'"\$GITHUB_WORKSPACE"$') % group)
+                       r'"\$GITHUB_WORKSPACE"%s$') % (group, flag and " " + flag))
 
 
 def probe_steps(text, group):
@@ -5078,6 +5144,13 @@ class ClaudeMdCitesAction(unittest.TestCase):
     def test_a_supersede_step_has_no_continue_on_error(self):
         self.assertNotIn("continue-on-error", self.step("supersede"),
                          "the supersede step has continue-on-error, so a probe exit 1 would not fail the job")
+
+    def test_the_slugs_and_hookpaths_steps_are_one_report_only_line_each(self):
+        for group in ("slugs", "hookpaths"):
+            with self.subTest(group):
+                runs = re.findall(r"(?m)^      run:(.*)$", self.step(group))
+                self.assertEqual(len(runs), 1, "the %s step has %d run lines, not one" % (group, len(runs)))
+                self.assertRegex(runs[0].strip(), one_line_run(group, "--report-only"))
 
     def test_step_two_has_no_export(self):
         self.assertNotIn("export", self.step(), "step two still exports a variable")
