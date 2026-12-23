@@ -1,7 +1,8 @@
 """Mutant rows for the worktree-home family (decision mutants-one-file-per-rule). The refusals name the caller's
 recorded home, and a read-only cd drops the EnterWorktree advice (gripe fix 62a item 5, owner, 22:49 CST Dec 2).
 
-Each row breaks one clause of hooks/guard_checkout.py. Its last field is a fragment of the one case label that
+Each row breaks one clause of hooks/guard_checkout.py, or of the python path reader in hooks/guard_frozen.py that
+rule other-checkout calls. Its last field is a fragment of the one case label that
 must go red for the kill to count (mutate_shared.report_verdict)."""
 
 ROWS = [
@@ -25,4 +26,16 @@ ROWS = [
      "if bare:\n        return OTHER_CHECKOUT_CD_REASON",
      "if False:\n        return OTHER_CHECKOUT_CD_REASON",
      "guard", "a bare cd refusal from a session with a recorded home"),
+    ("worktree-home: a python write path joined with + is not read",
+     "if isinstance(node, ast.JoinedStr) or isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):",
+     "if isinstance(node, ast.JoinedStr):",
+     "guard", "worktree-home: a copy whose source is in another checkout"),
+    ("worktree-home: a python f-string write path is not read",
+     "if isinstance(node, ast.JoinedStr) or isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):",
+     "if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):",
+     "guard", "worktree-home: a copy whose source is in another checkout"),
+    ("worktree-home: a call nested in open(...) does not pass the interpreter write gate",
+     " or _PY_NESTED_OPEN.search(raw)",
+     "",
+     "guard", "worktree-home: a copy whose source is in another checkout"),
 ]
