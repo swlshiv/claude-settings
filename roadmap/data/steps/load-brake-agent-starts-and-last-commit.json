@@ -1,12 +1,12 @@
 {
  "id": "load-brake-agent-starts-and-last-commit",
  "title": "Agent starts at CPU Full, and one last commit for a stopped agent",
- "status": "todo",
+ "status": "done",
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "blockedBy": [],
- "updatedAt": "2026-12-23T15:13:46-06:00",
+ "updatedAt": "2026-12-23T17:49:22-06:00",
  "why": "Agent starts pass at CPU Full and the brake then stops the agent; a stopped agent cannot commit. Draft PR 5566 corrects the decision's text.",
- "note": "Waits on the owner's answers on page cards 1315 and 1316. Nothing is built.",
+ "note": "Closed: PR 5569 merged 17:43 CST Dec 23 (0a3c164367b), so an agent stopped by the brake may commit first (card 1316). The agent-starts half moved to step agent-start-wait (card 1319 waits for his sign-off).",
  "source": "lane local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d, 15:12 CST Dec 23"
 }
