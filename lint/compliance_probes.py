@@ -188,10 +188,14 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
   `known exemption` line and a valid iOS exemption file. `unknown`, a crash, a probe's own hang stop, no group
   line, no origin/main or an uncommitted tree is unknown. So is a checkout that lacks commits of origin/main, behind
   or diverged, and a `words` `unread: N files` note. One that is only ahead is judged as it is. A missed group
-  score with ungraded lines shows them under its group line. They add nothing to the miss count. One line per miss or unknown, then
-  `strict: fail - ...` (exit 1, any miss) or `strict: unknown - ...` (exit 2), with the child and parent commits.
-  It cannot pass a repo: the hand rows and the audit are not read. It writes no file and no bytecode past its top
-  imports. A hung git inside `words` stalls the command: lint/check_glossary.py `git` takes no hang stop.
+  score with ungraded lines shows them under its group line. They add nothing to the miss count.
+  Each row the parent marks `hand:<id>` (HAND_FILES) is read from the `hand` group of the child's scorecard. A `gap`,
+  `partial` or `out` reading is a miss. A `pass` whose source is not proven is unknown, and so is a missing, duplicate,
+  unknown or stale id. A reading is stale when the child changed a file but the scorecard since the named commit, or
+  the row's text changed since the named parent commit. A `ran` command is never run.
+  One line per miss or unknown, then one per `n/a` and `ran` reading, then `strict: fail - ...` (exit 1, any miss),
+  `strict: unknown - ...` (exit 2) or `strict: pass - ...` (exit 0), with the child and parent commits.
+  It writes no file and no bytecode past its top imports. A hung git inside `words` stalls the command: lint/check_glossary.py `git` takes no hang stop.
 """
 import bisect
 import contextlib
@@ -1374,11 +1378,25 @@ SCORES = "in shape|partial|out|parent-covered|n/a|unknown|not rolled out"
 GRADES = "pass|gap|known gap|" + SCORES  # an item line's grade, as item() in the probes prints it
 # A probe's own group line may end at its score ("design: out"), or go on with no " - ".
 GROUP_LINE = re.compile(r"^([^:\s-][^:]*): (%s)(?:(?: - | )(.*?))?(?: \(([^()]*)\))?$" % SCORES)
-ITEM_LINE = re.compile(r"^\s+(?:- )?([^:]+): (%s) - (.*?)(?: \(([^()]*)\))?$" % GRADES)
+ITEM_LINE = re.compile(r"^\s+(?:- )?([^:]+): (%s) - (.*)$" % GRADES)  # `split_source` reads the source off the end
 # A finding line with no grade ("  folder src/: neither ..."): the name ends at the first ": ".
 FINDING_LINE = re.compile(r"^\s+(?:- )?(.+?): (.*)$")
 UI_GAP_ROW = ("STE lint on UI files", "partial", "UI text the lint does not read: known gap, no UI linter",
               "lint/ui_suffixes.py")
+
+
+def split_source(rest):
+    """(finding, source) of an item line's tail. The source is a final `(...)` after a space, matched to its own `(`,
+    so a command with parentheses stays whole. No such group: (rest, None)."""
+    if rest.endswith(")"):
+        depth = 0
+        for at in range(len(rest) - 1, 0, -1):
+            depth += {")": 1, "(": -1}.get(rest[at], 0)
+            if not depth:
+                if rest[at - 1] == " ":
+                    return rest[:at - 1], rest[at + 1:-1]
+                break
+    return rest, None
 
 
 def scorecard(root):
@@ -1389,7 +1407,7 @@ def scorecard(root):
     def item_row(name, line):
         graded = ITEM_LINE.match(line)
         if graded:
-            return ("%s: %s" % (name, graded.group(1)),) + graded.groups()[1:]
+            return ("%s: %s" % (name, graded.group(1)), graded.group(2)) + split_source(graded.group(3))
         finding = FINDING_LINE.match(line)
         return ("%s: %s" % (name, finding.group(1)), "finding", finding.group(2), None)
 
@@ -2759,8 +2777,198 @@ def strict_child(root):
     return rows
 
 
+# The files that mark their rows, the heading over the rows, and one row's text: a table line, or a numbered item
+# with its indented lines.
+HAND_FILES = (("skills/compliance-check/probes.md", "Probes per group", r"(?m)^\|.*"),
+              ("skills/ci-hygiene/SKILL.md", "Audit a repo", r"(?m)^\d+\. .*(?:\n[ \t]+\S.*)*"))
+HAND_MARK = re.compile(r"<!-- hand:([\w.-]+)( n/a)? -->")
+HAND_HEAD = re.compile(r"child ([0-9a-f]{40}), parent ([0-9a-f]{40})")  # the gap cell of the `hand` group line
+HAND_MISS = ("gap", "known gap", "partial", "out", "not rolled out")
+QUOTE_MIN = 12  # characters of a quote from a cited line
+
+
+def hand_rows(text, heading, row):
+    """{id: (its marker allows n/a, the row's words)} of the hand markers under `## heading`."""
+    parts = re.split(r"(?m)^## %s[ \t\r]*$" % re.escape(heading), text, maxsplit=1)
+    body = re.split(r"(?m)^## ", parts[1], maxsplit=1)[0] if len(parts) == 2 else ""
+    return {name: (bool(na), " ".join(block.split()))
+            for block in re.findall(row, body) for name, na in HAND_MARK.findall(block)}
+
+
+def hand_table(text):
+    """(the gap cell of each `hand` group row, {id: [(grade, finding, source)]}) of the scorecard's table."""
+    heads, readings = [], {}
+    for line in text.split("\n"):
+        cells = [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line)[1:-1]]
+        if len(cells) != 5:
+            continue
+        if cells[0] == "hand":
+            heads.append(cells[3])
+        elif cells[0].startswith("hand: "):
+            readings.setdefault(cells[0][len("hand: "):], []).append((cells[1], cells[3], cells[4]))
+    return heads, readings
+
+
+def run_fault(repo, ids):
+    """Why the runs `ids` do not prove a reading, or None."""
+    if len(set(ids)) < 2 or not all(re.fullmatch("[0-9]+", i) for i in ids):
+        return "a runs source names two or more run ids"
+    token = os.environ.get("GITHUB_TOKEN", "").strip() or os.environ.get("GH_TOKEN", "").strip()
+    if not token:
+        return "no GITHUB_TOKEN or GH_TOKEN to read the runs with"
+    if not repo:
+        return "the child has no GitHub origin to read the runs of"
+    for number in ids:
+        try:
+            status, body = facts_api(repo, token, "actions/runs/" + number)
+        except CannotRun as err:
+            return str(err)
+        if status != 200 or not isinstance(body, dict):
+            return "run %s is not a run of %s" % (number, repo)
+        if body.get("status") != "completed":
+            return "run %s is not finished" % number
+    return None
+
+
+def proof_fault(root, repo, card, files, finding, source):
+    """(why a `pass` reading is not proven or None, the {(path, line)} it cites). A `ran` command is never run."""
+    if source == "none cited":
+        return "no source is cited", set()
+    if len(finding) < 2 or finding[0] != '"' or finding[-1] != '"':
+        return "a pass quotes its proof, in double quotes, before the source", set()
+    quote = finding[1:-1]
+    if not quote.strip():
+        return "the quote is empty", set()
+    kind, _, rest = source.partition(" ")
+    if kind == "ran":
+        return (None if rest.strip() else "the ran source names no command"), set()
+    if kind == "runs":
+        return run_fault(repo, [i.strip() for i in rest.split(",")]), set()
+    if kind == "commit":
+        for sha in (s.strip() for s in rest.split(",")):
+            done = re.fullmatch("[0-9a-f]{7,40}", sha) and git_ok(root, "rev-parse", "--verify", "--quiet", sha + "^{commit}")
+            if not done or done.returncode != 0:
+                return "commit %s does not resolve in the child" % sha, set()
+        return None, set()
+    cites = [re.fullmatch(r"(.+):([0-9]+)", part.strip()) for part in source.split(",")]
+    if not all(cites):
+        return "the source is no form strict reads: path:line, ran, commit or runs", set()
+    if len(quote) < QUOTE_MIN:
+        return "the quote is under %d characters" % QUOTE_MIN, set()
+    cited = set()
+    for at, cite in enumerate(cites):
+        rel, number = cite.group(1), int(cite.group(2))
+        if rel == card:
+            return "the scorecard cannot prove its own reading", cited
+        if rel not in files:
+            return "%s is not a tracked file of the child" % rel, cited
+        try:
+            with open(os.path.join(root, *rel.split("/")), "rb") as handle:
+                held = handle.read().decode("utf-8", "replace").split("\n")  # git grep counts lines the same way
+        except OSError:
+            return "%s cannot be read" % rel, cited
+        if held[-1] == "":
+            held.pop()
+        if not 0 < number <= len(held):
+            return "%s has no line %d" % (rel, number), cited
+        if at == 0 and quote not in held[number - 1]:
+            return "the quote is not on %s:%d" % (rel, number), cited
+        cited.add((rel, number))
+    return None, cited
+
+
+def sleep_hits(root, card):
+    """The (path, line) of each tracked line of the child that holds `sleep`, the scorecard aside."""
+    done = git_ok(root, "grep", "-n", "-z", "-I", "--no-color", "-e", "sleep")
+    if done is None or done.returncode not in (0, 1):
+        raise CannotRun("git grep gave no answer")
+    hits = []
+    for line in done.stdout.decode("utf-8", "replace").split("\n"):
+        parts = line.split("\0", 2)
+        if len(parts) == 3 and parts[0] != card:
+            hits.append((parts[0], int(parts[1])))
+    return hits
+
+
+def strict_hand(root, repo):
+    """(miss and unknown rows, the lines that show what strict did not check, hand rows) of the child's readings."""
+    parent = os.path.dirname(HERE)
+    marks = {}
+    for rel, heading, row in HAND_FILES:
+        found = hand_rows(read(parent, rel) or "", heading, row)
+        if not found:  # a moved heading or an unreadable file must not drop its rows in silence
+            return [("unknown", "hand: unknown - no hand marker read in the parent's %s" % rel)], [], 0
+        marks.update(found)
+    try:
+        card = layout.path(root, "scorecard")
+    except layout.LayoutError as err:
+        raise CannotRun(str(err))
+    files = set(tracked(root))
+    text = read(root, card) if card in files else None
+    if text is None:
+        return [("unknown", "hand: unknown - no tracked, readable scorecard at %s" % card)], [], 0
+    heads, readings = hand_table(text)
+    head = HAND_HEAD.fullmatch(heads[0]) if len(heads) == 1 else None
+    if not head:
+        return [("unknown", "hand: unknown - %s needs one group line `hand: in shape - child <40-hex>, parent <40-hex>`"
+                 % card)], [], 0
+    child_sha, parent_sha = head.groups()
+    rows, notes = [], []
+    done = git_ok(root, "diff", "--name-only", "--no-renames", "-z", child_sha, "HEAD")
+    if done is None or done.returncode != 0:
+        rows.append(("unknown", "hand: unknown - stale: git cannot compare child %s with HEAD" % child_sha))
+    else:
+        changed = [p for p in done.stdout.decode("utf-8", "replace").split("\0") if p and p != card]
+        if changed:
+            rows.append(("unknown", "hand: unknown - stale: changed since child %s: %s"
+                         % (child_sha[:7], cut_list.joined(changed, 3))))
+    then = {}  # the rows as the named parent commit held them
+    for rel, heading, row in HAND_FILES:
+        done = git_ok(parent, "show", "%s:%s" % (parent_sha, rel))
+        if done is None or done.returncode != 0:
+            rows.append(("unknown", "hand: unknown - stale: %s cannot be read at parent %s" % (rel, parent_sha)))
+            then = None
+            break
+        then.update(hand_rows(done.stdout.decode("utf-8", "replace"), heading, row))
+    for rid in sorted(set(readings) - set(marks)):
+        rows.append(("unknown", "hand: %s: unknown - no marker has this id" % rid))
+    for rid, (may_na, words) in marks.items():
+        got = readings.get(rid, [])
+        fault = None
+        if len(got) != 1:
+            fault = "%d readings, not one" % len(got) if got else "no reading"
+        elif then is not None and then.get(rid, (None, None))[1] != words:
+            fault = "stale: the row's text changed since parent %s" % parent_sha[:7]
+        else:
+            grade, finding, source = got[0]
+            if grade in HAND_MISS:
+                rows.append(("miss", one_line("hand: %s: %s - %s (%s)" % (rid, grade, finding, source))))
+            elif grade != "pass":
+                fault = "`%s` is no grade of a reading: pass, gap, partial or out" % grade
+            elif finding.startswith("n/a:"):
+                # A reason that ends in parentheses was split off as a source; put it back.
+                reason = finding if source == "none cited" else "%s (%s)" % (finding, source)
+                if not may_na:
+                    fault = "n/a is not allowed for this row"
+                elif not reason[len("n/a:"):].strip():
+                    fault = "n/a gives no reason"
+                else:
+                    notes.append(one_line("hand: %s: %s" % (rid, reason)))
+            else:
+                fault, cited = proof_fault(root, repo, card, files, finding, source)
+                if not fault and rid == "waiter-loops":
+                    missing = ["%s:%d" % hit for hit in sleep_hits(root, card) if hit not in cited]
+                    if missing:
+                        fault = "sleep hits not among the cited lines: %s" % cut_list.joined(missing, 10)
+                if not fault and source.startswith("ran "):
+                    notes.append(one_line("hand: %s: %s - %s, not run by strict" % (rid, source, finding)))
+        if fault:
+            rows.append(("unknown", one_line("hand: %s: unknown - %s" % (rid, fault))))
+    return rows, notes, len(marks)
+
+
 def main_strict(argv):
-    """The strict mode: `strict <root>`. Exit 1: a miss. Exit 2: no miss; this mode reads no hand row, so it never passes."""
+    """The strict mode: `strict <root>`. Exit 0: every row passes. 1: a miss. 2: no miss, and a row unread."""
     if len(argv) != 1 or argv[0].startswith("-") or not os.path.isdir(argv[0]):
         print("usage: compliance_probes.py strict <child root>", file=sys.stderr)
         return 2
@@ -2777,6 +2985,11 @@ def main_strict(argv):
         if lacked != "0":
             rows.append(("unknown", "head: unknown - HEAD is behind origin/main by %s commit(s)" % lacked if lacked
                          else "head: unknown - git cannot count the commits of origin/main that HEAD lacks"))
+    try:  # read before a probe runs the child's own code, which can rewrite the scorecard
+        hand, notes, read_rows = strict_hand(root, repo)
+    except Exception as err:
+        hand, notes, read_rows = [("unknown", "hand: unknown - %s" % one_line(repr(err)))], [], 0
+    rows += hand
     before, bytecode = dict(os.environ), sys.dont_write_bytecode
     try:
         sys.dont_write_bytecode = True  # a probe's late import writes no cache either
@@ -2796,14 +3009,18 @@ def main_strict(argv):
         os.environ.clear()
         os.environ.update(before)
         sys.dont_write_bytecode = bytecode
-    for _, line in rows:
+    for line in [line for _, line in rows] + notes:
         print(line)
     misses = sum(1 for kind, _ in rows if kind == "miss")
-    last = "fail - %d miss(es), %d unknown" % (misses, len(rows) - misses) if misses else (
-        "unknown - hand rows and audit not read; %d other unknown" % len(rows))
+    if misses:
+        last, code = "fail - %d miss(es), %d unknown" % (misses, len(rows) - misses), 1
+    elif rows:
+        last, code = "unknown - 0 misses, %d unknown" % len(rows), 2
+    else:
+        last, code = "pass - 0 misses, 0 unknown, %d read by hand" % read_rows, 0
     print("strict: %s; child %s, parent %s" % (last, glossary_commit(root) or "unknown",
                                                glossary_commit(os.path.dirname(HERE)) or "unknown"))
-    return 1 if misses else 2
+    return code
 
 
 def main(argv):

@@ -73,10 +73,46 @@ not repeat its steps.
 
 `python3 <parent>/lint/compliance_probes.py strict <child root>` runs every probe but `scorecard`, and the copy
 probe, in one call (decision `strict-run`). It sets the base from the child's `origin/main` and reads `hooks`
-on the parent. It prints one line per miss and per unknown, then a last line with the child and parent commits.
-`strict: fail` exits 1: a gap, `not rolled out`, `partial`, a copy, no workflow, or an exemption the child
-wrote for itself. `strict: unknown` exits 2. It writes no file. It cannot pass a repo yet: it does not read the
-hand rows or the CI audit.
+on the parent. It also reads the hand readings (below). It prints one line per miss and per unknown, then one
+line per `n/a` and per `ran` reading, then a last line with the child and parent commits.
+`strict: fail` exits 1: a gap, `not rolled out`, `partial`, a copy, no workflow, an exemption the child
+wrote for itself, or a hand reading that is a miss. `strict: unknown` exits 2: no miss, and a row unread.
+`strict: pass` exits 0. The command writes no file.
+
+### Hand readings
+
+A hand row is a row that no probe reads in full. `probes.md` (Probes per group) and skill `ci-hygiene` (Audit
+a repo) mark each one `<!-- hand:<id> -->`. A `probe:<group>` row is read by the command, and a `none` row
+needs no reading. Read each hand row in the child. Then add the `hand` group to the lines you pipe into
+`scorecard` (step 4). `scorecard` rewrites the whole file, so pipe the `hand` lines with all the other group
+lines.
+
+```
+hand: in shape - child <40-hex>, parent <40-hex>
+  - <id>: pass - "<quote>" (<path>:<line>, <path>:<line>)
+  - <id>: pass - "<quote of its output>" (ran <command>)
+  - <id>: pass - "<subject>" (commit <sha>, <sha>)
+  - <id>: pass - "<what they show>" (runs <id>, <id>)
+  - <id>: pass - n/a: <reason>
+  - <id>: gap - <what is missing> (<source>)
+```
+
+`child` is the child's `HEAD` when you read the rows. `parent` is the parent's `HEAD`. Commit the scorecard.
+Give each marked id one line. A `gap`, `partial` or `out` line is a miss. Strict checks a `pass` line:
+
+| Source | Strict checks |
+| --- | --- |
+| `<path>:<line>` | a tracked file of the child, not the scorecard. The quote, 12 characters or more, is on the first cited line. Each other cited line exists |
+| `ran <command>` | the command and the quote are not empty. Strict never runs the command |
+| `commit <sha>` | each commit resolves in the child. Strict does not compare the subject |
+| `runs <id>, <id>` | two or more finished runs of the child's GitHub repo. It needs `GITHUB_TOKEN` |
+| `n/a: <reason>` | the row's marker ends in `n/a` |
+
+The `waiter-loops` reading cites every line that `git grep sleep` finds in the child, the scorecard aside.
+A reading is stale, and unknown, when the child changed any file but the scorecard since `child`, or the row's
+text changed since `parent`.
+
+The reviewer of the child's pull request runs strict again on the same head, and reads each hand row again.
 
 ## 4. Scorecard
 
