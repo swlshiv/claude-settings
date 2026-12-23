@@ -498,7 +498,8 @@ keeps that file. The others split by file or by case count.
 `pr_full` and `tests` below are outputs of your own `scope` job (section 19). Use its names. The job's
 `if:` reads `pr_full`, and the suite step's `if:` reads `tests`. Each output skips the suite only when it is
 `'false'`, so a missing output runs the suite. A job in `needs:` that failed or was skipped also skips the
-suite, and the rollup is then red.
+suite. The rollup is then red for a failed job, and for a skip that it does not allow (section 20 shows an
+allowed one).
 
 ```yaml
   suite:

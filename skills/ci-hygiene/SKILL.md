@@ -262,7 +262,8 @@ any, bumps them is set per repo.
     suite that depends on timing or on shared files can go red: two suites went red in both tries of that
     run. So try each job several times before you change it. When a suite goes red beside the others,
     run that suite on its own: as a normal step before the first background step, or after the wait.
-    actionlint 1.7.12 refuses both keys. claude-settings' own jobs do not use them yet.
+    actionlint 1.7.12 refuses both keys, so a repo that runs it gives it an `-ignore` pattern for them, or
+    waits for a version that takes them. claude-settings' own jobs do not use them yet.
 16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
     `!cancelled()`, and no env that overrides the scope. The rollup needs
     every shard job. A split written by hand (named shards, or a list in a file) also needs a guard
@@ -271,8 +272,8 @@ any, bumps them is set per repo.
     `REPORT_GUARD_SHARD`. A runner's shard flag, or every n-th file of the tree, needs no such guard.
     A bad or missing shard value fails. A filter, case name or hand-written shard that selects no case must exit
     non-zero (decision `zero-cases-fail`: a run of zero cases is a failure). A runner's own shard flag
-    is not in that list: it can pass an empty shard, and the other shards run its cases. A repo that found such a
-    gap records the case in its CI rule. A CI step's `if:` names only its own scope flag, or a non-PR
+    is not in that list: it can pass an empty shard, and the other shards run its cases. A repo where a
+    split dropped a case records that in its CI rule. A CI step's `if:` names only its own scope flag, or a non-PR
     event (step 19).
 17. **Slice tests on a slow platform.** On PRs, run a platform-specific test slice. Run the full suite
     in the daily run. A repo may name a platform as slice-only, or keep its slow jobs off push runs. A
