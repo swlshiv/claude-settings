@@ -3521,7 +3521,7 @@ class FamilyRebindTests(unittest.TestCase):
         self.assertEqual(status_of(src, "merge:go", extra={"merge_queue": self.QUEUE_FAMILY}, module="merge"), ["no cite"],
                          "a value the family gives, read through merge.py's rebind, is read as its text")
 
-    # Named failure: merge.py's prove prints str(stamp_stop(cite, out)), and stamp_stop moved to a family file, which returns
+    # Named failure: merge.py's prove prints str() of the stop that a records helper returns. The helper moved to a family file, which returns
     # `_m.Stop(...)`. The scan read no text there, so a cited refusal read as unread.
     STOP_REBIND = FAIL + '_rc = load_family("merge/merge_records.py")\nstale = _rc.stale\n'
     STOP_FAMILY = 'def stale(what):\n    return _m.Stop(f"{what}: run it again")\n'
