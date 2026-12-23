@@ -46,6 +46,8 @@ def _until_hang(args, hang, env):
 def _temp_file_failed(done):
     """True when the hang stop's temp file may have failed the read, not git: a 128 with no `fatal:` line, or a full disk."""
     err = done.stderr or ""
+    if isinstance(err, bytes):
+        err = err.decode("utf-8", "replace")
     return (done.returncode == 128 and not err.strip()) or (done.returncode != 0 and "No space left on device" in err)
 
 
@@ -88,12 +90,13 @@ def silence_window():
     return _nowindow.hang_seconds_default() if hang is None else hang
 
 
-def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=None, capped=True):
+def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=None, capped=True, binary=False):
     """One git read on `where`. `stdin` is text fed to git (a `--stdin` read); None leaves stdin alone. `env` is the child's
     environment; None inherits ours. `why` is a list: a read that raised appends the exception to it, so a caller can name
     the cause. `hang`: N seconds of no output and no CPU that end the read (0: no stop); it takes the place of `timeout`.
     `timeout`: the seconds the read may run in all. A read that names neither takes `_default_bound` (decision hang-stop).
     `capped=False`: where no default bound applies, the read runs uncapped instead of on the 10 s cap.
+    `binary=True`: `stdin`, stdout and stderr are bytes.
     A read that is stopped is None. An install with no _nowindow has no hang stop, and a read with `hang` runs uncapped.
     The hang stop writes to temp files. The read runs on pipes instead where one cannot be made (a full disk) or there is no
     bin/verdict, and once more on pipes where `_temp_file_failed`. A pipe read takes `timeout`, else the 10 s cap, else
@@ -110,6 +113,8 @@ def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=N
     if env is not None:
         extra["env"] = env
     def read(timeout, extra):  # one call for both reads, so a mutant of it reaches both
+        if binary:
+            return _nowindow.run(["git", "-C", where, *args], capture_output=True, timeout=timeout, **extra)
         return _nowindow.run(
             ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, **extra
         )
@@ -120,7 +125,7 @@ def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=N
             verdict = getattr(_nowindow, "VERDICT_PATH", None)
             if verdict is None or os.path.isfile(verdict):
                 try:
-                    if named and stdin is None:
+                    if named and stdin is None and not binary:
                         got = _until_hang(["git", "-C", where, *args], hang, env)
                     else:
                         got = read(None, {**extra, "hang": hang})  # no time limit

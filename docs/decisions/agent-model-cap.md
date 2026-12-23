@@ -327,7 +327,7 @@ A step grant also lifts the Opus spawn refusal (owner, 2026-10-29 13:44 CDT: gra
 Triage writes the owner's grant in the `grants` field of the lane's roadmap step. The step names its
 lane in the field `lane`. `take()` in `hooks/override.py` reads it only on an Opus spawn refusal that no Opus
 override lifted. It reads the local ref `origin/<record branch>` in the call's cwd and never fetches. Cost: one
-`cat-file --batch` read of every file in the step folder, 3232 files in about 0.12 s on this repo (`step_records` in `lint/ruled_store.py`, pinned by `lint/test_ruled_store.py`). Freshness: the lane sees a grant only after
+`ls-tree` of the step folder and one `cat-file --batch` read of its files, 3232 files in about 0.12 s on this repo (`step_records` in `lint/ruled_store.py`, pinned by `lint/test_ruled_store.py`). Freshness: the lane sees a grant only after
 it fetches `origin/<record branch>`; until then the refusal stays. Kind of risk: likely. Landed 2026-10-29. Incident:
 the Opus reviewer spawn of step c202, ask-in-chat-first, waited about 2 hours on the ask.
 

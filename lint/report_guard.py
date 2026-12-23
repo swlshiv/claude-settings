@@ -228,7 +228,7 @@ checkout the global rules file names (the copied cloud layout); a tool it cannot
 (the PR, then its issue comments, every page); a Stop with no claim, or in an owner-facing session, reads nothing. A failed read, or an error in the check, never
 blocks: it adds a systemMessage that says UNKNOWN. Cost: 2 gh reads per claimed PR in a lane Stop, plus the guard_merge and merge module imports; no file,
 process kept or timer. A stale record adds the clean-merge read (merge/merge_review_read.py clean_merges_after): one commit read and one compare per merge
-commit, local git starts, and at most one `git fetch origin`, all inside the review check's REVIEW_CHECK_BUDGET. A records-page commit in the walk adds one
+commit, local git starts, and at most one `git fetch origin`. No read has a total time (decision hang-stop). A records-page commit in the walk adds one
 temporary worktree, one `git show` and one run of the records generator, once per such commit. A stop_hook_active rewrite is not checked.
 """
 import bisect
@@ -4718,8 +4718,6 @@ REVIEW_HISTORY_RE = re.compile(
     r"|\b(?:was|were)\s+(?:\w+\s+){0,2}(?:before|prior|earlier)\b)")
 REVIEW_CLAUSE_SPLIT_RE = re.compile(r"[,;]|--")
 REVIEW_PR_RE = re.compile(r"(?<![\w&])#(\d+)\b|\bPRs?\s*#?(\d+)\b|/pull/(\d+)\b", re.I)
-REVIEW_READ_TIMEOUT = 30  # seconds for one gh read
-REVIEW_CHECK_BUDGET = 70  # seconds for the whole review check of one reply, under the Stop hook's timeout, the command-hook-timeout row (settings.json); the question and relay checks run outside this budget
 REVIEW_NO_PR = (
     "Review-record guard: a line of this reply claims a review PASS but names no pull request. Name it as #<n> on that "
     "line, and give it a review record for its live head (`~/.claude/bin/merge <pr> --review-record ... --post` posts it on the PR)."
@@ -4742,6 +4740,9 @@ REVIEW_UNPARSED = (
 )
 REVIEW_UNPARSED_CI = (" Cause: the CI line must be the last line before `---`, and nothing may follow it; a line after the CI "
                       "line makes the record unreadable.")
+
+
+REVIEW_UNREAD = "Review-record guard: UNKNOWN, the check read nothing for PR #%d (%s)."
 
 
 def review_claims(text):
@@ -4767,23 +4768,21 @@ def review_claims(text):
     return claims
 
 
-def _time_left(end):
-    """Seconds left of the whole-check budget that ends at `end`, or raises: no time left is a read that could not run."""
-    import time
-    left = end - time.monotonic()
-    if left <= 0:
-        raise TimeoutError("the review check's time budget is spent")
-    return left
+def _review_window():
+    """The silence window of the review check's reads (hooks/git_reads.py silence_window)."""
+    _hooks_on_path()
+    import git_reads
+    return git_reads.silence_window()
 
 
-def _gh_json(args, cwd, end):
-    """The parsed JSON of one `gh api` read, or raises: a failed or unparseable read is never an answer. The read ends at REVIEW_READ_TIMEOUT or
-    at `end`, the end of the whole check's budget, whichever is first."""
+def _gh_json(args, cwd):
+    """The parsed JSON of one `gh api` read, or raises: a failed or unparseable read is never an answer. The read has no total
+    time: a silent one is stopped on the hook's window and raises _nowindow.ChildHung (decision hang-stop)."""
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
     # By full path, as merge/merge.py's sh() starts it: Windows CreateProcess reads no PATHEXT, so a bare `gh` skips a gh.cmd shim ahead on PATH.
     # Every argument here is a fixed REST route or flag (a PR number is an int), so a .cmd start through cmd.exe meets no & | < > ^ %.
     run = _nowindow.run([_nowindow.resolve_program("gh"), "api", *args], cwd=cwd or None, capture_output=True, text=True,
-                        timeout=min(REVIEW_READ_TIMEOUT, _time_left(end)))
+                        hang=_review_window())
     if run.returncode:
         raise RuntimeError("gh api exited %d" % run.returncode)
     return json.loads(run.stdout)
@@ -4811,13 +4810,14 @@ def review_record_problem(hook, text):
     reads nothing. A claim with no PR is refused. Else two REST reads (the PR's live head, its issue comments); the newest
     review log must name the PR, and merge's live_review_state must call it done for the live head (_live_state). A read
     of the PR or its comments that could not run, or a merge tool that could not load, is a note with UNKNOWN, never a block.
-    A clean-merge read that could not run keeps a stale record stale, so it blocks, with a note that says so."""
+    A clean-merge read that could not run keeps a stale record stale, so it blocks, with a note that says so. The first hung
+    read ends the group, and each PR left unread gets an UNKNOWN note: a hung read of a PR or its comments leaves that PR unread
+    too, and a hung clean-merge read leaves only the later ones."""
     claims = review_claims(text)
     if not claims:
         return "", ""
-    import time
-    end = time.monotonic() + REVIEW_CHECK_BUDGET  # one budget for every claimed PR and every read, so the hook ends under its timeout
     _hooks_on_path()
+    import _nowindow
     from override import remote_session_id
     own_id = remote_session_id()
     if not own_id or not _own_lane_read(hook.get("transcript_path"), own_id)[0]:
@@ -4825,20 +4825,24 @@ def review_record_problem(hook, text):
     unnamed = [c for c in claims if not c[1]]
     numbers = list(dict.fromkeys(n for _line, nums in claims for n in nums))
     reasons, notes = ([REVIEW_NO_PR] if unnamed else []), []
-    for n in numbers:
+    hung = []  # the clean-merge reads a hang stop ended
+    for at, n in enumerate(numbers):
         try:
             from guard_merge import merge_module  # the one home of the merge tool lookup (hooks/guard_merge.py)
             merge_mod = merge_module()
             if merge_mod is None:
                 raise ImportError("merge/merge.py not found")
             cwd = hook.get("cwd")
-            live = _gh_json(["repos/{owner}/{repo}/pulls/%d" % n], cwd, end)["head"]["sha"]
+            live = _gh_json(["repos/{owner}/{repo}/pulls/%d" % n], cwd)["head"]["sha"]
             pages = _gh_json(["repos/{owner}/{repo}/issues/%d/comments" % n, "-X", "GET", "-f", "per_page=100",
-                              "--paginate", "--slurp"], cwd, end)
+                              "--paginate", "--slurp"], cwd)
             comments = [c for page in pages for c in (page if isinstance(page, list) else [page])]
             rec, body = _newest_record(n, comments, merge_mod)
+        except _nowindow.ChildHung as err:  # one silence window a reply, not one a PR: the rest are unknown unread
+            notes += [REVIEW_UNREAD % (left, type(err).__name__) for left in numbers[at:]]
+            break
         except Exception as err:  # a read that could not run is UNKNOWN, never clear and never a block
-            notes.append("Review-record guard: UNKNOWN, the check read nothing for PR #%d (%s)." % (n, type(err).__name__))
+            notes.append(REVIEW_UNREAD % (n, type(err).__name__))
             continue
         if rec is None and body is not None:
             cause = REVIEW_UNPARSED_CI if _text_after_ci_line(body, merge_mod) else ""
@@ -4846,24 +4850,27 @@ def review_record_problem(hook, text):
         elif not rec or rec["n"] != n:
             reasons.append(REVIEW_NO_RECORD % (n, n, n))
         else:
-            state, why = _live_state(merge_mod, rec, live, cwd, end)
+            state, why = _live_state(merge_mod, rec, live, cwd, hung)
             if state == "open":
                 reasons.append(REVIEW_NOT_DONE % (n, state, why))
             elif state != "done":
                 reasons.append(REVIEW_NO_RECORD % (n, n, n))
             if getattr(merge_mod, "REVIEW_SURVIVAL_UNKNOWN", None) and merge_mod.REVIEW_SURVIVAL_UNKNOWN in why:
                 notes.append("Review-record guard: PR #%d reads stale: %s." % (n, why))
+        if hung:  # one silence window a reply: the later PRs are unknown unread
+            notes += [REVIEW_UNREAD % (left, _nowindow.ChildHung.__name__) for left in numbers[at + 1:]]
+            break
     return " ".join(reasons), " ".join(notes)
 
 
-def _live_state(merge_mod, rec, live, cwd, end):
+def _live_state(merge_mod, rec, live, cwd, hung):
     """(state, why) of `rec` for the live head, from merge/merge_review_read.py live_review_state: the one read `merge --reviewed` makes, so the guard and
-    the list agree on a record that survives clean merges of main. Its reads share the time left of the whole check's budget (`end`). Any error reads as stale, so
-    a record this check cannot prove done still blocks, as a stale record did before the clean-merge read."""
+    the list agree on a record that survives clean merges of main. Any error reads as stale, so
+    a record this check cannot prove done still blocks, as a stale record did before the clean-merge read. `hung` takes each
+    read that a hang stop ends. The tool is in its hook mode (merge_module enters it), so each read stops on silence alone."""
     try:
-        with merge_mod.shared_deadline(_time_left(end)):
-            host = merge_mod.Host(cwd=cwd or None)
-            return merge_mod.live_review_state(host, rec, live, host.base)  # a fresh Host: its base is main, as `merge --reviewed` reads it
+        host = merge_mod.Host(cwd=cwd or None)
+        return merge_mod.live_review_state(host, rec, live, host.base, hung=hung)  # a fresh Host: its base is main, as `merge --reviewed` reads it
     except Exception as err:  # never a pass: the record is not proven done
         return "stale", "%s: %s" % (getattr(merge_mod, "REVIEW_SURVIVAL_UNKNOWN", "the clean-merge read is unknown"), type(err).__name__)
 
