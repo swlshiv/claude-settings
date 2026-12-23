@@ -6394,7 +6394,11 @@ class HandRows(StrictSteps, unittest.TestCase):
                 ("ran", "longest-job", 'pass - "12 passed, 0 failed" (ran make test)', ("longest-job",)),
                 ("n/a where allowed", "screen-checks", "pass - n/a: the repo has no screen", ("screen-checks",)),
                 ("ran with an open parenthesis", "longest-job", 'pass - "no hits at all here" (ran grep -rn "sleep(" src)',
-                 ('longest-job: ran grep -rn "sleep(" src - ',))):
+                 ('longest-job: ran grep -rn "sleep(" src - ',)),
+                ("ran with a closing parenthesis in single quotes", "longest-job",
+                 'pass - "no hits at all here" (ran grep -rn \'sleep)\' src)', ("longest-job: ran grep -rn 'sleep)' src - ",)),
+                ("ran with a substitution", "longest-job", 'pass - "12 passed, 0 failed" (ran echo $(date))',
+                 ("longest-job: ran echo $(date) - ",))):
             with self.subTest(form=case):
                 child = Repo(self, origin=True)
                 child.write(EVIDENCE, "%s\na second line\nholds a | pipe in the line\n" % EVIDENCE_QUOTE).commit(subject)
@@ -6442,7 +6446,13 @@ class HandRows(StrictSteps, unittest.TestCase):
                 ("ran with no command", "longest-job", 'pass - "12 passed, 0 failed" (ran )', r"command"),
                 ("ran with no closing parenthesis", "longest-job", 'pass - "12 passed, 0 failed" (ran make test',
                  r"source|form|cite"),
-                ("ran with an empty quote", "longest-job", 'pass - "" (ran make test)', r"quote"),
+                ("ran and then a bad second source", "longest-job",
+                 'pass - "12 passed, 0 failed" (ran make test) (no/such.py:999)', r"source|form|cite"),
+                ("ran and then more text", "longest-job",
+                 'pass - "12 passed, 0 failed" (ran make test) but one suite was skipped (see log)', r"source|form|cite"),
+                ("ran closed only by a parenthesis of the command", "longest-job",
+                 'pass - "12 passed, 0 failed" (ran echo $(date)', r"source|form|cite"),
+                ("ran with an empty quote","longest-job", 'pass - "" (ran make test)', r"quote"),
                 ("no source", "tests-first", "pass - it looks fine to me", r"source|form|cite"),
                 ("n/a where not allowed", "tests-first", "pass - n/a: not wanted", r"n/a")):
             with self.subTest(case=case):
@@ -6458,7 +6468,9 @@ class HandRows(StrictSteps, unittest.TestCase):
                 self.refused(self.judged(parent, change, extra)[1], rid, reason)
         later = "<!-- hand:ci-done n/a -->"
         for case, gap in (("a marker after a blank line in its item", "\n\n   "),
-                          ("a marker after an unindented line in its item", "\nand on.\n   ")):
+                          ("a marker after an unindented line in its item", "\nand on.\n   "),
+                          ("a marker after a `#` line in a fenced block of its item",
+                           "\n\n   ```sh\n# a comment, no heading\n   ```\n   ")):
             with self.subTest(case=case):
                 skill = FIXTURE_CI_SKILL.replace("\n   " + later, gap + later)
                 self.assertNotEqual(skill, FIXTURE_CI_SKILL, "the fixture text moved, so this case changed nothing")
