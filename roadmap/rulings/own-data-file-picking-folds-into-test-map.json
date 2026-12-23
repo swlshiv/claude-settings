@@ -1,0 +1,11 @@
+{
+ "id": "own-data-file-picking-folds-into-test-map",
+ "at": "2026-12-23T01:11:00-06:00",
+ "title": "PR 5256 folds into the test map build, which reads every language",
+ "ruling": "Owner, 01:11 CST Dec 23, typed in the test map lane (relayed), to \"Should I close PR 5256?\": \"I thought it would be moreso part of your consenus / larger/greater build of test map design and scanners of reading all lagnauges etc?\". The lane's reading: the data-file picking folds into step test-map-design, whose scanner reads every language; PR 5256 stays an open draft with no separate fix work until that build replaces it.",
+ "quote": "I thought it would be moreso part of your consenus / larger/greater build of test map design and scanners of reading all lagnauges etc?",
+ "source": "Message from local_d8ecd140, 01:11 CST Dec 23; page card 1226.",
+ "status": "open",
+ "supersedes_none": "decides where the work goes",
+ "step": "test-map-design"
+}
