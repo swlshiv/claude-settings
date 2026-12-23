@@ -2124,11 +2124,12 @@ class ChildCi(unittest.TestCase):
             with self.subTest(case=case):
                 self.judge(self.repo(text), 0, "in shape", queue_ready="pass")
 
-    def shell_base(self, script):
-        """A step of `lint` that runs `script` with the pull request base in BASE and the event in EVENT."""
+    def shell_base(self, script, more=""):
+        """A step of `lint` that runs `script` with the pull request base in BASE and the event in EVENT. `more` is
+        further steps after it."""
         step = ("      - env:\n          EVENT: ${{ github.event_name }}\n          BASE: ${{ github.event.pull_request.base.sha }}\n"
                 "          OTHER: x\n        run: |\n" + "".join("          %s\n" % line for line in script.split("\n")))
-        return self.repo(self.step(self.green(), step))
+        return self.repo(self.step(self.green(), step + more))
 
     def test_a_diff_base_the_script_guards_passes(self):
         for case, script in (
@@ -2136,6 +2137,13 @@ class ChildCi(unittest.TestCase):
                 ("only when set", 'if [ -n "$BASE" ]; then\n  git diff "$BASE" HEAD\nfi')):
             with self.subTest(case=case):
                 self.judge(self.shell_base(script), 0, "in shape", queue_ready="pass")
+        with self.subTest(case="the heavy test in its own step, which the queue always runs"):
+            repo = self.shell_base('if [ "$EVENT" = pull_request ]; then git diff "$BASE" HEAD; fi',
+                                   more="      - run: npm test\n")
+            self.judge(repo, 0, "in shape", queue_ready="pass")
+        with self.subTest(case="an else that runs the full test"):
+            repo = self.shell_base('if [ -n "$BASE" ]; then npx jest --changedSince="$BASE"; else npm test; fi')
+            self.judge(repo, 0, "in shape", queue_ready="pass")
         with self.subTest(case="GITHUB_BASE_REF only when set"):
             run = ('      - run: |\n          if [ -n "$GITHUB_BASE_REF" ]; then\n'
                    '            git diff "origin/$GITHUB_BASE_REF...HEAD"\n          fi\n')
@@ -2148,11 +2156,17 @@ class ChildCi(unittest.TestCase):
                 ("used after the guard", 'if [ -n "$BASE" ]; then echo ok; fi\ngit diff "$BASE" HEAD'),
                 ("used in the else", 'if [ -n "$BASE" ]; then echo ok; else git diff "$BASE" HEAD; fi'),
                 ("a guard only in a comment", '# if [ -n "$BASE" ]; then\ngit diff "$BASE" HEAD'),
-                ("a guard only in a string", "echo 'if [ -n \"$BASE\" ]; then'\ngit diff \"$BASE\" HEAD")):
+                ("a guard only in a string", "echo 'if [ -n \"$BASE\" ]; then'\ngit diff \"$BASE\" HEAD"),
+                ("the guard wraps the test itself, on the event",
+                 'if [ "$EVENT" = pull_request ]; then npx jest --changedSince="$BASE"; fi'),
+                # No command in the guard reads the base, so this one is expected to read unknown already.
+                ("the guard wraps a test that names no base", 'if [ -n "$BASE" ]; then npm test; fi'),
+                ("a variable made from the base, read outside the guard",
+                 '[ -n "$BASE" ] && RANGE="$BASE...HEAD"\ngit diff --name-only $RANGE')):
             with self.subTest(case=case):
                 code, out = self.shell_base(script).run("ci")
                 self.assertIn("  queue-ready: ", out)
-                self.assertNotIn("queue-ready: pass", out, "an empty base read as guarded")
+                self.assertIn("queue-ready: unknown", out, "an empty base read as guarded")
                 self.assertIn(code, (1, 2), out)
 
     def test_a_diff_base_it_cannot_read_is_unknown(self):
