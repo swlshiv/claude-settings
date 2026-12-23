@@ -1,6 +1,6 @@
 # Concept: design-ui
 
-Built from commit c77f71b79c4790f248433e42f4b6dff7a2d0396d
+Built from commit 641198bea19c4b7ac66ccec778b5cf4ff99c287b
 
 Design-ui covers screens, mockups, designers, and design review. A member belongs here when its subject is how a screen is designed, mocked up, drawn, rendered, shot or reviewed. That includes the designer and design reviewer agents and this repo's own screen layout calls. Another repo's own screen calls are not on this page. Each ruling or record that governs those subjects is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -26,9 +26,9 @@ Design-ui covers screens, mockups, designers, and design review. A member belong
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 31ffed587e961813ae5a320063ded27ca15b9d39
+Built from store commit c1d107d25af652d3309fd1268fe171179001e875
 
-Built from records commit c77f71b79c4790f248433e42f4b6dff7a2d0396d
+Built from records commit 641198bea19c4b7ac66ccec778b5cf4ff99c287b
 
 - owner, 2026-11-13T18:24:00-06:00: `"a"` — store own-776-a-design-reviewer-lines, step model-layout-to-table
 - owner, 2026-11-13T14:01:00-06:00: `"for design reviewer move it to sonnet high"` — store own-756-design-reviewer-sonnet, step model-layout-to-table
@@ -44,6 +44,6 @@ Built from records commit c77f71b79c4790f248433e42f4b6dff7a2d0396d
 - record, 2026-10-26: A blind design brief is built from a template, ruling text: `Owner, 2026-10-26 22:58 CDT, on the mailaudit Duo mockups: "not a single one of them tried to break the mold".` — blind-briefs-use-a-template, no step
 - record, 2026-10-17: One shared command takes every repo's screenshots, ruling text: `Owner, 2026-10-17: build one screenshot script in this repo.` — shoot-is-one-shared-command, no step
 - record, 2026-12-02: A test browser never asks for the owner's keychain, ruling text: `Two parts.` — render-browser-no-keychain, no step
-- record, 2026-11-01: A design picture is checked when the item is written, ruling text: `An item write whose picture the page would refuse, or would draw as a thin strip, is refused at write, with the page's own sentence.` — page-item-design, no step
+- record, 2026-11-01: A design picture is checked when the item is written, ruling text: `Owner, 23:59 CST Dec 22, 2026, on the phone slide (a wide picture keeps reading size and slides sideways): "oh great idea approved".` — page-item-design, no step
 - record, 2026-11-01: A feel-fix closes only after a device trial, ruling text: `A feel-fix is a change to how a screen feels: its motion, touch, timing or scroll.` — feel-fix-waits-device-check, no step
 <!-- concept-rulings:end -->

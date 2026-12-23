@@ -1,6 +1,6 @@
 # Concept: merging
 
-Built from commit c77f71b79c4790f248433e42f4b6dff7a2d0396d
+Built from commit 641198bea19c4b7ac66ccec778b5cf4ff99c287b
 
 Merging covers how a pull request reaches main: who may merge, the merge tool's gates and mechanics, ready and draft, holds, red main, and branch cleanup. This page is split: its sibling, batches, covers how lanes are batched and combined when the situation calls for a batch. Review-record content, guard command shapes, role powers, and CI jobs and installs are covered on other pages. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -110,9 +110,9 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 31ffed587e961813ae5a320063ded27ca15b9d39
+Built from store commit c1d107d25af652d3309fd1268fe171179001e875
 
-Built from records commit c77f71b79c4790f248433e42f4b6dff7a2d0396d
+Built from records commit 641198bea19c4b7ac66ccec778b5cf4ff99c287b
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
@@ -236,7 +236,7 @@ Built from records commit c77f71b79c4790f248433e42f4b6dff7a2d0396d
 - record, 2026-11-08: "Lane model" — session-tiers, no step
 - record, 2026-12-21: "Lane start and effort" — session-tiers, no step
 - record, 2026-11-25: "Overlapping files." — session-tiers, no step
-- record, 2026-11-07: "Batch runner." — session-tiers, no step
+- record, 2026-11-03: "Merge duties" — session-tiers, no step
 - record, 2026-11-13: "Rolling combine train" — session-tiers, no step
 - record, 2026-11-20: "Merge alone or combine, by the situation" — session-tiers, no step
 - record, 2026-10-29: "Arbiter" — session-tiers, no step

@@ -1,6 +1,6 @@
 # Concept: owner-grants
 
-Built from commit c77f71b79c4790f248433e42f4b6dff7a2d0396d
+Built from commit 641198bea19c4b7ac66ccec778b5cf4ff99c287b
 
 Owner grants covers the permissions the owner gives, the owner's typed overrides, and auto mode. A ruling or record belongs here when its subject is a permission the owner gives (standing, one-act or relayed; its scope, holder, head binding or expiry), a typed override (word, length, reach), or an auto-mode allow entry or prompt. Role powers go to roles, guard refusals to guards, and merge flow to merging. Each member below is a ruling by its id in the ruled store or a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -87,9 +87,9 @@ Owner grants covers the permissions the owner gives, the owner's typed overrides
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 31ffed587e961813ae5a320063ded27ca15b9d39
+Built from store commit c1d107d25af652d3309fd1268fe171179001e875
 
-Built from records commit c77f71b79c4790f248433e42f4b6dff7a2d0396d
+Built from records commit 641198bea19c4b7ac66ccec778b5cf4ff99c287b
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
@@ -181,7 +181,7 @@ Built from records commit c77f71b79c4790f248433e42f4b6dff7a2d0396d
 - record, 2026-11-08: "Lane model" — session-tiers, no step
 - record, 2026-12-21: "Lane start and effort" — session-tiers, no step
 - record, 2026-11-25: "Overlapping files." — session-tiers, no step
-- record, 2026-11-07: "Batch runner." — session-tiers, no step
+- record, 2026-11-03: "Merge duties" — session-tiers, no step
 - record, 2026-11-13: "Rolling combine train" — session-tiers, no step
 - record, 2026-11-20: "Merge alone or combine, by the situation" — session-tiers, no step
 - record, 2026-10-29: "Arbiter" — session-tiers, no step
