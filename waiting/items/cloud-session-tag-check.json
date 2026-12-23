@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-23T07:57:05-06:00",
+  "context": "Goal: tags are gone everywhere, and no safety check gets weaker.\nProblem (rule): safety checks still read tags, and whether cloud sessions carry any decides how much must be built, but a cloud session starts only on your word, so may one start?\nBased on (read): docs/debts/session-tags-not-readable.md:28 lists whether cloud tags work now as unknown.\nBased on (notes): a fresh refuter judged the plan and said to measure this first, as the tag lane reports.\nDeparts from: main \u2014 has no reading of the tags of a cloud session; yes adds one measured answer to that record.\nWaiting on: the cloud part of the tag cleanup; the tag lane acts next and builds two other fixes meanwhile.",
+  "home": "step session-tags-retired-readers-rest",
+  "id": "cloud-session-tag-check",
+  "kind": "decision",
+  "n": 1301,
+  "options": [
+    {
+      "gain": "Only the code that is really needed gets built.",
+      "how": "One cloud session reads its own record and one list row, reports which fields they hold, and stops.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "You pay for one short cloud session."
+    },
+    {
+      "gain": "You pay for no cloud session.",
+      "how": "The lane builds as if cloud sessions carry tags.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "You keep more code, some perhaps for a case that never happens."
+    }
+  ],
+  "owner": "local_4d0f1382-d02e-4d1a-a7f9-f735ce855bb1",
+  "port": false,
+  "rank": 116,
+  "rankWhy": "The tag lane asks it now.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Cloud tag check",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "May one short cloud session start to see whether cloud sessions still carry tags?",
+  "why": "A short look can save a lot of building."
+}

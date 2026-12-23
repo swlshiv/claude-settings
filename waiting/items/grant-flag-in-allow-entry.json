@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-23T07:57:05-06:00",
+  "context": "Goal: fourth review rounds are gone, as you ruled.\nProblem (rule): the change that removes them was dropped from the merge queue because one permission line still names the removed flag, so may a session edit that line?\nBased on (read): settings.json:117 names the grant flag, twice, among the flags a session may pass when it prints a review record.\nBased on (read): hooks/test_auto_mode_allow.py:631 on that branch fails until the line lists the same flags as the merge tool.\nBased on (ruling): own-no-fourth-review-round (2026-12-22), you said to remove fourth rounds; that ruling does not name this permission line.\nDeparts from: main \u2014 the line lets a session pass the grant flag; yes takes out the flag and the words about your grant, and adds nothing.\nWaiting on: the removal of fourth rounds; a session edits the line and sends the change back to the queue.",
+  "holds": "The change that removes fourth review rounds cannot merge.",
+  "home": "step grants-list-rulings-dec21",
+  "id": "grant-flag-in-allow-entry",
+  "kind": "decision",
+  "n": 1300,
+  "options": [
+    {
+      "gain": "The removal you ruled lands without work from you.",
+      "how": "A session removes the flag and the grant words from that one line.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "A session edits one of your permission lines this once."
+    },
+    {
+      "gain": "Only your hand changes your permission lines.",
+      "how": "You edit the line yourself and the change waits for you.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "The removal waits until you make the edit."
+    }
+  ],
+  "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+  "port": false,
+  "rank": 20,
+  "rankWhy": "A change you ruled is stuck on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Old flag in permission",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "May a session take the removed fourth-round flag out of one permission line?",
+  "why": "The edit only takes a permission away."
+}
