@@ -774,7 +774,7 @@ while True:
             gh_call_of, git_call_of,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             BARE_MERGE_REASON, CONFLICT_MARKERS_CD_REASON, CONFLICT_MARKERS_CHAIN_REASON, CONFLICT_MARKERS_PUSH_REASON, CONFLICT_MARKERS_REASON,
             DRAFT_PR_REASON, drops_lines_reason, gh_cloud_reason, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON,
-            HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, case_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
+            HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, case_reason, _push_calls, gh_write_of, gh_folders, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
             record_reason, TRUST_REASON, agent_send_hit, archive_hit, brief_hit, brief_roster_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
@@ -792,7 +792,7 @@ while True:
         )
         _loading = "guard_env"
         from guard_env import (
-            ENV_ADVICE, ENV_TOOL_REASON, _substitutions, env_heredoc_refusal, env_refusal,
+            ENV_ADVICE, ENV_TOOL_REASON, SUBSTITUTION_HOLE_RE, _substitutions, env_heredoc_refusal, env_refusal,
             is_env, substitution_commands,
         )
         _loading = "guard_kill"
@@ -1525,6 +1525,45 @@ def judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, ag
             INLINE_DEPTH[0] -= 1
 
 
+def _gh_write_refusal(tool: str, raw: str, stripped: str, cwd: str) -> None:
+    """Rule gh-write-cloud. The command is judged with each substitution cut out (SUBSTITUTION_HOLE), and each cut text
+    as a command of its own, in the folder of the segment that holds it and after what runs ahead of it there."""
+    found = _substitutions(stripped, powershell=POWERSHELL_CALL[0], numbered=0)[0]
+    cuts = [type(stripped)(text) for text, _in_message in found] or [stripped]   # each keeps its shell's reading
+    hole = SUBSTITUTION_HOLE_RE
+    seen = set()
+
+    def whole(text, below):
+        """`text` with each cut text back in its place, for the check of what names a file."""
+        return hole.sub(lambda m: "$(%s)" % whole(cuts[int(m[1])], int(m[1])) if int(m[1]) < below else m[0], text)
+
+    def judge(index, base, before, before_ends, ahead):
+        seen.add(index)
+        ends = []
+        segments = split_segments(cuts[index], ends)
+        folders = gh_folders(segments, base, ends)
+        spelled = [whole(part, index) for part in segments]
+        for number, seg in enumerate(segments):
+            if not seg.strip():
+                continue
+            held = [int(n) for n in hole.findall(seg) if int(n) < index]
+            ran = ahead + spelled[:number]
+            beside = [whole(cuts[child], child) for child in held]   # each runs before the segment does
+            resolved = segment_with_vars(before + segments, len(before) + number, before_ends + ends)
+            label = gh_write_of(resolved, raw, cwd, lambda at=number: folders(at), ran + beside, seg)
+            if label:
+                refuse(tool, "deny", "gh-write-cloud", gh_cloud_reason(label), "gh " + label)
+            for child in held:
+                if child not in seen:
+                    judge(child, lambda at=number: folders(at), before + segments[:number], before_ends + ends[:number],
+                          ran + [whole(cuts[other], other) for other in held if other != child])
+
+    judge(len(cuts) - 1, lambda: cwd, [], [], [])
+    for index in range(len(cuts) - 1):
+        if index not in seen:   # no segment holds it: the folder is unknown, and the whole command runs ahead
+            judge(index, lambda: None, [], [], [stripped])
+
+
 def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str = "",
                 transcript: str = "", agent: bool = False,
                 background: bool = False, description: str = "", payload=None,
@@ -1940,28 +1979,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # It runs before steps 6 and 6b so a cloud pr merge or pr create gets the MCP remedy, not one that names the
     # refused form.
     if is_cloud():
-        # The command as written shows each substitution in its place; the cut texts show what one runs. A cut text
-        # runs where the segment that holds it stands, after that command's earlier segments.
-        cuts = [text for text, _in_message in _substitutions(stripped)[0]]
-        top_ends = []
-        tops = split_segments(stripped, top_ends)
-        runs = [(stripped, cwd, [], [])]
-        for text in cuts[:-1]:
-            held = [at for at, top in enumerate(tops) if text in top]
-            runs += [(text, dir_before_segment(tops, at, cwd, top_ends), tops[:at], top_ends[:at])
-                     for at in held] or [(text, None, [], [])]
-        runs += [(text, cwd, [], []) for text in cuts[-1:] if text != stripped]   # the last cut is the command itself
-        for text, base, before, before_ends in runs:
-            ends = []
-            segments = split_segments(text, ends)
-            for number, seg in enumerate(segments):
-                if not seg.strip():
-                    continue
-                folder = dir_before_segment(segments, number, base, ends) if base is not None else None
-                resolved = segment_with_vars(before + segments, len(before) + number, before_ends + ends)
-                label = gh_write_of(resolved, raw, cwd, folder, before + segments[:number])
-                if label:
-                    refuse(tool, "deny", "gh-write-cloud", gh_cloud_reason(label), "gh " + label)
+        _gh_write_refusal(tool, raw, stripped, cwd)
 
     # 5c. A command that prints other processes' full arguments (rule process-args). Judged per
     # command word from the parsed segments, so quoted text and a heredoc body never fire it.

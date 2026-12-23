@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from guard_core import (
     COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, subcommand_call, redirect_width, basename, cap_safe, command_root, GIT_WORK_TREE_RE,
     REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
-    is_cloud, lint_dir, segment_with_vars, shell_abs, strip_heredoc_bodies, strip_redirections, walk_quotes,
+    dirs_before_segments, is_cloud, lint_dir, segment_with_vars, shell_abs, strip_heredoc_bodies, strip_redirections, walk_quotes,
 )
 import cut_list  # the one home of a cut list's total line
 import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
@@ -412,8 +412,10 @@ GH_CREATE_CLOUD_REASON = (
     "Rule (GitHub): in a cloud session gh opens a pull request only as a draft, through the REST API, in a form the "
     "guard can read whole. Remedy: `gh api repos/<owner>/<repo>/pulls -f title=<title> -f head=<branch> "
     "-f base=<base> -F draft=true -F body=@<file>`, or `gh api repos/<owner>/<repo>/pulls --input <file.json>` whose "
-    "draft is true. The body file or JSON file exists before the call runs. The route, draft, body and input file "
-    "hold no stdin, substitution or variable the call does not set; another value may, inside double quotes. "
+    "draft is true. The body file or JSON file exists before the call runs. The route, method, field names, draft, "
+    "body and input file are written out: no stdin, substitution or variable, even one the same call sets. Another "
+    "value may hold one, inside double quotes. After a directory change that may not run, a file takes its absolute "
+    "path. "
     "mcp__github__create_pull_request with draft true does the same. "
     "(rule gh-write-cloud, a GitHub write in a cloud session goes through the MCP tools)"
 )
@@ -557,14 +559,17 @@ def _gh_call_file(name: str, what: str, folder, call):
     import guard_env
     from guard_frozen import shell_write_hit
     raw, cwd, earlier = call
+    if name.startswith("~"):
+        return None, "%s starts at a home folder the call may change, so give its absolute path" % what
     if name == "-":
         return None, "%s is stdin" % what
     if not name or guard_env.is_env(name):
         return None, "%s is unnamed or an environment file, which the guard does not open" % what
-    name = os.path.expanduser(name)
     given = os.path.basename(name)
-    if folder is None and not os.path.isabs(name):
-        return None, "the folder of %s cannot be told, so give its absolute path" % what
+    if not os.path.isabs(name):
+        folder = folder() if folder else None
+        if folder is None:
+            return None, "the folder of %s cannot be told, so give its absolute path" % what
     path = os.path.realpath(_absolute(name, folder))
     if path.startswith(("/dev/", "/proc/")) or not os.path.isfile(path):
         return None, "%s does not exist as a plain file" % what
@@ -624,16 +629,18 @@ def _gh_draft_create(values, folder, call) -> str:
     return ""
 
 
-def _gh_api_judged(args, loose: bool, segment: str, folder, call) -> str:
-    """The label of a refused `gh api` call, else "": a read, and a draft create whose route, method, field names, draft,
-    body and input file read whole, pass. `args` and `loose` come from `_gh_mark`."""
+def _gh_is_create(args) -> bool:
+    """True when the `gh api` tokens after `api` read as a POST to a pulls route."""
+    parts = gh_api_parts(args)
+    return bool(parts and (parts[0] or ("POST" if parts[1] else "GET")) == "POST"
+                and GH_PULLS_ROUTE.fullmatch(parts[2] or ""))
+
+
+def _gh_create_judged(args, loose: bool, segment: str, folder, call) -> str:
+    """The label of a refused create, else "". `args`, `loose` and `segment` are the create as written, with no
+    variable read, so a value bash may set another way never reads as known."""
     values = []
-    parts = gh_api_parts(args, values)
-    if parts is None:
-        return ""
-    method, route = parts[0] or ("POST" if parts[1] else "GET"), parts[2] or ""
-    if method != "POST" or not GH_PULLS_ROUTE.fullmatch(route):
-        return _gh_api_write(args)
+    route = gh_api_parts(args, values)[2]
     run = _gh_run_write(segment, call)
     if run:
         return run   # the write a substitution runs is refused as that write, wherever it stands
@@ -661,10 +668,33 @@ def _gh_run_write(segment: str, call) -> str:
     for text, _in_message in texts[:-1]:
         parts = split_segments(text)
         for number, part in enumerate(parts):
-            label = gh_write_of(segment_with_vars(parts, number), raw, cwd, None, list(earlier) + parts[:number]) if part.strip() else ""
+            label = gh_write_of(segment_with_vars(parts, number), raw, cwd, None, list(earlier) + parts[:number],
+                                part) if part.strip() else ""
             if label:
                 return label
     return ""
+
+
+def _gh_dir_unsure(segment: str) -> bool:
+    """True when the segment may move the shell in a way the folder walk does not follow."""
+    tokens = segment_tokens(segment.strip().lstrip("({ ")) or []
+    return (segment.lstrip().startswith("{") or bool(re.match(r"\s*[\w.:-]+\s*\(\s*\)", segment))
+            or bool(tokens) and tokens[0] in ("case", "function", "eval", "source", "."))
+
+
+def gh_folders(segments, base, ends):
+    """`at(number)`: the folder `segments[number]` surely runs in, else None. `base` gives the folder the first one
+    runs in, or None. The walk runs at the first ask and once, so a call that reads no relative file pays nothing."""
+    walked = []
+
+    def at(number):
+        if not walked:
+            start = base()
+            walked.extend(dirs_before_segments(segments, start, ends) if start else [(None, False)] * len(segments))
+        here, maybe = walked[number]
+        return None if maybe or any(_gh_dir_unsure(part) for part in segments[:number]) else here
+
+    return at
 
 
 def gh_cloud_reason(label: str) -> str:
@@ -677,30 +707,66 @@ def gh_cloud_reason(label: str) -> str:
     return GH_WRITE_CLOUD_REASON
 
 
-def gh_write_of(segment: str, raw: str = "", cwd: str = "", folder=None, earlier=()) -> str:
+def _gh_unclosed(segment: str) -> str:
+    """`segment` without redirections, and without each `)` that closes a subshell or substitution an earlier
+    segment opened, which would else stick to the last word."""
+    text = strip_redirections(segment).rstrip()
+    extra = sum((char == ")") - (char == "(") for _at, char, quote in walk_quotes(text) if not quote)
+    while extra > 0 and text.endswith(")"):
+        text, extra = text[:-1].rstrip(), extra - 1
+    return text
+
+
+def _gh_read(segment: str):
+    """(tokens after `gh`, or None; True when an expansion may add words) of one segment."""
+    marked, loose = _gh_mark(_gh_unclosed(segment))
+    rest = gh_call_of(marked)
+    return (None if not rest or "-h" in rest or "--help" in rest else rest), loose
+
+
+def gh_write_of(segment: str, raw: str = "", cwd: str = "", folder=None, earlier=(), written=None) -> str:
     """The label of a refused gh write in the segment (or in a `sh -c` script it holds), else "": gh pr create,
     merge, comment, edit, close, review or ready; gh issue create, comment, edit or close; gh api with
     a write method, or with a field or input flag and no method. A draft create by the pulls route passes
-    (`_gh_draft_create`). `segment` has its variables read. `raw` is the whole command, `cwd` the shell's folder,
-    `folder` the folder this segment runs in (None when unknown) and `earlier` the segments ahead of it."""
-    tokens = segment_tokens(segment) or []
-    script = inline_script(tokens) if tokens else ""
-    if script:
-        parts = split_segments(script)
-        for number, part in enumerate(parts):
-            label = gh_write_of(segment_with_vars(parts, number), raw or segment, cwd, folder,
-                                list(earlier) + parts[:number]) if part.strip() else ""
+    (`_gh_draft_create`). `segment` has its variables read, and `written` is the same segment as the command holds
+    it (None: the same text; "": the command holds no such text). A write is refused from either reading, and a create
+    passes only on `written`. `raw` is the whole command, `cwd` the shell's folder, `folder` gives the folder this
+    segment runs in (None when unknown) and `earlier` the texts that run ahead of it."""
+    if written is None:
+        written = segment
+    scripts = []
+    for text in (written, segment):
+        tokens = segment_tokens(text) or []
+        scripts.append(inline_script(tokens) if tokens else "")
+    if any(scripts):
+        for index, script in enumerate(scripts):
+            if not script or index and script == scripts[0]:
+                continue
+            parts = split_segments(script)
+            for number, part in enumerate(parts):
+                if not part.strip():
+                    continue
+                moved = any(_gh_dir_unsure(one) or re.match(r"[\s({]*(cd|pushd|popd)\b", one) for one in parts[:number])
+                label = gh_write_of(segment_with_vars(parts, number), raw or segment, cwd, None if moved else folder,
+                                    list(earlier) + parts[:number], "" if index else part)
+                if label:
+                    return label
+        return ""
+    rest, _loose = _gh_read(segment)
+    own, loose = _gh_read(written)
+    if own and own[0] == "api" and _gh_is_create(own[1:]):
+        return _gh_create_judged(own[1:], loose, _gh_unclosed(written), folder, (raw or segment, cwd, earlier))
+    if rest and rest[0] == "api" and _gh_is_create(rest[1:]):
+        return "api create, the gh words, the route and the method are not written out in the command"
+    for read in (rest, own):
+        if not read:
+            continue
+        if read[0] == "api":
+            label = _gh_api_write(read[1:])
             if label:
                 return label
-        return ""
-    marked, loose = _gh_mark(strip_redirections(segment))
-    rest = gh_call_of(marked)
-    if not rest or "-h" in rest or "--help" in rest:
-        return ""
-    if rest[0] == "api":
-        return _gh_api_judged(rest[1:], loose, segment, folder, (raw or segment, cwd, earlier))
-    if len(rest) > 1 and rest[1] in GH_WRITE_VERBS.get(rest[0], ()):
-        return rest[0] + " " + rest[1]
+        elif len(read) > 1 and read[1] in GH_WRITE_VERBS.get(read[0], ()):
+            return read[0] + " " + read[1]
     return ""
 
 
