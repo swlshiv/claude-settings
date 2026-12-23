@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-23T11:33:42-06:00",
+  "context": "Goal: a busy Mac sends work to CI by the tool itself, as you said to build.\nProblem (goal): the hand-off as planned would rarely happen, so which form should be built needs your word.\nBased on (ruling): own-offload-lint-to-ci-when-mac-busy (2026-12-23), may be stale: you said to offload to CI, not how a queued test run does it.\nBased on (notes): the lane counted 1,035 long waits in 20.6 hours; red runs and builds must stay on the Mac, and one-test-file runs were at most 42 of 172 waited hours.\nBased on (notes): a long wait averaged about 10 minutes and the last two draft CI runs took 28 and 32 minutes, the lane says.\nDeparts from: main \u2014 a queued run waits for its turn with no time limit; a busy test-file run would be refused and sent to CI instead.\nWaiting on: the build of this step; the lane acts next.",
+  "home": "step compile-queue-wait-says-push",
+  "id": "busy-mac-queued-tests-to-ci",
+  "kind": "decision",
+  "n": 1304,
+  "options": [
+    {
+      "gain": "Every busy test-file run leaves your Mac, up to 42 hours of waiting a day.",
+      "how": "When the Mac is over its limit, a whole test-file run is refused and told to commit, push and read the CI run; red runs, builds and your override still run on the Mac.",
+      "id": "stop",
+      "key": "a",
+      "label": "Stop and say push",
+      "lose": "A session must push before it sees a result, which then takes about 30 minutes instead of about 10."
+    },
+    {
+      "gain": "Nothing gets slower for you.",
+      "how": "A run leaves the Mac only when its commit is already pushed to an open draft pull request.",
+      "id": "pushed",
+      "key": "b",
+      "label": "Only when CI has it",
+      "lose": "It rarely happens, and it costs two pull requests of work."
+    },
+    {
+      "gain": "No more building cost.",
+      "how": "Only lint and idle simulator changes are kept, and the step is closed.",
+      "id": "close",
+      "key": "c",
+      "label": "Stop here",
+      "lose": "Test runs keep waiting on a busy Mac, and sending them to CI stays advice only."
+    }
+  ],
+  "owner": "local_9e33becf-4e29-4348-888a-7b9b0a72b339",
+  "port": false,
+  "rank": 111,
+  "rankWhy": "A lane asks it now; its build waits.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Busy Mac tests to CI",
+  "shown": [
+    {
+      "id": "stop",
+      "key": "a",
+      "label": "Stop and say push"
+    },
+    {
+      "id": "pushed",
+      "key": "b",
+      "label": "Only when CI has it"
+    },
+    {
+      "id": "close",
+      "key": "c",
+      "label": "Stop here"
+    }
+  ],
+  "status": "open",
+  "title": "When the Mac is busy, how should a waiting test run go to CI?",
+  "why": "It is the only form that moves enough work off the Mac to matter."
+}
