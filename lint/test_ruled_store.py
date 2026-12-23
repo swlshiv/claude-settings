@@ -18,7 +18,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import stat
 import string
 import subprocess
@@ -2885,26 +2884,6 @@ def git_starts_recorded():
         yield starts
 
 
-class TimeoutSpy:
-    """Wraps one Popen object. Each communicate and wait records the timeout it was given, by keyword or position, so a
-    case can check the timeout reached the git process; every other attribute is the wrapped object's."""
-
-    def __init__(self, proc):
-        self.proc = proc
-        self.timeouts = []
-
-    def __getattr__(self, name):
-        return getattr(self.proc, name)
-
-    def communicate(self, *args, **kwargs):
-        self.timeouts.append(kwargs.get("timeout", args[1] if len(args) > 1 else None))
-        return self.proc.communicate(*args, **kwargs)
-
-    def wait(self, *args, **kwargs):
-        self.timeouts.append(kwargs.get("timeout", args[0] if args else None))
-        return self.proc.wait(*args, **kwargs)
-
-
 class StepRecordsTests(RepoCase):
     """step_records in lint/ruled_store.py, the one reader of the step folder: (records, state, bad). Cost: each case
     starts git through _nowindow in its own repo under this run's folder; the spy cases start it once more at most.
@@ -3005,14 +2984,16 @@ class StepRecordsTests(RepoCase):
         self.assertTrue(state.startswith("unreadable: "), "the state of a failed git start: %r" % state)
         self.assertEqual((records, bad), ({}, []))
 
-    def test_one_git_start_reads_every_step(self):
-        repo = self.make_repo("one-start", store=step_tree("alpha", "beta", "gamma"))
+    def test_two_git_starts_read_every_step(self):
+        """The tree, then the blobs by id: each start stops on the hook's silence window (decision hang-stop), which
+        the one live `cat-file --batch` pipe could not."""
+        repo = self.make_repo("two-starts", store=step_tree("alpha", "beta", "gamma"))
         self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "gamma"), "blob")
         with git_starts_recorded() as starts:
             records, state, bad = self.reader()(repo)
         self.assertEqual((sorted(records), state), (["alpha", "beta", "gamma"], "ok"))
-        self.assertEqual(len(starts), 1, "git starts: %r" % starts)
-        self.assertIn("cat-file", starts[0])
+        self.assertEqual(len(starts), 2, "git starts, not one for the tree and one for the blobs: %r" % starts)
+        self.assertEqual(starts[1][-2:], ["cat-file", "--batch"], "the second start does not read the blobs: %r" % starts)
 
     def test_a_record_branch_key_that_is_no_branch_name_reads_as_unreadable_with_no_git_start(self):
         import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
@@ -3027,99 +3008,21 @@ class StepRecordsTests(RepoCase):
         self.assertEqual((records, bad), ({}, []))
         self.assertEqual(starts, [], "git starts for a rejected record-branch key: %r" % starts)
 
-    def test_a_git_that_stalls_before_its_header_is_cut_off_by_the_timeout(self):
-        """timeout bounds the whole read, not only the last communicate and the early-exit wait. A git that prints
-        nothing before its tree header, here a child that sleeps 5 s, ends at the timeout of 1 s as "unreadable: git
-        timed out" and leaves no child running. Without that bound the read waits out the sleep and answers "unreadable:
-        git gave no tree", so the state names the timer. No clock is read: the answer is the state."""
+    def test_a_silent_git_is_stopped_at_the_window_and_ends_the_read(self):
+        """A git that prints nothing and uses no CPU is stopped at the hang window (testing/silent_child.py), the read
+        is TIMED_OUT, and no second git starts after the hung one. The thread's join is a hang cap only."""
         reader = self.reader()
         repo = self.make_repo("stalled", store=step_tree("alpha"))
-        started, box = [], {}
-        real_popen = ruled_store._nowindow.Popen
-
-        def stalled(argv, *args, **kwargs):
-            # The stub git: a child that prints nothing and sleeps, in place of a git that stalls before its header.
-            proc = real_popen([sys.executable, "-c", "import time; time.sleep(5)"], *args, **kwargs)
-            started.append((argv, proc))
-            return proc
-
-        worker = threading.Thread(target=lambda: box.update(out=reader(repo, timeout=1)), daemon=True)
-        try:
-            with mock.patch.object(ruled_store._nowindow, "Popen", new=stalled):
-                worker.start()
-                worker.join(30)  # a hang guard, well above the stub's 5 s sleep; the state below is the answer
-            self.assertTrue(started, "scope: step_records started no git process")
-            self.assertIn("cat-file", started[0][0], "scope: the stalled start is the step read: %r" % (started[0][0],))
-            self.assertFalse(worker.is_alive(), "step_records still blocked 30 s after timeout=1, on the header line")
-            _records, state, _bad = box["out"]
-            self.assertEqual(state, "unreadable: git timed out", "the state of a stalled read with timeout=1")
-            self.assertEqual([proc.pid for _argv, proc in started if proc.poll() is None], [],
-                             "child processes still running after the read")
-        finally:
-            for _argv, proc in started:
-                if proc.poll() is None:
-                    proc.kill()
-                proc.wait()
-            worker.join(5)
-
-    def test_a_grandchild_that_holds_the_pipes_does_not_hold_the_read_past_its_timeout(self):
-        """timeout ends the whole read when a child of git holds git's stdout and stderr open. The timer ends git and
-        every process below it, so the read answers "unreadable: git timed out" at the timeout, and the grandchild is
-        gone when the call returns. The stub git starts that grandchild, which inherits the pipes and blocks on a pipe
-        this test holds, then blocks on the grandchild. No clock is read: the answer is the state and the thread's join."""
-        if os.name == "nt":
-            self.skipTest("POSIX only: the stub passes a pipe to its grandchild with pass_fds, which has no Windows form")
-        reader = self.reader()
-        repo = self.make_repo("pipe-holder", store=step_tree("alpha"))
-        stub = (
-            "import os, subprocess, sys\n"
-            "child = subprocess.Popen([sys.executable, '-c', 'import sys; sys.stdin.read()'], stdin=int(sys.argv[1]))\n"
-            "os.write(int(sys.argv[2]), str(child.pid).encode() + b'\\n')\n"
-            "child.wait()\n"
-        )
-        hold_read, hold_write = os.pipe()  # the grandchild's stdin; only this test holds hold_write, so the grandchild blocks on it
-        ready_read, ready_write = os.pipe()  # the stub writes its grandchild's pid here, once the grandchild holds the pipes
-        started, holders, box = [], [], {}
-        real_popen = ruled_store._nowindow.Popen
-
-        def stalled(argv, *args, **kwargs):
-            proc = real_popen([sys.executable, "-c", stub, str(hold_read), str(ready_write)], *args,
-                              pass_fds=(hold_read, ready_write), **kwargs)
-            started.append(proc)
-            # The timer starts after this call returns, so it starts only once the grandchild holds the pipes.
-            holders.extend(int(pid) for pid in os.read(ready_read, 32).split())
-            return proc
-
-        def read():
-            try:
-                box["out"] = reader(repo, timeout=1)
-            except Exception as exc:  # a raise fails the case by name, not as an unhandled error in the thread
-                box["raised"] = exc
-
-        worker = threading.Thread(target=read, daemon=True)
-        try:
-            with mock.patch.object(ruled_store._nowindow, "Popen", new=stalled):
-                worker.start()
-                worker.join(10)  # a hang cap, far above timeout=1: only a read that never returns reaches it
-            self.assertTrue(started and holders, "scope: the stub git did not start its grandchild")
-            self.assertFalse(worker.is_alive(), "step_records still blocked 10 s after timeout=1: the timer ended git, "
-                                                "and the grandchild that holds git's pipes outlived it")
-            self.assertNotIn("raised", box, "step_records raised: %r" % (box.get("raised"),))
-            _records, state, _bad = box["out"]
-            self.assertTrue(state.startswith("unreadable"), "the state of a read whose git timed out: %r" % (state,))
-        finally:
-            os.close(hold_write)  # the grandchild reads EOF here and exits
-            for pid in holders:
-                with contextlib.suppress(OSError):
-                    os.kill(pid, signal.SIGKILL)  # reap the grandchild, whatever the read did
-            for proc in started:
-                if proc.poll() is None:
-                    proc.kill()
-                proc.wait()
-            os.close(ready_write)  # with the stub ended, this is the last write end: a read still waiting for a pid ends
-            worker.join(10)
-            os.close(ready_read)
-            os.close(hold_read)
+        box = {}
+        with stand_in.silent_child(ruled_store._nowindow, lambda argv: argv[0] == "git") as reached:
+            worker = threading.Thread(target=lambda: box.update(out=reader(repo)), daemon=True)
+            worker.start()
+            worker.join(60)  # a hang cap, far above the child's silence
+        self.assertFalse(worker.is_alive(), "step_records still blocked 60 s after a silent git")
+        self.assertTrue(reached, "scope: step_records started no git process")
+        _records, state, _bad = box["out"]
+        self.assertEqual(state, ruled_store.TIMED_OUT, "a silent git was not stopped at the hang window: %r" % state)
+        self.assertEqual(len(reached), 1, "%d git starts, though the first one hung" % len(reached))
 
     def test_an_extras_file_that_is_no_utf8_reads_as_unreadable_not_a_raise(self):
         """layout.record_branch reads the extras file as UTF-8. A file that is not UTF-8 raises UnicodeDecodeError, which
@@ -3140,24 +3043,56 @@ class StepRecordsTests(RepoCase):
         self.assertTrue(state.startswith("unreadable"), "state of a non-UTF-8 extras file: %r" % state)
         self.assertEqual((records, bad), ({}, []))
 
-    def test_the_timeout_given_reaches_the_git_process(self):
-        repo = self.make_repo("timeout", store=step_tree("alpha"))
-        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
-        spies = []
-        real_popen = ruled_store._nowindow.Popen
+    def test_no_hook_caller_puts_a_total_time_on_the_step_read(self):
+        """Each hook caller of the step reader reads a git that is silent for 11 s, past the old 10 s total and far
+        under the 60 s window: the read ends "ok". The four callers run at once, so the case waits one delay chain."""
+        import feedback_guard
+        import override
+        import question_form
+        self.reader()
+        shared = importlib.import_module("ruled_store")  # the module object the hooks import; ruled_store here is this file's own copy
+        repo = self.make_repo("slow", store=step_tree("alpha"))
+        states, failed = [], []
+        records_real, texts_real = shared.step_records, shared.step_texts
 
-        def popen(argv, *args, **kwargs):
-            spy = TimeoutSpy(real_popen(argv, *args, **kwargs))
-            spies.append(spy)
-            return spy
+        def records_spy(*args, **kwargs):
+            out = records_real(*args, **kwargs)
+            states.append(("step_records", out[1]))
+            return out
 
-        with mock.patch.object(ruled_store._nowindow, "Popen", new=popen):
-            records, state, bad = self.reader()(repo, timeout=7)
-        self.assertEqual(state, "ok")
-        timed = [t for spy in spies for t in spy.timeouts if t is not None]
-        self.assertTrue(timed, "no communicate or wait of the git process took a timeout")
-        self.assertEqual(set(timed), {7}, "timeouts given to the git process: %r" % timed)
+        def texts_spy(*args, **kwargs):
+            out = texts_real(*args, **kwargs)
+            states.append(("step_texts", out[1]))
+            return out
 
+        callers = (lambda: question_form._read_steps(repo),
+                   lambda: override._take_step("lane-one", "builder", repo),
+                   lambda: feedback_guard.roadmap_candidates(repo),
+                   lambda: feedback_guard.Homes(repo).step_names_template(repo, "roadmap", "alpha"))
+
+        def call(caller):
+            try:
+                caller()
+            except Exception as exc:  # named below, so a raise is not lost in a thread
+                failed.append(type(exc).__name__)
+
+        def slow_read(argv):
+            return "cat-file" in argv or "ls-tree" in argv
+
+        with mock.patch.dict(os.environ, {override.LANE_ENV: ""}), \
+                mock.patch.object(shared, "step_records", records_spy), \
+                mock.patch.object(shared, "step_texts", texts_spy), \
+                stand_in.silent_child(ruled_store._nowindow, slow_read, delay=11, window=None,
+                                          then_run=True) as reached:
+            workers = [threading.Thread(target=call, args=(caller,), daemon=True) for caller in callers]
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join(90)  # a hang cap, far above the delays
+        self.assertFalse(any(worker.is_alive() for worker in workers), "a caller is still blocked after 90 s")
+        self.assertGreaterEqual(len(reached), 4, "scope: not every caller reached a slow git: %d starts" % len(reached))
+        self.assertEqual(sorted(state for _name, state in states), ["ok"] * 4,
+                         "a step read that was slow but answered was cut on total time: %r (raised: %r)" % (states, failed))
 
 class StepTextsTests(RepoCase):
     """step_texts in lint/ruled_store.py, the raw view of the step folder: ({git path: text}, state). It reads through the

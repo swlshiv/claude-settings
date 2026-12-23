@@ -34,7 +34,9 @@ check. Only the hang and hold cases set a short timeout, and they need it to fir
 Mutation: SENDMESSAGE_STATE_UNDER_TEST names another copy of the hook to run instead.
 """
 import atexit
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -54,6 +56,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the
 ROOT = _test_temp.run_folder()  # every temp file of this run, fixture repos included, lives under it
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+import silent_child  # noqa: E402  a git that is silent or slow (testing/silent_child.py)
 import lease_fixture  # noqa: E402  the lease record fixtures (testing/lease_fixture.py)
 sys.path.insert(0, os.path.join(HERE, "..", "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
@@ -1268,6 +1271,30 @@ def case_mid_text_code_ref_does_not_refuse_per_decision():
           reason.startswith("past-ruling: ") and "bare-slug-retired" in reason and "r50" in reason, detail(r))
 
 
+def slow_past_ruling(**options):
+    """past_ruling_hit in this process on the full store, its grep held by testing/silent_child.py.
+    -> (the hit, the stderr lines, the number of greps started)."""
+    mod = load_hook()
+    cwd = store("full")  # built before the block: its git starts are not the check's
+    buffer = io.StringIO()
+    with silent_child.silent_child(mod._nowindow, lambda argv: "grep" in argv, then_run=True,
+                                   **options) as reached, contextlib.redirect_stderr(buffer):
+        hit = mod.past_ruling_hit({"cwd": cwd}, settled_text(SETTLING[0][1], "`decision %s`" % SLUG))
+    return hit, buffer.getvalue().strip().splitlines(), len(reached)
+
+
+def case_slow_past_ruling_read_still_refuses():
+    hit, lines, greps = slow_past_ruling(delay=7, window=None)  # past the old 5 s total, far under the window
+    check("past-ruling grep that answers after 7 s: the superseded decision is still hit (%s, r44)" % SLUG,
+          greps == 1 and hit == (SLUG, "r44"), "greps=%d hit=%r stderr=%r" % (greps, hit, lines))
+
+
+def case_silent_past_ruling_read_allows_with_one_line():
+    hit, lines, greps = slow_past_ruling()  # silent well past the short window, then the real answer
+    check("past-ruling grep that stays silent: allow with one stderr line",
+          greps == 1 and hit is None and len(lines) == 1, "greps=%d hit=%r stderr=%r" % (greps, hit, lines))
+
+
 def case_hook_runs():
     for case in (case_model_row_names_the_call,
                  case_wording_call_carries_its_model_and_no_effort,
@@ -1294,6 +1321,8 @@ def case_hook_runs():
                  case_settled_superseded_is_refused_for_a_reply_and_for_a_role,
                  case_git_popen_is_recorded,
                  case_settled_superseded_is_denied,
+                 case_slow_past_ruling_read_still_refuses,
+                 case_silent_past_ruling_read_allows_with_one_line,
                  case_two_cited_ids_read_the_store_once,
                  case_origin_only_store_is_read,
                  case_override_lifts_a_past_ruling_refusal,

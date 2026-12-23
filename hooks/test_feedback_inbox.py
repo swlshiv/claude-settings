@@ -7138,7 +7138,7 @@ def case_step_path_is_read_through_ruled_store_at_call_time():
     """The step file path of a step:<slug> home comes from ruled_store.step_path, read at each call, in both readers:
     feedback_guard's step_names_template and guard_handoff's handoff_item_desc_lines (debt step-dir-spelled-twice).
     A step_path that the case patches moves the path each reader looks up. feedback_guard reads the step text through
-    ruled_store.step_texts, with ruling_home.GIT_TIMEOUT as it is at the call, and starts no process of its own."""
+    ruled_store.step_texts and starts no process of its own."""
     from unittest import mock  # patches the module attribute that the readers read at call time
     store = importlib.import_module("ruled_store")  # lint/ruled_store.py, the module the hooks import
     ruling = importlib.import_module("ruling_home")
@@ -7154,14 +7154,14 @@ def case_step_path_is_read_through_ruled_store_at_call_time():
             starts.append(list(argv))
             raise FileNotFoundError("no process is expected here")
 
-        with mock.patch.object(store, "step_texts", texts), mock.patch.object(ruling, "GIT_TIMEOUT", 7), \
+        with mock.patch.object(store, "step_texts", texts), \
                 mock.patch.object(ruling._nowindow, "run", start), mock.patch.object(ruling._nowindow, "Popen", start):
             try:
                 named = guard_module().Homes(ROOT).step_names_template(ROOT, "roadmap", "wheel-speed")
             except ruling._GitFailure as exc:
                 named = "raised _GitFailure: %s" % exc
-        check("step path: feedback_guard reads the steps through ruled_store.step_texts, with the timeout read at call time",
-              reads == [(ROOT, 7)], reads)
+        check("step path: feedback_guard reads the steps through ruled_store.step_texts",
+              [repo for repo, _timeout in reads] == [ROOT], reads)
         check("step path: feedback_guard starts no process beside ruled_store's read", starts == [], starts)
         check("step path: feedback_guard looks up the file at the path ruled_store.step_path gives",
               named is True, named)

@@ -2260,6 +2260,41 @@ class InstallBound(unittest.TestCase):
                                  % (OVERRIDE_ENV, value, got, INSTALL_ROW, want))
 
 
+class HungReads(unittest.TestCase):
+    """The hook's local git reads stop on the hook's silence window, not on a total for each read, and the first hung
+    read ends them (decision hang-stop). Each case runs the reads in its own process, so no state carries over."""
+
+    CHILD = """import json, os, sys
+sys.path.insert(0, %r)
+import silent_child
+import stale_install
+options = json.loads(sys.argv[2])
+with silent_child.silent_child(stale_install._nowindow, lambda argv: argv[0] == "git", then_run=True,
+                               **options) as reached:
+    reads = [stale_install.git_out(sys.argv[1], "rev-parse", "--git-dir") for _ in range(int(sys.argv[3]))]
+print(json.dumps([reads, len(reached)]))
+"""
+
+    def reads(self, count, **options):
+        """(what each of `count` reads returned, the number of git starts) with git held by testing/silent_child.py."""
+        repo = os.path.join(ROOT, "hung-reads-" + self._testMethodName)
+        subprocess.run(["git", "init", "-q", repo], check=True, capture_output=True, timeout=60)
+        done = subprocess.run([sys.executable, "-c", self.CHILD % os.path.join(REPO, "testing"), repo,
+                               json.dumps(options), str(count)], cwd=HERE, capture_output=True, text=True,
+                              timeout=HOOK_GUARD)
+        self.assertEqual(done.returncode, 0, "the reads raised: %s" % done.stderr.strip()[-300:])
+        return json.loads(done.stdout)
+
+    def test_a_read_slower_than_the_old_total_still_answers(self):
+        reads, starts = self.reads(1, delay=11, window=None)  # past the old 10 s total, far under the window
+        self.assertEqual((reads, starts), ([".git\n"], 1), "a read that was slow but answered was cut on total time")
+
+    def test_the_first_hung_read_ends_the_reads(self):
+        reads, starts = self.reads(2)  # each git is silent well past the short window, then answers
+        self.assertEqual(reads, [None, None], "a silent git was not stopped at the hang window: %r" % (reads,))
+        self.assertEqual(starts, 1, "%d git starts, though the first one hung" % starts)
+
+
 class HookFile(unittest.TestCase):
     """Static reads of the hook source and of settings.json. The behaviour cases above prove the rest."""
 
