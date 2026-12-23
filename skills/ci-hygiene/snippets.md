@@ -185,7 +185,7 @@ jobs:
     if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     runs-on: ubuntu-latest
     steps: []
-  # A heavy job: a failed scope runs it. `mutation-report` is heavy too: the same `if:`, and a place in `needs` and `scope-skips` below.
+  # A heavy job: a failed scope runs it.
   shards:
     needs: [scope]
     if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
@@ -211,6 +211,7 @@ jobs:
 ```
 
 - `scope-skips` names exactly the jobs whose `if:` has the `pr_full` clause.
+- A child with a `mutation-report` job does not take this form yet. The job would be skipped on draft and ready, and its action does nothing in a queue run, so nothing would run it.
 - `scope-skips` also lets the rollup pass the lint jobs that `draft_proven` skips.
 
 ## 5b. Prove the head after `gh pr ready`
