@@ -95,7 +95,7 @@ Cost, per `outcomes-mechanize-rules`: process starts, none. No timer is added: t
 
 Owner ruling, waiting-page item 117, 2026-11-01 11:53 CST (picks a and b):
 
-- (a) The mod has no `classic.Stop` handler. It once reset the tracked set from the Stop input's `background_tasks` at each main-loop turn end. The built-in plugin sec-default sends every `classic.*` event past user mods, so that handler never ran. The same reroute is in `decision-watch-mod-limits` (the decision-watch mod's record, section "The event is turn.complete"). The mod still listens on `turn.complete` and others; only `classic.*` is lost.
+- (a) The mod has no `classic.Stop` handler. It once reset the tracked set from the Stop input's `background_tasks` at each main-loop turn end. The built-in plugin sec-default sends every `classic.*` event past user mods, so that handler never ran. This is a read of the marketplace copy of sec-default; the installed app's copy is unchecked. The mod still listens on `turn.complete` and others; only `classic.*` is lost.
 - (b) A tracked task clears when a TaskStop call answers without error. The id comes from the output `task_id`, else the input `task_id`, else the input `shell_id`, else the output message "Successfully stopped task: <id>" (the text `hooks/stall_watch.py` reads). An `isError` or `is_error` result is no answer.
 - A TaskStop on a task that already ended fails with "No task found with ID: <id>" (measured by the coordinator, 2026-11-01 12:10 CST). That failure also clears the id, thrown or as an error result, because no task has it. Any other failure keeps the task.
 

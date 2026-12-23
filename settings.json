@@ -635,7 +635,6 @@
     "desktop-statusline@claude-settings": true,
     "plain-diff@claude-settings": true,
     "session-board@claude-settings": true,
-    "decision-watch@claude-settings": true,
     "start-lane@claude-settings": true
   },
   "extraKnownMarketplaces": {
