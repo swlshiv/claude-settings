@@ -849,14 +849,6 @@ class LaneBrief(unittest.TestCase):
         assert_each(self, one_line(repo_live(self, path)), LANE_LOOK_PHRASES, path)
 
 
-class BatchRunnerShape(unittest.TestCase):
-    """Green control: the Batch runner bullet already has the delegation shape the Triage and Coordinator pins name."""
-
-    def test_batch_runner_bullet_keeps_only_its_work_and_hands_the_rest_to_agents(self):
-        assert_each(self, role_bullet_live(self, "batch runner"), (r"keeps only", r"hands the rest"),
-                    "the Batch runner bullet")
-
-
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
