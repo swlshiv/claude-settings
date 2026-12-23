@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T08:29:00-06:00",
+ "id": "draft-run-skips-merge-loader-suite",
+ "title": "The draft run skips the split merge loader suite",
+ "why": "A green draft was thrown out of the merge queue, and another pull request waited on it (lane report).",
+ "note": "merge/test_merge_split_loader.py runs only in the job Linux: merge and install suites, which drafts skip, and .github/scripts/touched-tests.py did not pick it for PR 5510, a change to merge/merge_ready_pass.py. Queue run 51345166497 failed at 08:09 CST Dec 23. Proposed fix: a change to a merge/merge_*.py family file picks that suite on the draft run.",
+ "source": "Keep-going log lane (local_76440a96), 08:28 CST Dec 23; triage read the run result (failure, merge_group), not which case failed."
+}
