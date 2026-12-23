@@ -6,7 +6,6 @@ Other files reach these names through `guard`.
 import bisect
 import os
 import re
-import stat
 
 import guard_core
 from guard_core import (
@@ -15,6 +14,7 @@ from guard_core import (
     _SHELLS, _strip_heredoc_bodies_unconditionally, bare_words, basename, command_indexes, inner_commands,
     is_powershell, norm, resolve_command, segment_tokens, segment_with_vars, split_segments,
 )
+from tree_export import is_link  # the one home of "is this a symlink or junction" (hooks/tree_export.py)
 
 
 # `-o` is read in the short-flag loop, where its value may be glued on.
@@ -1446,20 +1446,6 @@ def _nm_recursive_delete(args) -> bool:
                 re.fullmatch(r"-[rfivd]*r[rfivd]*", flag)):
             return True
     return False
-
-
-def is_link(path: str) -> bool:
-    """True for a symlink, or a junction. A junction is a reparse point: `os.path.isjunction` reads
-    it only from Python 3.12, so the file attribute is read instead."""
-    if os.path.islink(path):
-        return True
-    if os.name != "nt":
-        return False
-    try:
-        return bool(os.stat(path, follow_symlinks=False).st_file_attributes
-                    & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-    except OSError:
-        return False
 
 
 def _nm_inside(arg: str, where: str) -> str:
