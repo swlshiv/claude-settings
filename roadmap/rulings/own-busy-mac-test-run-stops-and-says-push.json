@@ -1,0 +1,9 @@
+{
+ "id": "own-busy-mac-test-run-stops-and-says-push",
+ "at": "2026-12-23T11:45:00-06:00",
+ "title": "A busy Mac refuses a whole test-file run and says push",
+ "ruling": "Owner, 11:45 CST Dec 23, typed in the queue-wait lane chat (relayed), on page card 1304 option a (\"Stop and say push\"): \"A\", after 11:43 CST \"this sounds like a good idea, no?\". Over the CPU limit, a whole test-file run is refused with commit, push, read the draft run; red runs, builds and the override still run on the Mac.",
+ "quote": "A",
+ "source": "Message from session local_9e33becf, 11:47 CST Dec 23; page card 1304.",
+ "status": "open"
+}

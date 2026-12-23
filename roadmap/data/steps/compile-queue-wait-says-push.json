@@ -3,10 +3,10 @@
  "phase": "now",
  "blockedBy": [],
  "status": "doing",
- "updatedAt": "2026-12-23T02:04:31-06:00",
+ "updatedAt": "2026-12-23T11:47:59-06:00",
  "id": "compile-queue-wait-says-push",
  "title": "A suite that waits for the busy Mac should be pushed to CI, not left in the queue",
- "why": "A lane's suites waited in compile-queue from 00:32 to 01:06 CST Dec 23 instead of a push to CI. The wait line offers \"Push and let GitHub CI run it, or wait\" and keeps waiting.",
- "note": "Taken by local_9e33becf (lane report: the owner told it \"build it\" at about 02:00 CST Dec 23, relayed); start no other lane. Scope as the lane states it: on a busy Mac, queued runs that CI covers go to CI, enforced by the load brake. A wait cap would be a time limit, which the owner dislikes; prefer a load or queue-position trigger. See ruling own-offload-lint-to-ci-when-mac-busy.",
+ "why": "A lane's suites waited in compile-queue from 00:32 to 01:06 CST Dec 23 instead of a push to CI. The wait line offers \"Push and let GitHub CI run it, or wait\" and keeps waiting. Earlier note: Taken by local_9e33becf (lane report: the owner told it \"build it\" at about 02:00 CST Dec 23, relayed); start no other lane. Scope as the lane states it: on a busy Mac, queued runs that CI covers go to CI, enforced by the load brake. A wait cap would be a time limit, which the owner dislikes; prefer a load or queue-position trigger. See ruling own-offload-lint-to-ci-when-mac-busy.",
+ "note": "Ruled 11:45 Dec 23 (own-busy-mac-test-run-stops-and-says-push): a busy Mac refuses a whole test-file run and says push; red runs, builds and the override stay local. Home: decision machine-load-brake, in the PR that builds it, branch busy-runs-to-ci, by session local_9e33becf.",
  "source": "Message from lane role-review (local_3bb83f1b), 01:56 CST Dec 23."
 }
