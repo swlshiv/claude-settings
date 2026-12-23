@@ -1597,6 +1597,8 @@ def run_cases():
         materialize_all()  # a log check names its fixtures in its own code, not in a case's fields
     for label, checker in logs:
         beat("log check, before it runs")
+        if "guard_merge" in sys.modules:  # a check that calls the guard here stands for a hook that starts now
+            sys.modules["guard_merge"].HOOK_START = time.monotonic()
         fixture0, clock0 = _FIXTURE_S[0], time.perf_counter()
         ok, note = checker()
         took = time.perf_counter() - clock0
