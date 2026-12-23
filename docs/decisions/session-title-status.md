@@ -37,8 +37,8 @@ The rest of the title never changes with a code. The one home of the codes and t
 
 ## When a title changes
 
-- A code is set at the end of a turn, never in the middle of work.
-- The owner's message ends only `!!` and `??`. The message hook prints the rename line, and the session renames itself first. `rev`, `mq`, `wait` and `fin` change when the work changes, and `held` when he lifts the hold.
+- A code is set at the end of a turn, never in the middle of work. Only the end of a `!!` or `??` comes earlier, with the owner's message.
+- The owner's message ends only `!!` and `??`. The message hook prints the rename line, and the session renames itself in that turn. `rev`, `mq`, `wait` and `fin` change when the work changes, and `held` when he lifts the hold.
 - A session renames itself only when the code it should show differs from the one it shows.
 - A message that no person typed, such as a CI event, a check-in or another session's message, ends no code.
 - `fin` only when no work is left. A merge does not show that by itself.
