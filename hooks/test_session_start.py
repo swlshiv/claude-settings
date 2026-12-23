@@ -429,7 +429,7 @@ class SessionStartCloudPathTests(SessionStartAgentWorktreeNoticeTests):
     lines before each command, in the same shell (Claude Code docs, env-vars), so the case sources that file in a
     fresh non-interactive bash. The shell reads no rc file, so only the env file can put the tool on PATH."""
 
-    def start(self, remote, session_cwd=None, marker="checkout "):
+    def start(self, remote, session_cwd=None, marker="checkout ", env_file=None):
         """Runs the hook once with a throwaway HOME that holds an installed wait-pid. Returns (the bin folder, the
         env file). marker: the start of a line that shows the hook ran to its report."""
         home = os.path.join(self.root, "cloud-home")
@@ -439,10 +439,10 @@ class SessionStartCloudPathTests(SessionStartAgentWorktreeNoticeTests):
         with open(tool, "w", encoding="utf-8") as out:
             out.write("#!/bin/sh\nexit 0\n")
         os.chmod(tool, 0o755)
-        env_file = os.path.join(self.root, "session-env.sh")
+        env_file = env_file or os.path.join(self.root, "session-env.sh")
         self.pinned_env = {"HOME": home, "CLAUDE_CONFIG_DIR": os.path.join(home, ".claude"),
                            "CLAUDE_ENV_FILE": env_file}
-        self.run_start(remote, session_cwd, marker)
+        self.start_lines = self.run_start(remote, session_cwd, marker)
         return bin_dir, env_file
 
     def run_start(self, remote, session_cwd=None, marker="checkout "):
@@ -450,6 +450,7 @@ class SessionStartCloudPathTests(SessionStartAgentWorktreeNoticeTests):
         # Control: the hook ran to its report, so an empty env file is its choice and not a run that stopped.
         self.assertTrue(any(line.startswith(marker) for line in lines),
                         "the hook printed no %r line: %r" % (marker, lines))
+        return lines
 
     def env_lines(self, env_file):
         if not os.path.exists(env_file):
@@ -486,6 +487,27 @@ class SessionStartCloudPathTests(SessionStartAgentWorktreeNoticeTests):
         first = self.env_lines(env_file)
         self.run_start("true")
         self.assertEqual(self.env_lines(env_file), first, "a second cloud start changed the env file")
+
+    def test_unwritable_env_file_prints_one_plain_line_and_no_stderr(self):
+        env_file = os.path.join(self.root, "env-file-is-a-folder")
+        os.makedirs(env_file)  # a folder cannot be appended to, by any user
+        self.start("true", env_file=env_file)
+        told = [line for line in self.start_lines if "CLAUDE_ENV_FILE" in line]
+        self.assertEqual([line.split(":", 1)[0] for line in told], ["cloud PATH"],
+                         "want one cloud PATH line about the env file, got %r" % told)
+        self.assertEqual(self.last_stderr, "", "the failed write reached stderr")
+
+    def test_install_and_the_hook_hold_the_same_one_path_line(self):
+        found = []
+        for path in (os.path.join(HERE, "..", "install.sh"), HOOK):
+            with open(path, encoding="utf-8") as src:
+                lines = [line for line in src.read().splitlines()
+                         if "export PATH" in line and ".claude/bin" in line and not line.lstrip().startswith("#")]
+            self.assertEqual(len(lines), 1, "want one export PATH line naming .claude/bin in %s, got %r"
+                             % (os.path.basename(path), lines))
+            found.append(re.findall(r"'(export PATH=[^']*)'", lines[0]))
+        self.assertEqual(len(found[1]), 1, "the hook's PATH line is not one quoted export: %r" % found[1])
+        self.assertEqual(found[0], found[1], "install.sh and session_start.sh write different PATH lines")
 
 
 class SessionStartSessionHomeTests(SessionStartAgentWorktreeNoticeTests):
