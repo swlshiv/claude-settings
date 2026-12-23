@@ -557,9 +557,9 @@ def roster_session_lines(where, printed="", share=1):
                 "id by hand."]
     repo = github_repo(where) or "unknown repo"
     head = ["standing sessions of %s, from the live hat leases on origin (refs/heads/lease/<hat>):" % repo,
-            "Status is from the lease records, not live: run list_sessions for live status (tag cs-repo:%s). A brief names "
+            "Status is from the lease records, not live: run list_sessions for live status. A brief names "
             "a role or a slug, never an id typed by hand; send_message takes the id from a row below or from "
-            "your own list_sessions read. A standing session takes its hat lease with `lease take <hat>` to appear here." % repo]
+            "your own list_sessions read. A standing session takes its hat lease with `lease take <hat>` to appear here."]
     lines = []
     for role, title, sid in rows:
         named = "%s%s" % (role, ' "%s"' % title if title else "")
@@ -571,7 +571,7 @@ def roster_session_lines(where, printed="", share=1):
     try:
         import hook_text
         # print() ends the block with a newline, which counts as printed too.
-        return hook_text.fit("\n".join(head), lines, "", "run list_sessions (tag cs-repo:%s) for the rest" % repo,
+        return hook_text.fit("\n".join(head), lines, "", "run list_sessions for the rest",
                              "stdout", printed=printed + "\n", share=share).split("\n")
     except Exception:  # a cut that cannot run must not hide the roster
         return head + lines
