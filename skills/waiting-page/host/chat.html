@@ -304,7 +304,8 @@ function messageRow(m) {
     to.append(arrow(), make("span", "vh", "to "), putAddr(make("span", "addr"), m.to));
     route.append(make("span", "vh", "From "), putAddr(make("span", "addr"), m.from), to);
     const body = make("div", "mbody", m.body), more = make("button", "morebtn"), key = keyOf(m);
-    more.type = "button"; more.hidden = true;
+    /* An open body has nothing clipped for fitMore to measure, so its button shows from the start. */
+    more.type = "button"; more.hidden = !opened.has(key);
     const show = () => { const all = opened.has(key); body.classList.toggle("clamp", !all); more.textContent = all ? "Show less" : "Show more"; more.setAttribute("aria-expanded", String(all)); };
     more.addEventListener("click", () => { opened.has(key) ? opened.delete(key) : opened.add(key); show(); });
     show();
@@ -437,12 +438,15 @@ async function getThreads(before) {
 
 /* The newest page over the loaded list. With no older page loaded it replaces the list. Else the older messages stay,
    unless the newest page shares none with them, which would leave a hole that Older cannot fill. A kept message newer
-   than the page's oldest that the page lacks was undone. */
+   than the page's oldest that the page lacks was undone. first is the newest page's cursor: the same one on a full page
+   means the branch has not moved, even when the page holds no message to share. */
 function newest(data) {
+  const first = data.older;
+  if (S.deep && first && first === S.first) return { messages: S.messages, older: S.older, deep: true, first };
   const fresh = data.messages, seen = new Set(fresh.map(keyOf)), kept = S.messages || [];
-  if (!S.deep || !kept.some((m) => seen.has(keyOf(m)))) return { messages: fresh, older: data.older, deep: false };
+  if (!S.deep || !kept.some((m) => seen.has(keyOf(m)))) return { messages: fresh, older: data.older, deep: false, first };
   const floor = fresh.reduce((a, m) => m.sent < a ? m.sent : a, fresh[0].sent);
-  return { messages: [...fresh, ...kept.filter((m) => !seen.has(keyOf(m)) && m.sent <= floor)], older: S.older, deep: true };
+  return { messages: [...fresh, ...kept.filter((m) => !seen.has(keyOf(m)) && m.sent <= floor)], older: S.older, deep: true, first };
 }
 
 /* Refresh and Older each turn into Stop while they read. */
