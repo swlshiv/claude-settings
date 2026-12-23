@@ -71,8 +71,8 @@
   "rankWhy": "It stops draft pull request 4611, nothing else.",
   "recommended": "a",
   "ref": "step messaging-via-git-goes-to-the-ro (the messaging lane's plan for your pick c, 13:51 CST Dec 11)",
-  "replied": "2026-12-11T21:06:30-06:00",
-  "reply": "Part A is signed off, and part B comes back to you as its own question. The messaging lane builds part A only, in the CI alarm draft (4611) once the pull request ahead of it merges. A stopped job reads as stopped; the merger reruns failed jobs once, and a second stop counts red. Nothing is needed from you now. This is from the item text, not the code.",
+  "replied": "2026-12-23T02:16:01-06:00",
+  "reply": "You signed part A, and a red daily or manual run on main now opens a GitHub issue naming the Coordinator. Still open for you: is that enough, or should it also wake or mail the Coordinator?",
   "repo": "swlshiv/claude-settings",
   "short": "Sign the alarm plan",
   "shown": [

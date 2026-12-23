@@ -44,8 +44,8 @@
   "rankWhy": "Nothing is stopped; the lane keeps working.",
   "recommended": "a",
   "ref": "decision shared-savings-every-surface (lane even-mechanization)",
-  "replied": "2026-12-11T21:06:30-06:00",
-  "reply": "The two readers do different jobs: hooks/ruling_home.py checks that each 'home:' line in a memory file points at a tracked file, and past_rulings lists your rulings. past_rulings already reads the roadmap branch's rulings (662 files), but only open ones sharing words with the question, at most 8, from a local copy it never fetches. That points toward option B, though the lane recommends A; your pick is open.",
+  "replied": "2026-12-23T02:16:01-06:00",
+  "reply": "You said there should be one reader of record ids, not two, but named neither. Still open for you: should the question checker's reader be that one?",
   "repo": "swlshiv/claude-settings",
   "short": "Read B id reader",
   "shown": [

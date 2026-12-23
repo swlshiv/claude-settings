@@ -36,6 +36,8 @@
   "rankWhy": "Nothing is stopped; it decides how the old rows retire.",
   "recommended": "a",
   "ref": "step fixed-number-limits-census (Windows consultant's time-limits questions, mail e9efc6d47ce3 (21:45 CST Dec 11, relayed by triage))",
+  "replied": "2026-12-23T02:16:01-06:00",
+  "reply": "You already said time caps go, replaced by hang detection. Still open for you: may the few unexplained numbers that stop no run (clean-up ages, a lint estimate) stay as named exceptions?",
   "repo": "swlshiv/claude-settings",
   "short": "Time rows with no basis",
   "shown": [

@@ -44,8 +44,8 @@
   "rankWhy": "Nothing is stopped; the lane merges on green meanwhile.",
   "recommended": "a",
   "ref": "step docs-only-record-checks-diff (lane uniform-review, PR 4626, round 1 review)",
-  "replied": "2026-12-11T21:06:30-06:00",
-  "reply": "Verified at 20:58 CST Dec 11: my claim was partly true. The pull-request lists and the release-readiness check trust a Kind: docs-only record without re-reading files, but the cloud standing-session merge path does re-read them, and a record goes stale when the change grows. How the batch runner decides to merge is not checked. So option A closes a smaller gap than the card said; your pick is open.",
+  "replied": "2026-12-23T02:16:01-06:00",
+  "reply": "A check showed the cloud merge path already re-reads the changed files, but the reviewed list still trusts the typed docs-only line. Still open for you: should that list re-read the files too?",
   "repo": "swlshiv/claude-settings",
   "short": "Docs-only re-check at me",
   "shown": [

@@ -40,8 +40,8 @@
   "rankWhy": "Nothing is stopped; the lane acts on your pick.",
   "recommended": "a",
   "ref": "step pr-backlog-clear (backlog-health lane, 15:20 CST Dec 11)",
-  "replied": "2026-12-11T21:06:30-06:00",
-  "reply": "Draft 3286 turns your five model rulings into a table in the agent-model rule and would run the design reviewer on Sonnet; main still says Opus (your Oct 26 grant), so closing needs your word. Draft 3578 adds a page-check option listing asks with no reply at wake; main has no trace though its step is marked done, so closing loses the only copy. The lane leans keep both parked.",
+  "replied": "2026-12-23T02:16:01-06:00",
+  "reply": "Draft 3578 is closed on your word, and main has since changed two things draft 3286 held. Still open for you: archive and close draft 3286, or keep it parked?",
   "repo": "swlshiv/claude-settings",
   "short": "Old drafts 3286, 3578",
   "shown": [

@@ -50,6 +50,8 @@
     "d"
   ],
   "ref": "step compaction-audit-before-reply (compaction-settings lane, 19:4x CST Dec 11)",
+  "replied": "2026-12-23T02:16:01-06:00",
+  "reply": "The compaction settings and the reminder have since changed. Still open for you: do you want a script that prints each compaction, or a one-time count of what the handoff audit catches?",
   "repo": "swlshiv/claude-settings",
   "short": "Compaction follow-ups",
   "shown": [

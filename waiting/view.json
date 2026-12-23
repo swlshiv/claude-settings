@@ -111,15 +111,6 @@
       "n": 1129,
       "note": "i dont understand why there's two homes there should just be one? also, it doesnt seem like these eere checking the roadmap branch btu that's kinda important no arent a lot of rulings over there now"
     },
-    "ready-stage-two-keep": {
-      "at": "2026-12-12T01:04:10.926Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "ready-stage-two-keep",
-      "label": "comment",
-      "n": 1063,
-      "note": "approved trialing on degen how are we setting that up whats the plan"
-    },
     "relay-guard-lane-start": {
       "at": "2026-12-11T23:05:39.343Z",
       "choice": "none",
@@ -876,7 +867,6 @@
     "behind-main-line-for-lanes": {
       "added": "2026-12-11T13:50:41-06:00",
       "context": "Goal: a lane that has lived for days is told plainly that its checkout is far behind main, without moving its work.\nProblem (goal): after a merge, main's checkout and the pinned live copy move, but a lane's own branch never does, and a lane days behind is told only at start, resume, compact, clear and fork; you asked on the page whether there is a balance, and a plan needs your sign-off before any build.\nBased on (notes): the session start lane's plan at 13:50 CST Dec 11, read-only on main at 516c04b1bc, nothing run; its cost figures are unmeasured, and I did not read the code.\nBased on (ruling): own-session-start-clean-only (date unread), may be stale: it bars new output at session start, and this plan prints at a prompt, not at start.\nDeparts from: main \u2014 a lane days behind main gets its behind-main line only at start, resume, compact, clear and fork; this adds the same line, once per new main head, at a prompt when the checkout is at least 30 commits behind.\nWaiting on: nothing stopped; the session start lane builds only after your yes and measures how far behind today's worktrees are first.",
-      "dismissed": "2026-12-22T03:09:03.946Z",
       "earlier": [
         "Two things, both asked of the session start lane. First: does the stable branch move after any green run, not only after the nightly all-checks run. I have not read that, so I will not say yes or no; I only know from the record that the stable mover reads a main run's result. Second: you do not want a commit count as the measure, and you say the answer is not B. I asked the lane to propose a measure that is not a number of commits, such as whether the checkout is behind the stable branch, and to answer the first question with facts. The item stays open.",
         {
@@ -950,8 +940,8 @@
       "rankWhy": "Nothing is stopped; it is your own question, and the lane builds only after your yes.",
       "recommended": "a",
       "ref": "step lane-brings-main-in-when-behind (the session start lane's plan, 13:50 CST Dec 11, for your 13:48 CST question)",
-      "replied": "2026-12-11T21:06:30-06:00",
-      "reply": "A new lane is cut from the head of the checkout that starts it: local main in the main checkout, the worktree's own branch for an agent started inside a lane (unmeasured). A lane can run ahead of its stable rules by a median 35 minutes, at most 10 hours. Setting CLAUDE_SETTINGS_REF=main removes that lag, but a bad merge would break every session's hooks. It is your pick.",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "You ruled out building nothing, and said a count of 30 commits is the wrong measure. Still open for you: should a running lane be warned once its starting point is more than a day behind stable, or do you want another limit?",
       "repo": "swlshiv/claude-settings",
       "short": "Behind-main line for lanes",
       "shown": [
@@ -1043,8 +1033,8 @@
       "rankWhy": "It stops draft pull request 4611, nothing else.",
       "recommended": "a",
       "ref": "step messaging-via-git-goes-to-the-ro (the messaging lane's plan for your pick c, 13:51 CST Dec 11)",
-      "replied": "2026-12-11T21:06:30-06:00",
-      "reply": "Part A is signed off, and part B comes back to you as its own question. The messaging lane builds part A only, in the CI alarm draft (4611) once the pull request ahead of it merges. A stopped job reads as stopped; the merger reruns failed jobs once, and a second stop counts red. Nothing is needed from you now. This is from the item text, not the code.",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "You signed part A, and a red daily or manual run on main now opens a GitHub issue naming the Coordinator. Still open for you: is that enough, or should it also wake or mail the Coordinator?",
       "repo": "swlshiv/claude-settings",
       "short": "Sign the alarm plan",
       "shown": [
@@ -1280,6 +1270,8 @@
         "d"
       ],
       "ref": "step compaction-audit-before-reply (compaction-settings lane, 19:4x CST Dec 11)",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "The compaction settings and the reminder have since changed. Still open for you: do you want a script that prints each compaction, or a one-time count of what the handoff audit catches?",
       "repo": "swlshiv/claude-settings",
       "short": "Compaction follow-ups",
       "shown": [
@@ -1344,8 +1336,8 @@
       "rank": 89,
       "rankWhy": "Nothing is stopped; it is a five minute act that only you can do, after the code merges.",
       "ref": "step headless-api-key, ruling own-1071-a-key-first (lane api-key-claude-p, 15:3x CST Dec 11)",
-      "replied": "2026-12-11T21:03:36-06:00",
-      "reply": "Noted: the Mac part is done; the task stays open for the Windows part.",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "The Mac key is done. Still open for you: is the new key also on the Windows PC and in the cloud settings, or is the Mac enough?",
       "repo": "swlshiv/claude-settings",
       "short": "Create the hook API key",
       "status": "open",
@@ -1629,8 +1621,8 @@
       "rankWhy": "Nothing is stopped; the lane merges on green meanwhile.",
       "recommended": "a",
       "ref": "step docs-only-record-checks-diff (lane uniform-review, PR 4626, round 1 review)",
-      "replied": "2026-12-11T21:06:30-06:00",
-      "reply": "Verified at 20:58 CST Dec 11: my claim was partly true. The pull-request lists and the release-readiness check trust a Kind: docs-only record without re-reading files, but the cloud standing-session merge path does re-read them, and a record goes stale when the change grows. How the batch runner decides to merge is not checked. So option A closes a smaller gap than the card said; your pick is open.",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "A check showed the cloud merge path already re-reads the changed files, but the reviewed list still trusts the typed docs-only line. Still open for you: should that list re-read the files too?",
       "repo": "swlshiv/claude-settings",
       "short": "Docs-only re-check at me",
       "shown": [
@@ -1708,8 +1700,8 @@
       "rankWhy": "Nothing is stopped; it waits on slice 2 and the deploy.",
       "recommended": "a",
       "ref": "step page-moves-off-artifacts (GitHub App scope, from the lane's 21:50 CST message)",
-      "replied": "2026-12-22T14:59:59-06:00",
-      "reply": "Status: draft pull request 5388 builds the one-App read, and nothing is deployed. Your pick is needed before the deploy, not before the build. The options below now say what the lane found.",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "One GitHub App is now measured to be enough for public repos. Still open for you: deploy with it, and decide about a second read-only App only when a private repo needs the page?",
       "repo": "swlshiv/claude-settings",
       "short": "One App or two",
       "shown": [
@@ -1758,8 +1750,8 @@
       "rank": 92,
       "rankWhy": "Your grants interview waits on it.",
       "recommended": "a",
-      "replied": "2026-12-22T23:57:23-06:00",
-      "reply": "Filed from the grants-list chat: \"main changes only through a pull request\" stays (\"correct\"). Your questions on the other lines are being answered there; they are not filed as rulings, so this card stays open.",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "Three of the nine are settled: main changes only by pull request, docs-only work skips review, and the warning line is dropped. Still open for you: may the ones you called plain facts come off the list, with no change in behaviour?",
       "repo": "swlshiv/claude-settings",
       "short": "Nine merge limits",
       "shown": [
@@ -1829,7 +1821,6 @@
     "hang-reads-hung-or-red": {
       "added": "2026-12-06T18:48:17-06:00",
       "context": "Goal: one rule for what a hung run reads as, so the roles lane can write its decision on time limits and hangs.\nProblem (rule): three records disagree. R3 part 2 (your ruling, 14:09 CST Nov 10, form confirmed 14:10 CST) says a hang stop reads hung and is never red. Your ruling 557a says a second hang turns the check that rolls up every CI job red. the hang-stop decision says the tests that cover the changed files stay red on a hang. Only you can say which stands.\nBased on (ruling): ruled:r3 (2026-11-10), may be stale: your newer Nov 12 ruling 557a says a second hang turns the roll-up check red, which narrows it.\nBased on (notes): Windows' roles lane read of those three records (its 18:46 CST Dec 6 read); I have not read them. Until you answer, job caps stay as nets until a hang stop covers the job.\nDeparts from: main \u2014 the three records above disagree; each option makes one of them the rule.\nWaiting on: nothing stopped; the roles lane writes the decision after your answer.\nTwo questions you asked at 20:40 CST, answered from a fresh agent read of main at the stable pin (not re-read by me): does a hung run pass under A, and under B would the red say it was a hang? Under A a hung run does not pass. It reads 'hung', which is neither a pass nor a fail: it is retried once, then reported, and by A's own wording it never refuses a merge. So yes, inconclusive. That is looser than main today: a hung CI job already reads red and the merge refuses, and the merge tool's own lint run reads a hang as unknown, which also refuses the merge. Under B the red would not say why. On the pull request the check reads 'failed' and the red-job comment says 'CI job X failed'; the word HANG appears only inside that job's log. The 'labelled hung' part of B exists only as ruling text, and no code writes it. So B is easy to read only if the build adds the label to the check line and to the pull-request comment. Today a found hang is recorded in three places only: the job log, the merge tool's lint output, and one hand-kept note, so nothing yet makes the hang get addressed.",
-      "dismissed": "2026-12-22T01:43:09.239Z",
       "earlier": [
         {
           "replied": "2026-12-10T23:03:16Z",
@@ -1930,8 +1921,8 @@
       "rankWhy": "A rule record is written after your answer.",
       "recommended": "a",
       "ref": "Records R3, ruling 557a, hang-stop.md line 22; Windows mail bbbb06458c03",
-      "replied": "2026-12-11T21:49:54-06:00",
-      "reply": "C, D, E and G are now on the page as cards 1176, 1177, 1178 and 1179, sent by the Windows session at 21:45 CST. F needs no card: you already ruled it (the audit stops the session when it cannot run, and one check-in names a dead audit agent). The card on this question (hung or red) still waits for your pick.",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "Job time caps are gone, and you asked for more thought on this one. Still open for you: when the same job hangs a second time, should that block the merge or only be reported?",
       "repo": "swlshiv/claude-settings",
       "short": "Hang: hung or red?",
       "shown": [
@@ -2471,8 +2462,8 @@
       "rankWhy": "Nothing is stopped; the lane acts on your pick.",
       "recommended": "a",
       "ref": "step pr-backlog-clear (backlog-health lane, 15:20 CST Dec 11)",
-      "replied": "2026-12-11T21:06:30-06:00",
-      "reply": "Draft 3286 turns your five model rulings into a table in the agent-model rule and would run the design reviewer on Sonnet; main still says Opus (your Oct 26 grant), so closing needs your word. Draft 3578 adds a page-check option listing asks with no reply at wake; main has no trace though its step is marked done, so closing loses the only copy. The lane leans keep both parked.",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "Draft 3578 is closed on your word, and main has since changed two things draft 3286 held. Still open for you: archive and close draft 3286, or keep it parked?",
       "repo": "swlshiv/claude-settings",
       "short": "Old drafts 3286, 3578",
       "shown": [
@@ -2533,8 +2524,8 @@
       "rankWhy": "Nothing is stopped; one file moves after your yes.",
       "recommended": "a",
       "ref": "Rule file this-machine-msix-appdata.md (one Windows machine)",
-      "replied": "2026-12-11T14:22:05-06:00",
-      "reply": "The Windows consultant's plan for option a, read from the stable branch by the consultant, nothing built. 1) A new file in the repo holds the general facts only: a packaged Claude app's shell writes to a private copy of the app data folder and registry; start programs another way; install nothing into the app data folder. No user name, no machine path. 2) The Windows installer gets one new category, rules, linked file by file like agents and lint, about 30 lines. The Mac installer is unchanged: a Mac has no packaged-app problem. 3) This machine's own facts, two environment values and a patched terminal script pinned to one app version, stay in a small local file, not in the repo. 4) After the link works, the local copy is removed by hand, with a copy kept first; the installer never touches a person's own file. By machine: this packaged Windows PC gets the same text, now updated by pull; a classic-install Windows loads the rule but it never applies; a Mac gets nothing. Cost: one record-writer lane and one builder lane, and full review rounds because the installer is code; about 2.6 KB of context per Windows session. The check: install into a scratch folder with a clean home and see the rule linked; run again with no change; put a person's own file of the same name there and see it left alone; and a test that the repo file holds no user name or drive path. Unchecked: whether the installer has a test harness to reuse, and whether loading differs by app version. The item stays open for your pick.",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "You asked for a Windows plan and it is posted; one of its registry claims conflicts with a later probe. Still open for you: do you approve the plan once that claim is checked?",
       "repo": "swlshiv/claude-settings",
       "short": "Packaged-app rule, wide",
       "shown": [
@@ -2832,8 +2823,8 @@
         "a"
       ],
       "ref": "Your 02:20 and 02:21 CST asks (relayed by the Mac lane); step option-cost-read-from-code (record branch 2031dfc01b); page item 995 (question 114); Plan agent (opus) and refuter plan relayed by the Mac lane 02:27 CST, not read first-hand by triage",
-      "replied": "2026-12-06T12:50:00-06:00",
-      "reply": "Your pick a is recorded. Option b, fleshed out by a planner (its cites not re-read by me): every option's lose line on an open decision must cite a file line (path:line), or a dated \"(measured YYYY-MM-DD, what was checked and the result)\", or say \"unmeasured\". Gain is not checked, since it may name things that do not exist yet, as you said. No word list: a list of trigger words fails on 30 of 147 lines and about 10 of those would be false alarms. Today 3 of 35 open lose lines pass and 32 fail; closed items are never judged. Cost: one check in hooks/question_form.py with its own rule name (option-lose-cites), up to 18 test files re-pointed red then green, and the style line at output-styles/shiv-stylisms.md:92 (\"a cost claim with no measure may stand\") limited to text outside a lose line, which needs your word. It is built after a, and a fresh reviewer reads it. The word \"unmeasured\" passes with no read; that is option b's known cost. Two small points for you: a lose line like \"Nothing.\" would need \"; unmeasured\" added (no second escape word), and the check could also run on replies (one call). Pick again, or tell me if you want b built after a.",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "Your pick of a stands. Still open for you: the plan for b, including its limit on unmeasured cost claims.",
       "repo": "swlshiv/claude-settings",
       "short": "Costs in questions: read first",
       "shown": [
@@ -2908,8 +2899,8 @@
       "rankWhy": "Nothing is stopped; the lane keeps working.",
       "recommended": "a",
       "ref": "decision shared-savings-every-surface (lane even-mechanization)",
-      "replied": "2026-12-11T21:06:30-06:00",
-      "reply": "The two readers do different jobs: hooks/ruling_home.py checks that each 'home:' line in a memory file points at a tracked file, and past_rulings lists your rulings. past_rulings already reads the roadmap branch's rulings (662 files), but only open ones sharing words with the question, at most 8, from a local copy it never fetches. That points toward option B, though the lane recommends A; your pick is open.",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "You said there should be one reader of record ids, not two, but named neither. Still open for you: should the question checker's reader be that one?",
       "repo": "swlshiv/claude-settings",
       "short": "Read B id reader",
       "shown": [
@@ -2927,84 +2918,6 @@
       "status": "open",
       "title": "Which id reader becomes the home for the three shared reads?",
       "why": "The lane's lean."
-    },
-    "ready-stage-two-keep": {
-      "added": "2026-12-07T19:20:07-06:00",
-      "context": "Goal: decide whether the Mac ready-checks stage stays, given that the full CI run after ready cannot go.\nProblem (rule): 9 of the 10 red full CI runs failed in jobs the Mac stage never runs, so full CI stays, and a build or a merge-queue trial needs your grant.\nBased on (measured): the lane read the 300 newest PR runs of checks.yml (Dec 7 to Dec 8 UTC): 35 green full runs, median 2066 s; 10 of 45 full runs red; the draft stage median 11 s. Triage did not re-read them.\nBased on (notes): the lane found no stored timing for the Mac stage, no ruleset on main, no merge-queue trigger in any workflow, and an organization plan now reading enterprise; the old '5 macOS slots' reason may be stale.\nBased on (ruling): merge-queue-one-day-trial-for-ev (time unknown), may be stale: it plans a one-day merge-queue trial that option c here overlaps; and decision draft-until-reviewed (the rule that a pull request stays a draft until it is reviewed), may be stale: its 'Actions minutes are free' and 5-slot reasons predate the move to an organization.\nFact (the ready-stage lane read main's merge tool at 15:30 CST Dec 11): the ready check tests the pull request's own code, not that code combined with the latest main; a head that lacks main's newest commit but merges cleanly is kept. Only the merge tool's quick-check run and a non-default base run on a merge with main. So a queue would add only a CI proof of the combined tree, which the confirm step already reads by a merge test.\nDeparts from: main \u2014 the flow is draft, Mac ready checks, full CI \u2014 option b adds a stored stage-2 time and a read of the macOS limit, option c trials a merge queue for one day.\nWaiting on: nothing stopped; the lane waits and nothing else depends on it.",
-      "earlier": [
-        {
-          "replied": "2026-12-07T20:26:40-06:00",
-          "reply": "Answer from the ready-stage lane on Degen and Home, read only. Both are private repos in this organization, with no ruleset on main, only classic protection, and no merge-group trigger in either test file. Degen: 92 pull requests merged since Nov 30 (joyous 2, Home 27); its full test runs take a median of about 12 minutes when green; 30% of recent full runs were red. Home: 27 merged; full runs about 9 minutes green; jobs run on a runner called xcode-27 for iOS changes, which looks like a self-hosted Mac and which a queue would keep busy. A one-day trial in either touches: one pull request adding the merge-group trigger, a new ruleset on main with the queue rule (a settings change that needs your grant), and a check that the merge tool handles a queued merge (unread). Degen exercises the queue most, but sits outside the Mac lanes except for pull requests the Coordinator spawned lanes for, so it needs your grant and the Coordinator's lane. The lane recommends Degen, as you said, only after the merge tool is read against a queued merge. Still open for your pick."
-        },
-        {
-          "replied": "2026-12-11T19:10:00-06:00",
-          "reply": "Noted: you approve trialing a merge queue on Degen, and ask how it is set up and what the plan is. You gave no option letter, so the card stays open. What exists is the ready-stage lane's read (reply above): Degen and Home have no ruleset on main and no merge-group trigger. A one-day trial on Degen needs three pieces: (1) one pull request in Degen adding the merge-group trigger to its test workflow; (2) a new ruleset on Degen's main with the queue rule, a settings change that needs your grant and the Degen Coordinator's lane; (3) a check that the merge tool handles a queued merge (unread). There is no written plan beyond that list. The ready-stage lane's plan came at 19:18 CST (its read; I did not check Degen). First a correction from the lane: its earlier Degen numbers (63 full runs, median about 12 minutes, 30% red) are from Nov 15-16, before Degen's CI was turned off. Today Degen's test workflow runs only when started by hand (your Nov 16 ruling: private repos run no GitHub-hosted job on a push or pull request), it has no required checks and no ruleset. So a queue on Degen has nothing to test: the trial would prove the queue plumbing and the merge tool only, and says nothing about the queue's value for this repo (34 minutes of full CI, the Mac ready stage). Plan, all undone until you grant each act: (1) a builder adds a merge-group trigger and one cheap job to Degen's test workflow, via the Degen Coordinator's lane; this needs your word because the Nov 16 ruling bans a hosted job there; (2) the lane reads the merge tool, read only, no grant needed: the tool sends a direct merge call and no enqueue path was found, so during the trial pull requests would be merged by hand with GitHub's auto-merge; (3) you grant one ruleset on Degen's main with the queue rule, applied by the Degen Coordinator's lane, admin bypass kept so you can undo it; (4) every Degen pull request goes through the queue for one day. It measures pull requests queued and merged, median time in queue, ejections and why, hand work needed, any stall. It stops 24 hours after the ruleset goes on, or at once on a stuck queue; enforcement is turned off, nothing deleted. The lane's pick stays b (measure first). Its alternative: run step 2 now, or trial on this repo's own cheapest leg later. Your call: which of those. The card stays open."
-        }
-      ],
-      "home": "step ready-stage-two-measure",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-12T01:04:10.926Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "approved trialing on degen how are we setting that up whats the plan"
-      },
-      "n": 1063,
-      "options": [
-        {
-          "gain": "Nothing breaks.",
-          "how": "No change to the flow.",
-          "id": "keep-stage-two",
-          "key": "a",
-          "label": "Keep stage 2 as it is",
-          "lose": "Stage 2's cost stays unmeasured, and the same lint runs twice."
-        },
-        {
-          "gain": "Real numbers before you choose.",
-          "how": "A small build that records each ready-checks run's time, plus a read of the organization's limits; needs your grant and a step.",
-          "id": "measure-stage-two",
-          "key": "b",
-          "label": "Measure first: store stage 2's time and read the macOS and queue limits",
-          "lose": "A small build first; no change to the flow until the numbers are in."
-        },
-        {
-          "gain": "Stage 2 could drop if CI proves the merge.",
-          "how": "Full CI runs on each PR merged with main, in a queue.",
-          "id": "queue-trial-one-day",
-          "key": "c",
-          "label": "Trial a merge queue for one day on every PR",
-          "lose": "About 34 minutes per PR in line; it also needs a trigger, a ruleset and a change to the merge tool's lock."
-        }
-      ],
-      "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
-      "rank": 14,
-      "rankWhy": "Nothing waits on it; a one-line pick starts a small measure.",
-      "recommended": "b",
-      "ref": "Lane ready-stage-in-ci, relayed",
-      "replied": "2026-12-11T21:06:30-06:00",
-      "reply": "The plan is three acts, each waiting on your grant: add a merge-group trigger and one cheap job to Degen's test workflow, put one queue ruleset on Degen's main (admin bypass kept), then send every Degen pull request through the queue for one day. Degen's CI is off today, so this proves only the plumbing, not the value. The lane still picks measure first. Which do you want?",
-      "repo": "swlshiv/claude-settings",
-      "short": "Mac ready-checks stage",
-      "shown": [
-        {
-          "id": "keep-stage-two",
-          "key": "a",
-          "label": "Keep stage 2 as it is"
-        },
-        {
-          "id": "measure-stage-two",
-          "key": "b",
-          "label": "Measure first: store stage 2's time and read the macOS and queue limits"
-        },
-        {
-          "id": "queue-trial-one-day",
-          "key": "c",
-          "label": "Trial a merge queue for one day on every PR"
-        }
-      ],
-      "status": "open",
-      "title": "Should the Mac ready-checks stage (stage 2) stay as it is, be measured first, or be replaced by a one-day merge-queue trial?",
-      "why": "It is the lane's pick, and it gets the real stage-2 cost before you give up a stage or start a queue."
     },
     "relay-guard-lane-start": {
       "added": "2026-12-11T15:28:37-06:00",
@@ -3150,8 +3063,8 @@
       "rankWhy": "Nothing is stopped; the lane builds nothing meanwhile.",
       "recommended": "d",
       "ref": "step relayed-owner-words-count (relayed-owner-words lane, 15:16 CST Dec 11)",
-      "replied": "2026-12-11T21:06:30-06:00",
-      "reply": "You dislike tying a yes to time, so the lane sent three ideas that use no clock; I added them as D, E and F. The lane leans D: one use, only for the act and target you named, with E for a yes that names a whole task. D's gap is that a yes never used still fires once, later. Pick one; nothing is built from the time options.",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "You ruled out time limits. Still open for you: should a relayed yes end after one use for the act you named, or when the step it was for closes?",
       "repo": "swlshiv/claude-settings",
       "short": "Relayed yes age limit",
       "shown": [
@@ -3294,8 +3207,8 @@
       "rankWhy": "The page-redesign lane builds nothing on this until you pick.",
       "recommended": "a",
       "ref": "Check on claims made from an unchecked premise (Lucidity lane)",
-      "replied": "2026-12-11T18:38:32-06:00",
-      "reply": "Your 17:43 CST words, relayed by the Lucidity lane: you leave this question unanswered for now because it does not block the build, and will consider it after the fact. It stays open and is not blocking; the lane builds nothing on it. Update 18:38 CST Dec 11, his words typed in the Lucidity lane's chat at 18:36 and relayed: 'i think since then others have already started on this so this may be stale now'. I have not checked whether others started; the item stays open.",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "A judge now notes some uncited claims but never refuses. Still open for you: do you still want the report guard to refuse an unmarked cause sentence, although most hits were false?",
       "repo": "swlshiv/claude-settings",
       "short": "Report claim check",
       "shown": [
@@ -3561,8 +3474,8 @@
       "rankWhy": "Nothing is stopped; it replaces the earlier question you reframed.",
       "recommended": "a",
       "ref": "step page-moves-off-artifacts (platform comparison from the off-artifacts lane, 14:2x CST Dec 11)",
-      "replied": "2026-12-11T21:03:36-06:00",
-      "reply": "Yes: any of the three would hold the whole page by size (about 44 MB for everything the page touches; the whole record branch was not measured). The lane's pick is still git as the store, with a Durable Object only as a read cache, because every page write must reach git anyway and a second full copy adds nothing. If you want the database as the main store, that is a different design and the lane would ask it as its own question.",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "Git already holds the page data and the mail. Still open for you: do you want any database on top of git, or none for now?",
       "repo": "swlshiv/claude-settings",
       "short": "Store for mail and page",
       "shown": [
@@ -3796,6 +3709,8 @@
       "rankWhy": "Nothing is stopped; it decides how the old rows retire.",
       "recommended": "a",
       "ref": "step fixed-number-limits-census (Windows consultant's time-limits questions, mail e9efc6d47ce3 (21:45 CST Dec 11, relayed by triage))",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "You already said time caps go, replaced by hang detection. Still open for you: may the few unexplained numbers that stop no run (clean-up ages, a lint estimate) stay as named exceptions?",
       "repo": "swlshiv/claude-settings",
       "short": "Time rows with no basis",
       "shown": [
@@ -3818,67 +3733,6 @@
       "status": "open",
       "title": "What should happen to the hand-set time rows that have no stated basis?",
       "why": "It settles each row once and matches your ban; the other two leave hand-set numbers running."
-    },
-    "time-limits-which-table": {
-      "added": "2026-12-11T21:48:31-06:00",
-      "context": "Goal: The stale 3-hour ledger-push limit gets a row in the one table you meant.\nProblem (goal): that row is owed to your table, but no table is named, so it is unclear where the row goes.\nBased on (ruling): own-3-hours-for-now-stale-handwritten-limit (2026-12-05), may be stale: it was relayed by the Mac lane from your words 'every spot we have hand written times' (Dec 3 11:17) and 'that one table we keep of all the handwritten time limits' (Dec 5 18:06), and it names no table.\nBased on (ruling): decisions/outsider-fixed-numbers (2026-12-02 10:27), may be stale: it says a fixed number may stop or alter a run only when an outsider imposes it or you picked it, and it does not name a table.\nBased on (notes): the counts below (42, about 54 and about 480 rows) are the Windows consultant's read, not re-checked.\nDeparts from: main \u2014 names no table you chose; the limits file calls itself 'the one home' with 42 rows; this names which table is yours.\nWaiting on: nothing stopped; the Windows session acts after your pick.",
-      "home": "step limits-json-basis-field",
-      "kind": "decision",
-      "n": 1178,
-      "options": [
-        {
-          "gain": "It is the most complete table, the one you described on Dec 3.",
-          "how": "Use the one-time list of about 480 sites on the ledger branch as the table.",
-          "id": "the-census-of",
-          "key": "a",
-          "label": "The census of every hand-written time",
-          "lose": "It is a one-time snapshot on the ledger branch and no code reads it."
-        },
-        {
-          "gain": "It is on main, with a basis for each row.",
-          "how": "Use the table of about 54 rows in the decision on time limits.",
-          "id": "the-table-in",
-          "key": "b",
-          "label": "The table in the decision record",
-          "lose": "It is hand-written and holds no values on purpose."
-        },
-        {
-          "gain": "Code reads it, so the table cannot drift from what runs.",
-          "how": "Use the hooks' limits file (42 rows) and add a basis column.",
-          "id": "the-limits-file",
-          "key": "c",
-          "label": "The limits file the hooks read",
-          "lose": "It holds only 42 rows, not every hand-written time."
-        }
-      ],
-      "owner": "local_9723b333-434c-40c2-b9c2-3a8dcbf30db4",
-      "port": false,
-      "rank": 75,
-      "rankWhy": "Nothing is stopped; it names a home for one row.",
-      "recommended": "c",
-      "ref": "step limits-json-basis-field (Windows consultant's time-limits questions, mail e9efc6d47ce3 (21:45 CST Dec 11, relayed by triage))",
-      "repo": "swlshiv/claude-settings",
-      "short": "Which table of time limi",
-      "shown": [
-        {
-          "id": "the-census-of",
-          "key": "a",
-          "label": "The census of every hand-written time"
-        },
-        {
-          "id": "the-table-in",
-          "key": "b",
-          "label": "The table in the decision record"
-        },
-        {
-          "id": "the-limits-file",
-          "key": "c",
-          "label": "The limits file the hooks read"
-        }
-      ],
-      "status": "open",
-      "title": "Which table is 'that one table we keep' of hand-written time limits?",
-      "why": "It is the one table that code actually reads, and your earlier table questions were answered by adding rows to it."
     },
     "trust-card-guard-without-tags": {
       "added": "2026-12-22T07:39:31-06:00",
@@ -4070,8 +3924,8 @@
       "rank": 40,
       "rankWhy": "Not needed until the deploy is granted and slice 2 is merged.",
       "ref": "step page-moves-off-artifacts (the deploy's hand acts, from the lane's 21:44 CST report)",
-      "replied": "2026-12-11T17:31:49-06:00",
-      "reply": "No. Nothing for you to do now. These hand acts (a Cloudflare login and a GitHub App key) matter only after you grant the Worker deploy and slice 2 is built. You just granted the slice 2 build on item 1097 (no deploy); the deploy is a separate grant later. When that day comes the lane puts the exact command for each act here. The item stays open as a placeholder; no pick is needed.",
+      "replied": "2026-12-23T02:16:01-06:00",
+      "reply": "The Cloudflare login already works, and you have not granted the deploy. Still open for you: do the GitHub App, key and settings steps soon so the deploy can be asked, or leave them parked?",
       "repo": "swlshiv/claude-settings",
       "short": "Worker hand acts",
       "status": "open",
@@ -4142,9 +3996,6 @@
       "filed": "2026-12-11T20:16:11-06:00"
     },
     "read-b-one-id-reader": {
-      "filed": "2026-12-11T21:06:30-06:00"
-    },
-    "ready-stage-two-keep": {
       "filed": "2026-12-11T21:06:30-06:00"
     },
     "relay-guard-lane-start": {

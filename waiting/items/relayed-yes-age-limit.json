@@ -80,8 +80,8 @@
   "rankWhy": "Nothing is stopped; the lane builds nothing meanwhile.",
   "recommended": "d",
   "ref": "step relayed-owner-words-count (relayed-owner-words lane, 15:16 CST Dec 11)",
-  "replied": "2026-12-11T21:06:30-06:00",
-  "reply": "You dislike tying a yes to time, so the lane sent three ideas that use no clock; I added them as D, E and F. The lane leans D: one use, only for the act and target you named, with E for a yes that names a whole task. D's gap is that a yes never used still fires once, later. Pick one; nothing is built from the time options.",
+  "replied": "2026-12-23T02:16:01-06:00",
+  "reply": "You ruled out time limits. Still open for you: should a relayed yes end after one use for the act you named, or when the step it was for closes?",
   "repo": "swlshiv/claude-settings",
   "short": "Relayed yes age limit",
   "shown": [

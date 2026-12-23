@@ -1,5 +1,6 @@
 {
   "added": "2026-12-07T19:20:07-06:00",
+  "closed": "2026-12-23T02:16:01-06:00",
   "context": "Goal: decide whether the Mac ready-checks stage stays, given that the full CI run after ready cannot go.\nProblem (rule): 9 of the 10 red full CI runs failed in jobs the Mac stage never runs, so full CI stays, and a build or a merge-queue trial needs your grant.\nBased on (measured): the lane read the 300 newest PR runs of checks.yml (Dec 7 to Dec 8 UTC): 35 green full runs, median 2066 s; 10 of 45 full runs red; the draft stage median 11 s. Triage did not re-read them.\nBased on (notes): the lane found no stored timing for the Mac stage, no ruleset on main, no merge-queue trigger in any workflow, and an organization plan now reading enterprise; the old '5 macOS slots' reason may be stale.\nBased on (ruling): merge-queue-one-day-trial-for-ev (time unknown), may be stale: it plans a one-day merge-queue trial that option c here overlaps; and decision draft-until-reviewed (the rule that a pull request stays a draft until it is reviewed), may be stale: its 'Actions minutes are free' and 5-slot reasons predate the move to an organization.\nFact (the ready-stage lane read main's merge tool at 15:30 CST Dec 11): the ready check tests the pull request's own code, not that code combined with the latest main; a head that lacks main's newest commit but merges cleanly is kept. Only the merge tool's quick-check run and a non-default base run on a merge with main. So a queue would add only a CI proof of the combined tree, which the confirm step already reads by a merge test.\nDeparts from: main \u2014 the flow is draft, Mac ready checks, full CI \u2014 option b adds a stored stage-2 time and a read of the macOS limit, option c trials a merge queue for one day.\nWaiting on: nothing stopped; the lane waits and nothing else depends on it.",
   "earlier": [
     {
@@ -51,8 +52,8 @@
   "rankWhy": "Nothing waits on it; a one-line pick starts a small measure.",
   "recommended": "b",
   "ref": "Lane ready-stage-in-ci, relayed",
-  "replied": "2026-12-11T21:06:30-06:00",
-  "reply": "The plan is three acts, each waiting on your grant: add a merge-group trigger and one cheap job to Degen's test workflow, put one queue ruleset on Degen's main (admin bypass kept), then send every Degen pull request through the queue for one day. Degen's CI is off today, so this proves only the plumbing, not the value. The lane still picks measure first. Which do you want?",
+  "replied": "2026-12-23T02:16:01-06:00",
+  "reply": "Closed from your words (Dec 13, 18:49 CST): \"merge queue imo is not going away, this has been solid, it's gonna stand\". You then approved keeping the Mac and draft test rows in step, so the Mac ready stage stays in that reworked form. Say so if you still want it decided.",
   "repo": "swlshiv/claude-settings",
   "short": "Mac ready-checks stage",
   "shown": [
@@ -72,7 +73,7 @@
       "label": "Trial a merge queue for one day on every PR"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the Mac ready-checks stage (stage 2) stay as it is, be measured first, or be replaced by a one-day merge-queue trial?",
   "why": "It is the lane's pick, and it gets the real stage-2 cost before you give up a stage or start a queue."
 }

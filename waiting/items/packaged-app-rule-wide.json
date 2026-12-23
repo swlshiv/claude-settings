@@ -40,8 +40,8 @@
   "rankWhy": "Nothing is stopped; one file moves after your yes.",
   "recommended": "a",
   "ref": "Rule file this-machine-msix-appdata.md (one Windows machine)",
-  "replied": "2026-12-11T14:22:05-06:00",
-  "reply": "The Windows consultant's plan for option a, read from the stable branch by the consultant, nothing built. 1) A new file in the repo holds the general facts only: a packaged Claude app's shell writes to a private copy of the app data folder and registry; start programs another way; install nothing into the app data folder. No user name, no machine path. 2) The Windows installer gets one new category, rules, linked file by file like agents and lint, about 30 lines. The Mac installer is unchanged: a Mac has no packaged-app problem. 3) This machine's own facts, two environment values and a patched terminal script pinned to one app version, stay in a small local file, not in the repo. 4) After the link works, the local copy is removed by hand, with a copy kept first; the installer never touches a person's own file. By machine: this packaged Windows PC gets the same text, now updated by pull; a classic-install Windows loads the rule but it never applies; a Mac gets nothing. Cost: one record-writer lane and one builder lane, and full review rounds because the installer is code; about 2.6 KB of context per Windows session. The check: install into a scratch folder with a clean home and see the rule linked; run again with no change; put a person's own file of the same name there and see it left alone; and a test that the repo file holds no user name or drive path. Unchecked: whether the installer has a test harness to reuse, and whether loading differs by app version. The item stays open for your pick.",
+  "replied": "2026-12-23T02:16:01-06:00",
+  "reply": "You asked for a Windows plan and it is posted; one of its registry claims conflicts with a later probe. Still open for you: do you approve the plan once that claim is checked?",
   "repo": "swlshiv/claude-settings",
   "short": "Packaged-app rule, wide",
   "shown": [

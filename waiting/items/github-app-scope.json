@@ -57,8 +57,8 @@
   "rankWhy": "Nothing is stopped; it waits on slice 2 and the deploy.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (GitHub App scope, from the lane's 21:50 CST message)",
-  "replied": "2026-12-22T14:59:59-06:00",
-  "reply": "Status: draft pull request 5388 builds the one-App read, and nothing is deployed. Your pick is needed before the deploy, not before the build. The options below now say what the lane found.",
+  "replied": "2026-12-23T02:16:01-06:00",
+  "reply": "One GitHub App is now measured to be enough for public repos. Still open for you: deploy with it, and decide about a second read-only App only when a private repo needs the page?",
   "repo": "swlshiv/claude-settings",
   "short": "One App or two",
   "shown": [
