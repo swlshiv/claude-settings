@@ -17505,7 +17505,8 @@ test("hosted page: the Status tab says the status was not read while GET /status
 test("hosted page: a failed GET /status says the status was not read, and the tab's next opening reads again", async (t) => {
   // A missing status file and any other failed read of it are one reply from the Worker: 502, "status read failed".
   const cases = [
-    ["a missing status file", { status: null }, 502], ["a 502", { statusFail: "502" }, 502], ["offline", { statusFail: "offline" }, 0],
+    ["a body the tab cannot draw", { status: '{"steps":{},"build":{"panels":[null]}}' }, 200],
+    ["a missing status file", { status: null }, 502], ["a 502",{ statusFail: "502" }, 502], ["offline", { statusFail: "offline" }, 0],
     ["a refused key", { statusFail: "refused" }, 401], ["a body that is not JSON", { status: '{"steps":' }, 200],
     ["a body of null", { status: "null" }, 200], ["a body that is a list", { status: "[]" }, 200], ["a body with no steps", { status: "{}" }, 200],
     ["a body with null steps", { status: '{"steps":null,"topics":{},"meta":{}}' }, 200], ["a body with listed steps", { status: '{"steps":[],"topics":{},"meta":{}}' }, 200],
@@ -17517,7 +17518,7 @@ test("hosted page: a failed GET /status says the status was not read, and the ta
     assert.ok(await askStatus(page, store, 1), `${name}: the Status tab sent no GET /status`);
     assert.equal(store.statusSeen[0].status, code, `setup, ${name}: the Worker route answered another status`);
     const panel = await shown(page, "#sPanel");
-    assert.match(panel, STATUS_NOT_READ, `${name}: the tab does not say the status was not read`);
+    assert.match(panel, /Status not read\. Open this tab again to retry\./, `${name}: the tab does not show the not-read line`);
     assert.doesNotMatch(panel, FALSE_EMPTY, `${name}: the tab says a list is empty or there is no roadmap`);
     Object.assign(store, { status: HOSTED_STEPS, statusFail: "" });
     await questionsTab(page).click();
@@ -17525,6 +17526,20 @@ test("hosted page: a failed GET /status says the status was not read, and the ta
     assert.ok(await holds(page, () => document.getElementById("svOpen")?.innerText.includes("heron")), `${name}: the good retry was not drawn`);
     assert.doesNotMatch(await shown(page, "#sPanel"), STATUS_NOT_READ, `${name}: the tab still says not read after a good read`);
     await page.close();
+  }
+});
+
+test("hosted page: a status file that could not name the repo says the GitHub name is unknown, not that the build could not read the live file", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const { pulls, branches, landedPulls, ...live } = HOSTED_BUILD.live;
+  store.status = { ...HOSTED_STEPS, build: { ...HOSTED_BUILD, live: { ...live, read: "unknown (the repo's GitHub name is unknown, so no pull row was read)" } } };
+  const page = await openHost(t, store); if (!page) return;
+  assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status");
+  // innerText leaves out the closed disclosure that holds the build's own words, so this reads the tab's own sentence.
+  for (const part of ["#svWip", "#svLanded"]) {
+    const said = await shown(page, part);
+    assert.match(said, /GitHub name/i, `${part} does not say the repo's GitHub name is unknown`);
+    assert.doesNotMatch(said, /could not read/i, `${part} says the build could not read the live file`);
   }
 });
 

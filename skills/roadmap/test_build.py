@@ -5818,14 +5818,14 @@ class StatusJsonBuild(Fixture):
         self.addCleanup(slug.stop)
         self.commit_step("stuck", status="doing", title="A stalled step")
 
-    def live_file(self, pulls=(), landed=()):
+    def live_file(self, pulls=(), landed=(), own=True):
         pull = {"number": 1, "title": "Own pull", "branch": "lane/c1", "draft": False, "checks": "green",
                 "url": "https://github.com/%s/pull/1" % OWN_SLUG, "head": "a" * 40, "extraPull": UNDRAWN}
         merged = {"number": 2, "title": "Own merged pull", "branch": "c1", "merged": True, "mergedAt": iso_ago(60),
                   "url": "https://github.com/Acme/Widgets/pull/2", "extraLanded": UNDRAWN}
         self.write_live({
             "readAt": iso_ago(1), "extraLive": UNDRAWN,
-            "pulls": [pull, *pulls], "landedPulls": [merged, *landed],
+            "pulls": [pull, *pulls] if own else list(pulls), "landedPulls": [merged, *landed] if own else list(landed),
             "branches": [{"name": "lane/c9", "updatedAt": iso_ago(90), "extraBranch": UNDRAWN}],
             "threads": [{"title": "Private chat title " + UNDRAWN, "state": "working"}],
             "sessions": [session_row("session-" + UNDRAWN, "running", "cs-repo:acme/private-" + UNDRAWN, "cs-step:elsewhere")],
@@ -5893,14 +5893,48 @@ class StatusJsonBuild(Fixture):
 
     def test_status_file_skips_a_pull_row_that_names_another_repo(self):
         url = "https://github.com/acme/private-thing/pull/%d"
-        self.live_file(pulls=[{"number": 3, "title": "Elsewhere open", "url": url % 3}],
-                       landed=[{"number": 4, "title": "Elsewhere merged", "branch": "x", "merged": True, "url": url % 4}])
+        api = "https://api.github.com/repos/%s/pulls/%%d" % OWN_SLUG
+        old = "https://github.com/acme/old-widgets/pull/%d"
+        # 3 open rows and 2 landed rows are left out, so each list's count can be told apart.
+        self.live_file(pulls=[{"number": 303, "title": "Elsewhere open", "url": url % 303},
+                              {"number": 304, "title": "Elsewhere api open", "url": api % 304},
+                              {"number": 305, "title": "Elsewhere renamed open", "url": old % 305}],
+                       landed=[{"number": 404, "title": "Elsewhere merged", "branch": "x", "merged": True, "url": url % 404},
+                               {"number": 405, "title": "Elsewhere api merged", "branch": "y", "merged": True, "url": api % 405}])
         info, _, text = self.both_outputs()
-        self.assertEqual([r["number"] for r in info["live"]["pulls"]], [1, 3], "setup: the other repo's row did not reach ROADMAP_BUILD")
+        self.assertEqual([r["number"] for r in info["live"]["pulls"]], [1, 303, 304, 305], "setup: the other rows did not reach ROADMAP_BUILD")
         live = self.build_key(text)["live"]
         self.assertEqual([r["number"] for r in live["pulls"]], [1], "an open pull of another repo is in the status file")
         self.assertEqual([r["number"] for r in live["landedPulls"]], [2], "a merged pull of another repo is in the status file")
-        self.assertNotIn("private-thing", text, "the status file names another repo")
+        for held in ("private-thing", "old-widgets", "api.github.com", "Elsewhere"):
+            self.assertNotIn(held, text, "the status file holds a left-out row's url or title")
+        skipped = live["skipped"]
+        self.assertEqual(len(skipped), 2, "skipped does not hold one entry for each list that left rows out: %r" % skipped)
+        for count in (3, 2):
+            self.assertEqual(len([e for e in skipped if re.search(r"(?<!\d)%d(?!\d)" % count, e)]), 1,
+                             "no skipped entry says %d rows were left out: %r" % (count, skipped))
+        self.assertIsNone(re.search(r"30[345]|40[45]", " ".join(skipped)), "a skipped entry names a left-out number: %r" % skipped)
+
+    def test_status_file_reads_a_list_as_unread_when_every_row_was_left_out_and_empty_when_it_had_none(self):
+        foreign = {"number": 303, "title": "Elsewhere", "branch": "x", "merged": True,
+                   "url": "https://github.com/acme/private-thing/pull/303"}
+        for name, pulls, landed, want in (("every open row left out", [foreign], [], (None, [])),
+                                          ("every landed row left out", [], [foreign], ([], None)),
+                                          ("both lists truly empty", [], [], ([], []))):
+            with self.subTest(name):
+                self.live_file(pulls=pulls, landed=landed, own=False)
+                live = self.build_key(self.both_outputs()[2])["live"]
+                self.assertEqual((live.get("pulls"), live.get("landedPulls")), want,
+                                 "a list whose every row was left out must be unread, and an empty list empty")
+
+    def test_status_file_with_no_repo_name_leaves_the_pull_lists_out_and_says_the_name_is_unknown(self):
+        self.live_file()
+        with mock.patch.object(build, "github_slug", return_value=None):
+            text = self.both_outputs()[2]
+        live = self.build_key(text)["live"]
+        for key in ("pulls", "landedPulls", "branches"):
+            self.assertNotIn(key, live, "a list was read though no row can be told from another repo's")
+        self.assertRegex(live["read"], r"^unknown \(.*GitHub name", "live.read does not say the repo's GitHub name is unknown")
 
 
 class ForkRecord(Fixture):
