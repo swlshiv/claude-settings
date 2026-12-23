@@ -67,7 +67,7 @@ How the red-main check still sees a test-red main (`no-merge-onto-red-main`):
 - A skipped push run reads green only because a tested-green tree is on main. The run it rests on passed on that exact tree, with the suites its diff touched.
 - A red PR run, a direct push, an admin merge, a tree mismatch and a read error all run the Linux fast jobs on the push. A red Linux job makes the push run red. Main then reads red, and each merge prints its red tests (decision `no-merge-onto-red-main`: a PR may merge onto a red main; UNKNOWN still refuses).
 - A red Windows or mutation suite does not show on a push, since a push never starts those jobs. It shows at the next daily (Risk A).
-- A skipped push run clears no red nightly. It has `push-skip` success and `scope` skipped, with every suite job skipped, and a skipped job is no pass. Test: `merge/test_merge.py`, class `RedMainBrake`, `test_a_red_nightly_stays_red_under_a_newer_push_run_that_the_proven_skip_skipped`.
+- A skipped push run clears no red nightly. It has `push-skip` success and `scope` skipped, with every suite job skipped, and a skipped job is no pass. Test: `merge/test_merge_main_run.py`, class `RedMainBrake`, `test_a_red_nightly_stays_red_under_a_newer_push_run_that_the_proven_skip_skipped`.
 
 Why: every merge to main re-ran suites that a passing PR run had passed on the same tree, which cost Windows and macOS minutes and delayed the next merge. A tree equal to a tested-green tree has no new behaviour to test.
 
