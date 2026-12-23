@@ -61,14 +61,14 @@ GUARD_INPUTS = ".github/guard-inputs.txt"
 SELECTOR = "hooks/mutate_guard.py"
 NOWINDOW = "hooks/_nowindow.py"  # the inline Python block imports it (block_reads), and it runs the selector under the hang stop
 THIS_FILE = "lint/test_scope_differential.py"
-# The draft run's draft_proven read runs this file (`bash "$(dirname "$0")/green-head.sh"`, the queued_ready branch).
+# QUEUE_SCOPE's draft_proven read runs this file (`bash "$(dirname "$0")/../../.github/scripts/green-head.sh"`, the queued_ready branch).
 GREEN_HEAD = ".github/scripts/green-head.sh"
 # The records-only skip runs this file on a delta with code files (`python3 "$(dirname "$0")/../../lint/comment_only.py"`).
 COMMENT_ONLY = "lint/comment_only.py"
 # The files the script reads in SCOPE_FILES mode (guard-inputs.txt is read only by a diff run, and the skip rule keeps it anyway).
 SCOPE_INPUTS = ("hooks/guard-set.txt", "landed-dirs.txt", "lint/layout.json", GUARD_INPUTS)
-# The queued read runs this file (`bash "$root/actions/queue-scope/queue-scope.sh"`), for a pull_request with a REPO. No run
-# here sets REPO, so FIXTURE_FILES does not copy it: the call is never made.
+# The script runs this file on every run for its stage answers (`bash "$root/actions/queue-scope/queue-scope.sh" stage`).
+# FIXTURE_FILES does not copy it, so a fixture built from that list takes the script's no-sibling answers.
 QUEUE_SCOPE = "actions/queue-scope/queue-scope.sh"
 # A file the block loads through an import, not by a name in its code: NOWINDOW's load_verdict loads bin/verdict when
 # VERDICT_HANG_SECONDS is in the environment (hang_seconds_default). Each entry names the module that loads it.
@@ -532,16 +532,19 @@ class ScopeInputs(unittest.TestCase):
     """The skip rule's list, the scanner that keeps it equal to the script's reads, and the probe paths."""
 
     def test_skip_list_names_each_file_the_script_reads(self):
-        """Each file the script reads, by a name in its shell code or in its inline Python block, or loads by an import of that block."""
+        """Each file the script or QUEUE_SCOPE reads, by a name in its shell code or in the script's inline Python block, or loads by an
+        import of that block."""
         with open(os.path.join(REPO, SCRIPT), encoding="utf-8") as f:
             text = f.read()
         self.assertTrue(INLINE_PYTHON.search(text), "F7 the script's inline Python block is not found, so block_reads reads nothing")
-        scanned = script_reads(text) | block_reads(text)
+        with open(os.path.join(REPO, QUEUE_SCOPE), encoding="utf-8") as f:
+            queue_reads = script_reads(f.read(), posixpath.dirname(QUEUE_SCOPE))
+        scanned = script_reads(text) | block_reads(text) | queue_reads
         expected = set(SKIP_LIST) - {SCRIPT, THIS_FILE} - set(LOADED_BY_IMPORT)
         self.assertEqual(sorted(expected - scanned), [],
-                         "F7 the skip list names a file the script never reads: remove it from SKIP_LIST")
+                         "F7 the skip list names a file neither script reads: remove it from SKIP_LIST")
         self.assertEqual(sorted(scanned - expected - set(NOT_TAKEN)), [],
-                         "F7 the script reads a file the skip list lacks (add it to SKIP_LIST, or to NOT_TAKEN with its reason)")
+                         "F7 one of the two scripts reads a file the skip list lacks (add it to SKIP_LIST, or to NOT_TAKEN with its reason)")
         self.assertEqual(sorted(set(LOADED_BY_IMPORT) - set(SKIP_LIST)), [],
                          "F7 the inline block loads a file the skip list lacks (add it to SKIP_LIST)")
         for rel, loader in LOADED_BY_IMPORT.items():
@@ -638,10 +641,10 @@ class ScopeInputs(unittest.TestCase):
                          "one probe per directory and extension pair: lint/.py once, not once per file")
 
 
-def script_reads(text):
+def script_reads(text, folder=".github/scripts"):
     """The repo paths a shell script names as words it may read or run, from its code. Comments are skipped, quoted text is text (a
     quote may span lines), and a `$(...)` is code even inside double quotes: its words are read as code of their own. A word that a
-    top-level `)` closes (a case pattern) is left out; a `$(dirname ...)/` prefix makes the word relative to .github/scripts, a `$root/`
+    top-level `)` closes (a case pattern) is left out; a `$(dirname ...)/` prefix makes the word relative to `folder` (the script's own), a `$root/`
     prefix (the script's repo root) makes it relative to the repo root, and a bare word is relative to the repo root too (the script's
     working directory)."""
     words = []
@@ -655,7 +658,7 @@ def script_reads(text):
         rest = word[prefix.end():] if prefix else word
         if not re.fullmatch(r"[A-Za-z0-9_./-]+\.(?:txt|json|py|sh|yml)", rest):
             continue
-        found.add(posixpath.normpath(posixpath.join(".github/scripts" if dirname else ".", rest)))
+        found.add(posixpath.normpath(posixpath.join(folder if dirname else ".", rest)))
     return found
 
 
