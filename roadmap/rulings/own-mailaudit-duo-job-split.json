@@ -1,0 +1,12 @@
+{
+ "id": "own-mailaudit-duo-job-split",
+ "at": "2026-12-23T13:53:00-06:00",
+ "title": "A session may split mailaudit's iPhone Duo test job over eight Mac machines",
+ "ruling": "Owner, 13:53 CST Dec 23, typed in the shard lane's chat (relayed), on the Yes option of page card 1309: \"Sure approved idk if that's an immediate part of your purview / scope but yes sure\". The lane sent the task to the Mailaudit Coordinator.",
+ "quote": "Sure approved idk if that's an immediate part of your purview / scope but yes sure",
+ "source": "Message from lane local_d8ecd140-203a-4c69-b1a8-fb90afe7e7b9 to triage, 13:54 CST Dec 23, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "mailaudit-duo-test-job-split"
+}
