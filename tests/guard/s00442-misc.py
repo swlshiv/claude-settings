@@ -1256,6 +1256,7 @@ def lazy_named(cwd, text):
 
 def materialize_for(case):
     """Build every lazy fixture that a case's own fields name, before the case runs."""
+    # copy-of: hooks/test_guard.py: the fields of a case that may name a folder, a choice its dict cannot state
     fields = [case.get(k) for k in ("cwd", "env_path", "config", "transcript", "guard", "scratchpad_dir")]
     if case.get("raw"):  # a JSON payload, where a Windows path's backslashes are doubled
         fields.append(case["raw"].replace("\\\\", "\\"))
