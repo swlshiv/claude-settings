@@ -1,0 +1,12 @@
+{
+ "id": "cloud-lane-parity",
+ "title": "A cloud lane can finish its work as a local one does",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "why": "A cloud session should work as well as a local one.",
+ "note": "Cloud-parity session report, not checked by triage: a read-only agent found four gaps on main that stop a cloud lane from finishing (ready marking, the queue clash check, opening a pull request among them). The fix order waits on the owner (page card). Kin: steps gh-write-cloud-no-pr-route, shared-session-setup-capability.",
+ "source": "Cloud Setup session (local_874fd1dc) to triage, 00:06 CST Dec 23.",
+ "updatedAt": "2026-12-23T00:06:59-06:00"
+}
