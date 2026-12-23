@@ -524,6 +524,7 @@ OLD_MAC_JOBS = {
         ("Simulator boot-record fixture suite", MAC_OWN, "python3 hooks/test_sim_boot_record.py", {}),
         ("Guard wrappers fixture suite", MAC_OWN, "python3 hooks/test_wrappers.py", {}),
         ("Session start notice suite", MAC_OWN, "python3 hooks/test_session_start.py", {}),
+        ("Session setup suite", MAC_OWN, "python3 hooks/test_session_setup.py", {}),
         ("Start check suite", MAC_OWN, "python3 hooks/test_start_check.py", {}),
         ("Refusal settle fixture suite", MAC_OWN, "python3 lint/test_report_guard_refusal.py", {}),
         ("Stop-hook guard fixture suite", MAC_OWN, "python3 lint/test_report_guard.py", {}),
