@@ -13,7 +13,7 @@ Modes:
   A plain typed ask that holds the word `override` may grant one too, after a model call
   (decision owner-override; hooks/override.py). It prints one more line.
   When the session's folder is gone, it also prints a line that says so.
-  A typed message removes a `!!` or `??` title code (decision session-title-status).
+  When a typed message ends a `!!` or `??` title code, it prints the rename line (decision session-title-status).
 - --agent: Gives an agent the time in US Central as context. settings.json no longer runs it at SubagentStart,
   because hooks/agent_brief.py prints the same text (`agent_context`) in the brief. The flag stays for a session that
   read its hook list before that change.
@@ -26,7 +26,6 @@ Plain stdout is context for UserPromptSubmit. SubagentStart takes context only a
 A prompt turn holds all its output until the run ends (`Printed`). When a judge call failed in this process, the output is
 instead one JSON object: the shared alert as `systemMessage`, and as `additionalContext` the judge line, then the held text (decision judge-fail-alert;
 decision_watch.emit_judge_alert). The object is the whole of stdout, so no line follows it.
-A turn that removes a title code prints one object too: `sessionTitle`, and the held text as `additionalContext`.
 The US rule is coded here, not read from zoneinfo: Windows Python often has no tz database.
 Advisory, fail-open: any error prints one stderr line and exits 0.
 
@@ -473,11 +472,11 @@ def capture(raw, stamp, titles=None):
     return typed
 
 
-def cleared_title(raw, titles=()):
-    """The session title an owner's typed message sets (hooks/title_status.py), or None."""
+def title_line(raw, titles=()):
+    """The rename line that an owner's typed message calls for (hooks/title_status.py), or None."""
     try:
         import title_status
-        return title_status.cleared_title(json.loads(raw.decode("utf-8")), titles)
+        return title_status.message_line(json.loads(raw.decode("utf-8")), titles)
     except Exception:  # advisory and quiet: the title keeps its code
         return None
 
@@ -641,7 +640,6 @@ class Printed:
     def __init__(self, out):
         self.out = out
         self.written = []
-        self.title = None  # the session title this prompt sets, if any
 
     def write(self, text):
         self.written.append(text)
@@ -660,17 +658,12 @@ class Printed:
         Otherwise each chunk goes out in its own try, so a chunk stdout cannot encode becomes one stderr line and the rest still print."""
         dw = sys.modules.get("decision_watch")
         output = {"hookEventName": "UserPromptSubmit", "additionalContext": self.text().rstrip("\n")}
-        if self.title is not None:
-            output["sessionTitle"] = self.title
         try:
             if dw is not None and dw.judge_alert():
                 dw.emit_judge_alert({"hookSpecificOutput": output})
                 return
         except Exception as e:  # the alert is advisory: the plain text still goes out
             print("local_time: judge alert: %s" % e, file=sys.stderr)
-        if self.title is not None:  # only the JSON form carries a title
-            self.out.write(json.dumps({"hookSpecificOutput": output}) + "\n")
-            return
         for chunk in self.written:
             try:
                 self.out.write(chunk)
@@ -833,7 +826,9 @@ def main(argv):
             try:
                 titles = []
                 if capture(raw, stamp[len("Local time: "):], titles):
-                    seen.title = cleared_title(raw, titles)
+                    rename = title_line(raw, titles)
+                    if rename:
+                        print(rename)
             except Exception as e:  # a capture error never stops the grant
                 print("local_time: capture: %s" % e, file=sys.stderr)
             try:

@@ -259,6 +259,20 @@ class ConfigFile(tm.Env):
         self.assertIn("main is not the default branch (trunk)", out)
 
 
+    def test_a_ref_lock_loss_on_the_config_s_fetch_of_the_base_is_retried_and_the_config_loads(self):
+        put_base_config(self, json.dumps(dict(CONFIG, merge={"deadlineMinutes": 7})))
+        fetches = self.script_git(lambda words: words[0] == "fetch" and tm.BASE_REFSPEC in words, [tm.LOCK_LOSS])
+        cfg = stopped = None
+        try:
+            cfg = merge.load_config(self.co, "main", merge.DEFAULT_CONFIG)
+        except merge.Stop as e:
+            stopped = str(e)
+        self.assertGreaterEqual(len(fetches), 1, "precondition: the config's fetch of main never ran, so the lock loss was not injected")
+        self.assertIsNone(stopped, "one ref lock loss on the config's fetch of main stopped the run instead of a retry")
+        self.assertEqual(cfg["merge"]["deadlineMinutes"], 7, "the config is not the one origin's main holds, so the retried fetch did not bring it")
+        self.assertEqual(len(fetches), 2, "the config's fetch of main did not run exactly twice after one lock loss")
+
+
 UNKNOWN_REQUIRED_CHECKS = "second-proof"  # a requiredChecks value merge.PINNED_STRINGS does not hold: the running tool refuses a stamp that sets it
 
 
