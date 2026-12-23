@@ -574,16 +574,17 @@ VERDICT_SRC = "import subprocess, sys\nsys.exit(subprocess.run(sys.argv[1:]).ret
 BUSY_LOAD = "9.0"  # over the darwin row's 4.0: a run that judges the CPU waits out COMPILE_QUEUE_WAIT_S and never starts
 
 
-class CheapLintsRunTest(CompileCpuCase):
-    """`compile-queue run -- [verdict] cheap-lints ...` runs at once, with no CPU wait and no slot: cheap-lints is a lint, not a
-    compile (decision machine-load-brake). It answers at once on --diff and waits by itself in the full form. A command that only
-    mentions cheap-lints still waits, and the disk floor still refuses. cheap-lints and verdict are stubs on this run's folder."""
+class NoSlotRunTest(CompileCpuCase):
+    """`compile-queue run -- [verdict] CMD` runs at once, with no CPU wait and no slot, when CMD is a lint or a hold, not a compile
+    (decision machine-load-brake). cheap-lints answers at once on --diff and waits by itself in the full form. `sim-test --hold`
+    takes no slot (bin/sim-test's header); --hold counts only among sim-test's own leading flags. A command that only mentions
+    either still waits, and the disk floor still refuses. cheap-lints, sim-test and verdict are stubs on this run's folder."""
 
     def setUp(self):
         super().setUp()
         self.bin = os.path.join(self.config, "stubs")
         os.mkdir(self.bin)
-        for name, src in (("cheap-lints", MARK_SRC), ("cheap-lints.cmd", MARK_SRC), ("verdict", VERDICT_SRC)):
+        for name, src in (("cheap-lints", MARK_SRC), ("cheap-lints.cmd", MARK_SRC), ("sim-test", MARK_SRC), ("verdict", VERDICT_SRC)):
             path = os.path.join(self.bin, name)
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write("#!%s\n%s" % (sys.executable, src))
@@ -602,8 +603,8 @@ class CheapLintsRunTest(CompileCpuCase):
                               PATH=self.bin + os.pathsep + os.environ.get("PATH", ""), **extra)
         return proc, os.path.exists(marker)
 
-    def cheap_lints_forms(self):
-        """The command words that run cheap-lints: by script path, and on POSIX also as an executable, bare or through verdict."""
+    def free_forms(self):
+        """The commands that are no compile: cheap-lints by script path, and on POSIX also both tools as executables."""
         script = [sys.executable, self.stub("cheap-lints")]
         forms = {"python on the script, --diff": script + ["--diff", "main"], "python on the script, the full form": script}
         if os.name != "nt":
@@ -612,39 +613,52 @@ class CheapLintsRunTest(CompileCpuCase):
                           "a path to it": [self.stub("cheap-lints"), "--diff", "main"],
                           "cheap-lints.cmd": [self.stub("cheap-lints.cmd"), "--diff", "main"],
                           "through verdict": ["verdict", "cheap-lints", "--diff", "main"],
-                          "through a path to verdict": [self.stub("verdict"), self.stub("cheap-lints"), "--diff", "main"]})
+                          "through a path to verdict": [self.stub("verdict"), self.stub("cheap-lints"), "--diff", "main"],
+                          "sim-test --hold": ["sim-test", "--hold"],
+                          "sim-test --hold with its flags and a command": [self.stub("sim-test"), "--device", "pro", "--hold",
+                                                                           "--for", "60", "--", "true"],
+                          "sim-test with --hold after --for": ["sim-test", "--for", "60", "--hold"],
+                          "sim-test --hold through verdict": ["verdict", "sim-test", "--hold"]})
         return forms
 
-    def test_cheap_lints_runs_with_no_cpu_wait(self):
-        for form, cmd in self.cheap_lints_forms().items():
+    def test_a_lint_or_a_hold_runs_with_no_cpu_wait(self):
+        for form, cmd in self.free_forms().items():
             with self.subTest(form=form):
                 proc, ran = self.run_marked(cmd, BUSY_LOAD)
-                self.assertTrue(ran, "%s: cheap-lints waited for the CPU and did not run: %s" % (form, proc.stderr.strip()))
+                self.assertTrue(ran, "%s: waited for the CPU and did not run: %s" % (form, proc.stderr.strip()))
                 self.assert_exit(proc, 0)
 
     @unittest.skipUnless(sys.platform in ("darwin", "win32"), "only the granted path takes a slot; Linux takes the skip path")
-    def test_cheap_lints_takes_no_slot(self):
-        for form, cmd in self.cheap_lints_forms().items():
+    def test_a_lint_or_a_hold_takes_no_slot(self):
+        for form, cmd in self.free_forms().items():
             with self.subTest(form=form):
                 proc, ran = self.run_marked(cmd, QUIET_LOAD)
                 self.assertTrue(ran, "scope: %s did not run at a quiet CPU: %s" % (form, proc.stderr.strip()))
                 slot = self.last_run(form).get("slot")
-                self.assertEqual(slot, "-", "%s: cheap-lints took a slot (slot=%s)" % (form, slot))
+                self.assertEqual(slot, "-", "%s: took a slot (slot=%s)" % (form, slot))
 
-    def test_control_a_command_that_only_mentions_cheap_lints_still_waits(self):
+    def test_control_a_compile_or_a_mere_mention_still_waits(self):
         mark = [sys.executable, "-c", MARK_SRC]
         forms = {"an argument": mark + ["cheap-lints"],
-                 "a quoted text": [sys.executable, "-c", MARK_SRC + "# cheap-lints --diff main\n"]}
+                 "a quoted text": [sys.executable, "-c", MARK_SRC + "# cheap-lints --diff main\n"],
+                 "sim-test --hold as arguments": mark + ["sim-test", "--hold"]}
         if os.name != "nt":
             forms.update({"an argument after verdict": ["verdict"] + mark + ["cheap-lints", "--diff"],
                           "cheap-lints, then more, in sh -c": ["sh", "-c", "cheap-lints; %s -c %s"
                                                                % (shlex.quote(sys.executable), shlex.quote(MARK_SRC))],
                           "an echoed text in sh -c": ["sh", "-c", "echo '# cheap-lints'; %s -c %s"
-                                                      % (shlex.quote(sys.executable), shlex.quote(MARK_SRC))]})
+                                                      % (shlex.quote(sys.executable), shlex.quote(MARK_SRC))],
+                          "sim-test with no --hold": ["sim-test", "test", "-scheme", "App"],
+                          "sim-test with a device and no --hold": [self.stub("sim-test"), "--device", "pro"],
+                          "sim-test through verdict with no --hold": ["verdict", "sim-test"],
+                          "--hold among xcodebuild's arguments": ["sim-test", "-scheme", "App", "--hold"],
+                          "--hold after --": ["sim-test", "--", "--hold"],
+                          "sim-test --hold, then more, in sh -c": ["sh", "-c", "sim-test --hold; %s -c %s"
+                                                                   % (shlex.quote(sys.executable), shlex.quote(MARK_SRC))]})
         for form, cmd in forms.items():
             with self.subTest(form=form):
                 proc, ran = self.run_marked(cmd, BUSY_LOAD)
-                self.assertFalse(ran, "%s: the command ran over the CPU limit, as if it were cheap-lints" % form)
+                self.assertFalse(ran, "%s: the command ran over the CPU limit, as if it were a lint or a hold" % form)
                 self.assert_exit(proc, 1)
 
     @unittest.skipUnless(sys.platform in ("darwin", "win32"), "the take's disk refusal is on the granted path")
