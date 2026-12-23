@@ -296,7 +296,7 @@ GitHub App installation token, on the App's budget (app_token; decision gh-api-b
 A cloud session runs the whole flow (c53): its proxy passes `gh api` reads, PUT pulls/N/merge and a push to refs/heads, so the lock is a
 git push there (default_lock). Its proxy refuses a ref delete: the lock is released by an expired commit, and the branch deletes print "not deleted".
 Under a merge_queue rule on the base (Host.queue_rule, read under every merge.requiredChecks value) the merge call is an enqueue, not the PUT: after the same gates, on a green head only
-(no lane-lint lift), Host.enqueue sends the merge path's one GraphQL write, enqueuePullRequest at the proven head, and the run prints QUEUED_LINE and ends. A cloud session prints the MCP auto-merge call instead.
+(no lane-lint lift), Host.enqueue sends the merge path's one GraphQL write, enqueuePullRequest at the proven head, and the run prints QUEUED_LINE and ends. A cloud session has no GraphQL and sends Host.cloud_enqueue, a REST call, instead.
 `merge N --confirm` on a pull request the queue merged runs the after-merge steps alone (confirm_merged). It takes no merge lock; after_landed holds the clone's after-merge lock (after_merge_lock) around the local base and afterMerge, waiting for another run's turn at most AFTER_MERGE_LOCK_WAIT_SECONDS.
 An enqueue holds the merge lock for one span (confirm): the queue-entry read (Host.queue_entries), the `git merge-tree` of the head with each entry's head and the read of the guard test section numbers the head and each entry add (queue_clash) and the enqueue call; the fetch of the branch heads runs before the take. The record claim, its push, prove and every wait for a pushed head run unlocked: GitHub's queue orders the merges. A live lock is waited for at most ENQUEUE_LOCK_WAIT_SECONDS before the span (take_merge_lock, patient). confirm refuses on a conflict, naming the entry and files, on a section number that the head and an entry ahead both add, naming the number, both files, the entry and the next free number (SECTION_CLASH_CITE), and on a failed read: the queue, a head the clone lacks, a merge-tree with no answer or a section read (READ_CITE). A PUT merge (no queue rule) takes the merge lock and stops at once on a live one. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
 """
@@ -2318,8 +2318,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                 say(f"merge: the claim is pushed to {branch} at {claim_sha[:9]}. Nothing was merged. Run --confirm again when the new head is green. {CLAIM_STEP_CITE}")
                 return 0
             if queue:  # the one lock span of a queue run: the queue-entry read, the merge-trees, the guard section number reads and the enqueue call, so no other enqueue slips in between them. The claim, its push, prove and every wait ran unlocked above, and the fetch of the branch heads runs before the take
-                if os.environ.get("CLAUDE_CODE_REMOTE") != "true":  # a cloud session has no GraphQL: it reads no queue
-                    fetch_branch_heads(wt)  # a head it fails to bring in reads as unknown in queue_clash, which refuses
+                fetch_branch_heads(wt)  # a head it fails to bring in reads as unknown in queue_clash, which refuses
                 with timed_phase("enqueue-lock"):  # the lock take, the clash check and the enqueue call, so their owner calls file under it
                     try:
                         token = take_merge_lock(lock, base, patient=True)
@@ -2335,13 +2334,10 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                             lock.release(base, token)
                             token = host.before_wait = None
 
-                    if os.environ.get("CLAUDE_CODE_REMOTE") != "true":
-                        clash = queue_clash(host, wt, n, sha, base_ref)
-                        if clash:
-                            fail(clash)
-                    code = enqueue_step(host, n, sha, info, lifts, fail, unlock)
-                    unlock()  # the cloud path of enqueue_step returns before it unlocks
-                    return code
+                    clash = queue_clash(host, wt, n, sha, base_ref)
+                    if clash:
+                        fail(clash)
+                    return enqueue_step(host, n, sha, info, lifts, fail, unlock)
             try:  # the PR's own paths. --no-renames: a moved file names both paths. -z: git does not quote a non-ASCII name. Any failure of this read leaves the list unknown and never holds the merge
                 c, names = git(wt, "diff", "--name-only", "--no-renames", "-z", f"{base_ref}...{sha}")
             except (subprocess.TimeoutExpired, OSError):
@@ -3614,8 +3610,6 @@ identity = _rc.identity
 commit_claim = _rc.commit_claim
 _q = load_family("merge_queue.py")  # the queue family: the enqueue, the clash read, the take-out and the queue hint; each name stays readable as merge.<name>
 QUEUED_LINE = _q.QUEUED_LINE
-AUTO_MERGE_LINE = _q.AUTO_MERGE_LINE
-AUTO_MERGE_CALL = _q.AUTO_MERGE_CALL
 queue_hint = _q.queue_hint
 take_out_refusal = _q.take_out_refusal
 take_out = _q.take_out
