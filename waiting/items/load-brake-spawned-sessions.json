@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-23T15:01:00-06:00",
+  "context": "Goal: a full Mac slows down on its own and stays recoverable.\nProblem (rule): spawned sessions keep running commands on a full Mac, and braking them stops running work, so should the brake stop them as it stops agents?\nBased on (notes): the lane reports the app's session files name a parent for 910 of 1,409 sessions.\nBased on (ruling): item 168 a (Nov 4), a lane session is braked as an agent is.\nDeparts from: main \u2014 a full machine stops agents only; yes also refuses spawned sessions, except one holding a standing role.\nWaiting on: nothing stopped; that lane builds it on a yes.",
+  "home": "step load-brake-stops-spawned-sessions",
+  "id": "load-brake-spawned-sessions",
+  "kind": "decision",
+  "n": 1312,
+  "options": [
+    {
+      "gain": "Spawned sessions stop adding load on a full Mac.",
+      "how": "On a full Mac, a spawned session's commands and file writes are refused unless it holds a standing role.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "Their unfinished work waits uncommitted until the load drops."
+    },
+    {
+      "gain": "Spawned sessions never stall mid-task.",
+      "how": "Only agents are stopped, as today.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "They can keep filling a full Mac."
+    }
+  ],
+  "owner": "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d",
+  "port": false,
+  "rank": 104,
+  "rankWhy": "Your Mac is overloaded now.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Brake spawned sessions",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should a full Mac stop spawned sessions' commands, as it stops agents'?",
+  "why": "A full Mac is slowing every session now."
+}

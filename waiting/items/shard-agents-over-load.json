@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-23T15:02:04-06:00",
+  "context": "Goal: get the faster tests merged, so the merge queue waits less.\nProblem (rule): only you can lift the load brake, so should the shard lane start two agents while the Mac is over its limit?\nBased on (notes): the lane reports the brake refused an agent at 17 per CPU against a limit of 10, about 14:52 on Dec 23.\nDeparts from: main \u2014 the brake refuses agents above the limit; yes starts two now.\nWaiting on: two agents; that lane reads CI runs meanwhile.",
+  "home": "step shard-draft-mac-leg",
+  "id": "shard-agents-over-load",
+  "kind": "decision",
+  "n": 1313,
+  "options": [
+    {
+      "gain": "A reviewer and a test writer for the faster tests start now.",
+      "how": "In the shard lane's chat you send the line override load-brake.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "The Mac gets slower for your other sessions."
+    },
+    {
+      "gain": "No extra load.",
+      "how": "Both wait for the load to drop.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "The faster tests land later."
+    }
+  ],
+  "owner": "local_d8ecd140-203a-4c69-b1a8-fb90afe7e7b9",
+  "port": false,
+  "rank": 103,
+  "rankWhy": "It stops mattering once the load drops.",
+  "recommended": "b",
+  "repo": "swlshiv/claude-settings",
+  "short": "Two agents on a full Mac",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should two agents start for the faster tests while the Mac is over its load limit?",
+  "why": "The Mac is already far over its limit."
+}

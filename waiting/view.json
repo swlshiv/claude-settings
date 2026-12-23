@@ -2439,6 +2439,54 @@
       ],
       "title": "Edit settings.json so a session may review a pull request"
     },
+    "load-brake-spawned-sessions": {
+      "added": "2026-12-23T15:01:00-06:00",
+      "context": "Goal: a full Mac slows down on its own and stays recoverable.\nProblem (rule): spawned sessions keep running commands on a full Mac, and braking them stops running work, so should the brake stop them as it stops agents?\nBased on (notes): the lane reports the app's session files name a parent for 910 of 1,409 sessions.\nBased on (ruling): item 168 a (Nov 4), a lane session is braked as an agent is.\nDeparts from: main \u2014 a full machine stops agents only; yes also refuses spawned sessions, except one holding a standing role.\nWaiting on: nothing stopped; that lane builds it on a yes.",
+      "home": "step load-brake-stops-spawned-sessions",
+      "id": "load-brake-spawned-sessions",
+      "kind": "decision",
+      "n": 1312,
+      "options": [
+        {
+          "gain": "Spawned sessions stop adding load on a full Mac.",
+          "how": "On a full Mac, a spawned session's commands and file writes are refused unless it holds a standing role.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "Their unfinished work waits uncommitted until the load drops."
+        },
+        {
+          "gain": "Spawned sessions never stall mid-task.",
+          "how": "Only agents are stopped, as today.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "They can keep filling a full Mac."
+        }
+      ],
+      "owner": "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d",
+      "port": false,
+      "rank": 104,
+      "rankWhy": "Your Mac is overloaded now.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Brake spawned sessions",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should a full Mac stop spawned sessions' commands, as it stops agents'?",
+      "why": "A full Mac is slowing every session now."
+    },
     "note-step-line-meaning": {
       "added": "2026-12-16T23:56:58-06:00",
       "context": "Goal: a note can carry a step line so its step can find it, like a ticket tag, with no new session to run.\nProblem (goal): the Step line can mean fixed by this step, found by it, or two keys, and your ruling at 08:42 CST Dec 17 that notes are tracked and not all solved changes which meaning fits.\nBased on (notes): lane backlog-health's plan and refuter verdict \"revise\" (relayed 23:54 CST Dec 16, read-only, nothing built, and I did not re-run its samples).\nBased on (notes): the lane relayed your typed words at 08:56 CST Dec 17, \"I dont think the goal though is for notes to all be done/solved moreso just tracked\" and \"yeah rewrite em\", and reads them as favoring a label with no delete list.\nBased on (ruling): decisions/notes-sightings-expiry (time unknown), may be stale: it says a repeat sighting refreshes the date, two sightings make a debt and an expired note is only listed, and your 08:42 CST Dec 17 words say notes are tracked, not all solved.\nDeparts from: main \u2014 a note carries no step line; the options add a Step: line to a note.\nWaiting on: nothing stopped; the lane's first act waits on your pick.\nEvidence: the lane measured that about 15 to 22 percent of 40 sampled notes fit a step and 31 of 40 fit none; in the old notes file 36 of 45 Step lines mean \"found by\" and were kept on purpose.\nEvidence: the refuter's changes: no merge-time shape check, counts go in the existing notes row, the parser reads every note and accepts the old forms, the rule for writers goes in the list of note-writing rules that every spawned agent is told, and a lane may name a step only if it will fix the note.",
@@ -3410,6 +3458,54 @@
         "Restart any session you started before this, so it drops the old token."
       ],
       "title": "Rotate your GitHub command line token"
+    },
+    "shard-agents-over-load": {
+      "added": "2026-12-23T15:02:04-06:00",
+      "context": "Goal: get the faster tests merged, so the merge queue waits less.\nProblem (rule): only you can lift the load brake, so should the shard lane start two agents while the Mac is over its limit?\nBased on (notes): the lane reports the brake refused an agent at 17 per CPU against a limit of 10, about 14:52 on Dec 23.\nDeparts from: main \u2014 the brake refuses agents above the limit; yes starts two now.\nWaiting on: two agents; that lane reads CI runs meanwhile.",
+      "home": "step shard-draft-mac-leg",
+      "id": "shard-agents-over-load",
+      "kind": "decision",
+      "n": 1313,
+      "options": [
+        {
+          "gain": "A reviewer and a test writer for the faster tests start now.",
+          "how": "In the shard lane's chat you send the line override load-brake.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "The Mac gets slower for your other sessions."
+        },
+        {
+          "gain": "No extra load.",
+          "how": "Both wait for the load to drop.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "The faster tests land later."
+        }
+      ],
+      "owner": "local_d8ecd140-203a-4c69-b1a8-fb90afe7e7b9",
+      "port": false,
+      "rank": 103,
+      "rankWhy": "It stops mattering once the load drops.",
+      "recommended": "b",
+      "repo": "swlshiv/claude-settings",
+      "short": "Two agents on a full Mac",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should two agents start for the faster tests while the Mac is over its load limit?",
+      "why": "The Mac is already far over its limit."
     },
     "start-fast-forward-or-drop": {
       "added": "2026-12-09T15:58:16-06:00",
