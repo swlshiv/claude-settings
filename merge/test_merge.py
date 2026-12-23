@@ -10538,6 +10538,7 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertEqual(rc, 1, out)
         self.assertIn("--lane-lint", out, "the refusal does not say to run the lint")
         self.assertIn("wait", out, "the refusal does not say to wait for the run")
+        assert_shared_proof_wording(self, out)
         self.assert_remedy_is_clean(out)
 
     def test_a_pending_run_under_a_merge_queue_names_a_green_run_of_the_live_head_not_the_lint(self):
@@ -10892,6 +10893,19 @@ OTHER_COLLABORATOR = {"login": "someone", "association": "COLLABORATOR"}  # anot
 def lint_body(head, verdict="PASS", n=7):
     """The one literal of a lane-lint comment: the marker, the pull request, the head the lint read, and its verdict."""
     return "\n".join([LANE_LINT_MARKER, f"PR: #{n}", f"Head: {head}", f"Result: {verdict}"]) + "\n"
+
+def assert_shared_proof_wording(test, out):
+    """A remedy that names the lane lint says first that a green CI run of the head is the proof, and that with no merge queue, on a computer,
+    the lint is another way (ruling own-cloud-lint-goes-to-ci). It also says that where no CI run can prove the head the lane lint is the proof,
+    in the cloud too: that repo has no other. One home: every refusal case that reads such a remedy asks it."""
+    text = " ".join(out.split()).lower()
+    test.assertIn("green ci run of this head", text, "the remedy does not name a green CI run of this head as the proof: " + out)
+    test.assertIn("no merge queue", text, "the remedy does not say the lint is a way only with no merge queue: " + out)
+    test.assertIn("on a computer", text, "the remedy does not say the lint is a way only on a computer: " + out)
+    only = [s for s in re.split(r"(?<=\.)\s+", text) if re.search(r"where no ci run can prove (the|this) head", s)]
+    test.assertTrue(only, "the remedy does not say what proves a head where no CI run can prove the head: " + out)
+    test.assertTrue(any("lint" in s and "on a computer" not in s for s in only),
+                    "the sentence for a head that no CI run can prove does not name the lane lint, or limits it to a computer: " + out)
 
 def lint_comment(cid, head, verdict="PASS", n=7, by=OWNER):
     """A comment on pull request n as the repo-wide issue comment list gives it: its body and its author."""
