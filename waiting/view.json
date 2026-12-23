@@ -867,6 +867,26 @@
       "title": "Do you sign off the wait for new agents, so I build it?",
       "why": "It stops the wasted starts at a small cost, though the hold itself and two sessions waking apart are not yet tested."
     },
+    "archive-keep-going-log-session": {
+      "added": "2026-12-23T16:41:26-06:00",
+      "context": "The session named Review the keep-going check log has its three pull requests merged and nothing running or uncommitted. It asked you in its own chat whether to archive it. Recommended: yes, which removes one finished session from your sidebar; you would have to unarchive it to ask a follow-up there.\nWhy yours: archiving a session is your choice, and the session asks you first.",
+      "home": "step live-copy-write-guard",
+      "id": "archive-keep-going-log-session",
+      "kind": "task",
+      "minutes": 1,
+      "n": 1320,
+      "owner": "local_76440a96-a557-4e97-aac7-7c74e570171d",
+      "port": false,
+      "rank": 800,
+      "rankWhy": "Housekeeping; nothing waits on it.",
+      "repo": "swlshiv/claude-settings",
+      "short": "Archive a session",
+      "status": "open",
+      "steps": [
+        "In the chat of the session named Review the keep-going check log, answer yes to archive it, or keep it open."
+      ],
+      "title": "Archive the finished keep-going log session?"
+    },
     "batch-label-rule": {
       "added": "2026-12-19T13:48:55-06:00",
       "context": "Goal: keep only pull request ledger rules that can act.\nProblem (rule): the ledger decision says an integration pull request with the batch label reads as a batch run and goes red after 24 hours, but nothing ever sets that label.\nBased on (measured): on 2026-12-19 the label batch does not exist in claude-settings (GitHub returned not found), and merge/merge.py on main fb77aa92d0 only reads it.\nDeparts from: decision pr-ledger and the merge tool \u2014 the first option removes the batch label rule and the batch run act.\nWaiting on: nothing stopped; the lane changes nothing until your pick.\nSince Dec 19 15:17 CST: you asked whether the batching sessions should take this on. They hold the wider batch rules; the pick is still yours.",
