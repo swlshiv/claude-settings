@@ -1,5 +1,6 @@
 {
   "added": "2026-12-22T22:56:19-06:00",
+  "closed": "2026-12-23T00:51:45-06:00",
   "context": "Goal: ios-adblock moves its records page off its main branch like your other repos.\nProblem (goal): should a lane fix lint problems in another repo that its change did not touch, which needs your OK?\nBased on (assumed): the records-page change is blocked by 41 lint problems it did not cause, from the lane's report, not checked.\nDeparts from: ios-adblock main \u2014 option a adds a separate pull request that fixes its lint problems.\nWaiting on: the records-page change in ios-adblock; the ready-stage lane acts next.",
   "home": "step generated-pages-off-pr-branches",
   "id": "ios-adblock-lint-separate-pr",
@@ -28,8 +29,8 @@
   "rank": 94,
   "rankWhy": "One child repo change waits on it.",
   "recommended": "a",
-  "replied": "2026-12-22T23:37:49-06:00",
-  "reply": "At 23:27 you told the generated-pages lane to \"spawn a session under you for each of those environments being their repos and land them hollistically\". You did not name ios-adblock, so this stays open. If those words cover it, pick Yes or say so in that chat.",
+  "replied": "2026-12-23T00:51:45-06:00",
+  "reply": "No longer needed: both ios-adblock pull requests, the lint fixes (210) and the records page (209), are merged.",
   "repo": "swlshiv/claude-settings",
   "short": "ios-adblock lint",
   "shown": [
@@ -44,7 +45,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a lane fix the old lint problems in ios-adblock in a separate change?",
   "why": "It lets the waiting change move and can be undone."
 }
