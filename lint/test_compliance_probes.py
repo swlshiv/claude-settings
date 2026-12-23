@@ -5963,16 +5963,16 @@ def parent_sha(parent):
     return done.stdout.strip() if done.returncode == 0 else "0" * 40  # a red-run copy is no git checkout
 
 
-def read_by_hand(repo, parent=None, change=None, extra=()):
+def read_by_hand(repo, parent=None, change=None, extra=(), score="in shape"):
     """Write the child's scorecard with the real `scorecard` command, one reading for each hand marker of `parent`, and
     commit it. The group line names the child's HEAD and the parent's. `change`: {id: reading, or None to leave the id
-    out}. `extra`: more (id, reading) pairs. The default reading cites one line of EVIDENCE, committed first."""
+    out}. `extra`: more (id, reading) pairs. `score`: the group line's own score. The default reading cites one line of EVIDENCE, committed first."""
     parent = parent or CHECKOUT
     if not os.path.exists(os.path.join(repo.root, *EVIDENCE.split("/"))):
         repo.write(EVIDENCE, EVIDENCE_QUOTE + "\n").commit("evidence")
     readings = dict.fromkeys(marked(parent), READING)
     readings.update(change or {})
-    lines = ["hand: in shape - child %s, parent %s" % (commit_sha(repo.root, "HEAD"), parent_sha(parent))]
+    lines = ["hand: %s - child %s, parent %s" % (score, commit_sha(repo.root, "HEAD"), parent_sha(parent))]
     lines += ["  - %s: %s" % pair for pair in list(readings.items()) + list(extra) if pair[1] is not None]
     subprocess.run([sys.executable, PROBES, "scorecard", repo.root], input=("\n".join(lines) + "\n").encode("utf-8"),
                    check=True, capture_output=True)
@@ -6347,11 +6347,11 @@ class HandRows(StrictSteps, unittest.TestCase):
             repo.write(rel, text)
         return repo.write("lint/keep.txt").commit("parent")
 
-    def judged(self, parent, change=None, extra=(), repo=None, env=None):
+    def judged(self, parent, change=None, extra=(), repo=None, env=None, score="in shape"):
         """(child, result) of strict on a child whose readings are the default ones with `change` and `extra`."""
         repo = repo or Repo(self, origin=True)
         repo.write("src/a.py").write(".github/workflows/checks.yml", "on:\n  pull_request:\n").commit("base")
-        read_by_hand(repo, parent.root, change, extra)
+        read_by_hand(repo, parent.root, change, extra, score)
         repo.git("push", "-q", "origin", "main")
         return repo, self.strict(repo, parent=parent.root, env=env)
 
@@ -6392,7 +6392,9 @@ class HandRows(StrictSteps, unittest.TestCase):
                 ("a quote with a pipe", "tests-first", 'pass - "holds a | pipe in the line" (%s:3)' % EVIDENCE, ()),
                 ("commit", "rollup-job", 'pass - "%s" (commit {sha})' % subject, ()),
                 ("ran", "longest-job", 'pass - "12 passed, 0 failed" (ran make test)', ("longest-job",)),
-                ("n/a where allowed", "screen-checks", "pass - n/a: the repo has no screen", ("screen-checks",))):
+                ("n/a where allowed", "screen-checks", "pass - n/a: the repo has no screen", ("screen-checks",)),
+                ("ran with an open parenthesis", "longest-job", 'pass - "no hits at all here" (ran grep -rn "sleep(" src)',
+                 ('longest-job: ran grep -rn "sleep(" src - ',))):
             with self.subTest(form=case):
                 child = Repo(self, origin=True)
                 child.write(EVIDENCE, "%s\na second line\nholds a | pipe in the line\n" % EVIDENCE_QUOTE).commit(subject)
@@ -6438,6 +6440,8 @@ class HandRows(StrictSteps, unittest.TestCase):
                  'pass - "%s" (%s:1, %s:99)' % (EVIDENCE_QUOTE, EVIDENCE, EVIDENCE), r"\b99\b"),
                 ("a commit that does not resolve", "rollup-job", 'pass - "a subject line" (commit %s)' % ("d" * 40), r"d{7}"),
                 ("ran with no command", "longest-job", 'pass - "12 passed, 0 failed" (ran )', r"command"),
+                ("ran with no closing parenthesis", "longest-job", 'pass - "12 passed, 0 failed" (ran make test',
+                 r"source|form|cite"),
                 ("ran with an empty quote", "longest-job", 'pass - "" (ran make test)', r"quote"),
                 ("no source", "tests-first", "pass - it looks fine to me", r"source|form|cite"),
                 ("n/a where not allowed", "tests-first", "pass - n/a: not wanted", r"n/a")):
@@ -6452,6 +6456,13 @@ class HandRows(StrictSteps, unittest.TestCase):
                 ("unknown id", None, (("no-such-row", READING),), "no-such-row", r"unknown id|no marker|no row")):
             with self.subTest(case=case):
                 self.refused(self.judged(parent, change, extra)[1], rid, reason)
+        later = "<!-- hand:ci-done n/a -->"
+        for case, gap in (("a marker after a blank line in its item", "\n\n   "),
+                          ("a marker after an unindented line in its item", "\nand on.\n   ")):
+            with self.subTest(case=case):
+                skill = FIXTURE_CI_SKILL.replace("\n   " + later, gap + later)
+                self.assertNotEqual(skill, FIXTURE_CI_SKILL, "the fixture text moved, so this case changed nothing")
+                self.passed(self.judged(self.parent(ci_skill=skill))[1], 6)
         with self.subTest(case="no marker at all"):
             bare = self.parent(HAND_MARK.sub("", FIXTURE_PROBES_MD), HAND_MARK.sub("", FIXTURE_CI_SKILL))
             code, lines, _ = self.judged(bare)[1]
@@ -6464,6 +6475,11 @@ class HandRows(StrictSteps, unittest.TestCase):
             with self.subTest(grade=grade):
                 reading = "%s - no test lands first (%s:1)" % (grade, EVIDENCE)
                 self.missed(self.judged(parent, {"tests-first": reading})[1], "tests-first", grade)
+        with self.subTest(case="the group line's own score is out, every reading pass"):
+            code, lines, _ = self.judged(parent, score="out")[1]
+            self.assertIn(code, (1, 2), "strict passed a hand group that scores out: %r" % lines)
+            self.assertFalse([line for line in lines if line.startswith(self.PASS)], lines)
+            self.assertTrue(any(line.startswith("hand") for line in lines[:-1]), "no hand line says why: %r" % lines)
         with self.subTest(case="a hand pass never overrides a probe"):
             repo, _ = self.judged(parent)
             self.missed(self.strict(repo, parent=parent.root, slugs=("slugs: out - 1 slug\n", 1)), "slugs", "out")
