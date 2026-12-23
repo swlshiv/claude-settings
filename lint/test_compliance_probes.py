@@ -386,6 +386,7 @@ class Design(unittest.TestCase):
         code, out = repo.run("design")
         self.assertEqual(code, 1, out)
         self.assertIn("token file: partial - 2 token sources", out)
+        self.assertIn("\n  ui copy: n/a - ", out, "a child with no UI file still shows a ui copy gap")
 
     def test_shoot_config_matches_bin_shoot(self):
         with open(os.path.join(os.path.dirname(HERE), "bin", "shoot"), encoding="utf-8") as handle:
@@ -5921,7 +5922,7 @@ class Strict(AlignedSteps, unittest.TestCase):
 
     def strict(self, repo, real=(), env=None, **stubs):
         """(exit code, stdout lines, {group: [(root, BASE_SHA)]}). `stubs`: a group name (`test_pick` is test-pick) to
-        (printed text, exit code) or an exception. Every other group prints `<group>: in shape` and exits 0."""
+        (printed text, exit code), a function of the root that returns that pair, or an exception. Every other group prints `<group>: in shape` and exits 0."""
         probes = load_probes()
         calls = {}
         answers = {name.replace("_", "-"): answer for name, answer in stubs.items()}
@@ -5933,6 +5934,8 @@ class Strict(AlignedSteps, unittest.TestCase):
                 answer = answers.get(name, ("%s: in shape - ok\n" % name, 0))
                 if isinstance(answer, Exception):
                     raise answer
+                if callable(answer):
+                    answer = answer(root)
                 sys.stdout.write(answer[0])
                 return answer[1]
             return run
@@ -5991,6 +5994,24 @@ class Strict(AlignedSteps, unittest.TestCase):
                 ("out score", {"slugs": ("slugs: out - 1 slug\n", 1)}, ("slugs", "out"))):
             with self.subTest(case=case):
                 self.missed(self.strict(repo, **stubs), *named)
+        for group, findings in (
+                ("layout", ("folder stray/: neither a kind nor listed", "folder loose/: neither a kind nor listed")),
+                ("hooks", ("guard.py: no settings.json entry runs it",)),
+                ("words", ("blink: docs/a.md:1 text uses 'blink'", "blink: docs/b.md:2 text uses 'blink'")),
+                ("restates", ("docs/a.md:3 restates a live rule",))):
+            with self.subTest(ungraded_lines_of=group):
+                text = "%s: out\n%s" % (group, "".join("  %s\n" % f for f in findings))
+                code, lines, _ = self.strict(repo, **{group: (text, 1)})
+                self.assertEqual(code, 1, lines)
+                self.assertIn("%s: out" % group, lines[0], lines)
+                for finding in findings:
+                    self.assertTrue(any(finding in line for line in lines[1:-1]),
+                                    "the finding line is not shown under its group line: %r in %r" % (finding, lines))
+                # ungraded lines are not counted: the score is one miss per group
+                self.assertTrue(lines[-1].startswith(self.FAIL + "1 miss(es), 0 unknown;"), lines)
+        # graded rows are each counted (control)
+        _, lines, _ = self.strict(repo, ci=("ci: out\n  draft-skip: gap - no if (a.yml)\n  queue-ready: gap - no trigger (a.yml)\n", 1))
+        self.assertTrue(lines[-1].startswith(self.FAIL + "2 miss(es), 0 unknown;"), lines)
 
     def test_a_probe_with_no_verdict_is_unknown(self):
         repo = self.child()
@@ -6000,7 +6021,10 @@ class Strict(AlignedSteps, unittest.TestCase):
                  ("ci", "draft-skip")),
                 ("cannot run", {"words": load_probes().CannotRun("no glossary")}, ("words",)),
                 ("crash", {"words": RuntimeError("boom")}, ("words",)),
-                ("prints nothing, exit 0", {"words": ("", 0)}, ("words",))):
+                ("prints nothing, exit 0", {"words": ("", 0)}, ("words",)),
+                ("words left a file unread", {"words": ("words: in shape\nglossary read at 1234567 of claude-settings\n"
+                                                        "unread: 1 files, docs/pic.bin\n", 0)},
+                 ("words", "unread: 1 files, docs/pic.bin"))):
             with self.subTest(case=case):
                 self.unread(self.strict(repo, **stubs), *named)
 
@@ -6044,7 +6068,16 @@ class Strict(AlignedSteps, unittest.TestCase):
         repo = self.child()
         base = commit_sha(repo.root, "origin/main")
         repo.write("src/b.py").commit()
-        _, _, calls = self.strict(repo, env={"BASE_SHA": "0" * 40})
+        caller = {"FACTS_REPO": "other/repo", "FACTS_FIXTURE": os.path.join(RUN_FOLDER, "facts.json"),
+                  "GITHUB_REPOSITORY": "other/repo"}
+        seen = []
+
+        def facts(root):
+            seen.append(sorted(key for key in caller if os.environ.get(key) == caller[key]))
+            return "facts: in shape - ok\n", 0
+
+        _, _, calls = self.strict(repo, env=dict(caller, BASE_SHA="0" * 40), facts=facts)
+        self.assertEqual(seen, [[]], "a probe read the caller's facts source, not the child's")
         self.assertEqual([sha for _, sha in calls.get("aligned", [])], [base], "aligned did not get origin/main as its base")
         for group, root in (("hooks", CHECKOUT), ("layout", repo.root)):
             self.assertEqual([os.path.realpath(at) for at, _ in calls.get(group, [])], [os.path.realpath(root)], group)
@@ -6053,19 +6086,38 @@ class Strict(AlignedSteps, unittest.TestCase):
         repo, _ = self.gap()
         event = self.event(json.dumps({"pull_request": {"body": ALIGNED_RULES_CHECKED}}))
 
-        def shown(env):
-            code, lines, _ = self.strict(repo, real=("aligned",), env=env)
-            self.assertTrue(any(line.startswith("aligned:") for line in lines[:-1]) and code in (1, 2),
-                            "the aligned gap is not shown: exit %d, %r" % (code, lines))
-
-        shown({})  # control: the gap shows with no body inherited
-        for case, env in (("PR_BODY", {"PR_BODY": ALIGNED_RULES_CHECKED}), ("GITHUB_EVENT_PATH", {"GITHUB_EVENT_PATH": event})):
+        for case, env in (("neither", {}), ("PR_BODY", {"PR_BODY": ALIGNED_RULES_CHECKED}),
+                          ("GITHUB_EVENT_PATH", {"GITHUB_EVENT_PATH": event})):
             with self.subTest(inherited=case):
-                shown(env)
+                code, lines, _ = self.strict(repo, real=("aligned",), env=env)
+                shown = [line for line in lines[:-1] if line.startswith("aligned:")]
+                self.assertTrue(code == 1 and shown and not any("unknown" in line for line in shown)
+                                and lines[-1].startswith(self.FAIL),
+                                "the aligned gap is not a miss: exit %d, %r" % (code, lines))
 
     def test_no_origin_main_is_unknown(self):
         repo = self.child(origin=False)
         self.unread(self.strict(repo, env={"BASE_SHA": commit_sha(repo.root, "HEAD")}), "origin/main")
+
+    def test_a_checkout_behind_origin_main_is_unknown_and_one_ahead_is_judged(self):
+        repo = self.child()
+        repo.branch("newer")
+        for rel in ("src/b.py", "src/c.py"):
+            repo.write(rel).commit()
+        repo.git("push", "-q", "origin", "newer:main")
+        code, lines, _ = self.strict(repo)  # control: HEAD holds all of origin/main
+        self.assertEqual((code, len(lines)), (2, 1), lines)
+        repo.write("src/d.py").commit()
+        code, lines, _ = self.strict(repo)  # control: HEAD is ahead of origin/main
+        self.assertEqual((code, len(lines)), (2, 1), "a checkout ahead of origin/main was not judged as it is: %r" % lines)
+        repo.git("checkout", "-q", "main")  # two commits short of origin/main
+        result = self.strict(repo)
+        self.unread(result, "behind")
+        self.assertRegex(result[1][0], r"\b2\b", "the line does not name how many commits HEAD is behind")
+        repo.write("src/e.py").commit()  # one commit of its own, and still two short of origin/main
+        result = self.strict(repo)
+        self.unread(result, "behind")
+        self.assertRegex(result[1][0], r"\b2\b", "a diverged checkout: the line does not name the 2 commits it lacks")
 
     def test_an_uncommitted_child_tree_is_unknown(self):
         for case, rel, staged in (("modified", "src/a.py", False), ("staged", "src/new.py", True),
@@ -6097,15 +6149,31 @@ class Strict(AlignedSteps, unittest.TestCase):
         self.addCleanup(shutil.rmtree, config, True)
         env = {k: v for k, v in os.environ.items() if k not in FACTS_LIVE_ENV + ("BASE_SHA", "HEAD_SHA", "PR_BODY", "GITHUB_EVENT_PATH")}
         env["CLAUDE_CONFIG_DIR"] = config
+        env.pop("PYTHONDONTWRITEBYTECODE", None)
+        watched = [os.path.splitdrive(os.path.realpath(d))[1].lstrip(os.sep) + os.sep
+                   for d in (os.path.dirname(PROBES), repo.root)]
+
+        def cache(*args):
+            """(the finished `strict` run, the bytecode it wrote for lint/ and the child), with a fresh cache root."""
+            prefix = tempfile.mkdtemp(prefix="pycache-", dir=RUN_FOLDER)
+            self.addCleanup(shutil.rmtree, prefix, True)
+            done = subprocess.run([sys.executable, PROBES, "strict", *args], capture_output=True, text=True,
+                                  env=dict(env, PYTHONPYCACHEPREFIX=prefix), stdin=subprocess.DEVNULL)
+            found = {os.path.relpath(os.path.join(folder, name), prefix)
+                     for folder, _, files in os.walk(prefix) for name in files if name.endswith(".pyc")}
+            return done, {path for path in found if any(part in path for part in watched)}
+
+        _, eager = cache()  # no root: the usage line, after the imports at the top
+        self.assertTrue(eager, "control: this cache root shows no bytecode of an import")
 
         def tree():
             return [p for p in listing(repo.root) if p.split(os.sep)[0] != ".git"]
 
         before = tree()
-        done = subprocess.run([sys.executable, PROBES, "strict", repo.root], capture_output=True, text=True, env=env,
-                              stdin=subprocess.DEVNULL)
+        done, written = cache(repo.root)
         lines = done.stdout.splitlines()
         self.assertEqual(done.returncode, 1, (done.stdout, done.stderr))
+        self.assertEqual(sorted(written - eager), [], "strict wrote bytecode past what its top imports write")
         self.assertTrue(lines and lines[-1].startswith(self.FAIL), done.stdout)
         for group in ("layout", "ci"):
             self.assertTrue(any(group in line for line in lines[:-1]), "no %s line: %s" % (group, done.stdout))
