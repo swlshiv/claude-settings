@@ -3063,6 +3063,11 @@ NEEDS_A_RECORD = STUB_TOP + "assert os.path.exists(os.path.join(top, 'docs', 'pl
 READS_WHEN_THERE = STUB_TOP + ("path = os.path.join(top, 'docs/decisions/some-choice.md')\n"
                                "if os.path.exists(path):\n"
                                "    assert open(path, encoding='utf-8').read() == 'alpha\\n', 'WHENTHERE saw another text'\n")
+# The record's name comes from a .md file outside the record folders, so no code file holds it. Green with the record gone.
+LISTED_RECORD = "docs/decisions/listed-entry.md"
+READS_A_LISTED_RECORD = STUB_TOP + ("path = os.path.join(top, open(os.path.join(top, 'index.md'), encoding='utf-8').read().strip())\n"
+                                    "if os.path.exists(path):\n"
+                                    "    assert open(path, encoding='utf-8').read() == 'alpha\\n', 'LISTED saw another text'\n")
 # Red on a record name with a space, which no record of the fixture holds.
 REDS_ON_A_SPACE = STUB_TOP + ("folder = os.path.join(top, 'docs', 'notes')\n"
                               "names = os.listdir(folder) if os.path.isdir(folder) else []\n"
@@ -3126,8 +3131,9 @@ class RecordFreeCheck(unittest.TestCase):
     def test_each_way_a_record_turns_a_suite_red_fails_it(self):
         # Named failure: the scrub misses one way a record reaches a suite, or it writes in the checkout it reads.
         red = {"lint/test_reads_text.py": READS_TEXT, "lint/test_needs_a_record.py": NEEDS_A_RECORD,
-               "lint/test_compares_ls_files.py": COMPARES_LS_FILES, "lint/test_looks_for_a_word.py": LOOKS_FOR_A_WORD}
-        top = self.fixture({**red, "lint/test_free.py": FREE_SUITE})
+               "lint/test_compares_ls_files.py": COMPARES_LS_FILES, "lint/test_looks_for_a_word.py": LOOKS_FOR_A_WORD,
+               "lint/test_reads_a_listed_record.py": READS_A_LISTED_RECORD}
+        top = self.fixture({**red, "lint/test_free.py": FREE_SUITE, "index.md": LISTED_RECORD + "\n", LISTED_RECORD: "alpha\n"})
         with open(os.path.join(top, "untracked.txt"), "w", encoding="utf-8") as f:
             f.write("mine\n")
         before = self.state(top)
