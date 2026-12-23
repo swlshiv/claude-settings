@@ -12250,6 +12250,35 @@ class HoldsBaseCause(unittest.TestCase):
         self.side = sh(self.source, "git", "rev-parse", "HEAD")
         sh(self.source, "git", "checkout", "-q", "main")
 
+    def test_a_conflict_on_a_page_the_base_drops_names_the_git_rm_that_settles_it(self):
+        """main keeps a generated page off itself (its .gitignore lists the page and its tip holds none), and the branch edits the page. The
+        conflict text names the `git rm`. With no such .gitignore line the same conflict names none."""
+        page = merge.RECORDS_PAGE
+        for listed in (True, False):
+            with self.subTest(listed=listed):
+                base, branch = "drop-%d" % listed, "edit-%d" % listed
+                sh(self.source, "git", "checkout", "-q", "-b", base, "main")
+                put(os.path.join(self.source, *page.split("/")), "one\n")
+                sh(self.source, "git", "add", "-A")
+                sh(self.source, "git", "commit", "-q", "-m", "the page")
+                sh(self.source, "git", "checkout", "-q", "-b", branch)
+                put(os.path.join(self.source, *page.split("/")), "two\n")
+                sh(self.source, "git", "commit", "-q", "-a", "-m", "edit the page")
+                sh(self.source, "git", "checkout", "-q", base)
+                sh(self.source, "git", "rm", "-q", page)
+                if listed:
+                    put(os.path.join(self.source, ".gitignore"), page + "\n")
+                    sh(self.source, "git", "add", "-A")
+                sh(self.source, "git", "commit", "-q", "-m", "drop the page")
+                why, _ = merge.holds_base(self.source, base, sh(self.source, "git", "rev-parse", branch))
+                self.assertIn("conflicts in " + page, why or "", "scope: the two do not conflict on the page: %s" % why)
+                advice = "`git rm %s`" % page
+                if listed:
+                    self.assertIn(advice, why, "a conflict on a page the base keeps off main does not name the git rm: " + why)
+                else:
+                    self.assertNotIn("git rm", why, "a conflict on a page the base does not list names a git rm: " + why)
+                sh(self.source, "git", "checkout", "-q", "main")
+
     def test_an_unknown_revision_in_a_full_clone_names_git_exit_and_stderr_not_a_shallow_clone(self):
         missing = "f" * 40
         self.assertEqual(sh(self.source, "git", "rev-parse", "--is-shallow-repository"), "false", "scope: the clone is shallow, so the cause is not a full clone's")
