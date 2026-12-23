@@ -1,6 +1,6 @@
 # Concept: windows
 
-Built from commit 75c25756c9c3f51194d14ff014915bb4e064358e
+Built from commit e09de7ec1001787a1b0ef4e2bc84dc41f5a37283
 
 Windows covers Windows support, its shells, and its console windows. A ruling belongs here when Windows is its subject, or the subject of a whole ruled section of the record. That covers Windows itself, its shells (Git Bash, PowerShell, WSL, cmd), its console windows, and its CI jobs. A ruling that names a platform only as scope stays out. Each ruling or record that governs these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -25,9 +25,9 @@ Windows covers Windows support, its shells, and its console windows. A ruling be
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit dd807f89298785746345fab0cff4793d307149e0
+Built from store commit 704b5db165f06299d39f30e506bc0d7db894e3b2
 
-Built from records commit 75c25756c9c3f51194d14ff014915bb4e064358e
+Built from records commit e09de7ec1001787a1b0ef4e2bc84dc41f5a37283
 
 - owner, 2026-11-12T15:55:00-06:00: `"for q1: c seems best but im worried a lot of tests may have been windows but never knew to tag that way? A for sure, B seems good too."` — store r62, step ci-linux-windows-once
 - owner, 2026-11-08T00:38:00-06:00: `` "Windows writes no line (coordinator ruling, 2026-11-08 00:38 CST): when `uname -s` starts with MINGW, MSYS or CYGWIN, the hook writes nothing. Git Bash always has /tmp, and the incident was a cloud Linux container." `` — store session-start-tmpdir-no-windows, step notes-fix-guard-2
