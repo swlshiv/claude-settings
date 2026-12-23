@@ -3096,7 +3096,8 @@ class CannotClaimTests(trg.SameTurnWriter, unittest.TestCase):
                 "I changed no file, because it is not mine and needs your approval.",
                 "We are not switching, since that requires your explicit approval.",
                 "We aren't switching the model, because that needs your approval.",
-                "We're not switching the model, because that needs your approval."):
+                "We're not switching the model, because that needs your approval.",
+                "I changed no file, because it is not mine but needs your approval."):
             with self.subTest(line=line):
                 self.assert_owner_wait_blocked(self.owner_wait_run(line, *ok_bash("ls", "tu_l")))
 
@@ -3111,7 +3112,9 @@ class CannotClaimTests(trg.SameTurnWriter, unittest.TestCase):
                 self.assert_passes(self.owner_wait_run(OWNER_WAIT, *calls), name)
 
     def test_og_control_named_backing_passes(self):
-        for line in OWNER_WAIT_BACKED_LINES:
+        for line in OWNER_WAIT_BACKED_LINES + (
+                "I did not ask, because nothing and nobody needs your approval.",
+                "I checked and they aren't switching, since that requires your approval."):
             with self.subTest(line=line):
                 self.assert_passes(self.owner_wait_run(line), line)
 
