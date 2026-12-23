@@ -43,7 +43,7 @@ Probe group `aligned`: `python3 lint/compliance_probes.py aligned <root>`. It is
 - One PR body line per record clears it: `Rules checked: <record> — no change`, with an em dash. Add the line to the PR body, then push a commit: a body edit alone starts no run, and a re-run reads the old body. It says the author read the citing sentences and they still hold.
 - The `-U0` hunk parser is local to `compliance_probes.py`, not the one in `lint/stale_cites.py`. That one (`added_markdown_lines`) keeps added `.md` lines only, reads its own `git diff -M --raw -z` start, and imports the hooks modules. `aligned` also needs removed lines (a deleted record's old `Home:` line, and the base side of a rule file), from its one read. Like the stale_cites parser, it reads each hunk by its counts.
 
-Cost: one git diff read per PR, pinned by `AlignedCost` in `lint/test_compliance_probes.py`, which asserts one git call and no file written. It starts one python process per run (unmeasured). It writes no file, no log, no timer and no long-lived process. The `restates` step costs one python start per child CI run, and one per run of skill `compliance-check` (unmeasured). It reads files and writes none. It starts no timer and no long-lived process.
+Cost: one git diff read per PR, pinned by `AlignedCost` in `lint/test_compliance_probes.py`, which asserts one git call and no file written. It starts at least two python processes per run (unmeasured): the `shell:` wrapper and the `run:` line. It writes no file, no log, no timer and no long-lived process. The `restates` step costs at least two python starts per child CI run, and one per run of skill `compliance-check` (unmeasured). It reads files and writes none. It starts no timer and no long-lived process.
 
 ### Report-only steps
 
@@ -51,7 +51,7 @@ Steps 5 and 6 run `compliance_probes.py slugs` and `hookpaths` on the caller's c
 
 - A gap or an unknown is one `::warning::` on the run that holds the probe's lines, and the step exits 0. So a gap or an unknown never fails a child's run. A hang does: the step runs under bin/hang-shell, which stops a process after 600 s of no output and no CPU and exits 124. The step has no continue-on-error, so the job goes red. An unknown says `unknown`, so it never reads as clear or as a gap. Decision `ci-unknown-is-red` covers lints, and these two steps are no gate.
 - They run last, so a failed earlier step skips them.
-- Cost: at least two python starts each per child CI run (unmeasured): the `shell:` wrapper's `python3 -I -c` and the `run:` line's `python3`. They write no file and start no timer or long-lived process.
+- Cost: at least two python starts each per child CI run (unmeasured): the `shell:` wrapper's `python3 -I -c` and the `run:` line's `python3`. Each step's bin/hang-shell writes one temp log, removed unless a hang keeps it, and starts no timer or long-lived process.
 
 ## Not mechanized
 
