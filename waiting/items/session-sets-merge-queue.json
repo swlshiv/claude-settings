@@ -1,5 +1,6 @@
 {
   "added": "2026-12-22T15:28:17-06:00",
+  "closed": "2026-12-22T18:50:24-06:00",
   "context": "Goal: every repo gets its merge queue without you pressing anything.\nProblem (rule): may a session on your computer set each repo's merge queue with a required check, since the standing grant does not cover it?\nBased on (read): the standing grant for acts the cloud refuses names no merge queue, at .claude/CLAUDE.md:15.\nBased on (ruling): you said \"all repos are to get merge queues yes\" on Dec 22, may be stale: it does not say who sets them.\nDeparts from: main lets a session do only the granted acts \u2014 option a adds setting a merge queue with no ask.\nWaiting on: each repo's queue; the compliance session acts next.",
   "home": "step child-merge-queue-required-check",
   "id": "session-sets-merge-queue",
@@ -28,6 +29,8 @@
   "rank": 93,
   "rankWhy": "Every repo's queue waits on it.",
   "recommended": "a",
+  "replied": "2026-12-22T18:50:24-06:00",
+  "reply": "You answered \"a) Yes\" in the compliance session chat, and added that the banchi pilot can set that one on itself first. That session is filing the grant.",
   "repo": "swlshiv/claude-settings",
   "short": "Session sets the queue",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May a session on your computer switch on the merge queue in your repos itself?",
   "why": "The compliance session's lean: it saves you a press in every repo."
 }
