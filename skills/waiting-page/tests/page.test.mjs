@@ -16371,9 +16371,10 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } 
   // For GET /mail: .asked lists each request with its id, key, the Worker's status and body, and .done once replied to. .mailFail "502": GitHub
   // fails the file read. "lost": the Worker answers and the reply never reaches the page. .unlisted holds ids the mailbox listing leaves out while
   // the file is still there. .lost: GitHub access is gone, so every file read is 404 (the Worker reads "gone") and the listing fails.
-  const store = { view, mail: [...mail], done: [], config, fail: "", lose: "", refuse: false, seen: [], writes: [], asked: [], mailFail: "", unlisted: new Set(), lost: false };
+  // .loseAt n: access is lost as the n-th /mail request arrives.
+  const store = { view, mail: [...mail], done: [], config, fail: "", lose: "", refuse: false, seen: [], writes: [], asked: [], mailFail: "", unlisted: new Set(), lost: false, loseAt: 0 };
   const holds = {};
-  // Holds the next reply on one path, "state" or "undo", after the Worker has worked it out. .seen resolves once it is held; .release() sends it.
+  // Holds the next reply on one path, "state", "undo" or "mail", after the Worker has worked it out. .seen resolves once it is held; .release() sends it.
   store.hold = (path) => {
     const h = {};
     h.seen = new Promise((resolve) => { h.arrived = resolve; });
@@ -16448,11 +16449,12 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } 
     const req = r.request(), headers = await req.allHeaders(), params = new URL(req.url()).searchParams;
     const seen = { addr: params.get("addr"), id: params.get("id"), key: headers.authorization, status: 0, body: "", done: false };
     store.asked.push(seen);
+    if (store.asked.length === store.loseAt) store.lost = true;
     const lost = store.mailFail === "lost";
     const res = await route(new Request(req.url(), { method: req.method(), headers }), HOST_ENV, { fetch: github, readView });
     seen.status = res.status; seen.body = await res.text();
     if (lost) await r.abort();
-    else await r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: seen.body }).catch(() => {});
+    else await fulfill("mail", r, { status: res.status, headers: Object.fromEntries(res.headers), body: seen.body }).catch(() => {});
     seen.done = true;
     [...waiters].forEach((look) => look());
   };
@@ -16590,6 +16592,8 @@ async function mailed(store, kind, n, why) {
   assert.ok(await store.until(() => sends(store, kind).filter((s) => s.status === 200).length >= n), why);
   return sends(store, kind).filter((s) => s.status === 200);
 }
+// The store has a send's status before the page has its reply. This waits until the page's own storage holds each of these sends.
+const confirmed = async (page, ...out) => assert.ok(await holds(page, (ids) => ids.every((id) => (localStorage.getItem("waiting.sent.repo/acme-widgets") || "").includes(id)), out.map((s) => s.id)), "setup: the send is not confirmed on the page");
 async function pressUndo(page, button = "#undoBtn") {
   assert.ok(await holds(page, (sel) => !!document.querySelector(sel), button), `no Undo button ${button} after the write`);
   await page.click(button);
@@ -16967,6 +16971,7 @@ test("hosted writes: a kept send stays when /mail says taken or open, answers an
     const page = await openHost(t, store, { timers: true, keepStorage: true }); if (!page) return;
     await takePick(page, W1); await send(page);
     const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+    await confirmed(page, a);
     arrange(store, a.id);
     // A new view, so the read is not a 304 where the mailbox itself did not change.
     store.view = viewOf({ items: [W1], lastSend: "2026-10-28T00:00:00Z" });
@@ -16976,6 +16981,15 @@ test("hosted writes: a kept send stays when /mail says taken or open, answers an
     assert.ok(await poll(page), `no second poll at ${mode}`);
     assert.ok(await mailAnswered(page, store), `a /mail request got no reply at ${mode}`);
     assert.ok(await answerIs(page, W1, "a"), `${mode} dropped the sent answer`);
+    if (mode === "taken") {
+      assert.ok(await holds(page, () => (localStorage.getItem("waiting.sent.repo/acme-widgets") || "").includes('"taken":true')), "the page did not keep that the send is taken");
+      assert.equal(store.asked.length, 1, "the page asked about a taken send again");
+      await reload(page);
+      assert.ok(await poll(page), "no poll after the reload");
+      assert.ok(await mailAnswered(page, store), "a /mail request got no reply after the reload");
+      assert.equal(store.asked.length, 1, "the page asked about a taken send again after a reload");
+      assert.ok(await answerIs(page, W1, "a"), "a reload dropped the taken answer");
+    }
     await page.close();
   }
 });
@@ -16985,6 +16999,7 @@ test("hosted writes: a failed /state read asks about no kept send", async (t) =>
   const page = await openHost(t, store, { timers: true }); if (!page) return;
   await takePick(page, W1); await send(page);
   const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  await confirmed(page, a);
   store.lost = true;
   assert.ok(await poll(page), "no poll while GitHub access is lost");
   assert.ok(await mailAnswered(page, store), "a /mail request got no reply");
@@ -16996,6 +17011,30 @@ test("hosted writes: a failed /state read asks about no kept send", async (t) =>
   assert.ok(await poll(page), "no poll after access came back");
   assert.ok(await answerIs(page, W1, null), "after access came back the gone send still shows as sent");
   assert.deepEqual(askedIds(store), [a.id], "the page did not ask about the send after a good read");
+
+  // Access is lost partway through several asks: the second ask reads "gone", and a /state read fails before its reply reaches the page.
+  const three = [W1, W2, mk("write-shown", 608)];
+  const many = hostStore({ view: viewOf({ items: three }) });
+  const second = await openHost(t, many, { timers: true }); if (!second) return;
+  for (const it of three) await takePick(second, it);
+  await send(second);
+  const out = await mailed(many, "answer", 3, "Send wrote no answer mail for its three answers");
+  await confirmed(second, ...out);
+  // All three are taken, so none of them is gone in truth.
+  many.take(...out.map((s) => s.id));
+  many.loseAt = 2;
+  const first = many.hold("mail");
+  assert.ok(await poll(second), "no poll of the taken sends");
+  await first.seen;
+  const next = many.hold("mail");
+  first.release();
+  await next.seen;
+  assert.ok(await poll(second), "no poll while the second ask is out");
+  assert.equal(many.seen.at(-1).status, 502, "setup: the /state read during the asks did not fail");
+  next.release();
+  assert.ok(await mailAnswered(second, many, 2), "a /mail request got no reply");
+  assert.deepEqual(many.asked.map((x) => JSON.parse(x.body).state), ["taken", "gone"], "the page went on asking after access was lost");
+  for (const it of three) assert.ok(await answerIs(second, it, "a"), `the send of ${it.id} was dropped after access was lost`);
 });
 
 test("hosted writes: a read that started before the send was confirmed does not drop it", async (t) => {
@@ -17007,7 +17046,7 @@ test("hosted writes: a read that started before the send was confirmed does not 
   await early.seen;
   await takePick(page, W1); await send(page);
   const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
-  assert.ok(await holds(page, (id) => (localStorage.getItem("waiting.sent.repo/acme-widgets") || "").includes(id), a.id), "setup: the send is not confirmed on the page");
+  await confirmed(page, a);
   store.mail = [];
   const landed = page.waitForEvent("requestfinished", { predicate: (r) => r.url().startsWith(ORIGIN + "state") });
   early.release();
@@ -17026,6 +17065,7 @@ test("hosted writes: only a send missing from the open mail and not settled by t
   for (const it of [W1, W2, shown]) await takePick(page, it);
   await send(page);
   const out = await mailed(store, "answer", 3, "Send wrote no answer mail for its three answers");
+  await confirmed(page, ...out);
   const of = (it) => out.find((s) => s.re === it.id);
   // W1's mail is gone, W2's stays open, and the view holds the third.
   store.mail = store.mail.filter((m) => m.id !== of(W1).id);
