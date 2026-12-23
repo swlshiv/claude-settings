@@ -135,8 +135,8 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
   const delQueue = [...dels];
   const store = new Map(Object.entries(files));
   // The read side: `state` is what GitHub holds now, and a case changes it between requests. `viewFails` and
-  // `statusFails` are "throw" or the status the store file's read answers. `answered` runs after a store or mail read
-  // has taken its copy of `state`, so a case can change the branch between the two.
+  // `statusFails` are "throw" or the status the store file's read answers. `answered` runs after a store, mail or file
+  // read has taken its copy of `state`, so a case can change the branch between the two.
   const state = { view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, folderAuthor: "page-host[bot]", noHistory: false, answered: null };
   // The raw host's CDN: the first bytes it served for a file, whatever the branch holds since.
   const cdn = new Map();
@@ -217,8 +217,8 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
       if (next === "throw") throw new TypeError("fetch failed");
       if (next !== null) return json({ message: "refused" }, next);
       const path = u.split("?")[0];
-      if (!store.has(path)) return json({ message: "Not Found" }, 404);
-      return json({ type: "file", encoding: "base64", content: wrap64(store.get(path)), sha: blobSha(store.get(path)), path }, 200);
+      if (!store.has(path)) return answer(json({ message: "Not Found" }, 404));
+      return answer(json({ type: "file", encoding: "base64", content: wrap64(store.get(path)), sha: blobSha(store.get(path)), path }, 200));
     }
     if (method === "GET" && u.startsWith("https://api.github.com/")) {
       return json({ ref: "refs/heads/mail", object: { sha: "tip-1" } }, 200);
@@ -921,10 +921,12 @@ const BODY_OF = { "/state": "view", "/status": "status" };
 const CHANGED = { "/state": VIEW.replace("answer", "question"), "/status": STATUS.replace("waiting", "ready") };
 /* A GET of a read route for one address, as the page sends it: the address in the query, percent-encoded. */
 function readReq({ route = "/state", addr = ADDR, key = KEY, ifNoneMatch = null } = {}) {
-  return req({ key, body: null, method: "GET", path: `${route}?addr=${encodeURIComponent(addr)}`, ifNoneMatch });
+  const id = route === "/mail" ? "&id=ans-1" : "";
+  return req({ key, body: null, method: "GET", path: `${route}?addr=${encodeURIComponent(addr)}${id}`, ifNoneMatch });
 }
 
-for (const route of READ_ROUTES) {
+/* The key, address and header rules hold for every GET read route; the ETag rules only for those that serve a file. */
+for (const route of [...READ_ROUTES, "/mail"]) {
   for (const [label, key] of [
     ["no key", null],
     ["a wrong key", BAD_KEY],
@@ -984,6 +986,9 @@ for (const route of READ_ROUTES) {
     assert.deepEqual(cors, [], `GET ${route}: CORS headers`);
   });
 
+}
+
+for (const route of READ_ROUTES) {
   test(`GET ${route} gives a quoted ETag`, async () => {
     const w = world();
     const res = await run(w, readReq({ route }));
@@ -1408,3 +1413,104 @@ test("GET /undo gets 405", async () => {
   const res = await run(w, req({ method: "GET", path: "/undo", body: null }));
   assert.equal(res.status, 405, "GET /undo: status");
 });
+
+/* ---------- GET /mail: what became of one mail the page sent ---------- */
+
+const mailReq = ({ addr = ADDR, id = "ans-1" } = {}) =>
+  req({ body: null, method: "GET", path: `/mail?${new URLSearchParams(id === null ? { addr } : { addr, id })}` });
+const fileReads = (w) => w.calls.filter((c) => c.method === "GET" && /\/contents\/(mail|done)\//.test(c.url));
+const writes = (w) => w.calls.filter((c) => c.method !== "GET" && !c.url.includes("/access_tokens"));
+const MAIL_STATES = [
+  ["open", "in mail/", OPEN],
+  ["taken", "in done/", { [DONE_PATH]: takenText(GOOD_TEXT) }],
+  ["gone", "in neither mail/ nor done/", {}],
+];
+for (const [state, where, files] of MAIL_STATES) {
+  test(`GET /mail of a mail ${where} answers 200 state ${state}`, async () => {
+    const w = world({ files });
+    const res = await run(w, mailReq());
+    assert.equal(res.status, 200, `GET /mail, ${state}: status`);
+    assert.deepEqual(await res.json(), { state }, `GET /mail, ${state}: body`);
+  });
+
+  test(`GET /mail answering ${state} writes nothing`, async () => {
+    const w = world({ files });
+    const res = await run(w, mailReq());
+    assert.equal(res.status, 200, `GET /mail, ${state}: status`);
+    assert.deepEqual(writes(w).map((c) => `${c.method} ${c.url}`), [], `GET /mail, ${state}: write calls`);
+    assert.deepEqual(held(w), files, `GET /mail, ${state}: files on the branch`);
+  });
+}
+
+test("GET /mail reads mail/ and then done/ on branch mail, uncached, with the App token", async () => {
+  const w = world();
+  const res = await run(w, mailReq());
+  assert.equal(res.status, 200, "GET /mail: status");
+  const reads = fileReads(w);
+  assert.deepEqual(reads.map((c) => c.url), [`${MESSAGE_PATH}?ref=mail`, `${DONE_PATH}?ref=mail`], "GET /mail: read URLs in order");
+  assert.deepEqual(reads.map((c) => c.cache), ["no-store", "no-store"], "GET /mail: read cache modes");
+  const auth = `Bearer ${w.tokens[0]}`;
+  assert.deepEqual(reads.map((c) => c.headers.get("authorization")), [auth, auth], "GET /mail: read authorization");
+});
+
+/* `open` is allowed: the answer came from before the take, and the next poll corrects it. */
+test("GET /mail of a mail taken between its two reads answers open or taken, never gone", async () => {
+  const w = world({ files: OPEN });
+  // `bin/mail take` moves the file in one commit, right after the first read took its copy of the branch.
+  w.state.answered = () => {
+    w.state.answered = null;
+    w.store.delete(MESSAGE_PATH);
+    w.store.set(DONE_PATH, takenText(GOOD_TEXT));
+  };
+  const res = await run(w, mailReq());
+  assert.equal(res.status, 200, "GET /mail, taken mid-read: status");
+  const { state } = await res.json();
+  assert.ok(["open", "taken"].includes(state), `GET /mail, taken mid-read: state is ${state}`);
+});
+
+/* [label, id]. A null id sends none. */
+const BAD_IDS = [
+  ["an id that climbs out of the address", "../x"],
+  ["an id in a sub-folder", "a/b"],
+  ["an id of two dots", ".."],
+  ["an empty id", ""],
+  ["no id", null],
+];
+for (const [label, id] of BAD_IDS) {
+  test(`GET /mail with ${label} gets 400 and makes no upstream call`, async () => {
+    const w = world({ files: OPEN });
+    const res = await run(w, mailReq({ id }));
+    assert.equal(res.status, 400, `GET /mail, ${label}: status`);
+    assert.equal(w.calls.length, 0, `GET /mail, ${label}: upstream call count`);
+  });
+}
+
+/* [which read, the answers queued before the failing one]. The done/ read fails after a 404 from the mail/ read. A
+   false `gone` would drop a live pick from the owner's screen. */
+const READ_PLACES = [["mail/", []], ["done/", [404]]];
+for (const [place, before] of READ_PLACES) {
+  for (const failure of [401, 403, 500, "throw"]) {
+    const what = failure === "throw" ? "throws" : `is answered ${failure}`;
+    test(`GET /mail whose ${place} read ${what} gets 502 that names the mail read, and no state`, async () => {
+      const w = world({ files: OPEN, gets: [...before, failure] });
+      const res = await run(w, mailReq());
+      assert.equal(res.status, 502, `${place} read ${what}: status`);
+      assert.ok(fileReads(w).length > before.length, `${place} read ${what}: the failing read was never made`);
+      const body = await res.json();
+      assert.match(String(body.error), /mail read failed/, `${place} read ${what}: error text`);
+      assert.equal(body.state, undefined, `${place} read ${what}: state`);
+    });
+  }
+
+  test(`GET /mail after a 401 on its ${place} read asks for a fresh App token`, async () => {
+    const w = world({ files: OPEN, gets: [...before, 401] });
+    const first = await run(w, mailReq());
+    assert.equal(first.status, 502, `401 on ${place}: status`);
+    const made = fileReads(w).length;
+    const second = await run(w, mailReq());
+    assert.equal(second.status, 200, `request after a 401 on ${place}: status`);
+    assert.equal(tokenCalls(w).length, 2, `request after a 401 on ${place}: token request count`);
+    const auth = fileReads(w).slice(made).map((c) => c.headers.get("authorization"));
+    assert.ok(auth.length && auth.every((a) => a === `Bearer ${w.tokens[1]}`), `request after a 401 on ${place}: reads kept the refused token`);
+  });
+}

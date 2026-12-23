@@ -3,7 +3,7 @@
 // (the JSX) is cut off first, so a render change is not covered here. The host module 'claude-code' is a stub, and the
 // host is a fake with a fake clock: advance(h, ms) fires every() and after() timers at their own times.
 // Pinned: an idle session reads git at a turn end and on attach, and otherwise about every 5 minutes. The band's own
-// snapshot (idle time, limit countdowns) still refreshes each minute.
+// snapshot (idle time, limit countdowns) still refreshes each minute. A usage limit raises no pop-up.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as nodeModule from 'node:module'
@@ -56,7 +56,7 @@ async function load() {
 
 async function start() {
   const { register, stub } = await load()
-  const h = { now: NOW, hooks: [], beats: [], timers: [], gitCalls: [], stub, status: '# branch.head main\n# branch.ab +0 -0\n', gitFail: null }
+  const h = { now: NOW, hooks: [], beats: [], timers: [], gitCalls: [], stub, status: '# branch.head main\n# branch.ab +0 -0\n', gitFail: null, limits: [], toasts: [] }
   const git = argv => {
     h.gitCalls.push(argv)
     if (h.gitFail === 'throw') throw new Error('git timed out')
@@ -67,7 +67,7 @@ async function start() {
   h.$ = {
     session: {
       surfaces: async () => ['desktop'],
-      usage: async () => ({ startedAt: NOW - 600_000, rateLimits: [], cost: null }),
+      usage: async () => ({ startedAt: NOW - 600_000, rateLimits: h.limits, cost: null }),
       cwd: async () => '/home/u/repo',
       turns: async () => 3,
     },
@@ -78,7 +78,7 @@ async function start() {
     },
     agent: { list: async () => [] },
     process: { run: async argv => (argv[0] === 'git' ? git(argv) : { exitCode: 1, stdout: '', stderr: '' }) },
-    ui: { toast: () => {} },
+    ui: { toast: text => { h.toasts.push(text) } },
   }
   register((event, a, b) => {
     h.hooks.push(b === undefined ? { event, matcher: {}, fn: a } : { event, matcher: a, fn: b })
@@ -230,6 +230,25 @@ await T('failed read: when git fails from the start, 10 idle minutes run at most
     await fire(h, 'session.start', {})
     await advance(h, 600_000)
     assert.ok(statusReads(h) <= 3, `git status reads over the start and 10 idle minutes (${mode}): ${statusReads(h)}, want 3 or fewer`)
+  }
+})
+
+// ---- usage limits: the band's meters show them; no pop-up is raised
+
+await T('usage limits: reaching 80% and 95% raises no pop-up, and the band snapshot carries both limits', async () => {
+  const h = await start()
+  const resetsAt = new Date(NOW + 3_600_000).toISOString()
+  const at = (five, week) => [
+    { kind: 'five_hour', percentUsed: five, resetsAt },
+    { kind: 'seven_day', percentUsed: week, resetsAt },
+  ]
+  for (const [five, week] of [[80, 95], [95, 100]]) {
+    h.limits = at(five, week)
+    if (five === 80) await fire(h, 'session.start', {})
+    else await advance(h, 60_000)
+    const snap = await snapshot(h)
+    same(snap.limits.map(l => [l.kind, l.percent]), [['five_hour', five], ['seven_day', week]], 'limits in the band snapshot')
+    same(h.toasts, [], `pop-ups at ${five}% and ${week}%`)
   }
 })
 

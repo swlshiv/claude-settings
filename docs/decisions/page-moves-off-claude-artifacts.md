@@ -32,7 +32,7 @@ Requirement, owner ruling own-1164-a (the every-write-reaches-git ruling; 19:04 
 - Designs. Decision `mockup-home` (the design-folder ruling, fb-1458-1, 2026-11-02 14:58 CST, option A) makes each mockup that a waiting item or a roadmap step names a file in the repo's design folder, `docs/design/` by default. Today the mockups are not files there. They live in `designData`, baked into the artifact, and no store holds them. Debt `page-only-copy-of-mockup` counts 33 of them (measured 2026-11-02). On the Worker, the Designs tab is empty in slice 2 (PR 8, as the brief names it; repo and content unread here, so unknown). The record branch already has a `designs/` folder: 195 files, 19.47 MB at a6a115a6b6 (measured 2026-12-11 19:21 CST), all 195 files are `d4-banchi-phone*`, banchi phone explorations.
   - Proposal, not built. It needs its own owner grant before any build. Each mockup that a waiting item or a roadmap step names becomes a file in git, in the repo's design folder. The Worker lists them through a new read route, GET `/designs`, and the Designs tab reads the list when it opens. How the Worker gets the list is open. One option, not in the brief: a roadmap build writes an index of those files, as it writes `status.json`. The 9.07 MB `designData` retires with the copy in `waiting/page/`. Slice: 3 for claude-settings, with the cutover; 4 for the other repos, which slice 4 already moves designData-only mockups out of. Needs: the owner's grant; each mockup committed to its design folder; a Worker code change with its deploy grant; a page edit to the Designs tab (no deploy); and Q8 for other repos' folders.
 - Contract: the phone page builds the message text in JS. A contract test holds it to `mail.HEADER`: Node runs the builder, then `HEADER` must parse the output and `open_messages` must list it. `mail.build_message` (`hooks/mail.py`) is the one Python home of the text.
-- The chat view the owner wants of the mailbox (lane `messaging`) is one more view of this page: same host, same key.
+- The chat view of the mailbox is drafted in the section Chat view (draft plan, not granted), at the end of this record. It is one more view of this page, on the same host, with its own second key (see Host and key).
 
 ### Parts: kept, replaced, retired
 
@@ -93,6 +93,9 @@ Rules:
 Due before cutover:
 
 - The page writer must take page mail only after a 10-second wait, and in send order. Skill waiting-page (`SKILL.md`) does not state either for page mail yet. An undo taken before its answer writes nothing, and the answer then lands. Capture enforces neither: `store_write.py` `capture` takes the one mail it is given.
+- `bin/mail` `take` pushes an answer into the store before it moves the mail, so a page `POST /undo` between the two gets 200 and the answer comes back later.
+- With the hosted page's writes (PR 5502), a page reload during an Undo can keep the send as sent, until the page reads `GET /mail`.
+- With the same writes, while another device's `undo` mail is open, a Withdraw names the wrong stored answer and does nothing.
 
 ### The hosted page's reads
 
@@ -141,6 +144,7 @@ Each slice names the grant it needs. A slice with no grant line is landed.
   3. His hand acts (below): the GitHub App, the Cloudflare login, the device key. Grant: each is his act, under the deploy grant.
 - page_grant mail mode: `page_grant.py --mail`, with `mail.committer_of` as the one home of the committer read. It counts a mail answer only when `from` starts with `page/` and the committer is the App's bot name. Rules 3 to 9 still apply. It follows the App step, because the bot name exists only then. Grant: his build grant. Until the Q3 reword, a mail answer is not a grant. The Relayed Grant entry in `settings.json` (line 109) counts only answers fetched with ArtifactData and checked by `page_grant --fetched`, and it refuses "a change to the Relayed Grant entry itself".
 - Slice 2, the store writer. It owns the generated view file `waiting/view.json`, the shared hit list, the raw-commit guard, `mail take` capture, and Worker GET for items and Status. It also ports the page's data layer (`hostDb`, which polls GET `/state` every 30 s and on focus; the 30 s is ruling `own-565-a-poll-30s`). That port is under The hosted page's reads and The hosted page's writes. The store writer takes the ArtifactData batch shape, so it needs no `as_artifact_data`. Each write it makes is one commit (own-1164-a). Grant: own-1097-a (slice 2 build, no deploy, 17:22 CST Dec 11, 2026). A Worker code change needs his deploy grant. A page edit does not. Owner ruling, the answers-and-comments ruling `own-1143-a-answers-comments-slice-two` (2026-12-11 17:05 CST): slice 2 holds answers and comments. It lands later than an answers-only slice would. Landed on main so far: PR 4652 (raw-commit guard), PR 4667 (Worker GET /state and /status), PR 4668 (view builder), as merge commits a59363e71f, 0483c95d07 and 6f54c9004f on origin/main. Cite: `git log origin/main`, which shows each merge commit with its PR number. The store writer is under The store writer, and `mail take` capture under Capture.
+  - The Worker also has GET `/mail` (`readMailState` in `skills/waiting-page/host/core.mjs`): one mail is `open`, `taken` or `gone`. No page code calls it yet.
 - Slice 3, cutover of claude-settings. Freeze the artifact's Send, empty its answers once, rewrite `SKILL.md` "Read the answers", and apply the retirements. It also retires `export_page.py`, with the export check (Q4). One live Send per repo at any time. Grant: the Q3 reword must be typed first, because freezing the Send is the cutover for grants. Each retirement needs his word (Q4).
 - Slice 4, other repos: banchi and mailaudit, then degen and home. One PR per repo. Older mockups that exist only in `designData` move out. Each repo gets its own device key. Grant: his grant per repo.
 
@@ -206,6 +210,57 @@ Measured 2026-12-07 21:32 CST by this lane, on main's code after PR 4484: a `mai
 - `designData` (9.07 MB) streams into the page at serve time, so a raw `page.html` holds it empty (the incident). How the Worker serves it, and what that costs per load, is unmeasured. The Designs proposal (Q7) retires it, if granted.
 - mailaudit's Worker holds no token and writes no git, so a Worker with an App token has no precedent.
 - Whether the deploy works from cloud or Windows is unknown.
+
+## Chat view (draft plan, not granted)
+
+This is a draft for the owner to read. It grants no build and no deploy.
+
+Order: the gaps first, then this view, then the switch to the git mailbox. The owner's words are below. Waiting-page item 1073 carries this order. It is closed and sits on the waiting page (origin/roadmap `waiting/items/messaging-revives-routing.json`), not on the roadmap.
+
+### Owner words
+
+- owner, 2026-12-06 13:16 CST: asked for thoughts on a chat-room style view. He wants to see how messages move between areas. He also wants to message his sessions across devices and accounts himself.
+- owner, 2026-12-06 13:22 CST: agreed the order. The gaps resolve first, then this view, then the switch to the git mailbox.
+
+### What it shows
+
+- The git mailbox, as threads by address. Each message is one file, `mail/<address>/<id>.md`, on the `mail` branch of the mailbox repo. Cites: `hooks/mail.py` module docstring (the file layout, `MAILBOX_REPO`) and `REF` (`refs/heads/mail`); decision `session-messages`, Format and path. The repo is private: decision `session-messages`, the Store answer. Current visibility unchecked.
+- Each message shows its sender, receiver, kind, time and body. The header line holds id, from, to, kind, re and try (`hooks/mail.py` `HEADER`). The header has no time field. The source of the time is unchecked.
+- Newest first.
+- Read or unread, only where a receipt exists. Receipts come with `mail status` on the held draft (see Gap status).
+
+### What he can do
+
+- Send a message to a session address, from a phone or a computer.
+- A send is a message, not a grant. The `page_grant` rules do not change.
+- The intercom pane (PR 5420, open; unchecked here) sends from inside the app on the computer; the chat view still covers reading threads and phone use.
+
+### Host and key
+
+- Ruling own-chat-view-second-key (the chat view's own key), owner, 2026-12-21 21:08 CST: the chat view uses its own second device key, which reads mail and sends to session addresses. The page key keeps its limits. The host stays the same: the Worker that serves the page.
+- Departs from: the device key line in The design says a device key cannot write other mail paths or read the mail of other addresses. The second key does both: it reads all mail in the private mailbox repo and sends to session addresses. The page key keeps the limits that line states.
+- Added harm if the second key leaks: it could read all mail in the private mailbox repo, and write messages to any session address. Its scope gives no write to page paths. The page key is unchanged: it can already post page answers, asks, read marks and undo mail to the allowed page addresses, read their open mail, view and status files, and so forge grants.
+- Unchecked: whether the Worker can check a second key's scope without a code change.
+
+### Until the switch
+
+- Until the switch, the view shows git mail only. App `send_message` and `SendMessage` traffic is not in the mailbox (unchecked here).
+- Unless he asks for a source for the rest, the view stays git-only.
+
+### Gap status
+
+- Child-report wakes: named as landed. The source is decision `start-checks-after-call`, section Quiet child reports (ruled about 12:27 CST Dec 20, 2026). Landed status: unchecked here.
+- Mail wait time-cap wake and mail status read receipt: only on the held draft, PR 5082. Its body names `mail status <id>`. Its body does not name the time-cap wake: unchecked.
+- PR 5082 is a draft on hold. Decision `mailbox-core-waits` holds the git-mailbox part until the owner switches. Mail wait across busy turns is put off to the switch.
+- So the view can be planned and built on main's mailbox without receipts. Receipts appear after the held draft lands.
+
+### Slices
+
+Each slice needs its own build grant and its own deploy grant. This section grants neither.
+
+- Slice (a), read-only view. Build grant: none. Deploy grant: none.
+- Slice (b), send. Build grant: none. Deploy grant: none.
+- Both come after slice 2 of the page, the store writer (see Slices above for what has landed; the store writer's file is on main, and whether slice 2 is complete is unchecked here).
 
 Kind: build
 Plan: docs/decisions/page-moves-off-claude-artifacts.md#the-ruling (all)

@@ -101,7 +101,7 @@
     "docs/plans": "plans"
   },
   "legacy-repos": {
-    "swlshiv/q_max": {
+    "compassdc/q_max": {
       "todo": "specs/todo.md"
     },
     "swlshiv/home": {

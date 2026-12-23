@@ -48,7 +48,7 @@ ROW_EVENTS = {"handoff": "PreToolUse", "spawn": "PreToolUse", "question": "PreTo
               "sendmessage": "PreToolUse", "sendmessage_join": "PreToolUse", "reply": "Stop", "feedback": "Stop",
               "report": "Stop", "model_ask": "UserPromptSubmit", "override_ask": "UserPromptSubmit",
               "odd_model": "UserPromptSubmit", "odd_scope": "UserPromptSubmit"}
-NO_CONTEXT = {"decision_watch": "the decision watch runs as a mod with no Stop row, so its main() gets no context wiring"}
+NO_CONTEXT = {"decision_watch": "no hook row or mod runs the decision watch, so its main() gets no context wiring"}
 
 ENTRY_DEFS = ("invoke_model", "_run_model")  # decision_watch's two model entries: the public call and the process call
 SCAN_DIRS = ("hooks", "lint")  # the folders whose .py files the coverage scan reads

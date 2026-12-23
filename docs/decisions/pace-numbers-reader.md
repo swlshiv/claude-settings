@@ -23,11 +23,13 @@ The merge tool reads all four once the merge lands. It prints one line per numbe
 
 Owner, 13:16 CST Dec 22, 2026, on sessions that wrote "unknown, because I did not run the pace reader": "there needs to be some sorta hook/judge that's able to quickly allow math command to run and be inserted as the log". Approved at 13:19 CST: "yes approved fix this".
 
-- The window runs from the committer time of the first commit in `<base tip before the merge>..<head>` to the committer time of the merge commit. A merge of main into the lane adds no earlier start: main's commits sit under the base tip.
+Owner, Dec 22, 2026, on a wall-clock line that ended when the queue built the merge commit: "Fix it".
+
+- The window runs from the committer time of the first commit in `<base tip before the merge>..<head>` to the pull request's `merged_at`, when GitHub landed it. A merge of main into the lane adds no earlier start: main's commits sit under the base tip. The merge commit's git date is never the end: under a merge queue it is when the queue built the commit (PR 5415, the pull request that showed this: 18:20 CST printed, landed 19:12 CST). No call is added: the direct merge takes `merged_at` from the read after its merge call (`merge/merge_host.py` `merge`), and `--confirm` on a queue-merged pull request from its first read.
 - Number one: the wall-clock span, both ends in US Central.
 - Numbers two and three: `lint/pace_numbers.py` `main` over the session transcript. The session is `CLAUDE_CODE_SESSION_ID`, and the transcript is its one chat file (`hooks/override.py` `transcript_for`).
 - Number four: the `load-brake` refusals in guard.log inside the window, with their readings (`lint/guard_log_report.py` `window`). In a cloud session it reads `n/a (cloud)`, never 0. A 0 would claim a reading that was never taken.
-- A number reads "unknown" only when the reader prints `unknown:` with its reason. With no base tip, one line says all four are unknown. A reader fault prints one `unknown:` line and never moves the merge's exit code.
+- A number reads "unknown" only when the reader prints `unknown:` with its reason. With no base tip or no `merged_at`, one line says all four are unknown. A reader fault prints one `unknown:` line and never moves the merge's exit code.
 - For a merge the tool did not land, the readers still run by hand: `python3 ~/.claude/lint/pace_numbers.py --transcript <session transcript> --between START END`, and `python3 ~/.claude/lint/guard_log_report.py --between START END --rule load-brake`.
 
 Pick, not ruled: the window starts at the committer time, not the author time. A rebase keeps an old author time, so the committer time is when the lane's work landed on its branch.
@@ -69,7 +71,7 @@ These are the consultant session's picks. No owner ruling covers them.
 
 ## Cost
 
-Cost per landed merge: two local git reads through `merge.git`, one read of the session transcript and one of guard.log, all inside the merge tool's own process (not pinned: no test counts the reads). No other process starts. No file is written. It adds no log, watcher or timer, and nothing runs at any other time. `merge/test_merge_pace.py` pins that `after_lock` prints the lines once per landed merge, and none when it lands nothing. Measured Nov 25 2026 for numbers two and three: 0.31 s wall, one run through `verdict`, on a session transcript of 16,061 records (`wc -l`) (not pinned: no test holds the figure). The named reader for numbers two and three is the session's merge report. No test proves the cost of numbers one, two and three yet (not pinned). Number four's cloud case has a test (`CLOUD_NA`).
+Cost per landed merge: one local git read through `merge.git`, one read of the session transcript and one of guard.log, all inside the merge tool's own process (not pinned: no test counts the reads). No other process starts. No file is written. It adds no log, watcher or timer, and nothing runs at any other time. `merge/test_merge_pace.py` pins that `after_lock` prints the lines once per landed merge, and none when it lands nothing. Measured Nov 25 2026 for numbers two and three: 0.31 s wall, one run through `verdict`, on a session transcript of 16,061 records (`wc -l`) (not pinned: no test holds the figure). The named reader for numbers two and three is the session's merge report. No test proves the cost of numbers one, two and three yet (not pinned). Number four's cloud case has a test (`CLOUD_NA`).
 
 ## Checks
 

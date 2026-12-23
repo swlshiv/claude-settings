@@ -918,6 +918,35 @@ class LeaseRefsWrittenTest(LeaseCase):
                          "a lift whose push went by remote name wrote a remote-tracking ref for the lease in the lifter's clone")
 
 
+def role_bullet(hat, path=None):
+    """The hat's bullet as the operating model holds it: the line that starts "- **<Role>.**" and each indented line after it."""
+    path = path or os.path.join(os.path.dirname(HERE), "skills", "project-ops", "templates", "operating-model.md")
+    with open(path, encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+    label = "- **%s.**" % hat.replace("-", " ").capitalize()
+    at = [n for n, line in enumerate(lines) if line.startswith(label)]
+    if len(at) != 1:
+        raise AssertionError("fixture: want one bullet %s in %s, found %d" % (label, path, len(at)))
+    end = at[0] + 1
+    while end < len(lines) and lines[end].startswith("  "):
+        end += 1
+    return [line.rstrip() for line in lines[at[0]:end]]
+
+
+# Runs hooks/lease.py with an audit hook that logs one line for each process it starts, to the file LEASE_STARTS names.
+COUNT_STARTS = "\n".join([
+    "import os, runpy, sys",
+    "def audit(event, args):",
+    "    if event in ('subprocess.Popen', 'os.system', 'os.exec', 'os.spawn', 'os.posix_spawn', 'os.fork'):",
+    "        with open(os.environ['LEASE_STARTS'], 'a', encoding='utf-8') as handle:",
+    "            handle.write(event + '\\n')",
+    "sys.addaudithook(audit)",
+    "sys.path.insert(0, os.path.dirname(sys.argv[1]))",
+    "sys.argv = sys.argv[1:]",
+    "runpy.run_path(sys.argv[0], run_name='__main__')",
+])
+
+
 class LeaseCommandTest(LeaseCase):
     def test_take_exits_0_when_taken_and_again_when_it_is_the_holders_own(self):
         self.need()
@@ -949,9 +978,27 @@ class LeaseCommandTest(LeaseCase):
         brief = os.path.join(templates, "brief-%s.md" % hat)
         self.assertEqual(lines[1], "brief: " + brief, "%s: the brief line does not name %s: %r" % (cause, brief, lines[1]))
 
+    def printed_bullet(self, run, hat, path=None):
+        """Whether the take printed the hat's whole bullet, its lines together and in order."""
+        want = role_bullet(hat, path)
+        got = [line.rstrip() for line in run.stdout.splitlines()]
+        return any(got[n:n + len(want)] == want for n in range(len(got) - len(want) + 1))
+
+    def assert_bullet(self, run, hat, cause):
+        """A take of `hat` printed that role's bullet and the label of no other role."""
+        self.assertTrue(self.printed_bullet(run, hat), "%s: the take did not print the %s bullet: %r" % (cause, hat, run.stdout[:600]))
+        others = [other for other in lease.HATS if other != hat and any(line.startswith(role_bullet(other)[0][:20]) for line in run.stdout.splitlines())]
+        self.assertEqual(others, [], "%s: the take of %s printed another role's bullet" % (cause, hat))
+
+    def assert_no_bullet(self, run, cause):
+        labels = [line for line in run.stdout.splitlines() if line.startswith("- **")]
+        self.assertEqual(labels, [], "%s: a role bullet printed: %r" % (cause, labels))
+
     def delegate_lines(self, run):
-        """The lines a take printed that say delegate and are not role lines."""
-        return [line for line in run.stdout.splitlines() if "delegat" in line.lower() and line not in self.role_lines(run)]
+        """The lines a take printed that say delegate and are neither role lines nor a role bullet's lines."""
+        bullets = {line for hat in lease.HATS for line in role_bullet(hat)}
+        return [line for line in run.stdout.splitlines()
+                if "delegat" in line.lower() and line.rstrip() not in bullets and line not in self.role_lines(run)]
 
     def delegate_first_text(self):
         """The delegate-first text hooks/lease.py holds. A missing or empty one fails here, by name."""
@@ -965,6 +1012,11 @@ class LeaseCommandTest(LeaseCase):
         self.assertEqual(run.returncode, 0, "a take of a free hat did not exit 0: " + run.stdout + run.stderr)
         self.assertIn("lease %s: taken by %s" % (NAME, ALPHA), run.stdout, "control: the take did not read taken")
         self.assert_role_lines(run, NAME, "a taken take of the hat %s" % NAME)
+        for hat in lease.HATS:
+            with self.subTest(hat=hat):
+                got = run if hat == NAME else self.command("take", hat, "--holder", ALPHA)
+                self.assertIn("lease %s: taken by %s" % (hat, ALPHA), got.stdout, "control: the take did not read taken")
+                self.assert_bullet(got, hat, "a taken take")
 
     def test_the_holders_own_take_of_a_hat_prints_the_role_text_and_brief_paths(self):
         self.need()
@@ -973,6 +1025,7 @@ class LeaseCommandTest(LeaseCase):
         self.assertEqual(run.returncode, 0, "the holder's own take did not exit 0: " + run.stdout + run.stderr)
         self.assertIn("lease %s: own by %s" % (NAME, ALPHA), run.stdout, "control: the holder's take did not read own")
         self.assert_role_lines(run, NAME, "the holder's own take of the hat %s" % NAME)
+        self.assert_bullet(run, NAME, "the holder's own take")
 
     def test_a_take_of_a_hat_held_by_another_prints_no_role_lines(self):
         self.need()
@@ -982,6 +1035,8 @@ class LeaseCommandTest(LeaseCase):
         run = self.command("take", NAME, "--holder", BETA)
         self.assertEqual(run.returncode, 1, "a take of a held hat by another did not exit 1: " + run.stdout + run.stderr)
         self.assertEqual(self.role_lines(run), [], "a refused take of a held hat printed role lines: %r" % run.stdout)
+        self.assert_bullet(first, NAME, "control: the holder's take")
+        self.assert_no_bullet(run, "a refused take of a held hat")
 
     def test_a_take_of_a_name_that_is_no_hat_prints_no_role_lines(self):
         self.need()
@@ -989,6 +1044,7 @@ class LeaseCommandTest(LeaseCase):
         self.assertEqual(run.returncode, 0, "a take of a free name did not exit 0: " + run.stdout + run.stderr)
         self.assertIn("lease merge: taken by %s" % ALPHA, run.stdout, "control: the take did not read taken")
         self.assertEqual(self.role_lines(run), [], "a take of a name that is no hat printed role lines: %r" % run.stdout)
+        self.assert_no_bullet(run, "a take of a name that is no hat")
 
     def test_a_take_of_the_coordinator_hat_prints_one_delegate_first_line(self):
         self.need()
@@ -1019,6 +1075,8 @@ class LeaseCommandTest(LeaseCase):
                 self.assertEqual(run.returncode, 0, "a take of the free hat %s did not exit 0: %s%s" % (hat, run.stdout, run.stderr))
                 self.assertIn("lease %s: taken by %s" % (hat, ALPHA), run.stdout, "control: the take of %s did not read taken" % hat)
                 self.assertEqual(len(self.role_lines(run)), 2, "control: a take of the hat %s did not print its role lines: %r" % (hat, run.stdout))
+                self.assert_bullet(run, hat, "control: a bullet that may say delegate")
+                self.assertNotIn(self.delegate_first_text(), run.stdout, "a take of the hat %s printed DELEGATE_FIRST" % hat)
                 self.assertEqual(self.delegate_lines(run), [], "a take of the hat %s printed a delegate-first line: %r" % (hat, run.stdout))
 
     def test_an_own_retake_of_the_coordinator_hat_prints_one_delegate_first_line(self):
@@ -1028,6 +1086,64 @@ class LeaseCommandTest(LeaseCase):
         self.assertEqual(run.returncode, 0, "the holder's own re-take of the coordinator hat did not exit 0: " + run.stdout + run.stderr)
         self.assertIn("lease coordinator: own by %s" % ALPHA, run.stdout, "control: the re-take did not read own")
         self.assertEqual(self.delegate_lines(run), [self.delegate_first_text()], "the holder's own re-take of the coordinator hat did not print one delegate-first line: %r" % run.stdout)
+
+    def test_the_bullet_is_read_from_the_template_beside_lease_and_a_failed_read_prints_none(self):
+        self.need()
+        home = tempfile.mkdtemp(prefix="home-", dir=self.base)
+        os.makedirs(os.path.join(home, "hooks"))
+        shutil.copy(LEASE_CMD, os.path.join(home, "hooks", "lease.py"))  # the copy reads the template beside itself
+        env = dict(os.environ, PYTHONPATH=HERE)  # its imports come from the real hooks folder
+        templates = os.path.join(home, "skills", "project-ops", "templates")
+        os.makedirs(templates)
+        model = os.path.join(templates, "operating-model.md")
+        head = b"# Operating model\n\n"
+        fake = head + b"- **Triage.** Sentinel duty one.\n  Sentinel duty two.\n- **Lane.** Not this one.\n"
+
+        def take(content):
+            if content is None:
+                os.remove(model)
+            else:
+                with open(model, "wb") as handle:
+                    handle.write(content)
+            return subprocess.run([sys.executable, os.path.join(home, "hooks", "lease.py"), "take", NAME, "--holder", ALPHA,
+                                   "--repo-dir", self.repo], capture_output=True, text=True, timeout=60, env=env)
+
+        run = take(fake)
+        self.assertEqual(run.returncode, 0, "control: the take did not exit 0: " + run.stdout + run.stderr)
+        self.assertTrue(self.printed_bullet(run, NAME, model),
+                        "the take did not print the bullet of the template beside lease.py: %r" % run.stdout[:600])
+        self.assertNotIn("Not this one", run.stdout, "the take printed past the end of its bullet")
+        for cause, content in (("no bullet for the hat", head + b"- **Lane.** Not this one.\n"),
+                               ("bytes that are not UTF-8", head + b"- **Triage.** \xff\xfe\n"),
+                               ("no template file", None)):
+            with self.subTest(cause=cause):
+                run = take(content)
+                self.assertEqual(run.returncode, 0, "a failed read of the role text failed the take: " + run.stdout + run.stderr)
+                self.assertNotIn("Traceback", run.stderr, "a failed read of the role text crashed")
+                self.assertIn("lease %s: own by %s" % (NAME, ALPHA), run.stdout, "the take did not report its result")
+                self.assertEqual(len(self.role_lines(run)), 2, "the take dropped its two path lines: %r" % run.stdout)
+                for text in ("Sentinel", "Not this one", "Standing session"):
+                    self.assertNotIn(text, run.stdout, "a failed read printed text that is not this hat's bullet")
+                self.assert_no_bullet(run, cause)
+
+    def test_the_printed_bullet_adds_no_process_start_to_a_take(self):
+        self.need()
+        log = os.path.join(self.base, "starts.log")
+
+        def starts(name):
+            open(log, "w").close()
+            run = subprocess.run([sys.executable, "-c", COUNT_STARTS, LEASE_CMD, "take", name, "--holder", ALPHA,
+                                  "--repo-dir", self.repo], capture_output=True, text=True, timeout=60,
+                                 env=dict(os.environ, LEASE_STARTS=log))
+            self.assertIn("lease %s: taken by %s" % (name, ALPHA), run.stdout, "control: the take did not read taken: " + run.stderr)
+            with open(log, encoding="utf-8") as handle:
+                return run, len(handle.read().splitlines())
+
+        _, plain = starts("merge")
+        self.assertGreater(plain, 0, "control: the audit hook counted no process start")
+        run, hat = starts(NAME)
+        self.assert_bullet(run, NAME, "scope: the counted take prints the bullet")
+        self.assertEqual(hat, plain, "a take of a hat starts more processes than a take of a name that is no hat")
 
     def test_give_back_exits_0_for_the_holder_and_1_for_another(self):
         self.need()
@@ -2488,7 +2604,9 @@ class CompileStaleTicketTest(CompileCase):
         self.assertTrue(os.path.exists(self.mark("N")), "control: the newcomer's command did not run")
 
     def test_control_a_wait_with_every_slot_held_says_so(self):
-        """Control: two slots, both held by live runs. The newcomer waits out --wait and its `waiting:` line says every slot is held."""
+        """Control: two slots, both held by live runs. The newcomer waits out --wait and its `waiting:` line says every slot is held.
+        The wait also gives the offer a CPU wait gives for a run the web CI can do (guard_load_brake.CPU_PUSH_OFFER)."""
+        import guard_load_brake
         self.need_queue()
         self.slots(2)
         self.seed({
@@ -2500,6 +2618,8 @@ class CompileStaleTicketTest(CompileCase):
         err = self.text("N")
         self.assertEqual(rc, 1, "control: a newcomer with every slot held did not wait out --wait: rc=%s %s" % (rc, err))
         self.assertRegex(err, r"(?i)every slot is held", "control: the wait line does not say every slot is held: " + err)
+        self.assertNotIn("the CPU is over", err, "scope: a CPU wait also spoke, so its offer could stand in for the slot wait's: " + err)
+        self.assertIn(guard_load_brake.CPU_PUSH_OFFER, err, "the wait for a compile slot does not offer the push to CI: " + err)
 
 
 class CompileSkipTest(CompileCase):

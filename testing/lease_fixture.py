@@ -31,3 +31,8 @@ def lease_text(hat, holder, title=None, local=None):
 def released_text(hat):
     """A released hat's record, as lease.give writes it."""
     return "lease %s\nexpires: 0\nreleased: 1768000000\nby: give" % hat
+
+
+def held_line(hat):
+    """The line a session that holds `hat` reads after a resume or a compaction."""
+    return "you hold `%s`; run `~/.claude/bin/lease take %s` now" % (hat, hat)

@@ -1071,7 +1071,7 @@ def case_guard_task_home_from_the_todo_kind():
                   homed(cfg, "t-todo", ("- fb-8 [task] -> docs/todo.md",
                                         "- fb-9 [ruling] -> docs/decisions/r.md"), cwd=repo))
     kept = make_repo("q_max", tracked=("specs/todo.md",))
-    git(kept, "remote", "add", "origin", "https://github.com/swlshiv/q_max.git")
+    git(kept, "remote", "add", "origin", "https://github.com/compassdc/q_max.git")
     cfg = new_cfg()
     expect_silent("homes: a task homed to the todo path legacy-repos keeps for its repo passes",
                   homed(cfg, "t-kept", ("- fb-8 [task] -> specs/todo.md",), cwd=kept))
