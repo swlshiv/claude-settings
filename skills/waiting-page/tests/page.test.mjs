@@ -16896,20 +16896,21 @@ test("hosted writes: a Withdraw whose second take-back fails keeps the newest op
   assert.ok(await keptB(page, store, W1), "the page says Not withdrawn, and the newest open pick is gone");
 });
 
-test("hosted writes: an Undo of a Withdraw whose resend fails keeps the open answer, and a second Undo brings it back", async (t) => {
+test("hosted writes: an Undo of a Withdraw whose resend fails says so, and the Withdraw stays in force", async (t) => {
   const store = hostStore({ view: viewOf({ items: [W1], answers: { [W1.id]: held(W1) } }), mail: [pageMail("m-phone", W1, "b", "2026-10-27T00:00:00Z")] });
   const page = await openHost(t, store, { timers: true }); if (!page) return;
   await emptyByChange(page, W1, "b");
   await send(page);
   assert.ok(await store.until(() => sends(store, "undo").some((u) => u.status === 200) && !store.mail.some((m) => m.id === "m-phone")), "setup: the Withdraw did not go out");
+  const withdrawal = sends(store, "undo").find((u) => u.status === 200 && u.record.act === "withdraw");
+  assert.ok(withdrawal, "setup: the Withdraw sent no withdraw mail for the stored answer");
   store.refuse = true;
   await pressUndo(page);
   assert.ok(await holds(page, () => /Undo failed/.test(document.getElementById("bar").textContent)), "the page does not say the Undo failed");
-  store.refuse = false;
-  await pressUndo(page);
-  assert.ok(await store.until(() => carried(store, W1, "b")), "the second Undo did not give the writer the open pick again");
-  assert.ok(await poll(page), "no poll after the second Undo");
-  assert.ok(await answerIs(page, W1, "b"), "the open pick did not come back");
+  assert.ok(store.mail.some((m) => m.id === withdrawal.id), "the failed Undo took back the withdraw mail, so the older stored answer is live again");
+  assert.ok(await poll(page), "no poll after the failed Undo");
+  assert.ok(await answerIs(page, W1, null), "the card does not agree with the open withdraw mail: it holds an answer");
+  for (const k of ["a", "b"]) assert.equal(await page.isChecked(`#o-${W1.id}-${k}`), false, `the card shows option ${k} picked after the failed Undo`);
 });
 
 test("hosted writes: a receipt an Undo deleted stays hidden over a reload, until the view has another", async (t) => {
@@ -16922,6 +16923,8 @@ test("hosted writes: a receipt an Undo deleted stays hidden over a reload, until
   assert.ok(await saysRead(), "setup: the sent card does not show the view's receipt");
   await pressUndo(page);
   assert.ok(await store.until(() => !store.mail.length), "setup: Undo did not take the mail back");
+  // The panel closes and the pick comes back only once the page has handled every reply of the Undo.
+  assert.ok(await holds(page, (id) => !document.getElementById("undoBtn") && !!document.querySelector(`#o-${id}-a:checked`), W1.id), "setup: the page did not show the Undo as done");
   await page.reload();
   await page.waitForFunction("state.loaded");
   await takePick(page, W1); await send(page);
