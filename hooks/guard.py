@@ -1940,17 +1940,26 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # It runs before steps 6 and 6b so a cloud pr merge or pr create gets the MCP remedy, not one that names the
     # refused form.
     if is_cloud():
-        # The command as written shows each substitution in its place; the cut texts show what one runs, in a folder
-        # this walk cannot tell. The last cut text is the command itself, so its folders are read.
-        *inner, outer = [text for text, _in_message in _substitutions(stripped)[0]]
-        for text in dict.fromkeys([stripped, *inner, outer]):
+        # The command as written shows each substitution in its place; the cut texts show what one runs. A cut text
+        # runs where the segment that holds it stands, after that command's earlier segments.
+        cuts = [text for text, _in_message in _substitutions(stripped)[0]]
+        top_ends = []
+        tops = split_segments(stripped, top_ends)
+        runs = [(stripped, cwd, [], [])]
+        for text in cuts[:-1]:
+            held = [at for at, top in enumerate(tops) if text in top]
+            runs += [(text, dir_before_segment(tops, at, cwd, top_ends), tops[:at], top_ends[:at])
+                     for at in held] or [(text, None, [], [])]
+        runs += [(text, cwd, [], []) for text in cuts[-1:] if text != stripped]   # the last cut is the command itself
+        for text, base, before, before_ends in runs:
             ends = []
             segments = split_segments(text, ends)
             for number, seg in enumerate(segments):
                 if not seg.strip():
                     continue
-                folder = dir_before_segment(segments, number, cwd, ends) if text in (stripped, outer) else None
-                label = gh_write_of(segment_with_vars(segments, number, ends), raw, cwd, folder, segments[:number])
+                folder = dir_before_segment(segments, number, base, ends) if base is not None else None
+                resolved = segment_with_vars(before + segments, len(before) + number, before_ends + ends)
+                label = gh_write_of(resolved, raw, cwd, folder, before + segments[:number])
                 if label:
                     refuse(tool, "deny", "gh-write-cloud", gh_cloud_reason(label), "gh " + label)
 
