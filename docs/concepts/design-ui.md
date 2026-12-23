@@ -1,6 +1,6 @@
 # Concept: design-ui
 
-Built from commit 03da6aaf2475e43c2a58bd5112374bee18d04f32
+Built from commit 86c3a79617d0f195f06d9baf9d683929f8b2fdf8
 
 Design-ui covers screens, mockups, designers, and design review. A member belongs here when its subject is how a screen is designed, mocked up, drawn, rendered, shot or reviewed. That includes the designer and design reviewer agents and this repo's own screen layout calls. Another repo's own screen calls are not on this page. Each ruling or record that governs those subjects is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -26,9 +26,9 @@ Design-ui covers screens, mockups, designers, and design review. A member belong
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit b8666a6767fb14d75bc08f883e7d48815668b021
+Built from store commit 8407dbf8c468c02b91e383056d7cd2de6694f2da
 
-Built from records commit 03da6aaf2475e43c2a58bd5112374bee18d04f32
+Built from records commit 86c3a79617d0f195f06d9baf9d683929f8b2fdf8
 
 - owner, 2026-11-13T18:24:00-06:00: `"a"` — store own-776-a-design-reviewer-lines, step model-layout-to-table
 - owner, 2026-11-13T14:01:00-06:00: `"for design reviewer move it to sonnet high"` — store own-756-design-reviewer-sonnet, step model-layout-to-table

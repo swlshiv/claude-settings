@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 03da6aaf2475e43c2a58bd5112374bee18d04f32
+Built from commit 86c3a79617d0f195f06d9baf9d683929f8b2fdf8
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -256,7 +256,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `idle-resume-compacts` | The owner reported (2026-11-01 17:54 CST): after a session sits idle for a couple of hours, the first thing it does on his reply is compact, whatever the context size. | [`docs/decisions/idle-resume-compacts.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/idle-resume-compacts.md) |
 | `inline-code-guard` | Owner, 2026-12-03 09:36 CST, item fb-0936-1, option a, "approved": build the guard fix first, so the guard reads the code inside `python3 -c` and `node -e`. | [`docs/decisions/inline-code-guard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/inline-code-guard.md) |
 | `install-hooks-whole` | No running session judges a call with a missing, short or mixed set of hook files. | [`docs/decisions/install-hooks-whole.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/install-hooks-whole.md) |
-| `ios-mac-install-first` | Owner, 2026-11-08 17:09 CST (Degen page item 157, pick b), confirmed 2026-11-09 03:35 CST (item 164, pick a): a Degen build reaches the phone by a box-served install first. | [`docs/decisions/ios-mac-install-first.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/ios-mac-install-first.md) |
+| `ios-mac-install-first` | Degen: a CI build reaches the phone by a direct network install from a CI job on the tailnet (owner, 2026-11-09 19:50 CST; Degen spec `cloud-move`, item 157). | [`docs/decisions/ios-mac-install-first.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/ios-mac-install-first.md) |
 | `ios-ship-is-one-shared-tool` | Owner, 2026-10-25: one tool, `bin/ios-ship`, builds and ships the owner's iOS apps from the Mac. | [`docs/decisions/ios-ship-is-one-shared-tool.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/ios-ship-is-one-shared-tool.md) |
 | `item-field-rendered` | A field on a waiting item is for the owner to read. | [`docs/decisions/item-field-rendered.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/item-field-rendered.md) |
 | `keep-going-check-one-concept` | There is one keep-going check: the reply judge, `hooks/reply_judge.py`, under its rule `parallelism-keep-going`. | [`docs/decisions/keep-going-check-one-concept.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/keep-going-check-one-concept.md) |
