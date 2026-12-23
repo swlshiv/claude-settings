@@ -1501,10 +1501,10 @@ class QueueProofJobs(unittest.TestCase):
         with open(CHECKS, encoding="utf-8") as f:
             return rules_home.queue_proof_jobs(f.read())
 
-    # Named failure: the list is not the 39 heavy jobs the daily skips on a queue proof, so the daily judges too few or too many jobs.
-    def test_it_returns_the_39_heavy_jobs_the_daily_skips_on_a_queue_proof(self):
+    # Named failure: the list is not the 47 heavy jobs the daily skips on a queue proof, so the daily judges too few or too many jobs.
+    def test_it_returns_the_47_heavy_jobs_the_daily_skips_on_a_queue_proof(self):
         names = self.proof_jobs()
-        self.assertEqual(len(names), 39, f"queue_proof_jobs must name the 39 heavy jobs the daily skips on a queue proof, got {len(names)}: {names}")
+        self.assertEqual(len(names), 47, f"queue_proof_jobs must name the 47 heavy jobs the daily skips on a queue proof, got {len(names)}: {names}")
         self.assertIn("checks-hooks", names, "checks-hooks is a heavy job the daily skips on a queue proof, but queue_proof_jobs omits it")
 
     # Named failure: mutation-report or a lint job is judged, so a queue run that ran only part of its steps (or only lint's) is no proof for
