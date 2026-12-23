@@ -1,6 +1,6 @@
 # Hook, judge, mod and skill catalog
 
-Built from commit 1725dedd64d450cdf78094bdb0817c94fcf6e469
+Built from commit 0cfd63f06a9c0bdff656517d852b6a13d923069c
 
 This page says what each hook, judge, mod and skill in this repo does. A script writes it. Do not edit it by hand.
 
