@@ -17,6 +17,6 @@ A cloud session never runs or waits on `merge <pr> --lane-lint` where CI can pro
 
 Session pick after a refuter, not the owner's words: on a base with a merge queue a computer owes no routine full lane lint, since the PASS lifts no pending run there. The lint stays an optional tool. A `hooks/mutate_*` diff keeps it on a computer (page item 463 a).
 
-Check: `merge/test_lane_lint.py` class `CloudLaneLint`
+Check: `merge/test_merge_lane_mutate.py` class `CloudLaneLint`
 Kind: process
 Home: rule:roles-each-layer-proves-once
