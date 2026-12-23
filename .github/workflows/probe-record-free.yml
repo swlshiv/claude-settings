@@ -1,0 +1,27 @@
+name: probe-record-free
+# Throwaway probe on a branch that never merges.
+on:
+  push:
+    branches: [probe-record-free]
+permissions:
+  contents: read
+jobs:
+  proof:
+    name: "Record-free proof (${{ matrix.group }})"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+      - name: Run the always-run suites on a scrubbed tree
+        env:
+          GROUP: ${{ matrix.group }}
+        run: python3 testing/probe_record_free.py "$GROUP" 8
