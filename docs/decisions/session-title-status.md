@@ -38,7 +38,7 @@ The rest of the title never changes with a code. The one home of the codes and t
 ## When a title changes
 
 - A code is set at the end of a turn, never in the middle of work. Only the end of a `!!` or `??` comes earlier, with the owner's message.
-- The owner's message ends only `!!` and `??`. The message hook prints the rename line, and the session renames itself in that turn. `rev`, `mq`, `wait` and `fin` change when the work changes, and `held` when he lifts the hold.
+- The owner's message ends only `!!` and `??`. The message hook prints the rename line (`title_line` in `hooks/local_time.py`), and the session renames itself in that turn. `rev`, `mq`, `wait` and `fin` change when the work changes, and `held` when he lifts the hold.
 - A session renames itself only when the code it should show differs from the one it shows.
 - A message that no person typed, such as a CI event, a check-in or another session's message, ends no code.
 - `fin` only when no work is left. A merge does not show that by itself.
@@ -59,7 +59,7 @@ No rules file carries the codes. A printed line does, at the moments a code chan
 - No hook sets a title. Claude Code takes `sessionTitle` from a hook when a message arrives (Claude Code docs, `hooks`), but the desktop app's session list does not show it. Measured 11:49 to 11:57 CST Dec 23, 2026, in one desktop session: the hook's title reached the transcript, and the session's own record in the app kept `??`. The next-step box reads the transcript, so it saw no code and asked for no rename.
 - A queue merge while the session sleeps leaves `mq` until its check-in or its next turn, because only the merge tool's after-merge run prints the `fin` line (`say_title_line` in `merge/merge.py`).
 - The lines print only in a desktop session (`desktop` in `hooks/title_status.py`).
-- The hooks send an agent no line: "A subagent can't rename the session it runs in" (the app's text for its rename tool `set_session_title`).
+- The hooks send an agent no line, because an agent cannot rename the session it runs in (the app's description of its rename tool `set_session_title`).
 - A check-in the session set, with a text under 20 characters, can still end `!!` or `??`: it is too short to match.
 - When the hook is given no title and the transcript's last 1 MiB holds none, the code stays.
 
