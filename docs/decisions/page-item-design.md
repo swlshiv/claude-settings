@@ -11,8 +11,8 @@ An item write whose picture the page would refuse, or would draw as a thin strip
   - The checker loads the published page in headless Chromium at 390 px wide, with a stub database that holds the item, and the answers when the caller passes `--answers` (the guard passes none). It then asks the page's own code. `pictureProblem(item)` gives the sentence. The page's `MIN_PIC` gives the floor.
   - It measures every option card picture, ranked cards too: the `.opic .dfitwrap` of the card that holds the option's input, read with `getBoundingClientRect`.
   - The stub item gets `kind` "decision" when the write has none. The page draws option cards only for a decision, so an `update` with no `kind` is still measured.
-  - The floor: a picture is a miss when the page drew it under `MIN_PIC` high and scaled it below 0.5 (`SHRUNK` in `check_designs.mjs`). The checker turns the page's phone slide off (`__noSlide`), so a wide picture is judged as fitted to the card width.
-    - A two-screen part across the fold is judged as the whole shot, which is what the card draws. So a thin bar across the fold passes on a two-screen device. The same bar with no `device` is a miss.
+  - The floor: a picture is a miss when the page drew it under `MIN_PIC` high and scaled it below 0.5 (`SHRUNK` in `check_designs.mjs`). The checker turns the page's phone slide and fold rule off (`__noSlide`), so each part is judged fitted to the card width.
+    - A thin bar across the fold is a miss on a two-screen device too, because a wide screen draws the bar alone, although a phone card draws the whole shot.
     - The height comes from `MIN_PIC` in `page.html`, the page's width floor for a picture it shrinks. The checker reuses it as a height floor.
     - Why 0.5: the incident strips sit near 0.1 (a 2400x300 design draws at 0.12). A good 390x56 full-width focus draws at 0.75, and a 300x40 bar at 0.97. Both are under `MIN_PIC` high, and both pass. Measured here, 1 sample each.
     - A strip scaled below 0.5 is the item 43 shape.

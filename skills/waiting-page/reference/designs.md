@@ -51,7 +51,7 @@ The guard runs `check_designs.mjs` on the published page at each item write that
      whole. The one exception is a two-screen shot that says to open it (see `device`): its card draws it
      whole, fitted.
    - A design may carry `device`, the name of the device it is drawn on. A two-screen device (an open
-     Duo) has its fold at half of `drawn`. On a phone card, a part that fits one half shows as usual.
+     Duo) has its fold at half of `drawn`. Write "Duo" before "open" or "unfolded": "Duo, open" matches, "Open Duo" does not. On a phone card, a part that fits one half shows as usual.
      Else the card draws the whole shot and says "Open to read across the fold", and its full-screen
      view on a phone keeps reading size and pans sideways. "Whole screen" there shows the shot fitted.
    - A design may carry `option` (an option's `key`) and `width` (a name such as `Wide`). Each extra

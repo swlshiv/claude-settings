@@ -5162,7 +5162,7 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
     const c = FIT[key], ww = maxH ? (wrap.parentElement ? Math.max(wrap.parentElement.clientWidth - 2, 1) : Infinity) : wrap.clientWidth || DW; // a capped picture sizes to its card; before it is placed, to its own cap
     let box = focus ? (c && c.f) || (size ? { x: 0, y: 0, w: size.w, h: size.h } : null) : null;
     // A two-screen shot on a phone card shows its part only when the part fits one half. Else the card says to open it, and draws the whole shot.
-    const crosses = !!c && onPhone() && twoScreen(device) && crossesFold(box, DW);
+    const crosses = !window.__noSlide && !!c && onPhone() && twoScreen(device) && crossesFold(box, DW);
     const folded = !!maxH && crosses;
     if (folded) box = null;
     // The viewer's Whole screen drops the part; a wipe gives both its pictures one box.
@@ -5173,7 +5173,8 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
     let sc = Math.min(maxScale || 1, ww / bw, maxH ? Math.max(maxH / Math.max(box ? box.h : ht, 1), MIN_PIC / bw) : Infinity);
     // On a phone, a card picture drawn wider than a phone keeps reading size and slides, where its width alone would take it under. Height never decides this.
     // The full-screen view of a shot the card says to open does the same, unless it shows the Whole screen.
-    // The design check sets __noSlide, so its floor judges each picture as fitted to the card width.
+    // The design check sets __noSlide, which turns off this slide and the fold rule above, so its floor judges each part
+    // fitted to the card width, as a wide screen draws it. No reader's page sets it.
     const slide = (maxH ? !window.__noSlide && !folded && DW > FIT_W && onPhone() : crosses && !wrap.whole) && ww / bw < READING;
     if (slide) sc = READING;
     // A box more than 4 times as tall as it is wide would pass maxH. It keeps its scale and scrolls in a maxH box. A pass of 1px or less counts as fitting.
