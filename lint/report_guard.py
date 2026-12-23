@@ -58,7 +58,7 @@ starts no turn. Owner-facing session: a send to
 the page writer (the `writer` in the newest meta/page read, else the send id of the repo's live lease/triage row, else its extras
 key `page-writer`), or an ArtifactData set, update or batch under
 collection items to this repo's page; the question box (main session) counts only in a repo with no page. Lane (own get_session record tagged cs-build:lane, or with a
-parent, and not tagged cs-build:triage, the page writer): a send to @parent, the parent id or the writer; @parent counts only in a lane. A promise or a page link passes nothing. A
+parent, and not the holder of lease/triage, the page writer): a send to @parent, the parent id or the writer; @parent counts only in a lane. A promise or a page link passes nothing. A
 repo with no waiting page gets a systemMessage and no block, unless the session is a lane. This check
 does not wait for a git write: the reply's labels are what it reads. Cost: no file written. Reads: the
 transcript this hook already holds. Only on a turn that asks with no send to the writer: the
@@ -141,8 +141,8 @@ tool counts by its full name. Each tool the reply names is cleared, on a
 stop_hook_active rewrite too, which never blocks on a refusal (decision refusals-reach-the-owner).
 Cost: one stat per Stop when the session had no refusal.
 
-The triage hold (a roadmap build's `stalled step:` lines): a session whose own newest get_session record carries
-cs-build:triage (hooks/guard_merge.py _own_role_proved) cannot end a turn while the newest roadmap build output in its
+The triage hold (a roadmap build's `stalled step:` lines): a session that holds lease/triage
+(hooks/guard_merge.py _own_role_proved) cannot end a turn while the newest roadmap build output in its
 transcript (the result of a Bash run of build.py) has an entry line, `stalled step: <id> (...)` or
 `stalled step: item <n> (...)`. An unknown line is no entry. The hold also covers a Stop after a refusal
 (stop_hook_active), which it releases only when the report's Input Needed section names every entry's id and item
@@ -150,7 +150,7 @@ number. An owner `override` typed for the session lifts it, taken as guard_core'
 it lifts spends a one-act override. A build run through
 verdict is read from the log file verdict printed (a missing log reads as no entries for that run). Cost: no
 transcript read of its own on a plain Stop (it shares main's read). Only when a Bash run of build.py is in it: the
-build module's import, and one log read for a verdict run. Only when an entry prints: the own-record read and one
+build module's import, and one log read for a verdict run. Only when an entry prints: the lease read and one
 override read.
 
 Route-row flags (hooks/route_match.py holds the rows, the surface and the match): a refused call that a "works" row
@@ -2927,18 +2927,12 @@ def _own_lane_read(path, own_id):
 PAGE_WRITER_ROLE = "triage"  # the session role that always writes the waiting page
 
 
-def _is_page_writer(path, root=None):
-    """True when this session is the repo's page writer: its own newest get_session record carries cs-build:triage (whatever
-    parent id the record names; guard_merge's one triage reader), or it holds the live lease/triage of the checkout `root`
-    (a departure from the tag alone: tag OR lease, so a lease holder with no tag newly passes). A lease read that fails, and
-    no `root`, leave the tag read alone to decide. Cost: the tag read, then one local git start when the tag is absent."""
-    _hooks_on_path()
-    from guard_merge import ROLE_TAG_PREFIX, _own_proved_tags
-    tags = _own_proved_tags(path)  # the page right still reads the tag: ruling 992a moves the merge and triage proofs to the lease, and the page right is a later step
-    if tags is not None and ROLE_TAG_PREFIX + PAGE_WRITER_ROLE in tags:
-        return True
+def _is_page_writer(root):
+    """True when this session is the repo's page writer: it holds the live lease/triage of the checkout `root`. No session tag
+    is read (decision page-writer-only). False with no `root`, no own id, or a lease read that fails. Cost: one local git start."""
     if not root:
         return False
+    _hooks_on_path()
     try:
         import lease
         import own_session
@@ -3056,8 +3050,8 @@ def question_problem(records, turn, text, hook, relayed=False):
     no row, or one that cannot be read, the session takes it for the write. A meta/page read whose result names no
     writer keeps the refusal's old text, since neither the key nor the lease is read there. The question box counts
     only in a repo with no waiting page. A send to @parent reaches no one there.
-    Lane: a send to the parent or the page writer; a send to @parent counts only in a lane. A session whose own
-    newest get_session record carries cs-build:triage is the page writer, not a lane, though its record names a
+    Lane: a send to the parent or the page writer; a send to @parent counts only in a lane. A session that holds
+    lease/triage is the page writer, not a lane, though its record names a
     parent: it is owner-facing, so its items write to this repo's page passes.
     Once the question is on the page (a counted send or an items write), an owner-facing reply must hold the chat form
     (`on_page_form_problem`); a lane that sent to the writer keeps its own route and is not form-checked.
@@ -3115,7 +3109,7 @@ def _question_route(records, turn, hook, text=None):
         held = (queued - confirmed) | (parent_queued - parent_confirmed)
         if any(t & wanted and u.get("id") not in held for u, t in zip(uses, sends)):
             return "", ""
-        if not _is_page_writer(hook.get("transcript_path"), repo_root(hook.get("cwd"))):
+        if not _is_page_writer(repo_root(hook.get("cwd"))):
             # A held send to the parent was made, only queued: the lane text must not say it was not sent.
             sent_held = any(t & ({parent} | PARENT_TARGETS) and u.get("id") in held for u, t in zip(uses, sends))
             return (LANE_QUEUED_REFUSAL if sent_held else LANE_REFUSAL), ""
@@ -4498,7 +4492,7 @@ def _prior_names_check(prior, act):
 # A stake that keeps an act for the owner: the sentence that names one passes.
 OWNER_STAKE_RE = re.compile(
     r"\bundone\b|\birreversib\w+|\bdelet\w+|\bmoney\b|\bspend\w*|\bpay\w*|\bcosts?\b|\blog[- ]?in\b|\bpassword\b|"
-    r"\bsign[- ]?in\b|\bproduction\b|\bsen(?:d\w*|t)\b|\bmessag\w+|\be-?mail\w*|\bdeploy\w*|\blive\b|\bdevice\b", re.I)
+    r"\bsign[- ]?in\b|\bsen(?:d\w*|t)\b|\bmessag\w+|\be-?mail\w*", re.I)
 ANY_RULE_ID_RE = re.compile(r"(?<![\w-])([a-z][a-z0-9]*(?:-[a-z0-9]+)+)(?![\w-])", re.I)
 RULE_FILE_READ_RE = re.compile(r"docs/decisions|CLAUDE\.md|shiv-stylisms|output-styles", re.I)
 OWNER_WAIT_HEAD = "Owner-wait guard"

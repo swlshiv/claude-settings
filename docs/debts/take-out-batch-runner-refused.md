@@ -1,11 +1,11 @@
-# The merge tool refuses a batch runner every pull request in `--take-out`
+# The merge tool refused a batch runner every pull request in `--take-out`
 
-**What.** `merge <pr> --take-out` (commit 7ddc207faf, on main since 10:14 CST Dec 14, 2026, PR 4849) takes a pull request out of the merge queue once it sits past the queue's build window (`max_entries_to_build`, read from the base's merge queue rule). A session holding `lease/batch-runner` is refused every pull request it did not open: `take_out_refusal` in `merge/merge_queue.py` asks for the session's own link in the PR body (`own_session_link`: a cloud session link, or a `Session: local_` line for a desktop session), so its own pull request passes and another session's is refused (the case `test_a_batch_runners_lease_refuses_a_pull_request_it_did_not_open` pins the refusal). A lane is refused any pull request that is not its own. So a batch runner that folds other sessions' PRs has no checked way to take their queued PRs out first. Mistake (per the asking session's brief of 2026-12-16, not verified here): before the command landed on main, the lane that hand-built batches 4836 and 4842 called raw GraphQL `dequeuePullRequest` (PR 4836 took out #4786 at 23:09 CST Dec 13; PR 4842 took out #4771 at 00:40 CST Dec 14). That call sits outside every merge check, and a cloud session may not make it (rule `gh-write-cloud`). The owner's view, relayed in that brief (2026-12-16 20:09 CST): a PR past the window has started no run, so taking it out costs no CI work, only its place in line.
+**What.** Moot since the batch runner role was retired (ruling `own-eliminate-batch-runner`, owner, 15:04 CST Dec 22, 2026): no session takes other sessions' pull requests out of the merge queue to batch them. This record stays only until its file is deleted in a change of its own, because the debt close check reads a Retire from main.
 
-**Where.** `merge/merge_queue.py` `take_out_refusal` (the own-pull-request test) and `take_out`.
+**Where.** `merge/merge_queue.py` `take_out_refusal`.
 
-**Decision.** `session-tiers` (the 20:46 CST Dec 13 window rulings: a job outside the window "is free game for a session to batch together"; batching across sessions comes later, under a batch runner).
+**Decision.** `session-tiers`, Merge duties.
 
-**Retire.** `merge/test_merge_queue.py::TakeOut.test_a_batch_runner_takes_out_a_pull_request_it_did_not_open` (red first; it replaces `test_a_batch_runners_lease_refuses_a_pull_request_it_did_not_open`, which pins the refusal): a session holding `lease/batch-runner` takes out a queued pull request it did not open, past the window, under the merge lock with one dequeue call. A pull request inside the window, and a lane that is not its own, still refuse. Not built: the case is not written, and the batch runner build that needs it is not built either.
+**Retire.** `merge/test_merge_queue.py::TakeOut.test_a_local_session_is_unjudged_though_it_holds_the_old_batch_lease` shows that the retired lease changes no take-out verdict.
 
 Seen: 2026-12-16 x1

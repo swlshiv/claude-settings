@@ -89,8 +89,8 @@ ROSTER_LOCAL_HOLDER = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # that desktop ses
 ROSTER_LOCAL_HAND = "local_0d9e8c7b-6a5f-4e3d-8c2b-1a0f9e8d7c6b"  # a local id on a CLAUDE.md hand row only: no lease names it
 ROSTER_ROW_LOCAL = ('- Consultant, desktop (a standing session on this Mac): "consultant desktop", %s, since '
                     '2026-11-20 09:00 CST.' % ROSTER_LOCAL_HAND)
-ROSTER_LOCAL = os.path.join(ROOT, "roster-local")  # the roster with a desktop session's lease beside the three cloud leases
-LOCAL_LEASES = THREE_HATS + (("consultant", ROSTER_LOCAL_HOLDER, "consultant desktop", ROSTER_LOCAL_ID),)
+ROSTER_LOCAL = os.path.join(ROOT, "roster-local")  # the roster with a desktop session's lease beside the other two hats' cloud leases
+LOCAL_LEASES = THREE_HATS[:2] + (("consultant", ROSTER_LOCAL_HOLDER, "consultant desktop", ROSTER_LOCAL_ID),)
 
 
 def build_local_roster():
@@ -149,8 +149,8 @@ tgt_send("target-id-in-roster: a lane id seen only on a list row tagged with ano
          ROSTER_LANE, transcript=tgt_path("list-other"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(ROSTER_LANE,))
 tgt_send("target-id-in-roster: a target one character off a listed id is refused", "deny", TGT_NEAR_LANE,
          transcript=tgt_path("list-same"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(TGT_NEAR_LANE,))
-# Full size: the four hat leases of the full roster are all printed, and a wrong id beside them is refused.
-tgt_send("target-id-in-roster: a wrong id beside the full roster's four hat leases is refused, and all four print", "deny",
+# Full size: the three hat leases of the full roster are all printed, and a wrong id beside them is refused.
+tgt_send("target-id-in-roster: a wrong id beside the full roster's three hat leases is refused, and all three print", "deny",
          ROSTER_WRONG, cwd=ROSTER_FULL, carries=tuple(FULL_IDS), lacks=(ROSTER_WRONG,))
 # Empty: the section holds only the template's placeholders, so a runner id names no row.
 tgt_send("target-id-in-roster: a runner id is refused against an empty roster that holds placeholders only", "deny",
@@ -182,11 +182,11 @@ tgt_send("target-id-in-roster: a lane the sender created, tagged with another re
 tgt_send("target-id-in-roster: a local id that a hat lease names is allowed", "allow", ROSTER_LOCAL_ID, cwd=ROSTER_LOCAL)
 # A local id on a CLAUDE.md hand row alone is no roster: no lease names it, so the target is refused.
 tgt_send("target-id-in-roster: a local id that only a hand row names is refused", "deny", ROSTER_LOCAL_HAND,
-         cwd=ROSTER_LOCAL, carries=TGT_RECORD_ROWS, lacks=(ROSTER_LOCAL_HAND,))
+         cwd=ROSTER_LOCAL, carries=(ROSTER_COORD, ROSTER_TRIAGE, ROSTER_LOCAL_ID), lacks=(ROSTER_LOCAL_HAND,))
 tgt_send("target-id-in-roster: a local id one character off a hat lease is refused", "deny", ROSTER_LOCAL_NEAR,
-         cwd=ROSTER_LOCAL, carries=TGT_RECORD_ROWS, lacks=(ROSTER_LOCAL_NEAR,))
+         cwd=ROSTER_LOCAL, carries=(ROSTER_COORD, ROSTER_TRIAGE, ROSTER_LOCAL_ID), lacks=(ROSTER_LOCAL_NEAR,))
 tgt_send("target-id-in-roster: a local id in no roster source is refused", "deny", ROSTER_LOCAL_LANE, cwd=ROSTER_LOCAL,
-         carries=TGT_RECORD_ROWS, lacks=(ROSTER_LOCAL_LANE,))
+         carries=(ROSTER_COORD, ROSTER_TRIAGE, ROSTER_LOCAL_ID), lacks=(ROSTER_LOCAL_LANE,))
 # The refusal of a cloud id against the mixed roster prints the local row too, so the listing holds every row.
 tgt_send("target-id-in-roster: a wrong cloud id against a roster with a local lease is refused, and the refusal prints the local lease",
          "deny", ROSTER_WRONG, cwd=ROSTER_LOCAL, carries=(ROSTER_LOCAL_ID,), lacks=(ROSTER_WRONG,))

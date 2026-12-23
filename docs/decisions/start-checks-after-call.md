@@ -53,7 +53,7 @@ Owner, about 12:27 CST Dec 20, 2026, in the messaging lane's chat, relayed by th
 
 The session-board mod refuses a `start_session` or `start_lane` call at full (decision `machine-load-brake`). This hook still flags every local startup at full load, for a start the mod did not judge. It blocks a started session's first prompt above Sonnet.
 
-This hook flags rather than stops, because the hook cannot tell a lane from an owner session. `flag_text` reads only the source and the load, so it reads no lane tag. The flag text tells the session to read its own tags with `get_session`. The lane check is that session's own read. `machine-load-brake`, lane sessions, says: "A `parent_session_id` alone makes no lane: triage and the batch runner carry one."
+This hook flags rather than stops, because the hook cannot tell a lane from an owner session. `flag_text` reads only the source and the load, so it reads no lane tag. The flag text tells the session to read its own tags with `get_session`. The lane check is that session's own read. `machine-load-brake`, lane sessions, says: "A `parent_session_id` alone makes no lane: triage carries one."
 
 ## Why no check flags a Haiku start
 
