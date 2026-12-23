@@ -1,5 +1,6 @@
 {
   "added": "2026-12-23T00:08:13-06:00",
+  "closed": "2026-12-23T00:16:09-06:00",
   "context": "Goal: a cloud session works as well as a local one.\nProblem (money): should a test session run first, since it spends your usage and so needs your word?\nBased on (assumed): a read-only agent found four gaps on main that stop a cloud lane from finishing, from the cloud setup session's report.\nDeparts from: main \u2014 each option adds a plan that closes the cloud gaps.\nWaiting on: the start of the cloud fixes; the cloud setup session acts next.",
   "home": "step cloud-lane-parity",
   "id": "cloud-parity-fix-order",
@@ -36,6 +37,8 @@
   "rank": 100,
   "rankWhy": "Cloud lanes cannot finish their work until the gaps close.",
   "recommended": "a",
+  "replied": "2026-12-23T00:16:09-06:00",
+  "reply": "Filed: in the cloud setup chat you answered \"Both at once\" with \"approved, setting you in ultracode\".",
   "repo": "swlshiv/claude-settings",
   "short": "Cloud gap order",
   "shown": [
@@ -55,7 +58,7 @@
       "label": "Both at once"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How should the cloud gaps be fixed: test first, or fix now?",
   "why": "A test shows which gaps really break before any work goes into them."
 }
