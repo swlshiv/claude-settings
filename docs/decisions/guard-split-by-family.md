@@ -41,10 +41,10 @@ Cost: one CI run per pull request, two `git` starts, no file written (`lint/test
 - Accepted gap: the check does not catch a new refusal under an id that `guard.py`, or the same family module, already holds.
 - Accepted limit: the check fails a revert of a family move, and a rename of a rule id in `guard.py`, because each gives `guard.py` an id that the merge base's `guard.py` lacks.
 - Two rules that refuse the same act are merged into one. The lane reports each pair to the owner before it merges them.
-- The answer to the widened ask. A refuter judged it on 2026-12-23. It is not an owner ruling on the helper part.
+- The answer to the widened ask. A refuter judged it on 2026-12-23 and returned revise. No part of this answer beyond the family ruling above is the owner's ruling.
   - Rules go to their family file. A check enforces it (the family ruling above).
   - Shared helpers follow rule `building-one-home-per-capability`. The reviewer checks their placement (`agents/reviewer.md`).
-  - Plans get no check.
+  - Plans: open. The owner has not said whether plans get a check. Where plan files live is written in decision `one-layout-every-repo`. Where a plan puts new code is not written anywhere. The refuter called "/plans" unclear.
 
 ## The mistake and its harm
 
