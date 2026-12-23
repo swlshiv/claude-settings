@@ -467,5 +467,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
 18. Does each sharded suite use its runner's shard flag, or every n-th file of the tree, or a guard
     that proves each case runs in exactly one shard (step 16)? n/a with no shards. <!-- hand:ci-shard-guard n/a -->
 19. For each run kind (draft, ready, merge queue, daily), is the longest job measured over several
-    runs (step 1, `snippets.md`, section 1), and is it split (step 15) or explained? A longest job
+    runs (step 1, `snippets.md`, section 1), and is it split (step 15) or explained? Read the times
+    from the repo's past runs first, also when its CI is off now. A job that plainly does little needs
+    no clock. If a job's commands changed since those runs, say what the change adds. A longest job
     with one run as its sample, or with no split and no reason, is a no. <!-- hand:ci-longest-job -->
