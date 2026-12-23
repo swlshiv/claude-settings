@@ -1042,6 +1042,31 @@ class LeaseHatTrackingRefTest(LeaseCase):
         self.assertIn("reply lost after the push landed", run.stderr, "scope: the reply was not lost")
         self.assert_current("a give back whose reply was lost left the old holder in the tracking ref")
 
+    def test_a_take_or_give_back_that_reads_unknown_still_refreshes_the_tracking_ref(self):
+        self.need()
+        self.put_record("lease %s\nholder: %s\nrepo: fixture\ntaken: 2026-11-24T00:00:00Z\npid: 1\nhost: other-host.example" % (NAME, ALPHA))
+        for verb in ("take", "give"):
+            with self.subTest(verb=verb):
+                self.drop()
+                run = self.ran(2, verb, NAME, "--holder", ALPHA)
+                self.assertIn("UNKNOWN", run.stderr, "scope: the %s did not read UNKNOWN" % verb)
+                self.assert_current("a %s that read UNKNOWN left the hat's tracking ref missing" % verb)
+
+    def test_the_ref_fetch_starts_no_auto_maintenance(self):
+        """Git's auto maintenance detaches, so it would outlive the command. The env turns it on last, over a CI job that turns it off."""
+        self.need()
+        lease.take(self.repo, "origin", NAME, ALPHA)
+        trace = os.path.join(self.base, "fetch.trace")
+        n = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+        env = {"GIT_TRACE": trace, "GIT_CONFIG_COUNT": str(n + 1), "GIT_CONFIG_KEY_%d" % n: "maintenance.auto", "GIT_CONFIG_VALUE_%d" % n: "true"}
+        with mock.patch.dict(os.environ, env):
+            lease._refresh_hat_ref(self.repo, "origin", NAME)
+        self.assert_current("scope: the refresh wrote no tracking ref")
+        with open(trace, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+        self.assertIn(self.TRACKING, text, "control: the trace does not hold the ref fetch")
+        self.assertNotIn("maintenance run", text, "the ref fetch started git's auto maintenance")
+
     def test_a_name_that_is_no_hat_writes_no_tracking_ref(self):
         self.need()
         self.ran(0, "take", "merge", "--holder", ALPHA)
