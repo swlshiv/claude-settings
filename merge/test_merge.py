@@ -2177,7 +2177,7 @@ class Guards(Env):
         self.host.on_claim = self.main_conflicts  # after the claim: the post-claim proof refuses the conflict, and the claim is reverted
         rc, out = self.run_merge("7", "--confirm")
         self.assertEqual(rc, 1, out)
-        self.assertIn("does not merge cleanly with origin/main", out)  # records_proof's words: it reads the merge before holds_base does
+        self.assertIn("the merge of the two conflicts in docs/decisions/second.md", out)  # holds_base's words, read again after the claim push
         self.assertFalse(self.host.merged)
         self.assertIn("id: pending", self.show("feat", "docs/decisions/second.md"))
 
@@ -11113,17 +11113,6 @@ class RecordsEnv(Env):
         """The remedy in order: back to draft, `merge 7 --confirm` on the draft, then ready."""
         self.assertRegex(text, r"draft[\s\S]*merge 7 --confirm[\s\S]*ready", text)
 
-    def assert_revert_remedy(self, text):
-        """The remedy for a head that holds a Record-claim on a base that stamps nothing for it: revert that claim commit,
-        then the records step on the draft. The draft step refuses a claim head, so `merge 7 --confirm` is never named before the revert."""
-        self.assertRegex(text, r"holds a Record-claim", text)
-        self.assertRegex(text, r"[Rr]evert[^.]*claim", text)
-        revert = re.search(r"[Rr]evert", text)
-        before, after = text[:revert.start()], text[revert.start():]
-        self.assertNotIn("merge 7 --confirm", before, text)
-        self.assertIn("records step", after, text)
-        self.assertIn("draft", after, text)
-
     def assert_refused_on_ready(self, rc, out, refs_before):
         """A ready pull request with a stale page and nothing to claim or resume: refused before any check wait, with nothing
         pushed, claimed or merged, the lock freed and the worktree dropped. The remedy is back to draft."""
@@ -16919,7 +16908,7 @@ class ReviewEnv(Env):
 
     def page_over(self, parent, changes=None, message=PAGE_SUBJECT):
         """-> the sha of a records-page commit over `parent`: one parent, and the records page alone changed unless `changes` names more. Its
-        subject is PAGE_SUBJECT, the subject page_only reads; `message` replaces it for a case that needs another."""
+        subject is PAGE_SUBJECT, the subject the merge tool once gave such a commit; `message` replaces it for a case that needs another."""
         return self.claim_over(parent, changes or {merge.RECORDS_PAGE: "records page, rebuilt\n"}, message=message)
 
 
@@ -19119,9 +19108,8 @@ class UnparsedRecordStanding(CloudSession, ReviewEnv):
 class ClaimOnlyReviewed(ReviewEnv, RecordsEnv):
     """`merge --reviewed` reads a one-parent claim commit as the head it stacks on: the record done at the reviewed head survives the claim, and the
     lane-lint PASS on the reviewed head carries to the claim head (claim_only, the rule lint_check already uses). A claim-shaped commit that
-    writes a code file carries neither, so the control reads not done. A records-page commit (page_only: one parent, the subject PAGE_SUBJECT,
-    the records page alone) carries both the same way when the generator wrote its page. A hand-written page carries neither, on the claims route
-    or off it; a commit that breaks one of those rules carries neither."""
+    writes a code file carries neither, so the control reads not done. A records-page commit (one parent, the subject PAGE_SUBJECT, the records
+    page alone, no Record-claim trailer) is no claim, so it carries neither, whether the generator or a hand wrote the page."""
 
     def claim_host(self, fx, claim, record_head, lint_head):
         """The host of `merge --reviewed` for pull request 7 at `claim`: its one record for `record_head`, and a lane-lint PASS on `lint_head`."""
@@ -19179,7 +19167,7 @@ class ClaimOnlyReviewed(ReviewEnv, RecordsEnv):
         self.assert_page_not_carried(fx, page, "a records-page commit the generator wrote")
 
     def test_q_a_records_page_subject_on_a_commit_that_also_touches_a_file_is_not_carried(self):  # control: green on the old code
-        # page_only needs the records page alone. A page-subject commit that also writes notes.txt is no page commit, so nothing carries over it.
+        # A page-subject commit that also writes notes.txt is no claim, so nothing carries over it.
         fx = self.real_commits()
         self.base_tip(fx.main2)
         page = self.page_over(fx.fixed, {merge.RECORDS_PAGE: "records page, rebuilt\n", "notes.txt": "notes\n"})
@@ -19187,7 +19175,7 @@ class ClaimOnlyReviewed(ReviewEnv, RecordsEnv):
         self.assert_page_not_carried(fx, page, "a records-page subject on a commit that also touches notes.txt")
 
     def test_r_a_records_page_only_commit_with_another_subject_and_no_trailer_is_not_carried(self):  # control: green on the old code
-        # The records page alone is not enough: the subject must be PAGE_SUBJECT, and a commit with no Record-claim trailer is no claim either.
+        # A commit with no Record-claim trailer is no claim, whatever its subject, though it changes the records page alone.
         fx = self.real_commits()
         self.base_tip(fx.main2)
         page = self.page_over(fx.fixed, message="Fix the records page")

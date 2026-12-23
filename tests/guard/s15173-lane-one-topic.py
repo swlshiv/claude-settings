@@ -153,7 +153,7 @@ LEASE_BRIEF_BARE = "0f3c2b1a-0000-4000-8000-00000000b701"  # a bare uuid holder:
 LEASE_BRIEF_DESK = "local_6b2f1c20-0000-4000-8000-00000000e601"  # a desktop lane: its take runs under this host id
 LEASE_BRIEF_STEP = step_lease_name("icon-a")
 LEASE_BRIEF_OLD_TAGS = ["cs-build:lane", "cs-step:icon-a", "cs-step:icon-b", "cs-repo:o/r"]  # an older lane, no cs-topic
-LEASE_BRIEF_OTHER_REPO_TAGS = ["cs-build:lane", "cs-step:icon-a", "cs-repo:other/repo"]
+LEASE_BRIEF_OTHER_REPO_TAGS = ["cs-build:lane", "cs-step:icon-a", "cs-step:icon-b", "cs-repo:other/repo"]
 LEASE_BRIEF_UNTAGGED = "session_1BRIEFUNTAG01"  # a lane whose record holds no lane tag: its live step lease is the only mark
 # The lease read runs git, so every lease case puts git's folder on the guard's PATH beside the stand-in that holds no open
 # pull request (as the create cases in section 42900 do). The default PATH of a case has no git.
@@ -165,8 +165,9 @@ LEASE_BRIEF_LINES = {
     "lease-desk-lane": role_target_call("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_DESK, wrapped=True),
     "lease-desk-other-lane": role_target_call("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_DESK_OTHER, wrapped=True),
     "lease-other-repo-lane": role_target_call("t0", LEASE_BRIEF_OTHER_REPO_TAGS, target=LEASE_BRIEF_LANE, wrapped=True),
-    # No lane tag, but its own step: a brief for that step then runs only the topic check, not the step-duplicate read.
-    "lease-untagged-lane": role_target_call("t0", ["cs-step:icon-a", "cs-repo:o/r"], target=LEASE_BRIEF_UNTAGGED, wrapped=True),
+    # No lane tag, but its own steps: a brief for one of them then runs only the topic check, not the step-duplicate read.
+    "lease-untagged-lane": role_target_call("t0", ["cs-step:icon-a", "cs-step:icon-b", "cs-repo:o/r"], target=LEASE_BRIEF_UNTAGGED,
+                                            wrapped=True),
 }
 
 
@@ -250,6 +251,59 @@ step_refuse("a brief for topic colors to a lane, judged from a checkout that git
 step_allow("a brief for topic colors to a lane in a checkout with no origin remote is allowed: the record decides",
            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=PUSHNOREMOTE,
            env_path=LEASE_BRIEF_PATH)
+
+# The target's leases on other steps (step session-tags-retired-readers-rest). The brief names step icon-b, which has no lease,
+# and the target's live lease is on icon-a. Each target record carries step icon-b, so the tags and the lease on the brief's
+# step pass the brief, and only the target's own leases can refuse it.
+LEASE_OTHER_TOPIC = ("names a topic the lane's step lease does not hold",)  # BRIEF_LEASE_TOPIC_REASON's opening, no other reason's
+
+
+def lease_other_step(name, topic, cwd, transcript="lease-old-lane", target=LEASE_BRIEF_LANE, refuse=False, carries=(),
+                     step="icon-b"):
+    """A brief for `step` on `topic`, refused under lane-one-topic when `refuse`, else allowed."""
+    message = "Lane brief: %s. Topic: %s." % (step, topic)
+    if refuse:
+        step_refuse(name, role_path(transcript), message, target=target, cwd=cwd, carries=carries,
+                    lacks=("lease lift", target), env_path=LEASE_BRIEF_PATH)
+    else:
+        step_allow(name, role_path(transcript), message, target=target, cwd=cwd, env_path=LEASE_BRIEF_PATH)
+
+
+LEASE_BRIEF_TWO = lt_lease_clone("brief-two", holder=LEASE_BRIEF_LANE, lease=LEASE_BRIEF_STEP, topic="icons",
+                                 also=((step_lease_name("icon-c"), "colors"),))
+LEASE_BRIEF_OWN_STEPS = lt_lease_clone("brief-own-steps", holder=LEASE_BRIEF_LANE, lease=LEASE_BRIEF_STEP, topic="icons",
+                                       also=((step_lease_name("icon-b"), "colors"),))
+LEASE_BRIEF_NO_TOPIC = lt_lease_clone("brief-no-topic", holder=LEASE_BRIEF_LANE, lease=LEASE_BRIEF_STEP)
+LEASE_BRIEF_UNLISTABLE = lt_lease_clone("brief-unlistable", holder=LEASE_BRIEF_LANE, lease=LEASE_BRIEF_STEP, topic="icons",
+                                        act_elsewhere=step_lease_name("icon-z"))
+
+lease_other_step("a brief on another step is refused when its topic is not the one the target's step lease holds",
+                 "colors", LEASE_BRIEF_HELD, refuse=True, carries=LEASE_OTHER_TOPIC)
+lease_other_step("a brief on another step to a lane with no lane tag is refused when its topic is not its step lease's",
+                 "colors", LEASE_BRIEF_UNTAGGED_HELD, transcript="lease-untagged-lane", target=LEASE_BRIEF_UNTAGGED, refuse=True,
+                 carries=LEASE_OTHER_TOPIC)
+lease_other_step("a brief on another step to a desktop lane is refused when its topic is not that of the lease naming its local id",
+                 "colors", LEASE_BRIEF_DESK_HELD, transcript="lease-desk-lane", target=LEASE_BRIEF_DESK, refuse=True,
+                 carries=LEASE_OTHER_TOPIC)
+# The listing of step leases fails, on an act's lease from another host, while the read of the brief's own step succeeds. The
+# brief's topic is the target lease's, so only the failed listing can refuse it.
+lease_other_step("a brief on another step is refused when the step leases cannot be listed",
+                 "icons", LEASE_BRIEF_UNLISTABLE, refuse=True, carries=("could not be read from this checkout's origin",))
+lease_other_step("a brief on another step on the topic the target's step lease holds is allowed", "icons", LEASE_BRIEF_HELD)
+lease_other_step("a brief on another step is allowed when one of the target's two step leases holds its topic",
+                 "colors", LEASE_BRIEF_TWO)
+# The target holds a lease on each step, each with its own topic: the lease on the brief's own step judges the brief.
+lease_other_step("a brief is refused when its step's lease holds another topic, though the target's lease on another step holds it",
+                 "colors", LEASE_BRIEF_OWN_STEPS, step="icon-a", refuse=True, carries=LEASE_OTHER_TOPIC)
+lease_other_step("a brief on the topic its own step's lease holds is allowed when the target's other step lease holds another",
+                 "colors", LEASE_BRIEF_OWN_STEPS)
+lease_other_step("a brief on another step is allowed when the target's step lease holds no topic", "colors", LEASE_BRIEF_NO_TOPIC)
+lease_other_step("a brief on another step is allowed when the lease on the first step is another session's",
+                 "colors", LEASE_BRIEF_OTHER_HELD)
+lease_other_step("a brief on another step is allowed when the target's lease on the first step was given back",
+                 "colors", LEASE_BRIEF_GIVEN)
+lease_other_step("a brief on another step is allowed when the target's cs-repo is not this checkout's repo",
+                 "colors", LEASE_BRIEF_HELD, transcript="lease-other-repo-lane")
 
 
 # =========================================================================== a header stamp matches the clock

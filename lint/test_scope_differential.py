@@ -67,6 +67,9 @@ GREEN_HEAD = ".github/scripts/green-head.sh"
 COMMENT_ONLY = "lint/comment_only.py"
 # The files the script reads in SCOPE_FILES mode (guard-inputs.txt is read only by a diff run, and the skip rule keeps it anyway).
 SCOPE_INPUTS = ("hooks/guard-set.txt", "landed-dirs.txt", "lint/layout.json", GUARD_INPUTS)
+# The queued read runs this file (`bash "$root/actions/queue-scope/queue-scope.sh"`), for a pull_request with a REPO. No run
+# here sets REPO, so FIXTURE_FILES does not copy it: the call is never made.
+QUEUE_SCOPE = "actions/queue-scope/queue-scope.sh"
 # A file the block loads through an import, not by a name in its code: NOWINDOW's load_verdict loads bin/verdict when
 # VERDICT_HANG_SECONDS is in the environment (hang_seconds_default). Each entry names the module that loads it.
 LOADED_BY_IMPORT = {"bin/verdict": NOWINDOW}
@@ -77,7 +80,7 @@ CHECKS_WORKFLOW = ".github/workflows/checks.yml"
 # The skip list: the script, the files it runs, its inputs, the selector F3 runs, the files its inline block imports or loads, and this
 # file. A change to any of them runs the differential. The selector's own imports are not listed: ci-scope.sh sets suites=all for any
 # diff that touches them and never runs the block then (its selector_changed arm).
-SKIP_LIST = (SCRIPT, GREEN_HEAD, COMMENT_ONLY, DERIVER, CHECKS_WORKFLOW) + SCOPE_INPUTS + (SELECTOR, NOWINDOW, THIS_FILE) + tuple(LOADED_BY_IMPORT)
+SKIP_LIST = (SCRIPT, GREEN_HEAD, QUEUE_SCOPE, COMMENT_ONLY, DERIVER, CHECKS_WORKFLOW) + SCOPE_INPUTS + (SELECTOR, NOWINDOW, THIS_FILE) + tuple(LOADED_BY_IMPORT)
 # Names the script reads or names that the skip list leaves out, each with its reason (ScopeInputs.test_skip_list_names_each_file_the_script_reads).
 NOT_TAKEN = {
     "hooks/precompact_handoff.py": "named in a comparison (`$f != hooks/precompact_handoff.py`), never read",

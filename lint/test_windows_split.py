@@ -252,6 +252,7 @@ LINUX_SUITES = {
     "python3 hooks/test_checks_never_raise.py": (None, None),
     "python3 hooks/test_session_start.py": (SCOPE_DOC_DECISIONS, None),  # its test class reads the session roles decision record
     "python3 hooks/test_lease.py": (SCOPE_DOC_SKILLS, None),  # its role-line cases read the operating-model template
+    "python3 hooks/test_session_setup.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_guard_merge_imports.py": (None, None),
     "python3 lint/test_refusal_route.py": (None, None),
     "python3 lint/test_report_guard.py": (SCOPE_DOC_ANY, None),
@@ -325,6 +326,7 @@ LINUX_SUITES = {
     "python3 janitor/test_install_schtasks.py": (LINUX_CODE, None),
     "python3 actions/ste-lint/test_action.py": (SCOPE_DOC_ANY, None),
     "python3 actions/playwright-setup/test_action.py": (NO_MD_SCOPE_CONDITION, None),
+    "python3 actions/phone-install/test_phone_install.py": (NO_MD_SCOPE_CONDITION, None),
     "node actions/stamp/test_stamp.mjs": (None, None),
     "node lint/test_scanner_traps.mjs": (None, None),
     "bash actions/stamp/test_action.sh": (None, "bash"),
@@ -451,6 +453,7 @@ MACOS_SUITES = {
     "python3 hooks/test_sim_boot_record.py": (MAC_OWN, None),
     "python3 hooks/test_wrappers.py": (MAC_OWN, None),
     "python3 hooks/test_session_start.py": (MAC_OWN, None),
+    "python3 hooks/test_session_setup.py": (MAC_OWN, None),
     "python3 lint/test_report_guard.py": (MAC_OWN, None),
     "python3 hooks/test_ruling_home.py": (MAC_OWN, None),
     "python3 lint/test_ruling_census.py": (MAC_OWN, None),
@@ -524,6 +527,7 @@ OLD_MAC_JOBS = {
         ("Simulator boot-record fixture suite", MAC_OWN, "python3 hooks/test_sim_boot_record.py", {}),
         ("Guard wrappers fixture suite", MAC_OWN, "python3 hooks/test_wrappers.py", {}),
         ("Session start notice suite", MAC_OWN, "python3 hooks/test_session_start.py", {}),
+        ("Session setup suite", MAC_OWN, "python3 hooks/test_session_setup.py", {}),
         ("Start check suite", MAC_OWN, "python3 hooks/test_start_check.py", {}),
         ("Refusal settle fixture suite", MAC_OWN, "python3 lint/test_report_guard_refusal.py", {}),
         ("Stop-hook guard fixture suite", MAC_OWN, "python3 lint/test_report_guard.py", {}),
