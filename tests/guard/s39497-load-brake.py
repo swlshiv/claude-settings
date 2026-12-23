@@ -818,6 +818,25 @@ def lb_neutral_shell_check():
 lb_add("neutral default: a heavy shell command of another family's case runs under the neutral reading, not the host's CPU",
        lb_neutral_shell_check)
 
+
+def lb_neutral_cloud_check():
+    """A heavy shell case that sets CLAUDE_CODE_REMOTE=true is judged by the cloud row, whatever the host: on a host with no
+    row of its own (a Linux CI runner) it still runs under the neutral reading, so a busy runner never refuses it."""
+    import limits
+    rows = [row for row in lb_limit_rows() if row.get("platform") not in (sys.platform, "cloud")]
+    rows.append(lb_cpu_row(3.0, row_id="load-per-cpu-cloud", platform="cloud"))
+    case = {"tool": "Bash", "tool_input": {"command": "pytest -q"}, "env": {"CLAUDE_CODE_REMOTE": "true"}}
+    with mock.patch.object(limits, "rows", lambda path=None: rows), mock.patch.dict(os.environ):
+        os.environ.pop("CLAUDE_CODE_REMOTE", None)
+        if _reads_the_cpu(dict(case, env={})):
+            return False, "scope: a local case on a host with no CPU row is probed, so the cloud case below proves nothing"
+        probed = _reads_the_cpu(case)
+    return probed, "a cloud heavy shell case on a host with no CPU row of its own runs the guard directly, on the live load"
+
+
+lb_add("neutral default: a heavy shell command of a cloud case runs under the neutral reading on any host",
+       lb_neutral_cloud_check)
+
 LB_MEM_BUSY = lb_names("memory", "85.5", "85", "86")
 LB_MEM_FULL = lb_names("memory", "97.2", "97")
 LB_MEM99 = lb_names("memory", "99.0", "99")

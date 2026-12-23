@@ -170,13 +170,14 @@ def backed_transcript(path, brief):
 def _reads_the_cpu(case):
     """True when the brake may read the CPU on this call, so it runs under the neutral reading. A start call (LB_TOOLS) and a
     case that names its own reading (`load`) always do. A platform with no CPU row (Linux and Windows have none) judges no
-    CPU, so nothing else does there. On a row platform the reads are the brake's own: a heavy shell command (cpu_shell_hit),
+    CPU, so nothing else does there. A case whose env makes it a cloud session is judged by the cloud row on any host. On a row platform the reads are the brake's own: a heavy shell command (cpu_shell_hit),
     and a running agent's or a lane's shell and write at CPU Full (running_agent_hit, lane_session_hit). A lane is named
     by the remote session id the case's env sets; decide() drops the runner's own id."""
     tool = case.get("tool")
     if case.get("load") is not None or tool in dict(LB_TOOLS).values():
         return True
-    if cpu_limit() is None and cpu_full_limit() is None:
+    platform = "cloud" if (case.get("env") or {}).get("CLAUDE_CODE_REMOTE") == "true" else None
+    if cpu_limit(platform) is None and cpu_full_limit(platform) is None:
         return False
     lane = (case.get("env") or {}).get("CLAUDE_CODE_REMOTE_SESSION_ID")
     if tool in RUNNING_AGENT_TOOLS and (case.get("agent_id") or lane):
