@@ -2,21 +2,21 @@
 
 ## The ruling
 
-In a cloud session, `install.sh --cloud` runs the repo's startup hooks itself, after it has copied them into `~/.claude`.
-In the `~/.claude/settings.json` it writes, only its own refresh hook fires on `startup`.
-An entry fires on a source when its matcher is `""`, `*` or missing, or when the matcher, as an anchored regex, matches the source.
+In a cloud session, `install.sh --cloud` runs the repo's startup hooks itself, after it has copied them into `~/.claude` (`START_CMDS` and `start_entry_watchdog` in install.sh).
+In the `~/.claude/settings.json` it writes, only its own refresh hook fires on `startup` (`HOOK_CMD` in install.sh).
+An entry fires on a source when its matcher is `""`, `*` or missing, or when the matcher, as an anchored regex, matches the source (`FIRES_JQ` in install.sh).
 
-- The refresh hook passes the hook input to `install.sh` in `CS_HOOK_INPUT`. `install.sh` reads `.source` from it, and with no readable input it takes `startup`.
-- A repo entry that fires on `startup` leaves the generated file, or stays there for `compact`, `clear` and `fork` only, as far as it fires on them.
-- A dropped entry runs only when it fires on that source, in the order of the repo `settings.json`. Its output is part of the refresh hook's output.
-- Its stdin is the text of `CS_HOOK_INPUT`, or empty when that is unset, as Claude Code gives a hook its input. It is never `install.sh` itself, which `bash -s` reads from stdin.
-- Each entry is bounded by its own `timeout` field. An entry with no `timeout` field takes the value of the row `command-hook-timeout` in `hooks/limits.json`; if that row cannot be read, such an entry runs with no bound of its own. The refresh hook sets no `timeout` of its own, so the app's own limit for that event applies to it: a hung cloud start holds the session's start until that limit stops it. A cut entry is logged as a WARNING, and the next entry runs. Without `timeout` on the machine (macOS), a shell watchdog bounds the entry the same way: it runs the entry in its own process group and kills the group at the bound, so a grandchild does not outlive the cut.
-- Each run has `CLAUDE_CODE_REMOTE=true`: the install is in the cloud by definition. The repo's pull hook keeps its own cloud exit, and `actions/ste-lint/test_action.py` starts no background fetch.
-- A failing entry is logged and never fails the install. Matchers are anchored, so `startup` does not fire on `resume`, and `startup_x` does not fire on `startup`. If `install.sh` cannot read the entries, it logs a WARNING and runs none.
-- Without `jq`, `settings.json` is copied whole, nothing is dropped, and nothing runs here.
-- Entries for other sources stay in `settings.json`. No refresh runs on `compact`, `clear` or `fork`, so those hooks run the installed generation.
+- The refresh hook passes the hook input to `install.sh` in `CS_HOOK_INPUT`. `install.sh` reads `.source` from it, and with no readable input it takes `startup` (`START_SRC` in install.sh).
+- A repo entry that fires on `startup` leaves the generated file, or stays there for `compact`, `clear` and `fork` only, as far as it fires on them (`START_CMDS`, `FIRES_JQ`).
+- A dropped entry runs only when it fires on that source, in the order of the repo `settings.json`. Its output is part of the refresh hook's output (`start_entry_watchdog`).
+- Its stdin is the text of `CS_HOOK_INPUT`, or empty when that is unset, as Claude Code gives a hook its input. It is never `install.sh` itself, which `bash -s` reads from stdin (`HOOK_CMD`).
+- Each entry is bounded by its own `timeout` field. An entry with no `timeout` field takes the value of the row `command-hook-timeout` in `hooks/limits.json`; if that row cannot be read, such an entry runs with no bound of its own. The refresh hook sets no `timeout` of its own, so the app's own limit for that event applies to it: a hung cloud start holds the session's start until that limit stops it. A cut entry is logged as a WARNING, and the next entry runs. Without `timeout` on the machine (macOS), a shell watchdog bounds the entry the same way: it runs the entry in its own process group and kills the group at the bound, so a grandchild does not outlive the cut (`start_entry_watchdog`, with the bound `START_TMO`).
+- Each run has `CLAUDE_CODE_REMOTE=true` (`start_entry_watchdog`): the install is in the cloud by definition. The repo's pull hook keeps its own cloud exit, and `actions/ste-lint/test_action.py` starts no background fetch.
+- A failing entry is logged and never fails the install. Matchers are anchored, so `startup` does not fire on `resume`, and `startup_x` does not fire on `startup` (`FIRES_JQ`). If `install.sh` cannot read the entries, it logs a WARNING and runs none (`START_CMDS`).
+- Without `jq`, `settings.json` is copied whole, nothing is dropped, and nothing runs here (the `command -v jq` branch in install.sh).
+- Entries for other sources stay in `settings.json`. No refresh runs on `compact`, `clear` or `fork`, so those hooks run the installed generation (matcher `startup|resume` in the refresh hook's settings block, install.sh).
 - On those three sources `hooks/session_start.sh` fetches a cloud mirror's followed ref at depth 1 when the session's folder is in a git tree, and the next prompt reinstalls (decision stale-install-cost). The refresh hook's matcher stays `startup|resume`: a refresh beside the start hooks would run old ones.
-- Local installs are unchanged. Their `settings.json` links to the clone, so the hooks are never stale.
+- Local installs are unchanged. Their `settings.json` links to the clone, so the hooks are never stale (the link list in install.sh's header).
 
 Ruled by: the claude-settings coordinator, lane cc-facts-unknown-cloud, 2026-11-03 (coordinator brief: fix the cause, never mute a real unknown).
 

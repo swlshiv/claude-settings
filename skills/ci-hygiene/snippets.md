@@ -267,7 +267,7 @@ jobs:
 
 ## 5b. Prove the head after `gh pr ready`
 
-Read the head's runs first:
+Read the head's runs first. The fields are those `merge/merge_host.py` maps from `gh run list`, and `merge/test_merge_head_runs.py` fakes the `--commit` form:
 
 ```sh
 gh run list --commit <head-sha> --json name,status,conclusion
