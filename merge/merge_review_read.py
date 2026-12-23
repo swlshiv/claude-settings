@@ -358,6 +358,16 @@ def ruling_cite_unproven(cwd, n, rid):
 
 REVIEW_SURVIVAL_UNKNOWN = "whether only clean merges of main follow the reviewed head is unknown"  # the why of a stale record whose clean-merge read could not run
 
+def noting_hung_reads(read):
+    """`read` with a keyword `hung`: a list that takes each of its reads that a hang stop ends (merge.noting_hung). The answer
+    stays the same, so a hook that reads several records can end its group on the first hang."""
+    @_m.functools.wraps(read)
+    def noted(*args, hung=None, **kwargs):
+        with _m.noting_hung(hung):
+            return read(*args, **kwargs)
+    return noted
+
+@noting_hung_reads
 def live_review_state(h, rec, live, main, claims=None, earlier=(), source=None):
     """-> (state, why) of the parsed record `rec` for the live head `live`: the one home of that read, for `merge --reviewed` (reviewed_read) and the
     lane Stop hook (lint/report_guard.py). It is review_state, except that a stale record whose live head is its Head plus clean merges of main
