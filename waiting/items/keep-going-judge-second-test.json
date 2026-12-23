@@ -1,5 +1,6 @@
 {
   "added": "2026-12-22T18:55:29-06:00",
+  "closed": "2026-12-23T02:01:36-06:00",
   "context": "Goal: a woken session is rarely woken for nothing.\nProblem (money): should about 200 model calls be spent testing the longer judge prompt and a stronger model before the wake merges?\nBased on (assumed): the longer prompt is picked on trigger words, and 52 of 99 past stops take it untested, the review session's read.\nDeparts from: main \u2014 wakes no idle session; either answer adds the wake, now or after the test.\nWaiting on: PR 5443, the wake; the review session acts next.",
   "home": "step keep-going-stop-check",
   "id": "keep-going-judge-second-test",
@@ -30,6 +31,8 @@
   "rank": 93,
   "rankWhy": "The review session waits on it.",
   "recommended": "b",
+  "replied": "2026-12-23T02:01:36-06:00",
+  "reply": "Closed on the review session's pick, not yours: merge the wake now, with no extra test. A second agent did not refute it. After ten real wakes each is judged by hand, and four or more wrong ones turn the wake back into a note. Say so if you want the test first.",
   "repo": "swlshiv/claude-settings",
   "short": "Second judge test",
   "shown": [
@@ -44,7 +47,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the keep-going judge be tuned further, with one more test run?",
   "why": "The review session changed its lean: real wakes can be judged from the guard log at no cost."
 }

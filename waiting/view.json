@@ -2003,56 +2003,6 @@
       "title": "You wrote \"remove this\" about the hard safety limits: off your list, or let your override lift them?",
       "why": "It changes no safety rule."
     },
-    "keep-going-judge-second-test": {
-      "added": "2026-12-22T18:55:29-06:00",
-      "context": "Goal: a woken session is rarely woken for nothing.\nProblem (money): should about 200 model calls be spent testing the longer judge prompt and a stronger model before the wake merges?\nBased on (assumed): the longer prompt is picked on trigger words, and 52 of 99 past stops take it untested, the review session's read.\nDeparts from: main \u2014 wakes no idle session; either answer adds the wake, now or after the test.\nWaiting on: PR 5443, the wake; the review session acts next.",
-      "home": "step keep-going-stop-check",
-      "id": "keep-going-judge-second-test",
-      "kind": "decision",
-      "n": 1276,
-      "options": [
-        {
-          "gain": "The wrong-wake rate is known before the wake ships.",
-          "how": "Test the longer judge prompt and a stronger model on past stops first.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "About 200 model calls, and the wake waits.",
-          "note": "Now means: test first."
-        },
-        {
-          "gain": "Nothing is spent, and the guard log records each real wake to judge.",
-          "how": "The wake merges now and is judged on real wakes.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "The first wrong wakes each cost one turn.",
-          "note": "Now means: merge the wake now."
-        }
-      ],
-      "owner": "local_76440a96-a557-4e97-aac7-7c74e570171d",
-      "port": false,
-      "rank": 93,
-      "rankWhy": "The review session waits on it.",
-      "recommended": "b",
-      "repo": "swlshiv/claude-settings",
-      "short": "Second judge test",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should the keep-going judge be tuned further, with one more test run?",
-      "why": "The review session changed its lean: real wakes can be judged from the guard log at no cost."
-    },
     "keep-going-refuse-unstarted": {
       "added": "2026-12-06T18:31:45-06:00",
       "context": "Goal: the rule parallelism-keep-going (a session never ends its turn with queued work it could start) is enforced by a check at Stop, not only by CLAUDE.md.\nProblem (rule): the check can refuse an Unstarted item with no allowed reason (a) only when nothing of the session runs, or (b) also while builds run. The refuter found (a) never fires for a coordinator, which nearly always has an unarchived lane, so it misses the idle-coordinator incident.\nBased on (ruling): your 12:23 CST Dec 3 words, \"the rule exists but its bad that its not mechanized\"; may be stale, the two incidents since are what the plan replays.\nBased on (notes): the refuter of the plan, 10:21 CST Dec 5: option b drops the job and lane reads, costs one pattern pass over the reply the report guard already holds, and catches the idle-coordinator incident at its first Stop. Windows roles lane, forwarded by the Windows Sim Manager (its 18:30 CST Dec 6 mail) and by the Mac diplomat; its own report, not read by me.\nDeparts from: main \u2014 rule parallelism-keep-going is listed unmechanized (lint/rule_mechanisms.json); options a, b and c add a refusal in the report guard's Unstarted check, option d adds a one-line reminder instead.\nWaiting on: nothing stopped; the Windows roles lane builds nothing for this until you answer and meanwhile it works on the step that moves fixed time limits to one place, then builds this Stop check.\nYou asked the planner for two more options (20:40 CST). The Windows roles lane sent them at 20:52 CST and I added them as c and d, in its words. The lane leans c. It also named a more forceful route it did not offer as an option: refuse a first appearance too, but only when a worktree and the load brake are free, at the price of reading load state.",
