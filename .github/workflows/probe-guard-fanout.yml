@@ -1,0 +1,118 @@
+# Throwaway: proves a guard change on CI. Never merged.
+name: probe-guard-fanout
+
+on:
+  push:
+    branches: [probe-guard-fanout]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GIT_CONFIG_COUNT: "2"
+  GIT_CONFIG_KEY_0: gc.auto
+  GIT_CONFIG_VALUE_0: "0"
+  GIT_CONFIG_KEY_1: maintenance.auto
+  GIT_CONFIG_VALUE_1: "false"
+
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+
+jobs:
+
+  cases-red:
+    name: "cases, red expected"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: 405056f204b72d3c064c59e4d4c7688bc564960c
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: "Cases 1"
+        if: ${{ !cancelled() }}
+        run: python3 hooks/test_guard_beat.py
+
+  cases-green:
+    name: "cases, green expected"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: 4689fb8a5e1752769d8ef9b26fbf02c7fffa56ff
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: "Cases 1"
+        if: ${{ !cancelled() }}
+        run: python3 hooks/test_guard_beat.py
+
+  linux:
+    name: "Linux guard shard ${{ matrix.shard }} of 4, try ${{ matrix.try }}"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+        try: [1, 2]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: 4689fb8a5e1752769d8ef9b26fbf02c7fffa56ff
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+      - name: Install the pinned Playwright and Chromium, no apt step
+        uses: $/actions/playwright-setup
+        with:
+          package-dir: .github/shoot
+
+      - name: Guard fixture suite
+        env:
+          NODE_PATH: ${{ github.workspace }}/.github/shoot/node_modules
+          GUARD_CHROMIUM: "1"
+          GUARD_SHARD: ${{ matrix.shard }}/4
+        run: python3 hooks/test_guard.py
+
+  windows:
+    name: "Windows guard shard ${{ matrix.shard }} of 10, try ${{ matrix.try }}"
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 6]
+        try: [1, 2]
+    defaults:
+      run:
+        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: 4689fb8a5e1752769d8ef9b26fbf02c7fffa56ff
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+      - name: Guard fixture suite
+        env:
+          GUARD_SHARD: ${{ matrix.shard }}/10
+        run: python hooks/test_guard.py
