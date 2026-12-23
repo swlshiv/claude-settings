@@ -23,8 +23,8 @@ heartbeat case (shard 2/3 of two runs), 0.6 s in the timeout case. Their clean r
 The closed-stdout cases (test_mutation_test_progress_broken_pipe_*, _value_error_*) make merge.say raise on every shard line; the join case
 (test_mutation_test_progress_heartbeat_thread_is_gone_*) holds a heartbeat line until the call joins its thread. Their cost: one lint each, two for the
 closed-stdout pair (a control run and the raising run); unmeasured.
-BatchHeadMutation (class BatchHeadMutation) lints a touched lane's head at the batch runner's pre-join call, `--lane-lint <pr>`, through the gh shim,
-in a cloud session with the batch-runner role or with none; the shim's comment list holds the hand-off PASS record. Cost per case: one ci-job stub
+BatchHeadMutation (class BatchHeadMutation) lints a touched lane's head, `--lane-lint <pr>`, through the gh shim,
+in a cloud session with the old batch lease or with none; the shim's comment list holds a PASS record. Cost per case: one ci-job stub
 start, and one mutate stub start where the run starts. Its times are unmeasured since the batch-build cases were removed.
 CiJobHeadCopy (class CiJobHeadCopy) runs the head's own bin/ci-job too, when a lane changes the tool. Its base is the lane-merge repo, which holds
 bin/ci-job and merge/merge.py. The cases: a lane that changes bin/ci-job runs its copy; a head copy's FAIL fails the lint; a lane that changes an imported
@@ -832,7 +832,7 @@ class LaneLint(LaneFixture):
         self.assertEqual(len(lines), 1, out)
         self.assertIn(self.head("feat")[:7], lines[0])
         self.assertIn("main", lines[0])
-        self.assertIn("batch runner", lines[0])
+        self.assertIn("This head may merge, or join a batch.", lines[0])
 
     def test_a_passing_lint_with_a_stale_pin_prints_the_whole_drift_line_on_its_pass_line(self):
         self.use_ci_job(PASSING, 0, details={"ste lint": PIN_NOTE_MARKER + PIN_NOTE_DRIFT})
@@ -5696,15 +5696,13 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(gh_calls, [], "the ready run called gh for the cheap checks: %s" % gh_calls)
 
 
-MUTATE_SKIPPED ="mutation test run skipped here: it runs at the lane's hand-off lint"  # the pre-join lint prints this where the run would start, verbatim
+MUTATE_SKIPPED ="mutation test run skipped here"  # the line a skipped run prints (--lane-lint with mutate_run off); no lint of a touched head prints it
 
 
 class BatchHeadMutation(LaneFixture):
-    """The batch runner's pre-join lint of a touched head. `merge --lane-lint <pr>` in a session that holds the batch-runner role skips the mutation
-    test run only when a hand-off PASS on the linted pull request names the live head, and prints MUTATE_SKIPPED where it skips (lint_state reads that
-    pull request's comments). Any other head starts the run, and a hand-off session with no role always starts it. The caller decides, not the diff:
-    the control cases lint the same head by hand-off and see the run start. Each case's scope comes first: the lint ran once, at the head the case
-    names, and the lane's diff holds what the case claims."""
+    """Every lane lint of a touched head runs the mutation test (ruling own-eliminate-batch-runner: no pre-join mode). A held lease/batch-runner and
+    a PASS comment that names the live head skip nothing. Each case's scope comes first: the lint ran once, at the head the case names, and the
+    lane's diff holds what the case claims."""
 
     def touched_lane(self):
         """Lane PR 7's one commit touches a mutation test file: it adds the mutate script and the workflow of the real job. -> the lane's head."""
@@ -5728,14 +5726,13 @@ class BatchHeadMutation(LaneFixture):
         self.assertEqual(len(runs), 1, "the lint ran %d times, want once: %s" % (len(runs), text))
         self.assert_lint_merge(runs[0]["head"], head, "main")  # the lint tree is the merge of main and the head
 
-    def pre_join(self, comments, role="batch-runner"):
-        """The batch runner's pre-join call: `merge --lane-lint 7` in a cloud session, through the real Host on the gh shim, with `comments` as the
-        repo's issue comments, which the hand-off PASS record is read from. `role` is the hat lease the session holds (ruling 992a); None holds none, as a
-        lane's hand-off session does. -> (rc, stdout and stderr)."""
+    def lint_pr(self, comments, lease="batch-runner"):
+        """`merge --lane-lint 7` in a cloud session, through the real Host on the gh shim, with `comments` as the repo's issue comments. `lease` is
+        the hat lease the session holds; None holds none. -> (rc, stdout and stderr)."""
         tm.install_gh_shim(self)
         tm.GhHalf.set(self, issue_comments=comments, checks_seq=[[("touched", "pass", "")]])  # the draft's touched job passed: a PR-number lint reads the head's draft run first
-        if role is not None:
-            self.take_lease(role)
+        if lease is not None:
+            self.take_lease(lease)
         out, err = io.StringIO(), io.StringIO()
         with self.cloud():
             try:
@@ -5749,84 +5746,28 @@ class BatchHeadMutation(LaneFixture):
         self.assertTrue(any(f.startswith("hooks/mutate_") for f in self.diff_files(head)), "precondition: the lane's diff holds no mutation test file")
 
     def assert_run_starts_once_at(self, head, text):
-        """The pre-join lint ran its lint once at `head`, and the mutation test run started once there, with no skip line printed."""
+        """The lint ran once at `head`, and the mutation test run started once there, with no skip line printed."""
         self.assert_lint_ran_at(head, text)
         calls = self.mutation_test_calls()
         self.assertEqual(len(calls), 1, "the mutation test run started %d times, want once: %s" % (len(calls), text))
         self.assert_lint_merge(calls[0]["head"], head, "main")  # the mutation tree is the lint's merge commit of main and the head
         self.assertNotIn(MUTATE_SKIPPED, text, "the mutation test run started, and the lint also printed the skip line: " + text)
 
-    def test_the_batch_runners_pre_join_lint_of_a_head_with_a_hand_off_pass_starts_no_mutation_run_and_says_it_was_skipped(self):
+    def test_a_lint_under_the_old_batch_lease_of_a_head_with_a_pass_starts_the_mutation_test_run_once(self):
         self.use_ci_job(PASSING, 0)
         head = self.touched_lane()
         self.fresh_run()
         self.assert_touches_mutate_file(head)
-        rc, text = self.pre_join([lint_comment(501, head)])
-        self.assert_lint_ran_at(head, text)
-        self.assertEqual(self.mutation_test_calls(), [], "the pre-join lint started the mutation test run although a hand-off PASS names this head: " + text)
-        self.assertIn(MUTATE_SKIPPED, text, "the pre-join lint does not say the mutation test run was skipped, and why: " + text)
-        self.assertEqual(len(pass_lines(text)), 1, "the pre-join lint printed no single PASS line: " + text)
-        self.assertEqual(rc, 0, text)
-
-    def test_the_batch_runners_pre_join_lint_with_no_hand_off_pass_for_its_head_starts_the_mutation_test_run_once(self):  # the control: no PASS names the head, so the run starts
-        self.use_ci_job(PASSING, 0)
-        head = self.touched_lane()
-        self.fresh_run()
-        self.assert_touches_mutate_file(head)
-        rc, text = self.pre_join([])
+        rc, text = self.lint_pr([lint_comment(501, head)])
         self.assert_run_starts_once_at(head, text)
         self.assertEqual(rc, 0, text)
 
-    def test_the_batch_runners_pre_join_lint_with_a_hand_off_pass_for_an_older_head_starts_the_run_once_at_the_live_head(self):  # the control: a moved head is not the head the PASS names
-        self.use_ci_job(PASSING, 0)
-        old = self.touched_lane()
-        head = self.push_lane({"lanes/7-second.txt": "lane 7, second commit\n"})
-        self.fresh_run()
-        self.assertNotEqual(head, old, "precondition: the lane's head did not move after the PASS")
-        self.assert_touches_mutate_file(head)
-        rc, text = self.pre_join([lint_comment(501, old)])
-        self.assert_run_starts_once_at(head, text)
-        self.assertEqual(rc, 0, text)
-
-    def test_a_hand_off_lint_with_no_recorded_role_starts_the_run_even_when_a_pass_names_its_head(self):  # the control: the hand-off always starts the run
+    def test_a_lint_with_no_lease_of_a_head_with_a_pass_starts_the_mutation_test_run_once(self):
         self.use_ci_job(PASSING, 0)
         head = self.touched_lane()
         self.fresh_run()
         self.assert_touches_mutate_file(head)
-        rc, text = self.pre_join([lint_comment(501, head)], role=None)
-        self.assert_run_starts_once_at(head, text)
-        self.assertEqual(rc, 0, text)
-
-    def test_a_pre_join_lint_whose_head_has_only_a_fail_record_starts_the_run_once(self):  # only a PASS skips: a FAIL record for the head does not
-        self.use_ci_job(PASSING, 0)
-        head = self.touched_lane()
-        self.fresh_run()
-        self.assert_touches_mutate_file(head)
-        rc, text = self.pre_join([lint_comment(501, head, verdict="FAIL")])
-        self.assert_run_starts_once_at(head, text)
-        self.assertEqual(rc, 0, text)
-
-    def test_the_batch_runners_pre_join_lint_with_a_hand_off_pass_from_a_non_owner_starts_the_mutation_test_run_once(self):  # the owner filter: a non-owner's PASS does not license the skip
-        self.use_ci_job(PASSING, 0)
-        head = self.touched_lane()
-        self.fresh_run()
-        self.assert_touches_mutate_file(head)
-        comment = lint_comment(501, head, by=NOT_OWNER)
-        self.assertEqual(merge.lint_state([comment["body"]], head), "pass", "precondition: the comment is no PASS for the live head")
-        rc, text = self.pre_join([comment])
-        self.assert_run_starts_once_at(head, text)
-        self.assertEqual(rc, 0, text)
-
-    def test_the_batch_runners_pre_join_lint_with_a_hand_off_pass_on_another_pull_request_starts_the_mutation_test_run_once(self):  # the skip reads only the linted pull request's comments; the pre-join case above has the PASS on it
-        self.use_ci_job(PASSING, 0)
-        head = self.touched_lane()
-        self.fresh_run()
-        self.assert_touches_mutate_file(head)
-        comment = lint_comment(501, head, n=8)
-        self.assertTrue(comment["issue_url"].endswith("/issues/8"), "precondition: the PASS does not sit on pull request #8")
-        self.assertEqual(comment["author_association"], merge.LANE_LINT_AUTHOR, "precondition: the PASS is not the owner's")
-        self.assertEqual(merge.lint_state([comment["body"]], head), "pass", "precondition: the comment is not a PASS for the live head")
-        rc, text = self.pre_join([comment])
+        rc, text = self.lint_pr([lint_comment(501, head)], lease=None)
         self.assert_run_starts_once_at(head, text)
         self.assertEqual(rc, 0, text)
 
@@ -6900,18 +6841,18 @@ class LintCheckReviewed(tm.ReviewEnv):
 
 
 class LintCheckJoin(tm.CloudSession):
-    """The batch runner's join: `merge <pr> --confirm` in a cloud session with the batch-runner role refuses a pull request whose live head has
+    """The join: `merge <pr> --confirm` in a cloud session with a merge role refuses a pull request whose live head has
     no lane-lint PASS (decision lanes-run-no-full-ci-job). The refusal comes before any claim, push or merge, and names `merge --lane-lint <pr>`.
     The comment list is read through the gh shim, the list the review record reads. A failed read of it refuses the join as lane lint unknown. GhHalf's helpers are called unbound and its setUp is mirrored: subclassing GhHalf would run its cases again. RecordsEnv's tool_page, use_fake_records and assert_page_scope are called unbound for the same reason."""
 
     def setUp(self):
         super().setUp()
         tm.gh_case_setup(self)  # GhHalf's setUp: the shim on PATH, the wait's clock, and one green check
-        self.take_lease("batch-runner")  # ruling 992a: the batch runner is the hat lease this session holds, not the role file. Taken here, so assert_refused's refs snapshot holds it on both sides
+        self.put_role("lane", step="feat")  # the joining session is the lane of this head
 
     def join(self, comments, ran_on=None, once=False, remote=True, required=("checks",), **state):
-        """-> (rc, stdout and stderr) of `merge 7 --confirm --head <ran_on>` run by the batch runner, with `comments` as the repo's issue comments.
-        `ran_on` defaults to the live head of feat, read when the call is made (main's runner_confirm does the same). once: one run of
+        """-> (rc, stdout and stderr) of `merge 7 --confirm --head <ran_on>` run by this session, with `comments` as the repo's issue comments.
+        `ran_on` defaults to the live head of feat, read when the call is made (main's named_confirm does the same). once: one run of
         merge, so a join that pushes its claim stops there (two-step confirm), where the default runs both steps. remote=False runs the join
         as a local session (CLAUDE_CODE_REMOTE unset). Under "none" that run merges in the one run that pushes its claim, so its cases pass once=True:
         the second run would find the merged pull request and stop. required: the Host's merge.requiredChecks, the value the base's stamp gives it."""
@@ -6919,7 +6860,7 @@ class LintCheckJoin(tm.CloudSession):
         ran_on = ran_on or self.head("feat")
         run = self.run_merge_once if once else self.run_merge
         with self.cloud(**({} if remote else {"CLAUDE_CODE_REMOTE": None})):
-            return run("7", "--confirm", "--head", ran_on, host=tm.GhHalf.gh_host(self, required=required))
+            return run("7", "--confirm", "--head", ran_on, host=tm.GhHalf.gh_host(self, required=required, repo=merge.LANE_MERGE_REPO))
 
     def claim_steps(self, linted, claimed, kind="a claim-only commit"):
         """Two joins of a claim-only head, with a record still pending, so the first join pushes its own claim (two-step confirm). The lane-lint
@@ -7050,6 +6991,7 @@ class LintCheckJoin(tm.CloudSession):
         tm.sh(self.other, "git", "push", "-q", "origin", f"{self.head('feat')}:refs/heads/{branch}")
         tm.sh(self.other, "git", "push", "-q", "origin", "origin/main:refs/heads/integ")
         tm.GhHalf.set(self, base="integ")
+        self.put_role("lane", step=branch)  # the lane of the integration branch, so the join owes no standing review
         real = merge.Host.pr
 
         def pr(host, n):
@@ -7846,44 +7788,23 @@ class MergedLintTree(LaneFixture):
         self.assertEqual(self.head("feat"), claim, "a head with a Record-claim was pushed over: " + text)
         self.assert_comments_name(claim, text)
 
-    def test_a_batch_runner_pre_join_lint_behind_main_pushes_nothing(self):
-        # ruling 992a: the batch runner's role is the lease it holds in the run's checkout, not its role file (the file is no proof)
-        old, _ = self.behind_main()
-        import lease  # hooks/lease.py, the one home of a lease record: the case takes the hat lease with it, not through a helper of another file
-        with self.cloud():
-            holder = lease.holder_id(os.environ)
-        taken = lease.take(self.other, "origin", "batch-runner", holder)
-        self.assertIn(taken.status, ("taken", "own"), "the batch-runner lease was not taken for %s: %r" % (holder, taken))
-        with self.cloud(CLAUDE_CODE_REMOTE=None):
-            self.assertEqual(merge.read_merge_role(self.co), "batch-runner", "precondition: the session does not read the batch-runner role, so the run is not the pre-join call")
-        self.use_ci_job(PASSING, 0)
-        rc, text, _ = self.lint_once("--lane-lint", "7")
-        self.assertEqual(rc, 0, text)
-        self.assertEqual(self.head("feat"), old, "the pre-join lint pushed over the head: " + text)
-        self.assert_comments_name(old, text)
-
     def saved_pass_count(self):
         """How many saved PASS files the clone of the lane checkout holds (merge.saved_pass_write's folder)."""
         folder = os.path.join(self.co, tm.sh(self.co, "git", "rev-parse", "--git-common-dir"), merge.SAVED_PASS_FOLDER)
         return len([name for name in os.listdir(folder) if name.endswith(".json")]) if os.path.isdir(folder) else 0
 
-    def push_free_lint_first(self, pre_join):
-        """The first lint of the head behind main. It pushes nothing and saves its PASS: the batch runner's pre-join call when `pre_join`,
-        else a lint from a checkout that holds origin/main and not the head. -> (the head, origin/main's tip)."""
+    def push_free_lint_first(self):
+        """The first lint of the head behind main, from a checkout that holds origin/main and not the head. It pushes nothing and saves its PASS.
+        -> (the head, origin/main's tip)."""
         old, tip = self.behind_main()
-        if pre_join:
-            self.take_lease("batch-runner")  # ruling 992a: the hat lease, not the role file
-            scope = "batch runner pre-join"
-        else:
-            self.check_out(tip)
-            scope = "checkout does not hold the head"
+        self.check_out(tip)
         self.use_ci_job(PASSING, 0)
         if os.path.exists(self.log):
             os.remove(self.log)
-        rc, text = self.run_lane("--lane-lint", "7", at_head=pre_join)
+        rc, text = self.run_lane("--lane-lint", "7", at_head=False)
         runs = self.lint_calls()
         self.assertEqual(rc, 0, "precondition: the first lint did not pass: " + text)
-        self.assertIn("main-in not pushed (%s)" % scope, text, "precondition: the first lint did not stop its push for this reason, so the case probes nothing: " + text)
+        self.assertIn("main-in not pushed (checkout does not hold the head)", text, "precondition: the first lint did not stop its push for this reason, so the case probes nothing: " + text)
         self.assertEqual(self.head("feat"), old, "precondition: the first lint pushed, so the case probes nothing: " + text)
         self.assertEqual(len(runs), 1, "precondition: the first lint did not run ci-job once: " + text)
         self.assertEqual(runs[0]["head_sha_env"], old, "precondition: the first lint did not hand ci-job the head: " + text)
@@ -7891,7 +7812,7 @@ class MergedLintTree(LaneFixture):
         return old, tip
 
     def pushing_lint_after(self):
-        """The second lint of the same head, from the lane checkout with no batch-runner role.
+        """The second lint of the same head, from the lane checkout.
         -> (rc, text, the CI_JOB_HEAD_SHA of each ci-job run it made)."""
         if os.path.exists(self.role_file):
             os.remove(self.role_file)
@@ -7905,27 +7826,21 @@ class MergedLintTree(LaneFixture):
         self.assertEqual(self.head("feat"), old, "the next lint moved origin's branch off the head: " + text)
         self.assertEqual([sha for sha in reads if sha != old], [], "a ci-job run read a commit other than the head: " + text)
 
-    def test_a_pass_saved_by_the_batch_runners_pre_join_lint_leaves_the_next_lint_push_free(self):
-        old, _ = self.push_free_lint_first(pre_join=True)
-        rc, text, reads = self.pushing_lint_after()
-        self.assertEqual(rc, 0, text)
-        self.assert_next_lint_push_free(old, reads, text)
-
     def test_a_pass_saved_by_a_lint_from_a_checkout_without_the_head_leaves_the_next_lint_push_free(self):
-        old, _ = self.push_free_lint_first(pre_join=False)
+        old, _ = self.push_free_lint_first()
         rc, text, reads = self.pushing_lint_after()
         self.assertEqual(rc, 0, text)
         self.assert_next_lint_push_free(old, reads, text)
 
-    def test_a_pass_saved_by_a_pre_join_lint_still_serves_the_next_pre_join_lint(self):  # the control: the save still skips the job for a rerun that pushes nothing
-        old, _ = self.push_free_lint_first(pre_join=True)
+    def test_a_saved_pass_serves_the_next_lint_that_pushes_nothing(self):  # the control: the save still skips the job for a rerun that pushes nothing
+        old, _ = self.push_free_lint_first()
         if os.path.exists(self.log):
             os.remove(self.log)
-        rc, text = self.run_lane("--lane-lint", "7")
+        rc, text = self.run_lane("--lane-lint", "7", at_head=False)
         self.assertEqual(rc, 0, text)
-        self.assertEqual(self.lint_calls(), [], "the pre-join rerun at the same key ran the job again: " + text)
-        self.assertIn("PASS (cached)", text, "the pre-join rerun did not read the saved PASS: " + text)
-        self.assertEqual(self.head("feat"), old, "the pre-join rerun pushed: " + text)
+        self.assertEqual(self.lint_calls(), [], "the rerun at the same key ran the job again: " + text)
+        self.assertIn("PASS (cached)", text, "the rerun did not read the saved PASS: " + text)
+        self.assertEqual(self.head("feat"), old, "the rerun pushed: " + text)
 
     def test_the_draft_run_is_read_for_the_pre_merge_head(self):
         old, _ = self.behind_main()
@@ -9932,17 +9847,15 @@ class CombineHint(LaneFixture):
         self.assertTrue(pass_lines(text), "the lint printed no PASS line: " + text)
         self.assertEqual(len(self.lint_calls()), 1, "the lint ran %d times, want once" % len(self.lint_calls()))
 
-    def test_the_batch_runners_pre_join_call_prints_no_combine_line(self):
+    def test_a_lint_under_the_old_batch_lease_prints_the_combine_line(self):
         self.lock_lint_tree(self.live_pid())
-        rc, text = self.hint_run(ReviewedRead(ready=range(101, 112)), "--lane-lint", "7")  # the control: a lane's own call prints the hint
-        self.assertEqual(len(hint_lines(text)), 1, "control: no hint for a lane's own call, so the pre-join case proves nothing: " + text)
-        self.take_lease("batch-runner")  # ruling 992a: the hat lease, not the role file
+        self.take_lease("batch-runner")  # ruling own-eliminate-batch-runner: the lease gives no pre-join mode
         reads = ReviewedRead(ready=range(101, 112))
         rc, text = self.hint_run(reads, "--lane-lint", "7", cloud=True)
         self.assertEqual(rc, 0, text)
-        self.assertTrue(pass_lines(text), "the pre-join call printed no PASS line, so it did not reach the lint: " + text)
-        self.assertEqual(hint_lines(text), [], "the batch runner's pre-join call printed a combine hint: " + text)
-        self.assertEqual(reads.calls, 0, "the batch runner's pre-join call read the ready PRs %d times" % reads.calls)
+        self.assertTrue(pass_lines(text), "the call printed no PASS line, so it did not reach the lint: " + text)
+        self.assertEqual(len(hint_lines(text)), 1, "a lint under the old batch lease printed no one combine hint: " + text)
+        self.assertEqual(reads.calls, 1, "the call read the ready PRs %d times, want once" % reads.calls)
 
     def test_the_sweep_removes_a_dead_lane_lint_tree_and_keeps_a_live_one(self):
         dead_tmp, dead_wt = self.lock_lint_tree(tm.reaped_child_pid())

@@ -1143,15 +1143,16 @@ class HarnessControls(unittest.TestCase):
 
 
 ROLE_PROMPT = "you are coordinator"  # the prompt a started session's start call and its first prompt both carry
-ROLE_WORD_HATS = (("you are coordinator", "coordinator"), ("you're the batch runner", "batch-runner"),
-                  ("You are the coordinator.", "coordinator"), ("you're the batch runner now", "batch-runner"),
+ROLE_WORD_HATS = (("you are coordinator", "coordinator"), ("you're the consultant", "consultant"),
+                  ("You are the coordinator.", "coordinator"), ("you're the triage now", "triage"),
                   ("you are triage for degen", "triage"),
                   ("Read the handoff first.\nyou are the coordinator\nStart with the queue.", "coordinator"))
 ROLE_WORD_TALK = ("the coordinator is slow", "are you coordinator?", "if you are the coordinator", "you are a lane",
                   "you are coordinators", "Act as a consultant and tell me the risks", "You are a triage nurse",
                   "Be a coordinator? no, just fix the bug", "you are the coordinator of the study, right?",
                   "you're the consultant here, so what do you think", "your role is to review", "your role is triage",
-                  "you are coordinator material", "Read the handoff first.\nyou are coordinator material\nStart with the queue.")
+                  "you are coordinator material", "Read the handoff first.\nyou are coordinator material\nStart with the queue.",
+                  "you're the batch runner", "you're the batch runner now")  # a removed role (ruling own-eliminate-batch-runner)
 
 
 def role_prompt_run(prompt):

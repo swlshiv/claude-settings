@@ -27,7 +27,7 @@ The picks inside those rulings are not the owner's words:
 - It carries no proof, review record or relayed yes across a commit whose files are all generated pages.
 - No guard refuses a commit for a generated page.
 - `merge <pr> --ready` is the draft step. It runs the gates and the ready checks, pushes nothing, and merges main into no head. A head that lacks the tip but merges cleanly keeps its head, and its green draft run stands. A conflict stops the step. The step marks nothing.
-- The order is: `merge <pr> --ready`; then the runner marks the PR ready by its session's route; then `merge <pr> --confirm`.
+- The order is: `merge <pr> --ready`; then the session marks the PR ready by its route; then `merge <pr> --confirm`.
 - A conflict on `docs/records.md` or `docs/catalog.md` alone is no clash in scope `all` or `ready`. One line names the skipped pages. A conflict on a concept page, or on any other path, is a clash. Scope `lane` skips nothing.
 - A head that holds a page the base's `.gitignore` lists, and the base does not hold, gets a stop that names `git rm` as the settle.
 

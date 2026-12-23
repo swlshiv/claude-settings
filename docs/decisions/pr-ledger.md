@@ -14,7 +14,7 @@ Coordinator, 2026-11-07 12:33 CST: the proposal is accepted as written (the owne
 
 The intake rule:
 
-- owner, 2026-12-21 20:36 CST: sessions reach out to the batch runner when it is active. The batch runner takes a ready PR that no session handed in only when the owner says so.
+- owner, 2026-12-21 20:36 CST: sessions reach out to the batch runner when it is active. The batch runner takes a ready PR that no session handed in only when the owner says so. That role is retired (ruling `own-eliminate-batch-runner`), and no role takes hand-ins now.
 - A PR joins a batch only through its review record (owner ruling 113 a, waiting-page item 113 a, 2026-11-01 04:26 CST; decision `pr-review-record`).
 
 Later coordinator rulings, Nov 7:
@@ -97,9 +97,8 @@ Backfill done, once (owner, 10:36 CST Nov 30, 2026, type labels only). At 00:30 
 
 Readers:
 
-- Batch runner, at each wake. It reads the ready PRs from the ledger and takes one only as the intake rule above sets. The ledger replaces its private list.
 - Triage, at each roadmap publish, from part 3b. `skills/roadmap/build.py` prints a `stalled pr:` line for each red PR. The line is red, like a stalled step. From part 4, the Stop hook in `lint/report_guard.py` holds triage until each line is disposed. Triage disposes a `stalled pr:` line the way it disposes a stalled step (decision `stalled-steps`): it gives the PR a next act, or names it under Input Needed, which escalates it to the coordinator.
-- Coordinator and batch runner reports carry the two numbers.
+- Coordinator reports carry the two numbers.
 - Lane side, part 2: `lint/report_guard.py` refuses a lane's final report that claims a round PASS with no review record for the live head.
 
 Build order. Part 3b starts only after part 1 merges. This record sets no other order.
@@ -155,7 +154,7 @@ Known gap: a closed pull request whose only pointer predates the date floor read
 Per rule `outcomes-mechanize-rules`:
 
 - Process starts: one `gh api` call per read, and git starts for the checkout, a fetch of main, and reads of the config and main's workflow files (`git ls-tree` and `git show`). The git count grows with the number of workflow files and is not measured. Files written: none. Timers: none. Logs: none.
-- How often: at each batch runner wake. From part 3b, at each roadmap publish. At each lane Stop, the lane check (part 2).
+- How often: at each `merge --reviewed` call. From part 3b, at each roadmap publish. At each lane Stop, the lane check (part 2).
 - Reads per `merge --reviewed` run, all from GitHub:
   - the open-PR list, and the repo's comments since the oldest open PR (one list each);
   - one `issues/<n>/events` list for each PR that reaches the hold rule with the `batch` label, or with a hold label and a valid `Waits on:` line;
@@ -172,7 +171,7 @@ Per rule `outcomes-mechanize-rules`:
 - Batch runner 8 activity from 2026-11-06 15:15 CST to 2026-11-07 05:00 CST: unknown.
 - The q_max PRs were not sampled.
 - A `review_ready` lane stays live (14:40 ruling), so its draft hides from the draft row. Unknown whether part 3b's `stalled pr:` line covers it.
-- Dated by: a change to how the batch runner reads its queue, or to the next-act read in `merge --reviewed`. Either change rewrites this record.
+- Dated by: a change to how the queue is read, or to the next-act read in `merge --reviewed`. Either change rewrites this record.
 
 Kind: build
 Plan: docs/decisions/pr-ledger.md#the-ruling (all)

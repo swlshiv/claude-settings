@@ -19,7 +19,7 @@ Applies to: every merge.
 
 M4. Read every page of a PR's file list, or read git.
 - banchi #1042 — batch runner 9 read only the first page of 30 files, missed a deletion, and reported a script as left behind (note `pr-files-api-first-page`).
-Applies to: a batch runner or reviewer that lists a PR's files through the GitHub API.
+Applies to: a session or reviewer that lists a PR's files through the GitHub API.
 
 M5. Keep the output of every push that takes or releases a lock.
 - q_max, 2026-11-04 — a released merge lock blocked every later merge. The lock code read each failed push as a rival run and dropped its output, so the cause is unmeasured (note `cloud-released-lock-stuck`, rule `git-never-discard-output`).
