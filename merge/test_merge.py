@@ -5297,7 +5297,7 @@ class GhHalf(Env):
 
     def test_the_stale_page_remedy_runs_ready_twice_and_names_the_stays_a_draft_line(self):
         # The first `merge <pr> --ready` pushes the rebuilt page and leaves the pull request a draft. The second runs after the new head's draft run. In cloud,
-        # the second run marks the pull request itself (in cloud by REST, unmeasured). Its "stays a draft (" line says why it did not, so the remedy names that line.
+        # the second run marks the pull request itself (in cloud by REST). Its "stays a draft (" line says why it did not, so the remedy names that line.
         for claim in ("", "c1"):
             text = merge.stale_page_remedy(7, claim)
             self.assertEqual(text.count("merge 7 --ready"), 2, "the stale-page remedy does not run `merge 7 --ready` twice: " + text)
@@ -11333,7 +11333,7 @@ class MergeFlow(CloudSession):
     """The merge flow end to end on the gh shim: the tool posts a lane's review record with --post, the lane marks its draft ready,
     the batch reads the record with --reviewed, and --confirm merges the pull request at the head the record names. The fixture is GhHalf's,
     but its helpers are called unbound, so GhHalf's own cases do not run a second time. One stand-in: the REST route of merge.Host.ready
-    (route pr-ready-gh-api-cloud) is unmeasured, so the host's mark is answered here and kept in self.marked."""
+    (route pr-ready-gh-api-cloud) is answered here, and the host's mark is kept in self.marked."""
 
     def setUp(self):
         super().setUp()
@@ -15632,7 +15632,7 @@ class ReviewTallySinceForm(unittest.TestCase):
         self.assertEqual([rel for rel, _fields in host.list_calls], ["issues/comments"], "the tally did not read the comments once")
 
 class ReadyMarkHost(unittest.TestCase):
-    """The real merge.Host.ready. On a computer it marks a draft ready with `gh pr ready <n>` (the repo's -R, no --undo) and returns (True, ""); a refused call returns its output. A cloud session has no GraphQL: it posts pulls/<n>/ccr/ready_for_review and reads the pull request back (GitHub's answer to that route is unmeasured, so these cases answer it)."""
+    """The real merge.Host.ready. On a computer it marks a draft ready with `gh pr ready <n>` (the repo's -R, no --undo) and returns (True, ""); a refused call returns its output. A cloud session has no GraphQL: it posts pulls/<n>/ccr/ready_for_review and reads the pull request back (route pr-ready-gh-api-cloud; these cases answer it)."""
     PASSED, MOVED = "a" * 40, "b" * 40
 
     def host(self, sent, answer=(0, "")):
