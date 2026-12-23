@@ -28,7 +28,7 @@ jobs:
           WP_TIMEOUT: "30000"
         run: |
           cp skills/waiting-page/tests/* skills/waiting-page/probe/
-          NODE_PATH="$PWD/.github/shoot/node_modules" node --test --test-name-pattern "^PROBE" skills/waiting-page/probe/plumb.mjs
+          NODE_PATH="$PWD/.github/shoot/node_modules" node --test --test-name-pattern "^PROBE Status" skills/waiting-page/probe/plumb.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:

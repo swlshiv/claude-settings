@@ -17430,7 +17430,7 @@ probe("Status: landed fold, pages, clear, copy the ask", ["T4", "T5", "T6"], asy
   const a = await open(t, { pageHtml: mergedPage("--live", JSON.stringify(live)) }); await openStatus(a);
   const n = () => a.locator("#svLanded li.lrow").count(), n0 = await n(); await a.locator("[data-landed-more]").click(); const n1 = await n(); await a.locator("[data-landed-more]").click();
   ok("T4 Show the other 4 opens and folds", n0 === 10 && n1 === 14 && (await n()) === 10, { n0, n1 });
-  const steps = stepsOf(Array.from({ length: 60 }, (_, i) => ["s" + i, "v2", i + 1])), b = await open(t, { pageHtml: phasePage(steps) }); await openStatus(b);
+  const steps = stepsOf(Array.from({ length: 60 }, (_, i) => [i ? "s" + i : "c1", "v2", i + 1])), b = await open(t, { pageHtml: phasePage(steps) }); await openStatus(b);
   const pc = () => textOf(b, "#svOL .pager .pc"), p0 = await pc(); await b.locator('[data-pg="next"]').click(); const p1 = await pc(); await b.locator('[data-pg="prev"]').click();
   ok("T5 Next and Previous turn the page", /Page 1 of 2/.test(p0) && /Page 2 of 2/.test(p1) && /Page 1 of 2/.test(await pc()), { p0, p1 });
   await b.getByRole("searchbox", { name: "Find" }).fill("no such step"); await b.locator("[data-find-clear]").click();
