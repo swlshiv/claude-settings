@@ -1,12 +1,12 @@
 {
  "id": "affected-tests-per-language",
  "title": "Run only affected tests in TypeScript and Swift repos",
- "status": "doing",
+ "status": "folded",
  "phase": "now",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
  "why": "Running only the affected tests may save CI time in child repos.",
- "note": "Held by local_43479ee7 (CI and tests). Owner typed \"Do it here.\" at 00:21 CST Dec 23 (relayed) on a card of that title. Measure what it saves in his TypeScript and Swift repos (reading only), then add a recipe to skills/ci-hygiene where the saving is real.",
+ "note": "Held by local_43479ee7 (CI and tests). Owner typed \"Do it here.\" at 00:21 CST Dec 23 (relayed) on a card of that title. Measure what it saves in his TypeScript and Swift repos (reading only), then add a recipe to skills/ci-hygiene where the saving is real. Withdrawn by the sender at 00:28: folded into step test-map-design, which owns test picking.",
  "source": "Lane message to triage, 00:24 CST Dec 23.",
- "updatedAt": "2026-12-23T00:24:30-06:00"
+ "updatedAt": "2026-12-23T00:28:52-06:00"
 }
