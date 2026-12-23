@@ -1,12 +1,12 @@
 {
  "id": "after-merge-sweep-on-busy-mac",
  "title": "The after-merge sweep hangs on a busy Mac",
- "status": "todo",
+ "status": "doing",
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "blockedBy": [],
- "updatedAt": "2026-12-23T14:09:44-06:00",
+ "updatedAt": "2026-12-23T14:21:48-06:00",
  "why": "The after-merge run of PR 5542 was still in the sweep 34 minutes in, about 16 s of CPU, load about 105 on 15 CPUs, about 176 worktrees. run_safe_sweep in merge/merge_after_land.py never reads the load.",
- "note": "Waits on the owner's answer on page card 1311.",
+ "note": "Question withdrawn, never posted (card 1311). Cause is being fixed instead: the sweep ran git cherry on each worktree not in main; one read now settles all (56 s in a preview at load 230, against over 25 minutes). Owner 14:16 CST Dec 23 \"Gotcha please fix\", 14:17 granted installing it before main (both relayed). Lane local_23febb26, branch fast-sweep-one-read.",
  "source": "lane local_23febb26-0698-41ad-9934-bca0f9b0b11a, 14:05 CST Dec 23"
 }
