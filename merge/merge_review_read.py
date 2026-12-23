@@ -36,16 +36,12 @@ LINT_NOT_READY ={"none": ("no lint", "no lane-lint PASS names this head"), "fail
                   "unknown": ("lint unknown", "the lane-lint comment for this head has no readable Result")}  # lint_state -> (state word, why)
 
 def review_round_model(n):
-    """-> the model word a reviewer's round `n` (a number, or REVIEW_FIX_ROW) runs: the model record's round row, read through the guard's
-    reader (hooks/guard_agent_spawn.py role_round_table), else the guard's fallback. A round past REVIEW_LAST_ROUND reads its own row when the record holds
-    one (the guard reads the same row for a `Round N of 3` brief), else the last round's row.
+    """-> the model word a reviewer's round `n` (a number up to REVIEW_LAST_ROUND, or REVIEW_FIX_ROW) runs: the model record's round row, read through the guard's
+    reader (hooks/guard_agent_spawn.py role_round_table), else the guard's fallback.
     Reads the record once per call; the guard is imported here because it loads the whole guard set, and only the review record needs it."""
     import guard as hook_guard
     rounds = hook_guard.role_round_table(hook_guard.pointer_checkout())
-    if not isinstance(n, int):
-        return hook_guard.role_round_model(rounds, _m.REVIEW_ROLES[0], n)
-    return (hook_guard.role_round_model(rounds, _m.REVIEW_ROLES[0], str(n))
-            or hook_guard.role_round_model(rounds, _m.REVIEW_ROLES[0], str(min(n, _m.REVIEW_LAST_ROUND))))
+    return hook_guard.role_round_model(rounds, _m.REVIEW_ROLES[0], str(n))
 
 def review_policy():
     """-> (owed, last, net) for any change: the model record's review row, read through the guard's reader
@@ -64,8 +60,9 @@ def review_state(rec, head, earlier=()):
     or absent; or the row owes no round and none is recorded. The rounds a pass must reach, the final round and whether net value is owed
     come from the one review row (review_policy: the model record's second table, decision agent-model-cap); a docs-only record owes no round, and a failed last round owes the row's net value as for every change.
     A Net value of negative is open and never done, whatever the rounds say, and nothing lifts it: a head that makes main worse on net does not land, and its fix is a new
-    pull request (decision hold-unsafe-after-round-3). A design-reviewer FAIL or PARTIAL as the last such line keeps the PASS path open, and the why of a final-round done names it.
-    A failed round is open. A failed final round (the row's last, or the granted one past it) is done when the row owes no net value, or
+    pull request (decision hold-unsafe-after-round-3). A record with a round above REVIEW_LAST_ROUND (an old form) is open, whatever it says.
+    A design-reviewer FAIL or PARTIAL as the last such line keeps the PASS path open, and the why of a final-round done names it.
+    A failed round is open. A failed final round (the row's last) is done when the row owes no net value, or
     when Net value is zero or positive, and open while a row that owes its net value has none.
     A fix verifier (rec["fix"], decision hold-unsafe-after-round-3) is not a round and is read after the negative net value rule. A FAIL is open, whatever the
     rounds say, and its why names the next round (review_next_round), or none left after the final round. A non-sonnet fix verifier is open.
@@ -79,16 +76,18 @@ def review_state(rec, head, earlier=()):
         return "open", "net value is negative, so this head does not land: land the part that works and put the rest in a new pull request with its own three rounds"
     rounds = rec["rounds"]
     top = max((i for i, *_ in rounds), default=0)
+    if top > _m.REVIEW_LAST_ROUND:
+        return "open", (f"there is no round {top} (decision hold-unsafe-after-round-3): post rounds 1-{_m.REVIEW_LAST_ROUND} in one record with the net value "
+                        "that a fresh judge and a fresh refuter give")
     design = _m.last_design_line([*earlier, rec] if not rounds else [rec])  # the last design-reviewer line, by position; a record with no round line walks back
     bad = design if design and design[1] != "PASS" else None
     note = f"; the {_m.REVIEW_ROLES[1].replace('-', ' ')} in round {bad[0]} is {bad[1]}" if bad else ""
     fix = rec.get("fix")
     owed, last, net_owed = review_policy()  # the model record's one review row
-    final = last + bool(rec.get("grant"))  # the row's last round, or a granted round after it, is the final round
     if fix and fix[3] != "PASS":
         nxt = _m.review_next_round(rec, earlier, last)
         return "open", (f"the fix verifier failed, so the next round is round {nxt}, a fresh review of the live head, which a clean merge of main does not replace"
-                        if nxt else f"the fix verifier failed after round {final}, the last round, so no round is left: land what works, and what still fails goes into a new pull request in a new lane at round 1")
+                        if nxt else f"the fix verifier failed after round {last}, the last round, so no round is left: land what works, and what still fails goes into a new pull request in a new lane at round 1")
     fix_model = review_round_model(_m.REVIEW_FIX_ROW) if fix else None
     if fix and fix[2].lower() != fix_model:
         return "open", f"the fix verifier must run on {fix_model}, not {fix[2]}"
@@ -103,14 +102,14 @@ def review_state(rec, head, earlier=()):
     lead = "the fix verifier passed" if not top else f"round {top} is FAIL, and the fix verifier passed" if fix and not top_pass else f"round {top} passed"
     if passed and not bad:  # a passing round or fix verifier ends the review (owner item 741)
         return "done", lead
-    if top >= final:  # a passing final round is done above, so this reads a failed one
+    if top >= last:  # a passing final round is done above, so this reads a failed one
         if not net_owed:
-            return "done", f"round {final} is done, no net value owed" + note
+            return "done", f"round {last} is done, no net value owed" + note
         if rec["net"] in ("zero", "positive"):
-            return "done", f"round {final} is done, net value {rec['net']}" + note
+            return "done", f"round {last} is done, net value {rec['net']}" + note
         if bad and (fix or all(v == "PASS" for i, role, _, v in rounds if i == top and role == _m.REVIEW_ROLES[0])):  # the reviewer passed and the design reviewer did not
             return "open", f"{lead}, but the {_m.REVIEW_ROLES[1].replace('-', ' ')} in round {bad[0]} is {bad[1]}"
-        return "open", f"round {final} is done, and its net value is owed"
+        return "open", f"round {last} is done, and its net value is owed"
     if passed:
         return "open", f"{lead}, but the {_m.REVIEW_ROLES[1].replace('-', ' ')} in round {bad[0]} is {bad[1]}"
     if reached:
@@ -298,7 +297,7 @@ def restart_remedies(h, n, last, head, earlier=()):
     (None when it does not parse, as the fix verifier reads it), `earlier` the parsed records before it (the next round stands on every round they hold, review_next_round) and `head` the head the new record reviews. Carry by tree comes first when the tree of that record's Head equals the tree
     of `head`: a new pull request whose body says `Replaces #n` takes the record by tree (carry_source) and the lane lint by equal tree (lint_carried). When the trees differ and
     that record has no failed fix verifier, a fix verifier on the delta comes next; when it has one, the next round does, unless the earlier records already hold the final round
-    (REVIEW_LAST_ROUND, or one past it with a grant): then no round is left and the remedy is the ruling of decision hold-unsafe-after-round-3 alone: land what works, and put what still fails in a
+    (REVIEW_LAST_ROUND): then no round is left and the remedy is the ruling of decision hold-unsafe-after-round-3 alone: land what works, and put what still fails in a
     new pull request with its own three rounds, named in the report. Otherwise a new branch with a new PR is the last resort. A tree read that
     cannot run offers neither, and says so. Cost: two commit reads (same_tree) when a record exists."""
     steps, unknown = [], ""
@@ -309,44 +308,21 @@ def restart_remedies(h, n, last, head, earlier=()):
     if match:
         steps.append(f"First, carry by tree: this head holds the tree the earlier record reviewed, so open a new PR for it whose body has the line `Replaces #{n}`; the record and the lane lint carry to it.")
     elif match is False and last["rounds"] and min(r[0] for r in last["rounds"]) >= _m.REVIEW_LAST_ROUND and not (last["fix"] and last["fix"][3] != "PASS"):  # a fix form that reposts the last round alone is refused (round_three_refusal)
-        top = max(r[0] for r in last["rounds"])
+        top = min(max(r[0] for r in last["rounds"]), _m.REVIEW_LAST_ROUND)
         if any(v != "PASS" for i, _, _, v in last["rounds"] if i == top):
             return unknown + (f"Round {top} failed, so no round is left: land what works, put what still fails in a new pull request with its own three rounds, "
                               "which starts at round 1, and name that pull request in the report.")
-        steps.append(f"First, the full form: after a fresh review of the whole diff, post rounds 1-{top} in one record with no Fix check line" + (" and the Grant line." if top > _m.REVIEW_LAST_ROUND else "."))
+        steps.append(f"First, the full form: after a fresh review of the whole diff, post rounds 1-{top} in one record with no Fix check line.")
     elif match is False and not (last["fix"] and last["fix"][3] != "PASS"):
         steps.append(f"First, a fix verifier on the delta: post the earlier rounds again, with --fix-check {last['head']}:reviewer:{review_round_model(_m.REVIEW_FIX_ROW)}:PASS, after a reviewer has read only the diff since that head.")
     elif match is False:  # the earlier fix verifier failed: the next round follows it, never a new lane first
         row_last = review_policy()[1]
         nxt = _m.review_next_round(last, earlier, row_last)
         if nxt is None:
-            return unknown + (f"The fix verifier failed after round {row_last + bool(last.get('grant'))}, the last round, so no round is left: land what works, put what still fails in a new pull request "
+            return unknown + (f"The fix verifier failed after round {row_last}, the last round, so no round is left: land what works, put what still fails in a new pull request "
                               "with its own three rounds, which starts at round 1, and name that pull request in the report.")
         steps.append(f"First, the next round: after a fresh reviewer reads the whole diff of this head as round {nxt}, post the earlier rounds again with that round's line and no --fix-check.")
     return unknown + " ".join(steps + ["A new branch with a new PR is the last resort."])
-
-def ruling_cite_unproven(cwd, n, rid):
-    """-> "" when `rid`, a ruling cited by pull request `n` (a grant), holds, else one line on why it does not. The
-    id must be `own-<N>-<letters>` with N the pull request's own number, so a ruling of another pull request or a bare slug lifts nothing. The
-    ruling is an entry of the one store reader (ruled_store) on origin's record branch of the checkout that holds `cwd`: its own id is the cited id, its status is open,
-    check_entry flags nothing and it is not unchecked. Cost: the reader's two git starts (ls-tree, cat-file --batch), no fetch: it reads the copy
-    this checkout last fetched."""
-    if not _m.re.fullmatch(rf"own-{n}-[a-z]+", rid):
-        return f"ruling {rid} is not named own-{n}-<letters>, for this pull request"
-    import local_time  # hooks/local_time.py repo_root, a walk up to the checkout's root that starts no process
-    root = local_time.repo_root(cwd or ".") or cwd or "."  # the record branch key is read at the root
-    ref, why = _m.ruled_store.store_ref(root)
-    if why:
-        return f"the ruling store cannot be read in this checkout, so ruling {rid} is unproven ({why})"
-    entries, state = _m.ruled_store.read_store(root, ref)
-    if state != "ok":
-        return f"the ruling store at {ref} is {state} in this checkout (fetch origin {ref.partition('/')[2]}, then run again)"
-    entry = next((e for e in entries if e.get("id") == rid), None)
-    if entry is None:
-        return f"{ref} holds no ruling whose own id is {rid}"
-    if entry.get("status") != "open" or _m.ruled_store.check_entry(entry) or _m.ruled_store.is_unchecked(entry):
-        return f"ruling {rid} is not an open, checked entry of the store"
-    return ""
 
 REVIEW_SURVIVAL_UNKNOWN = "whether only clean merges of main follow the reviewed head is unknown"  # the why of a stale record whose clean-merge read could not run
 
