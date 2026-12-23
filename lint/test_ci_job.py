@@ -1085,9 +1085,11 @@ class LintBase(Job):
 
     def lane_adds_narration(self, origin=True):
         for rel in ("lint/check_comment_narration.py", "lint/layout.py", "lint/layout.json", "lint/diff_moves.py",
-                    "hooks/_nowindow.py", "hooks/utf8_streams.py", "lint/code_check_standard.json"):
+                    "hooks/_nowindow.py", "lint/code_check_standard.json"):
             os.makedirs(os.path.join(self.root, os.path.dirname(rel)), exist_ok=True)
             shutil.copy(os.path.join(HERE, "..", rel), os.path.join(self.root, rel))
+        os.makedirs(os.path.join(self.root, "hooks"), exist_ok=True)  # the narration check switches its streams through hooks/utf8_streams.py
+        shutil.copy(os.path.join(HERE, "..", "hooks", "utf8_streams.py"), os.path.join(self.root, "hooks", "utf8_streams.py"))
         self.git("add", ".")
         self.git("commit", "-qm", "base")
         if origin:
