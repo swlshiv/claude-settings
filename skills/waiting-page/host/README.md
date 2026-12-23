@@ -8,11 +8,30 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 ## Files
 
 - `message.mjs`: builds the message text. Held byte for byte to `hooks/mail.py` `build_message` by `message.test.mjs`.
-- `core.mjs`: `route(request, env, deps)`. `POST /send` checks the device key, then writes the file. `GET /` serves a
-  bare send form. Web globals only, so plain node runs it in `core.test.mjs`. Its default export is the Worker entry.
+- `core.mjs`: `route(request, env, deps)`. `POST /send` checks the device key, then writes the file. `GET /` serves the
+  waiting page (page rules below) and `GET /form` a bare send form. Web globals only, so plain node runs it in `core.test.mjs`. Its default export is the Worker entry.
 - `POST /undo` (undo rules below).
 - `GET /state?addr=`, `GET /status?addr=` and `GET /mail?addr=&id=` (read rules below).
 - `wrangler.toml`: name, entry, compatibility date and the non-secret vars.
+
+## Page rules
+
+- `GET /` reads `skills/waiting-page/page.html` of `swlshiv/claude-settings` at branch `stable` on each load, raw, through the Contents API with the App token. So a page edit needs no deploy. That repo is public, so the App is not installed on it (decision `page-moves-off-claude-artifacts`, "His hand acts"). Cost: one request and one Contents read per load. Cite: core.mjs `PAGE_SOURCE` and `servePage`.
+- It takes no key, and the HTML holds none.
+- `?addr=` picks the address, else the first of `ALLOWED_ADDRS`. One not listed gets 400 before any read. A failed read or a file with no script that runs gets 502.
+- The reply is a doctype, the viewport meta, the artifact host's base style, then the file, with the `hostConfig` block before its first script and a new nonce on each script tag that runs. Cite: core.mjs `addNonce`; core.test.mjs "GET / puts the CSP's nonce on the page's two real script tags, and on no script tag inside a string or comment".
+- The policy starts at `default-src 'none'` and allows:
+
+| Source | For |
+| --- | --- |
+| `script-src` the nonce | the page's own two scripts; no inline handler |
+| `style-src 'unsafe-inline'` | the page's `<style>` and the style attributes it writes |
+| `style-src https://fonts.googleapis.com` | the font stylesheet |
+| `font-src https://fonts.gstatic.com` | the font files |
+| `img-src data:` | the repo's icon |
+| `connect-src 'self'` | `/state`, `/mail`, `/send`, `/undo` |
+
+- Objects, framing, `base-uri` and `form-action` are `'none'`.
 
 ## Send rules
 
@@ -44,7 +63,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
   id and saying "not sent".
 - A GitHub write that was lost in flight, or answered 502 or 504, gets 502 naming the id and saying the send may have
   gone through: send the same id again to find out.
-- The bare form keeps one id per answer until a 200, so a retry of a failed send reuses its id.
+- The bare form (`GET /form`) keeps one id per answer until a 200, so a retry of a failed send reuses its id.
 
 ## Undo rules
 
