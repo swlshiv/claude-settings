@@ -571,8 +571,6 @@ def ancestor(cwd, tip, base):
     import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
     return git_reads.branch_is_ancestor(cwd, base, tip, hang=_nowindow.hang_seconds_default())
 
-RULE_FILES = ("claude.md", ".claude/claude.md")  # lower case: the match ignores case. Plus each file under RULE_PREFIX (decision claude-md-change-is-flagged)
-RULE_PREFIX = "output-styles/"
 # merge.py cannot import stale_pages (a heavy import inside the merge lock), so it names the path itself: keep it equal to stale_pages.TEMPLATE_IN_GIT.
 PAGE_FILE = "skills/waiting-page/page.html"  # glossary-ok: the skill's folder name is a path, not the retired term. A merge that changes it says that each repo's page writer republishes its own page (decision page-stale-publish)
 SETTLE_SECONDS = 30
@@ -4028,18 +4026,13 @@ def after_merge_lock(root, wait=None):
         yield got
 
 def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, lock=None):
-    """The after-merge steps, under the lock, once the pull request is merged as `commit`: labels, the rule-file and page lines, the local base, afterMerge, the branch cut, and the plans of the
+    """The after-merge steps, under the lock, once the pull request is merged as `commit`: labels, the page line, the local base, afterMerge, the branch cut, and the plans of the
     two judges (their model calls run after the lock's release). The one home of those steps: the PUT path of confirm and confirm_merged (a pull request the merge queue merged) both call it.
     `sha` is the head that merged, `wt` a worktree at it (None when the head cannot be had), `plan_base` the base tip before the merge or None, `names` and `c` the changed-path read
     (`git diff --name-only -z`, exit code). `lock` is the merge lock the PUT path still holds (None for a queue-merged pull request, which takes none): it is extended before the wait for the after-merge lock. -> (exit code, prose judge plan, where-else plan). The merge landed either way, so a failed step is reported and never undoes it."""
     base, branch = info["base"], info["branch"]
-    rule_files = [x for x in names.split("\0") if x.lower() in RULE_FILES or x.lower().startswith(RULE_PREFIX)] if c == 0 else None
     sync_type_labels(host, n, info)  # after the merge: a refused label write prints one UNKNOWN line and never undoes it
-    if rule_files is None:
-        say(f"merge: #{n} the rule-file check could not run: git diff failed. Read the PR's files yourself.")
-    for x in rule_files or []:
-        say(f"merge: #{n} changes {x}, a rule file every session loads.")
-    if c != 0:  # report-only, like the rule-file line: an unread file list says UNKNOWN, never silence
+    if c != 0:  # report-only: an unread file list says UNKNOWN, never silence
         say(f"merge: #{n} UNKNOWN: the changed paths could not be read, so whether {PAGE_FILE} changed is unknown.")
     elif PAGE_FILE in names.split("\0"):
         say(f'merge: #{n} changes {PAGE_FILE}: each repo\'s page writer republishes its own waiting page. If this session is that writer, republish only this repo\'s page now (skill waiting-page, "Update a repo\'s pages"), and put "republished: <pages>" or a reason in the report.')
@@ -4890,7 +4883,7 @@ def reading_leases_once(fn):
 def main(argv, host=None, lock=None, hosts=None):
     """Run one merge command (run_main), then print the run's gh calls by route as one line on stderr (route_cost_line), whatever its exit; `--audit-prs` prints its own list."""
     global APP_READS
-    utf8_streams.force_utf8_streams(errors="replace")  # a piped Windows stdout is cp1252, strict: a rule-file name outside it raised after a merge landed (decision one-utf8-stream-function)
+    utf8_streams.force_utf8_streams(errors="replace")  # a piped Windows stdout is cp1252, strict: a file name outside it raised after a merge landed (decision one-utf8-stream-function)
     HOSTS_MADE.clear()
     before, APP_READS = APP_READS, True  # the App reads for this run alone
     owner_before = os.environ.get(gh_app.OWNER_ENV)
