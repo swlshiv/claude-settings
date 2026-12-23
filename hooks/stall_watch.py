@@ -274,7 +274,7 @@ DEFAULT_QUIET = 300
 AGENT_LONG = 1800  # seconds a background agent may run before Stop demands a check-in; STALL_WATCH_LONG overrides
 STALL_EXIT = 3
 TAIL_LINES = 20
-TOOL_TIMEOUT = 5  # seconds for each ps call, and for the report's lsof calls, so neither can hang
+TOOL_TIMEOUT = 5  # seconds for each ps or lsof call, so the report cannot hang
 
 
 REDIRECT_OPS = (">", ">>", ">|", "&>", "&>>", ">&")
