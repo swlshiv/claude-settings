@@ -366,7 +366,7 @@ jobs:
           list=$(python -c 'import json, os, sys; c = json.loads(os.environ["COMMANDS"]); sys.stdout.buffer.write(("".join(f + "\t" + c.get(f, "") + "\n" for f in json.loads(os.environ["FILES"]))).encode())') || { echo "cannot read the file list"; exit 1; }
           [ -n "$list" ] || { echo "the file list is empty, but the selector said any=true"; exit 1; }
           # The command is text from a workflow file, so only these fixed forms run, as an array and never through
-          # eval. Any other command is printed and the file is red. A reached suite's command also names the changed modules,
+          # eval. Any other command is printed and the file is red. The never-raise suite's command also names the changed modules,
           # `python3 --modules <path>...`: they are split with read, checked, and passed after the file.
           pick_cmd() {
             extra=()
