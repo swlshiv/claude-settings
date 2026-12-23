@@ -4775,7 +4775,7 @@ def known_defects_main(argv) -> int:
     parser.add_argument("--log", default=None, metavar="PATH", help="write the results as one JSON file")
     args = parser.parse_args(argv)
     if not os.path.exists(args.list_path):
-        print("UNKNOWN %s: the known-defects list is missing, so no planted defect was replayed" % args.list_path)
+        print("UNKNOWN %s: the known-defects list is missing, so no planted defect was replayed; a repository with no known defect commits an empty list []" % args.list_path)
         return 1
     try:
         with open(args.list_path, encoding="utf-8") as handle:

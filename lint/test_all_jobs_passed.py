@@ -1457,8 +1457,8 @@ class FastPrWiring(unittest.TestCase):
 
 
 class DailyMutationReport(unittest.TestCase):
-    """mutation-report is the heavy job the daily keeps on a proven head: the merge queue never runs its steps (mutation_report is false on a
-    merge_group, ci-scope.sh), so a queue run proves nothing for it. Its job-level if keeps the fast-PR clause for every event but a
+    """mutation-report is the heavy job the daily keeps on a proven head: a queue run replays the known defects only,
+    so it proves nothing for the daily's run of the job. Its job-level if keeps the fast-PR clause for every event but a
     schedule, and a schedule runs it whatever pr_full says. Each case reads the real checks.yml."""
 
     def setUp(self):
@@ -1507,7 +1507,7 @@ class QueueProofJobs(unittest.TestCase):
         self.assertEqual(len(names), 39, f"queue_proof_jobs must name the 39 heavy jobs the daily skips on a queue proof, got {len(names)}: {names}")
         self.assertIn("checks-hooks", names, "checks-hooks is a heavy job the daily skips on a queue proof, but queue_proof_jobs omits it")
 
-    # Named failure: mutation-report or a lint job is judged, so a queue run that never ran its steps (or ran only lint's) is no proof for
+    # Named failure: mutation-report or a lint job is judged, so a queue run that ran only part of its steps (or only lint's) is no proof for
     # a job the daily still runs.
     def test_mutation_report_and_the_lint_jobs_are_not_judged(self):
         names = self.proof_jobs()
