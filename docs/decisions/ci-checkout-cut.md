@@ -18,7 +18,7 @@ These read history, so they stay at `fetch-depth: 0`, each with its reader named
 - `checks`: the base..HEAD range, and the roadmap and stable refs.
 - `checks-2`: `lint/test_ruled_store.py` `assertReplayFlags` reads old commits of the checkout with `git cat-file --batch`, and skips a case when a commit is missing (line 2594).
 - `checks-3`: `find_time_pinned.py` reads `origin/$BASE_REF`, and `lint/test_scope_differential.py` exports the base commit and reads the commit messages since it.
-- `checks-5`: no reader is named in its comment. Its suites, `lint/test_ci_job.py` and `lint/test_compliance_probes.py`, build their own fixture repos. Whether it needs depth 0 is unmeasured.
+- `checks-5`: `lint/test_compliance_probes.py` `test_this_repo_is_in_shape` reads the record branch of the checkout through `compliance_probes.waiting_copy`. With the branch absent, as at the default depth, the case passes without judging the waiting copy.
 - `checks-6`: `lint/test_stale_cites.py` `known_commit` reads evidence commits with `git cat-file -e` (line 3152) and `git show` (line 3222). It skips a row when the clone is shallow (lines 3188-3190 and 3219-3220).
 - `checks-8`: `lint/test_touched_tests.py` `git_blob` reads old commits' blobs with `git show` (line 2391), and skips a case when the commit is missing.
 - `checks-debt-retire`: `git archive` and `check_debt_retire.py` read `origin/$BASE_REF` and the PR head.

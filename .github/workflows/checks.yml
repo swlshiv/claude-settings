@@ -1200,7 +1200,7 @@ jobs:
       actions: read
       pull-requests: write
     steps:
-      # depth 0, as in checks-3 and checks, where these suites ran (decision ci-checkout-cut)
+      # depth 0: lint/test_compliance_probes.py test_this_repo_is_in_shape reads the record branch, and passes unjudged without it (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0
