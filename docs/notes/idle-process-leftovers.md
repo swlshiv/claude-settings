@@ -1,0 +1,1 @@
+- idle-process-leftovers: 03:47 CST Dec 23, a process read on the Mac: one Python server under `banchi-design-review/inst/287` had lost its parent and was 1 h 45 min old (maybe a stray from a design review); 41 Claude sessions were live, 14 of them not working, and finished sessions stay loaded until the app releases them or they are archived. Seen: 2026-12-23 x1
