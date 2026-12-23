@@ -168,6 +168,16 @@
       "item": "worker-hand-acts",
       "n": 1099,
       "note": "so i need to do something here or no?"
+    },
+    "zz-plumbing-live": {
+      "at": "2026-12-23T23:13:46.885Z",
+      "choice": "b",
+      "followup": true,
+      "item": "zz-plumbing-live",
+      "label": "B: Blue",
+      "n": 1307,
+      "note": "Testing!",
+      "optionId": "blue"
     }
   },
   "asks": {
@@ -819,6 +829,7 @@
     "agent-start-wait-build": {
       "added": "2026-12-23T15:42:55-06:00",
       "context": "Goal: a new agent never starts just to be stopped, and held work restarts by itself.\nProblem (rule): it adds a hold at CPU Full that your Dec 11 pick left out, so do you sign it off?\nBased on (read): docs/plans/agent-start-wait.md:50, the draft load brake plan, says a trial version that is not merged woke a session after a real Full stop.\nDeparts from: main \u2014 an agent starts at CPU Full and is then stopped; yes holds the start, and the session board wakes the session when that start would pass.\nWaiting on: nothing is built until your sign-off; the load brake lane builds it on a yes.",
+      "dismissed": "2026-12-23T22:16:54.590Z",
       "home": "step agent-start-wait",
       "id": "agent-start-wait-build",
       "kind": "decision",
