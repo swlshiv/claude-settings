@@ -1,6 +1,6 @@
 # Concept: records-prose
 
-Built from commit 138d21e157edd9d1cc6175db7f785a63dff26752
+Built from commit 5dcb6f862fae628d7d73c416d9d3a3aa29b5415e
 
 Records and prose covers how written records and prose are shaped, placed, cited, kept true and worded: decision records, debts and notes, the ruled store, cites to code or records, claim backing, and the plain-word rules. A merge-tool or guard step that only acts on records is listed here and on its own page. Each ruling or record that governs these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -89,9 +89,9 @@ Records and prose covers how written records and prose are shaped, placed, cited
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 7f9ab05b2fa2d69cbb98c425026e1cc2b7816812
+Built from store commit 6496f570abd43a6b4cbd092ba64146bfc8376829
 
-Built from records commit 138d21e157edd9d1cc6175db7f785a63dff26752
+Built from records commit 5dcb6f862fae628d7d73c416d9d3a3aa29b5415e
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
@@ -174,6 +174,7 @@ Built from records commit 138d21e157edd9d1cc6175db7f785a63dff26752
 - record, 2026-11-25: "Owner refused a size budget." — guard-split-by-family, no step
 - record, 2026-11-25: "Owner approved merging four overlapping rule pairs." — guard-split-by-family, no step
 - record, 2026-12-21: "A check enforces the family rule." — guard-split-by-family, no step
+- record, 2026-12-22: "The ask widens past guards." — guard-split-by-family, no step
 - record, no date: Open and done work move to roadmap steps, ruling text: `Owner, 18:04 CST Dec 5, 2026, relayed by the Sim Manager session.` — open-work-to-roadmap, no step
 - record, 2026-12-03: What in a public repo is not a leak, ruling text: `Owner, 2026-12-03, 17:04 CST, on a proposed scrub: "like this is a cry wolf scenario + unnecessary work".` — public-paths-no-scrub, no step
 - record, no date: A rule sentence reads one way on the first read, ruling text: `Write each rule sentence to read one way, so a first read needs no other context.` — speak-rule-reads-one-way, no step

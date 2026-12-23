@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit 138d21e157edd9d1cc6175db7f785a63dff26752
+Built from commit 5dcb6f862fae628d7d73c416d9d3a3aa29b5415e
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -146,9 +146,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 7f9ab05b2fa2d69cbb98c425026e1cc2b7816812
+Built from store commit 6496f570abd43a6b4cbd092ba64146bfc8376829
 
-Built from records commit 138d21e157edd9d1cc6175db7f785a63dff26752
+Built from records commit 5dcb6f862fae628d7d73c416d9d3a3aa29b5415e
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -228,6 +228,7 @@ Built from records commit 138d21e157edd9d1cc6175db7f785a63dff26752
 - record, 2026-11-25: "Owner refused a size budget." — guard-split-by-family, no step
 - record, 2026-11-25: "Owner approved merging four overlapping rule pairs." — guard-split-by-family, no step
 - record, 2026-12-21: "A check enforces the family rule." — guard-split-by-family, no step
+- record, 2026-12-22: "The ask widens past guards." — guard-split-by-family, no step
 - record, no date: "The act." — lanes-start-in-tool-worktrees, no step
 - record, 2026-11-08: "An agent's call." — lanes-start-in-tool-worktrees, no step
 - record, no date: "Passes." — lanes-start-in-tool-worktrees, no step
