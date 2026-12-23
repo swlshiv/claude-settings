@@ -4,6 +4,7 @@
   "home": "step agent-start-wait",
   "id": "agent-start-wait-build",
   "kind": "decision",
+  "lane": "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d",
   "n": 1319,
   "options": [
     {
@@ -28,6 +29,8 @@
   "rank": 102,
   "rankWhy": "Your Mac is overloaded now.",
   "recommended": "a",
+  "replied": "2026-12-23T15:50:48-06:00",
+  "reply": "You said to probe, plan and test first, then sign off. The lane brings the tested design back; nothing is built until you say yes.",
   "repo": "swlshiv/claude-settings",
   "short": "Build agent wait",
   "shown": [
