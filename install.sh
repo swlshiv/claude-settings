@@ -2010,6 +2010,7 @@ fi
 
 # ~/.claude/bin on PATH, once, in the rc file of the login shell. Cloud too: a cloud container
 # does not have ~/.claude/bin on PATH, so a printed remedy naming wait-pid or verdict fails with rc 127.
+# In cloud this rc block does not reach the Bash tool. hooks/session_start.sh does that, through CLAUDE_ENV_FILE.
 # In cloud the block goes at the TOP of the rc: a Debian ~/.bashrc opens with `[ -z "$PS1" ] && return`,
 # so a non-interactive `source ~/.bashrc` returns before an appended block. The new rc is built beside the
 # old one (cp -p keeps its mode) and moved over it, so a failed step leaves the rc as it was. A symlinked
