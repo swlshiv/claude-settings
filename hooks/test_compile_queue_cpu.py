@@ -886,9 +886,12 @@ class BusyTestFileTest(CompileCpuCase):
         self.switch("-b", "batch-probe")  # lane-touched-tests.yml selects no tests for a `batch-` head branch
         self.assert_waits("a batch- branch", [sys.executable, DRAFT_PY])
 
-    def test_a_detached_head_still_waits(self):
-        self.switch("--detach")
-        self.assert_waits("a detached HEAD", [sys.executable, DRAFT_PY])
+    def test_a_detached_head_is_refused_like_a_branch(self):
+        self.switch("--detach")  # lanes work detached and push HEAD:<branch>, so the draft run takes their files too
+        proc, ran, _ = self.run_in([sys.executable, DRAFT_PY], BUSY_LOAD)
+        self.assertEqual(proc.returncode, 2, "exit %s, want the refusal's 2: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertIn("refused:", proc.stderr, "a detached HEAD was not refused")
+        self.assertFalse(ran, "the refused command ran")
 
     @unittest.skipIf(os.name == "nt", "a shebang stub is not found as git on Windows")
     def test_under_the_limit_makes_no_git_call(self):
