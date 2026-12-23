@@ -1201,7 +1201,7 @@
     "comment-only-check-red-run": {
       "added": "2026-12-22T14:59:59-06:00",
       "context": "Goal: a lint check change carries proof without busywork.\nProblem (rule): should a comment-only change to a lint check pass with no Red-run line, since only your word changes the rule?\nBased on (read): main fails such a change with no `Red-run: none:` line, at docs/decisions/red-run-trailer-on-test-commits.md:20.\nDeparts from: main asks a comment-only change to a lint check for that line \u2014 option a drops the need.\nWaiting on: nothing stopped; the judged-by-main lane acts next.",
-      "home": "step check-judged-by-main-copy",
+      "home": "step comment-only-lint-check-red-run-line",
       "id": "comment-only-check-red-run",
       "kind": "decision",
       "n": 1266,
@@ -3336,7 +3336,7 @@
     "rule-name-shows-family": {
       "added": "2026-12-22T15:39:04-06:00",
       "context": "Goal: every guard rule sits in the right file, held by a check.\nProblem (rule): should a new rule show its family in its name, since that changes the written list you approved?\nBased on (assumed): a list's rows would be written by the rule's own author, so a wrong new row passes, the lane's and its refuter's read.\nBased on (ruling): own-wrong-family-rule-fails (2026-12-22), may be stale: you approved the list before the refuter found that gap.\nDeparts from: main lets a rule id in a family file take any name \u2014 option a makes a new id start with the family's name.\nWaiting on: the check's design; the shrink-rules side session acts next.",
-      "home": "step guard-rule-family-file-check",
+      "home": "step guard-rule-family-name-check",
       "id": "rule-name-shows-family",
       "kind": "decision",
       "n": 1273,
