@@ -1,0 +1,62 @@
+# Throwaway: proves a guard change on CI. Never merged.
+name: probe-parts-shares
+
+on:
+  push:
+    branches: [probe-parts-shares]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GIT_CONFIG_COUNT: "2"
+  GIT_CONFIG_KEY_0: gc.auto
+  GIT_CONFIG_VALUE_0: "0"
+  GIT_CONFIG_KEY_1: maintenance.auto
+  GIT_CONFIG_VALUE_1: "false"
+
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+
+jobs:
+
+  cases-red:
+    name: "the shares case on a mutant, red expected"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: aa245754da8a5f4799c33d50fe99286dddf49274
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: "Shares that do not add up go unread"
+        run: |
+          python3 bin/red-run aa245754da8a5f4799c33d50fe99286dddf49274 --replace hooks/test_guard.py '        if have != want:' '        if False:' -- python3 hooks/test_guard_beat.py GuardShardParts.test_parts_whose_shares_do_not_add_up_make_the_parent_red
+
+  cases-green:
+    name: "cases, green expected"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: aa245754da8a5f4799c33d50fe99286dddf49274
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: "Cases 1"
+        if: ${{ !cancelled() }}
+        run: python3 hooks/test_guard_beat.py GuardShardParts GuardShardPartsByDefault
