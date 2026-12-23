@@ -47,10 +47,10 @@ PR_FULL_INSTALL_CLAUSE = f" && ({PR_FULL_CONDITION} || needs.scope.outputs.insta
 # draft_proven, written only on a queued base), since that run counts. Unproven, they run and decide. check.sh passes those skips on the same output. The other readers judge an if without it (without_ready).
 READY_CLAUSE = " && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true')"
 QUEUE_DEFERRED_JOB = "queue-deferred"  # the marker job: it runs only when pr_full is false; the merge tool reads its check row (merge/merge.py QUEUE_DEFERRED_JOB)
-# The lint jobs whose job-level if carries the delta clause: checks-3 carries the checks job-level if word for word. The other lint family
+# The lint jobs whose job-level if carries the delta clause: checks-3, checks-9 and checks-11 carry the checks job-level if word for word. The other lint family
 # jobs hold no comment lint, so they have no clause and skip on the records-only skip alone. Their empty entries keep them among the
 # run-condition jobs off_problems reads.
-COMMENT_DELTA_JOBS = (CHECKS_JOB, CHECKS_DEBT_JOB, "checks-3")
+COMMENT_DELTA_JOBS = (CHECKS_JOB, CHECKS_DEBT_JOB, "checks-3", "checks-9", "checks-11")
 DELTA_CLAUSES = {job: (COMMENT_DELTA_CLAUSE,) if job in COMMENT_DELTA_JOBS else () for job in (*LINT_FAMILY, CHECKS_DEBT_JOB)}
 
 ALL_JOBS_PASSED_USES = "$/actions/all-jobs-passed"

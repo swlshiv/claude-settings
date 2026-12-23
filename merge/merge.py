@@ -12,7 +12,7 @@
                           across the claim commit. A confirm with nothing to claim merges in one run.
                           On a draft it is the records step and never merges: rebuild the page, push it, ask to mark the PR ready.
                           A repo that lists merge.readyChecks in its config (step names of the checks job, such as "check invariants",
-                          or `<job>:<step>` for a step of another job, such as "checks-2:project-ops skill scaffold suite")
+                          or `<job>:<step>` for a step of another job, such as "checks-10:project-ops skill scaffold suite")
                           gets them run first: one `bin/ci-job <job> --step NAME ... --base origin/<base>` per job in a temporary worktree on the tree
                           the step would push, before any push and before the ready mark, on every path (default base, other base,
                           Record-claim head). A FAIL or an unknown stops the step with the step lines and the log: nothing pushed, not
