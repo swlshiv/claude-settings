@@ -4344,6 +4344,54 @@
       ],
       "title": "Your hand acts before the Worker deploy",
       "why": "The lane cannot use your Cloudflare login or hold your keys."
+    },
+    "zz-plumbing-live": {
+      "added": "2026-12-23T12:50:09-06:00",
+      "context": "Goal: every control on the waiting page saves and comes back right.\nProblem (goal): this is a test card for the check you asked for, so which colour do you send, with a comment?\nBased on (notes): the waiting-page lane reports its private run is done; no answer on this card is a ruling.\nDeparts from: main \u2014 adds one throwaway test card, removed after the check.\nWaiting on: your test press; the waiting-page lane acts next.",
+      "home": "step page-moves-off-artifacts",
+      "id": "zz-plumbing-live",
+      "kind": "decision",
+      "n": 1307,
+      "options": [
+        {
+          "gain": "The save and the reply get tried with the first choice.",
+          "how": "Send this pick with a comment.",
+          "id": "red",
+          "key": "a",
+          "label": "Red",
+          "lose": "Nothing; this is a test."
+        },
+        {
+          "gain": "The save and the reply get tried with the second choice.",
+          "how": "Send this pick with a comment.",
+          "id": "blue",
+          "key": "b",
+          "label": "Blue",
+          "lose": "Nothing; this is a test."
+        }
+      ],
+      "owner": "local_4aa1613c-99b4-4895-be05-19d6f2909b6f",
+      "port": false,
+      "rank": 900,
+      "rankWhy": "A test card; it goes last.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Plumbing test",
+      "shown": [
+        {
+          "id": "red",
+          "key": "a",
+          "label": "Red"
+        },
+        {
+          "id": "blue",
+          "key": "b",
+          "label": "Blue"
+        }
+      ],
+      "status": "open",
+      "title": "Plumbing test: which colour?",
+      "why": "Either colour tests the same thing."
     }
   },
   "meta": {
