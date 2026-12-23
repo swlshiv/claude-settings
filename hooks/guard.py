@@ -238,7 +238,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        record (get_session, or the create_session that made it, read from the transcript) is tagged
                        cs-build:lane and its cs-topic tag differs from the brief's Topic, or the brief names none. A lane
                        with no cs-topic is judged by its cs-step tags: the brief's step must be one. The marker matches
-                       without case, after optional markdown lead characters. A set_session_tags call on the target after
+                       without case, after optional markdown lead characters. With or without a lane tag, the target's live step
+                       leases on the checkout's origin are read too, when that origin is the target's cs-repo (or it has none): when
+                       they hold topics and the brief's Topic matches none, or the read fails, it is a refusal. A set_session_tags call on the target after
                        its record, and a marker brief with no record of the target, are refusals. A `Grant:` line before the marker
                        that holds a `<` or no letter or digit is a refusal. A sent `Grant:` line is also judged by relay-grant-words.
                        A lane `create_session` whose prompt has the marker
@@ -250,7 +252,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        list_sessions reads. A session whose newest row is archived is not live. The reason names the
                        carrier. A brief to a target that carries the step needs no list read. A call is refused too while
                        the step's lease on origin is live: a create whoever holds it, a brief when its target is not
-                       the holder (a record with no send id refuses no brief). With no carrier found, no whole
+                       the holder (a record with no send id refuses no brief, and a checkout of another repo reads no lease). With no carrier found, no whole
                        list_sessions read (a chain from no cursor, each next read's after_id the page before's last
                        row id, the last has_more false, none filtered), a target with no current record, and a
                        subject with no cs-repo tag are refusals. Steps and tags match without case. The same call is also
