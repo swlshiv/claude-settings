@@ -110,8 +110,8 @@ deletes it sees no hold), at the next report or the owner's next typed prompt fo
 negate it keeps it. An old model-less file ends on `opus off` and its `until` only.
 A step grant also lifts that spawn, and nothing else: the owner's grant that triage writes on the lane's
 roadmap step (decision agent-model-cap). It lifts the model its `words` field names, Opus or Fable. take() reads it only
-on a spawn refusal that no held model lifted, from the local ref origin/<record branch> in the call's cwd, never fetched: one
-git cat-file --batch read of the step folder (lint/ruled_store.py step_records). The lane id is session_<x> for env CLAUDE_CODE_REMOTE_SESSION_ID=cse_<x>, else the
+on a spawn refusal that no held model lifted, from the local ref origin/<record branch> in the call's cwd, never fetched: two
+git starts (ls-tree, then cat-file --batch) read the step folder (lint/ruled_store.py step_records). The lane id is session_<x> for env CLAUDE_CODE_REMOTE_SESSION_ID=cse_<x>, else the
 payload's session id. Exactly one step must bind the lane, with status not done and a grant whose role
 is null or the spawn's role. A record that names the lane and has the wrong shape, or a step file that is no JSON object when no record lifts, logs STEP_UNREAD.
 A file that is missing, unreadable or corrupt is no override. take() never raises into the guard: an
