@@ -532,44 +532,44 @@ def _gh_mark(segment: str):
     return "".join(chars), loose
 
 
-def _gh_call_file(name: str, folder, call):
+def _gh_call_file(name: str, what: str, folder, call):
     """(text, "") of a file the create reads, else (None, why). `call` is (raw command, cwd, earlier segments). A file
-    that an earlier segment names, or that the command writes, may change before gh reads it."""
+    that an earlier segment names, or that the command writes, may change before gh reads it. `what` names the file by
+    its flag: no reason names a path or another word of the call (rule git-remedy-never-names-target)."""
     import guard_cite  # later families, read at call time: the one reader of a message file
     import guard_env
     from guard_frozen import shell_write_hit
     raw, cwd, earlier = call
     if name == "-":
-        return None, "it reads stdin"
+        return None, "%s is stdin" % what
     if not name or guard_env.is_env(name):
-        return None, "the guard does not open the file %r" % name
+        return None, "%s is unnamed or an environment file, which the guard does not open" % what
     name = os.path.expanduser(name)
     given = os.path.basename(name)
     if folder is None and not os.path.isabs(name):
-        return None, "the folder of %s cannot be told" % name
+        return None, "the folder of %s cannot be told" % what
     path = os.path.realpath(_absolute(name, folder))
     if path.startswith(("/dev/", "/proc/")) or not os.path.isfile(path):
-        return None, "%s is not a file that exists" % name
+        return None, "%s does not exist as a plain file" % what
     # A plain `NAME=value` segment writes nothing, though it may spell the name.
     named = [part for part in earlier
              if _gh_expansion(part) or not all(ASSIGNMENT.match(token) for token in segment_tokens(part) or [""])]
     if (any(spelled in part for part in named for spelled in (given, os.path.basename(path)))
             or shell_write_hit(raw, cwd, lambda p, c: os.path.realpath(_absolute(p, c)) == path, follow_cd=True)):
-        return None, "this call may write %s" % name
+        return None, "this call may write %s" % what
     text = guard_cite._read_message(path)
-    return (None, "%s cannot be read" % name) if text is None else (text, "")
+    return (None, "%s cannot be read" % what) if text is None else (text, "")
 
 
 def _gh_draft_create(values, folder, call) -> str:
     """"" when the field and input flags of a POST to the pulls route open a draft whose body passes, else why not.
     Without --input the fields are the body of the request; with it the file is, and the fields go to the query string."""
-    odd = [value for kind, value in values if kind == "odd"]
-    if odd:
-        return "the guard does not know %r" % odd[0].replace(_GH_UNREAD, "$")
+    if any(kind == "odd" for kind, _value in values):
+        return "it holds a flag or a word the guard does not know"
     fields = [(kind,) + value.partition("=")[::2] for kind, value in values if kind != "input"]
     for _kind, key, _value in fields:
         if key == "issue" or not _GH_FIELD_NAME.fullmatch(key):
-            return "the field %s is not allowed" % key
+            return "a field name is not a plain name, or is the one that converts an issue"
     drafts = [(kind, value) for kind, key, value in fields if key == "draft"]
     inputs = [value for kind, value in values if kind == "input"]
     judged = inputs + [value for _kind, key, value in fields if key in ("draft", "body")]
@@ -581,15 +581,15 @@ def _gh_draft_create(values, folder, call) -> str:
         return "draft is not true as a typed field (-F draft=true)"
     bodies = []
     if inputs:
-        text, why = _gh_call_file(inputs[-1], folder, call)
+        text, why = _gh_call_file(inputs[-1], "the `--input` file", folder, call)
         if why:
             return why
         try:
             data = json.loads(text)
         except (ValueError, RecursionError):
-            return "%s is not JSON" % inputs[-1]
+            return "the `--input` file is not JSON"
         if not isinstance(data, dict) or data.get("draft") is not True or "issue" in data:
-            return "%s does not set draft true for a new pull request" % inputs[-1]
+            return "the `--input` file does not set draft true for a new pull request"
         bodies.append(data.get("body"))
     else:
         found = [(kind, value) for kind, key, value in fields if key == "body"]
@@ -597,7 +597,7 @@ def _gh_draft_create(values, folder, call) -> str:
         # Both are judged.
         for kind, value in dict.fromkeys(found[-1:] + sorted(found, key=lambda pair: pair[0])[-1:]):
             if kind == "typed" and value.startswith("@"):
-                value, why = _gh_call_file(value[1:], folder, call)
+                value, why = _gh_call_file(value[1:], "the file after `body=@`", folder, call)
                 if why:
                     return why
             bodies.append(value)
@@ -619,31 +619,34 @@ def _gh_api_judged(args, loose: bool, segment: str, folder, call) -> str:
     method, route = parts[0] or ("POST" if parts[1] else "GET"), parts[2] or ""
     if method != "POST" or not GH_PULLS_ROUTE.fullmatch(route):
         return _gh_api_write(args)
+    run = _gh_run_write(segment, call)
+    if run:
+        return run   # the write a substitution runs is refused as that write, wherever it stands
     if loose:
         why = "a variable or a substitution outside double quotes may add words"
     elif not GH_PULLS_PLAIN.fullmatch(route):
-        why = "the route %s is not repos/<owner>/<repo>/pulls" % route
+        why = "the route is not repos/<owner>/<repo>/pulls with plain owner and repo names"
     elif any(basename(token) == "xargs" for token in segment_tokens(segment) or []):
-        why = "xargs adds words the guard cannot read"
+        why = "a wrapper adds words the guard cannot read"
     else:
-        why = _gh_draft_create(values, folder, call) or _gh_run_write(segment, call)
-    return "api create, " + why.replace(_GH_UNREAD, "$") if why else ""
+        why = _gh_draft_create(values, folder, call)
+    return "api create, " + why if why else ""
 
 
 def _gh_run_write(segment: str, call) -> str:
-    """Why a substitution of the create's segment is refused: it runs a gh write of its own, read as its own command.
-    Else "". A `sh -c` script's substitutions reach no other reader."""
+    """The label of a gh write that a substitution of the create's segment runs, read as its own command, else "".
+    A `sh -c` script's substitutions reach no other reader."""
     from guard_env import _substitutions  # a later family, read at call time: the one cut of substitutions
     texts, too_deep = _substitutions(segment)
     if too_deep:
-        return "its substitutions nest too deep to read"
+        return "api create, its substitutions nest too deep to read"
     raw, cwd, earlier = call
     for text, _in_message in texts[:-1]:
         parts = split_segments(text)
         for number, part in enumerate(parts):
             label = gh_write_of(segment_with_vars(parts, number), raw, cwd, None, list(earlier) + parts[:number]) if part.strip() else ""
             if label:
-                return "a substitution in it runs gh " + label
+                return label
     return ""
 
 
